@@ -10,9 +10,10 @@
   <script src="{{ static('js/theme-init.js') }}"></script>
   <script src="{{ static('vendor/htmx.min.js') }}" defer></script>
   <script src="{{ static('js/app.js') }}" defer></script>
+  {% block head %}{% endblock %}
   <script src="{{ static('vendor/alpine.min.js') }}" defer></script>
 </head>
-<body class="h-full bg-surface-50 text-ink-900 antialiased dark:bg-surface-950 dark:text-ink-100"
+<body class="app-bg h-full text-ink-900 antialiased dark:text-ink-100"
       hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}'>
   <a href="#main" class="skip-link">{{ _("a11y.skip_to_content") }}</a>
   {% block body %}{% endblock %}

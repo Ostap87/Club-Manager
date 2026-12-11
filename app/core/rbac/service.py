@@ -51,7 +51,13 @@ class PermissionService:
         resource_key, action = parse_permission(permission)
         res = resources.get(resource_key)
         admin_only = res.admin_only if res else True  # unknown resources: admin only
-        return decide(self.actor.role, self.level(resource_key), action, admin_only=admin_only)
+        return decide(
+            self.actor.role,
+            self.level(resource_key),
+            action,
+            admin_only=admin_only,
+            exportable=res.exportable if res else False,
+        )
 
     def can(self, permission: str) -> bool:
         return self.decision(permission) == Decision.ALLOW

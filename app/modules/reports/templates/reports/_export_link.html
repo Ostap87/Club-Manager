@@ -1,0 +1,2 @@
+{% from "core/partials/_icons.html" import icon %}
+<a class="btn btn-primary" id="export-link" href="/reports/export.csv?{{ csv_query }}"{% if oob %} hx-swap-oob="true"{% endif %}>{{ icon("download", "size-4") }}{{ _("reports.export_csv") }}</a>

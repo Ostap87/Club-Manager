@@ -5,7 +5,7 @@
         hx-vals='{{ {"user_id": user_id, "resource": resource}|tojson }}'>
   {% for lvl in levels %}
   {% if lvl != "propose" or supports_propose %}
-  <option value="{{ lvl }}"{% if lvl == (level.value if level.value is defined else level) %} selected{% endif %}>{{ _("level." ~ lvl) }}</option>
+  <option value="{{ lvl }}"{% if lvl == (level.value if level.value is defined else level) %} selected{% endif %}>{{ _((level_labels or {}).get(lvl, "level." ~ lvl)) }}</option>
   {% endif %}
   {% endfor %}
 </select>

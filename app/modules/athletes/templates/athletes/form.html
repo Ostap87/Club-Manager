@@ -1,0 +1,226 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
+{% set invalid = errors.get(name) %}
+<div>
+  <label class="label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
+  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ v.get(name) or '' }}"
+         {%- if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}
+         {%- if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}
+         {%- if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %} {{ attrs|safe }}>
+  {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
+  {{ field_error(errors, name) }}
+</div>
+{%- endmacro %}
+{% macro group_badge(key) -%}
+{% if groups.get(key) == "propose" %}<span class="badge badge-warning ml-auto">{{ _("athletes.form.needs_approval") }}</span>{% endif %}
+{%- endmacro %}
+
+{% block title %}{{ _("athletes.new") if athlete is none else _("athletes.edit_title", name=athlete.short_name) }}{% endblock %}
+{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script>{% endblock %}
+{% block breadcrumbs %}
+<nav class="breadcrumb" aria-label="{{ _('common.breadcrumbs') }}">
+  <a href="/athletes">{{ _("nav.athletes") }}</a>{{ icon("chevron-right") }}
+  {% if athlete %}<a href="/athletes/{{ athlete.id }}">{{ athlete.short_name }}</a>{{ icon("chevron-right") }}{% endif %}
+</nav>
+{% endblock %}
+{% block heading %}{{ _("athletes.new") if athlete is none else _("athletes.edit_title", name=athlete.short_name) }}{% endblock %}
+{% block content %}
+{% set create = athlete is none %}
+{% set g_core = groups.get("athlete.core", "deny") %}
+{% set g_contacts = groups.get("athlete.contacts", "deny") %}
+{% set g_notes = groups.get("athlete.notes", "deny") %}
+{% set g_docs = groups.get("athlete.documents", "deny") %}
+{% set g_weight = groups.get("athlete.weight", "deny") %}
+{% if any_propose %}
+<div class="alert alert-info mb-5">{{ icon("info") }}<p>{{ _("athletes.form.propose_notice") }}</p></div>
+{% endif %}
+{% if errors %}
+<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("athletes.form.has_errors") }}</p></div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" novalidate
+      action="{{ '/athletes/new' if create else '/athletes/' ~ athlete.id ~ '/edit' }}"
+      x-data='minorRule({{ (v.get("birth_date") or "")|tojson }}, {{ adult_cutoff|tojson }})'
+      class="grid gap-6 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,4fr)]">
+  {{ csrf() }}
+
+  {# ---------------- Photo ---------------- #}
+  <aside class="space-y-3">
+    {% if g_core != "deny" %}
+    <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
+      <p class="label">{{ _("athletes.field.photo") }}</p>
+      <div x-ref="viewport" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
+           class="dropzone relative aspect-square cursor-pointer touch-none overflow-hidden p-0 select-none"
+           :class="{ 'dropzone-active': dragging, 'cursor-move': isNew }"
+           @click="if (!isNew) browse()" @keydown.enter.prevent="browse()" @keydown="key($event)"
+           @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="drop($event)"
+           @wheel="wheel($event)" @pointerdown="down($event)" @pointermove="move($event)" @pointerup="up()" @pointercancel="up()">
+        <template x-if="url">
+          <img :src="url" alt="" draggable="false" @load="if (isNew) loaded($event)"
+               class="pointer-events-none max-w-none"
+               :class="isNew ? 'absolute left-0 top-0 origin-top-left' : 'size-full object-cover'"
+               :style="isNew ? imgStyle() : {}">
+        </template>
+        <div x-show="!url" class="grid size-full place-items-center p-4 text-center text-sm text-ink-500 dark:text-ink-400">
+          <div class="space-y-2">
+            <span class="mx-auto grid size-12 place-items-center rounded-2xl bg-accent-500/10 text-accent-600 dark:text-accent-300">{{ icon("camera", "size-6") }}</span>
+            <p>{{ _("athletes.form.photo_drop") }}</p>
+            <p class="text-xs">{{ _("athletes.form.photo_limits", mb=settings.max_upload_mb) }}</p>
+          </div>
+        </div>
+        <div x-show="isNew" class="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-white/70"></div>
+      </div>
+      <input type="file" name="photo" x-ref="file" accept="image/jpeg,image/png,image/webp,image/heic" class="sr-only" tabindex="-1" @change="pick($event.target.files)">
+      <input type="hidden" name="crop_x" :value="cropX">
+      <input type="hidden" name="crop_y" :value="cropY">
+      <input type="hidden" name="crop_size" :value="cropSize">
+      {% if not create %}<input type="hidden" name="photo_remove" :value="removed ? '1' : ''">{% endif %}
+
+      <div x-show="isNew" x-cloak class="mt-3 flex items-center gap-2">
+        <button type="button" class="btn-icon" @click="setZoom(zoom / 1.2)" aria-label="{{ _('athletes.form.zoom_out') }}">{{ icon("zoom-out", "size-4") }}</button>
+        <input type="range" min="1" max="4" step="0.01" class="w-full accent-[var(--color-accent-500)]" :value="zoom" @input="setZoom(+$event.target.value)" aria-label="{{ _('athletes.form.zoom') }}">
+        <button type="button" class="btn-icon" @click="setZoom(zoom * 1.2)" aria-label="{{ _('athletes.form.zoom_in') }}">{{ icon("zoom-in", "size-4") }}</button>
+      </div>
+      <p x-show="isNew" x-cloak class="field-hint">{{ _("athletes.form.crop_hint") }}</p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary btn-sm" @click="browse()">{{ icon("upload", "size-4") }}<span x-show="url">{{ _("athletes.form.photo_change") }}</span><span x-show="!url">{{ _("athletes.form.photo_choose") }}</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" x-show="isNew" x-cloak @click="clear()">{{ _("common.cancel") }}</button>
+        {% if not create and photo_url %}
+        <button type="button" class="btn btn-ghost btn-sm text-rose-600" x-show="!isNew && url" @click="remove()">{{ icon("trash", "size-4") }}{{ _("athletes.form.photo_remove") }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" x-show="removed" x-cloak @click="clear()">{{ icon("restore", "size-4") }}{{ _("common.cancel") }}</button>
+        {% endif %}
+      </div>
+      {{ field_error(errors, "photo") }}
+      {% if g_core == "propose" %}<p class="field-hint">{{ _("athletes.form.needs_approval") }}</p>{% endif %}
+    </div>
+    {% endif %}
+  </aside>
+
+  <div class="min-w-0 space-y-6">
+    {# ---------------- Core ---------------- #}
+    {% if g_core != "deny" %}
+    <section class="card p-5" aria-labelledby="g-core">
+      <h2 id="g-core" class="card-title mb-4">{{ icon("user", "size-5") }}{{ _("athletes.section.personal") }}{{ group_badge("athlete.core") }}</h2>
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {{ field("last_name", _("athletes.field.last_name"), required=True, autocomplete="off", maxlength=100) }}
+        {{ field("first_name", _("athletes.field.first_name"), required=True, autocomplete="off", maxlength=100) }}
+        {{ field("patronymic", _("athletes.field.patronymic"), autocomplete="off", maxlength=100) }}
+        {{ field("nickname", _("athletes.field.nickname"), autocomplete="off", maxlength=100) }}
+        <div>
+          <label class="label" for="f-birth_date">{{ _("athletes.field.birth_date") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
+          <input class="input{% if errors.get('birth_date') %} input-invalid{% endif %}" id="f-birth_date" name="birth_date" type="date" required
+                 max="{{ today }}" x-model="birth" value="{{ v.get('birth_date') or '' }}"{% if errors.get('birth_date') %} aria-invalid="true" aria-describedby="birth_date-error"{% endif %}>
+          <p class="field-hint" x-show="minor" x-cloak><span class="badge badge-accent">{{ _("athletes.minor") }}</span></p>
+          {{ field_error(errors, "birth_date") }}
+        </div>
+        <div>
+          <label class="label" for="f-sex">{{ _("athletes.field.sex") }}</label>
+          <select class="input" id="f-sex" name="sex">
+            <option value="">—</option>
+            {% for s in sexes %}<option value="{{ s }}"{% if v.get("sex") == s %} selected{% endif %}>{{ _("athletes.sex." ~ s) }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "sex") }}
+        </div>
+        <div>
+          <label class="label" for="f-status">{{ _("athletes.field.status") }}</label>
+          <select class="input" id="f-status" name="status">
+            {% for s in statuses %}<option value="{{ s }}"{% if v.get("status") == s %} selected{% endif %}>{{ _("athletes.status." ~ s) }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "status") }}
+        </div>
+        {{ field("joined_date", _("athletes.field.joined_date"), type="date", attrs='max="' ~ today ~ '"') }}
+        {{ field("weight_class_target", _("athletes.field.weight_class_target"), maxlength=32, hint=_("athletes.form.weight_class_hint")) }}
+      </div>
+
+      <fieldset class="mt-5">
+        <legend class="label">{{ _("athletes.field.disciplines") }}</legend>
+        <div class="flex flex-wrap gap-2">
+          {% for d in disciplines %}
+          <label class="pill cursor-pointer">
+            <input type="checkbox" class="sr-only" name="disciplines" value="{{ d.id }}"{% if d.id in (v.get("disciplines") or []) %} checked{% endif %}>
+            <span class="dot dot-{{ d.color }}"></span>{{ d.name }}
+          </label>
+          {% endfor %}
+        </div>
+        <p class="field-hint">{{ _("athletes.form.disciplines_hint") }}</p>
+        {{ field_error(errors, "disciplines") }}
+      </fieldset>
+    </section>
+    {% endif %}
+
+    {% if create and g_weight != "deny" %}
+    <section class="card p-5" aria-labelledby="g-weight">
+      <h2 id="g-weight" class="card-title mb-4">{{ icon("scale", "size-5") }}{{ _("athletes.section.weight") }}{{ group_badge("athlete.weight") }}</h2>
+      <div class="grid gap-4 sm:grid-cols-3">
+        {{ field("weight_kg", _("athletes.field.weight_kg"), type="number", attrs='step="0.1" min="10" max="300" inputmode="decimal"', hint=_("athletes.form.weight_hint")) }}
+      </div>
+    </section>
+    {% endif %}
+
+    {# ---------------- Contacts + emergency ---------------- #}
+    {% if g_contacts != "deny" %}
+    <section class="card p-5" aria-labelledby="g-contacts">
+      <h2 id="g-contacts" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("athletes.section.contacts") }}{{ group_badge("athlete.contacts") }}</h2>
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {{ field("phone", _("athletes.field.phone"), type="tel", autocomplete="off", hint=_("athletes.form.phone_hint")) }}
+        {{ field("email", _("athletes.field.email"), type="email", autocomplete="off") }}
+        {{ field("address", _("athletes.field.address"), autocomplete="off", maxlength=500) }}
+      </div>
+
+      <div class="mt-5 rounded-2xl border p-4 transition-colors"
+           :class="minor ? 'border-rose-300 bg-rose-50/60 dark:border-rose-500/40 dark:bg-rose-500/8' : 'border-black/6 dark:border-white/8'">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <h3 class="flex items-center gap-2 font-medium">{{ icon("heart", "size-4") }}{{ _("athletes.section.emergency") }}</h3>
+          <span class="badge badge-danger" x-show="minor" x-cloak>{{ _("athletes.emergency_required") }}</span>
+          <span class="text-xs text-ink-500" x-show="!minor">{{ _("athletes.form.emergency_optional") }}</span>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          {{ field("emergency_name", _("athletes.field.emergency_name"), autocomplete="off", maxlength=200, attrs=':required="minor"') }}
+          {{ field("emergency_relationship", _("athletes.field.emergency_relationship"), autocomplete="off", maxlength=100) }}
+          {{ field("emergency_phone", _("athletes.field.emergency_phone"), type="tel", autocomplete="off", attrs=':required="minor"') }}
+        </div>
+      </div>
+    </section>
+    {% else %}
+    <div class="alert alert-warning" x-show="minor" x-cloak>{{ icon("alert") }}<p>{{ _("athletes.form.minor_needs_contacts") }}</p></div>
+    {% endif %}
+
+    {# ---------------- Guardian consent (minors) ---------------- #}
+    {% if g_docs != "deny" %}
+    <section class="card p-5" aria-labelledby="g-docs" x-show="minor || {{ 'true' if v.get('consent_given') else 'false' }}" x-cloak>
+      <h2 id="g-docs" class="card-title mb-1">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}{{ group_badge("athlete.documents") }}</h2>
+      <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.form.consent_hint") }}</p>
+      <div class="grid items-start gap-4 sm:grid-cols-3">
+        <label class="flex items-center gap-3 pt-7 text-sm font-medium">
+          <input type="checkbox" class="switch" name="consent_given" value="true"{% if v.get("consent_given") %} checked{% endif %}>
+          {{ _("athletes.field.consent_given") }}
+        </label>
+        {{ field("consent_date", _("athletes.field.consent_date"), type="date", attrs='max="' ~ today ~ '"') }}
+        <div>
+          <label class="label" for="f-consent_doc">{{ _("athletes.field.consent_doc") }}</label>
+          <input class="input file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300" id="f-consent_doc" name="consent_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+          {% if athlete and athlete.consent_doc_key %}<p class="field-hint">{{ _("athletes.document_attached") }}</p>{% endif %}
+          {{ field_error(errors, "consent_doc") }}
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if g_notes != "deny" %}
+    <section class="card p-5" aria-labelledby="g-notes">
+      <h2 id="g-notes" class="card-title mb-4">{{ icon("clipboard", "size-5") }}{{ _("athletes.field.notes") }}{{ group_badge("athlete.notes") }}</h2>
+      <label class="sr-only" for="f-notes">{{ _("athletes.field.notes") }}</label>
+      <textarea class="input min-h-28" id="f-notes" name="notes" rows="4" maxlength="10000">{{ v.get("notes") or "" }}</textarea>
+      {{ field_error(errors, "notes") }}
+    </section>
+    {% endif %}
+
+    <div class="glass sticky bottom-4 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl p-3">
+      <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
+      <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

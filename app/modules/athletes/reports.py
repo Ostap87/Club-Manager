@@ -1,0 +1,339 @@
+"""The "athletes" report dataset (M2 filters). Other modules extend it through the
+``report.extension`` point (belts, results, documents...)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import Select, select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.i18n import Translator
+from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, RunContext
+from app.modules.athletes import queries
+from app.modules.athletes.domain import AGE_GROUPS, age_group, age_on, format_phone, is_minor
+from app.modules.athletes.models import Athlete, AthleteStatus, Attire
+from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, NOTES, WEIGHT, DisciplineService
+
+G_PROFILE = "athletes.report.group.profile"
+G_TRAINING = "athletes.report.group.training"
+
+
+def _query(_session: Session, ctx: ClubContext) -> Select[Any]:
+    return (
+        select(Athlete)
+        .where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None))
+        .order_by(Athlete.sort_name)
+    )
+
+
+def _discipline_options(
+    session: Session, ctx: ClubContext, _t: Translator
+) -> list[tuple[str, str]]:
+    return [(d.id, d.name) for d in DisciplineService(session, ctx).list()]
+
+
+def _attire_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [(a.value, t.gettext(f"athletes.attire.{a.value}")) for a in Attire]
+
+
+def _age_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [(g.key, t.gettext(g.label_key)) for g in AGE_GROUPS]
+
+
+def _status_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [(s.value, t.gettext(f"athletes.status.{s.value}")) for s in AthleteStatus]
+
+
+def _minor(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    cond = queries.minor_cond(rc.today)
+    return stmt.where(cond if value == "yes" else ~cond)
+
+
+def _consent(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    return stmt.where(queries.minor_cond(rc.today), Athlete.consent_given.is_(False))
+
+
+def _consent_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [("missing", t.gettext("athletes.consent_missing"))]
+
+
+def _weight(stmt: Select[Any], value: Any, _rc: RunContext) -> Select[Any]:
+    lo, hi = value
+    if lo is not None:
+        stmt = stmt.where(Athlete.current_weight_kg >= lo)
+    if hi is not None:
+        stmt = stmt.where(Athlete.current_weight_kg <= hi)
+    return stmt
+
+
+STATUS_COLORS = {"active": "emerald", "paused": "amber", "left": "slate"}
+
+
+def _age(a: Athlete, rc: RunContext) -> int:
+    return age_on(a.birth_date, rc.today)
+
+
+FILTERS = [
+    ReportFilter(
+        "q",
+        "athletes.filter.search",
+        "text",
+        CORE,
+        lambda s, v, rc: s.where(queries.search(v)),
+        None,
+        G_PROFILE,
+        order=1,
+    ),
+    ReportFilter(
+        "discipline",
+        "athletes.field.disciplines",
+        "multi",
+        CORE,
+        lambda s, v, rc: s.where(queries.has_disciplines(v)),
+        _discipline_options,
+        G_TRAINING,
+        order=10,
+    ),
+    ReportFilter(
+        "attire",
+        "athletes.filter.attire",
+        "choice",
+        CORE,
+        lambda s, v, rc: s.where(queries.has_attire(v)),
+        _attire_options,
+        G_TRAINING,
+        order=20,
+    ),
+    ReportFilter(
+        "weight",
+        "athletes.field.current_weight",
+        "range",
+        WEIGHT,
+        _weight,
+        group=G_TRAINING,
+        unit="athletes.unit.kg",
+        order=30,
+    ),
+    ReportFilter(
+        "age_group",
+        "athletes.filter.age_group",
+        "multi",
+        CORE,
+        lambda s, v, rc: s.where(queries.in_age_groups(v, rc.today)),
+        _age_options,
+        G_PROFILE,
+        order=40,
+    ),
+    ReportFilter("minor", "athletes.filter.minor", "bool", CORE, _minor, None, G_PROFILE, order=50),
+    ReportFilter(
+        "consent",
+        "athletes.field.consent_given",
+        "choice",
+        DOCUMENTS,
+        _consent,
+        _consent_options,
+        G_PROFILE,
+        order=70,
+    ),
+    ReportFilter(
+        "status",
+        "athletes.field.status",
+        "multi",
+        CORE,
+        lambda s, v, rc: s.where(Athlete.status.in_(v)),
+        _status_options,
+        G_PROFILE,
+        order=60,
+    ),
+]
+
+
+def _col(
+    key: str,
+    label: str,
+    resource: str,
+    fn: Any,
+    kind: Any = "text",
+    default: bool = False,
+    order: int = 100,
+) -> ReportColumn:
+    return ReportColumn(key, label, resource, fn, kind, default, order)
+
+
+COLUMNS = [
+    _col(
+        "name",
+        "athletes.field.full_name",
+        CORE,
+        lambda a, rc: Link(a.full_name, f"/athletes/{a.id}"),
+        "link",
+        True,
+        1,
+    ),
+    _col("last_name", "athletes.field.last_name", CORE, lambda a, rc: a.last_name, order=2),
+    _col("first_name", "athletes.field.first_name", CORE, lambda a, rc: a.first_name, order=3),
+    _col("patronymic", "athletes.field.patronymic", CORE, lambda a, rc: a.patronymic, order=4),
+    _col("nickname", "athletes.field.nickname", CORE, lambda a, rc: a.nickname, order=5),
+    _col(
+        "birth_date",
+        "athletes.field.birth_date",
+        CORE,
+        lambda a, rc: a.birth_date,
+        "date",
+        order=10,
+    ),
+    _col("age", "athletes.field.age", CORE, _age, "number", True, 11),
+    _col(
+        "age_group",
+        "athletes.filter.age_group",
+        CORE,
+        lambda a, rc: rc.t.gettext(age_group(a.birth_date, rc.today).label_key),
+        order=12,
+    ),
+    _col(
+        "minor",
+        "athletes.filter.minor",
+        CORE,
+        lambda a, rc: is_minor(a.birth_date, rc.today),
+        "badge",
+        order=13,
+    ),
+    _col(
+        "sex",
+        "athletes.field.sex",
+        CORE,
+        lambda a, rc: rc.t.gettext(f"athletes.sex.{a.sex}") if a.sex else None,
+        order=14,
+    ),
+    _col(
+        "disciplines",
+        "athletes.field.disciplines",
+        CORE,
+        lambda a, rc: [Chip(d.name, d.color) for d in a.disciplines],
+        "chips",
+        True,
+        20,
+    ),
+    _col(
+        "status",
+        "athletes.field.status",
+        CORE,
+        lambda a, rc: Chip(
+            rc.t.gettext(f"athletes.status.{a.status}"), STATUS_COLORS.get(a.status, "muted")
+        ),
+        "badge",
+        True,
+        21,
+    ),
+    _col(
+        "weight",
+        "athletes.field.current_weight",
+        WEIGHT,
+        lambda a, rc: a.current_weight_kg,
+        "number",
+        True,
+        30,
+    ),
+    _col(
+        "weight_class",
+        "athletes.field.weight_class_target",
+        CORE,
+        lambda a, rc: a.weight_class_target,
+        order=31,
+    ),
+    _col(
+        "joined", "athletes.field.joined_date", CORE, lambda a, rc: a.joined_date, "date", order=32
+    ),
+    _col(
+        "phone",
+        "athletes.field.phone",
+        CONTACTS,
+        lambda a, rc: format_phone(a.phone),
+        default=True,
+        order=40,
+    ),
+    _col("email", "athletes.field.email", CONTACTS, lambda a, rc: a.email, order=41),
+    _col("address", "athletes.field.address", CONTACTS, lambda a, rc: a.address, order=42),
+    _col(
+        "emergency",
+        "athletes.field.emergency_name",
+        CONTACTS,
+        lambda a, rc: a.emergency_name,
+        order=43,
+    ),
+    _col(
+        "emergency_phone",
+        "athletes.field.emergency_phone",
+        CONTACTS,
+        lambda a, rc: format_phone(a.emergency_phone),
+        order=44,
+    ),
+    _col(
+        "consent",
+        "athletes.field.consent_given",
+        DOCUMENTS,
+        lambda a, rc: a.consent_given if is_minor(a.birth_date, rc.today) else None,
+        "badge",
+        order=50,
+    ),
+    _col("notes", "athletes.field.notes", NOTES, lambda a, rc: a.notes, order=60),
+]
+
+DATASET = Dataset(
+    key="athletes",
+    label_key="athletes.report.dataset",
+    resource=CORE,
+    query=_query,
+    row_id=lambda a: a.id,
+    filters=FILTERS,
+    columns=COLUMNS,
+    row_url=lambda a: f"/athletes/{a.id}",
+    icon="users",
+)
+
+
+EXPORT_COLUMNS = frozenset(
+    {
+        "last_name",
+        "first_name",
+        "patronymic",
+        "birth_date",
+        "age",
+        "disciplines",
+        "status",
+        "weight",
+        "phone",
+        "email",
+        "emergency",
+        "emergency_phone",
+        "consent",
+        "joined",
+    }
+)
+
+
+def report_filters(f: queries.AthleteFilter) -> dict[str, Any]:
+    """Translate the athletes-list filter into report-dataset filter values."""
+    out: dict[str, Any] = {}
+    if f.q:
+        out["q"] = f.q
+    if f.disciplines:
+        out["discipline"] = list(f.disciplines)
+    if f.attire:
+        out["attire"] = f.attire
+    if f.age_groups:
+        out["age_group"] = list(f.age_groups)
+    if f.minor:
+        out["minor"] = f.minor
+    if f.statuses:
+        out["status"] = list(f.statuses)
+    if f.weight_min is not None or f.weight_max is not None:
+        out["weight"] = [
+            None if f.weight_min is None else float(f.weight_min),
+            None if f.weight_max is None else float(f.weight_max),
+        ]
+    if f.consent_missing:
+        out["consent"] = "missing"
+    return out

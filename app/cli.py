@@ -29,11 +29,13 @@ from app.core.context import Actor, ClubContext
 from app.core.db import init_db
 from app.core.models import Club, Role, User, UserClub
 from app.core.modules.registry import registry
+from app.core.storage import configure_storage
 
 
 def _session(settings: Settings) -> Session:
     db = init_db(settings.db_url)
     install_audit_hooks()
+    configure_storage(settings)
     registry.load(settings.modules)
     session = db.session()
     bind_actor(session, Actor(None, "cli", None, None))

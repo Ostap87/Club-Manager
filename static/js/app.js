@@ -38,6 +38,7 @@
 
   // ---- Theme toggle ------------------------------------------------------------------
   document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-print]")) { window.print(); return; }
     var btn = e.target.closest("[data-theme-toggle]");
     if (!btn) return;
     var dark = !document.documentElement.classList.contains("dark");

@@ -43,7 +43,7 @@
         <th scope="row" class="sticky left-0 z-10 font-normal">{{ _(r.resource.label_key) }}</th>
         {% for c in coaches %}
         <td class="text-center">
-          {% with user_id=c.id, resource=r.resource.key, level=grants.get((c.id, r.resource.key), Level.NONE), supports_propose=r.resource.supports_propose %}
+          {% with user_id=c.id, resource=r.resource.key, level=grants.get((c.id, r.resource.key), Level.NONE), supports_propose=r.resource.supports_propose, level_labels=dict(r.resource.level_labels) %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>

@@ -215,6 +215,7 @@ def permissions_set(
         level=lvl,
         levels=LEVELS,
         supports_propose=res.supports_propose if res else False,
+        level_labels=dict(res.level_labels) if res else {},
     )
     return page.toast(response, "admin.permissions.saved")
 
@@ -304,6 +305,7 @@ def audit_page(
             "password_reset",
             "approve",
             "reject",
+            "propose",
             "export",
             "backup",
         ],

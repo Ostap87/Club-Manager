@@ -135,6 +135,43 @@ class ModuleSetting(IdMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class ChangeStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class ChangeRequest(IdMixin, Base):
+    """A proposed create/update awaiting admin approval (coach "propose" level).
+
+    ``payload`` holds the proposed JSON-safe field values, ``before`` the values at the
+    time of the proposal (to detect conflicting edits). Modules interpret both through a
+    registered :class:`app.core.changes.ChangeHandler`. Explicitly audited by the service.
+    """
+
+    __tablename__ = "change_request"
+    __table_args__ = (
+        Index("ix_change_request_club_status", "club_id", "status"),
+        Index("ix_change_request_entity", "entity_type", "entity_id"),
+    )
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    entity_type: Mapped[str] = mapped_column(String(64))
+    entity_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    action: Mapped[str] = mapped_column(String(16))  # create | update
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    before: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    summary: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default=ChangeStatus.PENDING.value)
+    requested_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    requested_by_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    decided_by_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class AuditLog(IdMixin, Base):
     """Append-only. DB triggers reject UPDATE/DELETE (see the core migration)."""
 

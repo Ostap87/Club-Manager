@@ -1,0 +1,89 @@
+"""Change handler contract implemented by modules."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.i18n import Translator
+from app.core.models import ChangeRequest
+from app.core.modules.registry import registry
+
+
+@dataclass(frozen=True)
+class DiffRow:
+    field: str
+    label: str
+    before: str  # value when the change was proposed
+    current: str  # value now
+    proposed: str
+
+    @property
+    def conflict(self) -> bool:
+        return self.before != self.current
+
+    @property
+    def changed(self) -> bool:
+        return self.current != self.proposed
+
+
+class ChangeHandler(ABC):
+    """Interprets the JSON payload of change requests for one entity type."""
+
+    entity_type: str
+    label_key: str  # i18n key of the entity kind, e.g. "athletes.entity"
+
+    @abstractmethod
+    def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        """Human title of the target, e.g. the athlete's full name."""
+
+    @abstractmethod
+    def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
+        """Current JSON-safe values of the payload fields (empty for creates)."""
+
+    @abstractmethod
+    def field_label_key(self, field: str) -> str: ...
+
+    def format_value(
+        self, session: Session, ctx: ClubContext, field: str, value: Any, t: Translator
+    ) -> str:
+        if value is None or value == "" or value == []:
+            return "—"
+        if isinstance(value, bool):
+            return t.gettext("common.yes" if value else "common.no")
+        if isinstance(value, list):
+            return ", ".join(str(v) for v in value)
+        return str(value)
+
+    @abstractmethod
+    def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        """Apply the payload as ``ctx.actor`` (an admin). Returns the entity id.
+        Raise :class:`app.core.errors.ValidationFailed` when it no longer validates."""
+
+    def url(self, cr: ChangeRequest) -> str | None:
+        return None
+
+    def discard(  # noqa: B027 - optional hook
+        self, session: Session, ctx: ClubContext, cr: ChangeRequest
+    ) -> None:
+        """Hook for rejected proposals, e.g. to delete a pending uploaded file."""
+
+
+class HandlerRegistry:
+    """Handlers are contributed by modules through the ``change.handler`` extension point
+    (``ModuleSpec.extensions``), so they follow the loaded module set automatically."""
+
+    POINT = "change.handler"
+
+    def get(self, entity_type: str) -> ChangeHandler | None:
+        for _module, h in registry.extensions(self.POINT):
+            if isinstance(h, ChangeHandler) and h.entity_type == entity_type:
+                return h
+        return None
+
+
+handlers = HandlerRegistry()

@@ -1,0 +1,167 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("nav.reports") }}{% endblock %}
+{% block heading %}{{ _("nav.reports") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("reports.subtitle") }}</p>{% endblock %}
+{% block actions %}
+{% if can_save %}
+<div class="relative" x-data="{ open: false }" @keydown.escape.window="open = false">
+  <button type="button" class="btn btn-secondary" @click="open = !open; $nextTick(() => open && $refs.name.focus())" :aria-expanded="open" aria-controls="save-form">
+    {{ icon("save", "size-4") }}{{ _("reports.template.save") }}
+  </button>
+  <form id="save-form" method="post" action="/reports/templates" x-show="open" x-cloak x-transition.origin.top.right
+        @click.outside="open = false"
+        class="glass absolute right-0 top-full z-30 mt-2 w-80 space-y-3 rounded-[var(--radius-card)] p-4 shadow-xl">
+    {{ csrf() }}
+    <input type="hidden" name="state" id="report-state" value="{{ save_query }}">
+    <div>
+      <label class="label" for="tpl-name">{{ _("reports.template.name") }}</label>
+      <input class="input" id="tpl-name" name="name" x-ref="name" required maxlength="120" value="{{ tpl.name if tpl else '' }}" placeholder="{{ _('reports.template.name_placeholder') }}">
+    </div>
+    <div>
+      <label class="label" for="tpl-desc">{{ _("reports.template.description") }}</label>
+      <input class="input" id="tpl-desc" name="description" maxlength="500" value="{{ tpl.description or '' if tpl else '' }}">
+    </div>
+    <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("reports.template.save_hint") }}</p>
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost btn-sm" @click="open = false">{{ _("common.cancel") }}</button>
+      <button type="submit" class="btn btn-primary btn-sm">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% if can_export %}
+{% include "reports/_export_link.html" %}
+{% endif %}
+{% endblock %}
+{% block content %}
+{# Hidden forms for template deletion (buttons inside the report form point here via form=""). #}
+{% if actor.is_admin %}
+{% for t in templates %}
+<form id="tpl-del-{{ t.id }}" method="post" action="/reports/templates/{{ t.id }}/delete" class="hidden"
+      data-confirm="{{ _('reports.template.delete_confirm', name=t.name) }}">{{ csrf() }}</form>
+{% endfor %}
+{% endif %}
+
+<form id="report-form" method="get" action="/reports"
+      hx-get="/reports" hx-target="#report-results" hx-push-url="true" hx-indicator="#report-results"
+      hx-trigger="change, input from:.report-text delay:400ms, submit"
+      class="grid gap-6 xl:grid-cols-[18rem_1fr]">
+  <input type="hidden" name="ds" value="{{ ds.key }}">
+
+  {# ---- Filters ---- #}
+  <aside class="glass h-fit space-y-5 rounded-[var(--radius-card)] p-5 xl:sticky xl:top-6" aria-label="{{ _('reports.filters') }}">
+    {% if datasets|length > 1 %}
+    <div>
+      <p class="label">{{ _("reports.dataset") }}</p>
+      <div class="flex flex-wrap gap-1.5">
+        {% for d in datasets %}
+        <a href="/reports?ds={{ d.key }}" class="pill{% if d.key == ds.key %} pill-active{% endif %}">{{ icon(d.spec.icon, "size-3.5") }}{{ _(d.spec.label_key) }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="flex items-center justify-between">
+      <h2 class="section-title">{{ icon("filter", "size-4") }}{{ _("reports.filters") }}</h2>
+      {% if active_filters %}<a href="/reports?ds={{ ds.key }}" class="text-xs font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("reports.reset") }}</a>{% endif %}
+    </div>
+
+    {% for group_key, filters in filter_groups %}
+    <section class="space-y-4">
+      <h3 class="text-[0.7rem] font-semibold uppercase tracking-wider text-ink-400">{{ _(group_key) }}</h3>
+      {% for f in filters %}
+      {% set val = state.filters.get(f.key) %}
+      {% set name = "f." ~ f.key %}
+      {% if f.kind == "text" %}
+      <div class="relative">
+        <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-400">{{ icon("search", "size-4") }}</span>
+        <input class="input report-text pl-9" type="search" name="{{ name }}" value="{{ val or '' }}" autocomplete="off"
+               placeholder="{{ _(f.label_key) }}" aria-label="{{ _(f.label_key) }}">
+      </div>
+      {% elif f.kind == "multi" %}
+      <fieldset>
+        <legend class="label">{{ _(f.label_key) }}</legend>
+        <div class="flex flex-wrap gap-1.5">
+          {% for v, label in options.get(f.key, []) %}
+          <label class="pill">
+            <input type="checkbox" class="sr-only" name="{{ name }}" value="{{ v }}"{% if val and v in val %} checked{% endif %}>{{ label }}
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% elif f.kind in ("choice", "bool") %}
+      {% set opts = options.get(f.key, []) if f.kind == "choice" else [("yes", _("common.yes")), ("no", _("common.no"))] %}
+      <fieldset>
+        <legend class="label">{{ _(f.label_key) }}</legend>
+        <div class="segmented w-full">
+          {% for v, label in [("", _("reports.any"))] + opts %}
+          <label class="segmented-item flex-1 cursor-pointer justify-center">
+            <input type="radio" class="sr-only" name="{{ name }}" value="{{ v }}"{% if (val or "") == v %} checked{% endif %}>{{ label }}
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% elif f.kind == "range" %}
+      <fieldset>
+        <legend class="label">{{ _(f.label_key) }}{% if f.unit %}, {{ _(f.unit) }}{% endif %}</legend>
+        <div class="flex items-center gap-2">
+          <input class="input" type="number" inputmode="decimal" step="0.1" name="{{ name }}.min" value="{{ val[0] if val and val[0] is not none else '' }}" placeholder="{{ _('reports.from') }}" aria-label="{{ _(f.label_key) }} — {{ _('reports.from') }}">
+          <span class="text-ink-400">–</span>
+          <input class="input" type="number" inputmode="decimal" step="0.1" name="{{ name }}.max" value="{{ val[1] if val and val[1] is not none else '' }}" placeholder="{{ _('reports.to') }}" aria-label="{{ _(f.label_key) }} — {{ _('reports.to') }}">
+        </div>
+      </fieldset>
+      {% endif %}
+      {% endfor %}
+    </section>
+    {% endfor %}
+    <noscript><button class="btn btn-primary w-full" type="submit">{{ _("reports.apply") }}</button></noscript>
+  </aside>
+
+  {# ---- Templates, columns, preview ---- #}
+  <div class="min-w-0 space-y-4">
+    <section class="card space-y-3" aria-labelledby="tpl-title">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="tpl-title" class="section-title">{{ icon("star", "size-4") }}{{ _("reports.templates") }}</h2>
+        {% if tpl %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("reports.template.loaded", name=tpl.name) }}</span>{% endif %}
+      </div>
+      {% if templates %}
+      <ul class="flex flex-wrap gap-2">
+        {% for t in templates %}
+        <li class="pill gap-0 p-0 text-sm{% if tpl and tpl.id == t.id %} pill-active{% endif %}">
+          <a href="/reports?t={{ t.id }}" class="inline-flex items-center gap-1.5 rounded-full py-1.5 pl-3 {{ 'pr-1' if actor.is_admin else 'pr-3' }}" {% if t.description %}title="{{ t.description }}"{% endif %}>
+            {{ icon("table", "size-3.5") }}{{ t.name }}
+          </a>
+          {% if actor.is_admin %}
+          <button type="submit" form="tpl-del-{{ t.id }}" class="mr-1 grid size-5 place-items-center rounded-full opacity-50 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
+                  title="{{ _('reports.template.delete') }}" aria-label="{{ _('reports.template.delete') }}: {{ t.name }}">{{ icon("x", "size-3.5") }}</button>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("reports.templates.empty_save" if can_save else "reports.templates.empty") }}</p>
+      {% endif %}
+    </section>
+
+    <details class="card group" open>
+      <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
+        <span class="section-title">{{ icon("columns", "size-4") }}{{ _("reports.columns") }}</span>
+        <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("reports.columns.selected", n=chosen_columns|length, total=ds.columns|length) }}</span>
+      </summary>
+      <div class="mt-3 flex flex-wrap gap-1.5">
+        {% for c in ds.columns %}
+        <label class="pill">
+          <input type="checkbox" class="sr-only" name="c" value="{{ c.key }}"{% if c.key in chosen_columns %} checked{% endif %}>{{ _(c.label_key) }}
+        </label>
+        {% endfor %}
+      </div>
+    </details>
+
+    <div id="report-results" class="transition-opacity [&.htmx-request]:opacity-50" aria-live="polite">
+      {% include "reports/_preview.html" %}
+    </div>
+  </div>
+</form>
+{% endblock %}

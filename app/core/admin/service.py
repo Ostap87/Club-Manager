@@ -15,6 +15,7 @@ from app.core.auth.service import AuthService, normalize_username
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
+from app.core.errors import ValidationFailed
 from app.core.models import AuditLog, PermissionGrant, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import Level, Resource, resources
@@ -23,11 +24,7 @@ from app.core.rbac.service import PermissionDenied
 MANAGEABLE_ROLES = (Role.ADMIN, Role.COACH)
 USERNAME_ALLOWED = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
-
-class ValidationFailed(Exception):
-    def __init__(self, errors: dict[str, str]) -> None:
-        super().__init__(errors)
-        self.errors = errors
+__all__ = ["ValidationFailed"]
 
 
 @dataclass

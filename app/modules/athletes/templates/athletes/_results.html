@@ -1,0 +1,113 @@
+{% from "core/partials/_icons.html" import icon %}
+{% macro avatar(v, cls="size-10", text="text-sm") -%}
+{% if v.thumb_url %}
+<img src="{{ v.thumb_url }}" alt="" loading="lazy" class="{{ cls }} shrink-0 rounded-full object-cover ring-2 ring-white dark:ring-surface-800">
+{% else %}
+<span class="avatar {{ cls }} {{ text }}" aria-hidden="true">{{ v.a.initials }}</span>
+{% endif %}
+{%- endmacro %}
+{% macro status_badge(s) -%}
+<span class="badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(s, 'badge-muted') }}">{{ _("athletes.status." ~ s) }}</span>
+{%- endmacro %}
+
+{% if oob and can_export %}
+<a class="btn btn-secondary" id="export-link" hx-swap-oob="true" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
+{% endif %}
+
+<div class="mb-3 flex items-center justify-between text-sm text-ink-500 dark:text-ink-400">
+  <p>{{ ngettext("athletes.list.count", total) }}{% if f.active_count %} · {{ ngettext("athletes.filter.active", f.active_count) }}{% endif %}</p>
+</div>
+
+{% if not athletes %}
+<div class="card empty-state">
+  {{ icon("users") }}
+  <p>{{ _("athletes.list.empty_filtered") if (f.active_count or f.q) else _("athletes.list.empty") }}</p>
+  {% if can_create and not (f.active_count or f.q) and not f.deleted %}<a class="btn btn-primary mt-2" href="/athletes/new">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>{% endif %}
+</div>
+{% elif view == "table" %}
+<div class="card overflow-x-auto p-0">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("athletes.field.full_name") }}</th>
+        <th scope="col">{{ _("athletes.field.age") }}</th>
+        <th scope="col">{{ _("athletes.field.disciplines") }}</th>
+        {% if can_weight %}<th scope="col" class="text-right">{{ _("athletes.field.current_weight") }}</th>{% endif %}
+        {% if can_contacts %}<th scope="col" class="hidden 2xl:table-cell">{{ _("athletes.field.phone") }}</th>{% endif %}
+        <th scope="col">{{ _("athletes.field.status") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in athletes %}
+      <tr class="group">
+        <td>
+          <a href="/athletes/{{ v.id }}" class="flex items-center gap-3 font-medium hover:text-accent-700 dark:hover:text-accent-300">
+            {{ avatar(v, "size-9", "text-xs") }}
+            <span class="min-w-0">
+              <span class="block">{{ v.a.full_name }}</span>
+              {% if v.a.nickname %}<span class="block truncate text-xs font-normal text-ink-500">«{{ v.a.nickname }}»</span>{% endif %}
+              {% if can_contacts and v.phone %}<span class="block text-xs font-normal tabular-nums text-ink-500 2xl:hidden">{{ v.phone }}</span>{% endif %}
+            </span>
+          </a>
+        </td>
+        <td class="whitespace-nowrap tabular-nums">
+          {{ v.age }}
+          {% if v.minor %}<span class="badge badge-accent ml-1" title="{{ _('athletes.minor') }}">{{ _("athletes.minor_short") }}</span>{% endif %}
+          {% if v.consent_missing %}<span class="badge badge-warning ml-1" title="{{ _('athletes.consent_missing') }}">{{ icon("alert") }}</span>{% endif %}
+        </td>
+        <td><div class="flex flex-wrap gap-1">{% for c in v.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div></td>
+        {% if can_weight %}<td class="whitespace-nowrap text-right tabular-nums">{{ _("athletes.kg", value=v.a.current_weight_kg) if v.a.current_weight_kg is not none else "—" }}</td>{% endif %}
+        {% if can_contacts %}<td class="hidden whitespace-nowrap tabular-nums 2xl:table-cell">{% if v.phone %}<a href="tel:{{ v.a.phone }}" class="hover:underline">{{ v.phone }}</a>{% else %}—{% endif %}</td>{% endif %}
+        <td>{{ status_badge(v.a.status) }}{% if v.a.deleted_at %} <span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5" role="list">
+  {% for v in athletes %}
+  <li>
+    <a href="/athletes/{{ v.id }}" class="card card-hover group block overflow-hidden p-0">
+      <div class="relative aspect-square overflow-hidden bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500">
+        {% if v.thumb_url %}
+        <img src="{{ v.thumb_url }}" alt="" loading="lazy" class="size-full object-cover transition-transform duration-500 group-hover:scale-105">
+        {% else %}
+        <span class="grid size-full place-items-center text-4xl font-semibold tracking-tight text-white/90" aria-hidden="true">{{ v.a.initials }}</span>
+        {% endif %}
+        <div class="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 to-transparent"></div>
+        <div class="absolute left-2.5 top-2.5 flex gap-1">
+          {% if v.a.status != "active" %}{{ status_badge(v.a.status) }}{% endif %}
+          {% if v.a.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}
+        </div>
+        {% if v.consent_missing or v.emergency_missing %}
+        <span class="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-full bg-amber-400 text-amber-950 shadow" title="{{ _('athletes.consent_missing') if v.consent_missing else _('athletes.emergency_missing') }}">{{ icon("alert", "size-4") }}</span>
+        {% endif %}
+        <div class="absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2 text-white">
+          <span class="whitespace-nowrap text-sm font-medium tabular-nums drop-shadow">{{ ngettext("athletes.years", v.age) }}</span>
+          {% if can_weight and v.a.current_weight_kg is not none %}<span class="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold tabular-nums backdrop-blur">{{ _("athletes.kg", value=v.a.current_weight_kg) }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="space-y-2 p-3.5">
+        <div class="min-w-0">
+          <p class="truncate font-semibold leading-tight">{{ v.a.last_name }}</p>
+          <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ v.a.first_name }}{% if v.a.nickname %} · «{{ v.a.nickname }}»{% endif %}</p>
+        </div>
+        <div class="flex min-h-5 flex-wrap gap-1">
+          {% if v.minor %}<span class="badge badge-accent">{{ _("athletes.minor") }}</span>{% endif %}
+          {% for c in v.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}
+        </div>
+      </div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if pages > 1 %}
+<nav class="mt-5 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
+  {% if page_no > 1 %}<a class="btn btn-ghost btn-sm" href="{{ url(page=page_no - 1) }}" hx-get="{{ url(page=page_no - 1) }}" hx-target="#results" hx-push-url="true">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="text-sm text-ink-500">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
+  {% if page_no < pages %}<a class="btn btn-ghost btn-sm" href="{{ url(page=page_no + 1) }}" hx-get="{{ url(page=page_no + 1) }}" hx-target="#results" hx-push-url="true">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}

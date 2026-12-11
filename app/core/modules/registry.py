@@ -47,6 +47,17 @@ class DashboardWidget:
     width: int = 1  # grid columns spanned (1-3)
 
 
+@dataclass(frozen=True)
+class AdminTab:
+    """Extra tab in the admin area contributed by a module (e.g. discipline settings)."""
+
+    key: str
+    label_key: str
+    href: str
+    icon: str
+    order: int = 100
+
+
 @dataclass
 class ModuleSpec:
     name: str
@@ -55,6 +66,7 @@ class ModuleSpec:
     resources: list[Resource] = field(default_factory=list)
     nav: list[NavItem] = field(default_factory=list)
     widgets: list[DashboardWidget] = field(default_factory=list)
+    admin_tabs: list[AdminTab] = field(default_factory=list)
     api_router: APIRouter | None = None
     web_router: APIRouter | None = None
     models: str | None = None  # dotted path of the models module (for metadata/migrations)
@@ -62,6 +74,9 @@ class ModuleSpec:
     on_startup: Callable[[], None] | None = None  # e.g. subscribe to domain events
     seed: Callable[[Session, ClubContext, int], None] | None = None  # demo data generator
     toggleable: bool = True  # False: always on (e.g. dashboard)
+    # Named extension points: other modules (or core) collect contributions by name,
+    # e.g. "report.dataset", "athlete.profile_section". See ModuleRegistry.extensions().
+    extensions: dict[str, list[Any]] = field(default_factory=dict)
 
     @property
     def templates_dir(self) -> Path | None:
@@ -108,6 +123,13 @@ class ModuleRegistry:
 
     def get(self, name: str) -> ModuleSpec | None:
         return self._modules.get(name)
+
+    def extensions(self, point: str) -> list[tuple[str, Any]]:
+        """All contributions to a named extension point as (module name, item) pairs,
+        in module load order. Callers filter by ModuleAccess for the current club."""
+        return [
+            (m.name, item) for m in self._modules.values() for item in m.extensions.get(point, [])
+        ]
 
     def __contains__(self, name: object) -> bool:
         return name in self._modules

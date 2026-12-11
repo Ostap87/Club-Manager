@@ -1,0 +1,27 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("users", "size-5") }}{{ _("athletes.widget.roster") }}</h2>
+  <a href="/athletes" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+</div>
+<dl class="grid grid-cols-3 gap-3">
+  <div class="stat">
+    <dt class="stat-label">{{ _("athletes.widget.active") }}</dt>
+    <dd class="stat-value"><a href="/athletes?status=active" class="hover:text-accent-700 dark:hover:text-accent-300">{{ ctx.active }}</a></dd>
+  </div>
+  <div class="stat">
+    <dt class="stat-label">{{ _("athletes.filter.minors") }}</dt>
+    <dd class="stat-value"><a href="/athletes?status=active&minor=yes" class="hover:text-accent-700 dark:hover:text-accent-300">{{ ctx.minors }}</a></dd>
+  </div>
+  <div class="stat">
+    <dt class="stat-label">{{ _("athletes.filter.adults") }}</dt>
+    <dd class="stat-value"><a href="/athletes?status=active&minor=no" class="hover:text-accent-700 dark:hover:text-accent-300">{{ ctx.adults }}</a></dd>
+  </div>
+</dl>
+{% if ctx.active %}
+<div class="mt-4">
+  <div class="flex h-2 overflow-hidden rounded-full bg-black/5 dark:bg-white/8" role="img" aria-label="{{ _('athletes.widget.minor_share', pct=ctx.minor_pct) }}">
+    <div class="bg-brand h-full" style="width: {{ ctx.minor_pct }}%"></div>
+  </div>
+  <p class="mt-1.5 text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.widget.minor_share", pct=ctx.minor_pct) }} · {{ _("athletes.widget.total", count=ctx.total) }}</p>
+</div>
+{% endif %}

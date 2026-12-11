@@ -1,0 +1,44 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("changes.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") if admin_area else _("changes.mine") }}{% endblock %}
+{% block content %}
+{% if admin_area %}{% include "core/admin/_tabs.html" %}{% endif %}
+
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  <div class="segmented" role="group" aria-label="{{ _('changes.status') }}">
+    {% for s in ["pending", "approved", "rejected", "all"] %}
+    <a href="{{ base }}?status={{ s }}" class="segmented-item{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
+    {% endfor %}
+  </div>
+  <span class="ml-auto text-sm text-ink-500 dark:text-ink-400">{{ ngettext("changes.count", total) }}</span>
+</div>
+
+<div class="grid gap-3">
+  {% for v in views %}
+  <a href="/changes/{{ v.cr.id }}" class="card card-hover flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+    <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">{{ icon("inbox", "size-5") }}</span>
+    <div class="min-w-0 flex-1">
+      <p class="truncate font-medium">{{ v.title }}</p>
+      <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ ngettext("changes.fields", v.rows|length) }}</p>
+    </div>
+    {% if v.cr.status == "pending" and v.has_conflict %}<span class="badge badge-warning">{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
+    <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>
+    <div class="w-44 text-right text-xs text-ink-500 dark:text-ink-400">
+      <p>{{ v.cr.requested_by_name or "" }}</p>
+      <p class="tabular-nums">{{ fmt_dt(v.cr.requested_at) }}</p>
+    </div>
+  </a>
+  {% else %}
+  <div class="empty-state">{{ icon("inbox") }}{{ _("changes.empty") }}</div>
+  {% endfor %}
+</div>
+
+{% if pages > 1 %}
+<nav class="mt-4 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
+  {% if page_no > 1 %}<a class="btn btn-ghost btn-sm" href="?status={{ status }}&p={{ page_no - 1 }}">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="text-sm text-ink-500">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
+  {% if page_no < pages %}<a class="btn btn-ghost btn-sm" href="?status={{ status }}&p={{ page_no + 1 }}">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

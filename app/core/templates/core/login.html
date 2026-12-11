@@ -5,14 +5,14 @@
 <main id="main" class="grid min-h-full place-items-center px-4 py-12">
   <div class="w-full max-w-sm">
     <div class="mb-8 flex flex-col items-center text-center">
-      <span class="grid size-12 place-items-center rounded-2xl bg-accent-600 text-white shadow-lg shadow-accent-600/20">
+      <span class="bg-brand grid size-14 place-items-center rounded-[1.1rem] text-white shadow-[var(--shadow-glow)]">
         <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"/></svg>
       </span>
-      <h1 class="mt-4 text-2xl font-semibold tracking-tight">{{ _("app.name") }}</h1>
+      <h1 class="text-gradient mt-5 text-3xl font-bold tracking-tight">{{ _("app.name") }}</h1>
       <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.login.subtitle") }}</p>
     </div>
 
-    <form method="post" action="/login" class="card space-y-4 p-6" novalidate>
+    <form method="post" action="/login" class="card animate-rise space-y-4 p-7" novalidate>
       {{ csrf() }}
       <input type="hidden" name="next" value="{{ next }}">
       {% if error %}

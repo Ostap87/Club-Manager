@@ -1,0 +1,138 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.athletes") }}{% endblock %}
+{% block heading %}{% if f.deleted %}{{ _("athletes.recycle_bin") }}{% else %}{{ _("nav.athletes") }}{% endif %}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.list.subtitle") }}</p>{% endblock %}
+{% block actions %}
+{% if actor.is_admin %}
+<a class="btn btn-ghost" href="/athletes{{ '' if f.deleted else '?deleted=1' }}">{{ icon("restore" if not f.deleted else "users", "size-4") }}{{ _("athletes.list.show_active") if f.deleted else _("athletes.recycle_bin") }}</a>
+{% endif %}
+{% if can_export and not f.deleted %}
+<a class="btn btn-secondary" id="export-link" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
+{% endif %}
+{% if can_create and not f.deleted %}
+<a class="btn btn-primary" href="/athletes/new">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>
+{% endif %}
+{% endblock %}
+{% block content %}
+<form id="athlete-filters" method="get" action="/athletes"
+      hx-get="/athletes" hx-target="#results" hx-push-url="true" hx-indicator="#results"
+      hx-trigger="change, input from:#q delay:300ms, submit"
+      class="grid gap-6 xl:grid-cols-[17rem_1fr]">
+  {% if f.deleted %}<input type="hidden" name="deleted" value="1">{% endif %}
+  <input type="hidden" name="view" value="{{ view }}" id="view-input">
+
+  {# ---- Filters ---- #}
+  <aside class="glass h-fit space-y-5 rounded-[var(--radius-card)] p-5 xl:sticky xl:top-6" aria-label="{{ _('athletes.filter.title') }}">
+    <div class="flex items-center justify-between">
+      <h2 class="section-title">{{ icon("filter", "size-4") }}{{ _("athletes.filter.title") }}</h2>
+      {% if f.active_count %}<a href="/athletes{{ '?deleted=1' if f.deleted else '' }}" class="text-xs font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("athletes.filter.reset") }}</a>{% endif %}
+    </div>
+
+    <fieldset>
+      <legend class="label">{{ _("athletes.field.disciplines") }}</legend>
+      <div class="flex flex-wrap gap-1.5">
+        {% for d in disciplines %}
+        <label class="pill">
+          <input type="checkbox" class="sr-only" name="discipline" value="{{ d.id }}"{% if d.id in f.disciplines %} checked{% endif %}>
+          <span class="dot dot-{{ d.color }}"></span>{{ d.name }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">{{ _("athletes.filter.attire") }}</legend>
+      <div class="segmented w-full">
+        {% for val, key in [("", "athletes.filter.any"), ("gi", "athletes.attire.gi"), ("nogi", "athletes.attire.nogi")] %}
+        <label class="segmented-item flex-1 justify-center cursor-pointer">
+          <input type="radio" class="sr-only" name="attire" value="{{ val }}"{% if f.attire == val %} checked{% endif %}>{{ _(key) }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">{{ _("athletes.filter.age_group") }}</legend>
+      <div class="flex flex-wrap gap-1.5">
+        {% for g in age_groups %}
+        <label class="pill">
+          <input type="checkbox" class="sr-only" name="age" value="{{ g.key }}"{% if g.key in f.age_groups %} checked{% endif %}>{{ _(g.label_key) }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">{{ _("athletes.filter.minor") }}</legend>
+      <div class="segmented w-full">
+        {% for val, key in [("", "athletes.filter.any"), ("yes", "athletes.filter.minors"), ("no", "athletes.filter.adults")] %}
+        <label class="segmented-item flex-1 justify-center cursor-pointer">
+          <input type="radio" class="sr-only" name="minor" value="{{ val }}"{% if f.minor == val %} checked{% endif %}>{{ _(key) }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">{{ _("athletes.field.status") }}</legend>
+      <div class="flex flex-wrap gap-1.5">
+        {% for s in statuses %}
+        <label class="pill">
+          <input type="checkbox" class="sr-only" name="status" value="{{ s }}"{% if s in f.statuses %} checked{% endif %}>{{ _("athletes.status." ~ s) }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    {% if can_weight %}
+    <fieldset>
+      <legend class="label">{{ _("athletes.filter.weight") }}</legend>
+      <div class="flex items-center gap-2">
+        <input class="input" type="number" inputmode="decimal" step="0.1" min="0" name="wmin" value="{{ f.weight_min if f.weight_min is not none else '' }}" placeholder="{{ _('athletes.filter.from') }}" aria-label="{{ _('athletes.filter.weight_min') }}">
+        <span class="text-ink-400">–</span>
+        <input class="input" type="number" inputmode="decimal" step="0.1" min="0" name="wmax" value="{{ f.weight_max if f.weight_max is not none else '' }}" placeholder="{{ _('athletes.filter.to') }}" aria-label="{{ _('athletes.filter.weight_max') }}">
+      </div>
+    </fieldset>
+    {% endif %}
+
+    {% if can_documents %}
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" class="checkbox" name="consent" value="missing"{% if f.consent_missing %} checked{% endif %}>
+      {{ _("athletes.consent_missing") }}
+    </label>
+    {% endif %}
+
+    <noscript><button class="btn btn-primary w-full" type="submit">{{ _("athletes.filter.apply") }}</button></noscript>
+  </aside>
+
+  {# ---- Results ---- #}
+  <div class="min-w-0 space-y-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="relative min-w-[16rem] flex-1">
+        <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-400">{{ icon("search", "size-4") }}</span>
+        <input id="q" class="input pl-9" type="search" name="q" value="{{ f.q }}" autocomplete="off"
+               placeholder="{{ _('athletes.search_placeholder') }}" aria-label="{{ _('athletes.search_placeholder') }}">
+      </div>
+      <label class="sr-only" for="sort">{{ _("athletes.sort.label") }}</label>
+      <select id="sort" name="sort" class="input w-auto">
+        {% for s in ["name", "-name", "age", "-age", "joined", "-joined"] + (["weight", "-weight"] if can_weight else []) %}
+        <option value="{{ s }}"{% if f.sort == s %} selected{% endif %}>{{ _("athletes.sort." ~ s.replace("-", "desc_")) }}</option>
+        {% endfor %}
+      </select>
+      <div class="segmented" role="group" aria-label="{{ _('athletes.view.label') }}" x-data>
+        {% for v, ic in [("grid", "grid"), ("table", "table")] %}
+        <button type="button" class="segmented-item{% if view == v %} segmented-active{% endif %}" data-view="{{ v }}"
+                aria-pressed="{{ 'true' if view == v else 'false' }}" title="{{ _('athletes.view.' ~ v) }}"
+                @click="document.getElementById('view-input').value='{{ v }}'; $el.parentElement.querySelectorAll('[data-view]').forEach(b => { b.classList.toggle('segmented-active', b === $el); b.setAttribute('aria-pressed', b === $el) }); htmx.trigger('#athlete-filters', 'submit')">
+          {{ icon(ic, "size-4") }}<span class="sr-only">{{ _("athletes.view." ~ v) }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+    <div id="results" class="transition-opacity [&.htmx-request]:opacity-50">
+      {% include "athletes/_results.html" %}
+    </div>
+  </div>
+</form>
+{% endblock %}

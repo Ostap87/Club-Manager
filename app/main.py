@@ -27,11 +27,14 @@ from app.core.auth.deps import (
     require_auth,
     verify_csrf,
 )
+from app.core.changes import router as changes_router
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
+from app.core.errors import ValidationFailed
 from app.core.events.bus import bus, install_event_hooks
 from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
+from app.core.storage import configure_storage
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, init_templates, login_redirect
 
@@ -68,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=logging.DEBUG if settings.env == "dev" else logging.INFO)
 
     init_db(settings.db_url)
+    configure_storage(settings)
     install_audit_hooks()
     install_event_hooks()
     bus.clear()
@@ -99,6 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router.api)
     app.include_router(admin_router.web)
     app.include_router(admin_router.api)
+    app.include_router(changes_router.web)
+    app.include_router(changes_router.api)
 
     for spec in registry.all():
         guard = [Depends(module_guard(spec.name))]
@@ -200,6 +206,12 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
         if _is_api(request):
             return JSONResponse({"detail": "not_found"}, status_code=404)
         return _error_page(request, settings, 404, "error.not_found")
+
+    @app.exception_handler(ValidationFailed)
+    async def _invalid(request: Request, exc: ValidationFailed) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "validation_error", "errors": exc.errors}, 422)
+        return _error_page(request, settings, 400, "error.bad_request")
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> Response:

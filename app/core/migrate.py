@@ -36,14 +36,18 @@ def upgrade(settings: Settings, target: str = "heads") -> None:
 
 
 def revision(settings: Settings, message: str, *, module: str | None = None) -> None:
-    cfg = alembic_config(settings)
-    kwargs: dict[str, object] = {"message": message, "autogenerate": True, "head": "core@head"}
+    mig: Path | None = None
     if module:
+        registry.load(settings.modules)
         spec = registry.get(module)
         if spec is None:
             raise SystemExit(f"Unknown module {module}")
+        # Must exist before the config is built so it lands in version_locations.
         mig = spec.package_dir / "migrations"
         mig.mkdir(exist_ok=True)
+    cfg = alembic_config(settings)
+    kwargs: dict[str, object] = {"message": message, "autogenerate": True, "head": "core@head"}
+    if module and mig is not None:
         kwargs["version_path"] = str(mig)
         if any(mig.glob("*.py")):
             kwargs["head"] = f"{module}@head"

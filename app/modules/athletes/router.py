@@ -1,0 +1,809 @@
+"""Athletes web pages and JSON API."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from datetime import date
+from typing import Annotated, Any
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy import select
+from starlette.datastructures import FormData, UploadFile
+
+from app.core.audit.service import record
+from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.changes.service import ChangeRequestService
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.models import AuditLog, ChangeStatus
+from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.reports import PREVIEW_ALL, Chip, ReportEngine, ReportState, to_csv
+from app.core.storage import Storage, StorageDep, file_response
+from app.core.storage.images import CropBox
+from app.core.web.templating import PageDep, redirect
+from app.modules.athletes import queries
+from app.modules.athletes.charts import line_chart
+from app.modules.athletes.domain import (
+    AGE_GROUPS,
+    age_group,
+    age_on,
+    format_phone,
+    is_minor,
+)
+from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Sex
+from app.modules.athletes.reports import EXPORT_COLUMNS, report_filters
+from app.modules.athletes.schemas import (
+    AthleteIn,
+    AthleteOut,
+    AthletePage,
+    DisciplineOut,
+    ProposalOut,
+    WeightIn,
+    WeightOut,
+)
+from app.modules.athletes.service import (
+    CONTACTS,
+    CORE,
+    DISCIPLINE_COLORS,
+    DOCUMENTS,
+    FIELD_GROUPS,
+    NOTES,
+    WEIGHT,
+    AthleteService,
+    DisciplineService,
+    PhotoUpload,
+    SaveResult,
+    snapshot,
+)
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(prefix="/athletes", tags=["athletes"])
+api_disciplines = APIRouter(prefix="/disciplines", tags=["athletes"])
+
+PAGE_SIZE = 24
+STATUS_COLORS = {"active": "emerald", "paused": "amber", "left": "slate"}
+
+
+def _service(
+    db: Any, ctx: ClubContext, perms: PermissionService, storage: Storage, max_mb: int
+) -> AthleteService:
+    return AthleteService(db, ctx, perms, storage, max_upload_mb=max_mb)
+
+
+def _params(request: Request) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for k, v in request.query_params.multi_items():
+        out.setdefault(k, []).append(v)
+    return out
+
+
+# ---- view helpers ---------------------------------------------------------------------
+
+
+class AthleteView:
+    """Template-friendly wrapper: derived values and permission-aware accessors."""
+
+    def __init__(self, a: Athlete, today: date, perms: PermissionService) -> None:
+        self.a = a
+        self.id = a.id
+        self.today = today
+        self.age = age_on(a.birth_date, today)
+        self.minor = is_minor(a.birth_date, today)
+        self.age_group = age_group(a.birth_date, today)
+        self.can_contacts = perms.can_read(CONTACTS)
+        self.can_weight = perms.can_read(WEIGHT)
+        self.can_notes = perms.can_read(NOTES)
+        self.can_documents = perms.can_read(DOCUMENTS)
+        self.status_color = STATUS_COLORS.get(a.status, "muted")
+        self.phone = format_phone(a.phone) if self.can_contacts else ""
+        self.emergency_phone = format_phone(a.emergency_phone) if self.can_contacts else ""
+        self.consent_missing = self.minor and self.can_documents and not a.consent_given
+        self.emergency_missing = (
+            self.minor and self.can_contacts and not (a.emergency_name and a.emergency_phone)
+        )
+        version = a.updated_at.strftime("%Y%m%d%H%M%S") if a.updated_at else ""
+        self.photo_url = f"/athletes/{a.id}/photo?v={version}" if a.photo_key else None
+        self.thumb_url = f"/athletes/{a.id}/photo?size=thumb&v={version}" if a.photo_key else None
+        self.chips = [Chip(d.name, d.color) for d in a.disciplines]
+
+
+def _discipline_choices(db: Any, ctx: ClubContext) -> list[Any]:
+    return list(DisciplineService(db, ctx).list(active_only=True))
+
+
+def _list_context(
+    request: Request, db: Any, ctx: ClubContext, perms: PermissionService
+) -> dict[str, Any]:
+    f = queries.AthleteFilter.from_params(_params(request))
+    view = request.query_params.get("view", "grid")
+    view = view if view in ("grid", "table") else "grid"
+    try:
+        page_no = max(1, int(request.query_params.get("page", "1")))
+    except ValueError:
+        page_no = 1
+    svc_repo = AthleteService(db, ctx, perms, None)  # type: ignore[arg-type]
+    if f.deleted and ctx.actor.is_admin:
+        stmt = svc_repo.repo.query(include_deleted=True).where(Athlete.deleted_at.is_not(None))
+    else:
+        f.deleted = False
+        stmt = svc_repo.repo.query()
+    today = date.today()
+    stmt = queries.apply_filter(stmt, f, today)
+    total = svc_repo.repo.count(stmt)
+    pages = max(1, math.ceil(total / PAGE_SIZE))
+    page_no = min(page_no, pages)
+    rows = svc_repo.repo.list(stmt.limit(PAGE_SIZE).offset((page_no - 1) * PAGE_SIZE))
+    base = f.to_params()
+
+    def url(**kw: Any) -> str:
+        params = f.to_params(**{k: v for k, v in kw.items() if k == "sort"})
+        params.append(("view", kw.get("view", view)))
+        page = kw.get("page", 1 if "sort" in kw else page_no)
+        if page > 1:
+            params.append(("page", str(page)))
+        return "/athletes?" + urlencode(params)
+
+    return {
+        "f": f,
+        "view": view,
+        "athletes": [AthleteView(a, today, perms) for a in rows],
+        "total": total,
+        "page_no": page_no,
+        "pages": pages,
+        "url": url,
+        "query": urlencode(base),
+        "disciplines": _discipline_choices(db, ctx),
+        "age_groups": AGE_GROUPS,
+        "statuses": [s.value for s in AthleteStatus],
+        "attires": [a.value for a in Attire],
+        "can_create": perms.decision(f"{CORE}.create") != Decision.DENY,
+        "can_weight": perms.can_read(WEIGHT),
+        "can_contacts": perms.can_read(CONTACTS),
+        "can_documents": perms.can_read(DOCUMENTS),
+        "can_export": perms.can(f"{CORE}.export"),
+        "oob": False,
+    }
+
+
+# ---- web: list ------------------------------------------------------------------------
+
+
+@web.get("/athletes")
+def athletes_list(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    perms.require(f"{CORE}.read")
+    context = _list_context(request, db, ctx, perms)
+    if page.is_htmx and request.headers.get("HX-Target") == "results":
+        context["oob"] = True
+        return page.render("athletes/_results.html", **context)
+    return page.render("athletes/list.html", **context)
+
+
+@web.get("/athletes/export.csv")
+def athletes_export(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """CSV of the current list filter; the full column choice lives in the report builder."""
+    perms.require(f"{CORE}.export")
+    engine = ReportEngine(db, ctx, perms, page.t)
+    ds = engine.dataset("athletes")
+    if ds is None:
+        raise PermissionDenied(f"{CORE}.read")
+    f = queries.AthleteFilter.from_params(_params(request))
+    state = ReportState.from_dict({"filters": report_filters(f)}, ds)
+    state.columns = [c.key for c in ds.columns if c.key in EXPORT_COLUMNS]
+    result = engine.run(ds, state, PREVIEW_ALL)
+    record(db, "export", "athlete", None, summary=f"athletes.csv rows={result.total}")
+    db.commit()
+    stamp = date.today().strftime("%Y%m%d")
+    return Response(
+        to_csv(result.columns, result.rows, page.t),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="athletes-{stamp}.csv"'},
+    )
+
+
+# ---- web: create / edit ---------------------------------------------------------------
+
+
+def _form_context(
+    db: Any,
+    ctx: ClubContext,
+    svc: AthleteService,
+    athlete: Athlete | None,
+    values: Mapping[str, Any],
+    errors: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    create = athlete is None
+    decisions = svc.decisions(create=create)
+    groups = {g: d.value for g, d in decisions.items()}
+    return {
+        "athlete": athlete,
+        "v": values,
+        "errors": dict(errors or {}),
+        "groups": groups,
+        "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
+        "disciplines": _discipline_choices(db, ctx),
+        "statuses": [s.value for s in AthleteStatus],
+        "sexes": [s.value for s in Sex],
+        "today": date.today().isoformat(),
+        "adult_cutoff": _adult_cutoff().isoformat(),
+        "photo_url": (
+            f"/athletes/{athlete.id}/photo?v={athlete.updated_at:%Y%m%d%H%M%S}"
+            if athlete is not None and athlete.photo_key
+            else None
+        ),
+    }
+
+
+def _adult_cutoff() -> date:
+    from app.modules.athletes.domain import ADULT_AGE, years_ago
+
+    return years_ago(date.today(), ADULT_AGE)
+
+
+def _form_values(form: FormData, fields: set[str]) -> dict[str, Any]:
+    raw: dict[str, Any] = {}
+    for f in fields:
+        if f in ("photo", "consent_doc"):
+            continue
+        if f == "disciplines":
+            raw[f] = [str(v) for v in form.getlist("disciplines")]
+        elif f == "consent_given":
+            raw[f] = form.get("consent_given") == "true"
+        else:
+            v = form.get(f)
+            raw[f] = v if isinstance(v, str) else ""
+    return raw
+
+
+async def _file(form: FormData, name: str) -> bytes | None:
+    up = form.get(name)
+    if isinstance(up, UploadFile) and up.filename:
+        data = await up.read()
+        return data or None
+    return None
+
+
+def _crop(form: FormData) -> CropBox | None:
+    try:
+        x, y, size = (int(float(str(form.get(k) or ""))) for k in ("crop_x", "crop_y", "crop_size"))
+    except ValueError:
+        return None
+    return CropBox(x, y, size) if size > 0 else None
+
+
+def _saved_redirect(result: SaveResult, fallback: str) -> Response:
+    if result.change is not None and not result.applied:
+        target = f"/athletes/{result.athlete.id}" if result.athlete is not None else "/changes"
+        return redirect(target, flash=("info", "athletes.flash.proposed"))
+    target = f"/athletes/{result.athlete.id}" if result.athlete is not None else fallback
+    if result.change is not None:
+        return redirect(target, flash=("info", "athletes.flash.partly_proposed"))
+    return redirect(target, flash=("success", "athletes.flash.saved"))
+
+
+@web.get("/athletes/new")
+def athlete_new(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    perms.require(f"{CORE}.create", allow_propose=True)
+    values = {**snapshot(None), "joined_date": date.today().isoformat()}
+    return page.render("athletes/form.html", **_form_context(db, ctx, svc, None, values))
+
+
+@web.post("/athletes/new")
+async def athlete_create(
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    form = await request.form()
+    raw = _form_values(form, svc.editable_fields(create=True))
+    photo = await _file(form, "photo")
+    try:
+        result = svc.save(
+            None,
+            raw,
+            photo=PhotoUpload(photo, _crop(form)) if photo else None,
+            consent_doc=await _file(form, "consent_doc"),
+        )
+    except ValidationFailed as exc:
+        db.rollback()
+        return page.render(
+            "athletes/form.html",
+            status_code=422,
+            **_form_context(db, ctx, svc, None, raw, exc.errors),
+        )
+    db.commit()
+    return _saved_redirect(result, "/athletes")
+
+
+@web.get("/athletes/{athlete_id}/edit")
+def athlete_edit(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    a = svc.repo.get(athlete_id)
+    if not svc.can_edit():
+        raise PermissionDenied(f"{CORE}.update")
+    return page.render("athletes/form.html", **_form_context(db, ctx, svc, a, snapshot(a)))
+
+
+@web.post("/athletes/{athlete_id}/edit")
+async def athlete_update(
+    athlete_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    a = svc.repo.get(athlete_id)
+    form = await request.form()
+    raw = _form_values(form, svc.editable_fields(create=False))
+    photo = await _file(form, "photo")
+    try:
+        result = svc.save(
+            a,
+            raw,
+            photo=PhotoUpload(photo, _crop(form)) if photo else None,
+            remove_photo=form.get("photo_remove") == "1",
+            consent_doc=await _file(form, "consent_doc"),
+        )
+    except ValidationFailed as exc:
+        db.rollback()
+        a = svc.repo.get(athlete_id)
+        return page.render(
+            "athletes/form.html",
+            status_code=422,
+            **_form_context(db, ctx, svc, a, {**snapshot(a), **raw}, exc.errors),
+        )
+    db.commit()
+    if not result.applied and not result.proposed:
+        return redirect(f"/athletes/{a.id}", flash=("info", "athletes.flash.unchanged"))
+    return _saved_redirect(result, f"/athletes/{a.id}")
+
+
+# ---- web: profile ---------------------------------------------------------------------
+
+
+def _sections(db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete) -> list[Any]:
+    access = ModuleAccess(db, ctx.club_id)
+    out = []
+    for module, item in registry.extensions(PROFILE_SECTION):
+        if (
+            isinstance(item, ProfileSection)
+            and access.is_enabled(module, ctx.actor.role)
+            and perms.can_read(item.resource)
+        ):
+            out.append((item, item.context(db, ctx, a)))
+    return sorted(out, key=lambda x: x[0].order)
+
+
+@web.get("/athletes/{athlete_id}")
+def athlete_profile(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{CORE}.read")
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
+    today = date.today()
+    view = AthleteView(a, today, perms)
+    weights = list(svc.weight_history(a)) if view.can_weight else []
+    chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
+    changes = ChangeRequestService(db, ctx)
+    pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
+    history = []
+    if ctx.actor.is_admin:
+        history = list(
+            db.scalars(
+                select(AuditLog)
+                .where(
+                    AuditLog.club_id == ctx.club_id,
+                    AuditLog.entity_type.in_(("athlete",)),
+                    AuditLog.entity_id == a.id,
+                )
+                .order_by(AuditLog.created_at.desc())
+                .limit(15)
+            )
+        )
+    return page.render(
+        "athletes/profile.html",
+        v=view,
+        a=a,
+        weights=list(reversed(weights))[:8],
+        weight_count=len(weights),
+        weight_delta=(weights[-1].weight_kg - weights[0].weight_kg) if len(weights) > 1 else None,
+        chart=chart,
+        weight_decision=perms.decision(f"{WEIGHT}.create").value,
+        can_edit=svc.can_edit(),
+        pending=[changes.view(cr, page.t) for cr in pending],
+        history=history,
+        sections=_sections(db, ctx, perms, a),
+        today=today.isoformat(),
+    )
+
+
+@web.get("/athletes/{athlete_id}/photo")
+def athlete_photo(
+    athlete_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    size: str = "full",
+) -> Response:
+    perms.require(f"{CORE}.read")
+    a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id, include_deleted=True)
+    return file_response(storage, a.photo_thumb_key if size == "thumb" else a.photo_key)
+
+
+@web.get("/athletes/{athlete_id}/consent-doc")
+def athlete_consent_doc(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> Response:
+    perms.require(f"{DOCUMENTS}.read")
+    a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id, include_deleted=True)
+    ext = (a.consent_doc_key or "").rsplit(".", 1)[-1]
+    return file_response(storage, a.consent_doc_key, download_name=f"consent-{a.id}.{ext}")
+
+
+# ---- web: weight ----------------------------------------------------------------------
+
+
+@web.post("/athletes/{athlete_id}/weight")
+async def athlete_weight_add(
+    athlete_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id)
+    form = await request.form()
+    try:
+        out = svc.add_weight(
+            a, form.get("measured_on"), form.get("weight_kg"), str(form.get("note") or "")
+        )
+    except ValidationFailed as exc:
+        db.rollback()
+        key = next(iter(exc.errors.values()))
+        return redirect(f"/athletes/{a.id}#weight", flash=("error", key))
+    db.commit()
+    proposed = not hasattr(out, "weight_kg")
+    flash = (
+        ("info", "athletes.flash.proposed") if proposed else ("success", "athletes.flash.weight")
+    )
+    return redirect(f"/athletes/{a.id}#weight", flash=flash)
+
+
+@web.post("/athletes/{athlete_id}/weight/{entry_id}/delete")
+def athlete_weight_delete(
+    athlete_id: str,
+    entry_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id)
+    svc.delete_weight(a, entry_id)
+    db.commit()
+    return redirect(f"/athletes/{a.id}#weight", flash=("success", "athletes.flash.weight_deleted"))
+
+
+# ---- web: lifecycle (admin) -----------------------------------------------------------
+
+
+@web.post("/athletes/{athlete_id}/delete")
+def athlete_delete(
+    athlete_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    svc.delete(svc.repo.get(athlete_id))
+    db.commit()
+    return redirect("/athletes", flash=("success", "athletes.flash.deleted"))
+
+
+@web.post("/athletes/{athlete_id}/restore")
+def athlete_restore(
+    athlete_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=True)
+    svc.restore(a)
+    db.commit()
+    return redirect(f"/athletes/{a.id}", flash=("success", "athletes.flash.restored"))
+
+
+@web.post("/athletes/{athlete_id}/purge")
+async def athlete_purge(
+    athlete_id: str,
+    request: Request,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=True)
+    form = await request.form()
+    if a.deleted_at is None or form.get("confirm_name", "") != a.last_name:
+        return redirect(f"/athletes/{a.id}", flash=("error", "athletes.flash.purge_confirm"))
+    svc.purge(a)
+    db.commit()
+    return redirect("/athletes?deleted=1", flash=("success", "athletes.flash.purged"))
+
+
+# ---- web: disciplines admin tab -------------------------------------------------------
+
+
+@web.get("/admin/disciplines")
+def disciplines_page(page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    items = DisciplineService(db, ctx).list()
+    db.commit()  # persist lazily created defaults
+    return page.render(
+        "athletes/disciplines.html",
+        tab="disciplines",
+        items=items,
+        colors=DISCIPLINE_COLORS,
+        attires=[a.value for a in Attire],
+        errors={},
+        v={},
+    )
+
+
+@web.post("/admin/disciplines")
+async def discipline_create(
+    request: Request, page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx
+) -> Response:
+    form = await request.form()
+    svc = DisciplineService(db, ctx)
+    raw = {k: form.get(k) for k in ("name", "attire", "color", "sort_order")}
+    try:
+        svc.create(raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        return page.render(
+            "athletes/disciplines.html",
+            status_code=422,
+            tab="disciplines",
+            items=svc.list(),
+            colors=DISCIPLINE_COLORS,
+            attires=[a.value for a in Attire],
+            errors=exc.errors,
+            v=raw,
+        )
+    db.commit()
+    return redirect("/admin/disciplines", flash=("success", "athletes.flash.discipline_saved"))
+
+
+@web.post("/admin/disciplines/{discipline_id}")
+async def discipline_update(
+    discipline_id: str, request: Request, _admin: AdminActor, db: DbSession, ctx: ClubCtx
+) -> Response:
+    form = await request.form()
+    svc = DisciplineService(db, ctx)
+    d = svc.repo.get(discipline_id)
+    raw = {k: form.get(k) for k in ("name", "attire", "color", "sort_order")}
+    try:
+        svc.update(d, raw, active=form.get("is_active") == "true")
+    except ValidationFailed:
+        db.rollback()
+        return redirect("/admin/disciplines", flash=("error", "athletes.flash.discipline_invalid"))
+    db.commit()
+    return redirect("/admin/disciplines", flash=("success", "athletes.flash.discipline_saved"))
+
+
+# ---- JSON API -------------------------------------------------------------------------
+
+
+def _out(a: Athlete, perms: PermissionService, today: date) -> AthleteOut:
+    data: dict[str, Any] = {
+        "id": a.id,
+        "age": age_on(a.birth_date, today),
+        "minor": is_minor(a.birth_date, today),
+        "deleted": a.deleted_at is not None,
+        "has_photo": bool(a.photo_key),
+        "updated_at": a.updated_at,
+    }
+    snap = snapshot(a)
+    for group, fields in FIELD_GROUPS.items():
+        if group == WEIGHT:
+            if perms.can_read(WEIGHT):
+                data["current_weight_kg"] = a.current_weight_kg
+            continue
+        if perms.can_read(group):
+            for f in fields:
+                if f not in ("photo", "consent_doc"):
+                    data[f] = snap.get(f)
+    if perms.can_read(DOCUMENTS):
+        data["has_consent_doc"] = bool(a.consent_doc_key)
+    return AthleteOut.model_validate(data)
+
+
+def _api_result(result: SaveResult, perms: PermissionService, created: bool) -> Response:
+    if result.change is not None:
+        body = ProposalOut(
+            change_id=result.change.id,
+            status=result.change.status,
+            applied=result.applied,
+            proposed=result.proposed,
+            athlete_id=result.athlete.id if result.athlete else None,
+        )
+        return JSONResponse(body.model_dump(mode="json"), status_code=202)
+    assert result.athlete is not None
+    out = _out(result.athlete, perms, date.today())
+    return JSONResponse(
+        out.model_dump(mode="json", exclude_unset=True), status_code=201 if created else 200
+    )
+
+
+@api.get("", response_model=AthletePage, response_model_exclude_unset=True)
+def api_list(
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> AthletePage:
+    perms.require(f"{CORE}.read")
+    f = queries.AthleteFilter.from_params(_params(request))
+    f.deleted = False
+    repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
+    stmt = queries.apply_filter(repo.query(), f, date.today())
+    total = repo.count(stmt)
+    rows = repo.list(stmt.limit(size).offset((page - 1) * size))
+    today = date.today()
+    return AthletePage(
+        items=[_out(a, perms, today) for a in rows], total=total, page=page, size=size
+    )
+
+
+@api.get("/{athlete_id}", response_model=AthleteOut, response_model_exclude_unset=True)
+def api_get(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> AthleteOut:
+    perms.require(f"{CORE}.read")
+    repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
+    return _out(repo.get(athlete_id), perms, date.today())
+
+
+@api.post("", status_code=201, responses={202: {"model": ProposalOut}}, response_model=AthleteOut)
+def api_create(
+    body: AthleteIn, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    result = svc.save(None, body.model_dump(exclude_unset=True, mode="json"))
+    db.commit()
+    return _api_result(result, perms, created=True)
+
+
+@api.patch("/{athlete_id}", responses={202: {"model": ProposalOut}}, response_model=AthleteOut)
+def api_update(
+    athlete_id: str, body: AthleteIn, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id)
+    result = svc.save(a, body.model_dump(exclude_unset=True, mode="json"))
+    db.commit()
+    return _api_result(result, perms, created=False)
+
+
+@api.delete("/{athlete_id}", status_code=204)
+def api_delete(
+    athlete_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    svc.delete(svc.repo.get(athlete_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@api.post("/{athlete_id}/restore", response_model=AthleteOut, response_model_exclude_unset=True)
+def api_restore(
+    athlete_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> AthleteOut:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=True)
+    svc.restore(a)
+    db.commit()
+    return _out(a, perms, date.today())
+
+
+@api.get("/{athlete_id}/weights", response_model=list[WeightOut])
+def api_weights(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> list[WeightOut]:
+    perms.require(f"{WEIGHT}.read")
+    svc = AthleteService(db, ctx, perms, None)  # type: ignore[arg-type]
+    return [
+        WeightOut.model_validate(w, from_attributes=True)
+        for w in svc.weight_history(svc.repo.get(athlete_id))
+    ]
+
+
+@api.post(
+    "/{athlete_id}/weights",
+    status_code=201,
+    responses={202: {"model": ProposalOut}},
+    response_model=WeightOut,
+)
+def api_weight_add(
+    athlete_id: str, body: WeightIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    svc = AthleteService(db, ctx, perms, None)  # type: ignore[arg-type]
+    a = svc.repo.get(athlete_id)
+    out = svc.add_weight(a, body.measured_on, body.weight_kg, body.note)
+    db.commit()
+    if hasattr(out, "weight_kg"):
+        w = WeightOut.model_validate(out, from_attributes=True)
+        return JSONResponse(w.model_dump(mode="json"), status_code=201)
+    body_out = ProposalOut(
+        change_id=out.id, status=out.status, applied=[], proposed=["weight_kg"], athlete_id=a.id
+    )
+    return JSONResponse(body_out.model_dump(mode="json"), status_code=202)
+
+
+@api_disciplines.get("", response_model=list[DisciplineOut])
+def api_disciplines_list(db: DbSession, ctx: ClubCtx, perms: Perms) -> list[DisciplineOut]:
+    perms.require(f"{CORE}.read")
+    items = DisciplineService(db, ctx).list()
+    db.commit()
+    return [DisciplineOut.model_validate(d, from_attributes=True) for d in items]

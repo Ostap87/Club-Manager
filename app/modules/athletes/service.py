@@ -1,0 +1,698 @@
+"""Athlete business logic.
+
+Fields are grouped by permission resource (see ``FIELD_GROUPS``). On save every changed
+field is routed by the actor's decision for its group: ALLOW applies directly, PROPOSE
+goes into one change request for admin approval, DENY rejects the request. The minor
+rule (emergency contact required under 18) is validated on the merged state, and again
+when an admin approves a proposal.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.changes.service import ChangeRequestService
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.events.bus import DomainEvent, bus
+from app.core.models import ChangeRequest
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.storage import Storage, new_key
+from app.core.storage.images import CropBox, document, square_photo
+from app.core.tenancy import TenantRepository
+from app.modules.athletes.domain import fold, is_minor, normalize_email, normalize_phone
+from app.modules.athletes.models import (
+    Athlete,
+    AthleteStatus,
+    Attire,
+    Discipline,
+    Sex,
+    WeightEntry,
+)
+
+CORE = "athlete.core"
+CONTACTS = "athlete.contacts"
+WEIGHT = "athlete.weight"
+NOTES = "athlete.notes"
+DOCUMENTS = "athlete.documents"
+
+FIELD_GROUPS: dict[str, tuple[str, ...]] = {
+    CORE: (
+        "last_name",
+        "first_name",
+        "patronymic",
+        "nickname",
+        "birth_date",
+        "sex",
+        "status",
+        "joined_date",
+        "disciplines",
+        "weight_class_target",
+        "photo",
+    ),
+    CONTACTS: (
+        "phone",
+        "email",
+        "address",
+        "emergency_name",
+        "emergency_relationship",
+        "emergency_phone",
+    ),
+    NOTES: ("notes",),
+    DOCUMENTS: ("consent_given", "consent_date", "consent_doc"),
+    # Only used on create: the first weight entry.
+    WEIGHT: ("weight_kg",),
+}
+GROUP_OF = {f: g for g, fs in FIELD_GROUPS.items() for f in fs}
+FILE_FIELDS = frozenset({"photo", "consent_doc"})
+DATE_FIELDS = frozenset({"birth_date", "joined_date", "consent_date"})
+MAX_LEN = {
+    "last_name": 100,
+    "first_name": 100,
+    "patronymic": 100,
+    "nickname": 100,
+    "weight_class_target": 32,
+    "address": 500,
+    "emergency_name": 200,
+    "emergency_relationship": 100,
+    "notes": 10000,
+}
+MIN_KG, MAX_KG = Decimal("10"), Decimal("300")
+
+
+# ---- events ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class AthleteCreated(DomainEvent):
+    athlete_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class AthleteUpdated(DomainEvent):
+    athlete_id: str
+    fields: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class AthleteDeleted(DomainEvent):
+    athlete_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class AthleteRestored(DomainEvent):
+    athlete_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class WeightRecorded(DomainEvent):
+    athlete_id: str
+    weight_kg: str
+    measured_on: str
+
+
+# ---- helpers --------------------------------------------------------------------------
+
+
+def delete_after_commit(session: Session, storage: Storage, keys: Iterable[str | None]) -> None:
+    """Remove replaced files only once the transaction that dropped them commits."""
+    doomed = [k for k in keys if k]
+    if not doomed:
+        return
+
+    def _cleanup(_session: Session) -> None:
+        for k in doomed:
+            storage.delete(k)
+
+    event.listen(session, "after_commit", _cleanup, once=True)
+
+
+def parse_kg(raw: Any) -> Decimal:
+    try:
+        kg = Decimal(str(raw).strip().replace(",", ".")).quantize(Decimal("0.1"))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(raw) from exc
+    if not MIN_KG <= kg <= MAX_KG:
+        raise ValueError(raw)
+    return kg
+
+
+def _iso(d: date | None) -> str | None:
+    return d.isoformat() if d else None
+
+
+def _parse_date(raw: Any) -> date | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, date):
+        return raw
+    return date.fromisoformat(str(raw).strip())
+
+
+def snapshot(a: Athlete | None) -> dict[str, Any]:
+    """JSON-safe canonical values of all editable fields (defaults for a new athlete)."""
+    if a is None:
+        return {
+            "status": AthleteStatus.ACTIVE.value,
+            "consent_given": False,
+            "disciplines": [],
+        }
+    return {
+        "last_name": a.last_name,
+        "first_name": a.first_name,
+        "patronymic": a.patronymic,
+        "nickname": a.nickname,
+        "birth_date": _iso(a.birth_date),
+        "sex": a.sex,
+        "status": a.status,
+        "joined_date": _iso(a.joined_date),
+        "disciplines": sorted(d.id for d in a.disciplines),
+        "weight_class_target": a.weight_class_target,
+        "photo": {"full": a.photo_key, "thumb": a.photo_thumb_key} if a.photo_key else None,
+        "phone": a.phone,
+        "email": a.email,
+        "address": a.address,
+        "emergency_name": a.emergency_name,
+        "emergency_relationship": a.emergency_relationship,
+        "emergency_phone": a.emergency_phone,
+        "notes": a.notes,
+        "consent_given": bool(a.consent_given),
+        "consent_date": _iso(a.consent_date),
+        "consent_doc": a.consent_doc_key,
+    }
+
+
+def validate_state(state: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Whole-record rules on canonical values. Returns field -> error key."""
+    errors: dict[str, str] = {}
+    for f in ("last_name", "first_name", "birth_date"):
+        if not state.get(f):
+            errors[f] = "athletes.error.required"
+    birth = _parse_date(state.get("birth_date")) if state.get("birth_date") else None
+    if is_minor(birth, today):
+        for f in ("emergency_name", "emergency_phone"):
+            if not state.get(f):
+                errors[f] = "athletes.error.emergency_required"
+    return errors
+
+
+def rebuild_search(a: Athlete) -> None:
+    a.search_text = fold(
+        " ".join(p or "" for p in (a.last_name, a.first_name, a.patronymic, a.nickname, a.email))
+        + " "
+        + (a.phone or "").lstrip("+")
+    )[:800]
+    a.sort_name = fold(f"{a.last_name} {a.first_name} {a.patronymic or ''}")[:300]
+
+
+@dataclass
+class PhotoUpload:
+    data: bytes
+    crop: CropBox | None = None
+
+
+@dataclass
+class SaveResult:
+    athlete: Athlete | None
+    change: ChangeRequest | None = None
+    applied: list[str] = field(default_factory=list)
+    proposed: list[str] = field(default_factory=list)
+
+
+class AthleteRepository(TenantRepository[Athlete]):
+    model = Athlete
+
+
+class WeightRepository(TenantRepository[WeightEntry]):
+    model = WeightEntry
+
+
+class DisciplineRepository(TenantRepository[Discipline]):
+    model = Discipline
+
+
+DEFAULT_DISCIPLINES = (
+    ("mma", "MMA", None, "red", 10),
+    ("grappling", "Grappling (No-Gi)", Attire.NOGI.value, "orange", 20),
+    ("bjj_gi", "BJJ Gi", Attire.GI.value, "blue", 30),
+    ("bjj_nogi", "BJJ No-Gi", Attire.NOGI.value, "violet", 40),
+)
+DISCIPLINE_COLORS = (
+    "red",
+    "orange",
+    "amber",
+    "emerald",
+    "teal",
+    "sky",
+    "blue",
+    "indigo",
+    "violet",
+    "fuchsia",
+    "pink",
+    "slate",
+)
+
+
+class DisciplineService:
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.repo = DisciplineRepository(session, ctx)
+
+    def ensure_defaults(self) -> None:
+        """Built-in disciplines are created lazily per club (data, not code)."""
+        exists = self.session.scalar(
+            select(func.count())
+            .select_from(Discipline)
+            .where(Discipline.club_id == self.ctx.club_id)
+        )
+        if exists:
+            return
+        for code, name, attire, color, order in DEFAULT_DISCIPLINES:
+            self.repo.add(
+                Discipline(code=code, name=name, attire=attire, color=color, sort_order=order)
+            )
+        self.session.flush()
+
+    def list(self, *, active_only: bool = False) -> Sequence[Discipline]:
+        self.ensure_defaults()
+        stmt = self.repo.query()
+        if active_only:
+            stmt = stmt.where(Discipline.is_active.is_(True))
+        return self.repo.list(stmt.order_by(Discipline.sort_order, Discipline.name))
+
+    def by_ids(self, ids: Iterable[str]) -> list[Discipline]:
+        ids = list(ids)
+        if not ids:
+            return []
+        return list(self.repo.list(self.repo.query().where(Discipline.id.in_(ids))))
+
+    def clean(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+        name = " ".join(str(raw.get("name") or "").split())
+        if not name:
+            errors["name"] = "athletes.error.required"
+        elif len(name) > 100:
+            errors["name"] = "athletes.error.too_long"
+        attire = str(raw.get("attire") or "") or None
+        if attire is not None and attire not in {a.value for a in Attire}:
+            errors["attire"] = "athletes.error.choice"
+        color = str(raw.get("color") or "slate")
+        if color not in DISCIPLINE_COLORS:
+            errors["color"] = "athletes.error.choice"
+        try:
+            order = int(str(raw.get("sort_order") or 100))
+        except ValueError:
+            errors["sort_order"] = "athletes.error.number"
+            order = 100
+        if errors:
+            raise ValidationFailed(errors)
+        return {"name": name, "attire": attire, "color": color, "sort_order": order}
+
+    def create(self, raw: Mapping[str, Any]) -> Discipline:
+        self._require_admin()
+        d = self.repo.add(Discipline(**self.clean(raw)))
+        self.session.flush()
+        return d
+
+    def update(self, d: Discipline, raw: Mapping[str, Any], *, active: bool) -> Discipline:
+        self._require_admin()
+        self.repo.update(d, {**self.clean(raw), "is_active": active})
+        return d
+
+    def _require_admin(self) -> None:
+        if not self.ctx.actor.is_admin:
+            raise PermissionDenied("athlete.discipline.update")
+
+
+class AthleteService:
+    def __init__(
+        self,
+        session: Session,
+        ctx: ClubContext,
+        perms: PermissionService,
+        storage: Storage,
+        *,
+        max_upload_mb: int = 15,
+        today: Callable[[], date] = date.today,
+    ) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms
+        self.storage = storage
+        self.max_upload_mb = max_upload_mb
+        self.today = today
+        self.repo = AthleteRepository(session, ctx)
+        self.weights = WeightRepository(session, ctx)
+        self.disciplines = DisciplineService(session, ctx)
+
+    # ---- permissions ------------------------------------------------------------------
+
+    def decisions(self, *, create: bool) -> dict[str, Decision]:
+        action = "create" if create else "update"
+        out = {}
+        for group in FIELD_GROUPS:
+            if group == WEIGHT and not create:
+                continue
+            out[group] = self.perms.decision(f"{group}.{action}")
+        return out
+
+    def editable_fields(self, *, create: bool) -> set[str]:
+        return {
+            f
+            for g, d in self.decisions(create=create).items()
+            if d != Decision.DENY
+            for f in FIELD_GROUPS[g]
+        }
+
+    def can_edit(self) -> bool:
+        return any(d != Decision.DENY for d in self.decisions(create=False).values())
+
+    # ---- input cleaning ---------------------------------------------------------------
+
+    def clean(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+        """Parse raw input (form strings or API JSON) into canonical JSON-safe values."""
+        out: dict[str, Any] = {}
+        errors: dict[str, str] = {}
+        today = self.today()
+        for f, value in raw.items():
+            if f in FILE_FIELDS or f not in GROUP_OF:
+                continue
+            try:
+                if f in DATE_FIELDS:
+                    d = _parse_date(value)
+                    if f == "birth_date" and d and (d > today or d.year < 1900):
+                        errors[f] = "athletes.error.birth_date"
+                        continue
+                    out[f] = _iso(d)
+                elif f == "disciplines":
+                    ids = sorted({str(v) for v in (value or []) if v})
+                    valid = {d.id for d in self.disciplines.by_ids(ids)}
+                    if set(ids) - valid:
+                        errors[f] = "athletes.error.choice"
+                    out[f] = ids
+                elif f == "sex":
+                    v = str(value or "") or None
+                    if v is not None and v not in {s.value for s in Sex}:
+                        errors[f] = "athletes.error.choice"
+                    out[f] = v
+                elif f == "status":
+                    v = str(value or AthleteStatus.ACTIVE.value)
+                    if v not in {s.value for s in AthleteStatus}:
+                        errors[f] = "athletes.error.choice"
+                    out[f] = v
+                elif f in ("phone", "emergency_phone"):
+                    out[f] = normalize_phone(None if value is None else str(value))
+                elif f == "email":
+                    out[f] = normalize_email(None if value is None else str(value))
+                elif f == "consent_given":
+                    out[f] = value in (True, "true", "on", "1", "yes")
+                elif f == "weight_kg":
+                    out[f] = str(parse_kg(value)) if value not in (None, "") else None
+                else:
+                    text = str(value or "").strip()
+                    if f != "notes":
+                        text = " ".join(text.split())
+                    if len(text) > MAX_LEN.get(f, 200):
+                        errors[f] = "athletes.error.too_long"
+                    out[f] = text or None
+            except ValueError:
+                errors[f] = {
+                    "phone": "athletes.error.phone",
+                    "emergency_phone": "athletes.error.phone",
+                    "email": "athletes.error.email",
+                    "weight_kg": "athletes.error.weight",
+                }.get(f, "athletes.error.date")
+        if errors:
+            raise ValidationFailed(errors)
+        return out
+
+    # ---- save (create / update / propose) ---------------------------------------------
+
+    def save(
+        self,
+        athlete: Athlete | None,
+        raw: Mapping[str, Any],
+        *,
+        photo: PhotoUpload | None = None,
+        remove_photo: bool = False,
+        consent_doc: bytes | None = None,
+    ) -> SaveResult:
+        create = athlete is None
+        decisions = self.decisions(create=create)
+        if create and decisions[CORE] == Decision.DENY:
+            raise PermissionDenied(f"{CORE}.create")
+        current = snapshot(athlete)
+        values = self.clean(raw)
+
+        if photo is not None:
+            values["photo"] = "__photo__"  # placeholder; processed after validation
+        elif remove_photo:
+            values["photo"] = None
+        if consent_doc is not None:
+            values["consent_doc"] = "__doc__"
+
+        if create:
+            changes = {k: v for k, v in values.items() if v not in (None, "", [], False)}
+        else:
+            changes = {k: v for k, v in values.items() if v != current.get(k)}
+        for f in changes:
+            if decisions.get(GROUP_OF[f], Decision.DENY) == Decision.DENY:
+                raise PermissionDenied(f"{GROUP_OF[f]}.{'create' if create else 'update'}")
+
+        merged = {**current, **changes}
+        errors = validate_state(merged, self.today())
+        if errors:
+            raise ValidationFailed(errors)
+
+        if create:
+            used = {GROUP_OF[f] for f in changes} | {CORE}
+            if all(decisions[g] == Decision.ALLOW for g in used):
+                direct, proposed = changes, {}
+            else:
+                direct, proposed = {}, changes
+        else:
+            direct = {f: v for f, v in changes.items() if decisions[GROUP_OF[f]] == Decision.ALLOW}
+            proposed = {f: v for f, v in changes.items() if f not in direct}
+            if proposed and direct and validate_state({**current, **direct}, self.today()):
+                # The direct part alone would leave the record invalid (e.g. a new minor
+                # birth date without the proposed emergency contact): propose it all.
+                direct, proposed = {}, {**direct, **proposed}
+
+        # Files are processed only now, after everything else validated.
+        if photo is not None:
+            processed = square_photo(photo.data, crop=photo.crop, max_mb=self.max_upload_mb)
+            club = self.ctx.club_id
+            full, thumb = new_key(club, "athletes", "jpg"), new_key(club, "athletes", "jpg")
+            self.storage.put(full, processed.full)
+            self.storage.put(thumb, processed.thumb)
+            self._replace(direct, proposed, "photo", {"full": full, "thumb": thumb})
+        if consent_doc is not None:
+            data, ext = document(consent_doc, max_mb=self.max_upload_mb, field="consent_doc")
+            key = new_key(self.ctx.club_id, "consents", ext)
+            self.storage.put(key, data)
+            self._replace(direct, proposed, "consent_doc", key)
+
+        result = SaveResult(athlete, applied=sorted(direct), proposed=sorted(proposed))
+        if direct:
+            if create:
+                result.athlete = self.create_from(direct)
+            else:
+                assert athlete is not None
+                self.update_from(athlete, direct)
+        if proposed:
+            result.change = ChangeRequestService(self.session, self.ctx).propose(
+                "athlete",
+                "create" if create else "update",
+                proposed,
+                before={f: current.get(f) for f in proposed},
+                entity_id=None if create else athlete.id if athlete else None,
+            )
+        return result
+
+    @staticmethod
+    def _replace(direct: dict[str, Any], proposed: dict[str, Any], f: str, value: Any) -> None:
+        (direct if f in direct else proposed)[f] = value
+
+    # ---- applying canonical values ----------------------------------------------------
+
+    def create_from(self, values: Mapping[str, Any]) -> Athlete:
+        errors = validate_state({**snapshot(None), **values}, self.today())
+        if errors:
+            raise ValidationFailed(errors)
+        a = Athlete(status=AthleteStatus.ACTIVE.value, consent_given=False)
+        a.disciplines = []
+        self._assign(a, values)
+        if a.joined_date is None:
+            a.joined_date = self.today()
+        self.repo.add(a)
+        self.session.flush()
+        if values.get("weight_kg"):
+            self.add_weight_entry(a, self.today(), parse_kg(values["weight_kg"]), None)
+        bus.publish(
+            self.session,
+            AthleteCreated(
+                club_id=self.ctx.club_id, actor_id=self.ctx.actor.user_id, athlete_id=a.id
+            ),
+        )
+        return a
+
+    def update_from(self, a: Athlete, values: Mapping[str, Any]) -> Athlete:
+        errors = validate_state({**snapshot(a), **values}, self.today())
+        if errors:
+            raise ValidationFailed(errors)
+        old_files = []
+        if "photo" in values:
+            old_files += [a.photo_key, a.photo_thumb_key]
+        if "consent_doc" in values:
+            old_files.append(a.consent_doc_key)
+        self._assign(a, values)
+        delete_after_commit(self.session, self.storage, old_files)
+        bus.publish(
+            self.session,
+            AthleteUpdated(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                athlete_id=a.id,
+                fields=tuple(sorted(values)),
+            ),
+        )
+        return a
+
+    def _assign(self, a: Athlete, values: Mapping[str, Any]) -> None:
+        for f, v in values.items():
+            if f == "weight_kg":
+                continue
+            if f == "disciplines":
+                old = sorted(d.id for d in a.disciplines)
+                a.disciplines = self.disciplines.by_ids(v or [])
+                if a.id and old != sorted(v or []):
+                    record(
+                        self.session,
+                        "update",
+                        "athlete",
+                        a.id,
+                        changes={"disciplines": [old, sorted(v or [])]},
+                    )
+            elif f == "photo":
+                a.photo_key = v["full"] if v else None
+                a.photo_thumb_key = v["thumb"] if v else None
+            elif f == "consent_doc":
+                a.consent_doc_key = v
+            elif f in DATE_FIELDS:
+                setattr(a, f, _parse_date(v))
+            else:
+                setattr(a, f, v)
+        rebuild_search(a)
+
+    # ---- weight -----------------------------------------------------------------------
+
+    def add_weight(
+        self, a: Athlete, raw_date: Any, raw_kg: Any, note: str | None
+    ) -> WeightEntry | ChangeRequest:
+        decision = self.perms.require(f"{WEIGHT}.create", allow_propose=True)
+        errors: dict[str, str] = {}
+        try:
+            measured = _parse_date(raw_date) or self.today()
+            if measured > self.today():
+                errors["measured_on"] = "athletes.error.future"
+        except ValueError:
+            errors["measured_on"] = "athletes.error.date"
+            measured = self.today()
+        try:
+            kg = parse_kg(raw_kg)
+        except ValueError:
+            errors["weight_kg"] = "athletes.error.weight"
+            kg = Decimal(0)
+        note = " ".join((note or "").split())[:500] or None
+        if errors:
+            raise ValidationFailed(errors)
+        if decision == Decision.PROPOSE:
+            return ChangeRequestService(self.session, self.ctx).propose(
+                "athlete_weight",
+                "create",
+                {"measured_on": measured.isoformat(), "weight_kg": str(kg), "note": note},
+                entity_id=a.id,
+            )
+        return self.add_weight_entry(a, measured, kg, note)
+
+    def add_weight_entry(
+        self, a: Athlete, measured: date, kg: Decimal, note: str | None
+    ) -> WeightEntry:
+        entry = self.weights.add(
+            WeightEntry(athlete_id=a.id, measured_on=measured, weight_kg=kg, note=note)
+        )
+        self.session.flush()
+        self.refresh_current_weight(a)
+        bus.publish(
+            self.session,
+            WeightRecorded(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                athlete_id=a.id,
+                weight_kg=str(kg),
+                measured_on=measured.isoformat(),
+            ),
+        )
+        return entry
+
+    def weight_history(self, a: Athlete) -> Sequence[WeightEntry]:
+        return self.weights.list(
+            self.weights.query()
+            .where(WeightEntry.athlete_id == a.id)
+            .order_by(WeightEntry.measured_on, WeightEntry.created_at)
+        )
+
+    def refresh_current_weight(self, a: Athlete) -> None:
+        latest = self.session.scalar(
+            self.weights.query()
+            .where(WeightEntry.athlete_id == a.id)
+            .order_by(WeightEntry.measured_on.desc(), WeightEntry.created_at.desc())
+            .limit(1)
+        )
+        a.current_weight_kg = latest.weight_kg if latest else None
+
+    def delete_weight(self, a: Athlete, entry_id: str) -> None:
+        entry = self.weights.get(entry_id)
+        if entry.athlete_id != a.id:
+            raise PermissionDenied(f"{WEIGHT}.delete")
+        self.weights.soft_delete(entry)
+        self.session.flush()
+        self.refresh_current_weight(a)
+
+    # ---- lifecycle (admin only, enforced by the repository) ---------------------------
+
+    def delete(self, a: Athlete) -> None:
+        self.repo.soft_delete(a)
+        bus.publish(
+            self.session,
+            AthleteDeleted(
+                club_id=self.ctx.club_id, actor_id=self.ctx.actor.user_id, athlete_id=a.id
+            ),
+        )
+
+    def restore(self, a: Athlete) -> None:
+        self.repo.restore(a)
+        bus.publish(
+            self.session,
+            AthleteRestored(
+                club_id=self.ctx.club_id, actor_id=self.ctx.actor.user_id, athlete_id=a.id
+            ),
+        )
+
+    def purge(self, a: Athlete) -> None:
+        """Hard delete (admin, explicit confirmation in the UI). Files go after commit."""
+        files = [a.photo_key, a.photo_thumb_key, a.consent_doc_key]
+        for w in self.session.scalars(select(WeightEntry).where(WeightEntry.athlete_id == a.id)):
+            self.session.delete(w)
+        self.repo.purge(a)
+        delete_after_commit(self.session, self.storage, files)

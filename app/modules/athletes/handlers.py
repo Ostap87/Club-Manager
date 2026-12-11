@@ -1,0 +1,150 @@
+"""Change-request handlers: how proposals for athletes are displayed and applied."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.changes.handlers import ChangeHandler
+from app.core.context import ClubContext
+from app.core.i18n import Translator
+from app.core.models import ChangeRequest
+from app.core.rbac.service import PermissionService
+from app.core.storage import current_storage
+from app.core.tenancy import NotFound
+from app.modules.athletes.domain import format_phone
+from app.modules.athletes.models import Athlete
+from app.modules.athletes.service import (
+    AthleteRepository,
+    AthleteService,
+    DisciplineService,
+    parse_kg,
+    snapshot,
+)
+
+
+def _service(session: Session, ctx: ClubContext) -> AthleteService:
+    return AthleteService(session, ctx, PermissionService(session, ctx.actor), current_storage())
+
+
+def _fmt_date(v: Any) -> str:
+    try:
+        return date.fromisoformat(str(v)).strftime("%d.%m.%Y")
+    except ValueError:
+        return str(v)
+
+
+class AthleteChangeHandler(ChangeHandler):
+    entity_type = "athlete"
+    label_key = "athletes.entity"
+
+    def _athlete(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> Athlete | None:
+        if not cr.entity_id:
+            return None
+        try:
+            return AthleteRepository(session, ctx).get(cr.entity_id, include_deleted=True)
+        except NotFound:
+            return None
+
+    def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        a = self._athlete(session, ctx, cr)
+        if a is not None:
+            return a.full_name
+        p = cr.payload
+        return " ".join(str(p[k]) for k in ("last_name", "first_name") if p.get(k)) or "—"
+
+    def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
+        return snapshot(self._athlete(session, ctx, cr))
+
+    def field_label_key(self, field: str) -> str:
+        return f"athletes.field.{field}"
+
+    def format_value(
+        self, session: Session, ctx: ClubContext, field: str, value: Any, t: Translator
+    ) -> str:
+        if value in (None, "", []):
+            return "—"
+        if field == "disciplines":
+            names = {d.id: d.name for d in DisciplineService(session, ctx).by_ids(value)}
+            return ", ".join(names.get(v, "?") for v in value)
+        if field in ("birth_date", "joined_date", "consent_date"):
+            return _fmt_date(value)
+        if field == "sex":
+            return t.gettext(f"athletes.sex.{value}")
+        if field == "status":
+            return t.gettext(f"athletes.status.{value}")
+        if field in ("phone", "emergency_phone"):
+            return format_phone(str(value))
+        if field == "photo":
+            return t.gettext("athletes.photo_attached")
+        if field == "consent_doc":
+            return t.gettext("athletes.document_attached")
+        if field == "weight_kg":
+            return t.gettext("athletes.kg", value=value)
+        return super().format_value(session, ctx, field, value, t)
+
+    def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        svc = _service(session, ctx)
+        if cr.action == "create":
+            return svc.create_from(cr.payload).id
+        a = self._athlete(session, ctx, cr)
+        if a is None or a.deleted_at is not None:
+            raise NotFound(f"Athlete {cr.entity_id}")
+        svc.update_from(a, cr.payload)
+        return a.id
+
+    def url(self, cr: ChangeRequest) -> str | None:
+        return f"/athletes/{cr.entity_id}" if cr.entity_id else None
+
+    def discard(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> None:
+        storage = current_storage()
+        photo = cr.payload.get("photo")
+        if isinstance(photo, dict):
+            for k in (photo.get("full"), photo.get("thumb")):
+                if k:
+                    storage.delete(str(k))
+        doc = cr.payload.get("consent_doc")
+        if doc:
+            storage.delete(str(doc))
+
+
+class WeightChangeHandler(ChangeHandler):
+    entity_type = "athlete_weight"
+    label_key = "athletes.weight_entry"
+
+    def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        try:
+            return AthleteRepository(session, ctx).get(str(cr.entity_id)).full_name
+        except NotFound:
+            return "—"
+
+    def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
+        return {}
+
+    def field_label_key(self, field: str) -> str:
+        return f"athletes.field.{field}"
+
+    def format_value(
+        self, session: Session, ctx: ClubContext, field: str, value: Any, t: Translator
+    ) -> str:
+        if value in (None, ""):
+            return "—"
+        if field == "measured_on":
+            return _fmt_date(value)
+        if field == "weight_kg":
+            return t.gettext("athletes.kg", value=value)
+        return super().format_value(session, ctx, field, value, t)
+
+    def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        svc = _service(session, ctx)
+        a = AthleteRepository(session, ctx).get(str(cr.entity_id))
+        p = cr.payload
+        svc.add_weight_entry(
+            a, date.fromisoformat(p["measured_on"]), parse_kg(p["weight_kg"]), p.get("note")
+        )
+        return a.id
+
+    def url(self, cr: ChangeRequest) -> str | None:
+        return f"/athletes/{cr.entity_id}#weight"

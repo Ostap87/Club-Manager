@@ -1,12 +1,6 @@
 {% from "core/partials/_icons.html" import icon %}
-{% set _tabs = [
-  ("users", "/admin/users", "users", "admin.tabs.users"),
-  ("permissions", "/admin/permissions", "grid", "admin.tabs.permissions"),
-  ("modules", "/admin/modules", "toggle", "admin.tabs.modules"),
-  ("audit", "/admin/audit", "history", "admin.tabs.audit"),
-] %}
 <nav class="tabs mb-6" aria-label="{{ _('nav.admin') }}">
-  {% for key, href, ic, label in _tabs %}
-  <a href="{{ href }}" class="tab{% if tab == key %} tab-active{% endif %}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(ic, "size-4") }}{{ _(label) }}</a>
+  {% for t in admin_tabs or [] %}
+  <a href="{{ t.href }}" class="tab{% if tab == t.key %} tab-active{% endif %}"{% if tab == t.key %} aria-current="page"{% endif %}>{{ icon(t.icon, "size-4") }}{{ _(t.label_key) }}</a>
   {% endfor %}
 </nav>

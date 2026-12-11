@@ -1,0 +1,25 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("alert", "size-5") }}{{ _("athletes.widget.attention") }}</h2>
+</div>
+{% if ctx.no_consent or ctx.no_emergency or ctx.no_photo %}
+<ul class="space-y-2 text-sm">
+  {% if ctx.no_emergency %}
+  <li><a href="/athletes?minor=yes" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-red"></span><span class="flex-1">{{ _("athletes.emergency_missing") }}</span><span class="badge badge-danger tabular-nums">{{ ctx.no_emergency }}</span>
+  </a></li>
+  {% endif %}
+  {% if ctx.no_consent %}
+  <li><a href="/athletes?consent=missing" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-amber"></span><span class="flex-1">{{ _("athletes.consent_missing") }}</span><span class="badge badge-warning tabular-nums">{{ ctx.no_consent }}</span>
+  </a></li>
+  {% endif %}
+  {% if ctx.no_photo %}
+  <li><a href="/athletes?status=active" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-slate"></span><span class="flex-1">{{ _("athletes.widget.no_photo") }}</span><span class="badge badge-muted tabular-nums">{{ ctx.no_photo }}</span>
+  </a></li>
+  {% endif %}
+</ul>
+{% else %}
+<p class="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">{{ icon("check", "size-4") }}{{ _("athletes.widget.all_good") }}</p>
+{% endif %}

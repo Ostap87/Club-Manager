@@ -13,6 +13,8 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_MODULES = [
     "app.modules.dashboard",
+    "app.modules.athletes",
+    "app.modules.reports",
 ]
 
 

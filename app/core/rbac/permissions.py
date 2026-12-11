@@ -9,8 +9,9 @@ Decision rules (the only place where roles are interpreted):
 * admin: everything is allowed.
 * coach: read needs level >= read; create/update needs write (ALLOW) or propose
   (PROPOSE: the change becomes a change request for admin approval). Destructive and
-  administrative actions (delete, restore, purge, export, approve) are always denied,
-  whatever the matrix says.
+  administrative actions (delete, restore, purge, approve) are always denied, whatever
+  the matrix says. Export is denied too, except on resources declared ``exportable``
+  (e.g. reports), where the admin can grant it with the write level.
 * athlete (Phase 2): denied here; self-service access is granted by a dedicated
   ownership check on the athlete's own record, never by the coach matrix.
 """
@@ -69,6 +70,13 @@ class Resource:
     module: str
     admin_only: bool = False  # never grantable to coaches, not shown in the matrix
     supports_propose: bool = True
+    # Export (e.g. CSV download) may be granted to coaches via the write level.
+    exportable: bool = False
+    # Optional per-level label overrides for the matrix, as (level, i18n key) pairs.
+    level_labels: tuple[tuple[str, str], ...] = ()
+
+    def level_label(self, level: str) -> str:
+        return dict(self.level_labels).get(level, f"level.{level}")
 
 
 def parse_permission(perm: str) -> tuple[str, Action]:
@@ -79,13 +87,20 @@ def parse_permission(perm: str) -> tuple[str, Action]:
 
 
 def decide(
-    role: Role | None, level: Level, action: Action, *, admin_only: bool = False
+    role: Role | None,
+    level: Level,
+    action: Action,
+    *,
+    admin_only: bool = False,
+    exportable: bool = False,
 ) -> Decision:
     if role == Role.ADMIN:
         return Decision.ALLOW
-    if role != Role.COACH:
+    if role != Role.COACH or admin_only:
         return Decision.DENY
-    if admin_only or action in ADMIN_ONLY_ACTIONS:
+    if action == Action.EXPORT and exportable:
+        return Decision.ALLOW if level == Level.WRITE else Decision.DENY
+    if action in ADMIN_ONLY_ACTIONS:
         return Decision.DENY
     if action == Action.READ:
         return Decision.ALLOW if level.rank >= Level.READ.rank else Decision.DENY

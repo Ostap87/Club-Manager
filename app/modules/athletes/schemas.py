@@ -1,0 +1,111 @@
+"""Pydantic schemas for the athletes JSON API.
+
+Input is deliberately loose (strings): the service does the real validation and
+normalization so the web form and the API share one set of rules.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AthleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    last_name: str | None = None
+    first_name: str | None = None
+    patronymic: str | None = None
+    nickname: str | None = None
+    birth_date: str | None = Field(default=None, description="ISO date YYYY-MM-DD")
+    sex: str | None = Field(default=None, description="male | female | empty")
+    status: str | None = Field(default=None, description="active | paused | left")
+    joined_date: str | None = None
+    disciplines: list[str] | None = Field(default=None, description="Discipline ids")
+    weight_class_target: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    emergency_name: str | None = None
+    emergency_relationship: str | None = None
+    emergency_phone: str | None = None
+    notes: str | None = None
+    consent_given: bool | None = None
+    consent_date: str | None = None
+    weight_kg: str | None = Field(default=None, description="Initial weight (create only)")
+
+
+class AthleteOut(BaseModel):
+    """Fields the caller may not read are omitted (not null)."""
+
+    id: str
+    age: int
+    minor: bool
+    deleted: bool
+    has_photo: bool
+    updated_at: datetime | None = None
+    last_name: str | None = None
+    first_name: str | None = None
+    patronymic: str | None = None
+    nickname: str | None = None
+    birth_date: str | None = None
+    sex: str | None = None
+    status: str | None = None
+    joined_date: str | None = None
+    disciplines: list[str] | None = None
+    weight_class_target: str | None = None
+    current_weight_kg: Decimal | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    emergency_name: str | None = None
+    emergency_relationship: str | None = None
+    emergency_phone: str | None = None
+    notes: str | None = None
+    consent_given: bool | None = None
+    consent_date: str | None = None
+    has_consent_doc: bool | None = None
+
+
+class AthletePage(BaseModel):
+    items: list[AthleteOut]
+    total: int
+    page: int
+    size: int
+
+
+class ProposalOut(BaseModel):
+    """Returned with HTTP 202 when (part of) a change went to admin approval."""
+
+    change_id: str
+    status: str
+    applied: list[str]
+    proposed: list[str]
+    athlete_id: str | None = None
+
+
+class WeightIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    measured_on: str | None = None
+    weight_kg: str
+    note: str = ""
+
+
+class WeightOut(BaseModel):
+    id: str
+    measured_on: date
+    weight_kg: Decimal
+    note: str | None = None
+
+
+class DisciplineOut(BaseModel):
+    id: str
+    name: str
+    code: str | None
+    attire: str | None
+    color: str
+    sort_order: int
+    is_active: bool

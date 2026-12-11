@@ -14,6 +14,7 @@ from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
@@ -21,8 +22,8 @@ from app.core.auth.service import ResolvedSession
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.i18n import Translator, get_translator
-from app.core.models import Club, Role
-from app.core.modules.registry import ModuleAccess, registry
+from app.core.models import ChangeRequest, ChangeStatus, Club, Role
+from app.core.modules.registry import AdminTab, ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 
 CORE_TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
@@ -76,6 +77,17 @@ class NavEntry:
     href: str
     icon: str
     active: bool
+    count: int = 0
+
+
+def _pending_changes(db: Session, actor: Actor) -> int:
+    stmt = select(func.count(ChangeRequest.id)).where(
+        ChangeRequest.club_id == actor.club_id,
+        ChangeRequest.status == ChangeStatus.PENDING.value,
+    )
+    if not actor.is_admin:
+        stmt = stmt.where(ChangeRequest.requested_by == actor.user_id)
+    return int(db.scalar(stmt) or 0)
 
 
 def build_nav(
@@ -102,11 +114,41 @@ def build_nav(
         )
         for i in sorted(items, key=lambda i: i.order)
     ]
+    pending = _pending_changes(db, actor)
     if actor.is_admin:
         entries.append(
-            NavEntry(t.gettext("nav.admin"), "/admin", "shield", path.startswith("/admin"))
+            NavEntry(t.gettext("nav.admin"), "/admin", "shield", path.startswith("/admin"), pending)
+        )
+    elif pending or path.startswith("/changes"):
+        entries.append(
+            NavEntry(
+                t.gettext("nav.my_changes"),
+                "/changes",
+                "inbox",
+                path.startswith("/changes"),
+                pending,
+            )
         )
     return entries
+
+
+CORE_ADMIN_TABS = [
+    AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10),
+    AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
+    AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30),
+    AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40),
+    AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90),
+]
+
+
+def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
+    assert actor.club_id is not None
+    access = ModuleAccess(db, actor.club_id)
+    tabs = list(CORE_ADMIN_TABS)
+    for spec in registry.all():
+        if access.is_enabled(spec.name, actor.role):
+            tabs.extend(spec.admin_tabs)
+    return sorted(tabs, key=lambda t: t.order)
 
 
 class Page:
@@ -172,6 +214,8 @@ class Page:
             ctx["perms"] = perms
             ctx["club"] = self.db.get(Club, self.auth.session.club_id)
             ctx["nav"] = build_nav(self.db, actor, perms, self.t, self.request.url.path)
+            if actor.is_admin and self.request.url.path.startswith("/admin"):
+                ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
         ctx.update(extra)
         return ctx
 
