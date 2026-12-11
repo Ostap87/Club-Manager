@@ -1,11 +1,37 @@
 # Garda Club Manager
 
-Internal athlete database for combat sports clubs (MMA, grappling, BJJ Gi / No-Gi).
-FastAPI + SQLAlchemy + SQLite, server-rendered Jinja2 + HTMX + Alpine.js + Tailwind.
+Self-hosted athlete database for combat sports clubs (MMA, grappling, BJJ Gi / No-Gi,
+pankration). FastAPI + SQLAlchemy + SQLite, server-rendered Jinja2 + HTMX + Alpine.js +
+Tailwind. Runs fully offline on a PC, a Synology NAS (Docker) or a VPS; all state lives
+in one `data/` directory. UI in Ukrainian (all strings go through i18n catalogs).
 
-> Status: **Milestone 1** — skeleton, config, module registry, auth, RBAC, audit log,
-> admin CLI, base layout and theme. Full documentation (architecture diagram, module
-> tutorial, deployment to PC / Synology / VPS, backup & restore) arrives in Milestone 5.
+> **Status: work in progress (Milestone 2 of 5).** The repository contains no real
+> personal data; the demo generator creates fake athletes only. Full documentation
+> (architecture diagram, module tutorial, deployment to PC / Synology / VPS, backup &
+> restore) arrives in Milestone 5.
+
+## Features
+
+Done:
+
+- **Core:** modular monolith with pluggable modules and per-club / per-role module
+  toggles, multi-club tenancy, session auth (Argon2, CSRF, login rate limiting),
+  admin CLI (no default credentials), append-only audit log, domain event bus,
+  versioned JSON API (`/api/v1`) with OpenAPI docs, light and dark themes.
+- **Permissions:** admin-controlled matrix per coach and resource with four levels:
+  none / read / propose / write. "Propose" creates a change request with a before/after
+  diff for admin approval. Only admins can delete (soft delete, restore, purge).
+- **Athletes:** one-page profile with a large photo (drag-and-drop upload, square
+  crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, weight
+  history with a chart, emergency contact required for minors, guardian consent,
+  card and table views, fast search, filters, sorting, pagination.
+- **Report builder:** filter athletes by any field, choose the columns, preview the
+  table, save templates and download CSV (Excel-friendly, formula-injection safe).
+
+Planned: member clubs and personal documents (in progress), belts / stripes / sport
+ranks / federations, competition results and tournaments, attendance, memberships and
+payments, medical certificates and insurance, backups, data exchange between clubs,
+Telegram / email reminders.
 
 ## Quick start (no Docker)
 
@@ -16,6 +42,7 @@ uv sync                                   # install dependencies
 python scripts/tailwind.py build          # build CSS (downloads the standalone Tailwind CLI)
 uv run python -m app.cli db upgrade       # create / migrate data/garda.db
 uv run python -m app.cli create-admin     # first super-admin; on first run also asks for the club name
+uv run python -m app.cli seed-demo        # optional: fake demo athletes
 GARDA_ENV=dev uv run uvicorn app.main:create_app --factory --reload
 ```
 
@@ -40,3 +67,9 @@ migrations/      Alembic (core branch; modules add their own version dirs)
 static/          CSS source/build, JS, vendored htmx/Alpine/Swagger, fonts
 data/            ALL runtime state (DB, uploads, backups) — the only thing to back up / move
 ```
+
+## License
+
+Copyright (c) 2026 Oleksandr Ostapchuk. All rights reserved. The source is published
+for viewing only; see [LICENSE](LICENSE). Bundled third-party components keep their
+own licenses.
