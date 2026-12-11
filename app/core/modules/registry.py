@@ -1,0 +1,161 @@
+"""Pluggable module registry.
+
+Each module package exposes ``module: ModuleSpec`` in its ``__init__``. Core discovers
+modules from the ``GARDA_MODULES`` setting by dotted path and never imports a module
+directly. A module that is not installed contributes nothing: no routes, models,
+migrations, navigation, permissions, events or dashboard widgets.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from fastapi import APIRouter
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.models import ModuleSetting, Role
+from app.core.rbac.permissions import Resource, resources
+
+if TYPE_CHECKING:
+    from app.core.context import ClubContext
+
+
+@dataclass(frozen=True)
+class NavItem:
+    label_key: str
+    href: str
+    icon: str
+    # Permission needed to see the entry (e.g. "athlete.core.read"); None = any member.
+    permission: str | None = None
+    order: int = 100
+    admin_only: bool = False
+
+
+@dataclass(frozen=True)
+class DashboardWidget:
+    key: str
+    template: str
+    context: Callable[[Session, ClubContext], dict[str, Any]]
+    permission: str | None = None
+    order: int = 100
+    admin_only: bool = False
+    width: int = 1  # grid columns spanned (1-3)
+
+
+@dataclass
+class ModuleSpec:
+    name: str
+    label_key: str
+    package_dir: Path
+    resources: list[Resource] = field(default_factory=list)
+    nav: list[NavItem] = field(default_factory=list)
+    widgets: list[DashboardWidget] = field(default_factory=list)
+    api_router: APIRouter | None = None
+    web_router: APIRouter | None = None
+    models: str | None = None  # dotted path of the models module (for metadata/migrations)
+    depends_on: list[str] = field(default_factory=list)
+    on_startup: Callable[[], None] | None = None  # e.g. subscribe to domain events
+    seed: Callable[[Session, ClubContext, int], None] | None = None  # demo data generator
+    toggleable: bool = True  # False: always on (e.g. dashboard)
+
+    @property
+    def templates_dir(self) -> Path | None:
+        d = self.package_dir / "templates"
+        return d if d.is_dir() else None
+
+    @property
+    def migrations_dir(self) -> Path | None:
+        d = self.package_dir / "migrations"
+        return d if d.is_dir() else None
+
+    @property
+    def locale_dir(self) -> Path | None:
+        d = self.package_dir / "locale"
+        return d if d.is_dir() else None
+
+
+class ModuleRegistry:
+    def __init__(self) -> None:
+        self._modules: dict[str, ModuleSpec] = {}
+
+    def load(self, paths: list[str]) -> None:
+        self._modules.clear()
+        resources.clear()
+        for path in paths:
+            pkg = importlib.import_module(path)
+            spec = getattr(pkg, "module", None)
+            if not isinstance(spec, ModuleSpec):
+                raise RuntimeError(f"{path} does not expose `module: ModuleSpec`")
+            if spec.name in self._modules:
+                raise RuntimeError(f"Duplicate module name {spec.name}")
+            self._modules[spec.name] = spec
+        for spec in self._modules.values():
+            missing = [d for d in spec.depends_on if d not in self._modules]
+            if missing:
+                raise RuntimeError(f"Module {spec.name} requires missing modules: {missing}")
+            if spec.models:
+                importlib.import_module(spec.models)
+            for res in spec.resources:
+                resources.register(res)
+
+    def all(self) -> list[ModuleSpec]:
+        return list(self._modules.values())
+
+    def get(self, name: str) -> ModuleSpec | None:
+        return self._modules.get(name)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._modules
+
+
+registry = ModuleRegistry()
+
+
+class ModuleAccess:
+    """Resolves per-club and per-role module toggles stored in ``module_setting``."""
+
+    def __init__(self, session: Session, club_id: str) -> None:
+        self.session = session
+        self.club_id = club_id
+        self._cache: dict[tuple[str, str], bool] | None = None
+
+    def _load(self) -> dict[tuple[str, str], bool]:
+        if self._cache is None:
+            rows = self.session.scalars(
+                select(ModuleSetting).where(ModuleSetting.club_id == self.club_id)
+            )
+            self._cache = {(r.module, r.role): r.enabled for r in rows}
+        return self._cache
+
+    def is_enabled(self, module: str, role: Role | None = None) -> bool:
+        spec = registry.get(module)
+        if spec is None:
+            return False
+        if not spec.toggleable:
+            return True
+        settings = self._load()
+        if not settings.get((module, "*"), True):
+            return False
+        if role is not None and role != Role.ADMIN:
+            return settings.get((module, role.value), True)
+        return True
+
+    def set(self, module: str, role: str, enabled: bool) -> None:
+        row = self.session.scalar(
+            select(ModuleSetting).where(
+                ModuleSetting.club_id == self.club_id,
+                ModuleSetting.module == module,
+                ModuleSetting.role == role,
+            )
+        )
+        if row is None:
+            row = ModuleSetting(club_id=self.club_id, module=module, role=role, enabled=enabled)
+            self.session.add(row)
+        else:
+            row.enabled = enabled
+        self._cache = None

@@ -1,0 +1,11 @@
+{# One cell of the permission matrix. Context: user_id, resource, level, levels, supports_propose. #}
+<select name="level" class="level-select level-{{ level.value if level.value is defined else level }}"
+        aria-label="{{ _('admin.permissions.level') }}"
+        hx-post="/admin/permissions" hx-trigger="change" hx-swap="outerHTML"
+        hx-vals='{{ {"user_id": user_id, "resource": resource}|tojson }}'>
+  {% for lvl in levels %}
+  {% if lvl != "propose" or supports_propose %}
+  <option value="{{ lvl }}"{% if lvl == (level.value if level.value is defined else level) %} selected{% endif %}>{{ _("level." ~ lvl) }}</option>
+  {% endif %}
+  {% endfor %}
+</select>

@@ -1,0 +1,215 @@
+"""Admin area: users, permission matrix, module toggles, RBAC on module routes, audit."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text
+from sqlalchemy.exc import DatabaseError
+from sqlalchemy.orm import Session
+
+from app.core.models import AuditLog, User
+from tests.conftest import Seed
+
+
+def set_level(client: TestClient, seed: Seed, resource: str, level: str) -> int:
+    body = {"user_id": seed.coach.id, "resource": resource, "level": level}
+    return client.put("/api/v1/admin/permissions", json=body).status_code
+
+
+# ---- users ------------------------------------------------------------------------------
+
+
+def test_admin_creates_coach_with_temporary_password(admin_client: TestClient) -> None:
+    r = admin_client.post(
+        "/api/v1/admin/users",
+        json={
+            "username": "Coach.Ivan",
+            "display_name": "Іван",
+            "role": "coach",
+            "password": "Temp-Pass-12345",
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["username"] == "coach.ivan"
+    assert r.json()["role"] == "coach"
+
+
+def test_create_user_validation(admin_client: TestClient) -> None:
+    bad = {"username": "x", "display_name": "", "role": "god", "password": "short"}
+    r = admin_client.post("/api/v1/admin/users", json=bad)
+    assert r.status_code == 422
+    assert set(r.json()["detail"]["errors"]) >= {"role", "password"}
+
+
+def test_web_create_user_shows_errors_in_html(admin_client: TestClient) -> None:
+    r = admin_client.post(
+        "/admin/users",
+        data={"username": "petro", "display_name": "Петро", "role": "coach", "password": "x"},
+    )
+    assert r.status_code == 400
+    assert "text/html" in r.headers["content-type"]
+
+
+def test_admin_guards(admin_client: TestClient, seed: Seed) -> None:
+    # Cannot delete yourself or the super-admin; deleting a coach is a soft delete.
+    assert admin_client.delete(f"/api/v1/admin/users/{seed.admin.id}").status_code == 422
+    assert admin_client.delete(f"/api/v1/admin/users/{seed.coach.id}").status_code == 204
+    users = admin_client.get("/api/v1/admin/users?include_deleted=true").json()
+    coach = next(u for u in users if u["id"] == seed.coach.id)
+    assert coach["deleted"] is True
+    r = admin_client.post(f"/api/v1/admin/users/{seed.coach.id}/restore")
+    assert r.status_code == 204
+
+
+def test_deleted_user_cannot_log_in(
+    admin_client: TestClient, client: TestClient, seed: Seed
+) -> None:
+    admin_client.delete(f"/api/v1/admin/users/{seed.coach.id}")
+    r = client.post(
+        "/api/v1/auth/login", json={"username": "coach", "password": "Coach-Pass-2026!"}
+    )
+    assert r.status_code == 400
+
+
+def test_coach_cannot_reach_admin(coach_client: TestClient) -> None:
+    assert coach_client.get("/api/v1/admin/users").status_code == 403
+    assert coach_client.get("/admin/users").status_code == 403
+
+
+# ---- permission matrix ------------------------------------------------------------------
+
+
+def test_matrix_levels_drive_module_api(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    items = "/api/v1/sample/items"
+    assert coach_client.get(items).status_code == 403  # default: none
+
+    assert set_level(admin_client, seed, "sample.item", "read") == 204
+    assert coach_client.get(items).status_code == 200
+    assert coach_client.post(items).status_code == 403
+
+    assert set_level(admin_client, seed, "sample.item", "propose") == 204
+    assert coach_client.post(items).json() == {"decision": "propose"}
+
+    assert set_level(admin_client, seed, "sample.item", "write") == 204
+    assert coach_client.post(items).json() == {"decision": "allow"}
+    # Coaches can never delete, whatever the matrix says.
+    assert coach_client.delete(f"{items}/1").status_code == 403
+    assert admin_client.delete(f"{items}/1").status_code == 204
+
+
+def test_matrix_rejects_invalid_grants(admin_client: TestClient, seed: Seed) -> None:
+    assert set_level(admin_client, seed, "sample.secret", "read") == 422  # admin only
+    assert set_level(admin_client, seed, "sample.flag", "propose") == 422  # no propose
+    assert set_level(admin_client, seed, "sample.item", "owner") == 422
+    body = {"user_id": seed.admin.id, "resource": "sample.item", "level": "read"}
+    assert admin_client.put("/api/v1/admin/permissions", json=body).status_code == 422
+
+
+def test_matrix_change_is_audited(admin_client: TestClient, seed: Seed, db: Session) -> None:
+    set_level(admin_client, seed, "sample.item", "read")
+    set_level(admin_client, seed, "sample.item", "write")
+    rows = list(
+        db.scalars(
+            select(AuditLog)
+            .where(AuditLog.entity_type == "permission_grant")
+            .order_by(AuditLog.created_at)
+        )
+    )
+    assert [r.action for r in rows] == ["create", "update"]
+    assert rows[1].changes is not None
+    assert rows[1].changes["level"] == ["read", "write"]
+    assert rows[1].actor_id == seed.admin.id
+
+
+def test_matrix_page_renders(admin_client: TestClient, seed: Seed) -> None:
+    r = admin_client.get("/admin/permissions")
+    assert r.status_code == 200
+    assert "Тестові записи" in r.text
+    assert "Секрет" not in r.text  # admin-only resources are not in the matrix
+
+
+def test_nav_follows_permissions(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    assert 'href="/sample"' not in coach_client.get("/").text
+    set_level(admin_client, seed, "sample.item", "read")
+    assert 'href="/sample"' in coach_client.get("/").text
+
+
+# ---- module toggles ---------------------------------------------------------------------
+
+
+def test_disabled_module_disappears(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    set_level(admin_client, seed, "sample.item", "read")
+    items = "/api/v1/sample/items"
+
+    toggle = {"module": "sample", "role": "coach", "enabled": False}
+    assert admin_client.put("/api/v1/admin/modules", json=toggle).status_code == 204
+    assert coach_client.get(items).status_code == 404
+    assert admin_client.get(items).status_code == 200
+    assert "sample" not in coach_client.get("/api/v1/auth/me").json()["modules"]
+
+    toggle = {"module": "sample", "role": "*", "enabled": False}
+    assert admin_client.put("/api/v1/admin/modules", json=toggle).status_code == 204
+    assert admin_client.get(items).status_code == 404
+
+
+def test_core_modules_cannot_be_toggled(admin_client: TestClient) -> None:
+    toggle = {"module": "dashboard", "role": "*", "enabled": False}
+    assert admin_client.put("/api/v1/admin/modules", json=toggle).status_code == 422
+
+
+# ---- audit ------------------------------------------------------------------------------
+
+
+def test_login_and_user_creation_are_audited(admin_client: TestClient, seed: Seed) -> None:
+    admin_client.post(
+        "/api/v1/admin/users",
+        json={
+            "username": "olena",
+            "display_name": "Олена",
+            "role": "coach",
+            "password": "Temp-Pass-12345",
+        },
+    )
+    rows = admin_client.get("/api/v1/admin/audit").json()
+    actions = {(r["action"], r["entity_type"]) for r in rows}
+    assert ("login", "user") in actions
+    assert ("create", "user") in actions
+    created = next(r for r in rows if r["action"] == "create" and r["entity_type"] == "user")
+    assert "password_hash" not in (created["changes"] or {})
+
+
+def test_audit_log_is_append_only(admin_client: TestClient, db: Session) -> None:
+    assert db.scalar(select(AuditLog.id)) is not None
+    with pytest.raises(DatabaseError):
+        db.execute(text("UPDATE audit_log SET action = 'x'"))
+    db.rollback()
+    with pytest.raises(DatabaseError):
+        db.execute(text("DELETE FROM audit_log"))
+    db.rollback()
+
+
+def test_user_update_audit_has_field_diff(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{seed.coach.id}",
+        json={"display_name": "Coach Renamed", "role": "coach", "is_active": True},
+    )
+    assert r.status_code == 200
+    row = db.scalar(
+        select(AuditLog).where(
+            AuditLog.entity_type == "user",
+            AuditLog.action == "update",
+            AuditLog.entity_id == seed.coach.id,
+        )
+    )
+    assert row is not None and row.changes is not None
+    assert row.changes["display_name"] == ["Coach", "Coach Renamed"]
+    assert db.get(User, seed.coach.id) is not None

@@ -1,0 +1,50 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("admin.modules.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("admin.modules.hint") }}</p>
+
+{% if not modules %}
+<div class="card empty-state">{{ _("admin.modules.empty") }}</div>
+{% else %}
+<div class="card overflow-x-auto">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("admin.modules.module") }}</th>
+        {% for r in roles %}
+        <th scope="col" class="text-center">{{ _("admin.modules.all_roles") if r == "*" else _("role." ~ r) }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in modules %}
+      {% set club_on = m.roles["*"] %}
+      <tr>
+        <th scope="row" class="font-medium">{{ _(m.label_key) }}</th>
+        {% for r in roles %}
+        {% set on = m.roles[r] %}
+        <td class="text-center">
+          <form method="post" action="/admin/modules" hx-post="/admin/modules" hx-trigger="change" class="inline-flex">
+            {{ csrf() }}
+            <input type="hidden" name="module" value="{{ m.name }}">
+            <input type="hidden" name="role" value="{{ r }}">
+            <label class="switch{% if r != '*' and not club_on %} opacity-40{% endif %}">
+              <input type="checkbox" name="enabled" value="true" class="peer sr-only"{% if on %} checked{% endif %}
+                     {% if r != '*' and not club_on %}disabled{% endif %}
+                     aria-label="{{ _(m.label_key) }}: {{ _('admin.modules.all_roles') if r == '*' else _('role.' ~ r) }}">
+              <span class="switch-track"></span>
+            </label>
+            <noscript><button type="submit" class="btn btn-ghost btn-sm">{{ _("common.save") }}</button></noscript>
+          </form>
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

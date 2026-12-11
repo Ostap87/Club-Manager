@@ -1,0 +1,105 @@
+// Global UI behaviour: toasts, theme toggle, confirm dialogs, HTMX glue.
+// No inline scripts are allowed by the CSP, so everything lives here.
+(function () {
+  "use strict";
+
+  // ---- Toasts (Alpine component "toasts") --------------------------------------------
+  var toastSeq = 0;
+  document.addEventListener("alpine:init", function () {
+    window.Alpine.data("toasts", function () {
+      return {
+        items: [],
+        init: function () {
+          var self = this;
+          window.addEventListener("app:toast", function (e) { self.push(e.detail); });
+          var flash = document.getElementById("flash");
+          if (flash) self.push({ level: flash.dataset.level, message: flash.dataset.message });
+        },
+        push: function (t) {
+          if (!t || !t.message) return;
+          var id = ++toastSeq;
+          this.items.push({ id: id, level: t.level || "info", message: t.message, visible: true });
+          var self = this;
+          setTimeout(function () { self.dismiss(id); }, t.level === "error" ? 8000 : 4000);
+        },
+        dismiss: function (id) {
+          var self = this;
+          this.items.forEach(function (t) { if (t.id === id) t.visible = false; });
+          setTimeout(function () { self.items = self.items.filter(function (t) { return t.id !== id; }); }, 250);
+        },
+      };
+    });
+  });
+
+  // HX-Trigger: {"toast": {...}} dispatches a "toast" event on the requesting element.
+  document.addEventListener("toast", function (e) {
+    window.dispatchEvent(new CustomEvent("app:toast", { detail: e.detail }));
+  });
+
+  // ---- Theme toggle ------------------------------------------------------------------
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-theme-toggle]");
+    if (!btn) return;
+    var dark = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", dark);
+    try { localStorage.setItem("garda-theme", dark ? "dark" : "light"); } catch (err) { /* ignore */ }
+  });
+
+  // ---- Confirm dialogs ---------------------------------------------------------------
+  function confirmDialog(message) {
+    var dlg = document.getElementById("confirm-dialog");
+    if (!dlg || typeof dlg.showModal !== "function") return Promise.resolve(window.confirm(message));
+    dlg.querySelector("[data-confirm-message]").textContent = message;
+    dlg.returnValue = "";
+    dlg.showModal();
+    return new Promise(function (resolve) {
+      dlg.addEventListener("close", function () { resolve(dlg.returnValue === "ok"); }, { once: true });
+    });
+  }
+
+  // <form data-confirm="..."> — ask before a regular submit.
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form.dataset || !form.dataset.confirm || form.dataset.confirmed === "1") return;
+    e.preventDefault();
+    var submitter = e.submitter;
+    confirmDialog(form.dataset.confirm).then(function (ok) {
+      if (!ok) return;
+      form.dataset.confirmed = "1";
+      if (form.requestSubmit) form.requestSubmit(submitter || undefined); else form.submit();
+      form.dataset.confirmed = "";
+    });
+  }, true);
+
+  // hx-confirm="..." — use the same dialog for HTMX requests.
+  document.addEventListener("htmx:confirm", function (e) {
+    if (!e.detail.question) return;
+    e.preventDefault();
+    confirmDialog(e.detail.question).then(function (ok) { if (ok) e.detail.issueRequest(true); });
+  });
+
+  // ---- HTMX glue ---------------------------------------------------------------------
+  // Show server validation errors (422/400) returned as HTML fragments.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var status = e.detail.xhr.status;
+    if ((status === 400 || status === 422) && e.detail.xhr.responseText) {
+      e.detail.shouldSwap = true;
+      e.detail.isError = false;
+    }
+  });
+  // A failed matrix/toggle change must not leave the control showing an unsaved value.
+  document.addEventListener("htmx:responseError", function (e) {
+    var el = e.detail.elt;
+    if (el && el.tagName === "SELECT") {
+      for (var i = 0; i < el.options.length; i++) el.options[i].selected = el.options[i].defaultSelected;
+    }
+    if (el && el.tagName === "FORM") {
+      el.querySelectorAll("input[type=checkbox]").forEach(function (c) { c.checked = c.defaultChecked; });
+    }
+  });
+  document.addEventListener("htmx:sendError", function () {
+    window.dispatchEvent(new CustomEvent("app:toast", {
+      detail: { level: "error", message: document.documentElement.dataset.offlineMessage || "Network error" },
+    }));
+  });
+})();

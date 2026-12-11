@@ -1,0 +1,35 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class ClubOut(BaseModel):
+    id: str
+    name: str
+
+
+class MeOut(BaseModel):
+    id: str
+    username: str
+    display_name: str
+    role: str
+    club: ClubOut
+    must_change_password: bool
+    csrf_token: str
+    permissions: dict[str, str]
+    modules: list[str]
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class ErrorOut(BaseModel):
+    detail: str
+    errors: list[str] = []

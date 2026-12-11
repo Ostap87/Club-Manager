@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="{{ lang }}" class="h-full" data-offline-message="{{ _('common.network_error') }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
+  <title>{% block title %}{{ _("app.name") }}{% endblock %}{% if club %} · {{ club.name }}{% endif %}</title>
+  <link rel="icon" href="{{ static('img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ static('css/app.css') }}">
+  <script src="{{ static('js/theme-init.js') }}"></script>
+  <script src="{{ static('vendor/htmx.min.js') }}" defer></script>
+  <script src="{{ static('js/app.js') }}" defer></script>
+  <script src="{{ static('vendor/alpine.min.js') }}" defer></script>
+</head>
+<body class="h-full bg-surface-50 text-ink-900 antialiased dark:bg-surface-950 dark:text-ink-100"
+      hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}'>
+  <a href="#main" class="skip-link">{{ _("a11y.skip_to_content") }}</a>
+  {% block body %}{% endblock %}
+
+  {# Toasts: fed by HX-Trigger {"toast": {...}} events and by the server flash below. #}
+  <div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6"
+       aria-live="polite" role="status">
+    <template x-for="t in items" :key="t.id">
+      <div class="toast pointer-events-auto" :class="'toast-' + t.level" x-show="t.visible" x-transition.opacity.duration.200ms>
+        <span x-text="t.message"></span>
+        <button type="button" class="toast-close" @click="dismiss(t.id)" aria-label="{{ _('common.close') }}">&times;</button>
+      </div>
+    </template>
+  </div>
+  {% if flash %}
+  <div id="flash" hidden data-level="{{ flash.level }}" data-message="{{ flash.message }}"></div>
+  {% endif %}
+
+  {# Confirm dialog used by forms/buttons with data-confirm and by hx-confirm. #}
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog" class="space-y-5">
+      <div class="flex items-start gap-3">
+        <span class="mt-0.5 text-rose-500">
+          <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        </span>
+        <div>
+          <h2 class="text-base font-semibold">{{ _("common.confirm_title") }}</h2>
+          <p class="mt-1 text-sm text-ink-500 dark:text-ink-400" data-confirm-message></p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button value="cancel" class="btn btn-ghost">{{ _("common.cancel") }}</button>
+        <button value="ok" class="btn btn-danger" autofocus>{{ _("common.confirm") }}</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

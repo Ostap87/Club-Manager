@@ -1,0 +1,189 @@
+"""FastAPI dependencies: authentication, actor binding, CSRF, permissions, module guards."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import bind_actor
+from app.core.auth.service import AuthService, ResolvedSession, sign, tokens_equal
+from app.core.config import Settings
+from app.core.context import Actor, ClubContext
+from app.core.db import get_session
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.service import PermissionDenied, PermissionService
+
+SESSION_COOKIE = "garda_session"
+PRE_SESSION_COOKIE = "garda_pre"
+CSRF_HEADER = "X-CSRF-Token"
+CSRF_FIELD = "csrf_token"
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+CSRF_EXEMPT_JSON_PATHS = frozenset({"/api/v1/auth/login"})
+
+
+class NotAuthenticated(Exception):
+    pass
+
+
+class CsrfError(Exception):
+    pass
+
+
+class PasswordChangeRequired(Exception):
+    """Raised for users with a temporary password on any route except the allowed ones."""
+
+
+PASSWORD_CHANGE_ALLOWED_PATHS = frozenset(
+    {
+        "/account/password",
+        "/logout",
+        "/api/v1/auth/password",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/me",
+    }
+)
+
+
+def get_settings_dep(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+DbSession = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+
+
+def client_ip(request: Request) -> str:
+    # Uvicorn rewrites request.client from X-Forwarded-For only for trusted proxies
+    # (--forwarded-allow-ips), so this value cannot be spoofed by clients.
+    return request.client.host if request.client else "unknown"
+
+
+def optional_auth(request: Request, db: DbSession, settings: SettingsDep) -> ResolvedSession | None:
+    if hasattr(request.state, "auth"):
+        cached: ResolvedSession | None = request.state.auth
+        return cached
+    resolved = AuthService(db, settings).resolve(request.cookies.get(SESSION_COOKIE))
+    if resolved is not None and resolved.session.pending_2fa:
+        resolved = None
+    request.state.auth = resolved
+    return resolved
+
+
+OptionalAuth = Annotated[ResolvedSession | None, Depends(optional_auth)]
+
+
+def require_auth(auth: OptionalAuth) -> ResolvedSession:
+    if auth is None:
+        raise NotAuthenticated()
+    return auth
+
+
+Auth = Annotated[ResolvedSession, Depends(require_auth)]
+
+
+def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
+    if auth.user.must_change_password and request.url.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
+        raise PasswordChangeRequired()
+    actor = Actor(
+        user_id=auth.user.id,
+        display_name=auth.user.display_name,
+        club_id=auth.session.club_id,
+        role=auth.role,
+        is_superadmin=auth.user.is_superadmin,
+        ip=client_ip(request),
+        athlete_id=auth.athlete_id,
+    )
+    bind_actor(db, actor)
+    request.state.actor = actor
+    return actor
+
+
+ActorDep = Annotated[Actor, Depends(get_actor)]
+
+
+def get_club_ctx(actor: ActorDep) -> ClubContext:
+    assert actor.club_id is not None
+    return ClubContext(club_id=actor.club_id, actor=actor)
+
+
+ClubCtx = Annotated[ClubContext, Depends(get_club_ctx)]
+
+
+def get_perms(db: DbSession, actor: ActorDep) -> PermissionService:
+    return PermissionService(db, actor)
+
+
+Perms = Annotated[PermissionService, Depends(get_perms)]
+
+
+def require_permission(permission: str) -> Callable[[PermissionService], PermissionService]:
+    def dep(perms: Perms) -> PermissionService:
+        perms.require(permission)
+        return perms
+
+    return dep
+
+
+def require_admin(actor: ActorDep) -> Actor:
+    if not actor.is_admin:
+        raise PermissionDenied("admin")
+    return actor
+
+
+AdminActor = Annotated[Actor, Depends(require_admin)]
+
+
+def module_guard(module: str) -> Callable[..., None]:
+    """Router-level dependency: a module disabled for the club/role behaves as absent."""
+
+    def dep(db: DbSession, actor: ActorDep) -> None:
+        assert actor.club_id is not None
+        if not ModuleAccess(db, actor.club_id).is_enabled(module, actor.role):
+            raise HTTPException(status_code=404)
+
+    return dep
+
+
+# ---- CSRF ---------------------------------------------------------------------------
+
+
+def csrf_token_for(request: Request, auth: ResolvedSession | None, settings: Settings) -> str:
+    if auth is not None:
+        return auth.session.csrf_token
+    nonce = request.cookies.get(PRE_SESSION_COOKIE) or getattr(request.state, "pre_nonce", None)
+    if not nonce:
+        nonce = secrets.token_urlsafe(24)
+        request.state.pre_nonce = nonce  # middleware sets the cookie on the response
+    return sign(settings.resolved_secret_key(), f"pre:{nonce}")
+
+
+async def verify_csrf(request: Request, auth: OptionalAuth, settings: SettingsDep) -> None:
+    """Global dependency. Unsafe methods need a token bound to the session (or, before
+    login, to the pre-session cookie). Sent as X-CSRF-Token header or csrf_token field."""
+    if request.method not in UNSAFE_METHODS:
+        return
+    if request.url.path in CSRF_EXEMPT_JSON_PATHS and request.headers.get(
+        "content-type", ""
+    ).startswith("application/json"):
+        # A cross-site JSON POST needs a CORS preflight, which is never granted.
+        return
+    sent = request.headers.get(CSRF_HEADER)
+    if not sent:
+        ctype = request.headers.get("content-type", "")
+        if ctype.startswith(("application/x-www-form-urlencoded", "multipart/form-data")):
+            form = await request.form()
+            value = form.get(CSRF_FIELD)
+            sent = value if isinstance(value, str) else None
+    expected: str | None
+    if auth is not None:
+        expected = auth.session.csrf_token
+    else:
+        nonce = request.cookies.get(PRE_SESSION_COOKIE)
+        expected = sign(settings.resolved_secret_key(), f"pre:{nonce}") if nonce else None
+    if not tokens_equal(sent, expected):
+        raise CsrfError()

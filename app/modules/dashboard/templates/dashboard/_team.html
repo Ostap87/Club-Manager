@@ -1,0 +1,14 @@
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ _("dashboard.team") }}</h2>
+  <a href="/admin/users" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.manage") }}</a>
+</div>
+<dl class="grid grid-cols-2 gap-3">
+  <div class="stat">
+    <dt class="stat-label">{{ _("dashboard.admins") }}</dt>
+    <dd class="stat-value">{{ ctx.admins }}</dd>
+  </div>
+  <div class="stat">
+    <dt class="stat-label">{{ _("dashboard.coaches") }}</dt>
+    <dd class="stat-value">{{ ctx.coaches }}</dd>
+  </div>
+</dl>

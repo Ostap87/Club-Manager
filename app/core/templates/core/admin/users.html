@@ -1,0 +1,93 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input with context %}
+{% block title %}{{ _("admin.users.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block actions %}
+<button type="button" class="btn btn-primary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
+{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<div class="mb-4 flex items-center justify-between gap-4">
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ ngettext("admin.users.count", rows|length) }}</p>
+  <a class="btn btn-ghost btn-sm" href="/admin/users{{ '' if show_deleted else '?deleted=true' }}">
+    {{ _("admin.users.hide_deleted") if show_deleted else _("admin.users.show_deleted") }}
+  </a>
+</div>
+
+<div class="card overflow-x-auto">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("admin.users.name") }}</th>
+        <th scope="col">{{ _("admin.users.username") }}</th>
+        <th scope="col">{{ _("admin.users.role") }}</th>
+        <th scope="col">{{ _("admin.users.status") }}</th>
+        <th scope="col">{{ _("admin.users.last_login") }}</th>
+        <th scope="col"><span class="sr-only">{{ _("common.actions") }}</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set u = row.user %}
+      <tr class="{{ 'opacity-60' if u.deleted_at else '' }}">
+        <td>
+          <div class="flex items-center gap-3">
+            <span class="avatar">{{ u.display_name[:1]|upper }}</span>
+            <span class="font-medium">{{ u.display_name }}</span>
+            {% if u.is_superadmin %}<span class="badge badge-accent">{{ _("admin.users.superadmin") }}</span>{% endif %}
+          </div>
+        </td>
+        <td class="font-mono text-xs">{{ u.username }}</td>
+        <td>{{ _("role." ~ row.role.value) }}</td>
+        <td>
+          {% if u.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
+          {% elif not u.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>
+          {% else %}<span class="badge badge-success">{{ _("admin.users.active") }}</span>{% endif %}
+          {% if u.must_change_password and not u.deleted_at %}<span class="badge badge-warning">{{ _("admin.users.temp_password") }}</span>{% endif %}
+        </td>
+        <td class="text-ink-500 dark:text-ink-400">{{ fmt_dt(u.last_login_at) or "—" }}</td>
+        <td class="text-right">
+          {% if u.deleted_at %}
+          <form method="post" action="/admin/users/{{ u.id }}/restore" class="inline">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+          </form>
+          {% else %}
+          <a class="btn btn-ghost btn-sm" href="/admin/users/{{ u.id }}">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6"><div class="empty-state">{{ _("admin.users.empty") }}</div></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{# Create user modal #}
+<div x-data="{ open: {{ 'true' if open_create else 'false' }} }" @open-create-user.window="open = true" @keydown.escape.window="open = false">
+  <div class="modal-backdrop" x-show="open" x-transition.opacity x-cloak @click="open = false"></div>
+  <div class="modal" x-show="open" x-transition x-cloak role="dialog" aria-modal="true" aria-labelledby="create-user-title">
+    <form method="post" action="/admin/users" class="space-y-4" novalidate>
+      {{ csrf() }}
+      <h2 id="create-user-title" class="text-lg font-semibold">{{ _("admin.users.create") }}</h2>
+      {{ input("display_name", _("admin.users.name"), form.display_name, errors=errors, required=True, maxlength=200) }}
+      {{ input("username", _("admin.users.username"), form.username, errors=errors, required=True, autocomplete="off", hint=_("admin.users.username_hint"), maxlength=64) }}
+      <div>
+        <label class="label" for="f-role">{{ _("admin.users.role") }}</label>
+        <select class="input" id="f-role" name="role">
+          {% for r in roles %}<option value="{{ r }}"{% if form.role == r or (not form.role and r == 'coach') %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
+        </select>
+        {% if errors.role %}<p class="field-error">{{ _(errors.role) }}</p>{% endif %}
+      </div>
+      {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", hint=_("admin.users.temp_password_hint", min=settings.password_min_length), maxlength=1024) }}
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="btn btn-ghost" @click="open = false">{{ _("common.cancel") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("common.create") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

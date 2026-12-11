@@ -1,0 +1,57 @@
+{% extends "core/layout.html" %}
+{% block title %}{{ _("admin.permissions.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<div class="mb-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+  {% for lvl in levels %}
+  <div class="card flex items-start gap-3 p-3">
+    <span class="level-dot level-{{ lvl }}" aria-hidden="true"></span>
+    <div>
+      <p class="font-medium">{{ _("level." ~ lvl) }}</p>
+      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("level." ~ lvl ~ ".hint") }}</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.never_delete") }}</p>
+
+{% if not coaches %}
+<div class="card empty-state">{{ _("admin.permissions.no_coaches") }}</div>
+{% elif not rows %}
+<div class="card empty-state">{{ _("admin.permissions.no_resources") }}</div>
+{% else %}
+<div class="card overflow-x-auto">
+  <table class="table matrix">
+    <thead>
+      <tr>
+        <th scope="col" class="sticky left-0 z-10 bg-inherit">{{ _("admin.permissions.resource") }}</th>
+        {% for c in coaches %}
+        <th scope="col" class="text-center">{{ c.display_name }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% set ns = namespace(module=None) %}
+      {% for r in rows %}
+      {% if r.module_label_key != ns.module %}
+      {% set ns.module = r.module_label_key %}
+      <tr class="matrix-group"><th scope="rowgroup" colspan="{{ coaches|length + 1 }}">{{ _(r.module_label_key) }}</th></tr>
+      {% endif %}
+      <tr>
+        <th scope="row" class="sticky left-0 z-10 font-normal">{{ _(r.resource.label_key) }}</th>
+        {% for c in coaches %}
+        <td class="text-center">
+          {% with user_id=c.id, resource=r.resource.key, level=grants.get((c.id, r.resource.key), Level.NONE), supports_propose=r.resource.supports_propose %}
+          {% include "core/admin/_level_select.html" %}
+          {% endwith %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

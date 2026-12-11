@@ -1,0 +1,17 @@
+{% extends "core/layout.html" %}
+{% block title %}{{ _("nav.dashboard") }}{% endblock %}
+{% block heading %}{{ _("dashboard.greeting", name=user.display_name) }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.subtitle") }}</p>{% endblock %}
+{% block content %}
+{% if widgets %}
+<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+  {% for w in widgets %}
+  <section class="card p-5{% if w.width >= 2 %} md:col-span-2{% endif %}{% if w.width >= 3 %} xl:col-span-3{% endif %}" aria-labelledby="w-{{ w.key }}">
+    {% with ctx=w.context, wid="w-" ~ w.key %}{% include w.template %}{% endwith %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state">{{ _("dashboard.empty") }}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "core/layout.html" if nav else "core/base.html" %}
+{% block title %}{{ _(message_key) }}{% endblock %}
+{% macro error_body() %}
+<div class="mx-auto max-w-md py-16 text-center">
+  <p class="text-5xl font-semibold tracking-tight text-accent-600">{{ status }}</p>
+  <h1 class="mt-4 text-xl font-semibold">{{ _(message_key) }}</h1>
+  <p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("error.hint") }}</p>
+  <a href="/" class="btn btn-primary mt-6">{{ _("error.back_home") }}</a>
+</div>
+{% endmacro %}
+{% block header %}{% endblock %}
+{% block content %}{{ error_body() }}{% endblock %}
+{% block body %}{% if nav %}{{ super() }}{% else %}<main id="main" class="px-4">{{ error_body() }}</main>{% endif %}{% endblock %}

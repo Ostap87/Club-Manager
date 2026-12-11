@@ -1,0 +1,220 @@
+"""Jinja2 environment, page rendering helpers, navigation, flash messages and toasts."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Annotated, Any
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+from fastapi import Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
+from sqlalchemy.orm import Session
+
+from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
+from app.core.auth.service import ResolvedSession
+from app.core.config import Settings
+from app.core.context import Actor
+from app.core.i18n import Translator, get_translator
+from app.core.models import Club, Role
+from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.service import PermissionService
+
+CORE_TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
+STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
+FLASH_COOKIE = "garda_flash"
+FLASH_LEVELS = frozenset({"success", "info", "warning", "error"})
+
+
+def static_url(path: str) -> str:
+    """URL for a static asset with a version query so browsers refetch it after changes."""
+    try:
+        st = (STATIC_DIR / path).stat()
+    except OSError:
+        return f"/static/{path}"
+    return f"/static/{path}?v={int(st.st_mtime)}-{st.st_size:x}"
+
+
+def build_environment() -> Environment:
+    dirs = [CORE_TEMPLATES] + [
+        m.templates_dir for m in registry.all() if m.templates_dir is not None
+    ]
+    env = Environment(
+        loader=ChoiceLoader([FileSystemLoader(str(d)) for d in dirs]),
+        autoescape=select_autoescape(["html", "xml"]),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
+    env.globals["static"] = static_url
+    return env
+
+
+_templates: Jinja2Templates | None = None
+
+
+def init_templates() -> Jinja2Templates:
+    global _templates
+    _templates = Jinja2Templates(env=build_environment())
+    return _templates
+
+
+def templates() -> Jinja2Templates:
+    if _templates is None:
+        return init_templates()
+    return _templates
+
+
+@dataclass
+class NavEntry:
+    label: str
+    href: str
+    icon: str
+    active: bool
+
+
+def build_nav(
+    db: Session, actor: Actor, perms: PermissionService, t: Translator, path: str
+) -> list[NavEntry]:
+    assert actor.club_id is not None
+    access = ModuleAccess(db, actor.club_id)
+    items = []
+    for spec in registry.all():
+        if not access.is_enabled(spec.name, actor.role):
+            continue
+        for item in spec.nav:
+            if item.admin_only and not actor.is_admin:
+                continue
+            if item.permission and not perms.can(item.permission):
+                continue
+            items.append(item)
+    entries = [
+        NavEntry(
+            t.gettext(i.label_key),
+            i.href,
+            i.icon,
+            path == i.href or (i.href != "/" and path.startswith(i.href)),
+        )
+        for i in sorted(items, key=lambda i: i.order)
+    ]
+    if actor.is_admin:
+        entries.append(
+            NavEntry(t.gettext("nav.admin"), "/admin", "shield", path.startswith("/admin"))
+        )
+    return entries
+
+
+class Page:
+    """Per-request rendering helper (inject with ``PageDep``)."""
+
+    def __init__(
+        self, request: Request, db: Session, settings: Settings, auth: ResolvedSession | None
+    ) -> None:
+        self.request = request
+        self.db = db
+        self.settings = settings
+        self.auth = auth
+        self.t = get_translator(settings.default_locale)
+
+    @property
+    def is_htmx(self) -> bool:
+        return self.request.headers.get("HX-Request") == "true"
+
+    def fmt_dt(self, value: datetime | None) -> str:
+        """Format a UTC datetime in the club timezone (dd.mm.yyyy HH:MM)."""
+        if value is None:
+            return ""
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
+
+    @staticmethod
+    def fmt_date(value: date | None) -> str:
+        return value.strftime("%d.%m.%Y") if value else ""
+
+    def _flash(self) -> dict[str, str] | None:
+        raw = self.request.cookies.get(FLASH_COOKIE)
+        if not raw or ":" not in raw:
+            return None
+        level, key = raw.split(":", 1)
+        if level not in FLASH_LEVELS or not self.t.has(key):
+            return None
+        return {"level": level, "message": self.t.gettext(key)}
+
+    def context(self, **extra: Any) -> dict[str, Any]:
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        ctx: dict[str, Any] = {
+            "request": self.request,
+            "_": self.t.gettext,
+            "ngettext": self.t.ngettext,
+            "lang": self.t.lang,
+            "settings": self.settings,
+            "csrf_token": csrf_token_for(self.request, self.auth, self.settings),
+            "flash": self._flash(),
+            "path": self.request.url.path,
+            "is_htmx": self.is_htmx,
+            "actor": actor,
+            "user": self.auth.user if self.auth else None,
+            "nav": [],
+            "club": None,
+            "Role": Role,
+            "has_t": self.t.has,
+            "fmt_dt": self.fmt_dt,
+            "fmt_date": self.fmt_date,
+        }
+        if self.auth is not None and actor is not None:
+            perms = PermissionService(self.db, actor)
+            ctx["perms"] = perms
+            ctx["club"] = self.db.get(Club, self.auth.session.club_id)
+            ctx["nav"] = build_nav(self.db, actor, perms, self.t, self.request.url.path)
+        ctx.update(extra)
+        return ctx
+
+    def render(
+        self,
+        name: str,
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+        **extra: Any,
+    ) -> HTMLResponse:
+        response = templates().TemplateResponse(
+            self.request, name, self.context(**extra), status_code=status_code, headers=headers
+        )
+        if self.request.cookies.get(FLASH_COOKIE):
+            response.delete_cookie(FLASH_COOKIE)
+        return response
+
+    def toast(self, response: Response, key: str, level: str = "success", **kw: Any) -> Response:
+        response.headers["HX-Trigger"] = json.dumps(
+            {"toast": {"level": level, "message": self.t.gettext(key, **kw)}}, ensure_ascii=False
+        )
+        return response
+
+
+def get_page(request: Request, db: DbSession, settings: SettingsDep, auth: OptionalAuth) -> Page:
+    return Page(request, db, settings, auth)
+
+
+PageDep = Annotated[Page, Depends(get_page)]
+
+
+def redirect(url: str, *, flash: tuple[str, str] | None = None, htmx: bool = False) -> Response:
+    """Redirect after POST. ``flash`` = (level, i18n key)."""
+    if htmx:
+        response: Response = Response(status_code=204, headers={"HX-Redirect": url})
+    else:
+        response = RedirectResponse(url, status_code=303)
+    if flash:
+        response.set_cookie(
+            FLASH_COOKIE, f"{flash[0]}:{flash[1]}", max_age=30, httponly=True, samesite="lax"
+        )
+    return response
+
+
+def login_redirect(next_path: str) -> RedirectResponse:
+    return RedirectResponse(f"/login?next={quote(next_path)}", status_code=303)

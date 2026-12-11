@@ -1,0 +1,96 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("admin.audit.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% macro show(v) -%}
+{%- if v is none -%}<span class="text-ink-400">—</span>
+{%- elif v is sameas true -%}{{ _("common.yes") }}
+{%- elif v is sameas false -%}{{ _("common.no") }}
+{%- elif v is mapping or (v is iterable and v is not string) -%}<code class="text-xs">{{ v|tojson }}</code>
+{%- else -%}{{ v }}{%- endif -%}
+{%- endmacro %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<form method="get" action="/admin/audit" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+  <div class="lg:col-span-1">
+    <label class="label" for="f-action">{{ _("admin.audit.action") }}</label>
+    <select class="input" id="f-action" name="action">
+      <option value="">{{ _("common.all") }}</option>
+      {% for a in actions %}<option value="{{ a }}"{% if f.action == a %} selected{% endif %}>{{ _("audit.action." ~ a) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="lg:col-span-1">
+    <label class="label" for="f-entity">{{ _("admin.audit.entity") }}</label>
+    <select class="input" id="f-entity" name="entity_type">
+      <option value="">{{ _("common.all") }}</option>
+      {% for e in entity_types %}<option value="{{ e }}"{% if f.entity_type == e %} selected{% endif %}>{{ _("entity." ~ e) if has_t("entity." ~ e) else e }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="lg:col-span-1">
+    <label class="label" for="f-entity-id">{{ _("admin.audit.entity_id") }}</label>
+    <input class="input font-mono" id="f-entity-id" name="entity_id" value="{{ f.entity_id or '' }}" maxlength="64">
+  </div>
+  <div>
+    <label class="label" for="f-from">{{ _("common.date_from") }}</label>
+    <input class="input" id="f-from" type="date" name="date_from" value="{{ f.date_from or '' }}">
+  </div>
+  <div>
+    <label class="label" for="f-to">{{ _("common.date_to") }}</label>
+    <input class="input" id="f-to" type="date" name="date_to" value="{{ f.date_to or '' }}">
+  </div>
+  <div class="flex items-end gap-2">
+    <button class="btn btn-primary flex-1" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
+    <a class="btn btn-ghost" href="/admin/audit">{{ _("common.reset") }}</a>
+  </div>
+</form>
+
+<p class="mb-3 text-sm text-ink-500 dark:text-ink-400">{{ ngettext("admin.audit.count", total) }} · {{ _("admin.audit.append_only") }}</p>
+
+<div class="card divide-y divide-surface-200 dark:divide-surface-800">
+  {% for row in rows %}
+  <details class="group">
+    <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-surface-50 dark:hover:bg-surface-800/50">
+      <span class="w-36 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(row.created_at) }}</span>
+      <span class="badge audit-{{ row.action }}">{{ _("audit.action." ~ row.action) if has_t("audit.action." ~ row.action) else row.action }}</span>
+      <span class="text-sm font-medium">{{ _("entity." ~ row.entity_type) if has_t("entity." ~ row.entity_type) else row.entity_type }}</span>
+      <span class="truncate font-mono text-xs text-ink-500 dark:text-ink-400">{{ row.entity_id or "" }}</span>
+      <span class="ml-auto text-sm">{{ row.actor_name or _("admin.audit.system") }}</span>
+      {% if row.changes %}{{ icon("chevron-right", "size-4 text-ink-400 transition group-open:rotate-90") }}{% endif %}
+    </summary>
+    {% if row.changes %}
+    <div class="relative overflow-x-auto px-4 pb-4">
+      <table class="table table-compact">
+        <thead><tr><th scope="col">{{ _("admin.audit.field") }}</th><th scope="col">{{ _("admin.audit.before") }}</th><th scope="col">{{ _("admin.audit.after") }}</th></tr></thead>
+        <tbody>
+          {% for field, change in row.changes|dictsort %}
+          <tr>
+            <td class="font-mono text-xs">{{ field }}</td>
+            {% if change is sequence and change is not string and change|length == 2 %}
+            <td class="diff-old">{{ show(change[0]) }}</td>
+            <td class="diff-new">{{ show(change[1]) }}</td>
+            {% else %}
+            <td class="text-ink-400">—</td>
+            <td class="diff-new">{{ show(change) }}</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </details>
+  {% else %}
+  <div class="empty-state">{{ _("admin.audit.empty") }}</div>
+  {% endfor %}
+</div>
+
+{% if pages > 1 %}
+{% set qs = "&action=" ~ (f.action or "") ~ "&entity_type=" ~ (f.entity_type or "") ~ "&entity_id=" ~ (f.entity_id or "") ~ "&date_from=" ~ (f.date_from or "") ~ "&date_to=" ~ (f.date_to or "") %}
+<nav class="mt-4 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
+  {% if page_no > 1 %}<a class="btn btn-ghost btn-sm" href="?p={{ page_no - 1 }}{{ qs }}">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="text-sm text-ink-500">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
+  {% if page_no < pages %}<a class="btn btn-ghost btn-sm" href="?p={{ page_no + 1 }}{{ qs }}">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

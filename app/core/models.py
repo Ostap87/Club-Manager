@@ -1,0 +1,156 @@
+"""Core (non-module) tables: clubs, users, sessions, permissions, module toggles, audit log."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import Base, IdMixin, SoftDeleteMixin, TimestampMixin, utcnow
+
+
+class Role(StrEnum):
+    ADMIN = "admin"
+    COACH = "coach"
+    ATHLETE = "athlete"  # Phase 2: self-service, scoped to the user's own athlete record
+
+
+class Club(IdMixin, TimestampMixin, Base):
+    __tablename__ = "club"
+
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    # Per-club branding/settings (Phase 2). Kept as JSON to avoid schema churn.
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
+    __tablename__ = "user"
+    __audited__ = True
+    __audit_exclude__ = frozenset({"password_hash", "totp_secret", "last_login_at"})
+
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_superadmin: Mapped[bool] = mapped_column(Boolean, default=False)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+
+    memberships: Mapped[list[UserClub]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+    def role_in(self, club_id: str) -> Role | None:
+        for m in self.memberships:
+            if m.club_id == club_id:
+                return Role(m.role)
+        return None
+
+
+class UserClub(Base):
+    """Membership of a user in a club with a role. A user may belong to several clubs."""
+
+    __tablename__ = "user_club"
+    __audited__ = True
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), primary_key=True
+    )
+    club_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("club.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(String(16))
+    # Phase 2: link an athlete-role user to their athlete record (no FK: core must not
+    # depend on module tables).
+    athlete_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="memberships")
+
+
+class UserSession(Base):
+    __tablename__ = "user_session"
+
+    # SHA-256 of the opaque cookie token; the raw token is never stored.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Set after password check when TOTP is still required (milestone 5 hook).
+    pending_2fa: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LoginAttempt(IdMixin, Base):
+    __tablename__ = "login_attempt"
+    __table_args__ = (
+        Index("ix_login_attempt_username_created", "username", "created_at"),
+        Index("ix_login_attempt_ip_created", "ip", "created_at"),
+    )
+
+    username: Mapped[str] = mapped_column(String(64))
+    ip: Mapped[str] = mapped_column(String(64))
+    success: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PermissionGrant(IdMixin, Base):
+    """Per-user, per-club access level to a permission resource (see app.core.rbac)."""
+
+    __tablename__ = "permission_grant"
+    __table_args__ = (UniqueConstraint("club_id", "user_id", "resource"),)
+    __audited__ = True
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
+    resource: Mapped[str] = mapped_column(String(64))
+    level: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+
+
+class ModuleSetting(IdMixin, Base):
+    """Per-club module toggle. role='*' toggles the module for the whole club."""
+
+    __tablename__ = "module_setting"
+    __table_args__ = (UniqueConstraint("club_id", "module", "role"),)
+    __audited__ = True
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    module: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16), default="*")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class AuditLog(IdMixin, Base):
+    """Append-only. DB triggers reject UPDATE/DELETE (see the core migration)."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (
+        Index("ix_audit_entity", "entity_type", "entity_id"),
+        Index("ix_audit_club_created", "club_id", "created_at"),
+    )
+
+    club_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    actor_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    action: Mapped[str] = mapped_column(String(32))
+    entity_type: Mapped[str] = mapped_column(String(64))
+    entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    changes: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

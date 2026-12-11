@@ -1,0 +1,183 @@
+"""Automatic, field-level audit trail.
+
+Any mapped class with ``__audited__ = True`` gets an ``audit_log`` row for every insert,
+update, soft delete/restore and hard delete (purge), written in the same transaction.
+Fields listed in ``__audit_exclude__`` are never recorded (e.g. password hashes).
+"""
+
+from __future__ import annotations
+
+import enum
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session
+
+from app.core.context import Actor, current_actor
+from app.core.db import utcnow
+from app.core.ids import new_id
+from app.core.models import AuditLog
+
+IGNORED_FIELDS = frozenset({"updated_at", "updated_by", "created_at", "created_by", "deleted_by"})
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, bytes):
+        return "<binary>"
+    return value
+
+
+def _entity_type(obj: Any) -> str:
+    return str(obj.__tablename__)
+
+
+def _entity_id(obj: Any) -> str:
+    pk = inspect(obj).mapper.primary_key_from_instance(obj)
+    return ":".join(str(v) for v in pk)
+
+
+def _columns(obj: Any) -> list[str]:
+    excluded: frozenset[str] = getattr(obj, "__audit_exclude__", frozenset())
+    return [
+        a.key
+        for a in inspect(obj).mapper.column_attrs
+        if a.key not in excluded and a.key not in IGNORED_FIELDS
+    ]
+
+
+def _diff_dirty(obj: Any) -> dict[str, list[Any]]:
+    state = inspect(obj)
+    changes: dict[str, list[Any]] = {}
+    for key in _columns(obj):
+        hist = state.attrs[key].history
+        if not hist.has_changes():
+            continue
+        before = hist.deleted[0] if hist.deleted else None
+        after = hist.added[0] if hist.added else None
+        if before != after:
+            changes[key] = [_jsonable(before), _jsonable(after)]
+    return changes
+
+
+def _snapshot(obj: Any) -> dict[str, list[Any]]:
+    return {k: [None, _jsonable(getattr(obj, k))] for k in _columns(obj)}
+
+
+def actor_for(session: Session) -> Actor:
+    """The request actor bound to the session (see deps), else the contextvar actor."""
+    bound = session.info.get("actor")
+    return bound if isinstance(bound, Actor) else current_actor()
+
+
+def bind_actor(session: Session, actor: Actor) -> None:
+    session.info["actor"] = actor
+
+
+def _make_row(action: str, obj: Any, changes: dict[str, Any] | None, actor: Actor) -> AuditLog:
+    return AuditLog(
+        id=new_id(),
+        club_id=getattr(obj, "club_id", None) or actor.club_id,
+        actor_id=actor.user_id,
+        actor_name=actor.display_name,
+        action=action,
+        entity_type=_entity_type(obj),
+        entity_id=_entity_id(obj),
+        changes=changes,
+        ip=actor.ip,
+        created_at=utcnow(),
+    )
+
+
+def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
+    actor = actor_for(session)
+    rows: list[AuditLog] = []
+
+    for obj in list(session.new):
+        if not getattr(obj, "__audited__", False):
+            continue
+        if hasattr(obj, "id") and getattr(obj, "id", None) is None:
+            obj.id = new_id()
+        if hasattr(obj, "created_by") and obj.created_by is None:
+            obj.created_by = actor.user_id
+        if hasattr(obj, "updated_by"):
+            obj.updated_by = actor.user_id
+        rows.append(_make_row("create", obj, _snapshot(obj), actor))
+
+    for obj in list(session.dirty):
+        if not getattr(obj, "__audited__", False) or not session.is_modified(obj):
+            continue
+        changes = _diff_dirty(obj)
+        if not changes:
+            continue
+        action = "update"
+        if "deleted_at" in changes:
+            before, after = changes["deleted_at"]
+            if before is None and after is not None:
+                action = "delete"
+                if hasattr(obj, "deleted_by"):
+                    obj.deleted_by = actor.user_id
+            elif before is not None and after is None:
+                action = "restore"
+                if hasattr(obj, "deleted_by"):
+                    obj.deleted_by = None
+        if hasattr(obj, "updated_by"):
+            obj.updated_by = actor.user_id
+        rows.append(_make_row(action, obj, changes, actor))
+
+    for obj in list(session.deleted):
+        if not getattr(obj, "__audited__", False):
+            continue
+        rows.append(
+            _make_row("purge", obj, {k: [v[1], None] for k, v in _snapshot(obj).items()}, actor)
+        )
+
+    for row in rows:
+        session.add(row)
+
+
+def record(
+    session: Session,
+    action: str,
+    entity_type: str,
+    entity_id: str | None = None,
+    *,
+    summary: str | None = None,
+    changes: dict[str, Any] | None = None,
+    club_id: str | None = None,
+) -> None:
+    """Explicit audit entry for non-CRUD events: login, logout, export, approve, backup..."""
+    actor = actor_for(session)
+    session.add(
+        AuditLog(
+            id=new_id(),
+            club_id=club_id or actor.club_id,
+            actor_id=actor.user_id,
+            actor_name=actor.display_name,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            changes=changes,
+            summary=summary,
+            ip=actor.ip,
+            created_at=utcnow(),
+        )
+    )
+
+
+_installed = False
+
+
+def install_audit_hooks() -> None:
+    global _installed
+    if _installed:
+        return
+    event.listen(Session, "before_flush", _before_flush)
+    _installed = True

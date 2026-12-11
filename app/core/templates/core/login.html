@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("auth.login.title") }} · {{ _("app.name") }}{% endblock %}
+{% block body %}
+<main id="main" class="grid min-h-full place-items-center px-4 py-12">
+  <div class="w-full max-w-sm">
+    <div class="mb-8 flex flex-col items-center text-center">
+      <span class="grid size-12 place-items-center rounded-2xl bg-accent-600 text-white shadow-lg shadow-accent-600/20">
+        <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"/></svg>
+      </span>
+      <h1 class="mt-4 text-2xl font-semibold tracking-tight">{{ _("app.name") }}</h1>
+      <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.login.subtitle") }}</p>
+    </div>
+
+    <form method="post" action="/login" class="card space-y-4 p-6" novalidate>
+      {{ csrf() }}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% if error %}
+      <div class="alert alert-error" role="alert">{{ _(error) }}</div>
+      {% endif %}
+      <div>
+        <label class="label" for="f-username">{{ _("auth.login.username") }}</label>
+        <input class="input" id="f-username" name="username" type="text" autocomplete="username" required autofocus
+               maxlength="64" value="{{ username or '' }}" autocapitalize="none" spellcheck="false">
+      </div>
+      <div>
+        <label class="label" for="f-password">{{ _("auth.login.password") }}</label>
+        <input class="input" id="f-password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+      </div>
+      <button type="submit" class="btn btn-primary w-full">{{ _("auth.login.submit") }}</button>
+    </form>
+    <div class="mt-6 flex justify-center">
+      <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
+        <svg class="size-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>
+        <svg class="hidden size-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m11.4 0 1.4 1.4M4.9 4.9l1.4 1.4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
+      </button>
+    </div>
+  </div>
+</main>
+{% endblock %}

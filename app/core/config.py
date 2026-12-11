@@ -1,0 +1,102 @@
+"""Application settings, loaded exclusively from environment variables (prefix ``GARDA_``)."""
+
+from __future__ import annotations
+
+import contextlib
+import secrets
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_MODULES = [
+    "app.modules.dashboard",
+]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="GARDA_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    env: Literal["dev", "test", "prod"] = "prod"
+    data_dir: Path = Path("data")
+    database_url: str | None = None
+    secret_key: str | None = None
+
+    # Comma-separated list of installed modules (dotted import paths). Modules not
+    # listed here are not mounted at all: no routes, no navigation, no API.
+    modules: Annotated[list[str], NoDecode] = Field(default_factory=lambda: list(DEFAULT_MODULES))
+
+    default_locale: str = "uk"
+    timezone: str = "Europe/Kyiv"
+    phone_default_region: str = "UA"
+    currency: str = "UAH"
+
+    # Security
+    cookie_secure: bool | None = None  # defaults to True unless env is dev/test
+    session_ttl_hours: int = 12
+    password_min_length: int = 12
+    login_max_attempts: int = 5
+    login_lockout_minutes: int = 15
+    api_docs_enabled: bool = True
+
+    # Uploads
+    max_upload_mb: int = 15
+
+    # Backups
+    backup_enabled: bool = True
+    backup_cron_hour: int = 3
+    backup_retention_count: int = 14
+
+    @field_validator("modules", mode="before")
+    @classmethod
+    def _split_modules(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [m.strip() for m in v.split(",") if m.strip()]
+        return v
+
+    @property
+    def db_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        return f"sqlite:///{(self.data_dir / 'garda.db').as_posix()}"
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
+    def backups_dir(self) -> Path:
+        return self.data_dir / "backups"
+
+    @property
+    def secure_cookies(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.env == "prod"
+
+    def resolved_secret_key(self) -> str:
+        """Return the secret key; if unset, generate one once and persist it under data/."""
+        if self.secret_key:
+            return self.secret_key
+        path = self.data_dir / ".secret_key"
+        if path.exists():
+            return path.read_text(encoding="utf-8").strip()
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_urlsafe(48)
+        path.write_text(key, encoding="utf-8")
+        with contextlib.suppress(OSError):  # e.g. Windows
+            path.chmod(0o600)
+        return key
+
+    def ensure_dirs(self) -> None:
+        for d in (self.data_dir, self.uploads_dir, self.backups_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

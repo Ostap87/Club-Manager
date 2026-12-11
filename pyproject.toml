@@ -1,0 +1,65 @@
+[project]
+name = "garda-club-manager"
+version = "0.1.0"
+description = "Internal athlete database for combat sports clubs"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.17",
+    "argon2-cffi>=23.1",
+    "python-ulid>=3.0",
+    "phonenumbers>=8.13",
+    "pillow>=11.0",
+    "filetype>=1.2",
+    "pyotp>=2.9",
+    "apscheduler>=3.10,<4",
+    "tzdata>=2026.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "httpx>=0.28",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "playwright>=1.49",
+    "pytest-playwright>=0.6",
+    "faker>=33.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["static", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["B008", "S101", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S311"]
+"migrations/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+files = ["app/core", "app/cli.py", "app/main.py"]
+strict = true
+ignore_missing_imports = true
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not e2e'"
+markers = ["e2e: Playwright end-to-end tests (run with -m e2e)"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

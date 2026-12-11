@@ -1,0 +1,522 @@
+"""Admin area: users, permission matrix, module toggles, audit log (web + API)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Form, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from app.core.admin.service import (
+    AuditFilter,
+    AuditQueryService,
+    ModuleToggleService,
+    PermissionMatrixService,
+    UserAdminService,
+    ValidationFailed,
+)
+from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.models import Role
+from app.core.rbac.permissions import Level, resources
+from app.core.web.templating import PageDep, redirect
+
+web = APIRouter(prefix="/admin", include_in_schema=False)
+api = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+
+ROLE_CHOICES = [Role.ADMIN.value, Role.COACH.value]
+LEVELS = [lvl.value for lvl in Level]
+
+
+# ---- web: users -------------------------------------------------------------------------
+
+
+@web.get("")
+def admin_home(actor: AdminActor) -> Response:
+    return redirect("/admin/users")
+
+
+@web.get("/users")
+def users_page(
+    page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor, deleted: bool = False
+) -> Response:
+    svc = UserAdminService(db, actor, settings)
+    return page.render(
+        "core/admin/users.html",
+        rows=svc.list(include_deleted=deleted),
+        show_deleted=deleted,
+        roles=ROLE_CHOICES,
+        errors={},
+        form={},
+        tab="users",
+    )
+
+
+@web.post("/users")
+def users_create(
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    username: Annotated[str, Form(max_length=64)] = "",
+    display_name: Annotated[str, Form(max_length=200)] = "",
+    role: Annotated[str, Form()] = "",
+    password: Annotated[str, Form(max_length=1024)] = "",
+) -> Response:
+    svc = UserAdminService(db, actor, settings)
+    try:
+        svc.create(username=username, display_name=display_name, role=role, password=password)
+    except ValidationFailed as e:
+        db.rollback()
+        return page.render(
+            "core/admin/users.html",
+            status_code=400,
+            rows=svc.list(),
+            show_deleted=False,
+            roles=ROLE_CHOICES,
+            errors=e.errors,
+            form={"username": username, "display_name": display_name, "role": role},
+            open_create=True,
+            tab="users",
+        )
+    return redirect("/admin/users", flash=("success", "admin.users.created"))
+
+
+@web.get("/users/{user_id}")
+def user_edit_page(
+    user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        row = UserAdminService(db, actor, settings).get(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    return page.render(
+        "core/admin/user_edit.html", row=row, roles=ROLE_CHOICES, errors={}, tab="users"
+    )
+
+
+@web.post("/users/{user_id}")
+def user_update(
+    user_id: str,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    display_name: Annotated[str, Form(max_length=200)] = "",
+    role: Annotated[str, Form()] = "",
+    is_active: Annotated[bool, Form()] = False,
+) -> Response:
+    svc = UserAdminService(db, actor, settings)
+    try:
+        svc.update(user_id, display_name=display_name, role=role, is_active=is_active)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return page.render(
+            "core/admin/user_edit.html",
+            status_code=400,
+            row=svc.get(user_id),
+            roles=ROLE_CHOICES,
+            errors=e.errors,
+            tab="users",
+        )
+    return redirect("/admin/users", flash=("success", "common.saved"))
+
+
+@web.post("/users/{user_id}/password")
+def user_reset_password(
+    user_id: str,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    password: Annotated[str, Form(max_length=1024)] = "",
+) -> Response:
+    svc = UserAdminService(db, actor, settings)
+    try:
+        svc.reset_password(user_id, password)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return page.render(
+            "core/admin/user_edit.html",
+            status_code=400,
+            row=svc.get(user_id),
+            roles=ROLE_CHOICES,
+            errors=e.errors,
+            tab="users",
+        )
+    return redirect(f"/admin/users/{user_id}", flash=("success", "admin.users.password_reset"))
+
+
+@web.post("/users/{user_id}/delete")
+def user_delete(
+    user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        UserAdminService(db, actor, settings).soft_delete(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return redirect("/admin/users", flash=("error", e.errors.get("_", "common.error")))
+    return redirect("/admin/users", flash=("success", "common.deleted"))
+
+
+@web.post("/users/{user_id}/restore")
+def user_restore(user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
+    try:
+        UserAdminService(db, actor, settings).restore(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    return redirect("/admin/users", flash=("success", "common.restored"))
+
+
+# ---- web: permissions -------------------------------------------------------------------
+
+
+@web.get("/permissions")
+def permissions_page(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
+    svc = PermissionMatrixService(db, actor)
+    return page.render(
+        "core/admin/permissions.html",
+        rows=svc.rows(),
+        coaches=svc.coaches(),
+        grants=svc.grants(),
+        levels=LEVELS,
+        Level=Level,
+        tab="permissions",
+    )
+
+
+@web.post("/permissions")
+def permissions_set(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    user_id: Annotated[str, Form()],
+    resource: Annotated[str, Form()],
+    level: Annotated[str, Form()],
+) -> Response:
+    try:
+        lvl = PermissionMatrixService(db, actor).set_level(user_id, resource, level)
+    except ValidationFailed as e:
+        db.rollback()
+        response = Response(status_code=422)
+        return page.toast(response, next(iter(e.errors.values())), level="error")
+    res = resources.get(resource)
+    response = page.render(
+        "core/admin/_level_select.html",
+        user_id=user_id,
+        resource=resource,
+        level=lvl,
+        levels=LEVELS,
+        supports_propose=res.supports_propose if res else False,
+    )
+    return page.toast(response, "admin.permissions.saved")
+
+
+# ---- web: modules -----------------------------------------------------------------------
+
+
+@web.get("/modules")
+def modules_page(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
+    return page.render(
+        "core/admin/modules.html",
+        modules=ModuleToggleService(db, actor).state(),
+        roles=ModuleToggleService.ROLES,
+        tab="modules",
+    )
+
+
+@web.post("/modules")
+def modules_set(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    module: Annotated[str, Form()],
+    role: Annotated[str, Form()],
+    enabled: Annotated[bool, Form()] = False,
+) -> Response:
+    try:
+        ModuleToggleService(db, actor).set(module, role, enabled)
+    except ValidationFailed as e:
+        raise HTTPException(422) from e
+    return redirect("/admin/modules", flash=("success", "common.saved"), htmx=page.is_htmx)
+
+
+# ---- web: audit -------------------------------------------------------------------------
+
+
+def _parse_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+@web.get("/audit")
+def audit_page(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    action: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    p: int = Query(1, ge=1),
+) -> Response:
+    svc = AuditQueryService(db, actor)
+    f = AuditFilter(
+        entity_type=entity_type or None,
+        entity_id=entity_id or None,
+        action=action or None,
+        date_from=_parse_date(date_from),
+        date_to=_parse_date(date_to),
+    )
+    rows, total = svc.query(f, p)
+    pages = max(1, -(-total // svc.PAGE_SIZE))
+    return page.render(
+        "core/admin/audit.html",
+        rows=rows,
+        total=total,
+        page_no=p,
+        pages=pages,
+        f=f,
+        entity_types=svc.entity_types(),
+        actions=[
+            "create",
+            "update",
+            "delete",
+            "restore",
+            "purge",
+            "login",
+            "login_failed",
+            "login_locked",
+            "logout",
+            "password_change",
+            "password_reset",
+            "approve",
+            "reject",
+            "export",
+            "backup",
+        ],
+        tab="audit",
+    )
+
+
+# ---- API --------------------------------------------------------------------------------
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    display_name: str
+    role: str
+    is_active: bool
+    is_superadmin: bool
+    deleted: bool
+    last_login_at: datetime | None
+
+
+class UserCreateIn(BaseModel):
+    username: str = Field(max_length=64)
+    display_name: str = Field(max_length=200)
+    role: str
+    password: str = Field(max_length=1024)
+
+
+class UserUpdateIn(BaseModel):
+    display_name: str = Field(max_length=200)
+    role: str
+    is_active: bool
+
+
+class PasswordResetIn(BaseModel):
+    password: str = Field(max_length=1024)
+
+
+class GrantIn(BaseModel):
+    user_id: str
+    resource: str
+    level: str
+
+
+class ModuleToggleIn(BaseModel):
+    module: str
+    role: str = "*"
+    enabled: bool
+
+
+class AuditOut(BaseModel):
+    id: str
+    created_at: datetime
+    actor_id: str | None
+    actor_name: str | None
+    action: str
+    entity_type: str
+    entity_id: str | None
+    changes: dict[str, Any] | None
+    summary: str | None
+
+
+def _user_out(row: Any) -> UserOut:
+    u = row.user
+    return UserOut(
+        id=u.id,
+        username=u.username,
+        display_name=u.display_name,
+        role=row.role.value,
+        is_active=u.is_active,
+        is_superadmin=u.is_superadmin,
+        deleted=u.deleted_at is not None,
+        last_login_at=u.last_login_at,
+    )
+
+
+def _unprocessable(e: ValidationFailed) -> HTTPException:
+    return HTTPException(422, detail={"errors": e.errors})
+
+
+@api.get("/users", response_model=list[UserOut])
+def api_users(
+    db: DbSession, settings: SettingsDep, actor: AdminActor, include_deleted: bool = False
+) -> list[UserOut]:
+    return [
+        _user_out(r)
+        for r in UserAdminService(db, actor, settings).list(include_deleted=include_deleted)
+    ]
+
+
+@api.post("/users", response_model=UserOut, status_code=201)
+def api_user_create(
+    body: UserCreateIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> UserOut:
+    svc = UserAdminService(db, actor, settings)
+    try:
+        user = svc.create(**body.model_dump())
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return _user_out(svc.get(user.id))
+
+
+@api.patch("/users/{user_id}", response_model=UserOut)
+def api_user_update(
+    user_id: str, body: UserUpdateIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> UserOut:
+    svc = UserAdminService(db, actor, settings)
+    try:
+        svc.update(user_id, **body.model_dump())
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return _user_out(svc.get(user_id))
+
+
+@api.post("/users/{user_id}/password", status_code=204)
+def api_user_password(
+    user_id: str, body: PasswordResetIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        UserAdminService(db, actor, settings).reset_password(user_id, body.password)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return Response(status_code=204)
+
+
+@api.delete("/users/{user_id}", status_code=204)
+def api_user_delete(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        UserAdminService(db, actor, settings).soft_delete(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return Response(status_code=204)
+
+
+@api.post("/users/{user_id}/restore", status_code=204)
+def api_user_restore(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        UserAdminService(db, actor, settings).restore(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    return Response(status_code=204)
+
+
+@api.get("/permissions")
+def api_permissions(db: DbSession, actor: AdminActor) -> dict[str, Any]:
+    svc = PermissionMatrixService(db, actor)
+    grants = svc.grants()
+    return {
+        "resources": [r.resource.key for r in svc.rows()],
+        "coaches": [
+            {
+                "id": c.id,
+                "display_name": c.display_name,
+                "levels": {
+                    r.resource.key: grants.get((c.id, r.resource.key), Level.NONE).value
+                    for r in svc.rows()
+                },
+            }
+            for c in svc.coaches()
+        ],
+    }
+
+
+@api.put("/permissions", status_code=204)
+def api_permission_set(body: GrantIn, db: DbSession, actor: AdminActor) -> Response:
+    try:
+        PermissionMatrixService(db, actor).set_level(body.user_id, body.resource, body.level)
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return Response(status_code=204)
+
+
+@api.get("/modules")
+def api_modules(db: DbSession, actor: AdminActor) -> list[dict[str, Any]]:
+    return ModuleToggleService(db, actor).state()
+
+
+@api.put("/modules", status_code=204)
+def api_module_set(body: ModuleToggleIn, db: DbSession, actor: AdminActor) -> Response:
+    try:
+        ModuleToggleService(db, actor).set(body.module, body.role, body.enabled)
+    except ValidationFailed as e:
+        raise _unprocessable(e) from e
+    return Response(status_code=204)
+
+
+@api.get("/audit", response_model=list[AuditOut])
+def api_audit(
+    db: DbSession,
+    actor: AdminActor,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    action: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(1, ge=1),
+) -> list[AuditOut]:
+    rows, _ = AuditQueryService(db, actor).query(
+        AuditFilter(entity_type, entity_id, action, None, date_from, date_to), page
+    )
+    return [AuditOut.model_validate(r, from_attributes=True) for r in rows]

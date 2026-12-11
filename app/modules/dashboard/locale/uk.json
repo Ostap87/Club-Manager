@@ -1,0 +1,12 @@
+{
+  "module.dashboard": "Головна панель",
+  "nav.dashboard": "Головна",
+  "dashboard.greeting": "Вітаємо, {name}",
+  "dashboard.subtitle": "Короткий огляд клубу",
+  "dashboard.empty": "Тут з'являться віджети модулів: спортсмени, документи, турніри.",
+  "dashboard.recent_changes": "Останні зміни",
+  "dashboard.no_changes": "Змін ще немає.",
+  "dashboard.team": "Команда",
+  "dashboard.admins": "Адміністратори",
+  "dashboard.coaches": "Тренери"
+}

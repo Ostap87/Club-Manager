@@ -1,0 +1,219 @@
+"""Application factory."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core import i18n
+from app.core.admin import router as admin_router
+from app.core.audit.service import install_audit_hooks
+from app.core.auth import router as auth_router
+from app.core.auth.deps import (
+    PRE_SESSION_COOKIE,
+    CsrfError,
+    NotAuthenticated,
+    PasswordChangeRequired,
+    module_guard,
+    require_auth,
+    verify_csrf,
+)
+from app.core.config import Settings, get_settings
+from app.core.db import get_db, init_db
+from app.core.events.bus import bus, install_event_hooks
+from app.core.modules.registry import registry
+from app.core.rbac.service import PermissionDenied
+from app.core.tenancy import NotFound
+from app.core.web.templating import Page, init_templates, login_redirect
+
+log = logging.getLogger("garda")
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC_DIR = ROOT / "static"
+
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        # Alpine.js evaluates directive expressions, which requires 'unsafe-eval'.
+        "script-src 'self' 'unsafe-eval'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+DOCS_CSP = CSP.replace("script-src 'self' 'unsafe-eval'", "script-src 'self' 'unsafe-inline'")
+
+
+def _is_api(request: Request) -> bool:
+    return request.url.path.startswith("/api/")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    settings.ensure_dirs()
+    logging.basicConfig(level=logging.DEBUG if settings.env == "dev" else logging.INFO)
+
+    init_db(settings.db_url)
+    install_audit_hooks()
+    install_event_hooks()
+    bus.clear()
+    registry.load(settings.modules)
+    i18n.setup([settings.default_locale], [m.locale_dir for m in registry.all() if m.locale_dir])
+    init_templates()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        for spec in registry.all():
+            if spec.on_startup:
+                spec.on_startup()
+        yield
+
+    app = FastAPI(
+        title="Garda Club Manager API",
+        version="1.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url="/api/v1/openapi.json" if settings.api_docs_enabled else None,
+        dependencies=[Depends(verify_csrf)],
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    app.include_router(auth_router.web)
+    app.include_router(auth_router.api)
+    app.include_router(admin_router.web)
+    app.include_router(admin_router.api)
+
+    for spec in registry.all():
+        guard = [Depends(module_guard(spec.name))]
+        if spec.web_router is not None:
+            app.include_router(spec.web_router, dependencies=guard)
+        if spec.api_router is not None:
+            app.include_router(spec.api_router, prefix="/api/v1", dependencies=guard)
+
+    if settings.api_docs_enabled:
+
+        @app.get("/api/docs", include_in_schema=False, dependencies=[Depends(require_auth)])
+        def swagger() -> HTMLResponse:
+            return get_swagger_ui_html(
+                openapi_url="/api/v1/openapi.json",
+                title="Garda Club Manager API",
+                swagger_js_url="/static/vendor/swagger-ui-bundle.js",
+                swagger_css_url="/static/vendor/swagger-ui.css",
+                swagger_favicon_url="/static/img/favicon.svg",
+            )
+
+    _install_middleware(app, settings)
+    _install_handlers(app, settings)
+    return app
+
+
+def _install_middleware(app: FastAPI, settings: Settings) -> None:
+    @app.middleware("http")
+    async def security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        h = response.headers
+        h.setdefault("Content-Security-Policy", DOCS_CSP if path == "/api/docs" else CSP)
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Referrer-Policy", "same-origin")
+        h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if settings.secure_cookies:
+            h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if not path.startswith("/static/"):
+            h.setdefault("Cache-Control", "no-store")
+        nonce = getattr(request.state, "pre_nonce", None)
+        if nonce and not request.cookies.get(PRE_SESSION_COOKIE):
+            response.set_cookie(
+                PRE_SESSION_COOKIE,
+                nonce,
+                httponly=True,
+                samesite="lax",
+                secure=settings.secure_cookies,
+                max_age=86400,
+            )
+        return response
+
+
+def _error_page(request: Request, settings: Settings, status: int, key: str) -> Response:
+    db = get_db().session()
+    try:
+        page = Page(request, db, settings, getattr(request.state, "auth", None))
+        return page.render("core/error.html", status_code=status, status=status, message_key=key)
+    finally:
+        db.close()
+
+
+def _install_handlers(app: FastAPI, settings: Settings) -> None:
+    @app.exception_handler(NotAuthenticated)
+    async def _unauth(request: Request, _exc: NotAuthenticated) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "not_authenticated"}, status_code=401)
+        if request.headers.get("HX-Request") == "true":
+            return Response(status_code=204, headers={"HX-Redirect": "/login"})
+        return login_redirect(request.url.path)
+
+    @app.exception_handler(PasswordChangeRequired)
+    async def _pw_change(request: Request, _exc: PasswordChangeRequired) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "password_change_required"}, status_code=403)
+        if request.headers.get("HX-Request") == "true":
+            return Response(status_code=204, headers={"HX-Redirect": "/account/password"})
+        return RedirectResponse("/account/password", status_code=303)
+
+    @app.exception_handler(PermissionDenied)
+    async def _denied(request: Request, exc: PermissionDenied) -> Response:
+        if _is_api(request):
+            return JSONResponse(
+                {"detail": "forbidden", "permission": exc.permission}, status_code=403
+            )
+        return _error_page(request, settings, 403, "error.forbidden")
+
+    @app.exception_handler(CsrfError)
+    async def _csrf(request: Request, _exc: CsrfError) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "csrf_failed"}, status_code=403)
+        return _error_page(request, settings, 403, "error.csrf")
+
+    @app.exception_handler(NotFound)
+    async def _not_found(request: Request, _exc: NotFound) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "not_found"}, status_code=404)
+        return _error_page(request, settings, 404, "error.not_found")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, exc: StarletteHTTPException) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        key = {404: "error.not_found", 403: "error.forbidden"}.get(exc.status_code, "common.error")
+        return _error_page(request, settings, exc.status_code, key)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request: Request, exc: RequestValidationError) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "validation_error", "errors": exc.errors()}, 422)
+        # Web forms validate user input themselves; reaching here means a tampered request.
+        return _error_page(request, settings, 400, "error.bad_request")
+
+
+app_factory = create_app

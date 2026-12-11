@@ -1,0 +1,332 @@
+"""Admin use cases: user management, permission matrix, module toggles, audit queries."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.auth.passwords import hash_password, password_policy_errors
+from app.core.auth.service import AuthService, normalize_username
+from app.core.config import Settings
+from app.core.context import Actor
+from app.core.db import utcnow
+from app.core.models import AuditLog, PermissionGrant, Role, User, UserClub
+from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.permissions import Level, Resource, resources
+from app.core.rbac.service import PermissionDenied
+
+MANAGEABLE_ROLES = (Role.ADMIN, Role.COACH)
+USERNAME_ALLOWED = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
+
+
+class ValidationFailed(Exception):
+    def __init__(self, errors: dict[str, str]) -> None:
+        super().__init__(errors)
+        self.errors = errors
+
+
+@dataclass
+class UserRow:
+    user: User
+    role: Role
+
+
+class UserAdminService:
+    def __init__(self, db: Session, actor: Actor, settings: Settings) -> None:
+        if not actor.is_admin:
+            raise PermissionDenied("admin.users")
+        assert actor.club_id is not None
+        self.db = db
+        self.actor = actor
+        self.club_id: str = actor.club_id
+        self.settings = settings
+
+    def list(self, *, include_deleted: bool = False) -> list[UserRow]:
+        stmt = (
+            select(User, UserClub.role)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(UserClub.club_id == self.club_id)
+            .order_by(User.display_name)
+        )
+        if not include_deleted:
+            stmt = stmt.where(User.deleted_at.is_(None))
+        return [UserRow(u, Role(r)) for u, r in self.db.execute(stmt).all()]
+
+    def get(self, user_id: str) -> UserRow:
+        row = self.db.execute(
+            select(User, UserClub.role)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(UserClub.club_id == self.club_id, User.id == user_id)
+        ).first()
+        if row is None:
+            raise LookupError(user_id)
+        return UserRow(row[0], Role(row[1]))
+
+    def _validate(self, username: str | None, display_name: str, role: str) -> dict[str, str]:
+        errors: dict[str, str] = {}
+        if username is not None:
+            if not 3 <= len(username) <= 64 or not set(username) <= USERNAME_ALLOWED:
+                errors["username"] = "admin.users.error.username_format"
+            elif self.db.scalar(select(User.id).where(User.username == username)):
+                errors["username"] = "admin.users.error.username_taken"
+        if not display_name.strip():
+            errors["display_name"] = "validation.required"
+        if role not in {r.value for r in MANAGEABLE_ROLES}:
+            errors["role"] = "validation.invalid_choice"
+        return errors
+
+    def create(self, *, username: str, display_name: str, role: str, password: str) -> User:
+        uname = normalize_username(username)
+        errors = self._validate(uname, display_name, role)
+        for key in password_policy_errors(
+            password, min_length=self.settings.password_min_length, username=uname
+        ):
+            errors.setdefault("password", key)
+        if errors:
+            raise ValidationFailed(errors)
+        user = User(
+            username=uname,
+            display_name=display_name.strip(),
+            password_hash=hash_password(password),
+            must_change_password=True,
+        )
+        self.db.add(user)
+        self.db.flush()
+        self.db.add(UserClub(user_id=user.id, club_id=self.club_id, role=role))
+        self.db.commit()
+        return user
+
+    def _admin_count(self) -> int:
+        return int(
+            self.db.scalar(
+                select(func.count())
+                .select_from(UserClub)
+                .join(User, User.id == UserClub.user_id)
+                .where(
+                    UserClub.club_id == self.club_id,
+                    UserClub.role == Role.ADMIN.value,
+                    User.is_active.is_(True),
+                    User.deleted_at.is_(None),
+                )
+            )
+            or 0
+        )
+
+    def _guard_admin_removal(self, row: UserRow) -> None:
+        if row.user.id == self.actor.user_id:
+            raise ValidationFailed({"_": "admin.users.error.self"})
+        if row.user.is_superadmin and not self.actor.is_superadmin:
+            raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        if row.role == Role.ADMIN and self._admin_count() <= 1:
+            raise ValidationFailed({"_": "admin.users.error.last_admin"})
+
+    def update(self, user_id: str, *, display_name: str, role: str, is_active: bool) -> User:
+        row = self.get(user_id)
+        errors = self._validate(None, display_name, role)
+        if errors:
+            raise ValidationFailed(errors)
+        demoting = row.role == Role.ADMIN and role != Role.ADMIN.value
+        if demoting or (row.user.is_active and not is_active):
+            self._guard_admin_removal(row)
+        row.user.display_name = display_name.strip()
+        row.user.is_active = is_active
+        membership = self.db.get(UserClub, (row.user.id, self.club_id))
+        assert membership is not None
+        membership.role = role
+        if not is_active:
+            AuthService(self.db, self.settings).revoke_all(row.user.id)
+        self.db.commit()
+        return row.user
+
+    def reset_password(self, user_id: str, password: str) -> None:
+        row = self.get(user_id)
+        if row.user.is_superadmin and not self.actor.is_superadmin:
+            raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        errs = password_policy_errors(
+            password, min_length=self.settings.password_min_length, username=row.user.username
+        )
+        if errs:
+            raise ValidationFailed({"password": errs[0]})
+        row.user.password_hash = hash_password(password)
+        row.user.must_change_password = True
+        AuthService(self.db, self.settings).revoke_all(row.user.id)
+        record(self.db, "password_reset", "user", row.user.id)
+        self.db.commit()
+
+    def soft_delete(self, user_id: str) -> None:
+        row = self.get(user_id)
+        self._guard_admin_removal(row)
+        row.user.deleted_at = utcnow()
+        row.user.is_active = False
+        AuthService(self.db, self.settings).revoke_all(row.user.id)
+        self.db.commit()
+
+    def restore(self, user_id: str) -> None:
+        row = self.get(user_id)
+        row.user.deleted_at = None
+        row.user.is_active = True
+        self.db.commit()
+
+
+@dataclass
+class MatrixRow:
+    resource: Resource
+    module_label_key: str
+
+
+class PermissionMatrixService:
+    def __init__(self, db: Session, actor: Actor) -> None:
+        if not actor.is_admin:
+            raise PermissionDenied("admin.permissions")
+        assert actor.club_id is not None
+        self.db = db
+        self.actor = actor
+        self.club_id: str = actor.club_id
+
+    def rows(self) -> list[MatrixRow]:
+        access = ModuleAccess(self.db, self.club_id)
+        out: list[MatrixRow] = []
+        for spec in registry.all():
+            if not access.is_enabled(spec.name):
+                continue
+            out.extend(MatrixRow(r, spec.label_key) for r in spec.resources if not r.admin_only)
+        return out
+
+    def coaches(self) -> list[User]:
+        return list(
+            self.db.scalars(
+                select(User)
+                .join(UserClub, UserClub.user_id == User.id)
+                .where(
+                    UserClub.club_id == self.club_id,
+                    UserClub.role == Role.COACH.value,
+                    User.deleted_at.is_(None),
+                )
+                .order_by(User.display_name)
+            )
+        )
+
+    def grants(self) -> dict[tuple[str, str], Level]:
+        rows = self.db.scalars(
+            select(PermissionGrant).where(PermissionGrant.club_id == self.club_id)
+        )
+        return {(g.user_id, g.resource): Level(g.level) for g in rows}
+
+    def set_level(self, user_id: str, resource_key: str, level: str) -> Level:
+        res = resources.get(resource_key)
+        if res is None or res.admin_only:
+            raise ValidationFailed({"resource": "validation.invalid_choice"})
+        try:
+            lvl = Level(level)
+        except ValueError as e:
+            raise ValidationFailed({"level": "validation.invalid_choice"}) from e
+        if lvl == Level.PROPOSE and not res.supports_propose:
+            raise ValidationFailed({"level": "admin.permissions.error.no_propose"})
+        membership = self.db.get(UserClub, (user_id, self.club_id))
+        if membership is None or membership.role != Role.COACH.value:
+            raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        grant = self.db.scalar(
+            select(PermissionGrant).where(
+                PermissionGrant.club_id == self.club_id,
+                PermissionGrant.user_id == user_id,
+                PermissionGrant.resource == resource_key,
+            )
+        )
+        if grant is None:
+            grant = PermissionGrant(
+                club_id=self.club_id, user_id=user_id, resource=resource_key, level=lvl.value
+            )
+            self.db.add(grant)
+        elif grant.level != lvl.value:
+            grant.level = lvl.value
+        grant.updated_by = self.actor.user_id
+        self.db.commit()
+        return lvl
+
+
+class ModuleToggleService:
+    ROLES = ("*", Role.COACH.value, Role.ATHLETE.value)
+
+    def __init__(self, db: Session, actor: Actor) -> None:
+        if not actor.is_admin:
+            raise PermissionDenied("admin.modules")
+        assert actor.club_id is not None
+        self.db = db
+        self.access = ModuleAccess(db, actor.club_id)
+
+    def state(self) -> list[dict[str, Any]]:
+        out = []
+        for spec in registry.all():
+            if not spec.toggleable:
+                continue
+            settings = self.access._load()
+            out.append(
+                {
+                    "name": spec.name,
+                    "label_key": spec.label_key,
+                    "roles": {r: settings.get((spec.name, r), True) for r in self.ROLES},
+                }
+            )
+        return out
+
+    def set(self, module: str, role: str, enabled: bool) -> None:
+        spec = registry.get(module)
+        if spec is None or not spec.toggleable or role not in self.ROLES:
+            raise ValidationFailed({"module": "validation.invalid_choice"})
+        self.access.set(module, role, enabled)
+        self.db.commit()
+
+
+@dataclass
+class AuditFilter:
+    entity_type: str | None = None
+    entity_id: str | None = None
+    action: str | None = None
+    actor_id: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+
+
+class AuditQueryService:
+    PAGE_SIZE = 50
+
+    def __init__(self, db: Session, actor: Actor) -> None:
+        if not actor.is_admin:
+            raise PermissionDenied("admin.audit")
+        self.db = db
+        self.club_id = actor.club_id
+
+    def query(self, f: AuditFilter, page: int = 1) -> tuple[list[AuditLog], int]:
+        stmt = select(AuditLog).where(
+            (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None)
+        )
+        if f.entity_type:
+            stmt = stmt.where(AuditLog.entity_type == f.entity_type)
+        if f.entity_id:
+            stmt = stmt.where(AuditLog.entity_id == f.entity_id)
+        if f.action:
+            stmt = stmt.where(AuditLog.action == f.action)
+        if f.actor_id:
+            stmt = stmt.where(AuditLog.actor_id == f.actor_id)
+        if f.date_from:
+            stmt = stmt.where(AuditLog.created_at >= datetime.combine(f.date_from, time.min))
+        if f.date_to:
+            end = datetime.combine(f.date_to + timedelta(days=1), time.min)
+            stmt = stmt.where(AuditLog.created_at < end)
+        total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+        rows = self.db.scalars(
+            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+            .limit(self.PAGE_SIZE)
+            .offset((max(page, 1) - 1) * self.PAGE_SIZE)
+        ).all()
+        return list(rows), total
+
+    def entity_types(self) -> list[str]:
+        return list(
+            self.db.scalars(select(AuditLog.entity_type).distinct().order_by(AuditLog.entity_type))
+        )
