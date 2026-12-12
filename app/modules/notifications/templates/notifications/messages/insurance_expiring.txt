@@ -1,0 +1,2 @@
+{{ _("notifications.msg.insurance.title", name=name) }}
+{{ _("notifications.msg.valid_until", date=until|d) }} ({% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %}), {{ provider }}

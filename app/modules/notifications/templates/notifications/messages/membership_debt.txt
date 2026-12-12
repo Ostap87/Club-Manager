@@ -1,0 +1,2 @@
+{{ _("notifications.msg.debt.title", name=name) }}
+{{ _("notifications.msg.debt.body", plan=plan, debt=debt) }}

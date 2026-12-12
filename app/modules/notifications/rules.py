@@ -1,0 +1,349 @@
+"""Reminder rule evaluation: which occasions a rule reports on a given day.
+
+Each kind returns :class:`Item` s (one per athlete / tournament / custom date). Source
+modules (competitions, medical, insurance, membership, profiles) are imported lazily and
+only when installed and enabled for the club, so a disabled module simply yields nothing.
+Recipient visibility is applied later, per recipient, from ``Item.member_club_id``.
+"""
+
+from __future__ import annotations
+
+import calendar
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session
+
+from app.core.modules.registry import ModuleAccess, registry
+from app.modules.athletes.models import Athlete, AthleteStatus
+from app.modules.athletes.queries import has_disciplines
+from app.modules.notifications.models import ReminderRule, RuleKind
+
+# Kind -> module that must be installed and enabled for the club.
+SOURCE_MODULE: dict[str, str] = {
+    RuleKind.TOURNAMENT_UPCOMING: "competitions",
+    RuleKind.MEDICAL_EXPIRING: "medical",
+    RuleKind.INSURANCE_EXPIRING: "insurance",
+    RuleKind.MEMBERSHIP_EXPIRING: "membership",
+    RuleKind.MEMBERSHIP_DEBT: "membership",
+    RuleKind.RESULT_ADDED: "competitions",
+}
+KINDS = tuple(k.value for k in RuleKind)
+# Kinds whose items concern a particular athlete (visibility applies per recipient).
+ATHLETE_KINDS = frozenset(
+    {
+        RuleKind.BIRTHDAY,
+        RuleKind.MEDICAL_EXPIRING,
+        RuleKind.INSURANCE_EXPIRING,
+        RuleKind.MEMBERSHIP_EXPIRING,
+        RuleKind.MEMBERSHIP_DEBT,
+        RuleKind.RESULT_ADDED,
+    }
+)
+
+
+@dataclass
+class Item:
+    entity_type: str
+    entity_id: str
+    occasion: date
+    context: dict[str, Any] = field(default_factory=dict)
+    athlete_id: str | None = None
+    member_club_id: str | None = None  # of the athlete; None = not athlete data
+    path: str | None = None  # deep link inside the app
+
+
+def source_available(session: Session, club_id: str, kind: str) -> bool:
+    module = SOURCE_MODULE.get(kind)
+    if module is None:
+        return True
+    return module in registry and ModuleAccess(session, club_id).is_enabled(module)
+
+
+def birthday_on(birth: date, day: date) -> bool:
+    """True when ``day`` is the birthday; Feb 29 birthdays are on Feb 28 in common years."""
+    if birth.month == 2 and birth.day == 29 and not calendar.isleap(day.year):
+        return day.month == 2 and day.day == 28
+    return (birth.month, birth.day) == (day.month, day.day)
+
+
+def _athletes(rule: ReminderRule) -> Select[Any]:
+    stmt = select(Athlete).where(
+        Athlete.club_id == rule.club_id,
+        Athlete.deleted_at.is_(None),
+        Athlete.status != AthleteStatus.LEFT.value,
+    )
+    if rule.member_club_id:
+        stmt = stmt.where(Athlete.member_club_id == rule.member_club_id)
+    if rule.discipline_id:
+        stmt = stmt.where(has_disciplines([rule.discipline_id]))
+    return stmt
+
+
+def _athlete_item(a: Athlete, entity_type: str, entity_id: str, occasion: date, **ctx: Any) -> Item:
+    return Item(
+        entity_type=entity_type,
+        entity_id=entity_id,
+        occasion=occasion,
+        context={"name": a.short_name, **ctx},
+        athlete_id=a.id,
+        member_club_id=a.member_club_id,
+        path=f"/athletes/{a.id}",
+    )
+
+
+# ---- kinds ------------------------------------------------------------------------------------
+
+
+def _birthday(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
+    days = (target - today).days
+    items = [
+        _athlete_item(
+            a,
+            "athlete",
+            a.id,
+            target,
+            age=target.year - a.birth_date.year,
+            days=days,
+            on=target,
+        )
+        for a in session.scalars(_athletes(rule))
+        if birthday_on(a.birth_date, target)
+    ]
+    # Users who entered a date of birth in their profile (club-wide rules only).
+    if (
+        not rule.member_club_id
+        and not rule.discipline_id
+        and "profiles" in registry
+        and ModuleAccess(session, rule.club_id).is_enabled("profiles")
+    ):
+        from app.core.models import User, UserClub
+        from app.modules.profiles.models import UserProfile
+
+        rows = session.execute(
+            select(User, UserProfile)
+            .join(UserProfile, UserProfile.user_id == User.id)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == rule.club_id,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+                UserProfile.deleted_at.is_(None),
+                UserProfile.birth_date.is_not(None),
+            )
+        )
+        for user, profile in rows:
+            assert profile.birth_date is not None
+            if birthday_on(profile.birth_date, target):
+                items.append(
+                    Item(
+                        entity_type="user",
+                        entity_id=user.id,
+                        occasion=target,
+                        context={
+                            "name": user.display_name,
+                            "age": None,
+                            "days": days,
+                            "on": target,
+                        },
+                        path=f"/coaches/{user.id}",
+                    )
+                )
+    return items
+
+
+def _tournaments(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
+    from app.modules.competitions.models import Registration, Tournament
+
+    stmt = select(Tournament).where(
+        Tournament.club_id == rule.club_id,
+        Tournament.deleted_at.is_(None),
+        Tournament.starts_on == target,
+    )
+    if rule.member_club_id or rule.discipline_id:
+        regs = (
+            select(Registration.tournament_id)
+            .join(Athlete, Athlete.id == Registration.athlete_id)
+            .where(Registration.deleted_at.is_(None), Athlete.deleted_at.is_(None))
+        )
+        if rule.member_club_id:
+            regs = regs.where(Athlete.member_club_id == rule.member_club_id)
+        if rule.discipline_id:
+            regs = regs.where(Registration.discipline_id == rule.discipline_id)
+        stmt = stmt.where(Tournament.id.in_(regs))
+    items = []
+    for t in session.scalars(stmt):
+        count = session.scalar(
+            select(func.count(Registration.id)).where(
+                Registration.tournament_id == t.id, Registration.deleted_at.is_(None)
+            )
+        )
+        items.append(
+            Item(
+                entity_type="tournament",
+                entity_id=t.id,
+                occasion=t.starts_on,
+                context={
+                    "name": t.name,
+                    "on": t.starts_on,
+                    "location": t.location or "",
+                    "days": (t.starts_on - today).days,
+                    "registered": int(count or 0),
+                },
+                path=f"/tournaments/{t.id}",
+            )
+        )
+    return items
+
+
+def _medical(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
+    from app.modules.medical.domain import current_by_athlete
+    from app.modules.medical.models import MedicalCertificate
+
+    athletes = {a.id: a for a in session.scalars(_athletes(rule))}
+    certs = session.scalars(
+        select(MedicalCertificate).where(
+            MedicalCertificate.club_id == rule.club_id,
+            MedicalCertificate.deleted_at.is_(None),
+            MedicalCertificate.athlete_id.in_(athletes),
+        )
+    )
+    return [
+        _athlete_item(
+            athletes[aid],
+            "medical_certificate",
+            c.id,
+            c.valid_until,
+            until=c.valid_until,
+            days=(c.valid_until - today).days,
+        )
+        for aid, c in current_by_athlete(certs).items()
+        if c.valid_until == target
+    ]
+
+
+def _insurance(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
+    from app.modules.insurance.models import InsurancePolicy
+
+    athletes = {a.id: a for a in session.scalars(_athletes(rule))}
+    latest: dict[str, InsurancePolicy] = {}
+    for p in session.scalars(
+        select(InsurancePolicy).where(
+            InsurancePolicy.club_id == rule.club_id,
+            InsurancePolicy.deleted_at.is_(None),
+            InsurancePolicy.athlete_id.in_(athletes),
+        )
+    ):
+        cur = latest.get(p.athlete_id)
+        if cur is None or p.valid_until > cur.valid_until:
+            latest[p.athlete_id] = p
+    return [
+        _athlete_item(
+            athletes[aid],
+            "insurance_policy",
+            p.id,
+            p.valid_until,
+            until=p.valid_until,
+            days=(p.valid_until - today).days,
+            provider=p.provider,
+        )
+        for aid, p in latest.items()
+        if p.valid_until == target
+    ]
+
+
+def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlete], dict[str, Any]]:
+    from app.modules.membership.models import Membership
+    from app.modules.membership.service import current_by_athlete
+
+    athletes = {a.id: a for a in session.scalars(_athletes(rule))}
+    rows = session.scalars(
+        select(Membership).where(
+            Membership.club_id == rule.club_id,
+            Membership.deleted_at.is_(None),
+            Membership.athlete_id.in_(athletes),
+        )
+    )
+    return athletes, current_by_athlete(rows)
+
+
+def _membership_expiring(
+    session: Session, rule: ReminderRule, today: date, target: date
+) -> list[Item]:
+    athletes, current = _memberships(session, rule)
+    return [
+        _athlete_item(
+            athletes[aid],
+            "membership",
+            m.id,
+            m.end_date,
+            until=m.end_date,
+            days=(m.end_date - today).days,
+            plan=m.plan.name,
+        )
+        for aid, m in current.items()
+        if m.end_date == target and not m.frozen
+    ]
+
+
+def _membership_debt(
+    session: Session, rule: ReminderRule, today: date, _target: date
+) -> list[Item]:
+    from app.modules.membership.domain import debt, fmt_money
+
+    athletes, current = _memberships(session, rule)
+    items = []
+    for aid, m in current.items():
+        owed = debt(m)
+        # "days_before" means days after the start of the membership for this kind.
+        if owed > 0 and m.start_date + timedelta(days=rule.days_before) == today:
+            items.append(
+                _athlete_item(
+                    athletes[aid],
+                    "membership_debt",
+                    m.id,
+                    today,
+                    debt=fmt_money(owed, m.currency),
+                    plan=m.plan.name,
+                )
+            )
+    return items
+
+
+def _custom(_session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
+    if rule.custom_date is None or rule.custom_date != target:
+        return []
+    return [
+        Item(
+            entity_type="reminder_rule",
+            entity_id=rule.id,
+            occasion=rule.custom_date,
+            context={
+                "text": rule.custom_text or rule.name,
+                "on": rule.custom_date,
+                "days": (rule.custom_date - today).days,
+            },
+        )
+    ]
+
+
+EVALUATORS: dict[str, Callable[[Session, ReminderRule, date, date], list[Item]]] = {
+    RuleKind.BIRTHDAY: _birthday,
+    RuleKind.TOURNAMENT_UPCOMING: _tournaments,
+    RuleKind.MEDICAL_EXPIRING: _medical,
+    RuleKind.INSURANCE_EXPIRING: _insurance,
+    RuleKind.MEMBERSHIP_EXPIRING: _membership_expiring,
+    RuleKind.MEMBERSHIP_DEBT: _membership_debt,
+    RuleKind.CUSTOM: _custom,
+}
+
+
+def due_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+    """Occasions the rule reports on ``today`` (``days_before`` days ahead)."""
+    evaluate = EVALUATORS.get(rule.kind)
+    if evaluate is None or not source_available(session, rule.club_id, rule.kind):
+        return []
+    return evaluate(session, rule, today, today + timedelta(days=rule.days_before))

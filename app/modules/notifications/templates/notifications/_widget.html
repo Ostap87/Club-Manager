@@ -1,0 +1,28 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("bell", "size-5") }}{{ _("notifications.widget.title") }}</h2>
+  <a href="/notifications" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("nav.notifications") }}</a>
+</div>
+{% if ctx.events %}
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for e in ctx.events %}
+  <li>
+    <a href="{{ e.href }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-500/10 text-accent-600 dark:text-accent-300">{{ icon("cake" if e.kind == "birthday" else "trophy", "size-4") }}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ e.title }}</span>
+        <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("notifications.widget.birthday", age=e.age) if e.kind == "birthday" else _("notifications.widget.tournament") }} · {{ fmt_date(e.on) }}</span>
+      </span>
+      <span class="badge {{ 'badge-accent' if e.days == 0 else 'badge-muted' }} whitespace-nowrap">{% if e.days == 0 %}{{ _("notifications.widget.today") }}{% elif e.days == 1 %}{{ _("notifications.widget.tomorrow") }}{% else %}{{ ngettext("notifications.widget.in_days", e.days) }}{% endif %}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if ctx.more %}<p class="mt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("notifications.widget.more", n=ctx.more) }}</p>{% endif %}
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.widget.empty") }}</p>
+{% endif %}
+<div class="mt-3 flex flex-wrap gap-2">
+  {% if ctx.unread %}<a href="/notifications?unread=1" class="badge badge-accent">{{ icon("bell", "size-3.5") }}{{ _("notifications.widget.unread", n=ctx.unread) }}</a>{% endif %}
+  {% if ctx.failed %}<a href="/admin/notifications?status=failed" class="badge badge-danger">{{ icon("alert", "size-3.5") }}{{ ngettext("notifications.widget.failed", ctx.failed) }}</a>{% endif %}
+</div>

@@ -1,0 +1,537 @@
+"""Building deliveries (scan, events) and sending them (dispatch), plus Telegram linking.
+
+Nothing here runs inside a web request: the jobs in :mod:`.jobs` call these functions in
+the background. A web request only *queues* (e.g. "send test message").
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.db import utcnow
+from app.core.events.bus import bus
+from app.core.i18n import get_translator
+from app.core.models import Role, User, UserClub
+from app.core.modules.registry import ModuleAccess
+from app.modules.athletes.models import member_club_coach
+from app.modules.notifications.channels import (
+    EmailChannel,
+    InAppChannel,
+    LogChannel,
+    NotificationChannel,
+    OutgoingMessage,
+    TelegramChannel,
+)
+from app.modules.notifications.events import NotificationSent
+from app.modules.notifications.messages import Rendered, render
+from app.modules.notifications.models import (
+    Channel,
+    Delivery,
+    DeliveryStatus,
+    DestinationKind,
+    NotificationDestination,
+    NotificationPref,
+    NotificationState,
+    ReminderRule,
+    RuleKind,
+)
+from app.modules.notifications.rules import Item, due_items
+from app.modules.notifications.settings import NotifySettings
+
+log = logging.getLogger("garda.notifications")
+
+MODULE = "notifications"
+BACKOFF_MINUTES = (1, 5, 30, 120, 720)
+STUCK_AFTER = timedelta(minutes=15)
+TELEGRAM_OFFSET_KEY = "telegram_offset"
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
+def dedup_key(*parts: object) -> str:
+    return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()
+
+
+# ---- recipients and visibility -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Recipient:
+    channel: str
+    address: str
+    user_id: str | None = None
+    destination_id: str | None = None
+    # Visibility of athlete data: None = a broadcast destination chosen for the rule
+    # (sees what the rule selects); otherwise the user's role and member clubs.
+    role: Role | None = None
+    clubs: frozenset[str] = frozenset()
+    broadcast: bool = False
+
+    def can_see(self, item: Item) -> bool:
+        if self.broadcast or (item.athlete_id is None and item.member_club_id is None):
+            return True
+        if self.role == Role.ADMIN:
+            return True
+        if self.role == Role.COACH:
+            return item.member_club_id is not None and item.member_club_id in self.clubs
+        return False  # athletes (Phase 2) and unknown roles: no athlete data
+
+
+def coach_clubs(session: Session, user_id: str) -> frozenset[str]:
+    return frozenset(
+        session.scalars(
+            select(member_club_coach.c.member_club_id).where(member_club_coach.c.user_id == user_id)
+        )
+    )
+
+
+def member_role(session: Session, club_id: str, user_id: str) -> Role | None:
+    row = session.scalar(
+        select(UserClub)
+        .join(User, User.id == UserClub.user_id)
+        .where(
+            UserClub.club_id == club_id,
+            UserClub.user_id == user_id,
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+        )
+    )
+    return Role(row.role) if row is not None else None
+
+
+def pref_of(session: Session, user_id: str) -> NotificationPref | None:
+    return session.scalar(select(NotificationPref).where(NotificationPref.user_id == user_id))
+
+
+def wants(pref: NotificationPref | None, kind: str) -> bool:
+    return pref is None or not pref.kinds or kind in pref.kinds
+
+
+def user_channels(pref: NotificationPref | None) -> list[tuple[str, str]]:
+    """(channel, address) pairs a user receives on, from their preferences."""
+    chosen = (pref.channels if pref and pref.channels else None) or [Channel.IN_APP.value]
+    out: list[tuple[str, str]] = []
+    for ch in chosen:
+        if ch == Channel.TELEGRAM and pref and pref.telegram_chat_id:
+            out.append((ch, pref.telegram_chat_id))
+        elif ch == Channel.EMAIL and pref and pref.email:
+            out.append((ch, pref.email))
+        elif ch == Channel.IN_APP:
+            out.append((ch, ""))
+    return out
+
+
+def user_recipients(session: Session, club_id: str, user_id: str, kind: str) -> list[Recipient]:
+    role = member_role(session, club_id, user_id)
+    if role is None:
+        return []
+    pref = pref_of(session, user_id)
+    if not wants(pref, kind):
+        return []
+    clubs = coach_clubs(session, user_id) if role == Role.COACH else frozenset()
+    return [
+        Recipient(ch, addr or user_id, user_id=user_id, role=role, clubs=clubs)
+        for ch, addr in user_channels(pref)
+    ]
+
+
+def recipients_for(session: Session, rule: ReminderRule) -> list[Recipient]:
+    out: list[Recipient] = []
+    if rule.destination_ids:
+        for d in session.scalars(
+            select(NotificationDestination).where(
+                NotificationDestination.club_id == rule.club_id,
+                NotificationDestination.deleted_at.is_(None),
+                NotificationDestination.is_active.is_(True),
+                NotificationDestination.id.in_(rule.destination_ids),
+            )
+        ):
+            channel = Channel.TELEGRAM if d.kind == DestinationKind.TELEGRAM else Channel.EMAIL
+            out.append(Recipient(channel, d.address, destination_id=d.id, broadcast=True))
+    for email in rule.emails or []:
+        out.append(Recipient(Channel.EMAIL, email, broadcast=True))
+    for uid in rule.user_ids or []:
+        out += user_recipients(session, rule.club_id, uid, rule.kind)
+    return out
+
+
+# ---- queueing -----------------------------------------------------------------------------
+
+
+def queue(
+    session: Session,
+    *,
+    club_id: str,
+    kind: str,
+    recipient: Recipient,
+    rendered: Rendered,
+    key: str,
+    rule_id: str | None = None,
+    path: str | None = None,
+) -> Delivery | None:
+    """Add a queued delivery unless one with the same dedup key exists."""
+    if session.scalar(select(Delivery.id).where(Delivery.dedup_key == key)) is not None:
+        return None
+    d = Delivery(
+        club_id=club_id,
+        rule_id=rule_id,
+        destination_id=recipient.destination_id,
+        kind=kind,
+        channel=recipient.channel,
+        recipient=recipient.address,
+        recipient_user_id=recipient.user_id,
+        title=rendered.title,
+        body=rendered.body,
+        link=path,
+        dedup_key=key,
+        status=DeliveryStatus.QUEUED.value,
+        attempts=0,
+    )
+    try:
+        with session.begin_nested():
+            session.add(d)
+    except IntegrityError:  # another worker queued it at the same moment
+        return None
+    return d
+
+
+def queue_items(
+    session: Session, rule: ReminderRule, items: Iterable[Item], recipients: list[Recipient]
+) -> int:
+    n = 0
+    for item in items:
+        rendered = render(rule.kind, **item.context)
+        for r in recipients:
+            if not r.can_see(item):
+                continue
+            key = dedup_key(
+                rule.id, item.entity_type, item.entity_id, item.occasion, r.channel, r.address
+            )
+            if queue(
+                session,
+                club_id=rule.club_id,
+                kind=rule.kind,
+                recipient=r,
+                rendered=rendered,
+                key=key,
+                rule_id=rule.id,
+                path=item.path,
+            ):
+                n += 1
+    return n
+
+
+def enabled_for(session: Session, club_id: str, cache: dict[str, bool]) -> bool:
+    if club_id not in cache:
+        cache[club_id] = ModuleAccess(session, club_id).is_enabled(MODULE)
+    return cache[club_id]
+
+
+def daily_scan(session: Session, timezone: str, now: datetime | None = None) -> int:
+    """Queue today's due reminders of every enabled rule whose send time has come.
+
+    Runs every few minutes; the dedup key makes it idempotent, so a rule fires once per
+    occasion even when the scan runs many times a day. Commits; returns the count.
+    """
+    local = (now or datetime.now(UTC)).astimezone(ZoneInfo(timezone))
+    today, hhmm = local.date(), local.strftime("%H:%M")
+    rules = session.scalars(
+        select(ReminderRule).where(
+            ReminderRule.deleted_at.is_(None),
+            ReminderRule.enabled.is_(True),
+            ReminderRule.kind != RuleKind.RESULT_ADDED.value,
+            ReminderRule.send_time <= hhmm,
+        )
+    ).all()
+    cache: dict[str, bool] = {}
+    n = 0
+    for rule in rules:
+        if not enabled_for(session, rule.club_id, cache):
+            continue
+        try:
+            n += queue_items(
+                session, rule, due_items(session, rule, today), recipients_for(session, rule)
+            )
+            session.commit()
+        except Exception as e:  # one broken rule must not stop the others
+            session.rollback()
+            log.error("Reminder rule %s failed: %s", rule.id, type(e).__name__)
+    return n
+
+
+# ---- dispatch -----------------------------------------------------------------------------
+
+
+def channels_for(
+    session: Session,
+    settings: NotifySettings,
+    env: str,
+    telegram: TelegramChannel | None = None,
+    email: EmailChannel | None = None,
+) -> dict[str, NotificationChannel]:
+    if settings.is_dry_run(env):
+        return {
+            Channel.IN_APP.value: InAppChannel(session),
+            Channel.TELEGRAM.value: LogChannel("telegram"),
+            Channel.EMAIL.value: LogChannel("email"),
+        }
+    return {
+        Channel.IN_APP.value: InAppChannel(session),
+        Channel.TELEGRAM.value: telegram or TelegramChannel.from_settings(settings),
+        Channel.EMAIL.value: email or EmailChannel(settings),
+    }
+
+
+def backoff(attempts: int) -> timedelta:
+    return timedelta(minutes=BACKOFF_MINUTES[min(attempts, len(BACKOFF_MINUTES)) - 1])
+
+
+def _message(d: Delivery, settings: NotifySettings, label: str) -> OutgoingMessage:
+    link = d.link
+    if link and d.channel != Channel.IN_APP:
+        link = f"{settings.public_url}{link}" if settings.public_url else None
+    return OutgoingMessage(
+        delivery_id=d.id,
+        club_id=d.club_id,
+        kind=d.kind,
+        to=d.recipient,
+        title=d.title,
+        body=d.body,
+        link=link,
+        link_label=label,
+    )
+
+
+def dispatch(
+    session: Session,
+    settings: NotifySettings,
+    env: str,
+    *,
+    channels: dict[str, NotificationChannel] | None = None,
+    now: datetime | None = None,
+    lang: str = "uk",
+) -> dict[str, int]:
+    """Send due deliveries (queued, or failed with a retry due). Each delivery is claimed
+    with a conditional UPDATE, so two workers never send the same one."""
+    now = now or utcnow()
+    channels = channels or channels_for(session, settings, env)
+    label = get_translator(lang).gettext("notifications.msg.open")
+    stats = {"sent": 0, "failed": 0}
+    # Recover deliveries left "sending" by a crashed worker.
+    session.execute(
+        update(Delivery)
+        .where(
+            Delivery.status == DeliveryStatus.SENDING.value,
+            Delivery.updated_at < now - STUCK_AFTER,
+        )
+        .values(status=DeliveryStatus.FAILED.value, last_error="Interrupted", next_attempt_at=now)
+    )
+    session.commit()
+    due = session.scalars(
+        select(Delivery.id)
+        .where(
+            Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+            Delivery.attempts < settings.max_attempts,
+            or_(Delivery.next_attempt_at.is_(None), Delivery.next_attempt_at <= now),
+        )
+        .order_by(Delivery.created_at)
+        .limit(settings.batch_size)
+    ).all()
+    enabled: dict[str, bool] = {}
+    for delivery_id in due:
+        d = session.get(Delivery, delivery_id)
+        if d is None or not enabled_for(session, d.club_id, enabled):
+            continue
+        claimed = session.execute(
+            update(Delivery)
+            .where(
+                Delivery.id == delivery_id,
+                Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+            )
+            .values(
+                status=DeliveryStatus.SENDING.value,
+                attempts=Delivery.attempts + 1,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        session.commit()
+        if claimed.rowcount != 1:  # type: ignore[attr-defined]
+            continue
+        session.refresh(d)
+        channel = channels.get(d.channel)
+        try:
+            result = channel.send(_message(d, settings, label)) if channel is not None else None
+        except Exception as e:  # a channel bug must not stop the batch
+            log.error("Delivery %s: channel error %s", d.id, type(e).__name__)
+            result = None
+            error = f"Internal error ({type(e).__name__})"
+        else:
+            error = "Unknown channel" if result is None else (result.error or "")
+        if result is not None and result.ok:
+            d.status = DeliveryStatus.SENT.value
+            d.sent_at = now
+            d.last_error = None
+            d.next_attempt_at = None
+            bus.publish(
+                session,
+                NotificationSent(
+                    club_id=d.club_id,
+                    delivery_id=d.id,
+                    channel=d.channel,
+                    kind=d.kind,
+                    rule_id=d.rule_id,
+                ),
+            )
+            stats["sent"] += 1
+        else:
+            retry = result.retry if result is not None else True
+            d.status = DeliveryStatus.FAILED.value
+            d.last_error = error[:200] or "Failed"
+            d.next_attempt_at = (
+                now + backoff(d.attempts) if retry and d.attempts < settings.max_attempts else None
+            )
+            log.warning("Delivery %s via %s failed (attempt %d)", d.id, d.channel, d.attempts)
+            stats["failed"] += 1
+        session.commit()
+    return stats
+
+
+def retry_now(d: Delivery, now: datetime | None = None) -> None:
+    """Admin action: try a failed delivery again at the next dispatch run."""
+    d.status = DeliveryStatus.QUEUED.value
+    d.attempts = 0
+    d.next_attempt_at = now or utcnow()
+
+
+# ---- Telegram linking (getUpdates polling, no webhook) -------------------------------------
+
+
+def _state(session: Session, key: str) -> NotificationState | None:
+    return session.get(NotificationState, key)
+
+
+def telegram_poll(
+    session: Session,
+    settings: NotifySettings,
+    telegram: TelegramChannel | None = None,
+    now: datetime | None = None,
+    lang: str = "uk",
+) -> int:
+    """Read bot updates: ``/start <code>`` links a user's chat, ``/chatid`` answers with
+    the chat id (to set up a club group or channel). Returns the number of links made."""
+    telegram = telegram or TelegramChannel.from_settings(settings)
+    if not telegram.configured:
+        return 0
+    now = now or utcnow()
+    t = get_translator(lang)
+    state = _state(session, TELEGRAM_OFFSET_KEY)
+    offset = int(state.value) if state else None
+    updates, error = telegram.get_updates(offset)
+    if error:
+        log.warning("Telegram polling failed: %s", error)
+        return 0
+    linked = 0
+    last = offset - 1 if offset is not None else None
+    for upd in updates:
+        update_id = int(upd.get("update_id", 0))
+        last = max(last or update_id, update_id)
+        msg = upd.get("message") or upd.get("channel_post") or {}
+        text = str(msg.get("text") or "").strip()
+        chat_id = (msg.get("chat") or {}).get("id")
+        if chat_id is None or not text.startswith("/"):
+            continue
+        command, _, arg = text.partition(" ")
+        command = command.split("@", 1)[0].lower()
+        if command == "/chatid":
+            telegram.send_plain(chat_id, t.gettext("notifications.telegram.chat_id", id=chat_id))
+        elif command == "/start" and arg.strip():
+            pref = session.scalar(
+                select(NotificationPref).where(NotificationPref.link_code == arg.strip().upper())
+            )
+            expires = _aware(pref.link_code_expires_at) if pref else None
+            if pref is None or expires is None or expires < now:
+                telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
+                continue
+            pref.telegram_chat_id = str(chat_id)
+            pref.telegram_linked_at = now
+            pref.link_code = None
+            pref.link_code_expires_at = None
+            if Channel.TELEGRAM.value not in (pref.channels or []):
+                pref.channels = [*(pref.channels or [Channel.IN_APP.value]), Channel.TELEGRAM.value]
+            session.commit()
+            telegram.send_plain(chat_id, t.gettext("notifications.telegram.linked"))
+            linked += 1
+    if last is not None and updates:
+        if state is None:
+            session.add(NotificationState(key=TELEGRAM_OFFSET_KEY, value=str(last + 1)))
+        else:
+            state.value = str(last + 1)
+        session.commit()
+    return linked
+
+
+# ---- event-driven rules -------------------------------------------------------------------
+
+
+def on_result_added(
+    session: Session,
+    club_id: str,
+    athlete_id: str,
+    result_id: str,
+    place: int,
+    event_date: date,
+    event_name: str,
+) -> int:
+    """Queue congratulations for a medal (place 1-3) by the enabled ``result_added`` rules."""
+    from app.modules.athletes.models import Athlete
+
+    if place not in (1, 2, 3) or not enabled_for(session, club_id, {}):
+        return 0
+    athlete = session.get(Athlete, athlete_id)
+    if athlete is None or athlete.deleted_at is not None:
+        return 0
+    rules = session.scalars(
+        select(ReminderRule).where(
+            ReminderRule.club_id == club_id,
+            ReminderRule.deleted_at.is_(None),
+            ReminderRule.enabled.is_(True),
+            ReminderRule.kind == RuleKind.RESULT_ADDED.value,
+        )
+    ).all()
+    n = 0
+    for rule in rules:
+        if rule.member_club_id and athlete.member_club_id != rule.member_club_id:
+            continue
+        if rule.discipline_id and rule.discipline_id not in {d.id for d in athlete.disciplines}:
+            continue
+        item = Item(
+            entity_type="competition_result",
+            entity_id=result_id,
+            occasion=event_date,
+            context={
+                "name": athlete.short_name,
+                "place": place,
+                "event": event_name,
+                "on": event_date,
+            },
+            athlete_id=athlete.id,
+            member_club_id=athlete.member_club_id,
+            path=f"/athletes/{athlete.id}",
+        )
+        n += queue_items(session, rule, [item], recipients_for(session, rule))
+    session.commit()
+    return n

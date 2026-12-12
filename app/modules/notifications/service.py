@@ -1,0 +1,531 @@
+"""Services behind the notification pages and API: reminder rules, destinations, the
+user's own preferences and inbox, and the admin delivery log."""
+
+from __future__ import annotations
+
+import re
+import secrets
+from collections.abc import Sequence
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.db import utcnow
+from app.core.errors import ValidationFailed
+from app.core.models import User, UserClub
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.domain import normalize_email
+from app.modules.athletes.models import Discipline, MemberClub
+from app.modules.athletes.service import MemberClubService
+from app.modules.notifications.delivery import (
+    Recipient,
+    coach_clubs,
+    dedup_key,
+    queue,
+    retry_now,
+)
+from app.modules.notifications.messages import render
+from app.modules.notifications.models import (
+    Channel,
+    Delivery,
+    DeliveryStatus,
+    DestinationKind,
+    Notification,
+    NotificationDestination,
+    NotificationPref,
+    ReminderRule,
+    RuleKind,
+)
+from app.modules.notifications.rules import KINDS
+
+NOTIFICATION = "notification"
+CHANNELS = tuple(c.value for c in Channel)
+LINK_CODE_TTL = timedelta(minutes=15)
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_CHAT = re.compile(r"^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$")
+MAX_RECIPIENTS = 50
+
+
+def _text(raw: Any, limit: int) -> str | None:
+    value = " ".join(str(raw or "").split())
+    return value[:limit] or None
+
+
+def _list(raw: Any) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = re.split(r"[\s,;]+", raw)
+    return [str(v).strip() for v in raw if str(v).strip()]
+
+
+# ---- reminder rules ---------------------------------------------------------------------
+
+
+class RuleRepository(TenantRepository[ReminderRule]):
+    model = ReminderRule
+
+
+class RuleService:
+    """Admins manage every rule; a coach with ``notification`` write manages rules of
+    his own member clubs only, choosing among recipients he may see. Only admins
+    delete (soft) and restore."""
+
+    def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms
+        self.repo = RuleRepository(session, ctx)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.ctx.actor.is_admin
+
+    def my_clubs(self) -> set[str]:
+        if self.is_admin:
+            return {c.id for c in MemberClubService(self.session, self.ctx).list()}
+        return set(coach_clubs(self.session, self.ctx.actor.user_id or ""))
+
+    def _scope(self, stmt: Any) -> Any:
+        if self.is_admin:
+            return stmt
+        return stmt.where(ReminderRule.member_club_id.in_(self.my_clubs() or {""}))
+
+    def list(self, *, include_deleted: bool = False) -> Sequence[ReminderRule]:
+        self.perms.require(f"{NOTIFICATION}.read")
+        stmt = self._scope(self.repo.query(include_deleted=include_deleted))
+        return self.repo.list(stmt.order_by(ReminderRule.kind, ReminderRule.name))
+
+    def get(self, id_: str, *, include_deleted: bool = False) -> ReminderRule:
+        self.perms.require(f"{NOTIFICATION}.read")
+        rule: ReminderRule | None = self.session.scalar(
+            self._scope(self.repo.query(include_deleted=include_deleted)).where(
+                ReminderRule.id == id_
+            )
+        )
+        if rule is None:
+            raise NotFound(id_)
+        return rule
+
+    @property
+    def can_write(self) -> bool:
+        return self.perms.decision(f"{NOTIFICATION}.create") == Decision.ALLOW
+
+    # choices offered in the form (also the allowed values)
+    def destinations(self) -> Sequence[NotificationDestination]:
+        stmt = select(NotificationDestination).where(
+            NotificationDestination.club_id == self.ctx.club_id,
+            NotificationDestination.deleted_at.is_(None),
+            NotificationDestination.is_active.is_(True),
+        )
+        if not self.is_admin:
+            stmt = stmt.where(NotificationDestination.member_club_id.in_(self.my_clubs() or {""}))
+        return self.session.scalars(stmt.order_by(NotificationDestination.name)).all()
+
+    def users(self) -> Sequence[User]:
+        return self.session.scalars(
+            select(User)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.ctx.club_id,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+            )
+            .order_by(User.display_name)
+        ).all()
+
+    def clubs(self) -> Sequence[MemberClub]:
+        return MemberClubService(self.session, self.ctx).visible()
+
+    def disciplines(self) -> Sequence[Discipline]:
+        return self.session.scalars(
+            select(Discipline)
+            .where(Discipline.club_id == self.ctx.club_id, Discipline.deleted_at.is_(None))
+            .order_by(Discipline.sort_order, Discipline.name)
+        ).all()
+
+    def clean(self, raw: dict[str, Any], existing: ReminderRule | None = None) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+        v: dict[str, Any] = {}
+
+        def get(key: str, default: Any = None) -> Any:
+            if key in raw:
+                return raw[key]
+            return getattr(existing, key) if existing is not None else default
+
+        v["name"] = _text(get("name"), 120)
+        if not v["name"]:
+            errors["name"] = "notifications.error.required"
+        kind = str(get("kind") or "")
+        if kind not in KINDS:
+            errors["kind"] = "notifications.error.choice"
+        v["kind"] = kind
+        try:
+            days = int(str(get("days_before", 0) or 0))
+            if not 0 <= days <= 365:
+                raise ValueError
+            v["days_before"] = days
+        except ValueError:
+            errors["days_before"] = "notifications.error.days"
+        send_time = str(get("send_time") or "09:00").strip()
+        if not _TIME.match(send_time):
+            errors["send_time"] = "notifications.error.time"
+        v["send_time"] = send_time
+        enabled = get("enabled", True)
+        v["enabled"] = enabled if isinstance(enabled, bool) else str(enabled) in ("1", "true", "on")
+
+        club = str(get("member_club_id") or "").strip() or None
+        allowed_clubs = self.my_clubs()
+        if club is not None and club not in allowed_clubs:
+            errors["member_club_id"] = "notifications.error.choice"
+        if club is None and not self.is_admin:
+            errors["member_club_id"] = "notifications.error.coach_club"
+        v["member_club_id"] = club
+        disc = str(get("discipline_id") or "").strip() or None
+        if disc is not None and disc not in {d.id for d in self.disciplines()}:
+            errors["discipline_id"] = "notifications.error.choice"
+        v["discipline_id"] = disc
+
+        v["custom_text"] = _text(get("custom_text"), 500)
+        try:
+            raw_date = get("custom_date")
+            v["custom_date"] = (
+                raw_date
+                if isinstance(raw_date, date) or raw_date is None
+                else (date.fromisoformat(str(raw_date)) if str(raw_date).strip() else None)
+            )
+        except ValueError:
+            errors["custom_date"] = "notifications.error.date"
+            v["custom_date"] = None
+        if kind == RuleKind.CUSTOM and not errors.get("custom_date"):
+            if v["custom_date"] is None:
+                errors["custom_date"] = "notifications.error.required"
+            if not v["custom_text"]:
+                errors["custom_text"] = "notifications.error.required"
+
+        dest_ids = _list(get("destination_ids"))
+        allowed_dest = {d.id for d in self.destinations()}
+        if any(d not in allowed_dest for d in dest_ids):
+            errors["destination_ids"] = "notifications.error.choice"
+        v["destination_ids"] = list(dict.fromkeys(dest_ids))
+        user_ids = _list(get("user_ids"))
+        allowed_users = {u.id for u in self.users()}
+        if any(u not in allowed_users for u in user_ids):
+            errors["user_ids"] = "notifications.error.choice"
+        v["user_ids"] = list(dict.fromkeys(user_ids))
+        emails = []
+        for e in _list(get("emails")):
+            try:
+                norm = normalize_email(e)
+            except ValueError:
+                errors["emails"] = "notifications.error.email"
+                continue
+            if norm and norm not in emails:
+                emails.append(norm)
+        v["emails"] = emails
+        total = len(v["destination_ids"]) + len(v["user_ids"]) + len(emails)
+        if total == 0:
+            errors["recipients"] = "notifications.error.no_recipients"
+        elif total > MAX_RECIPIENTS:
+            errors["recipients"] = "notifications.error.too_many"
+        if errors:
+            raise ValidationFailed(errors)
+        return v
+
+    def create(self, raw: dict[str, Any]) -> ReminderRule:
+        self.perms.require(f"{NOTIFICATION}.create")
+        rule = self.repo.add(ReminderRule(**self.clean(raw)))
+        self.session.flush()
+        return rule
+
+    def update(self, rule: ReminderRule, raw: dict[str, Any]) -> ReminderRule:
+        self.perms.require(f"{NOTIFICATION}.update")
+        for k, v in self.clean(raw, rule).items():
+            if getattr(rule, k) != v:
+                setattr(rule, k, v)
+        self.session.flush()
+        return rule
+
+    def delete(self, rule: ReminderRule) -> None:
+        self.repo.soft_delete(rule)
+
+    def restore(self, rule: ReminderRule) -> None:
+        self.repo.restore(rule)
+
+
+# ---- destinations (admin) -----------------------------------------------------------------
+
+
+class DestinationRepository(TenantRepository[NotificationDestination]):
+    model = NotificationDestination
+
+
+class DestinationService:
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        if not ctx.actor.is_admin:
+            raise PermissionDenied("admin")
+        self.session = session
+        self.ctx = ctx
+        self.repo = DestinationRepository(session, ctx)
+
+    def list(self, *, include_deleted: bool = True) -> Sequence[NotificationDestination]:
+        stmt = self.repo.query(include_deleted=include_deleted)
+        return self.repo.list(stmt.order_by(NotificationDestination.name))
+
+    def get(self, id_: str, *, include_deleted: bool = False) -> NotificationDestination:
+        return self.repo.get(id_, include_deleted=include_deleted)
+
+    def clean(
+        self, raw: dict[str, Any], existing: NotificationDestination | None = None
+    ) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+
+        def get(key: str, default: Any = None) -> Any:
+            if key in raw:
+                return raw[key]
+            return getattr(existing, key) if existing is not None else default
+
+        v: dict[str, Any] = {"name": _text(get("name"), 120)}
+        if not v["name"]:
+            errors["name"] = "notifications.error.required"
+        kind = str(get("kind") or "")
+        if kind not in {k.value for k in DestinationKind}:
+            errors["kind"] = "notifications.error.choice"
+        v["kind"] = kind
+        address = str(get("address") or "").strip()
+        if kind == DestinationKind.EMAIL:
+            try:
+                address = normalize_email(address) or ""
+            except ValueError:
+                address = ""
+            if not address:
+                errors["address"] = "notifications.error.email"
+        elif kind == DestinationKind.TELEGRAM and not _CHAT.match(address):
+            errors["address"] = "notifications.error.chat_id"
+        v["address"] = address
+        club = str(get("member_club_id") or "").strip() or None
+        if club and MemberClubService(self.session, self.ctx).find(club) is None:
+            errors["member_club_id"] = "notifications.error.choice"
+        v["member_club_id"] = club
+        active = get("is_active", True)
+        v["is_active"] = active if isinstance(active, bool) else str(active) in ("1", "true", "on")
+        if errors:
+            raise ValidationFailed(errors)
+        return v
+
+    def create(self, raw: dict[str, Any]) -> NotificationDestination:
+        d = self.repo.add(NotificationDestination(**self.clean(raw)))
+        self.session.flush()
+        return d
+
+    def update(self, d: NotificationDestination, raw: dict[str, Any]) -> NotificationDestination:
+        for k, v in self.clean(raw, d).items():
+            if getattr(d, k) != v:
+                setattr(d, k, v)
+        self.session.flush()
+        return d
+
+    def delete(self, d: NotificationDestination) -> None:
+        self.repo.soft_delete(d)
+
+    def restore(self, d: NotificationDestination) -> None:
+        self.repo.restore(d)
+
+    def queue_test(self, d: NotificationDestination) -> Delivery | None:
+        """Queue a test message (sent by the dispatch job, never inside the request)."""
+        club = self.ctx.club_id
+        rendered = render("test", sent_by=self.ctx.actor.display_name or "", name=d.name)
+        channel = Channel.TELEGRAM if d.kind == DestinationKind.TELEGRAM else Channel.EMAIL
+        return queue(
+            self.session,
+            club_id=club,
+            kind="test",
+            recipient=Recipient(channel, d.address, destination_id=d.id, broadcast=True),
+            rendered=rendered,
+            key=dedup_key("test", d.id, utcnow().isoformat()),
+        )
+
+
+# ---- the user's own preferences and inbox ---------------------------------------------------
+
+
+class PrefService:
+    """Every user manages only their own notification settings (audited field by field)."""
+
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        assert ctx.actor.user_id is not None
+        self.user_id = ctx.actor.user_id
+
+    def get(self) -> NotificationPref:
+        pref = self.session.scalar(
+            select(NotificationPref).where(NotificationPref.user_id == self.user_id)
+        )
+        if pref is None:
+            pref = NotificationPref(
+                user_id=self.user_id,
+                club_id=self.ctx.club_id,
+                kinds=list(KINDS),
+                channels=[Channel.IN_APP.value],
+            )
+        return pref
+
+    def save(self, raw: dict[str, Any]) -> NotificationPref:
+        pref = self.get()
+        errors: dict[str, str] = {}
+        kinds = [k for k in _list(raw.get("kinds", pref.kinds)) if k]
+        if any(k not in KINDS for k in kinds):
+            errors["kinds"] = "notifications.error.choice"
+        channels = [c for c in _list(raw.get("channels", pref.channels)) if c]
+        if any(c not in CHANNELS for c in channels):
+            errors["channels"] = "notifications.error.choice"
+        email_raw = raw.get("email", pref.email)
+        try:
+            email = normalize_email(str(email_raw or ""))
+        except ValueError:
+            errors["email"] = "notifications.error.email"
+            email = None
+        if Channel.EMAIL.value in channels and not email and "email" not in errors:
+            errors["email"] = "notifications.error.email_needed"
+        if Channel.TELEGRAM.value in channels and not pref.telegram_chat_id:
+            errors["channels"] = "notifications.error.telegram_not_linked"
+        if errors:
+            raise ValidationFailed(errors)
+        values = {
+            "kinds": [k for k in KINDS if k in kinds],
+            "channels": [c for c in CHANNELS if c in channels],
+            "email": email,
+        }
+        for k, v in values.items():
+            if getattr(pref, k) != v:
+                setattr(pref, k, v)
+        if pref not in self.session:
+            self.session.add(pref)
+        self.session.flush()
+        return pref
+
+    def start_link(self, now: datetime | None = None) -> NotificationPref:
+        """A one-time code for ``/start <code>`` in the bot (valid 15 minutes)."""
+        pref = self.get()
+        pref.link_code = secrets.token_hex(4).upper()
+        pref.link_code_expires_at = (now or utcnow()) + LINK_CODE_TTL
+        if pref not in self.session:
+            self.session.add(pref)
+        self.session.flush()
+        return pref
+
+    def unlink(self) -> NotificationPref:
+        pref = self.get()
+        pref.telegram_chat_id = None
+        pref.telegram_linked_at = None
+        pref.link_code = None
+        pref.link_code_expires_at = None
+        if Channel.TELEGRAM.value in (pref.channels or []):
+            pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
+        if pref not in self.session:
+            self.session.add(pref)
+        self.session.flush()
+        return pref
+
+
+class InboxService:
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.user_id = ctx.actor.user_id or ""
+
+    def _mine(self) -> Any:
+        return select(Notification).where(
+            Notification.user_id == self.user_id, Notification.club_id == self.ctx.club_id
+        )
+
+    def list(self, *, unread_only: bool = False, limit: int = 100) -> Sequence[Notification]:
+        stmt = self._mine()
+        if unread_only:
+            stmt = stmt.where(Notification.read_at.is_(None))
+        return self.session.scalars(
+            stmt.order_by(Notification.created_at.desc()).limit(limit)
+        ).all()
+
+    def unread_count(self) -> int:
+        return int(
+            self.session.scalar(
+                select(func.count(Notification.id)).where(
+                    Notification.user_id == self.user_id,
+                    Notification.club_id == self.ctx.club_id,
+                    Notification.read_at.is_(None),
+                )
+            )
+            or 0
+        )
+
+    def get(self, id_: str) -> Notification:
+        n: Notification | None = self.session.scalar(self._mine().where(Notification.id == id_))
+        if n is None:
+            raise NotFound(id_)
+        return n
+
+    def mark_read(self, id_: str) -> Notification:
+        n = self.get(id_)
+        if n.read_at is None:
+            n.read_at = utcnow()
+        return n
+
+    def mark_all_read(self) -> int:
+        result = self.session.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == self.user_id,
+                Notification.club_id == self.ctx.club_id,
+                Notification.read_at.is_(None),
+            )
+            .values(read_at=utcnow())
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+
+# ---- delivery log (admin) -----------------------------------------------------------------
+
+
+class DeliveryLog:
+    STATUSES = tuple(s.value for s in DeliveryStatus)
+
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        if not ctx.actor.is_admin:
+            raise PermissionDenied("admin")
+        self.session = session
+        self.ctx = ctx
+
+    def list(self, status: str = "", limit: int = 200) -> Sequence[Delivery]:
+        stmt = select(Delivery).where(Delivery.club_id == self.ctx.club_id)
+        if status in self.STATUSES:
+            stmt = stmt.where(Delivery.status == status)
+        return self.session.scalars(stmt.order_by(Delivery.created_at.desc()).limit(limit)).all()
+
+    def counts(self) -> dict[str, int]:
+        rows = self.session.execute(
+            select(Delivery.status, func.count(Delivery.id))
+            .where(Delivery.club_id == self.ctx.club_id)
+            .group_by(Delivery.status)
+        )
+        return {str(s): int(n) for s, n in rows}
+
+    def get(self, id_: str) -> Delivery:
+        d = self.session.scalar(
+            select(Delivery).where(Delivery.id == id_, Delivery.club_id == self.ctx.club_id)
+        )
+        if d is None:
+            raise NotFound(id_)
+        return d
+
+    def retry(self, id_: str) -> Delivery:
+        d = self.get(id_)
+        if d.status != DeliveryStatus.SENT.value:
+            retry_now(d)
+        return d

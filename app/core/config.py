@@ -23,6 +23,7 @@ DEFAULT_MODULES = [
     "app.modules.membership",
     "app.modules.medical",
     "app.modules.profiles",
+    "app.modules.notifications",
 ]
 
 
