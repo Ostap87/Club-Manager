@@ -10,7 +10,7 @@ each other's internals.
 flowchart LR
     subgraph Clients
         B[Browser<br/>Jinja2 + HTMX + Alpine]
-        X[API clients<br/>Telegram bot, mobile - Phase 2]
+        X[API clients<br/>mobile - Phase 2]
     end
     subgraph App[FastAPI process]
         direction TB
@@ -26,6 +26,7 @@ flowchart LR
             BUS[Event bus<br/>after-commit]
             STO[Storage interface<br/>local disk / S3 later]
             BK[Backups + scheduler]
+            JOB[Scheduled jobs<br/>scheduler.job]
         end
         subgraph Modules[app/modules]
             ATH[athletes]
@@ -38,10 +39,13 @@ flowchart LR
             MEM[membership]
             MED[medical]
             DASH[dashboard]
+            PRO[profiles]
+            NOT[notifications]
         end
     end
     DB[(SQLite WAL<br/>PostgreSQL later)]
     FS[(data/uploads)]
+    EXT[Telegram Bot API<br/>SMTP]
     B --> W
     X --> A
     W --> Modules
@@ -50,6 +54,8 @@ flowchart LR
     REG -. discovers .-> Modules
     TEN --> DB
     STO --> FS
+    JOB -. runs .-> Modules
+    NOT --> EXT
 ```
 
 ## Request flow
@@ -104,7 +110,8 @@ per club, and per role, in *Administration â†’ Modules* (`module_setting` t
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
-| `scheduler.job` | core jobs | `ScheduledJob` | daily reminder scan, delivery dispatch |
+| `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
+| `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
@@ -132,10 +139,24 @@ by an outbox table or a broker. Published today:
 `AthleteCreated`, `AthleteUpdated`, `AthleteDeleted`, `AthleteRestored`,
 `WeightRecorded`, `RankAwarded`, `AthleteRegistered`, `ResultAdded`,
 `AttendanceRecorded`, `PaymentRecorded`, `MembershipExpiring`, `MedicalCertExpiring`,
-`ChangeProposed`, `ChangeDecided`.
+`ChangeProposed`, `ChangeDecided`, `NotificationSent`.
 
-Notifications and the Telegram bot subscribe to these in `on_startup` without changing
-the publishing modules.
+Other modules subscribe to these in `on_startup` without changing the publishing modules;
+for example, notifications subscribes to `ResultAdded` to send medal congratulations.
+
+## Scheduled jobs
+
+`app/core/jobs.py` runs the `ScheduledJob` contributions of all installed modules
+(extension point `scheduler.job`) in one APScheduler background scheduler, using cron
+fields in `GARDA_TIMEZONE`. A job does not run twice at once: `max_instances=1` inside a
+process and a file lock in `data/jobs/` across workers. Errors are logged and do not stop
+the scheduler. The scheduler is not started when `GARDA_ENV=test`. Jobs can also be run
+by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
+
+Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),
+`notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min) and
+`notifications.telegram_poll` (every minute). Backups keep their own scheduler (see
+[backup-restore.md](backup-restore.md)).
 
 ## Tenancy
 
@@ -223,7 +244,7 @@ this directory. See [deployment.md](deployment.md) and
 | Feature | What already exists |
 | --- | --- |
 | Athlete self-service | `Role.athlete`, `Actor.athlete_id`, and the `decide` rule that denies athletes on the coach matrix. Self-service routes will check ownership of the record and send edits through the same change-request flow. |
-| Telegram bot / notifications | the full JSON API under `/api/v1`, domain events (`MedicalCertExpiring`, `MembershipExpiring`, `ResultAdded`...) and `on_startup` hooks to subscribe. Survey answers become change requests or direct updates through the same services. |
+| Telegram bot (two-way) | the notifications module already sends reminders to Telegram, e-mail and the in-app inbox, and links users' Telegram by `/start CODE` (see [notifications.md](notifications.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `GARDA_DATABASE_URL`. Backups then use `pg_dump`. |
 | S3-compatible storage | implement the `Storage` protocol and select it in `configure_storage`. |

@@ -153,7 +153,8 @@ addresses (set up in Administration -> Notifications, with a "send test message"
 button and the delivery log), chosen users and extra e-mail addresses. Admins manage
 all rules; a coach with `notification: write` manages rules of their own clubs and gets
 data only about athletes they may see. Each user chooses kinds and channels and links
-Telegram at `/me/notifications`; in-app notifications are at `/notifications`.
+Telegram at `/me/notifications`; in-app notifications are at `/notifications`, and the
+bell in the top bar shows the unread count.
 
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
@@ -181,8 +182,9 @@ Designed for, not built yet (details in [architecture.md](docs/architecture.md#p
 - **Athlete self-service:** the `athlete` role and `Actor.athlete_id` already exist and
   are denied by the coach matrix; self-service routes will check ownership and send edits
   through the same change-request flow.
-- **Telegram bot:** a separate process using `/api/v1`; notifications subscribe to domain
-  events (`MedicalCertExpiring`, `MembershipExpiring`, `ResultAdded`, ...).
+- **Two-way Telegram bot:** reminders to Telegram, e-mail and the in-app inbox already
+  work (see [Notifications](#notifications)); a bot that collects answers (surveys) can
+  use `/api/v1` and send edits through the change-request flow.
 - **More clubs:** every table has `club_id` and module toggles are per club, so a new
   club is data; an onboarding UI only creates the club and its first admin.
 - **PostgreSQL / S3:** set `GARDA_DATABASE_URL`; implement the `Storage` interface for S3.
