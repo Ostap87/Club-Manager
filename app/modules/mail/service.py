@@ -59,6 +59,7 @@ from app.modules.mail.models import (
 )
 from app.modules.mail.presets import PRESETS, SECURITY
 from app.modules.mail.settings import mail_env
+from app.modules.mail.sync import storage_ext
 
 RESOURCE = "mail"
 MODULE = "mail"
@@ -410,9 +411,20 @@ class MailService:
         stmt = stmt.order_by(MailMessage.sent_at.desc().nulls_last(), MailMessage.uid.desc())
         needle = " ".join(q.casefold().split())
         if needle:
-            # SQLite lower() is ASCII-only: filter casefolded text in Python.
-            rows = [m for m in self.session.scalars(stmt) if needle in (m.search_text or "")]
-            page = rows[offset : offset + limit + 1]
+            # SQLite lower() is ASCII-only: filter casefolded text in Python, loading only
+            # the search column (bodies can be megabytes each).
+            ids = [
+                mid
+                for mid, text in self.session.execute(
+                    stmt.with_only_columns(MailMessage.id, MailMessage.search_text)
+                )
+                if needle in (text or "")
+            ][offset : offset + limit + 1]
+            found = {
+                m.id: m
+                for m in self.session.scalars(select(MailMessage).where(MailMessage.id.in_(ids)))
+            }
+            page = [found[i] for i in ids if i in found]
         else:
             page = list(self.session.scalars(stmt.offset(offset).limit(limit + 1)))
         return page[:limit], len(page) > limit
@@ -593,7 +605,7 @@ class MailService:
             errors["to"] = "mail.error.no_recipients"
         if total > MAX_RECIPIENTS:
             errors["to"] = "mail.error.too_many_recipients"
-        subject = _text(raw.get("subject"), 998)
+        subject = " ".join(_text(raw.get("subject"), 998).split())  # no line breaks
         body = str(raw.get("body") or "")
         limit = mail_env().max_send_mb * 1024 * 1024
         size = len(body.encode()) + sum(len(u.data) for u in uploads)
@@ -605,10 +617,13 @@ class MailService:
             mode = "new"
         if errors:
             raise ValidationFailed(errors)
+        if source is not None and source.mailbox_id != mb.id:
+            # Quoting a message of another mailbox is fine, changing that mailbox is not:
+            # the original is not marked as answered.
+            source = None
         files: list[dict[str, object]] = []
         for up in uploads:
-            ext = (up.filename.rsplit(".", 1)[-1] if "." in up.filename else "bin")[:10]
-            key = new_key(self.ctx.club_id, "mail", re.sub(r"[^A-Za-z0-9]", "", ext) or "bin")
+            key = new_key(self.ctx.club_id, "mail", storage_ext(up.filename))
             storage.put(key, up.data)
             files.append(
                 {
@@ -916,11 +931,15 @@ class MailService:
         ids = list(self.levels())
         if not ids:
             return []
+        link = (MailLink.entity_type == entity_type) & (MailLink.entity_id == entity_id)
+        if entity_type == "athlete" and not self.perms.can_read(CONTACTS):
+            # An automatic link proves the address is the athlete's: contacts permission.
+            link = link & (MailLink.source != "auto")
         return list(
             self.session.scalars(
                 self._visible_messages()
                 .join(MailLink, MailLink.message_id == MailMessage.id)
-                .where(MailLink.entity_type == entity_type, MailLink.entity_id == entity_id)
+                .where(link)
                 .order_by(MailMessage.sent_at.desc().nulls_last())
                 .limit(limit)
             )

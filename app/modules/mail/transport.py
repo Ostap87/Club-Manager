@@ -210,6 +210,8 @@ class StdlibImap:
             raise _map_os_error(e) from None
         try:
             self.conn.login(config.username, config.password)
+        except imaplib.IMAP4.abort:  # a dropped connection is not a wrong password
+            raise MailError("network") from None
         except imaplib.IMAP4.error:
             raise AuthFailed() from None
         except OSError as e:
@@ -358,7 +360,17 @@ def stdlib_sender(config: ServerConfig, from_addr: str, rcpts: list[str], raw: b
                 smtp.starttls(context=ctx)
         with smtp:
             smtp.login(config.username, config.password)
-            smtp.sendmail(from_addr, rcpts, raw)
+            try:
+                smtp.sendmail(from_addr, rcpts, raw)
+            except smtplib.SMTPServerDisconnected:
+                # The server may have accepted the message: never resend automatically.
+                raise MailError("unconfirmed", transient=False) from None
+            except smtplib.SMTPException:
+                raise
+            except OSError:  # timeout or reset while the message was on its way
+                raise MailError("unconfirmed", transient=False) from None
+    except MailError:
+        raise
     except smtplib.SMTPAuthenticationError:
         raise AuthFailed() from None
     except smtplib.SMTPRecipientsRefused:

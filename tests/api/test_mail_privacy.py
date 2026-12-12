@@ -17,7 +17,8 @@ from app.core.config import Settings
 from app.core.models import AuditLog, PermissionGrant, Role, User
 from app.modules.mail import sync
 from app.modules.mail.fake import FakeServer
-from tests.api.conftest_b import disable_module
+from app.modules.mail.models import MailMessage
+from tests.api.conftest_b import club, disable_module
 from tests.api.test_athletes import ADULT
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
 from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, page_csrf, web_login
@@ -340,3 +341,76 @@ def test_web_compose_and_mailbox_forms(
     )
     widget = c.get("/").text
     assert "Нові листи" in widget
+
+
+def test_reply_from_another_mailbox_does_not_change_a_read_only_one(
+    clients: dict[str, TestClient],
+    owned: dict[str, str],
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+) -> None:
+    coach, coach2 = clients["coach"], clients["coach2"]
+    coach.post(
+        f"/api/v1/mail/mailboxes/{owned['mb']}/shares",
+        json={"grantee_user_id": _uid(coach2), "level": "read"},
+    )
+    mine = connect(coach2, address="two@example.org", display_name="Two")
+    run_jobs(jobs)
+    token = page_csrf(coach2, "/mail/compose")
+    r = coach2.post(
+        "/mail/compose",
+        data={
+            "csrf_token": token,
+            "mailbox_id": mine["id"],
+            "reply": owned["msg"],
+            "mode": "reply",
+            "to": "a@example.org",
+            "subject": "Re",
+            "body": "x",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    run_jobs(jobs)
+    assert len(server.sent) == 1
+    full_sync(db, settings, owned["mb"])
+    row = db.get(MailMessage, owned["msg"])
+    assert row is not None
+    db.refresh(row)
+    assert row.answered is False and row.pending is None
+    assert not any(flag == "\\Answered" for _f, _u, flag, _a in server.stores)
+
+
+def test_profile_section_hides_auto_links_without_contacts_permission(
+    clients: dict[str, TestClient],
+    db: Session,
+    seed: Seed,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+) -> None:
+    admin, coach = clients["admin"], clients["coach"]
+    home = club(admin, "\u0414\u0456\u043c", [seed.coach.id])
+    a = admin.post(
+        "/api/v1/athletes", json={**ADULT, "email": "taras@example.org", "member_club": home}
+    )
+    assert a.status_code == 201, a.text
+    athlete_id = a.json()["id"]
+    _grant(db, seed, seed.coach, "athlete.core", "read")
+    server.add("INBOX", inbox_raw(1, subject="Private subject", sender="T <taras@example.org>"))
+    mb = connect(admin)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    admin.post(
+        f"/api/v1/mail/mailboxes/{mb['id']}/shares",
+        json={"grantee_user_id": _uid(coach), "level": "read"},
+    )
+    page = coach.get(f"/athletes/{athlete_id}")
+    assert page.status_code == 200
+    # The coach may see the athlete but not the contacts: the automatic link would prove
+    # whose address it is.
+    assert "Private subject" not in page.text and "taras@example.org" not in page.text
+    _grant(db, seed, seed.coach, "athlete.contacts", "read")
+    assert "Private subject" in coach.get(f"/athletes/{athlete_id}").text

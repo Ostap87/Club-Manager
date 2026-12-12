@@ -186,7 +186,8 @@ code (generated locally, no internet needed) with an authenticator app, confirm 
 6-digit code and save the 10 one-time recovery codes (shown once, "download as .txt").
 After the password the login asks for the app code (one time step of tolerance, a code
 works once) or a recovery code; failed codes count towards the normal login lockout and
-a half-finished login expires after 5 minutes. Disabling needs the password and a code;
+a half-finished login expires after 5 minutes (15 minutes when the user is setting 2FA
+up for the first time during sign-in). Disabling needs the password and a code;
 new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
 admins set it up right after signing in. Resets: the super-admin for anyone, a club
 admin for non-admin users of the club (`/admin/2fa`), and

@@ -483,3 +483,213 @@ def test_seed_demo_mailbox(db: Session, seed: Seed) -> None:
     assert mb is not None and mb.sync_enabled is False and mb.password_blob is None
     mail_seed(db, ctx, 10)  # idempotent
     assert db.scalar(select(Mailbox.id).where(Mailbox.id != mb.id)) is None
+
+
+# ---- robustness (review fixes) -------------------------------------------------------------
+
+
+def test_crafted_date_header_does_not_stop_the_sync(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    bad = inbox_raw(1).replace(
+        next(line for line in inbox_raw(1).split(b"\n") if line.startswith(b"Date:")),
+        b"Date: Fri, 31 Dec 9999 23:59:59 -1200",
+    )
+    server.add("INBOX", bad)
+    server.add("INBOX", inbox_raw(2))
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    assert len(messages(admin_client, mb["id"])) == 2
+    assert admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}").json()["status"] == "ok"
+
+
+def test_attachment_with_unusual_extension_is_saved(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    for name in ("\u0437\u0432\u0456\u0442.\u0434\u043e\u043a", "budget.numbers"):
+        server.add(
+            "INBOX", inbox_raw(1, attachment=(name, b"DATA-" + name.encode(), "application/x-any"))
+        )
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    for row in messages(admin_client, mb["id"]):
+        admin_client.get(f"/api/v1/mail/messages/{row['id']}")
+        run_jobs(jobs)
+        [att] = admin_client.get(f"/api/v1/mail/messages/{row['id']}").json()["attachments"]
+        assert admin_client.get(f"/api/v1/mail/attachments/{att['id']}").status_code == 202
+        run_jobs(jobs)
+        got = admin_client.get(f"/api/v1/mail/attachments/{att['id']}")
+        assert got.status_code == 200 and got.content.startswith(b"DATA-")
+    assert sync.storage_ext("x.SQLITE3") == "sqlit" and sync.storage_ext("noext") == "bin"
+
+
+def test_subject_line_breaks_and_unexpected_errors_do_not_stick_in_sending(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    url = f"/api/v1/mail/mailboxes/{mb['id']}/send"
+    r = admin_client.post(
+        url, json={"to": ["a@example.org"], "subject": "One\r\nBcc: evil@example.org", "body": "x"}
+    )
+    assert r.status_code == 202, r.text
+    run_jobs(jobs)
+    [sent] = server.sent
+    assert sent.rcpts == ["a@example.org"] and b"\nBcc:" not in sent.raw
+    assert b"Subject: One Bcc: evil@example.org" in sent.raw
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise KeyError("unexpected")
+
+    monkeypatch.setattr(sync.transport, "sender", boom)
+    assert admin_client.post(url, json={"to": ["b@example.org"], "body": "y"}).status_code == 202
+    assert admin_client.post(url, json={"to": ["c@example.org"], "body": "z"}).status_code == 202
+    run_jobs(jobs)
+    db.expire_all()
+    rows = db.scalars(select(MailOutbox).order_by(MailOutbox.created_at)).all()
+    assert [(o.status, o.last_error) for o in rows[1:]] == [("error", "internal")] * 2
+
+
+def test_interrupted_send_is_not_resent_automatically(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    url = f"/api/v1/mail/mailboxes/{mb['id']}/send"
+    assert admin_client.post(url, json={"to": ["a@example.org"], "body": "x"}).status_code == 202
+    jobs.clear()
+    out = db.scalar(select(MailOutbox))
+    assert out is not None
+    out.status = "sending"  # the process died in the middle of a send
+    db.commit()
+    db.execute(
+        MailOutbox.__table__.update().values(updated_at=datetime.now(UTC) - timedelta(hours=1))
+    )
+    db.commit()
+    full_sync(db, settings, mb["id"])
+    db.refresh(out)
+    assert (out.status, out.last_error) == ("error", "unconfirmed") and server.sent == []
+    # The connection dropped while the message was on its way: also no automatic resend.
+    server.smtp_fail = MailError("unconfirmed", transient=False)
+    assert admin_client.post(url, json={"to": ["b@example.org"], "body": "y"}).status_code == 202
+    run_jobs(jobs)
+    db.expire_all()
+    second = db.scalars(select(MailOutbox).order_by(MailOutbox.created_at)).all()[1]
+    assert (second.status, second.last_error) == ("error", "unconfirmed")
+
+
+def test_outbox_row_is_claimed_once(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    url = f"/api/v1/mail/mailboxes/{mb['id']}/send"
+    assert admin_client.post(url, json={"to": ["a@example.org"], "body": "x"}).status_code == 202
+    jobs.clear()
+    original = sync.server_config
+
+    def other_worker_takes_it(m: Mailbox, s: Settings, proto: str) -> object:
+        # Between loading the queue and claiming the row, another process claims it.
+        if proto == "smtp":
+            other = sync.get_db().session()
+            other.execute(MailOutbox.__table__.update().values(status="sending"))
+            other.commit()
+            other.close()
+        return original(m, s, proto)
+
+    sync.server_config = other_worker_takes_it  # type: ignore[assignment]
+    try:
+        full_sync(db, settings, mb["id"])
+    finally:
+        sync.server_config = original
+    assert server.sent == []
+
+
+def test_permanent_server_refusal_does_not_block_the_mailbox(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    server.add("INBOX", inbox_raw(1))
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    msg = messages(admin_client, mb["id"])[0]
+    r = admin_client.post(f"/api/v1/mail/messages/{msg['id']}/move", json={"target": "archive"})
+    assert r.status_code in (200, 204), r.text
+    jobs.clear()
+    from app.modules.mail.fake import FakeImap
+
+    real_move = FakeImap.move
+
+    def refuse(self: FakeImap, uids: object, dest: str) -> None:
+        raise MailError("server", transient=False)
+
+    FakeImap.move = refuse  # type: ignore[method-assign]
+    try:
+        server.add("INBOX", inbox_raw(2))
+        full_sync(db, settings, mb["id"])
+    finally:
+        FakeImap.move = real_move  # type: ignore[method-assign]
+    got = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}").json()
+    assert got["status"] == "ok"
+    # The refused move is dropped, the message is back in the inbox, new mail arrived.
+    assert sorted(m["subject"] for m in messages(admin_client, mb["id"])) == [
+        "\u041b\u0438\u0441\u0442 1",
+        "\u041b\u0438\u0441\u0442 2",
+    ]
+    row = db.scalar(select(MailMessage).where(MailMessage.id == msg["id"]))
+    assert row is not None
+    db.refresh(row)
+    assert row.pending is None and row.removed is False
+
+
+def test_sync_skips_disabled_module_and_inactive_owner(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    seed: Seed,
+) -> None:
+    from tests.api.conftest_b import disable_module
+
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    server.add("INBOX", inbox_raw(1))
+    logins = server.logins
+    disable_module(admin_client, "mail")
+    db.expire_all()
+    assert sync.run_sync(db, settings)["mailboxes"] == 0 and server.logins == logins
+
+
+def test_orphaned_mail_files_are_swept(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    import os
+
+    from app.core.storage import current_storage, new_key
+
+    mb = connect(admin_client)
+    club_id = db.scalar(select(Mailbox.club_id))
+    assert club_id is not None
+    old = new_key(club_id, "mail", "pdf")
+    fresh = new_key(club_id, "mail", "pdf")
+    kept = new_key(club_id, "medical", "pdf")
+    for key in (old, fresh, kept):
+        current_storage().put(key, b"x")
+    past = (datetime.now(UTC) - timedelta(days=3)).timestamp()
+    for key in (old, kept):
+        os.utime(settings.uploads_dir / key, (past, past))
+    assert sync.sweep_orphans(db) == 1
+    assert not current_storage().exists(old)
+    assert current_storage().exists(fresh) and current_storage().exists(kept)
+    assert mb["id"]

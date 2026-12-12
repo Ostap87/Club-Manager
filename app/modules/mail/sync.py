@@ -20,6 +20,7 @@ Message contents and server replies are never logged.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -27,12 +28,13 @@ from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import format_datetime, formataddr
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.db import get_db
-from app.core.storage import Storage, current_storage, new_key
+from app.core.modules.registry import ModuleAccess
+from app.core.storage import Storage, current_storage, new_key, storage_settings
 from app.modules.mail import crypto, transport
 from app.modules.mail.models import (
     BodyState,
@@ -61,6 +63,21 @@ log = logging.getLogger(__name__)
 BACKOFF_MINUTES = (2, 5, 15, 30, 60, 120, 240)
 SEARCH_TEXT_LIMIT = 20_000
 FLAG_REFRESH = 200
+# A row left in "sending" this long was interrupted (restart, crash).
+STALE_SENDING = timedelta(minutes=15)
+ORPHAN_AGE = timedelta(days=1)
+
+
+def storage_ext(filename: str) -> str:
+    """Extension for a storage key (``[a-z0-9]{1,5}``) from any file name."""
+    ext = filename.rsplit(".", 1)[-1] if "." in filename else ""
+    return re.sub(r"[^a-z0-9]", "", ext.lower())[:5] or "bin"
+
+
+def _permanent(e: MailError) -> bool:
+    """The server refused this one command: retrying the same thing will not help."""
+    return not e.transient and not isinstance(e, AuthFailed)
+
 
 # Tests replace the launcher (run inline or collect) instead of starting threads.
 launcher: Callable[[Callable[[], None]], None] | None = None
@@ -170,7 +187,7 @@ def run_sync(
     )
     for mailbox_id in ids:
         mb = session.get(Mailbox, mailbox_id)
-        if mb is None:
+        if mb is None or not _active(session, mb):
             continue
         due = _due(mb, now) or mb.test_status == "requested" or _has_work(session, mb)
         if not due:
@@ -186,6 +203,16 @@ def run_sync(
                 stats["errors"] += 1
                 log.error("Mail sync failed for a mailbox: %s", type(e).__name__)
     return stats
+
+
+def _active(session: Session, mb: Mailbox) -> bool:
+    """The module is on for the club and the owner still has an active account."""
+    from app.core.models import User
+
+    if not ModuleAccess(session, mb.club_id).is_enabled("mail"):
+        return False
+    owner = session.get(User, mb.owner_user_id)
+    return owner is not None and owner.deleted_at is None and bool(owner.is_active)
 
 
 def _due(mb: Mailbox, now: datetime) -> bool:
@@ -240,6 +267,7 @@ def process(
     try:
         imap = transport.connector(config)
         apply_pending(session, mb, imap)
+        session.commit()
         if sync:
             sync_mailbox(session, mb, imap, env, now)
         fetch_requested(session, mb, imap, env, storage)
@@ -303,10 +331,20 @@ def sync_mailbox(
             if folder.role in taken:
                 folder.role = FolderRole.OTHER.value
             taken.add(folder.role)
+    session.commit()
     for folder in list(local.values()):
-        if folder.raw_name in seen_names:
+        if folder.raw_name not in seen_names:
+            continue
+        # Each folder is its own transaction: progress is kept and the database is not
+        # locked while the next folder is read from the server.
+        try:
             sync_folder(session, mb, folder, imap, env, now)
-    session.flush()
+            session.commit()
+        except MailError as e:
+            if not _permanent(e):
+                raise
+            session.rollback()
+            log.warning("Mail folder skipped: %s", e.code)
 
 
 def sync_folder(
@@ -322,9 +360,9 @@ def sync_folder(
         # The server renumbered the folder: the cached copy is invalid.
         for old in session.scalars(select(MailMessage).where(MailMessage.folder_id == folder.id)):
             session.delete(old)
-        session.flush()
         folder.uidvalidity = status.uidvalidity
         folder.last_uid = 0
+        session.commit()
     initial = folder.last_uid == 0
     since = (now - timedelta(days=env.initial_days)).date() if initial else None
     uids = imap.uids_since(folder.last_uid + 1, since)
@@ -342,7 +380,11 @@ def sync_folder(
     for head in imap.headers(batch):
         if head.uid in existing:
             continue
-        h = parse_headers(head.header)
+        try:
+            h = parse_headers(head.header)
+        except Exception as e:  # one malformed message must not stop the folder
+            log.warning("Could not parse mail headers: %s", type(e).__name__)
+            h = parse_headers(b"")
         flags = {f.lower() for f in head.flags}
         msg = MailMessage(
             club_id=mb.club_id,
@@ -373,7 +415,7 @@ def sync_folder(
         created.append(msg)
     if batch:
         folder.last_uid = max(folder.last_uid, max(batch))
-    session.flush()
+    session.commit()
     _refresh_flags(session, folder, imap, status.uidvalidity)
     for msg in created:
         auto_link(session, mb, msg)
@@ -457,31 +499,55 @@ def apply_pending(session: Session, mb: Mailbox, imap: ImapSession) -> None:
         folder = folders.get(folder_id)
         if folder is None:
             continue
-        status = imap.select(folder.raw_name, readonly=False)
-        for msg in [m for m in rows if m.folder_id == folder_id]:
-            pending = dict(msg.pending or {})
-            if msg.uidvalidity != status.uidvalidity:
-                session.delete(msg)
-                continue
-            for key, flag in (
-                ("seen", "\\Seen"),
-                ("flagged", "\\Flagged"),
-                ("answered", "\\Answered"),
-            ):
-                if key in pending:
-                    imap.store([msg.uid], flag, add=bool(pending[key]))
-            target = pending.get("move")
-            if isinstance(target, str):
-                dest = by_role.get(target)
-                if dest is not None and dest.id != folder.id:
-                    imap.move([msg.uid], dest.raw_name)
-                    # The moved copy arrives with a new UID on the next sync of ``dest``.
-                    session.delete(msg)
-                    continue
+        mine = [m for m in rows if m.folder_id == folder_id]
+        try:
+            status = imap.select(folder.raw_name, readonly=False)
+        except MailError as e:
+            if not _permanent(e):
+                raise
+            for msg in mine:  # the folder is gone or refuses changes: give up on them
+                msg.pending = None
                 msg.removed = False
-            msg.pending = None
+            session.commit()
+            continue
+        for msg in mine:
+            try:
+                _apply_one(session, imap, msg, status, folder, by_role)
+            except MailError as e:
+                if not _permanent(e):
+                    raise
+                msg.pending = None
+                msg.removed = False
         session.flush()
         _recount(session, folder)
+        session.commit()
+
+
+def _apply_one(
+    session: Session,
+    imap: ImapSession,
+    msg: MailMessage,
+    status: transport.FolderStatus,
+    folder: MailFolder,
+    by_role: dict[str, MailFolder],
+) -> None:
+    pending = dict(msg.pending or {})
+    if msg.uidvalidity != status.uidvalidity:
+        session.delete(msg)
+        return
+    for key, flag in (("seen", "\\Seen"), ("flagged", "\\Flagged"), ("answered", "\\Answered")):
+        if key in pending:
+            imap.store([msg.uid], flag, add=bool(pending[key]))
+    target = pending.get("move")
+    if isinstance(target, str):
+        dest = by_role.get(target)
+        if dest is not None and dest.id != folder.id:
+            imap.move([msg.uid], dest.raw_name)
+            # The moved copy arrives with a new UID on the next sync of ``dest``.
+            session.delete(msg)
+            return
+        msg.removed = False
+    msg.pending = None
 
 
 # ---- bodies and attachments -----------------------------------------------------------------
@@ -551,12 +617,7 @@ def fetch_attachment(
         return
     payload = parts[att.part_index].get_payload(decode=True)
     data = payload if isinstance(payload, bytes) else b""
-    ext = (
-        safe_filename(att.filename, att.part_index).rsplit(".", 1)[-1]
-        if "." in att.filename
-        else "bin"
-    )
-    key = new_key(msg.club_id, "mail", "".join(c for c in ext if c.isalnum())[:10] or "bin")
+    key = new_key(msg.club_id, "mail", storage_ext(safe_filename(att.filename, att.part_index)))
     storage.put(key, data)
     att.storage_key = key
     att.size = len(data)
@@ -571,14 +632,21 @@ def fetch_requested(
         )
     ).all():
         fetch_body(session, msg, imap, env)
+        session.commit()
     rows = session.execute(
         select(MailAttachment, MailMessage)
         .join(MailMessage, MailMessage.id == MailAttachment.message_id)
         .where(MailMessage.mailbox_id == mb.id, MailAttachment.requested.is_(True))
     ).all()
     for att, msg in rows:
-        fetch_attachment(session, att, msg, imap, storage)
-    session.flush()
+        try:
+            fetch_attachment(session, att, msg, imap, storage)
+        except MailError:
+            raise
+        except Exception as e:  # e.g. the disk is full: do not ask again on every run
+            log.warning("Could not save a mail attachment: %s", type(e).__name__)
+            att.requested = False
+        session.commit()
 
 
 def prefetch(session: Session, mb: Mailbox, imap: ImapSession, env: MailEnv) -> None:
@@ -603,7 +671,7 @@ def prefetch(session: Session, mb: Mailbox, imap: ImapSession, env: MailEnv) -> 
     ).all()
     for msg in rows:
         fetch_body(session, msg, imap, env)
-    session.flush()
+        session.commit()
 
 
 # ---- links to people --------------------------------------------------------------------------
@@ -674,11 +742,11 @@ def auto_link(session: Session, mb: Mailbox, msg: MailMessage) -> None:
 
 def build_message(mb: Mailbox, item: MailOutbox, storage: Storage) -> EmailMessage:
     msg = EmailMessage()
-    msg["From"] = formataddr((mb.display_name, mb.address))
+    msg["From"] = formataddr((" ".join((mb.display_name or "").split()), mb.address))
     msg["To"] = ", ".join(item.to_addrs or [])
     if item.cc_addrs:
         msg["Cc"] = ", ".join(item.cc_addrs)
-    msg["Subject"] = item.subject or ""
+    msg["Subject"] = " ".join((item.subject or "").split())
     msg["Date"] = format_datetime(utcnow())
     msg["Message-ID"] = item.message_id_header or ""
     if item.in_reply_to:
@@ -711,6 +779,18 @@ def send_outbox(
 ) -> int:
     now = now or utcnow()
     env = mail_env()
+    # Interrupted sends (restart, crash) may or may not have gone out: never resend them
+    # automatically, show them as an error the user can retry.
+    session.execute(
+        update(MailOutbox)
+        .where(
+            MailOutbox.mailbox_id == mb.id,
+            MailOutbox.status == OutboxStatus.SENDING.value,
+            MailOutbox.updated_at < now - STALE_SENDING,
+        )
+        .values(status=OutboxStatus.ERROR.value, last_error="unconfirmed")
+    )
+    session.commit()
     items = [
         i
         for i in session.scalars(
@@ -731,8 +811,16 @@ def send_outbox(
     sent = 0
     copies: list[bytes] = []
     for item in items:
-        item.status = OutboxStatus.SENDING.value
+        # Claim the row atomically: another worker process may have taken it.
+        claimed = session.execute(
+            update(MailOutbox)
+            .where(MailOutbox.id == item.id, MailOutbox.status == OutboxStatus.QUEUED.value)
+            .values(status=OutboxStatus.SENDING.value, updated_at=now)
+        ).rowcount  # type: ignore[attr-defined]
         session.commit()
+        if not claimed:
+            continue
+        session.refresh(item)
         try:
             message = build_message(mb, item, storage)
             raw = message.as_bytes()
@@ -759,13 +847,20 @@ def send_outbox(
             if isinstance(e, AuthFailed):
                 break
             continue
+        except Exception as e:  # never leave the row in "sending"
+            session.rollback()
+            log.error("Mail send failed: %s", type(e).__name__)
+            item.status = OutboxStatus.ERROR.value
+            item.last_error = "internal"
+            session.commit()
+            continue
         item.status = OutboxStatus.SENT.value
         item.sent_at = now
         item.last_error = None
         sent += 1
         if item.source_message_id and item.kind in ("reply", "reply_all"):
             src = session.get(MailMessage, item.source_message_id)
-            if src is not None:
+            if src is not None and src.mailbox_id == item.mailbox_id:
                 src.answered = True
                 src.pending = {**(src.pending or {}), "answered": True}
         for att in item.attachments or []:
@@ -878,9 +973,10 @@ def cleanup(session: Session, *, now: datetime | None = None) -> int:
     """Drop bodies and downloaded attachments of old messages (downloaded again on
     demand). Returns the number of messages trimmed."""
     env = mail_env()
+    now = now or utcnow()
+    sweep_orphans(session, now=now)
     if env.cache_days <= 0:
         return 0
-    now = now or utcnow()
     cutoff = now - timedelta(days=env.cache_days)
     storage = current_storage()
     trimmed = 0
@@ -904,3 +1000,38 @@ def cleanup(session: Session, *, now: datetime | None = None) -> int:
         trimmed += 1
     session.commit()
     return trimmed
+
+
+def sweep_orphans(session: Session, *, now: datetime | None = None) -> int:
+    """Delete files of the ``mail`` storage area that nothing refers to any more: cached
+    attachments of messages that were deleted, moved or re-numbered on the server, and
+    uploads of unsent messages that were dropped. Private mail must not stay on disk."""
+    now = now or utcnow()
+    referenced = {
+        k
+        for k in session.scalars(
+            select(MailAttachment.storage_key).where(MailAttachment.storage_key.is_not(None))
+        )
+        if k
+    }
+    for attachments in session.scalars(select(MailOutbox.attachments)):
+        for a in attachments or []:
+            if a.get("own") and a.get("key"):
+                referenced.add(str(a["key"]))
+    root = storage_settings().uploads_dir
+    storage = current_storage()
+    removed = 0
+    if not root.is_dir():
+        return 0
+    limit = (now - ORPHAN_AGE).timestamp()
+    for club_dir in root.iterdir():
+        folder = club_dir / "mail"
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            key = f"{club_dir.name}/mail/{path.name}"
+            # Young files may belong to a request that has not committed yet.
+            if path.is_file() and key not in referenced and path.stat().st_mtime < limit:
+                storage.delete(key)
+                removed += 1
+    return removed

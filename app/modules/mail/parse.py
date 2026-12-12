@@ -97,12 +97,15 @@ def _date(msg: Message) -> datetime | None:
         return None
     try:
         dt = parsedate_to_datetime(raw)
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
     if dt is None:
         return None
     # Stored in UTC: SQLite keeps no offset.
-    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+    try:
+        return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+    except (OverflowError, ValueError):  # e.g. year 9999 with a negative offset
+        return None
 
 
 def parse_headers(raw: bytes) -> Headers:

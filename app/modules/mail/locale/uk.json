@@ -215,6 +215,8 @@
   "mail.error.code.password": "потрібно ввести пароль",
   "mail.error.code.tls": "помилка захищеного з'єднання (TLS)",
   "mail.error.code.timeout": "сервер не відповів вчасно",
+  "mail.error.code.unconfirmed": "зв'язок перервався під час надсилання: лист міг бути надісланий. Перевірте «Надіслані» перед повтором",
+  "mail.error.code.internal": "внутрішня помилка",
   "mail.error.code.dns": "сервер не знайдено",
   "mail.error.code.network": "немає з'єднання з сервером",
   "mail.error.code.server": "сервер повернув помилку",

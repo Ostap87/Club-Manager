@@ -126,6 +126,12 @@ others. A rejected login stops the mailbox until the owner enters the password a
 The mailbox list and the settings page show the status; only an error code is stored,
 never the server's reply.
 
+One folder or one change that the server refuses permanently (a folder deleted in
+another mail program, a refused move) is skipped and the rest of the mailbox keeps
+working; the refused change is undone locally. Each folder is saved separately, so a
+long first sync keeps its progress. Mailboxes of a club with the mail module switched
+off, or of a user whose account is no longer active, are not synced.
+
 ## Sending
 
 Compose ("Написати"), reply, reply to all and forward. Attachments: uploaded files (up
@@ -138,6 +144,11 @@ Messages are queued ("у черзі") and sent by the background worker over SMT
 temporary error retries with backoff (up to `SCM_MAIL_MAX_ATTEMPTS`); a permanent one
 shows "помилка" with a "Повторити" button. After sending, a copy is saved in "Sent"
 unless the provider does it itself (Gmail, Outlook), and "Sent" is refreshed.
+
+A message is never sent twice automatically. If the connection drops while the message
+is on its way, or the app is restarted in the middle of a send, the message shows
+"помилка" with the note that it may have been sent: check "Sent" before pressing
+"Повторити". Line breaks in the subject are replaced with spaces.
 
 "Написати" from an athlete profile fills in the athlete's e-mail (when the user may read
 contacts) and links the sent message to the athlete. The helper page has a "Написати"
@@ -176,7 +187,8 @@ the helpers privacy rules. A grantee of the mailbox who may not see the athlete 
 message without the link.
 
 The athlete profile section "Листування" (extension point `athlete.profile_section`,
-resource `mail`) lists linked messages from the mailboxes the viewer may read.
+resource `mail`) lists linked messages from the mailboxes the viewer may read. Messages
+linked automatically by address are listed only for viewers with `athlete.contacts`.
 
 ## Search and actions
 
@@ -189,7 +201,9 @@ back to inbox; they are applied locally at once and written to the server by the
 
 `mail.cleanup` (daily, 03:40) drops cached bodies and downloaded attachments of messages
 older than `SCM_MAIL_CACHE_DAYS` (365; 0 keeps everything). They are downloaded again
-when opened. Attachments live in the storage area `mail`.
+when opened. Attachments live in the storage area `mail`. The same job deletes files of
+that area that no message refers to any more (messages deleted or moved on the server,
+uploads of dropped unsent messages), once they are older than a day.
 
 ## Audit
 
