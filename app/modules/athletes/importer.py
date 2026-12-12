@@ -111,8 +111,8 @@ class AthleteImporter:
     def _lookup(self) -> dict[str, str]:
         out: dict[str, str] = {}
         for f in [*self.fields(), FULL_NAME]:
-            names = [f, *LABEL_KEYS.get(f, (f"athletes.field.{f}",))]
-            for n in names:
+            out.setdefault(_norm(f), f)
+            for n in LABEL_KEYS.get(f, (f"athletes.field.{f}",)):
                 out.setdefault(_norm(n), f)
                 out.setdefault(_norm(self.t.gettext(n)), f)
         for alias, f in ALIASES.items():
