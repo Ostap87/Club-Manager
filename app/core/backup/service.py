@@ -1,6 +1,6 @@
 """Backup and restore of the whole ``data/`` state (SQLite database + uploads).
 
-A backup is a single zip: ``garda.db`` (consistent snapshot taken with the SQLite online
+A backup is a single zip: ``scm.db`` (consistent snapshot taken with the SQLite online
 backup API, safe while the app is running), the ``uploads/`` tree and ``manifest.json``.
 ``backups/`` itself and ``.secret_key`` are never included. No database tables are involved:
 the last result is kept in ``data/backups/status.json``.
@@ -28,16 +28,16 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
 
-log = logging.getLogger("garda.backup")
+log = logging.getLogger("scm.backup")
 
 FORMAT_VERSION = 1
 APP_VERSION = "1.0"
-DB_NAME = "garda.db"
+DB_NAME = "scm.db"
 UPLOADS_PREFIX = "uploads"
 MANIFEST_NAME = "manifest.json"
 STATUS_NAME = "status.json"
 LOCK_NAME = ".lock"
-BACKUP_RE = re.compile(r"^garda-backup-(\d{8})-(\d{6})\.zip$")
+BACKUP_RE = re.compile(r"^scm-backup-(\d{8})-(\d{6})\.zip$")
 # A lock older than this is considered abandoned by a crashed process.
 LOCK_STALE_SECONDS = 2 * 3600
 # Health: a successful backup older than this is reported as "warn".
@@ -92,7 +92,7 @@ def sqlite_path(settings: Settings) -> Path:
 
 
 def _name_for(moment: datetime) -> str:
-    return f"garda-backup-{moment:%Y%m%d-%H%M%S}.zip"
+    return f"scm-backup-{moment:%Y%m%d-%H%M%S}.zip"
 
 
 def _created_from_name(name: str) -> datetime | None:
@@ -322,7 +322,7 @@ def _build_zip(settings: Settings, snapshot: Path, revisions: list[str], part: P
 
 
 def create_backup(settings: Settings) -> BackupInfo:
-    """Create ``data/backups/garda-backup-YYYYMMDD-HHMMSS.zip`` and apply retention."""
+    """Create ``data/backups/scm-backup-YYYYMMDD-HHMMSS.zip`` and apply retention."""
     db_path = sqlite_path(settings)
     settings.ensure_dirs()
     with backup_lock(settings):
@@ -384,7 +384,7 @@ def _safe_member(name: str) -> bool:
 
 
 def _extract(zf: zipfile.ZipFile, dest: Path) -> None:
-    """Extract ``garda.db`` and ``uploads/**`` only, never trusting member paths."""
+    """Extract ``scm.db`` and ``uploads/**`` only, never trusting member paths."""
     for info in zf.infolist():
         name = info.filename
         if info.is_dir() or name == MANIFEST_NAME:
@@ -406,9 +406,9 @@ def read_manifest(zip_path: Path) -> dict[str, Any]:
         with zipfile.ZipFile(zip_path) as zf:
             data = json.loads(zf.read(MANIFEST_NAME))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile) as e:
-        raise BackupError("Not a valid Garda backup (manifest.json is missing).") from e
+        raise BackupError("Not a valid SCM backup (manifest.json is missing).") from e
     if not isinstance(data, dict):
-        raise BackupError("Not a valid Garda backup (bad manifest).")
+        raise BackupError("Not a valid SCM backup (bad manifest).")
     return data
 
 
@@ -422,7 +422,7 @@ def verify_backup(zip_path: Path) -> dict[str, Any]:
             raise BackupError("Backup archive is corrupted.")
         if DB_NAME not in zf.namelist():
             raise BackupError("Backup does not contain the database.")
-        with tempfile.TemporaryDirectory(prefix="garda-verify-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="scm-verify-") as tmp:
             _extract(zf, Path(tmp))
             _integrity_check(Path(tmp) / DB_NAME)
     return manifest
@@ -444,7 +444,7 @@ def _integrity_check(db: Path) -> None:
 def restore_backup(settings: Settings, zip_path: Path) -> Path:
     """Replace the live database and uploads with the ones from ``zip_path``.
 
-    The previous ``garda.db*`` and ``uploads/`` are moved to
+    The previous ``scm.db*`` and ``uploads/`` are moved to
     ``data/restore-previous-<timestamp>/`` (never deleted). The server must be stopped.
     Returns the directory holding the previous data.
     """

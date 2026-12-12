@@ -15,7 +15,7 @@ image. Steps are for DSM 7.2 with **Container Manager** from the Package Center.
 - Decide the image tag. The compose file defaults to
   `ghcr.io/ostap87/club-manager:latest`; `latest` is only published together with a
   version tag (`v1.0.0` ...). Until the first release exists, use the image built from
-  `main`: `GARDA_IMAGE=ghcr.io/ostap87/club-manager:edge` in `.env`.
+  `main`: `SCM_IMAGE=ghcr.io/ostap87/club-manager:edge` in `.env`.
 - Decide how users reach the app: plain HTTP inside the LAN (`http://<nas-ip>:8000`) or
   HTTPS through the DSM reverse proxy (step 7).
 
@@ -27,7 +27,7 @@ image. Steps are for DSM 7.2 with **Container Manager** from the Package Center.
 2. In **File Station** create:
 
    ```
-   /volume1/docker/garda/
+   /volume1/docker/scm/
      docker-compose.yml     (from the repository)
      .env                   (from .env.example, edited in step 3)
      data/                  (empty; all app state ends up here)
@@ -40,56 +40,56 @@ image. Steps are for DSM 7.2 with **Container Manager** from the Package Center.
 ## 2. A NAS user for the container (PUID / PGID)
 
 The container runs as a normal DSM user, not as root, and must be able to write
-`garda/data`.
+`scm/data`.
 
-1. **Control Panel -> User & Group -> Create**: user `garda`, no admin rights, read/write
-   permission on the `docker` shared folder (or at least on `docker/garda`).
+1. **Control Panel -> User & Group -> Create**: user `scm`, no admin rights, read/write
+   permission on the `docker` shared folder (or at least on `docker/scm`).
 2. Find its numeric ids: **Control Panel -> Terminal & SNMP -> Enable SSH**, connect
-   (`ssh <your-admin>@<nas-ip>`) and run `id garda`. Example output:
-   `uid=1027(garda) gid=100(users) groups=100(users)`. Turn SSH off again if you do not
+   (`ssh <your-admin>@<nas-ip>`) and run `id scm`. Example output:
+   `uid=1027(scm) gid=100(users) groups=100(users)`. Turn SSH off again if you do not
    need it.
 3. Give the folder to that user (over the same SSH session):
 
    ```
-   sudo chown -R 1027:100 /volume1/docker/garda/data
+   sudo chown -R 1027:100 /volume1/docker/scm/data
    ```
 
 ## 3. `.env`
 
-Edit `/volume1/docker/garda/.env` (Text Editor package, or over SSH):
+Edit `/volume1/docker/scm/.env` (Text Editor package, or over SSH):
 
 ```
-GARDA_ENV=prod
-GARDA_TIMEZONE=Europe/Kyiv
+SCM_ENV=prod
+SCM_TIMEZONE=Europe/Kyiv
 PUID=1027
 PGID=100
 # Port on the NAS. 8000 must be free; any free port works.
 APP_PORT=8000
 # Only for plain HTTP inside the LAN; remove when using HTTPS (step 7).
-GARDA_COOKIE_SECURE=false
+SCM_COOKIE_SECURE=false
 # Until a version tag exists (see step 0):
-GARDA_IMAGE=ghcr.io/ostap87/club-manager:edge
+SCM_IMAGE=ghcr.io/ostap87/club-manager:edge
 ```
 
-Leave `GARDA_SECRET_KEY` unset: the app generates `data/.secret_key` on first start.
+Leave `SCM_SECRET_KEY` unset: the app generates `data/.secret_key` on first start.
 Back that file up separately (step 6): two-factor authentication depends on it.
 
 ## 4. Create the project
 
 1. **Container Manager -> Project -> Create**.
-2. Name `garda`, path `/volume1/docker/garda`, source **Use existing docker-compose.yml**.
+2. Name `scm`, path `/volume1/docker/scm`, source **Use existing docker-compose.yml**.
 3. Do not enable the web portal option of the wizard (the app has its own port).
 4. **Next -> Done**. Container Manager pulls the image and starts `app`. The optional
    `caddy` service belongs to the `https` profile and stays stopped.
-5. **Container -> garda-app-1** must reach the state **healthy** within about a minute
+5. **Container -> scm-app-1** must reach the state **healthy** within about a minute
    (the image has a health check on `/healthz`). If it restarts in a loop, open
    **Log**: a "Permission denied" on `/data` means PUID/PGID or the folder owner is wrong
    (step 2).
 
 ## 5. First administrator and first login
 
-1. **Container -> garda-app-1 -> Action -> Open terminal -> Create -> bash** (or over SSH
-   `sudo docker exec -it garda-app-1 bash`) and run:
+1. **Container -> scm-app-1 -> Action -> Open terminal -> Create -> bash** (or over SSH
+   `sudo docker exec -it scm-app-1 bash`) and run:
 
    ```
    python -m app.cli create-admin
@@ -104,9 +104,9 @@ Back that file up separately (step 6): two-factor authentication depends on it.
 ## 6. Backups: built-in + Hyper Backup
 
 - The app writes a consistent zip every day into `data/backups/` (hour:
-  `GARDA_BACKUP_CRON_HOUR`, default 3). Check Administration -> Backups the next day.
+  `SCM_BACKUP_CRON_HOUR`, default 3). Check Administration -> Backups the next day.
 - **Hyper Backup -> + -> Data backup task**: destination USB disk, another Synology or
-  a cloud target; source folder `docker/garda/data`; enable client-side encryption and
+  a cloud target; source folder `docker/scm/data`; enable client-side encryption and
   keep the password outside the NAS; schedule it after the app's backup hour (e.g.
   04:00); set rotation.
 - `data/.secret_key` is inside `data/`, so Hyper Backup copies it. The app's own zips do
@@ -122,31 +122,31 @@ Choose one.
 1. **Control Panel -> Security -> Certificate**: a Let's Encrypt certificate for your DNS
    name (needs ports 80/443 forwarded from the router) or an internal certificate.
 2. **Control Panel -> Login Portal -> Advanced -> Reverse Proxy -> Create**: source
-   protocol `HTTPS`, hostname `garda.<your-domain>`, port `443`; destination protocol
+   protocol `HTTPS`, hostname `scm.<your-domain>`, port `443`; destination protocol
    `HTTP`, hostname `localhost`, port `8000`.
-3. In `.env` remove `GARDA_COOKIE_SECURE=false` and set `APP_PORT=127.0.0.1:8000`, so
+3. In `.env` remove `SCM_COOKIE_SECURE=false` and set `APP_PORT=127.0.0.1:8000`, so
    the app is reachable only through the proxy. Restart the project.
 
 **Caddy profile** (only if ports 80/443 of the NAS are free, which they usually are not
-because DSM uses them): set `GARDA_DOMAIN` in `.env`, then over SSH
-`cd /volume1/docker/garda && sudo docker compose --profile https up -d`. See
+because DSM uses them): set `SCM_DOMAIN` in `.env`, then over SSH
+`cd /volume1/docker/scm && sudo docker compose --profile https up -d`. See
 [deployment.md](deployment.md#cloud-vps-with-caddy-https).
 
 ## 8. Updating to a new image
 
 1. Administration -> Backups -> **Create backup now**.
-2. **Project -> garda -> Action -> Stop**.
-3. Over SSH: `cd /volume1/docker/garda && sudo docker compose pull` (or change
-   `GARDA_IMAGE` to the new version tag first).
-4. **Project -> garda -> Action -> Start** (or `sudo docker compose up -d`). Database
+2. **Project -> scm -> Action -> Stop**.
+3. Over SSH: `cd /volume1/docker/scm && sudo docker compose pull` (or change
+   `SCM_IMAGE` to the new version tag first).
+4. **Project -> scm -> Action -> Start** (or `sudo docker compose up -d`). Database
    migrations run automatically on start; check the container log for
    `Running upgrade ...` lines and then sign in.
-5. If something is wrong: stop the project, set `GARDA_IMAGE` back to the previous tag,
+5. If something is wrong: stop the project, set `SCM_IMAGE` back to the previous tag,
    restore the backup from step 1 (`python -m app.cli backup restore <zip> --yes` inside
    the container) and start again.
 
 ## 9. Things to write down for support
 
-DSM version, Container Manager version, image tag (`GARDA_IMAGE`), PUID/PGID, port,
+DSM version, Container Manager version, image tag (`SCM_IMAGE`), PUID/PGID, port,
 HTTP or HTTPS, and the last lines of the container log when something fails (remove
 names and phone numbers before sending a log to anyone).

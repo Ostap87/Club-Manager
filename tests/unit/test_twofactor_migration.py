@@ -55,7 +55,7 @@ def test_core_0003_keeps_memberships_and_sessions(tmp_path: Path) -> None:
     settings.ensure_dirs()
     cfg = migrate.alembic_config(settings)
     cfg.attributes["no_logging"] = True
-    db = tmp_path / "garda.db"
+    db = tmp_path / "scm.db"
 
     command.upgrade(cfg, "core_0002")
     _seed(db)

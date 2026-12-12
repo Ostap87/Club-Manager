@@ -51,14 +51,14 @@ def template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     settings.ensure_dirs()
     command.upgrade(cfg, "heads")
-    return data_dir / "garda.db"
+    return data_dir / "scm.db"
 
 
 @pytest.fixture
 def settings(tmp_path: Path, template_db: Path) -> Settings:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    shutil.copy(template_db, data_dir / "garda.db")
+    shutil.copy(template_db, data_dir / "scm.db")
     return make_settings(data_dir)
 
 

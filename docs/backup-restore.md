@@ -1,17 +1,17 @@
 # Backup and restore
 
-Garda keeps all of its state in one directory, `GARDA_DATA_DIR` (`data/` by default,
+SCM keeps all of its state in one directory, `SCM_DATA_DIR` (`data/` by default,
 `/data` in Docker). The built-in backup turns the important part of it into a single zip
 file that can be restored on any installation: Docker or not, Windows, Linux, macOS,
 amd64 or arm64.
 
 ## What is in a backup
 
-`data/backups/garda-backup-YYYYMMDD-HHMMSS.zip` (time in UTC) contains:
+`data/backups/scm-backup-YYYYMMDD-HHMMSS.zip` (time in UTC) contains:
 
 | Entry           | Content                                                                    |
 |-----------------|----------------------------------------------------------------------------|
-| `garda.db`      | A consistent snapshot of the SQLite database, taken with the SQLite online backup API. Safe while the app is running and writing. |
+| `scm.db`      | A consistent snapshot of the SQLite database, taken with the SQLite online backup API. Safe while the app is running and writing. |
 | `uploads/...`   | The whole `uploads/` tree (photos, scans of documents).                    |
 | `manifest.json` | Format version, app version, creation time (UTC), Alembic revisions of the database, number of uploaded files, database size. |
 
@@ -24,7 +24,7 @@ Not included, on purpose:
   accepting app codes**: those users sign in with one of their recovery codes and set 2FA
   up again, or an admin resets it (page `/admin/2fa`, or
   `python -m app.cli reset-2fa --username <name>`). To avoid that, copy `data/.secret_key`
-  (or keep the same `GARDA_SECRET_KEY`) to the new installation yourself and store it as
+  (or keep the same `SCM_SECRET_KEY`) to the new installation yourself and store it as
   carefully as the backups.
 - `restore-previous-*` folders (see below).
 
@@ -36,19 +36,19 @@ Not included, on purpose:
 
 | Variable                       | Default | Meaning                                              |
 |--------------------------------|---------|------------------------------------------------------|
-| `GARDA_BACKUP_ENABLED`         | `true`  | Run the daily backup inside the app.                 |
-| `GARDA_BACKUP_CRON_HOUR`       | `3`     | Hour of the day (0-23) in `GARDA_TIMEZONE`.          |
-| `GARDA_BACKUP_RETENTION_COUNT` | `14`    | Keep this many newest zips; older ones are deleted.  |
+| `SCM_BACKUP_ENABLED`         | `true`  | Run the daily backup inside the app.                 |
+| `SCM_BACKUP_CRON_HOUR`       | `3`     | Hour of the day (0-23) in `SCM_TIMEZONE`.          |
+| `SCM_BACKUP_RETENTION_COUNT` | `14`    | Keep this many newest zips; older ones are deleted.  |
 
 - The scheduler runs inside the web process. The app must be running at that hour; if it
   is not (PC switched off, container stopped), that day's backup is skipped and the
   dashboard turns amber after 48 hours. Make a manual backup in that case.
-- The scheduler is not started when `GARDA_ENV=test` or when the database is not SQLite.
+- The scheduler is not started when `SCM_ENV=test` or when the database is not SQLite.
 - With several uvicorn workers each worker schedules the job. A lock file
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
   newer than 12 hours already exists, so you get one backup per day.
 - Retention applies to every backup, manual ones included. Only files named
-  `garda-backup-YYYYMMDD-HHMMSS.zip` are ever deleted.
+  `scm-backup-YYYYMMDD-HHMMSS.zip` are ever deleted.
 - The result of the last attempt is written to `data/backups/status.json`
   (time, ok or error, file, size, duration, a short error text). The Backups page and
   the dashboard widget read this file: green = ok, amber = last success older than
@@ -103,10 +103,10 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 
    ```bash
    # No Docker
-   uv run python -m app.cli backup restore data/backups/garda-backup-20261212-030000.zip --yes
+   uv run python -m app.cli backup restore data/backups/scm-backup-20261212-030000.zip --yes
 
    # Docker (one-off container with the same volume; the server stays stopped)
-   docker compose run --rm app python -m app.cli backup restore garda-backup-20261212-030000.zip --yes
+   docker compose run --rm app python -m app.cli backup restore scm-backup-20261212-030000.zip --yes
    ```
 
    Without `--yes` the command refuses and reminds you to stop the server. Before
@@ -143,26 +143,26 @@ Alternatively stop the app and copy the whole `data/` directory; see
 A backup you have never restored is a hope, not a backup. Every few months:
 
 1. Take a recent zip to a scratch location (another PC or a temporary folder).
-2. Open it as a zip: `manifest.json`, `garda.db` and `uploads/` must be present.
+2. Open it as a zip: `manifest.json`, `scm.db` and `uploads/` must be present.
 3. Check the database:
 
    ```bash
-   sqlite3 garda.db "PRAGMA integrity_check;"   # prints: ok
+   sqlite3 scm.db "PRAGMA integrity_check;"   # prints: ok
    ```
 
 4. Best: do a full test restore into a throw-away install
-   (`GARDA_DATA_DIR=/tmp/garda-test`), run `db upgrade`, start it on another port and
+   (`SCM_DATA_DIR=/tmp/scm-test`), run `db upgrade`, start it on another port and
    look at a few athlete profiles. Delete the test copy afterwards.
 
 ## PostgreSQL (later)
 
-The built-in backup supports SQLite only. With `GARDA_DATABASE_URL` pointing to
+The built-in backup supports SQLite only. With `SCM_DATABASE_URL` pointing to
 PostgreSQL, `backup create` fails with a clear message and the scheduler is not
 started. Use the database's own tools instead, for example:
 
 ```bash
-pg_dump --format=custom --file=garda-$(date +%Y%m%d).dump "$DATABASE_URL"
-pg_restore --clean --if-exists --dbname="$DATABASE_URL" garda-20261212.dump
+pg_dump --format=custom --file=scm-$(date +%Y%m%d).dump "$DATABASE_URL"
+pg_restore --clean --if-exists --dbname="$DATABASE_URL" scm-20261212.dump
 ```
 
 and back up `data/uploads/` separately.

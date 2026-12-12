@@ -1,8 +1,8 @@
 # Deployment
 
-Garda is one Python web process plus one data directory. Everything it stores (SQLite
+SCM is one Python web process plus one data directory. Everything it stores (SQLite
 database, uploaded photos and documents, backups, the generated secret key) lives in
-`GARDA_DATA_DIR`: `data/` next to the code, or `/data` inside the Docker image. To move
+`SCM_DATA_DIR`: `data/` next to the code, or `/data` inside the Docker image. To move
 or back up an installation you only ever deal with that directory.
 
 | Option                                                        | Good for                                  |
@@ -12,12 +12,12 @@ or back up an installation you only ever deal with that directory.
 | [Synology DS925+](#synology-ds925-container-manager)          | the club NAS on the local network         |
 | [Cloud VPS with Caddy](#cloud-vps-with-caddy-https)           | access from anywhere over HTTPS           |
 
-All settings are environment variables with the `GARDA_` prefix; `.env.example` lists
+All settings are environment variables with the `SCM_` prefix; `.env.example` lists
 and explains every one of them. Copy it to `.env` and edit it.
 
-> **HTTPS and cookies.** With `GARDA_ENV=prod` session cookies are marked `Secure`, so
+> **HTTPS and cookies.** With `SCM_ENV=prod` session cookies are marked `Secure`, so
 > browsers only send them over HTTPS. If you serve plain HTTP on a trusted local network
-> without a reverse proxy, set `GARDA_COOKIE_SECURE=false`, otherwise sign-in will not
+> without a reverse proxy, set `SCM_COOKIE_SECURE=false`, otherwise sign-in will not
 > work. Anything reachable from the internet must use HTTPS.
 
 There are no default accounts. The first administrator is always created with the
@@ -31,18 +31,18 @@ Requirements: Python 3.12 and [uv](https://docs.astral.sh/uv/). Works on Windows
 Linux and macOS.
 
 ```bash
-git clone https://github.com/Ostap87/Club-Manager.git garda
-cd garda
+git clone https://github.com/Ostap87/Club-Manager.git scm
+cd scm
 uv sync                                   # install dependencies
 cp .env.example .env                      # Windows: copy .env.example .env
 python scripts/tailwind.py build          # builds static/css/app.css (downloads the Tailwind CLI)
-uv run python -m app.cli db upgrade       # creates data/garda.db
+uv run python -m app.cli db upgrade       # creates data/scm.db
 uv run python -m app.cli create-admin     # asks for username, name, club, password
 uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000. For access from other computers in the LAN use
-`--host 0.0.0.0` and `GARDA_COOKIE_SECURE=false` (plain HTTP), or put a reverse proxy
+`--host 0.0.0.0` and `SCM_COOKIE_SECURE=false` (plain HTTP), or put a reverse proxy
 with HTTPS in front.
 
 Keep it running after logout with your platform's service manager (systemd unit,
@@ -62,7 +62,7 @@ Requirements: Docker Engine or Docker Desktop with Compose v2. Images are publis
 64-bit OS).
 
 ```bash
-mkdir garda && cd garda
+mkdir scm && cd scm
 # get docker-compose.yml and .env.example from the repository (or clone it)
 cp .env.example .env
 mkdir data
@@ -84,7 +84,7 @@ If the GHCR package is private, sign in first with a GitHub token that has the
 Open http://localhost:8000. What happens on start:
 
 - the container runs `python -m app.cli db upgrade`, then uvicorn on port 8000;
-- `./data` on the host is mounted at `/data`; `GARDA_DATA_DIR` is always `/data` inside
+- `./data` on the host is mounted at `/data`; `SCM_DATA_DIR` is always `/data` inside
   the container, whatever `.env` says;
 - the process runs as UID/GID `PUID`/`PGID` (default 1000:1000). `./data` must be
   writable by that user: on Linux `sudo chown -R 1000:1000 data`, or set `PUID`/`PGID`
@@ -117,7 +117,7 @@ docker compose up -d         # migrations run automatically
 docker image prune -f
 ```
 
-Pin a version in production with `GARDA_IMAGE=ghcr.io/ostap87/club-manager:1.2.3`
+Pin a version in production with `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.2.3`
 instead of `latest`; `edge` follows the `main` branch.
 
 ---
@@ -133,13 +133,13 @@ slightly between DSM versions.
 
 ### 1. Shared folder for the data
 
-1. **Control Panel -> Shared Folder -> Create**, e.g. `garda`. Tick **Encrypt this
+1. **Control Panel -> Shared Folder -> Create**, e.g. `scm`. Tick **Encrypt this
    shared folder** if you want encryption at rest (see
    [below](#encrypting-data-at-rest)); keep the key somewhere safe.
 2. In File Station create this structure:
 
    ```
-   /volume1/garda/
+   /volume1/scm/
      docker-compose.yml
      .env
      data/
@@ -151,12 +151,12 @@ slightly between DSM versions.
 
 ### 2. Find PUID and PGID
 
-The container must run as a DSM user that can write to `garda/data`.
+The container must run as a DSM user that can write to `scm/data`.
 
-1. Create a dedicated DSM user (e.g. `garda`) with read/write permission on the
-   `garda` shared folder, or use your own account.
+1. Create a dedicated DSM user (e.g. `scm`) with read/write permission on the
+   `scm` shared folder, or use your own account.
 2. Enable SSH temporarily (**Control Panel -> Terminal & SNMP**), connect and run
-   `id garda`. Typical output: `uid=1026(garda) gid=100(users) ...`. Disable SSH again
+   `id scm`. Typical output: `uid=1026(scm) gid=100(users) ...`. Disable SSH again
    if you do not need it.
 3. Put the numbers into `.env`:
 
@@ -171,22 +171,22 @@ The container must run as a DSM user that can write to `garda/data`.
 Also set in `.env`:
 
 ```
-GARDA_ENV=prod
-GARDA_TIMEZONE=Europe/Kyiv
+SCM_ENV=prod
+SCM_TIMEZONE=Europe/Kyiv
 # Plain HTTP inside the LAN only; leave unset when using the DSM reverse proxy with HTTPS:
-GARDA_COOKIE_SECURE=false
+SCM_COOKIE_SECURE=false
 ```
 
 ### 3. Create the project
 
 1. **Container Manager -> Project -> Create**.
-2. Project name `garda`, path `/volume1/garda`, source **Use existing
+2. Project name `scm`, path `/volume1/scm`, source **Use existing
    docker-compose.yml** (or **Create docker-compose.yml** and paste the file content).
 3. Finish the wizard; Container Manager pulls `ghcr.io/ostap87/club-manager` and starts
    the `app` service. Leave the optional `caddy` service alone: it only starts with the
    `https` profile, which a NAS does not need.
-4. Create the first administrator. In **Container -> garda-app-1 -> Action -> Open
-   terminal** (or over SSH `sudo docker exec -it garda-app-1 python -m app.cli create-admin`)
+4. Create the first administrator. In **Container -> scm-app-1 -> Action -> Open
+   terminal** (or over SSH `sudo docker exec -it scm-app-1 python -m app.cli create-admin`)
    run:
 
    ```
@@ -196,33 +196,33 @@ GARDA_COOKIE_SECURE=false
 5. Open `http://<nas-ip>:8000`.
 
 **HTTPS on the LAN (optional):** **Control Panel -> Login Portal -> Advanced -> Reverse
-Proxy -> Create**: source `HTTPS`, host `garda.<your-domain>`, port 443; destination
+Proxy -> Create**: source `HTTPS`, host `scm.<your-domain>`, port 443; destination
 `HTTP`, `localhost`, port 8000. Add a certificate under **Control Panel -> Security ->
-Certificate**. Then remove `GARDA_COOKIE_SECURE=false` and consider
+Certificate**. Then remove `SCM_COOKIE_SECURE=false` and consider
 `APP_PORT=127.0.0.1:8000` so the app is only reachable through the proxy.
 
 ### 4. Updating the image
 
 1. Administration -> Backups -> "Create backup now" (as the super-admin).
-2. **Container Manager -> Project -> garda -> Action -> Stop**.
+2. **Container Manager -> Project -> scm -> Action -> Stop**.
 3. Pull the newer image. The most reliable way is over SSH:
-   `cd /volume1/garda && sudo docker compose pull`. In the UI you can instead add
+   `cd /volume1/scm && sudo docker compose pull`. In the UI you can instead add
    `https://ghcr.io` under **Registry -> Settings -> Add** and download the tag you use
    from there (menu names may differ between Container Manager versions).
-4. **Project -> garda -> Action -> Start**. Migrations run on start.
+4. **Project -> scm -> Action -> Start**. Migrations run on start.
 
 ### 5. Hyper Backup of `data/`
 
-The built-in daily backup lands in `garda/data/backups` on the same NAS. Copy it off the
+The built-in daily backup lands in `scm/data/backups` on the same NAS. Copy it off the
 NAS with **Hyper Backup**:
 
 1. **Hyper Backup -> + -> Data backup task**, destination: a USB disk, another
    Synology, or a cloud target (Synology C2, S3-compatible, ...).
-2. Select the folder `garda/data` (it already contains `backups/`). Backing up the
+2. Select the folder `scm/data` (it already contains `backups/`). Backing up the
    whole `data/` folder gives you both the live files and the daily zips.
 3. Enable **client-side encryption** for the task and store the password/key outside the
    NAS.
-4. Schedule it after the app's backup hour (e.g. 04:00 when `GARDA_BACKUP_CRON_HOUR=3`)
+4. Schedule it after the app's backup hour (e.g. 04:00 when `SCM_BACKUP_CRON_HOUR=3`)
    and set a rotation policy.
 5. Restore-test it once (see [backup-restore.md](backup-restore.md#verifying-a-backup)).
 
@@ -237,7 +237,7 @@ Any small Linux VPS (1 vCPU, 1 GB RAM is plenty) with Docker. You need a DNS nam
 (`A`/`AAAA` record) pointing at the server and ports 80 and 443 open.
 
 ```bash
-git clone https://github.com/Ostap87/Club-Manager.git garda && cd garda
+git clone https://github.com/Ostap87/Club-Manager.git scm && cd scm
 cp .env.example .env
 mkdir data && sudo chown 1000:1000 data
 ```
@@ -245,10 +245,10 @@ mkdir data && sudo chown 1000:1000 data
 Edit `.env`:
 
 ```
-GARDA_ENV=prod
-GARDA_DOMAIN=club.example.org
+SCM_ENV=prod
+SCM_DOMAIN=club.example.org
 APP_PORT=127.0.0.1:8000      # app reachable only via Caddy
-# GARDA_COOKIE_SECURE stays unset (secure cookies)
+# SCM_COOKIE_SECURE stays unset (secure cookies)
 ```
 
 Start with the `https` profile (from the clone you may also add
@@ -263,7 +263,7 @@ Caddy obtains and renews a Let's Encrypt certificate automatically and proxies t
 app. The configuration is in [`deploy/Caddyfile`](../deploy/Caddyfile):
 
 ```caddyfile
-{$GARDA_DOMAIN} {
+{$SCM_DOMAIN} {
 	encode zstd gzip
 	request_body {
 		max_size 25MB
@@ -305,7 +305,7 @@ Because all state is in `data/`, moving is "copy the folder, start the app":
    (`docker compose stop app`, or stop uvicorn).
 2. Copy the whole `data/` directory to the new host (`rsync -a`, a USB disk, Hyper
    Backup restore...). Include the hidden `.secret_key` file (or keep the same
-   `GARDA_SECRET_KEY`): without it users sign in again and two-factor authentication
+   `SCM_SECRET_KEY`): without it users sign in again and two-factor authentication
    stops accepting app codes until each user signs in with a recovery code or an admin
    resets 2FA (see [backup-restore.md](backup-restore.md#what-is-in-a-backup)).
 3. On the new host fix ownership for Docker (`chown -R <PUID>:<PGID> data`).
@@ -331,6 +331,6 @@ documents. Store it on encrypted storage:
   the data path), or use an encrypted VPS disk if your provider offers one.
 - **Windows:** enable **BitLocker** on the drive that holds `data/` (Windows Pro or
   higher). Store the recovery key outside the PC.
-- **Backups:** zips copied elsewhere are not encrypted by Garda itself. Keep them on
+- **Backups:** zips copied elsewhere are not encrypted by SCM itself. Keep them on
   encrypted media or use an encrypting backup tool (Hyper Backup client-side
   encryption, `restic`, `age`/`gpg`).

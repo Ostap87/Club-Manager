@@ -68,7 +68,7 @@ def test_recovery_codes_are_hashed_and_normalised() -> None:
 
 
 def test_qr_is_local_svg() -> None:
-    uri = totp.provisioning_uri(totp.new_secret(), "admin", "Garda Club Manager")
+    uri = totp.provisioning_uri(totp.new_secret(), "admin", "Sport Club Manager")
     assert uri.startswith("otpauth://totp/")
     svg = totp.qr_svg(uri)
     assert svg.startswith("<svg") and "http" not in svg.split(">", 1)[1]

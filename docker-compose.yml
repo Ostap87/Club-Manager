@@ -1,4 +1,4 @@
-# Garda Club Manager. See docs/deployment.md.
+# Sport Club Manager. See docs/deployment.md.
 #
 #   cp .env.example .env            # then edit it
 #   docker compose up -d            # app on http://<host>:8000 (published image)
@@ -11,13 +11,13 @@
 
 services:
   app:
-    image: ${GARDA_IMAGE:-ghcr.io/ostap87/club-manager:latest}
+    image: ${SCM_IMAGE:-ghcr.io/ostap87/club-manager:latest}
     # Run as the owner of ./data (Synology: the DSM user's UID/GID). No rebuild needed.
     user: "${PUID:-1000}:${PGID:-1000}"
     env_file: .env
     environment:
       # Always the volume inside the container, whatever .env says for local runs.
-      GARDA_DATA_DIR: /data
+      SCM_DATA_DIR: /data
     volumes:
       - ./data:/data
     ports:
@@ -31,7 +31,7 @@ services:
     depends_on:
       - app
     environment:
-      GARDA_DOMAIN: ${GARDA_DOMAIN:-localhost}
+      SCM_DOMAIN: ${SCM_DOMAIN:-localhost}
     ports:
       - "80:80"
       - "443:443"

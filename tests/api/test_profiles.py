@@ -48,7 +48,7 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
             "public_email": "Coach@Example.com",
             "birth_date": "1990-02-28",
             "preferred_channel": "telegram",
-            "telegram_username": "@garda_coach",
+            "telegram_username": "@scm_coach",
         },
         follow_redirects=False,
     )
@@ -56,7 +56,7 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
     me = admin_client.get("/api/v1/profiles/me").json()
     assert me["phone"] == "+380501234567"
     assert me["public_email"] == "coach@example.com"
-    assert me["telegram_username"] == "garda_coach"
+    assert me["telegram_username"] == "scm_coach"
     assert me["birth_date"] == "1990-02-28"
     audit = db.scalars(select(AuditLog).where(AuditLog.entity_type == "user_profile")).all()
     assert [a.action for a in audit] == ["create"]

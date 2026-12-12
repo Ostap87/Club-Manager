@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.modules.notifications.models import Notification
 from app.modules.notifications.settings import NotifySettings
 
-log = logging.getLogger("garda.notifications")
+log = logging.getLogger("scm.notifications")
 
 _MD_SPECIAL = set("_*[]()~`>#+-=|{}.!\\")
 
@@ -107,7 +107,7 @@ class TelegramChannel:
             return (
                 False,
                 None,
-                "Telegram bot token is not configured (GARDA_NOTIFY_TELEGRAM_BOT_TOKEN)",
+                "Telegram bot token is not configured (SCM_NOTIFY_TELEGRAM_BOT_TOKEN)",
             )
         url = f"{self._api}/bot{self._token}/{method}"
         try:
@@ -197,7 +197,7 @@ class EmailChannel:
         s = self._s
         if not s.smtp_configured:
             return DeliveryResult.failed(
-                "SMTP is not configured (GARDA_NOTIFY_SMTP_HOST, GARDA_NOTIFY_SMTP_FROM)"
+                "SMTP is not configured (SCM_NOTIFY_SMTP_HOST, SCM_NOTIFY_SMTP_FROM)"
             )
         mail = EmailMessage()
         mail["Subject"] = message.title

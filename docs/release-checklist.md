@@ -11,11 +11,11 @@ Legend: **pass** · **fail** (link the issue / fix) · **not run** (say why).
 
 | # | Check | Result | Date | Version (image tag / commit) | Ran by |
 |---|-------|--------|------|------------------------------|--------|
-| 1 | PC, Docker: clean start, admin, demo data, photo, backup | pass (athlete photo: see notes) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`garda-d3:new`) | Claude Code (owner's PC) |
-| 2 | PC, Docker ⇄ non-Docker backup restore, files open | pass (scans not checked) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`garda-d3:new`) | Claude Code (owner's PC) |
+| 1 | PC, Docker: clean start, admin, demo data, photo, backup | pass (athlete photo: see notes) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`scm-d3:new`) | Claude Code (owner's PC) |
+| 2 | PC, Docker ⇄ non-Docker backup restore, files open | pass (scans not checked) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`scm-d3:new`) | Claude Code (owner's PC) |
 | 3 | Synology DS925+ from scratch with [synology.md](synology.md) | not run | — | — | — |
 | 4 | Real Telegram and e-mail delivery | not run | — | — | — |
-| 5 | Upgrade from the previous image with data | pass after the `core_0003` fix | 2026-12-12 | local builds: `main` 99dc55c (`garda-d3:old`) → 2f14fb4 (`garda-d3:new`) | Claude Code (owner's PC) |
+| 5 | Upgrade from the previous image with data | pass after the `core_0003` fix | 2026-12-12 | local builds: `main` 99dc55c (`scm-d3:old`) → 2f14fb4 (`scm-d3:new`) | Claude Code (owner's PC) |
 
 **State on 2026-12-12 (branch `feature/exchange-2fa`, 2f14fb4):** checks 1, 2 and 5 were
 run on the owner's Windows PC with Docker Desktop 4.102.0 (engine 29.x, WSL2), using images
@@ -26,7 +26,7 @@ see check 5).
 
 Known risk to check first: the compose file defaults to `:latest`, which the image
 workflow publishes only for version tags (`v*`). Before the first tag, set
-`GARDA_IMAGE=ghcr.io/ostap87/club-manager:edge` (built from `main`).
+`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge` (built from `main`).
 
 ---
 
@@ -34,9 +34,9 @@ workflow publishes only for version tags (`v*`). Before the first tag, set
 
 Clean folder, Windows PowerShell, Docker Desktop running.
 
-- [ ] `mkdir garda; cd garda`; copy `docker-compose.yml` and `.env.example` → `.env`;
-      `mkdir data`. In `.env`: `GARDA_ENV=prod`, `GARDA_COOKIE_SECURE=false` (plain HTTP on
-      localhost), `GARDA_IMAGE` (see the risk above).
+- [ ] `mkdir scm; cd scm`; copy `docker-compose.yml` and `.env.example` → `.env`;
+      `mkdir data`. In `.env`: `SCM_ENV=prod`, `SCM_COOKIE_SECURE=false` (plain HTTP on
+      localhost), `SCM_IMAGE` (see the risk above).
 - [ ] `docker compose up -d`; within ~1 min `docker compose ps` shows the app **healthy**.
 - [ ] `docker compose exec app python -m app.cli create-admin` → club, admin.
 - [ ] `http://localhost:8000` → login works.
@@ -56,7 +56,7 @@ storage path); a photo on an athlete card was not uploaded separately.
 ## 2. PC, Docker → non-Docker and back
 
 - [ ] Take the zip from check 1. In a source checkout:
-      `uv sync`, `$env:GARDA_DATA_DIR="data-uv"`, `uv run python -m app.cli backup restore <zip> --yes`,
+      `uv sync`, `$env:SCM_DATA_DIR="data-uv"`, `uv run python -m app.cli backup restore <zip> --yes`,
       `uv run uvicorn app.main:create_app --factory --port 8001`.
 - [ ] Sign in; the uploaded photo and a medical / insurance scan open.
 - [ ] 2FA: if `data\.secret_key` was **not** copied, the app code is rejected and a
@@ -93,12 +93,12 @@ Earlier non-Docker run (same day). Two data folders, both on
 
 ## 3. Synology DS925+
 
-- [ ] Follow [synology.md](synology.md) steps 0-6 from an empty `/volume1/docker/garda`;
+- [ ] Follow [synology.md](synology.md) steps 0-6 from an empty `/volume1/docker/scm`;
       write down every place where DSM differs from the guide and fix the guide.
 - [ ] Container **healthy**, `create-admin`, login from another PC in the LAN.
 - [ ] Hyper Backup task created and run once.
 - [ ] HTTPS through the DSM reverse proxy (step 7); login works with
-      `GARDA_COOKIE_SECURE` unset.
+      `SCM_COOKIE_SECURE` unset.
 - [ ] Update to a newer image (step 8); data intact.
 
 Result / notes: _not run_
@@ -106,8 +106,8 @@ Result / notes: _not run_
 ## 4. Real Telegram and e-mail
 
 Test bot from @BotFather and a test group; the token only in the local `.env`
-(`GARDA_NOTIFY_TELEGRAM_BOT_TOKEN`, `GARDA_NOTIFY_TELEGRAM_BOT_USERNAME`), never
-committed. SMTP: a Gmail app password or ukr.net (`GARDA_NOTIFY_SMTP_*`), `GARDA_NOTIFY_DRY_RUN=false`.
+(`SCM_NOTIFY_TELEGRAM_BOT_TOKEN`, `SCM_NOTIFY_TELEGRAM_BOT_USERNAME`), never
+committed. SMTP: a Gmail app password or ukr.net (`SCM_NOTIFY_SMTP_*`), `SCM_NOTIFY_DRY_RUN=false`.
 
 - [ ] `/me/notifications` → link Telegram → the bot receives `/start CODE` and the account
       shows as linked.
@@ -126,7 +126,7 @@ Result / notes: _not run_
 
 - [ ] Start the previous image (`edge` at `b1e2340`, or the previous version tag) with
       demo data, a photo and a backup.
-- [ ] Switch `GARDA_IMAGE` to the new image, `docker compose up -d`.
+- [ ] Switch `SCM_IMAGE` to the new image, `docker compose up -d`.
 - [ ] Container log shows `Running upgrade ...` for the new revisions (`core_0003`,
       `exchange_0001`, ...), the container becomes healthy.
 - [ ] Data intact: athletes, photos, results, backups list; existing sessions may need a
@@ -149,12 +149,12 @@ Result / notes: **non-Docker variant pass after a fix, 2026-12-12.** Data made o
   intact.
 - Rollback: `main` code + `backup restore` of the pre-upgrade zip → login, 30 athletes,
   photo: pass.
-- **Docker run (after the fix): pass.** Compose folder on `garda-d3:old` (`main` 99dc55c):
-  healthy, admin, `seed-demo --count 40`, photo, backup. `GARDA_IMAGE` switched to
-  `garda-d3:new`, `up -d` → healthy; log: `Running upgrade -> exchange_0001` and
+- **Docker run (after the fix): pass.** Compose folder on `scm-d3:old` (`main` 99dc55c):
+  healthy, admin, `seed-demo --count 40`, photo, backup. `SCM_IMAGE` switched to
+  `scm-d3:new`, `up -d` → healthy; log: `Running upgrade -> exchange_0001` and
   `core_0002 -> core_0003`; `user_club` intact; login, 40 athletes, photo 200, backups list
   intact.
-- Docker rollback: `stop`, `GARDA_IMAGE` back to the old image, `docker compose run --rm app
+- Docker rollback: `stop`, `SCM_IMAGE` back to the old image, `docker compose run --rm app
   python -m app.cli backup restore <pre-upgrade zip> --yes` (arguments skip the
   entrypoint's `db upgrade`, which the old code could not do on a newer database), `up -d`
   → healthy; login, 40 athletes, photo: pass.

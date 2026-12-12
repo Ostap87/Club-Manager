@@ -16,7 +16,7 @@ from app.core.context import Actor, acting_as
 from app.core.db import utcnow
 from app.core.models import RecoveryCode, User, UserSession
 
-ISSUER = "Garda Club Manager"
+ISSUER = "Sport Club Manager"
 
 
 class TwoFactorError(Exception):
@@ -103,7 +103,7 @@ class TwoFactorService:
             try:
                 return self._check_totp(user, normalized)
             except TwoFactorError:
-                # Secret not readable (GARDA_SECRET_KEY changed): only recovery codes work.
+                # Secret not readable (SCM_SECRET_KEY changed): only recovery codes work.
                 return False
         return self._use_recovery_code(user, normalized)
 

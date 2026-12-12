@@ -386,7 +386,7 @@ class ExchangeService:
         )
         self.session.commit()
         slug = (club.slug if club else "club") or "club"
-        return f"garda-exchange-{slug}-{now:%Y%m%d-%H%M}.gce", data, len(records)
+        return f"scm-exchange-{slug}-{now:%Y%m%d-%H%M}.gce", data, len(records)
 
     # ---- upload (parked package) --------------------------------------------------------
 
@@ -400,7 +400,7 @@ class ExchangeService:
             algorithm=hashes.SHA256(),
             length=32,
             salt=None,
-            info=b"garda-exchange-upload:" + token.encode(),
+            info=b"scm-exchange-upload:" + token.encode(),
         ).derive(self.settings.resolved_secret_key().encode())
         return Fernet(base64.urlsafe_b64encode(key))
 

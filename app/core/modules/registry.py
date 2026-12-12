@@ -1,7 +1,7 @@
 """Pluggable module registry.
 
 Each module package exposes ``module: ModuleSpec`` in its ``__init__``. Core discovers
-modules from the ``GARDA_MODULES`` setting by dotted path and never imports a module
+modules from the ``SCM_MODULES`` setting by dotted path and never imports a module
 directly. A module that is not installed contributes nothing: no routes, models,
 migrations, navigation, permissions, events or dashboard widgets.
 """

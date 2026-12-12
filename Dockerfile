@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# Garda Club Manager: multi-stage, multi-arch (linux/amd64, linux/arm64) image.
+# Sport Club Manager: multi-stage, multi-arch (linux/amd64, linux/arm64) image.
 #
-#   docker build -t garda .
-#   docker buildx build --platform linux/amd64,linux/arm64 -t garda .
+#   docker build -t scm .
+#   docker buildx build --platform linux/amd64,linux/arm64 -t scm .
 #
 # All runtime state lives in the /data volume (DB, uploads, backups, secret key).
 
@@ -59,20 +59,20 @@ ARG PUID=1000
 ARG PGID=1000
 ARG VERSION=dev
 
-LABEL org.opencontainers.image.title="Garda Club Manager" \
+LABEL org.opencontainers.image.title="Sport Club Manager" \
       org.opencontainers.image.source="https://github.com/Ostap87/Club-Manager" \
       org.opencontainers.image.version="${VERSION}"
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    GARDA_ENV=prod \
-    GARDA_DATA_DIR=/data
+    SCM_ENV=prod \
+    SCM_DATA_DIR=/data
 
 RUN set -eux; \
-    if ! getent group "${PGID}" >/dev/null; then groupadd --gid "${PGID}" garda; fi; \
+    if ! getent group "${PGID}" >/dev/null; then groupadd --gid "${PGID}" scm; fi; \
     useradd --uid "${PUID}" --gid "${PGID}" --no-create-home --home-dir /app \
-            --shell /usr/sbin/nologin garda; \
+            --shell /usr/sbin/nologin scm; \
     mkdir -p /data; \
     chown "${PUID}:${PGID}" /data
 
@@ -84,8 +84,8 @@ COPY migrations ./migrations
 COPY locale ./locale
 COPY static ./static
 COPY --from=css /src/static/css/app.css ./static/css/app.css
-COPY deploy/entrypoint.sh /usr/local/bin/garda-entrypoint
-RUN chmod 0755 /usr/local/bin/garda-entrypoint
+COPY deploy/entrypoint.sh /usr/local/bin/scm-entrypoint
+RUN chmod 0755 /usr/local/bin/scm-entrypoint
 
 USER ${PUID}:${PGID}
 VOLUME ["/data"]
@@ -94,4 +94,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
 
-ENTRYPOINT ["garda-entrypoint"]
+ENTRYPOINT ["scm-entrypoint"]

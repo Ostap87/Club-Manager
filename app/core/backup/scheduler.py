@@ -19,7 +19,7 @@ from app.core.backup.service import (
 )
 from app.core.config import Settings
 
-log = logging.getLogger("garda.backup")
+log = logging.getLogger("scm.backup")
 
 # With several uvicorn workers every worker runs the scheduler: the file lock prevents
 # overlap and this window prevents a second worker from making a duplicate right after.
@@ -54,7 +54,7 @@ def start_backup_scheduler(settings: Settings) -> BackgroundScheduler | None:
         run_scheduled_backup,
         CronTrigger(hour=settings.backup_cron_hour, minute=0, timezone=tz),
         args=[settings],
-        id="garda-daily-backup",
+        id="scm-daily-backup",
         coalesce=True,
         max_instances=1,
         misfire_grace_time=3600,

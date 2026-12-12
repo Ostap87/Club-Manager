@@ -1,4 +1,4 @@
-"""Application settings, loaded exclusively from environment variables (prefix ``GARDA_``)."""
+"""Application settings, loaded exclusively from environment variables (prefix ``SCM_``)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ DEFAULT_MODULES = [
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="GARDA_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_prefix="SCM_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
     env: Literal["dev", "test", "prod"] = "prod"
@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     def db_url(self) -> str:
         if self.database_url:
             return self.database_url
-        return f"sqlite:///{(self.data_dir / 'garda.db').as_posix()}"
+        return f"sqlite:///{(self.data_dir / 'scm.db').as_posix()}"
 
     @property
     def uploads_dir(self) -> Path:

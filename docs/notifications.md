@@ -10,7 +10,7 @@ congratulations) to:
 - **e-mail**: club addresses, extra addresses in a rule, and users who chose e-mail.
 
 Telegram and e-mail need server settings. They are environment variables only
-(`GARDA_NOTIFY_*`, in `.env` or the container environment). They are never stored in the
+(`SCM_NOTIFY_*`, in `.env` or the container environment). They are never stored in the
 database, shown in the UI or written to the logs. Which chats and addresses receive what
 is club data, set up in the UI by an admin.
 
@@ -28,7 +28,7 @@ Nothing is sent from a web request. Background jobs do the work in the app proce
 - **Once only.** Each reminder has a de-duplication key (rule, item, date, channel,
   recipient), so it is sent once even though the scan runs many times a day.
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to
-  `GARDA_NOTIFY_MAX_ATTEMPTS` (default 5).
+  `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
   removed) and an e-mail address the server refuses.
 - **"Retry" button.** The delivery log in Administration -> Notifications has it to try
@@ -47,9 +47,9 @@ Nothing is sent from a web request. Background jobs do the work in the app proce
   number of unread in-app notifications and opens the inbox. It disappears when the
   module is turned off.
 
-**Dry run.** When `GARDA_ENV` is `dev` or `test`, Telegram and e-mail deliveries are not
+**Dry run.** When `SCM_ENV` is `dev` or `test`, Telegram and e-mail deliveries are not
 sent by default: the server log records "Dry run: delivery …" with ids only. Set
-`GARDA_NOTIFY_DRY_RUN=false` to send for real in dev, or `true` to keep a production
+`SCM_NOTIFY_DRY_RUN=false` to send for real in dev, or `true` to keep a production
 server quiet. In-app notifications are always created.
 
 ## Telegram
@@ -57,16 +57,16 @@ server quiet. In-app notifications are always created.
 ### 1. Create the bot
 
 1. In Telegram, open **@BotFather** and send `/newbot`.
-2. Enter a display name (for example `Garda Club`) and a username that ends with `bot`
-   (for example `garda_club_bot`).
+2. Enter a display name (for example `My Sport Club`) and a username that ends with `bot`
+   (for example `scm_club_bot`).
 3. BotFather replies with a token like `123456789:AA...`. Keep it secret: anyone with
    the token controls the bot. If it leaks, send `/revoke` to BotFather and set the new
    token.
 4. Set the variables and restart the app:
 
 ```env
-GARDA_NOTIFY_TELEGRAM_BOT_TOKEN=123456789:AA...
-GARDA_NOTIFY_TELEGRAM_BOT_USERNAME=garda_club_bot
+SCM_NOTIFY_TELEGRAM_BOT_TOKEN=123456789:AA...
+SCM_NOTIFY_TELEGRAM_BOT_USERNAME=scm_club_bot
 ```
 
 Administration -> Notifications should now show "Telegram bot is configured".
@@ -102,7 +102,7 @@ in their own rules. Entries with no member club are for admins only.
 1. The user opens **My profile -> Notifications** (`/me/notifications`) and presses
    **Connect Telegram**.
 2. They send the shown command `/start CODE` to the bot. When
-   `GARDA_NOTIFY_TELEGRAM_BOT_USERNAME` is set, the "Open the bot" button fills it in.
+   `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` is set, the "Open the bot" button fills it in.
 3. The code is valid for 15 minutes. The connection appears within a minute.
 4. **Disconnect** removes the chat id.
 
@@ -112,12 +112,12 @@ messages.
 ## E-mail (SMTP)
 
 ```env
-GARDA_NOTIFY_SMTP_HOST=smtp.example.org
-GARDA_NOTIFY_SMTP_PORT=587
-GARDA_NOTIFY_SMTP_USER=club@example.org
-GARDA_NOTIFY_SMTP_PASSWORD=...
-GARDA_NOTIFY_SMTP_FROM=Garda Club <club@example.org>
-GARDA_NOTIFY_SMTP_TLS=starttls      # starttls (587) | ssl (465) | none
+SCM_NOTIFY_SMTP_HOST=smtp.example.org
+SCM_NOTIFY_SMTP_PORT=587
+SCM_NOTIFY_SMTP_USER=club@example.org
+SCM_NOTIFY_SMTP_PASSWORD=...
+SCM_NOTIFY_SMTP_FROM=Sport Club <club@example.org>
+SCM_NOTIFY_SMTP_TLS=starttls      # starttls (587) | ssl (465) | none
 ```
 
 `SMTP_USER` may be empty for a relay that does not need a login. `SMTP_TLS=none` sends
@@ -126,12 +126,12 @@ in plain text: use it only for a relay on the same host or LAN.
 ### Gmail / Google Workspace
 
 ```env
-GARDA_NOTIFY_SMTP_HOST=smtp.gmail.com
-GARDA_NOTIFY_SMTP_PORT=587
-GARDA_NOTIFY_SMTP_TLS=starttls
-GARDA_NOTIFY_SMTP_USER=yourclub@gmail.com
-GARDA_NOTIFY_SMTP_PASSWORD=<16-character app password>
-GARDA_NOTIFY_SMTP_FROM=Garda Club <yourclub@gmail.com>
+SCM_NOTIFY_SMTP_HOST=smtp.gmail.com
+SCM_NOTIFY_SMTP_PORT=587
+SCM_NOTIFY_SMTP_TLS=starttls
+SCM_NOTIFY_SMTP_USER=yourclub@gmail.com
+SCM_NOTIFY_SMTP_PASSWORD=<16-character app password>
+SCM_NOTIFY_SMTP_FROM=Sport Club <yourclub@gmail.com>
 ```
 
 - **App password.** Gmail does not accept the normal account password here. Turn on
@@ -146,12 +146,12 @@ GARDA_NOTIFY_SMTP_FROM=Garda Club <yourclub@gmail.com>
 ### ukr.net
 
 ```env
-GARDA_NOTIFY_SMTP_HOST=smtp.ukr.net
-GARDA_NOTIFY_SMTP_PORT=465
-GARDA_NOTIFY_SMTP_TLS=ssl
-GARDA_NOTIFY_SMTP_USER=yourclub@ukr.net
-GARDA_NOTIFY_SMTP_PASSWORD=...
-GARDA_NOTIFY_SMTP_FROM=Garda Club <yourclub@ukr.net>
+SCM_NOTIFY_SMTP_HOST=smtp.ukr.net
+SCM_NOTIFY_SMTP_PORT=465
+SCM_NOTIFY_SMTP_TLS=ssl
+SCM_NOTIFY_SMTP_USER=yourclub@ukr.net
+SCM_NOTIFY_SMTP_PASSWORD=...
+SCM_NOTIFY_SMTP_FROM=Sport Club <yourclub@ukr.net>
 ```
 
 ukr.net may require you to allow access for external mail programs in the mailbox
@@ -161,19 +161,19 @@ before you go live. **These values were not tested against a real ukr.net mailbo
 ### Own mail server or relay
 
 ```env
-GARDA_NOTIFY_SMTP_HOST=mail.example.org
-GARDA_NOTIFY_SMTP_PORT=587
-GARDA_NOTIFY_SMTP_TLS=starttls
-GARDA_NOTIFY_SMTP_USER=garda
-GARDA_NOTIFY_SMTP_PASSWORD=...
-GARDA_NOTIFY_SMTP_FROM=Garda Club <noreply@example.org>
+SCM_NOTIFY_SMTP_HOST=mail.example.org
+SCM_NOTIFY_SMTP_PORT=587
+SCM_NOTIFY_SMTP_TLS=starttls
+SCM_NOTIFY_SMTP_USER=scm
+SCM_NOTIFY_SMTP_PASSWORD=...
+SCM_NOTIFY_SMTP_FROM=Sport Club <noreply@example.org>
 ```
 
 Configure SPF / DKIM / DMARC for the sender domain, or messages may land in spam.
 
 ## Links in messages
 
-Set `GARDA_NOTIFY_PUBLIC_URL=https://club.example.org` (the address users open). Telegram
+Set `SCM_NOTIFY_PUBLIC_URL=https://club.example.org` (the address users open). Telegram
 and e-mail messages then end with an "Open in the app" link to the athlete, tournament or
 coach page. Without it, messages are sent without links. In-app notifications always
 link inside the app.
@@ -185,15 +185,15 @@ All problems show up in **Administration -> Notifications -> Delivery log**, in 
 
 | Error / symptom | Cause and fix |
 |---|---|
-| `Telegram bot token is not configured` | `GARDA_NOTIFY_TELEGRAM_BOT_TOKEN` is not set in the app's environment. Set it and restart the app. |
-| `SMTP is not configured` | Set `GARDA_NOTIFY_SMTP_HOST` and `GARDA_NOTIFY_SMTP_FROM`. |
-| Deliveries are "Sent" but nothing arrives | Dry run is on (dev/test, or `GARDA_NOTIFY_DRY_RUN=true`). The admin page shows a notice. |
+| `Telegram bot token is not configured` | `SCM_NOTIFY_TELEGRAM_BOT_TOKEN` is not set in the app's environment. Set it and restart the app. |
+| `SMTP is not configured` | Set `SCM_NOTIFY_SMTP_HOST` and `SCM_NOTIFY_SMTP_FROM`. |
+| Deliveries are "Sent" but nothing arrives | Dry run is on (dev/test, or `SCM_NOTIFY_DRY_RUN=true`). The admin page shows a notice. |
 | `Telegram 400: Bad Request: chat not found` | Wrong chat id, or the bot is not in that group or channel. Use `/chatid` and add the bot again. |
 | `Telegram 403: Forbidden: bot was blocked by the user` / `bot was kicked` | The user blocked the bot or removed it from the group. They need to unblock it, or re-add the bot. Not retried. |
 | `Telegram 403: ... not enough rights` | In a channel the bot must be an administrator allowed to post. |
 | `Telegram 429` | Too many messages. Retried automatically with backoff. |
 | `Telegram is unreachable (ConnectError)` | No outgoing HTTPS from the server to `api.telegram.org` (firewall, proxy, DNS). |
-| `/start CODE` does nothing | The polling job is not running (app stopped, or `GARDA_ENV=test`), a webhook is set for the bot (delete it with the Bot API `deleteWebhook` method), or another installation uses the same token. If the bot answers "code is invalid", generate a new code (it expires after 15 minutes). |
+| `/start CODE` does nothing | The polling job is not running (app stopped, or `SCM_ENV=test`), a webhook is set for the bot (delete it with the Bot API `deleteWebhook` method), or another installation uses the same token. If the bot answers "code is invalid", generate a new code (it expires after 15 minutes). |
 | `SMTP authentication failed (535)` | Wrong user or password. For Gmail use an app password. |
 | `SMTP server is unreachable (...)` | Wrong host or port, or port 587/465 blocked by the hosting provider. Check `SMTP_TLS` (465 needs `ssl`, 587 needs `starttls`). |
 | `SMTP: recipient refused` | The server rejected the address. Fix the address. Not retried. |
