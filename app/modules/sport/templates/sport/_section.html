@@ -1,0 +1,96 @@
+{# Federation memberships section. ctx: items [(membership, fee_state)], federations, badges,
+   decision / edit_decision ("allow" | "propose" | "deny"), season. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% macro fields(m, prefix) -%}
+<div>
+  <label class="label" for="{{ prefix }}-fed">{{ _("sport.field.federation_id") }}</label>
+  <select class="input" id="{{ prefix }}-fed" name="federation_id" required>
+    {% for f in ctx.federations %}<option value="{{ f.id }}"{% if m and m.federation_id == f.id %} selected{% endif %}>{{ f.short_name }} — {{ f.name }}</option>{% endfor %}
+  </select>
+</div>
+<div class="grid grid-cols-2 gap-3">
+  <div>
+    <label class="label" for="{{ prefix }}-season">{{ _("sport.field.season") }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-season" name="season" type="number" min="1990" max="{{ ctx.season + 2 }}" value="{{ m.season if m else ctx.season }}" required>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-num">{{ _("sport.field.member_number") }}</label>
+    <input class="input" id="{{ prefix }}-num" name="member_number" maxlength="40" value="{{ (m.member_number if m else '') or '' }}">
+  </div>
+</div>
+<div class="grid grid-cols-[auto_1fr_1fr] items-end gap-3">
+  <label class="flex h-10 items-center gap-2 text-sm">
+    <span class="switch"><input type="checkbox" class="sr-only" name="fee_paid" value="true"{% if m and m.fee_paid %} checked{% endif %}><span class="switch-track"></span></span>
+    {{ _("sport.field.fee_paid") }}
+  </label>
+  <div>
+    <label class="label" for="{{ prefix }}-paid-on">{{ _("sport.field.fee_paid_on") }}</label>
+    <input class="input" id="{{ prefix }}-paid-on" name="fee_paid_on" type="date" max="{{ today }}" value="{{ (m.fee_paid_on if m else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-amount">{{ _("sport.field.fee_amount") }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-amount" name="fee_amount" inputmode="decimal" value="{{ (m.fee_amount if m else '') or '' }}">
+  </div>
+</div>
+<div class="grid grid-cols-2 gap-3">
+  <div>
+    <label class="label" for="{{ prefix }}-valid">{{ _("sport.field.valid_until") }}</label>
+    <input class="input" id="{{ prefix }}-valid" name="valid_until" type="date" value="{{ (m.valid_until if m else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-notes">{{ _("sport.field.notes") }}</label>
+    <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="1000" value="{{ (m.notes if m else '') or '' }}">
+  </div>
+</div>
+{%- endmacro %}
+
+{% if ctx.items %}
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for m, state in ctx.items %}
+  <li>
+    <details class="group">
+      <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
+        <span class="pill min-w-14 justify-center font-semibold">{{ m.federation.short_name }}</span>
+        <span class="tabular-nums text-sm text-ink-500">{{ m.season }}</span>
+        <span class="min-w-0 flex-1 truncate text-sm">{% if m.member_number %}№ {{ m.member_number }}{% endif %}</span>
+        <span class="badge {{ ctx.badges[state] }}">{{ _("sport.fee." ~ state) }}{% if m.fee_paid_on and state == "paid" %} · {{ fmt_date(m.fee_paid_on) }}{% endif %}</span>
+        {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+      </summary>
+      {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/federations/{{ m.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+        {{ csrf() }}
+        {{ fields(m, "fm-" ~ m.id) }}
+        <div class="flex flex-wrap items-center gap-2">
+          {% if ctx.edit_decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+          <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if actor.is_admin %}
+      <form method="post" action="/athletes/{{ a.id }}/federations/{{ m.id }}/delete" data-confirm="{{ _('sport.delete_confirm') }}" class="mb-3 text-right print:hidden">
+        {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% endif %}
+      {% if m.notes %}<p class="mb-2 text-sm text-ink-500">{{ m.notes }}</p>{% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="empty-state py-6">{{ icon("shield") }}<p>{{ _("sport.empty") }}</p></div>
+{% endif %}
+
+{% if ctx.decision != "deny" and not a.deleted_at %}
+<details class="mt-3 print:hidden">
+  <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("sport.add") }}</summary>
+  <form method="post" action="/athletes/{{ a.id }}/federations" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+    {{ csrf() }}
+    {{ fields(none, "fm-new") }}
+    <div class="flex flex-wrap items-center gap-2">
+      {% if ctx.decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+      <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    </div>
+  </form>
+</details>
+{% endif %}

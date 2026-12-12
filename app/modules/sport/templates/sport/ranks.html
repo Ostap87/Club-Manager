@@ -1,0 +1,78 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "athletes/_belt.html" import belt %}
+{% macro rank_fields(r, prefix, with_scale=false) -%}
+{% if with_scale %}
+<div>
+  <label class="label" for="{{ prefix }}-scale">{{ _("sport.ranks.scale") }}</label>
+  <input class="input" id="{{ prefix }}-scale" name="scale" list="scales" maxlength="32" required value="{{ v.get('scale') or '' }}">
+</div>
+{% else %}<input type="hidden" name="scale" value="{{ r.scale }}">{% endif %}
+<div class="min-w-0">
+  <label class="label{% if not with_scale %} sr-only{% endif %}" for="{{ prefix }}-name">{{ _("sport.ranks.name") }}</label>
+  <input class="input" id="{{ prefix }}-name" name="name" maxlength="100" required value="{{ (r.name if r else v.get('name')) or '' }}">
+</div>
+<div>
+  <label class="label{% if not with_scale %} sr-only{% endif %}" for="{{ prefix }}-short">{{ _("sport.ranks.short_name") }}</label>
+  <input class="input" id="{{ prefix }}-short" name="short_name" maxlength="20" value="{{ (r.short_name if r else v.get('short_name')) or '' }}" placeholder="{{ _('sport.ranks.short_name') }}">
+</div>
+<div x-data='{ color: {{ ((r.color if r else v.get("color")) or "slate")|tojson }} }' class="flex items-end gap-2">
+  <span class="dot mb-3 size-3 shrink-0" :class="'dot-' + color"></span>
+  <div class="min-w-0 flex-1">
+    <label class="label{% if not with_scale %} sr-only{% endif %}" for="{{ prefix }}-color">{{ _("athletes.disciplines.color") }}</label>
+    <select class="input" id="{{ prefix }}-color" name="color" x-model="color">
+      {% for c in colors %}<option value="{{ c }}">{{ _("color." ~ c) }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<div>
+  <label class="label{% if not with_scale %} sr-only{% endif %}" for="{{ prefix }}-stripes">{{ _("sport.ranks.max_stripes") }}</label>
+  <input class="input tabular-nums" id="{{ prefix }}-stripes" name="max_stripes" type="number" min="0" max="10" value="{{ (r.max_stripes if r else v.get('max_stripes')) or 0 }}" title="{{ _('sport.ranks.max_stripes') }}">
+</div>
+<div>
+  <label class="label{% if not with_scale %} sr-only{% endif %}" for="{{ prefix }}-order">{{ _("athletes.disciplines.order") }}</label>
+  <input class="input tabular-nums" id="{{ prefix }}-order" name="sort_order" type="number" min="0" max="9999" value="{{ (r.sort_order if r else v.get('sort_order')) or 100 }}" title="{{ _('athletes.disciplines.order') }}">
+</div>
+{%- endmacro %}
+{% block title %}{{ _("sport.ranks.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("sport.ranks.hint") }}</p>
+<datalist id="scales">{% for s in scales %}<option value="{{ s }}">{% endfor %}</datalist>
+
+<div class="grid gap-6">
+{% for scale, items in groups %}
+<section class="card p-0" aria-labelledby="scale-{{ scale }}">
+  <h2 id="scale-{{ scale }}" class="card-title px-5 pt-4 pb-2">{{ icon("star", "size-5") }}{{ _("sport.scale." ~ scale) if has_t("sport.scale." ~ scale) else scale }}</h2>
+  <div class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r in items %}
+  <form method="post" action="/admin/ranks/{{ r.id }}" class="grid items-center gap-3 px-5 py-2.5 md:grid-cols-[7rem_minmax(0,2fr)_8rem_10rem_4.5rem_4.5rem_4rem_auto]{% if not r.is_active %} opacity-60{% endif %}">
+    {{ csrf() }}
+    <span>{% if scale in ("bjj", "bjj_kids") %}{{ belt(r.color, r.max_stripes) }}{% else %}<span class="chip chip-{{ r.color }}">{{ r.label }}</span>{% endif %}</span>
+    {{ rank_fields(r, "r-" ~ r.id) }}
+    <label class="flex items-center gap-2 text-sm" title="{{ _('athletes.disciplines.active') }}">
+      <span class="switch"><input type="checkbox" class="sr-only" name="is_active" value="true"{% if r.is_active %} checked{% endif %}><span class="switch-track"></span></span>
+      <span class="sr-only">{{ _("athletes.disciplines.active") }}</span>
+    </label>
+    <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}<span class="sr-only lg:not-sr-only">{{ _("common.save") }}</span></button>
+  </form>
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
+</div>
+
+<section class="card mt-6 p-5" aria-labelledby="new-r">
+  <h2 id="new-r" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("sport.ranks.add") }}</h2>
+  <form method="post" action="/admin/ranks" class="grid items-end gap-3 md:grid-cols-[9rem_minmax(0,2fr)_8rem_10rem_6rem_6rem_auto]">
+    {{ csrf() }}
+    {{ rank_fields(none, "new", true) }}
+    <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    <div class="md:col-span-7">{% for k in ["scale", "name", "short_name", "color", "max_stripes", "sort_order"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+  </form>
+  <p class="field-hint">{{ _("sport.ranks.scale_hint") }}</p>
+</section>
+{% endblock %}
