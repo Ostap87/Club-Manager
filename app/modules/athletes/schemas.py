@@ -25,6 +25,7 @@ class AthleteIn(BaseModel):
     joined_date: str | None = None
     disciplines: list[str] | None = Field(default=None, description="Discipline ids")
     weight_class_target: str | None = None
+    member_club: str | None = Field(default=None, description="Member club id")
     phone: str | None = None
     email: str | None = None
     address: str | None = None
@@ -34,6 +35,20 @@ class AthleteIn(BaseModel):
     notes: str | None = None
     consent_given: bool | None = None
     consent_date: str | None = None
+    id_doc_type: str | None = Field(default=None, description="passport_book | id_card | foreign")
+    id_doc_series: str | None = None
+    id_doc_number: str | None = None
+    id_doc_issued_by: str | None = None
+    id_doc_issued_on: str | None = None
+    id_doc_valid_until: str | None = None
+    id_doc_record_no: str | None = Field(default=None, description="UNZR record number")
+    tax_number: str | None = Field(default=None, description="RNOKPP, 10 digits")
+    birth_cert_series: str | None = None
+    birth_cert_number: str | None = None
+    birth_cert_issued_by: str | None = None
+    birth_cert_issued_on: str | None = None
+    sport_passport_number: str | None = None
+    sport_passport_issued_on: str | None = None
     weight_kg: str | None = Field(default=None, description="Initial weight (create only)")
 
 
@@ -56,6 +71,7 @@ class AthleteOut(BaseModel):
     joined_date: str | None = None
     disciplines: list[str] | None = None
     weight_class_target: str | None = None
+    member_club: str | None = Field(default=None, description="Member club id")
     current_weight_kg: Decimal | None = None
     phone: str | None = None
     email: str | None = None
@@ -67,6 +83,20 @@ class AthleteOut(BaseModel):
     consent_given: bool | None = None
     consent_date: str | None = None
     has_consent_doc: bool | None = None
+    id_doc_type: str | None = None
+    id_doc_series: str | None = None
+    id_doc_number: str | None = None
+    id_doc_issued_by: str | None = None
+    id_doc_issued_on: str | None = None
+    id_doc_valid_until: str | None = None
+    id_doc_record_no: str | None = None
+    tax_number: str | None = None
+    birth_cert_series: str | None = None
+    birth_cert_number: str | None = None
+    birth_cert_issued_by: str | None = None
+    birth_cert_issued_on: str | None = None
+    sport_passport_number: str | None = None
+    sport_passport_issued_on: str | None = None
 
 
 class AthletePage(BaseModel):
@@ -106,6 +136,16 @@ class DisciplineOut(BaseModel):
     name: str
     code: str | None
     attire: str | None
+    color: str
+    sort_order: int
+    is_active: bool
+
+
+class MemberClubOut(BaseModel):
+    id: str
+    name: str
+    short_name: str | None
+    city: str | None
     color: str
     sort_order: int
     is_active: bool

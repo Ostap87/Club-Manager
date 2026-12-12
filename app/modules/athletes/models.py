@@ -70,6 +70,53 @@ class Discipline(BusinessModel, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class IdDocType(StrEnum):
+    PASSPORT_BOOK = "passport_book"
+    ID_CARD = "id_card"
+    FOREIGN = "foreign"
+
+
+member_club_coach = Table(
+    "member_club_coach",
+    Base.metadata,
+    Column(
+        "member_club_id",
+        String(26),
+        ForeignKey("member_club.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "user_id",
+        String(26),
+        ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+
+class MemberClub(BusinessModel, Base):
+    """A club / branch whose athletes are kept in this installation (data, not code).
+
+    Distinct from the tenant (``club``): one installation can hold the athletes of several
+    friendly clubs, shown as tabs and filters. Coaches can be limited to some of them.
+    """
+
+    __tablename__ = "member_club"
+
+    name: Mapped[str] = mapped_column(String(120))
+    short_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    color: Mapped[str] = mapped_column(String(16), default="blue")
+    sort_order: Mapped[int] = mapped_column(Integer, default=100)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    @property
+    def label(self) -> str:
+        return self.short_name or self.name
+
+
 class Athlete(BusinessModel, Base):
     __tablename__ = "athlete"
     # Derived search helpers are not business data.
@@ -88,6 +135,9 @@ class Athlete(BusinessModel, Base):
     status: Mapped[str] = mapped_column(String(16), default=AthleteStatus.ACTIVE.value)
     joined_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     weight_class_target: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    member_club_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)  # E.164
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
@@ -102,6 +152,22 @@ class Athlete(BusinessModel, Base):
     consent_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     consent_doc_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Personal documents (own permission resource "athlete.identity").
+    id_doc_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    id_doc_series: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    id_doc_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    id_doc_issued_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    id_doc_issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    id_doc_valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    id_doc_record_no: Mapped[str | None] = mapped_column(String(32), nullable=True)  # UNZR
+    tax_number: Mapped[str | None] = mapped_column(String(16), nullable=True)  # RNOKPP
+    birth_cert_series: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    birth_cert_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    birth_cert_issued_by: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    birth_cert_issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    sport_passport_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sport_passport_issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
     photo_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     photo_thumb_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
@@ -115,6 +181,7 @@ class Athlete(BusinessModel, Base):
     disciplines: Mapped[list[Discipline]] = relationship(
         secondary=athlete_discipline, lazy="selectin", order_by="Discipline.sort_order"
     )
+    member_club: Mapped[MemberClub | None] = relationship(lazy="selectin")
 
     @property
     def full_name(self) -> str:

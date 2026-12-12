@@ -10,9 +10,13 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, false, or_, select
 
+from app.core.context import ClubContext
 from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, fold, years_ago
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Discipline
 from app.modules.athletes.models import athlete_discipline as ad
+from app.modules.athletes.models import member_club_coach as mcc
+
+NO_CLUB = "none"
 
 SORTS = ("name", "-name", "age", "-age", "joined", "-joined", "weight", "-weight")
 
@@ -27,6 +31,7 @@ def _dec(raw: str) -> Decimal | None:
 @dataclass
 class AthleteFilter:
     q: str = ""
+    clubs: list[str] = field(default_factory=list)  # member club ids or NO_CLUB
     disciplines: list[str] = field(default_factory=list)
     attire: str = ""
     age_groups: list[str] = field(default_factory=list)
@@ -50,6 +55,7 @@ class AthleteFilter:
         group_keys = {g.key for g in AGE_GROUPS}
         return cls(
             q=one("q")[:100],
+            clubs=many("club")[:50],
             disciplines=many("discipline"),
             attire=one("attire") if one("attire") in {a.value for a in Attire} else "",
             age_groups=[g for g in many("age") if g in group_keys],
@@ -67,6 +73,7 @@ class AthleteFilter:
         return sum(
             bool(x)
             for x in (
+                self.clubs,
                 self.disciplines,
                 self.attire,
                 self.age_groups,
@@ -81,6 +88,7 @@ class AthleteFilter:
         out: list[tuple[str, str]] = []
         if self.q:
             out.append(("q", self.q))
+        out += [("club", c) for c in override.get("clubs", self.clubs)]
         out += [("discipline", d) for d in self.disciplines]
         if self.attire:
             out.append(("attire", self.attire))
@@ -139,9 +147,41 @@ def minor_cond(today: date) -> ColumnElement[bool]:
     return Athlete.birth_date > years_ago(today, ADULT_AGE)
 
 
+def in_clubs(ids: Sequence[str]) -> ColumnElement[bool]:
+    real = [i for i in ids if i != NO_CLUB]
+    conds: list[ColumnElement[bool]] = []
+    if real:
+        conds.append(Athlete.member_club_id.in_(real))
+    if NO_CLUB in ids:
+        conds.append(Athlete.member_club_id.is_(None))
+    return or_(*conds) if conds else false()
+
+
+def coach_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
+    """Coaches assigned to member clubs see only those clubs' athletes.
+
+    Coaches without assignments (and admins) are not limited. Applied by every athlete
+    query entry point (repository, reports, dashboard widgets).
+    """
+    if ctx.actor.is_admin or not ctx.actor.user_id:
+        return None
+    assigned = select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id)
+    return or_(
+        ~select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id).exists(),
+        Athlete.member_club_id.in_(assigned),
+    )
+
+
+def scoped(stmt: Select[Any], ctx: ClubContext) -> Select[Any]:
+    cond = coach_scope(ctx)
+    return stmt if cond is None else stmt.where(cond)
+
+
 def apply_filter(stmt: Select[Any], f: AthleteFilter, today: date) -> Select[Any]:
     if f.q:
         stmt = stmt.where(search(f.q))
+    if f.clubs:
+        stmt = stmt.where(in_clubs(f.clubs))
     if f.disciplines:
         stmt = stmt.where(has_disciplines(f.disciplines))
     if f.attire:

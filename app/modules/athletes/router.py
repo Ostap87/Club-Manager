@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from starlette.datastructures import FormData, UploadFile
 
 from app.core.audit.service import record
@@ -36,13 +36,14 @@ from app.modules.athletes.domain import (
     is_minor,
 )
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
-from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Sex
+from app.modules.athletes.models import Athlete, AthleteStatus, Attire, IdDocType, Sex
 from app.modules.athletes.reports import EXPORT_COLUMNS, report_filters
 from app.modules.athletes.schemas import (
     AthleteIn,
     AthleteOut,
     AthletePage,
     DisciplineOut,
+    MemberClubOut,
     ProposalOut,
     WeightIn,
     WeightOut,
@@ -53,10 +54,12 @@ from app.modules.athletes.service import (
     DISCIPLINE_COLORS,
     DOCUMENTS,
     FIELD_GROUPS,
+    IDENTITY,
     NOTES,
     WEIGHT,
     AthleteService,
     DisciplineService,
+    MemberClubService,
     PhotoUpload,
     SaveResult,
     snapshot,
@@ -65,6 +68,7 @@ from app.modules.athletes.service import (
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/athletes", tags=["athletes"])
 api_disciplines = APIRouter(prefix="/disciplines", tags=["athletes"])
+api_member_clubs = APIRouter(prefix="/member-clubs", tags=["athletes"])
 
 PAGE_SIZE = 24
 STATUS_COLORS = {"active": "emerald", "paused": "amber", "left": "slate"}
@@ -100,6 +104,8 @@ class AthleteView:
         self.can_weight = perms.can_read(WEIGHT)
         self.can_notes = perms.can_read(NOTES)
         self.can_documents = perms.can_read(DOCUMENTS)
+        self.can_identity = perms.can_read(IDENTITY)
+        self.club = a.member_club if a.member_club and a.member_club.deleted_at is None else None
         self.status_color = STATUS_COLORS.get(a.status, "muted")
         self.phone = format_phone(a.phone) if self.can_contacts else ""
         self.emergency_phone = format_phone(a.emergency_phone) if self.can_contacts else ""
@@ -140,6 +146,12 @@ def _list_context(
     page_no = min(page_no, pages)
     rows = svc_repo.repo.list(stmt.limit(PAGE_SIZE).offset((page_no - 1) * PAGE_SIZE))
     base = f.to_params()
+    clubs = list(MemberClubService(db, ctx).visible())
+
+    def club_url(club_id: str | None) -> str:
+        params = f.to_params(clubs=[club_id] if club_id else [])
+        params.append(("view", view))
+        return "/athletes?" + urlencode(params)
 
     def url(**kw: Any) -> str:
         params = f.to_params(**{k: v for k, v in kw.items() if k == "sort"})
@@ -158,6 +170,10 @@ def _list_context(
         "pages": pages,
         "url": url,
         "query": urlencode(base),
+        "clubs": clubs,
+        "club_url": club_url,
+        "club_tab": f.clubs[0] if len(f.clubs) == 1 else ("" if not f.clubs else None),
+        "no_club": queries.NO_CLUB,
         "disciplines": _discipline_choices(db, ctx),
         "age_groups": AGE_GROUPS,
         "statuses": [s.value for s in AthleteStatus],
@@ -231,6 +247,8 @@ def _form_context(
         "groups": groups,
         "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
         "disciplines": _discipline_choices(db, ctx),
+        "clubs": _club_choices(db, ctx, athlete),
+        "id_doc_types": [t.value for t in IdDocType],
         "statuses": [s.value for s in AthleteStatus],
         "sexes": [s.value for s in Sex],
         "today": date.today().isoformat(),
@@ -241,6 +259,14 @@ def _form_context(
             else None
         ),
     }
+
+
+def _club_choices(db: Any, ctx: ClubContext, athlete: Athlete | None) -> list[Any]:
+    clubs = list(MemberClubService(db, ctx).visible())
+    current = athlete.member_club if athlete is not None else None
+    if current is not None and current not in clubs and current.deleted_at is None:
+        clubs.append(current)
+    return clubs
 
 
 def _adult_cutoff() -> date:
@@ -644,6 +670,86 @@ async def discipline_update(
     return redirect("/admin/disciplines", flash=("success", "athletes.flash.discipline_saved"))
 
 
+# ---- web: member clubs admin tab ------------------------------------------------------
+
+CLUB_FIELDS = ("name", "short_name", "city", "color", "sort_order", "notes")
+
+
+def _clubs_page(
+    page: Any, db: Any, ctx: ClubContext, *, errors: Mapping[str, str], v: Mapping[str, Any]
+) -> Response:
+    svc = MemberClubService(db, ctx)
+    items = svc.list()
+    counts = dict(
+        db.execute(
+            select(Athlete.member_club_id, func.count())
+            .where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None))
+            .group_by(Athlete.member_club_id)
+        ).all()
+    )
+    return page.render(
+        "athletes/member_clubs.html",
+        status_code=422 if errors else 200,
+        tab="member_clubs",
+        items=[(c, sorted(svc.coaches_of(c)), counts.get(c.id, 0)) for c in items],
+        unassigned=counts.get(None, 0),
+        coaches=svc.coaches(),
+        colors=DISCIPLINE_COLORS,
+        errors=dict(errors),
+        v=v,
+    )
+
+
+@web.get("/admin/member-clubs")
+def member_clubs_page(page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    return _clubs_page(page, db, ctx, errors={}, v={})
+
+
+@web.post("/admin/member-clubs")
+async def member_club_create(
+    request: Request, page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx
+) -> Response:
+    form = await request.form()
+    raw = {k: form.get(k) for k in CLUB_FIELDS}
+    try:
+        MemberClubService(db, ctx).create(raw, [str(x) for x in form.getlist("coaches")])
+    except ValidationFailed as exc:
+        db.rollback()
+        return _clubs_page(page, db, ctx, errors=exc.errors, v=raw)
+    db.commit()
+    return redirect("/admin/member-clubs", flash=("success", "athletes.flash.club_saved"))
+
+
+@web.post("/admin/member-clubs/{club_id}")
+async def member_club_update(
+    club_id: str, request: Request, _admin: AdminActor, db: DbSession, ctx: ClubCtx
+) -> Response:
+    form = await request.form()
+    svc = MemberClubService(db, ctx)
+    c = svc.repo.get(club_id)
+    raw = {k: form.get(k) for k in CLUB_FIELDS}
+    try:
+        svc.update(
+            c,
+            raw,
+            active=form.get("is_active") == "true",
+            coach_ids=[str(x) for x in form.getlist("coaches")],
+        )
+    except ValidationFailed:
+        db.rollback()
+        return redirect("/admin/member-clubs", flash=("error", "athletes.flash.club_invalid"))
+    db.commit()
+    return redirect("/admin/member-clubs", flash=("success", "athletes.flash.club_saved"))
+
+
+@web.post("/admin/member-clubs/{club_id}/delete")
+def member_club_delete(club_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = MemberClubService(db, ctx)
+    svc.delete(svc.repo.get(club_id))
+    db.commit()
+    return redirect("/admin/member-clubs", flash=("success", "athletes.flash.club_deleted"))
+
+
 # ---- JSON API -------------------------------------------------------------------------
 
 
@@ -807,3 +913,13 @@ def api_disciplines_list(db: DbSession, ctx: ClubCtx, perms: Perms) -> list[Disc
     items = DisciplineService(db, ctx).list()
     db.commit()
     return [DisciplineOut.model_validate(d, from_attributes=True) for d in items]
+
+
+@api_member_clubs.get("", response_model=list[MemberClubOut])
+def api_member_clubs_list(db: DbSession, ctx: ClubCtx, perms: Perms) -> list[MemberClubOut]:
+    """Member clubs visible to the caller (coaches limited to their assigned clubs)."""
+    perms.require(f"{CORE}.read")
+    return [
+        MemberClubOut.model_validate(c, from_attributes=True)
+        for c in MemberClubService(db, ctx).visible()
+    ]

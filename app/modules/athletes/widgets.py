@@ -10,14 +10,15 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.modules.athletes.models import Athlete, AthleteStatus
-from app.modules.athletes.queries import minor_cond
+from app.modules.athletes.queries import minor_cond, scoped
 
 
 def _base(ctx: ClubContext) -> Any:
-    return (
+    return scoped(
         select(func.count())
         .select_from(Athlete)
-        .where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None))
+        .where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None)),
+        ctx,
     )
 
 

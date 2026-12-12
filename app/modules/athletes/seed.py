@@ -8,12 +8,20 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from PIL import Image, ImageDraw
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.storage import current_storage, new_key
 from app.core.storage.images import square_photo
-from app.modules.athletes.models import Athlete, AthleteStatus, Sex, WeightEntry
+from app.modules.athletes.models import (
+    Athlete,
+    AthleteStatus,
+    IdDocType,
+    MemberClub,
+    Sex,
+    WeightEntry,
+)
 from app.modules.athletes.service import DisciplineService, rebuild_search
 
 PALETTES = [
@@ -24,6 +32,12 @@ PALETTES = [
     ((244, 63, 94), (251, 146, 60)),
 ]
 RELATIONS = ["мати", "батько", "бабуся", "дідусь", "брат", "сестра"]
+# Fictional demo clubs (no real club names): (name, short name, city, color).
+DEMO_CLUBS = [
+    ("Демо-клуб «Північ»", "Північ", "Київ", "blue"),
+    ("Демо-клуб «Схід»", "Схід", "Харків", "orange"),
+    ("Демо-клуб «Захід»", "Захід", "Львів", "emerald"),
+]
 WEIGHT_CLASSES = ["-57", "-64", "-70", "-76", "-82", "-88", "-94", "+94"]
 
 
@@ -42,6 +56,37 @@ def _avatar(rng: random.Random) -> bytes:
     return buf.getvalue()
 
 
+def _identity(a: Athlete, rng: random.Random, today: date, minor: bool) -> None:
+    """Fake personal documents (random digits, never real)."""
+    if rng.random() < 0.25:
+        return
+    if minor and a.birth_date and rng.random() < 0.8:
+        a.birth_cert_series = "I-" + rng.choice(["КВ", "ХА", "ЛВ"])  # noqa: RUF001
+        a.birth_cert_number = f"{rng.randint(100000, 999999)}"
+        a.birth_cert_issued_by = "Демо-відділ ДРАЦС"
+        a.birth_cert_issued_on = a.birth_date + timedelta(days=rng.randint(5, 40))
+    if not minor or rng.random() < 0.3:
+        if rng.random() < 0.6:
+            a.id_doc_type = IdDocType.ID_CARD.value
+            a.id_doc_number = f"{rng.randint(100000000, 999999999)}"
+            a.id_doc_record_no = f"{rng.randint(19000000, 20991231)}-{rng.randint(10000, 99999)}"
+            a.id_doc_issued_by = str(rng.randint(1000, 9999))
+        else:
+            a.id_doc_type = IdDocType.PASSPORT_BOOK.value
+            a.id_doc_series = rng.choice(["КВ", "МЕ", "НС"])  # noqa: RUF001
+            a.id_doc_number = f"{rng.randint(100000, 999999)}"
+            a.id_doc_issued_by = "Демо-районний відділ"
+        issued = today - timedelta(days=rng.randint(100, 3000))
+        a.id_doc_issued_on = issued
+        if a.id_doc_type == IdDocType.ID_CARD.value:
+            a.id_doc_valid_until = issued + timedelta(days=3652)
+        if rng.random() < 0.7:
+            a.tax_number = f"{rng.randint(1000000000, 9999999999)}"
+    if rng.random() < 0.4:
+        a.sport_passport_number = f"{rng.randint(10000, 99999)}"
+        a.sport_passport_issued_on = today - timedelta(days=rng.randint(30, 1500))
+
+
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
     from faker import Faker
 
@@ -50,6 +95,20 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     storage = current_storage()
     disciplines = list(DisciplineService(db, ctx).list(active_only=True))
     today = date.today()
+    clubs = list(
+        db.scalars(
+            select(MemberClub).where(
+                MemberClub.club_id == ctx.club_id, MemberClub.deleted_at.is_(None)
+            )
+        )
+    )
+    for i, (name, short, city, color) in enumerate(DEMO_CLUBS if not clubs else []):
+        mc = MemberClub(
+            club_id=ctx.club_id, name=name, short_name=short, city=city, color=color, sort_order=i
+        )
+        db.add(mc)
+        clubs.append(mc)
+    db.flush()
     for _ in range(count):
         sex = rng.choice([Sex.MALE, Sex.MALE, Sex.FEMALE])
         male = sex == Sex.MALE
@@ -97,6 +156,9 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             a.emergency_name = fake.name()
             a.emergency_relationship = rng.choice(RELATIONS)
             a.emergency_phone = f"+38063{rng.randint(1000000, 9999999)}"
+        if rng.random() < 0.9:
+            a.member_club_id = rng.choice(clubs).id
+        _identity(a, rng, today, minor)
         a.disciplines = rng.sample(disciplines, k=min(len(disciplines), rng.randint(1, 3)))
         rebuild_search(a)
         if rng.random() < 0.7:

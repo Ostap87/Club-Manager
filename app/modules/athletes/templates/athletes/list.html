@@ -108,6 +108,22 @@
 
   {# ---- Results ---- #}
   <div class="min-w-0 space-y-4">
+    {% if clubs %}
+    <div class="flex gap-1 overflow-x-auto rounded-2xl bg-black/4 p-1 dark:bg-white/6" role="radiogroup" aria-label="{{ _('athletes.field.member_club') }}">
+      {% set tabs = [("", _("athletes.clubs.all"), none)] %}
+      {% for c in clubs %}{% set _x = tabs.append((c.id, c.label, c.color)) %}{% endfor %}
+      {% set _x = tabs.append((no_club, _("athletes.clubs.none"), none)) %}
+      {% for val, label, color in tabs %}
+      <label class="club-tab">
+        <input type="radio" class="peer sr-only" name="club" value="{{ val }}"{% if club_tab == val %} checked{% endif %}>
+        <span class="flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-sm font-medium text-ink-600 transition peer-checked:bg-white peer-checked:text-ink-900 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-accent-500 hover:text-ink-900 dark:text-ink-300 dark:peer-checked:bg-white/12 dark:peer-checked:text-white dark:hover:text-white">
+          {% if color %}<span class="dot dot-{{ color }}"></span>{% endif %}{{ label }}
+        </span>
+      </label>
+      {% endfor %}
+      {% if club_tab is none %}{% for c in f.clubs %}<input type="hidden" name="club" value="{{ c }}">{% endfor %}{% endif %}
+    </div>
+    {% endif %}
     <div class="flex flex-wrap items-center gap-3">
       <div class="relative min-w-[16rem] flex-1">
         <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-400">{{ icon("search", "size-4") }}</span>

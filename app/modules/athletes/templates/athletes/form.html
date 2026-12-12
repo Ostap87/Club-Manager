@@ -33,6 +33,7 @@
 {% set g_notes = groups.get("athlete.notes", "deny") %}
 {% set g_docs = groups.get("athlete.documents", "deny") %}
 {% set g_weight = groups.get("athlete.weight", "deny") %}
+{% set g_identity = groups.get("athlete.identity", "deny") %}
 {% if any_propose %}
 <div class="alert alert-info mb-5">{{ icon("info") }}<p>{{ _("athletes.form.propose_notice") }}</p></div>
 {% endif %}
@@ -131,6 +132,16 @@
           {{ field_error(errors, "status") }}
         </div>
         {{ field("joined_date", _("athletes.field.joined_date"), type="date", attrs='max="' ~ today ~ '"') }}
+        {% if clubs or v.get("member_club") %}
+        <div>
+          <label class="label" for="f-member_club">{{ _("athletes.field.member_club") }}</label>
+          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club">
+            <option value="">{{ _("athletes.clubs.none") }}</option>
+            {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "member_club") }}
+        </div>
+        {% endif %}
         {{ field("weight_class_target", _("athletes.field.weight_class_target"), maxlength=32, hint=_("athletes.form.weight_class_hint")) }}
       </div>
 
@@ -204,6 +215,46 @@
           {% if athlete and athlete.consent_doc_key %}<p class="field-hint">{{ _("athletes.document_attached") }}</p>{% endif %}
           {{ field_error(errors, "consent_doc") }}
         </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if g_identity != "deny" %}
+    <section class="card p-5" aria-labelledby="g-identity">
+      <h2 id="g-identity" class="card-title mb-1">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}{{ group_badge("athlete.identity") }}</h2>
+      <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.form.identity_hint") }}</p>
+
+      <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}</h3>
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <label class="label" for="f-id_doc_type">{{ _("athletes.field.id_doc_type") }}</label>
+          <select class="input" id="f-id_doc_type" name="id_doc_type">
+            <option value="">—</option>
+            {% for t in id_doc_types %}<option value="{{ t }}"{% if v.get("id_doc_type") == t %} selected{% endif %}>{{ _("athletes.id_doc_type." ~ t) }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "id_doc_type") }}
+        </div>
+        {{ field("id_doc_series", _("athletes.field.id_doc_series"), autocomplete="off", maxlength=16) }}
+        {{ field("id_doc_number", _("athletes.field.id_doc_number"), autocomplete="off", maxlength=32) }}
+        {{ field("id_doc_record_no", _("athletes.field.id_doc_record_no"), autocomplete="off", maxlength=32, hint=_("athletes.form.unzr_hint")) }}
+        <div class="sm:col-span-2">{{ field("id_doc_issued_by", _("athletes.field.id_doc_issued_by"), autocomplete="off", maxlength=300) }}</div>
+        {{ field("id_doc_issued_on", _("athletes.field.id_doc_issued_on"), type="date", attrs='max="' ~ today ~ '"') }}
+        {{ field("id_doc_valid_until", _("athletes.field.id_doc_valid_until"), type="date") }}
+        {{ field("tax_number", _("athletes.field.tax_number"), autocomplete="off", maxlength=16, attrs='inputmode="numeric"') }}
+      </div>
+
+      <h3 class="mb-3 mt-6 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {{ field("birth_cert_series", _("athletes.field.birth_cert_series"), autocomplete="off", maxlength=16) }}
+        {{ field("birth_cert_number", _("athletes.field.birth_cert_number"), autocomplete="off", maxlength=32) }}
+        {{ field("birth_cert_issued_on", _("athletes.field.birth_cert_issued_on"), type="date", attrs='max="' ~ today ~ '"') }}
+        <div class="sm:col-span-2 xl:col-span-1">{{ field("birth_cert_issued_by", _("athletes.field.birth_cert_issued_by"), autocomplete="off", maxlength=300) }}</div>
+      </div>
+
+      <h3 class="mb-3 mt-6 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {{ field("sport_passport_number", _("athletes.field.sport_passport_number"), autocomplete="off", maxlength=32) }}
+        {{ field("sport_passport_issued_on", _("athletes.field.sport_passport_issued_on"), type="date", attrs='max="' ~ today ~ '"') }}
       </div>
     </section>
     {% endif %}

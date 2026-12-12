@@ -15,7 +15,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import event, func, select
+from sqlalchemy import Select, delete, event, insert, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -35,15 +35,20 @@ from app.modules.athletes.models import (
     AthleteStatus,
     Attire,
     Discipline,
+    IdDocType,
+    MemberClub,
     Sex,
     WeightEntry,
+    member_club_coach,
 )
+from app.modules.athletes.queries import scoped
 
 CORE = "athlete.core"
 CONTACTS = "athlete.contacts"
 WEIGHT = "athlete.weight"
 NOTES = "athlete.notes"
 DOCUMENTS = "athlete.documents"
+IDENTITY = "athlete.identity"
 
 FIELD_GROUPS: dict[str, tuple[str, ...]] = {
     CORE: (
@@ -57,6 +62,7 @@ FIELD_GROUPS: dict[str, tuple[str, ...]] = {
         "joined_date",
         "disciplines",
         "weight_class_target",
+        "member_club",
         "photo",
     ),
     CONTACTS: (
@@ -69,12 +75,50 @@ FIELD_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     NOTES: ("notes",),
     DOCUMENTS: ("consent_given", "consent_date", "consent_doc"),
+    IDENTITY: (
+        "id_doc_type",
+        "id_doc_series",
+        "id_doc_number",
+        "id_doc_issued_by",
+        "id_doc_issued_on",
+        "id_doc_valid_until",
+        "id_doc_record_no",
+        "tax_number",
+        "birth_cert_series",
+        "birth_cert_number",
+        "birth_cert_issued_by",
+        "birth_cert_issued_on",
+        "sport_passport_number",
+        "sport_passport_issued_on",
+    ),
     # Only used on create: the first weight entry.
     WEIGHT: ("weight_kg",),
 }
 GROUP_OF = {f: g for g, fs in FIELD_GROUPS.items() for f in fs}
 FILE_FIELDS = frozenset({"photo", "consent_doc"})
-DATE_FIELDS = frozenset({"birth_date", "joined_date", "consent_date"})
+DATE_FIELDS = frozenset(
+    {
+        "birth_date",
+        "joined_date",
+        "consent_date",
+        "id_doc_issued_on",
+        "id_doc_valid_until",
+        "birth_cert_issued_on",
+        "sport_passport_issued_on",
+    }
+)
+# Document codes: uppercase without inner spaces (search and compare friendly).
+CODE_FIELDS = frozenset(
+    {
+        "id_doc_series",
+        "id_doc_number",
+        "id_doc_record_no",
+        "tax_number",
+        "birth_cert_series",
+        "birth_cert_number",
+        "sport_passport_number",
+    }
+)
 MAX_LEN = {
     "last_name": 100,
     "first_name": 100,
@@ -85,6 +129,15 @@ MAX_LEN = {
     "emergency_name": 200,
     "emergency_relationship": 100,
     "notes": 10000,
+    "id_doc_series": 16,
+    "id_doc_number": 32,
+    "id_doc_record_no": 32,
+    "tax_number": 16,
+    "birth_cert_series": 16,
+    "birth_cert_number": 32,
+    "sport_passport_number": 32,
+    "id_doc_issued_by": 300,
+    "birth_cert_issued_by": 300,
 }
 MIN_KG, MAX_KG = Decimal("10"), Decimal("300")
 
@@ -177,6 +230,7 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         "joined_date": _iso(a.joined_date),
         "disciplines": sorted(d.id for d in a.disciplines),
         "weight_class_target": a.weight_class_target,
+        "member_club": a.member_club_id,
         "photo": {"full": a.photo_key, "thumb": a.photo_thumb_key} if a.photo_key else None,
         "phone": a.phone,
         "email": a.email,
@@ -188,6 +242,11 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         "consent_given": bool(a.consent_given),
         "consent_date": _iso(a.consent_date),
         "consent_doc": a.consent_doc_key,
+        **{
+            f: _iso(v) if isinstance(v, date) else v
+            for f in FIELD_GROUPS[IDENTITY]
+            for v in (getattr(a, f),)
+        },
     }
 
 
@@ -229,7 +288,12 @@ class SaveResult:
 
 
 class AthleteRepository(TenantRepository[Athlete]):
+    """Athletes visible to the actor: tenant, soft delete and the coach member-club scope."""
+
     model = Athlete
+
+    def query(self, *, include_deleted: bool | None = None) -> Select[tuple[Athlete]]:
+        return scoped(super().query(include_deleted=include_deleted), self.ctx)
 
 
 class WeightRepository(TenantRepository[WeightEntry]):
@@ -240,11 +304,16 @@ class DisciplineRepository(TenantRepository[Discipline]):
     model = Discipline
 
 
+class MemberClubRepository(TenantRepository[MemberClub]):
+    model = MemberClub
+
+
 DEFAULT_DISCIPLINES = (
     ("mma", "MMA", None, "red", 10),
     ("grappling", "Grappling (No-Gi)", Attire.NOGI.value, "orange", 20),
     ("bjj_gi", "BJJ Gi", Attire.GI.value, "blue", 30),
     ("bjj_nogi", "BJJ No-Gi", Attire.NOGI.value, "violet", 40),
+    ("pankration", "Pankration", None, "amber", 50),
 )
 DISCIPLINE_COLORS = (
     "red",
@@ -269,19 +338,23 @@ class DisciplineService:
         self.repo = DisciplineRepository(session, ctx)
 
     def ensure_defaults(self) -> None:
-        """Built-in disciplines are created lazily per club (data, not code)."""
-        exists = self.session.scalar(
-            select(func.count())
-            .select_from(Discipline)
-            .where(Discipline.club_id == self.ctx.club_id)
+        """Missing built-in disciplines are created lazily per club (data, not code).
+
+        Matched by code, including soft-deleted rows, so a retired built-in discipline is
+        never re-created.
+        """
+        have = set(
+            self.session.scalars(
+                select(Discipline.code).where(Discipline.club_id == self.ctx.club_id)
+            )
         )
-        if exists:
-            return
-        for code, name, attire, color, order in DEFAULT_DISCIPLINES:
+        missing = [d for d in DEFAULT_DISCIPLINES if d[0] not in have]
+        for code, name, attire, color, order in missing:
             self.repo.add(
                 Discipline(code=code, name=name, attire=attire, color=color, sort_order=order)
             )
-        self.session.flush()
+        if missing:
+            self.session.flush()
 
     def list(self, *, active_only: bool = False) -> Sequence[Discipline]:
         self.ensure_defaults()
@@ -332,6 +405,145 @@ class DisciplineService:
     def _require_admin(self) -> None:
         if not self.ctx.actor.is_admin:
             raise PermissionDenied("athlete.discipline.update")
+
+
+class MemberClubService:
+    """Admin-managed list of member clubs and the coaches limited to each of them."""
+
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.repo = MemberClubRepository(session, ctx)
+
+    def list(self, *, active_only: bool = False) -> Sequence[MemberClub]:
+        stmt = self.repo.query()
+        if active_only:
+            stmt = stmt.where(MemberClub.is_active.is_(True))
+        return self.repo.list(stmt.order_by(MemberClub.sort_order, MemberClub.name))
+
+    def visible(self) -> Sequence[MemberClub]:
+        """Active clubs the actor may see (coach scope applies)."""
+        clubs = self.list(active_only=True)
+        allowed = self.coach_clubs(self.ctx.actor.user_id) if not self.ctx.actor.is_admin else set()
+        return [c for c in clubs if not allowed or c.id in allowed]
+
+    def find(self, id_: str) -> MemberClub | None:
+        return self.session.scalar(self.repo.query().where(MemberClub.id == id_))
+
+    def coach_clubs(self, user_id: str | None) -> set[str]:
+        if not user_id:
+            return set()
+        return set(
+            self.session.scalars(
+                select(member_club_coach.c.member_club_id).where(
+                    member_club_coach.c.user_id == user_id
+                )
+            )
+        )
+
+    def coaches_of(self, club: MemberClub) -> set[str]:
+        return set(
+            self.session.scalars(
+                select(member_club_coach.c.user_id).where(
+                    member_club_coach.c.member_club_id == club.id
+                )
+            )
+        )
+
+    def coaches(self) -> list[tuple[str, str]]:
+        """(user id, display name) of active coaches of the tenant club."""
+        from app.core.models import User, UserClub
+
+        rows = self.session.execute(
+            select(User.id, User.display_name)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.ctx.club_id,
+                UserClub.role == "coach",
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+            )
+            .order_by(User.display_name)
+        )
+        return [(r[0], r[1]) for r in rows]
+
+    def clean(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+
+        def text(k: str, n: int) -> str | None:
+            v = " ".join(str(raw.get(k) or "").split())
+            if len(v) > n:
+                errors[k] = "athletes.error.too_long"
+            return v or None
+
+        name = text("name", 120)
+        if not name:
+            errors["name"] = "athletes.error.required"
+        color = str(raw.get("color") or "blue")
+        if color not in DISCIPLINE_COLORS:
+            errors["color"] = "athletes.error.choice"
+        try:
+            order = int(str(raw.get("sort_order") or 100))
+        except ValueError:
+            errors["sort_order"] = "athletes.error.number"
+            order = 100
+        out = {
+            "name": name,
+            "short_name": text("short_name", 40),
+            "city": text("city", 100),
+            "notes": text("notes", 1000),
+            "color": color,
+            "sort_order": order,
+        }
+        if errors:
+            raise ValidationFailed(errors)
+        return out
+
+    def create(self, raw: Mapping[str, Any], coach_ids: Iterable[str] = ()) -> MemberClub:
+        self._require_admin()
+        c = self.repo.add(MemberClub(**self.clean(raw)))
+        self.session.flush()
+        self.set_coaches(c, coach_ids)
+        return c
+
+    def update(
+        self, c: MemberClub, raw: Mapping[str, Any], *, active: bool, coach_ids: Iterable[str]
+    ) -> MemberClub:
+        self._require_admin()
+        self.repo.update(c, {**self.clean(raw), "is_active": active})
+        self.set_coaches(c, coach_ids)
+        return c
+
+    def set_coaches(self, c: MemberClub, coach_ids: Iterable[str]) -> None:
+        self._require_admin()
+        valid = {uid for uid, _ in self.coaches()}
+        new = {i for i in coach_ids if i in valid}
+        old = self.coaches_of(c)
+        if new == old:
+            return
+        self.session.execute(
+            delete(member_club_coach).where(member_club_coach.c.member_club_id == c.id)
+        )
+        if new:
+            self.session.execute(
+                insert(member_club_coach),
+                [{"member_club_id": c.id, "user_id": uid} for uid in sorted(new)],
+            )
+        record(
+            self.session,
+            "update",
+            "member_club",
+            c.id,
+            changes={"coaches": [sorted(old), sorted(new)]},
+        )
+
+    def delete(self, c: MemberClub) -> None:
+        """Soft delete; athletes keep the reference and can be reassigned."""
+        self.repo.soft_delete(c)
+
+    def _require_admin(self) -> None:
+        if not self.ctx.actor.is_admin:
+            raise PermissionDenied("athlete.member_club.update")
 
 
 class AthleteService:
@@ -412,6 +624,32 @@ class AthleteService:
                     out[f] = v
                 elif f in ("phone", "emergency_phone"):
                     out[f] = normalize_phone(None if value is None else str(value))
+                elif f == "member_club":
+                    v = str(value or "") or None
+                    clubs = MemberClubService(self.session, self.ctx)
+                    allowed = (
+                        set()
+                        if self.ctx.actor.is_admin
+                        else clubs.coach_clubs(self.ctx.actor.user_id)
+                    )
+                    if v is not None and clubs.find(v) is None:
+                        errors[f] = "athletes.error.choice"
+                    elif allowed and v not in allowed:
+                        # A club-scoped coach may only file athletes under own clubs.
+                        errors[f] = "athletes.error.club_scope"
+                    out[f] = v
+                elif f == "id_doc_type":
+                    v = str(value or "") or None
+                    if v is not None and v not in {t.value for t in IdDocType}:
+                        errors[f] = "athletes.error.choice"
+                    out[f] = v
+                elif f in CODE_FIELDS:
+                    v = "".join(str(value or "").split()).upper() or None
+                    if v is not None and len(v) > MAX_LEN[f]:
+                        errors[f] = "athletes.error.too_long"
+                    elif f == "tax_number" and v is not None and not (v.isdigit() and len(v) == 10):
+                        errors[f] = "athletes.error.tax_number"
+                    out[f] = v
                 elif f == "email":
                     out[f] = normalize_email(None if value is None else str(value))
                 elif f == "consent_given":
@@ -588,6 +826,9 @@ class AthleteService:
                 a.photo_thumb_key = v["thumb"] if v else None
             elif f == "consent_doc":
                 a.consent_doc_key = v
+            elif f == "member_club":
+                a.member_club = self.session.get(MemberClub, v) if v else None
+                a.member_club_id = v
             elif f in DATE_FIELDS:
                 setattr(a, f, _parse_date(v))
             else:

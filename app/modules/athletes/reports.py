@@ -14,18 +14,51 @@ from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, Ru
 from app.modules.athletes import queries
 from app.modules.athletes.domain import AGE_GROUPS, age_group, age_on, format_phone, is_minor
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire
-from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, NOTES, WEIGHT, DisciplineService
+from app.modules.athletes.service import (
+    CONTACTS,
+    CORE,
+    DOCUMENTS,
+    IDENTITY,
+    NOTES,
+    WEIGHT,
+    DisciplineService,
+    MemberClubService,
+)
 
 G_PROFILE = "athletes.report.group.profile"
 G_TRAINING = "athletes.report.group.training"
 
 
 def _query(_session: Session, ctx: ClubContext) -> Select[Any]:
-    return (
+    stmt = (
         select(Athlete)
         .where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None))
         .order_by(Athlete.sort_name)
     )
+    return queries.scoped(stmt, ctx)
+
+
+def _club_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    opts = [(c.id, c.label) for c in MemberClubService(session, ctx).visible()]
+    return [*opts, (queries.NO_CLUB, t.gettext("athletes.clubs.none"))]
+
+
+def _id_doc_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [
+        ("missing", t.gettext("athletes.report.id_doc_missing")),
+        ("expired", t.gettext("athletes.report.id_doc_expired")),
+        ("no_sport_passport", t.gettext("athletes.report.no_sport_passport")),
+    ]
+
+
+def _id_doc(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    if value == "missing":
+        return stmt.where(Athlete.id_doc_number.is_(None), Athlete.birth_cert_number.is_(None))
+    if value == "expired":
+        return stmt.where(Athlete.id_doc_valid_until < rc.today)
+    if value == "no_sport_passport":
+        return stmt.where(Athlete.sport_passport_number.is_(None))
+    return stmt
 
 
 def _discipline_options(
@@ -76,6 +109,26 @@ def _age(a: Athlete, rc: RunContext) -> int:
 
 
 FILTERS = [
+    ReportFilter(
+        "club",
+        "athletes.field.member_club",
+        "multi",
+        CORE,
+        lambda s, v, rc: s.where(queries.in_clubs(v)),
+        _club_options,
+        G_PROFILE,
+        order=5,
+    ),
+    ReportFilter(
+        "id_doc",
+        "athletes.section.identity",
+        "choice",
+        IDENTITY,
+        _id_doc,
+        _id_doc_options,
+        G_PROFILE,
+        order=80,
+    ),
     ReportFilter(
         "q",
         "athletes.filter.search",
@@ -279,6 +332,48 @@ COLUMNS = [
         order=50,
     ),
     _col("notes", "athletes.field.notes", NOTES, lambda a, rc: a.notes, order=60),
+    _col(
+        "club",
+        "athletes.field.member_club",
+        CORE,
+        lambda a, rc: (
+            Chip(a.member_club.label, a.member_club.color)
+            if a.member_club is not None and a.member_club.deleted_at is None
+            else None
+        ),
+        "badge",
+        order=6,
+    ),
+    _col(
+        "id_doc_type",
+        "athletes.field.id_doc_type",
+        IDENTITY,
+        lambda a, rc: (
+            rc.t.gettext(f"athletes.id_doc_type.{a.id_doc_type}") if a.id_doc_type else None
+        ),
+        order=70,
+    ),
+    *[
+        _col(f, f"athletes.field.{f}", IDENTITY, (lambda a, rc, f=f: getattr(a, f)), kind, order=o)
+        for o, (f, kind) in enumerate(
+            [
+                ("id_doc_series", "text"),
+                ("id_doc_number", "text"),
+                ("id_doc_issued_by", "text"),
+                ("id_doc_issued_on", "date"),
+                ("id_doc_valid_until", "date"),
+                ("id_doc_record_no", "text"),
+                ("tax_number", "text"),
+                ("birth_cert_series", "text"),
+                ("birth_cert_number", "text"),
+                ("birth_cert_issued_by", "text"),
+                ("birth_cert_issued_on", "date"),
+                ("sport_passport_number", "text"),
+                ("sport_passport_issued_on", "date"),
+            ],
+            start=71,
+        )
+    ],
 ]
 
 DATASET = Dataset(
@@ -310,6 +405,7 @@ EXPORT_COLUMNS = frozenset(
         "emergency_phone",
         "consent",
         "joined",
+        "club",
     }
 )
 
@@ -317,6 +413,8 @@ EXPORT_COLUMNS = frozenset(
 def report_filters(f: queries.AthleteFilter) -> dict[str, Any]:
     """Translate the athletes-list filter into report-dataset filter values."""
     out: dict[str, Any] = {}
+    if f.clubs:
+        out["club"] = list(f.clubs)
     if f.q:
         out["q"] = f.q
     if f.disciplines:

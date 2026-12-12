@@ -31,6 +31,7 @@
       <tr>
         <th scope="col">{{ _("athletes.field.full_name") }}</th>
         <th scope="col">{{ _("athletes.field.age") }}</th>
+        {% if clubs %}<th scope="col">{{ _("athletes.field.member_club") }}</th>{% endif %}
         <th scope="col">{{ _("athletes.field.disciplines") }}</th>
         {% if can_weight %}<th scope="col" class="text-right">{{ _("athletes.field.current_weight") }}</th>{% endif %}
         {% if can_contacts %}<th scope="col" class="hidden 2xl:table-cell">{{ _("athletes.field.phone") }}</th>{% endif %}
@@ -55,6 +56,7 @@
           {% if v.minor %}<span class="badge badge-accent ml-1" title="{{ _('athletes.minor') }}">{{ _("athletes.minor_short") }}</span>{% endif %}
           {% if v.consent_missing %}<span class="badge badge-warning ml-1" title="{{ _('athletes.consent_missing') }}">{{ icon("alert") }}</span>{% endif %}
         </td>
+        {% if clubs %}<td class="whitespace-nowrap">{% if v.club %}<span class="inline-flex items-center gap-1.5 text-sm"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>{% endif %}
         <td><div class="flex flex-wrap gap-1">{% for c in v.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div></td>
         {% if can_weight %}<td class="whitespace-nowrap text-right tabular-nums">{{ _("athletes.kg", value=v.a.current_weight_kg) if v.a.current_weight_kg is not none else "—" }}</td>{% endif %}
         {% if can_contacts %}<td class="hidden whitespace-nowrap tabular-nums 2xl:table-cell">{% if v.phone %}<a href="tel:{{ v.a.phone }}" class="hover:underline">{{ v.phone }}</a>{% else %}—{% endif %}</td>{% endif %}
@@ -92,6 +94,7 @@
         <div class="min-w-0">
           <p class="truncate font-semibold leading-tight">{{ v.a.last_name }}</p>
           <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ v.a.first_name }}{% if v.a.nickname %} · «{{ v.a.nickname }}»{% endif %}</p>
+          {% if v.club %}<p class="mt-1 flex items-center gap-1.5 truncate text-xs text-ink-500 dark:text-ink-400"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</p>{% endif %}
         </div>
         <div class="flex min-h-5 flex-wrap gap-1">
           {% if v.minor %}<span class="badge badge-accent">{{ _("athletes.minor") }}</span>{% endif %}

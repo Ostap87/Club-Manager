@@ -9,13 +9,14 @@ from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.reports import DATASET
-from app.modules.athletes.router import api, api_disciplines, web
+from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.seed import seed
-from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, NOTES, WEIGHT
+from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, IDENTITY, NOTES, WEIGHT
 
 api_router = APIRouter()
 api_router.include_router(api)
 api_router.include_router(api_disciplines)
+api_router.include_router(api_member_clubs)
 
 module = ModuleSpec(
     name="athletes",
@@ -27,6 +28,7 @@ module = ModuleSpec(
         Resource(WEIGHT, "perm.athlete.weight", "athletes"),
         Resource(NOTES, "perm.athlete.notes", "athletes"),
         Resource(DOCUMENTS, "perm.athlete.documents", "athletes"),
+        Resource(IDENTITY, "perm.athlete.identity", "athletes"),
     ],
     nav=[NavItem("nav.athletes", "/athletes", "users", permission=f"{CORE}.read", order=10)],
     widgets=[
@@ -46,7 +48,8 @@ module = ModuleSpec(
         ),
     ],
     admin_tabs=[
-        AdminTab("disciplines", "athletes.disciplines.title", "/admin/disciplines", "tag", 50)
+        AdminTab("member_clubs", "athletes.clubs.title", "/admin/member-clubs", "shield", 45),
+        AdminTab("disciplines", "athletes.disciplines.title", "/admin/disciplines", "tag", 50),
     ],
     api_router=api_router,
     web_router=web,

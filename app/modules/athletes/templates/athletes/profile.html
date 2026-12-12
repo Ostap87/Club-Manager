@@ -69,6 +69,7 @@
       </h1>
       {% if a.nickname %}<p class="mt-1 text-lg text-ink-500 dark:text-ink-400">«{{ a.nickname }}»</p>{% endif %}
       <div class="mt-3 flex flex-wrap gap-1.5">
+        {% if v.club %}<a class="chip chip-{{ v.club.color }}" href="/athletes?club={{ v.club.id }}" title="{{ _('athletes.field.member_club') }}">{{ icon("shield", "size-3.5") }}{{ v.club.label }}</a>{% endif %}
         {% if v.minor %}<span class="badge badge-accent">{{ _("athletes.minor") }}</span>{% endif %}
         <span class="badge badge-muted">{{ _(v.age_group.label_key) }}</span>
         {% for c in v.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}
@@ -101,6 +102,7 @@
           {{ kv(_("athletes.field.sex"), _("athletes.sex." ~ a.sex) if a.sex else "") }}
           {{ kv(_("athletes.field.joined_date"), fmt_date(a.joined_date), True) }}
           {{ kv(_("athletes.field.weight_class_target"), a.weight_class_target) }}
+          {% if v.club %}{{ kv(_("athletes.field.member_club"), v.club.name) }}{% endif %}
         </dl>
       </section>
 
@@ -147,6 +149,40 @@
             <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
           </div>
         </dl>
+      </section>
+      {% endif %}
+
+      {% if v.can_identity %}
+      <section class="card p-5 xl:col-span-2" aria-labelledby="identity-h">
+        <h2 id="identity-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}</h2>
+        <div class="grid gap-6 lg:grid-cols-3">
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.id_doc_number"), ((a.id_doc_series or "") ~ " " ~ (a.id_doc_number or "")).strip(), True) }}
+              {{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no, True) }}
+              {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on), True) }}
+              {{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until), True) }}
+              <div class="col-span-2">{{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by) }}</div>
+              {{ kv(_("athletes.field.tax_number"), a.tax_number, True) }}
+            </dl>
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.birth_cert_number"), ((a.birth_cert_series or "") ~ " " ~ (a.birth_cert_number or "")).strip(), True) }}
+              {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on), True) }}
+              <div class="col-span-2">{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by) }}</div>
+            </dl>
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.sport_passport_number"), a.sport_passport_number, True) }}
+              {{ kv(_("athletes.field.sport_passport_issued_on"), fmt_date(a.sport_passport_issued_on), True) }}
+            </dl>
+          </div>
+        </div>
       </section>
       {% endif %}
     </div>
