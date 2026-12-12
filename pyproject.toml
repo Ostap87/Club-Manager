@@ -23,6 +23,8 @@ dependencies = [
     "tzdata>=2026.6",
     "faker>=33.0",
     "httpx>=0.28",
+    "cryptography>=44",
+    "segno>=1.6",
 ]
 
 [dependency-groups]

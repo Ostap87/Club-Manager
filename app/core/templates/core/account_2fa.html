@@ -1,0 +1,118 @@
+{% extends base_template %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("auth.2fa.title") }}{% endblock %}
+{% block heading %}{{ _("auth.2fa.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.subtitle") }}</p>{% endblock %}
+{% block content %}
+<div class="max-w-2xl space-y-4">
+  {% if forced and not codes %}
+  <div class="alert alert-warning" role="alert">{{ _("auth.2fa.forced") }}</div>
+  {% endif %}
+  {% if error %}<div class="alert alert-error" role="alert">{{ _(error) }}</div>{% endif %}
+
+  {% if codes %}
+  {# Recovery codes: shown once, right after they are generated. #}
+  <section class="card space-y-4 p-6" x-data="{ codes: {{ codes|tojson|forceescape }} }">
+    <div class="flex items-center gap-3">
+      <span class="badge badge-success">{{ icon("check") }}{{ _("auth.2fa.enabled_badge") }}</span>
+      <h2 class="text-lg font-semibold">{{ _("auth.2fa.codes_title") }}</h2>
+    </div>
+    <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.codes_hint") }}</p>
+    <ul class="grid grid-cols-2 gap-2 rounded-xl bg-black/4 p-4 font-mono text-sm tracking-wider sm:grid-cols-2 dark:bg-white/5" data-recovery-codes>
+      {% for c in codes %}<li>{{ c }}</li>{% endfor %}
+    </ul>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn btn-secondary" data-filename="{{ _('auth.2fa.codes_filename') }}"
+              @click="const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([codes.join('\r\n') + '\r\n'], {type: 'text/plain'})); a.download = $el.dataset.filename; a.click(); URL.revokeObjectURL(a.href)">
+        {{ icon("download") }}<span>{{ _("auth.2fa.codes_download") }}</span>
+      </button>
+      {% if continue_url %}<a href="{{ continue_url }}" class="btn btn-primary">{{ _("auth.2fa.continue") }}</a>
+      {% else %}<a href="/account/2fa" class="btn btn-primary">{{ _("auth.2fa.codes_saved") }}</a>{% endif %}
+    </div>
+  </section>
+
+  {% elif setup %}
+  <section class="card space-y-5 p-6">
+    <h2 class="text-lg font-semibold">{{ _("auth.2fa.setup_title") }}</h2>
+    <ol class="list-inside list-decimal space-y-1 text-sm text-ink-600 dark:text-ink-300">
+      <li>{{ _("auth.2fa.setup_step1") }}</li>
+      <li>{{ _("auth.2fa.setup_step2") }}</li>
+      <li>{{ _("auth.2fa.setup_step3") }}</li>
+    </ol>
+    <div class="flex flex-wrap items-center gap-6">
+      <div class="rounded-xl bg-white p-2 text-black" aria-label="{{ _('auth.2fa.qr_label') }}" role="img" data-qr>{{ setup.qr_svg|safe }}</div>
+      <div class="min-w-0 space-y-1">
+        <p class="label">{{ _("auth.2fa.manual_key") }}</p>
+        <code class="block break-all rounded-lg bg-black/4 px-3 py-2 font-mono text-sm tracking-wider dark:bg-white/5" data-manual-key>{{ setup.manual_key }}</code>
+      </div>
+    </div>
+    <form method="post" action="/account/2fa/confirm" class="flex flex-wrap items-end gap-3">
+      {{ csrf() }}
+      <div>
+        <label class="label" for="f-code">{{ _("auth.2fa.code") }}</label>
+        <input class="input w-40 text-center font-mono text-lg tracking-[0.3em]" id="f-code" name="code" type="text" inputmode="numeric"
+               autocomplete="one-time-code" maxlength="8" required autofocus>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ _("auth.2fa.confirm") }}</button>
+    </form>
+  </section>
+
+  {% elif status.enabled %}
+  <section class="card space-y-3 p-6">
+    <div class="flex flex-wrap items-center gap-3">
+      <span class="badge badge-success">{{ icon("check") }}{{ _("auth.2fa.enabled_badge") }}</span>
+      {% if status.required %}<span class="badge badge-accent">{{ _("auth.2fa.required_badge") }}</span>{% endif %}
+    </div>
+    <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.codes_left", n=status.recovery_codes_left) }}</p>
+  </section>
+  <form method="post" action="/account/2fa/recovery-codes" class="card space-y-3 p-6">
+    {{ csrf() }}
+    <h2 class="font-semibold">{{ _("auth.2fa.regenerate_title") }}</h2>
+    <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.regenerate_hint") }}</p>
+    <div class="flex flex-wrap items-end gap-3">
+      <div>
+        <label class="label" for="f-regen">{{ _("auth.2fa.code") }}</label>
+        <input class="input w-40 text-center font-mono" id="f-regen" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>
+      </div>
+      <button type="submit" class="btn btn-secondary">{{ _("auth.2fa.regenerate") }}</button>
+    </div>
+  </form>
+  {% if not status.required %}
+  <form method="post" action="/account/2fa/disable" class="card space-y-3 p-6"
+        x-data @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()" data-confirm="{{ _('auth.2fa.disable_confirm') }}">
+    {{ csrf() }}
+    <h2 class="font-semibold">{{ _("auth.2fa.disable_title") }}</h2>
+    <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.disable_hint") }}</p>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label class="label" for="f-dis-pw">{{ _("auth.password.current") }}</label>
+        <input class="input" id="f-dis-pw" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+      </div>
+      <div>
+        <label class="label" for="f-dis-code">{{ _("auth.2fa.code_or_recovery") }}</label>
+        <input class="input font-mono" id="f-dis-code" name="code" type="text" autocomplete="one-time-code" maxlength="32" required>
+      </div>
+    </div>
+    <div class="flex justify-end"><button type="submit" class="btn btn-danger">{{ _("auth.2fa.disable") }}</button></div>
+  </form>
+  {% endif %}
+
+  {% else %}
+  <section class="card space-y-4 p-6">
+    <div class="flex items-center gap-3">
+      <span class="badge badge-muted">{{ _("auth.2fa.disabled_badge") }}</span>
+    </div>
+    <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.intro") }}</p>
+    <form method="post" action="/account/2fa/setup">
+      {{ csrf() }}
+      <button type="submit" class="btn btn-primary">{{ icon("shield") }}<span>{{ _("auth.2fa.enable") }}</span></button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if actor and actor.is_admin and not forced %}
+  <p class="text-sm"><a href="/admin/2fa" class="text-accent-700 underline-offset-4 hover:underline dark:text-accent-300">{{ _("auth.2fa.admin_link") }}</a></p>
+  {% endif %}
+</div>
+{% endblock %}

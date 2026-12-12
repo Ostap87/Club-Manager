@@ -1,0 +1,224 @@
+"""Two-factor authentication (TOTP + one-time recovery codes) for user accounts."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.auth import totp
+from app.core.auth.passwords import verify_password
+from app.core.auth.service import AuthError, AuthService
+from app.core.config import Settings
+from app.core.context import Actor, acting_as
+from app.core.db import utcnow
+from app.core.models import RecoveryCode, User, UserSession
+
+ISSUER = "Garda Club Manager"
+
+
+class TwoFactorError(Exception):
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+@dataclass(frozen=True)
+class SetupInfo:
+    secret: str
+    uri: str
+    qr_svg: str
+    manual_key: str
+
+
+@dataclass(frozen=True)
+class Status:
+    enabled: bool
+    recovery_codes_left: int
+    required: bool
+
+
+class TwoFactorService:
+    def __init__(self, db: Session, settings: Settings) -> None:
+        self.db = db
+        self.settings = settings
+
+    # ---- helpers ----------------------------------------------------------------------
+    def _key(self) -> str:
+        return self.settings.resolved_secret_key()
+
+    def _secret(self, user: User) -> str:
+        if not user.totp_secret:
+            raise TwoFactorError("auth.2fa.not_set_up")
+        try:
+            return totp.decrypt_secret(user.totp_secret, self._key())
+        except totp.SecretUnreadable as e:
+            raise TwoFactorError("auth.2fa.secret_unreadable") from e
+
+    def recovery_codes_left(self, user: User) -> int:
+        return int(
+            self.db.scalar(
+                select(func.count())
+                .select_from(RecoveryCode)
+                .where(RecoveryCode.user_id == user.id, RecoveryCode.used_at.is_(None))
+            )
+            or 0
+        )
+
+    def status(self, user: User, club_id: str) -> Status:
+        return Status(
+            enabled=user.totp_enabled,
+            recovery_codes_left=self.recovery_codes_left(user) if user.totp_enabled else 0,
+            required=AuthService(self.db, self.settings).must_use_2fa(user, club_id),
+        )
+
+    def _check_totp(self, user: User, code: str) -> bool:
+        step = totp.matching_step(self._secret(user), code, last_step=user.totp_last_step)
+        if step is None:
+            return False
+        user.totp_last_step = step
+        return True
+
+    def _use_recovery_code(self, user: User, code: str) -> bool:
+        rows = self.db.scalars(
+            select(RecoveryCode).where(
+                RecoveryCode.user_id == user.id, RecoveryCode.used_at.is_(None)
+            )
+        ).all()
+        for row in rows:
+            if totp.recovery_code_matches(row.code_hash, code):
+                row.used_at = utcnow()
+                record(self.db, "2fa_recovery_used", "user", user.id)
+                return True
+        return False
+
+    def check_second_factor(self, user: User, code: str) -> bool:
+        """A current TOTP code (not used before) or an unused recovery code."""
+        if not user.totp_enabled:
+            return False
+        normalized = totp.normalize_code(code)
+        if normalized.isdigit():
+            return self._check_totp(user, normalized)
+        return self._use_recovery_code(user, normalized)
+
+    def _new_recovery_codes(self, user: User) -> list[str]:
+        self.db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+        codes = totp.new_recovery_codes()
+        for code in codes:
+            self.db.add(RecoveryCode(user_id=user.id, code_hash=totp.hash_recovery_code(code)))
+        return codes
+
+    # ---- own account ------------------------------------------------------------------
+    def setup_info(self, user: User, *, fresh: bool = False) -> SetupInfo:
+        """Start (or continue) setup: a new secret is kept, unconfirmed, until confirm()."""
+        if user.totp_enabled:
+            raise TwoFactorError("auth.2fa.already_enabled")
+        secret: str | None = None
+        if user.totp_secret and not fresh:
+            try:
+                secret = totp.decrypt_secret(user.totp_secret, self._key())
+            except totp.SecretUnreadable:
+                secret = None
+        if secret is None:
+            secret = totp.new_secret()
+            user.totp_secret = totp.encrypt_secret(secret, self._key())
+            user.totp_last_step = None
+            self.db.commit()
+        uri = totp.provisioning_uri(secret, user.username, ISSUER)
+        return SetupInfo(secret, uri, totp.qr_svg(uri), totp.manual_key(secret))
+
+    def confirm(self, user: User, code: str) -> list[str]:
+        if user.totp_enabled:
+            raise TwoFactorError("auth.2fa.already_enabled")
+        step = totp.matching_step(self._secret(user), code, last_step=None)
+        if step is None:
+            raise TwoFactorError("auth.2fa.code_invalid")
+        user.totp_enabled = True
+        user.totp_last_step = step
+        codes = self._new_recovery_codes(user)
+        record(self.db, "2fa_enabled", "user", user.id)
+        self.db.commit()
+        return codes
+
+    def regenerate_codes(self, user: User, code: str) -> list[str]:
+        if not user.totp_enabled:
+            raise TwoFactorError("auth.2fa.not_enabled")
+        if not self._check_totp(user, code):
+            self.db.commit()
+            raise TwoFactorError("auth.2fa.code_invalid")
+        codes = self._new_recovery_codes(user)
+        record(self.db, "2fa_recovery_regenerated", "user", user.id)
+        self.db.commit()
+        return codes
+
+    def disable(self, user: User, password: str, code: str) -> None:
+        if not user.totp_enabled:
+            raise TwoFactorError("auth.2fa.not_enabled")
+        if not verify_password(user.password_hash, password):
+            raise TwoFactorError("auth.password.current_wrong")
+        if not self.check_second_factor(user, code):
+            self.db.commit()
+            raise TwoFactorError("auth.2fa.code_invalid")
+        self._clear(user)
+        record(self.db, "2fa_disabled", "user", user.id)
+        self.db.commit()
+
+    def _clear(self, user: User) -> None:
+        user.totp_enabled = False
+        user.totp_secret = None
+        user.totp_last_step = None
+        self.db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+
+    # ---- login ------------------------------------------------------------------------
+    def complete_login(self, pending: UserSession, user: User, code: str, ip: str) -> str:
+        """Second login step. On success the pending session is replaced by a new one
+        (new id and cookie), so a token seen before the second step is worthless."""
+        auth = AuthService(self.db, self.settings)
+        if auth.is_locked(user.username, ip):
+            with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
+                record(self.db, "login_locked", "user", user.id)
+            self.db.commit()
+            raise AuthError("auth.login.locked")
+        with acting_as(Actor(user.id, user.display_name, pending.club_id, None, ip=ip)):
+            ok = self.check_second_factor(user, code)
+        if not ok:
+            self.db.commit()  # keeps a consumed TOTP step, if any
+            auth.record_failure(user, ip, "2fa_failed")
+            raise AuthError("auth.2fa.code_invalid")
+        club_id = pending.club_id
+        auth.drop_session(pending.id)
+        return auth.create_session(user, club_id, ip, pending=False)
+
+    def finish_forced_setup(self, pending: UserSession, user: User, ip: str) -> str:
+        """After an admin set up 2FA from a pending session: issue a full session."""
+        auth = AuthService(self.db, self.settings)
+        club_id = pending.club_id
+        auth.drop_session(pending.id)
+        return auth.create_session(user, club_id, ip, pending=False)
+
+    # ---- administration ---------------------------------------------------------------
+    def can_reset(self, actor: Actor, target: User) -> bool:
+        """Super-admin: anyone. Club admin: non-admin members of their own club."""
+        if actor.is_superadmin:
+            return True
+        if not actor.is_admin or actor.club_id is None or target.is_superadmin:
+            return False
+        target_role = target.role_in(actor.club_id)
+        if target_role is None:
+            return False
+        probe = Actor(target.id, None, actor.club_id, target_role)
+        return not probe.is_admin
+
+    def reset(self, actor: Actor, target: User) -> None:
+        if not self.can_reset(actor, target):
+            raise TwoFactorError("error.forbidden")
+        self._clear(target)
+        record(self.db, "2fa_reset", "user", target.id)
+        self.db.commit()
+
+    def reset_by_cli(self, target: User) -> None:
+        self._clear(target)
+        record(self.db, "2fa_reset", "user", target.id, summary="cli")
+        self.db.commit()

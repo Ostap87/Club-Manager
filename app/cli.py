@@ -9,6 +9,7 @@ Commands
   backup create | list                back up data/ now, or list existing backups
   backup restore ZIP --yes            restore a backup (stop the server first)
   jobs list | run JOB_ID              list module scheduled jobs, or run one now
+  reset-2fa --username NAME           switch 2FA off for a locked-out user
 """
 
 from __future__ import annotations
@@ -285,6 +286,34 @@ def cmd_jobs(settings: Settings, args: argparse.Namespace) -> None:
     print(f"Job {job.id} done.")
 
 
+# ---- reset-2fa (locked-out user, e.g. the only super-admin) --------------------------------
+
+
+def _add_reset_2fa_parser(sub: Any) -> None:
+    r2 = sub.add_parser("reset-2fa", help="switch 2FA off for a user who lost the phone")
+    r2.add_argument("--username", required=True)
+
+
+def cmd_reset_2fa(settings: Settings, args: argparse.Namespace) -> None:
+    from app.core.auth.twofactor import TwoFactorService
+
+    with _session(settings) as db:
+        user = db.scalar(
+            select(User).where(
+                User.username == normalize_username(args.username), User.deleted_at.is_(None)
+            )
+        )
+        if user is None:
+            raise SystemExit(f"No user {args.username!r}.")
+        was_enabled = user.totp_enabled
+        TwoFactorService(db, settings).reset_by_cli(user)
+    print(
+        f"2FA reset for {user.username}. They can sign in with the password and set it up again."
+        if was_enabled
+        else f"{user.username} had no 2FA; cleared any unfinished setup."
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     settings = get_settings()
     parser = argparse.ArgumentParser(prog="python -m app.cli")
@@ -318,6 +347,7 @@ def main(argv: list[str] | None = None) -> None:
     br.add_argument("zip", help="path to the backup zip, or a file name from `backup list`")
     br.add_argument("--yes", action="store_true", help="confirm: the server is stopped")
     _add_jobs_parser(sub)
+    _add_reset_2fa_parser(sub)
 
     args = parser.parse_args(argv)
     if args.cmd == "db":
@@ -335,6 +365,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_backup(settings, args)
     elif args.cmd == "jobs":
         cmd_jobs(settings, args)
+    elif args.cmd == "reset-2fa":
+        cmd_reset_2fa(settings, args)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -20,6 +21,9 @@ from app.core.auth.deps import (
 )
 from app.core.auth.schemas import ClubOut, LoginIn, MeOut, PasswordChangeIn
 from app.core.auth.service import AuthError, AuthService
+from app.core.auth.twofactor_router import AnyAuth, pending_target
+from app.core.auth.twofactor_router import api as twofactor_api
+from app.core.auth.twofactor_router import web as twofactor_web
 from app.core.config import Settings
 from app.core.i18n import get_translator
 from app.core.models import Club, User
@@ -61,10 +65,26 @@ def _login(db: Session, settings: Settings, username: str, password: str, ip: st
 # ---- web --------------------------------------------------------------------------------
 
 
+def _after_password(next_url: str, db: Session, token: str, settings: Settings) -> str:
+    """Where to go after a correct password: the code step, forced setup or ``next``."""
+    resolved = AuthService(db, settings).resolve(token)
+    target = pending_target(resolved)
+    if target == "/login/2fa":
+        return f"/login/2fa?next={quote(next_url)}"
+    return target or next_url
+
+
 @web.get("/login")
-def login_page(page: PageDep, auth: OptionalAuth, next: str | None = None) -> Response:
+def login_page(
+    page: PageDep, auth: OptionalAuth, any_auth: AnyAuth, next: str | None = None
+) -> Response:
     if auth is not None:
         return RedirectResponse(_safe_next(next), status_code=303)
+    target = pending_target(any_auth)
+    if target == "/login/2fa":
+        return RedirectResponse(f"/login/2fa?next={quote(_safe_next(next))}", status_code=303)
+    if target is not None:
+        return RedirectResponse(target, status_code=303)
     return page.render("core/login.html", next=_safe_next(next), error=None)
 
 
@@ -88,7 +108,7 @@ def login_submit(
             error=e.key,
             username=username,
         )
-    response = redirect(_safe_next(next), htmx=page.is_htmx)
+    response = redirect(_after_password(_safe_next(next), db, token, settings), htmx=page.is_htmx)
     _set_session_cookie(response, token, settings)
     return response
 
@@ -157,7 +177,16 @@ def api_login(request: Request, body: LoginIn, db: DbSession, settings: Settings
     except AuthError as e:
         t = get_translator(settings.default_locale)
         return JSONResponse({"detail": t.gettext(e.key), "code": e.key}, status_code=400)
-    response = JSONResponse({"ok": True})
+    resolved = AuthService(db, settings).resolve(token)
+    # two_factor_required: send the code to POST /api/v1/auth/2fa/verify next.
+    # two_factor_setup_required: set up 2FA via /api/v1/auth/2fa/setup + /confirm first.
+    response = JSONResponse(
+        {
+            "ok": True,
+            "two_factor_required": pending_target(resolved) == "/login/2fa",
+            "two_factor_setup_required": pending_target(resolved) == "/account/2fa",
+        }
+    )
     _set_session_cookie(response, token, settings)
     return response
 
@@ -186,3 +215,8 @@ def api_password(
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
     return Response(status_code=204)
+
+
+# 2FA routes live in their own module; mounting them here keeps main.py unchanged.
+web.include_router(twofactor_web)
+api.include_router(twofactor_api)

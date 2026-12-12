@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("auth.2fa.login_title") }} · {{ _("app.name") }}{% endblock %}
+{% block body %}
+<main id="main" class="grid min-h-full place-items-center px-4 py-12">
+  <div class="w-full max-w-sm" x-data="{ recovery: false }">
+    <div class="mb-8 flex flex-col items-center text-center">
+      <span class="bg-brand grid size-14 place-items-center rounded-[1.1rem] text-white shadow-[var(--shadow-glow)]">
+        <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </span>
+      <h1 class="text-gradient mt-5 text-2xl font-bold tracking-tight">{{ _("auth.2fa.login_title") }}</h1>
+      <p class="mt-1 text-sm text-ink-500 dark:text-ink-400" x-show="!recovery">{{ _("auth.2fa.login_hint") }}</p>
+      <p class="mt-1 text-sm text-ink-500 dark:text-ink-400" x-show="recovery" x-cloak>{{ _("auth.2fa.login_recovery_hint") }}</p>
+    </div>
+    <form method="post" action="/login/2fa" class="card animate-rise space-y-4 p-7" novalidate>
+      {{ csrf() }}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% if error %}<div class="alert alert-error" role="alert">{{ _(error) }}</div>{% endif %}
+      <div>
+        <label class="label" for="f-code"><span x-show="!recovery">{{ _("auth.2fa.code") }}</span><span x-show="recovery" x-cloak>{{ _("auth.2fa.recovery_code") }}</span></label>
+        <input class="input text-center font-mono text-lg tracking-[0.3em]" id="f-code" name="code" type="text" required autofocus
+               autocomplete="one-time-code" maxlength="32" autocapitalize="none" spellcheck="false"
+               :inputmode="recovery ? 'text' : 'numeric'" inputmode="numeric">
+      </div>
+      <button type="submit" class="btn btn-primary w-full">{{ _("auth.2fa.verify") }}</button>
+      <button type="button" class="btn btn-ghost w-full text-sm" @click="recovery = !recovery; $nextTick(() => document.getElementById('f-code').focus())">
+        <span x-show="!recovery">{{ _("auth.2fa.use_recovery") }}</span><span x-show="recovery" x-cloak>{{ _("auth.2fa.use_app") }}</span>
+      </button>
+    </form>
+    <form method="post" action="/login/2fa/cancel" class="mt-4 text-center">
+      {{ csrf() }}
+      <button type="submit" class="text-sm text-ink-500 underline-offset-4 hover:underline dark:text-ink-400">{{ _("auth.2fa.back_to_login") }}</button>
+    </form>
+  </div>
+</main>
+{% endblock %}

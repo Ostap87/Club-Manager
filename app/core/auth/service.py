@@ -23,6 +23,11 @@ from app.core.context import Actor, acting_as
 from app.core.db import utcnow
 from app.core.models import LoginAttempt, Role, User, UserSession
 
+# A session waiting for the TOTP code expires after this many minutes.
+PENDING_MINUTES = 5
+# A session of an admin who must set up 2FA first (GARDA_REQUIRE_2FA_FOR_ADMINS).
+SETUP_PENDING_MINUTES = 15
+
 
 class AuthError(Exception):
     def __init__(self, key: str) -> None:
@@ -99,9 +104,34 @@ class AuthService:
         self.db.add(LoginAttempt(username=uname, ip=ip, success=True))
         return user
 
-    def create_session(self, user: User, club_id: str, ip: str) -> str:
+    def second_step_required(self, user: User, club_id: str) -> bool:
+        """After the password: a code is due (2FA on), or setup is due (admins must use 2FA)."""
+        return user.totp_enabled or self.setup_required(user, club_id)
+
+    def must_use_2fa(self, user: User, club_id: str) -> bool:
+        """GARDA_REQUIRE_2FA_FOR_ADMINS: admins (and super-admins) must use 2FA."""
+        if not self.settings.require_2fa_for_admins:
+            return False
+        actor = Actor(user.id, None, club_id, user.role_in(club_id), user.is_superadmin)
+        return actor.is_admin or actor.is_superadmin
+
+    def setup_required(self, user: User, club_id: str) -> bool:
+        return not user.totp_enabled and self.must_use_2fa(user, club_id)
+
+    def create_session(
+        self, user: User, club_id: str, ip: str, *, pending: bool | None = None
+    ) -> str:
+        """Create a session. A pending session (``pending_2fa``) counts as anonymous
+        everywhere except the second login step / forced 2FA setup and expires soon."""
+        if pending is None:
+            pending = self.second_step_required(user, club_id)
         token = secrets.token_urlsafe(32)
         now = utcnow()
+        if pending:
+            minutes = PENDING_MINUTES if user.totp_enabled else SETUP_PENDING_MINUTES
+            expires = now + timedelta(minutes=minutes)
+        else:
+            expires = now + timedelta(hours=self.settings.session_ttl_hours)
         self.db.add(
             UserSession(
                 id=hash_token(token),
@@ -109,15 +139,18 @@ class AuthService:
                 club_id=club_id,
                 csrf_token=secrets.token_urlsafe(32),
                 created_at=now,
-                expires_at=now + timedelta(hours=self.settings.session_ttl_hours),
+                expires_at=expires,
                 last_seen_at=now,
-                pending_2fa=user.totp_enabled,
+                pending_2fa=pending,
             )
         )
-        user.last_login_at = now
         role = user.role_in(club_id)
         with acting_as(Actor(user.id, user.display_name, club_id, role, ip=ip)):
-            record(self.db, "login", "user", user.id)
+            if pending:
+                record(self.db, "login_2fa_pending", "user", user.id)
+            else:
+                user.last_login_at = now
+                record(self.db, "login", "user", user.id)
         # Opportunistic cleanup of expired sessions.
         self.db.execute(delete(UserSession).where(UserSession.expires_at < now))
         self.db.commit()
@@ -140,12 +173,22 @@ class AuthService:
         membership = next((m for m in user.memberships if m.club_id == sess.club_id), None)
         if membership is None:
             return None
-        # Sliding expiration, throttled to one write per minute.
-        if (now - _aware(sess.last_seen_at)).total_seconds() > 60:
+        # Sliding expiration, throttled to one write per minute. Pending sessions never slide.
+        if not sess.pending_2fa and (now - _aware(sess.last_seen_at)).total_seconds() > 60:
             sess.last_seen_at = now
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
         return ResolvedSession(sess, user, Role(membership.role), membership.athlete_id)
+
+    def record_failure(self, user: User, ip: str, action: str) -> None:
+        """Count a failed second-factor attempt like a failed password (shared lockout)."""
+        self.db.add(LoginAttempt(username=user.username, ip=ip, success=False))
+        with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
+            record(self.db, action, "user", user.id)
+        self.db.commit()
+
+    def drop_session(self, session_id: str) -> None:
+        self.db.execute(delete(UserSession).where(UserSession.id == session_id))
 
     def logout(self, token: str | None) -> None:
         if not token:
