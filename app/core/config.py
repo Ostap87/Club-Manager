@@ -30,6 +30,7 @@ DEFAULT_MODULES = [
     "app.modules.mail",
     "app.modules.storage_monitor",
     "app.modules.cloud",
+    "app.modules.telegram_hub",
 ]
 
 

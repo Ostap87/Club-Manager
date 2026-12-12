@@ -1,0 +1,59 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "telegram_hub/_status.html" import error_text with context %}
+{% block title %}{{ _("telegram_hub.section.chats") }}{% endblock %}
+{% block heading %}{{ _("telegram_hub.title") }}{% endblock %}
+{% block content %}
+{% include "telegram_hub/_tabs.html" %}
+{% if pending and hub_admin %}
+<div class="alert alert-warning mb-6" role="status" data-tg-pending>{{ icon("alert", "size-5") }}<div>{{ _("telegram_hub.chats.pending_note", count=pending|length) }}</div></div>
+{% endif %}
+<section class="card mb-6 p-5" aria-labelledby="chats-h">
+  <h2 id="chats-h" class="card-title mb-4">{{ icon("users", "size-5") }}{{ _("telegram_hub.section.chats") }}</h2>
+  {% if chats %}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">{{ _("telegram_hub.chat.title") }}</th>
+        <th scope="col">{{ _("telegram_hub.chat.kind") }}</th>
+        <th scope="col">{{ _("telegram_hub.chat.status") }}</th>
+        <th scope="col">{{ _("telegram_hub.chat.can_post") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for c in chats %}
+        <tr data-chat="{{ c.id }}">
+          <td><a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/telegram/chats/{{ c.id }}">{{ c.title or c.chat_id }}</a>{% if c.username %}<span class="block text-xs text-ink-500 dark:text-ink-400">@{{ c.username }}</span>{% endif %}</td>
+          <td>{{ _("telegram_hub.kind." ~ c.kind) }}</td>
+          <td><span class="badge {{ {'active': 'badge-success', 'pending': 'badge-warning'}.get(c.status, 'badge-muted') }}">{{ _("telegram_hub.chat_status." ~ c.status) }}</span></td>
+          <td>{% if c.checked_at %}{{ _("common.yes") if c.can_post else _("common.no") }}{% else %}—{% endif %}{% if c.last_error %}<span class="block text-xs text-rose-600 dark:text-rose-400">{{ error_text(c.last_error) }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.chats.empty_admin" if hub_admin else "telegram_hub.chats.empty") }}</p>
+  {% endif %}
+</section>
+{% if hub_admin %}
+<section class="card max-w-3xl p-5" aria-labelledby="add-h">
+  <h2 id="add-h" class="card-title mb-2">{{ icon("plus", "size-5") }}{{ _("telegram_hub.chats.add") }}</h2>
+  <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chats.add_intro") }}</p>
+  <form method="post" action="/telegram/chats" class="grid gap-3 sm:grid-cols-2">
+    {{ csrf() }}
+    <div>
+      <label class="label" for="f-chat">{{ _("telegram_hub.chats.ref") }}</label>
+      <input class="input" id="f-chat" name="chat" value="{{ values.get('chat', '') }}" required maxlength="64" placeholder="{{ _('telegram_hub.chats.ref_placeholder') }}">
+      <p class="field-hint">{{ _("telegram_hub.chats.ref_hint") }}</p>
+      {{ field_error(errors, "chat") }}
+    </div>
+    <div>
+      <label class="label" for="f-title">{{ _("telegram_hub.chat.title") }}</label>
+      <input class="input" id="f-title" name="title" value="{{ values.get('title', '') }}" maxlength="255">
+    </div>
+    <div class="sm:col-span-2"><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("telegram_hub.chats.add_submit") }}</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

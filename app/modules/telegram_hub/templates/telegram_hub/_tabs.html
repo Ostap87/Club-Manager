@@ -1,0 +1,11 @@
+{% from "core/partials/_icons.html" import icon %}
+<nav class="mb-6 flex flex-wrap gap-2" aria-label="{{ _('telegram_hub.title') }}" data-tg-tabs>
+  {% for key, href, ic in (("conversations", "/telegram", "inbox"), ("chats", "/telegram/chats", "users"), ("posts", "/telegram/posts", "send"), ("broadcasts", "/telegram/broadcasts", "bell")) %}
+  <a class="btn btn-sm {{ 'btn-primary' if section == key else 'btn-secondary' }}" href="{{ href }}"{% if section == key %} aria-current="page"{% endif %}>{{ icon(ic, "size-4") }}{{ _("telegram_hub.section." ~ key) }}</a>
+  {% endfor %}
+</nav>
+{% if not bot_configured %}
+<div class="alert alert-info mb-6" role="status" data-tg-no-bot>{{ icon("info", "size-5") }}<div>{{ _("telegram_hub.no_bot") }}{% if dry_run %} {{ _("telegram_hub.dry_run_note") }}{% endif %}</div></div>
+{% elif dry_run %}
+<div class="alert alert-info mb-6" role="status">{{ icon("info", "size-5") }}<div>{{ _("telegram_hub.dry_run_note") }}</div></div>
+{% endif %}

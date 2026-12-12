@@ -1,0 +1,10 @@
+{% if options %}
+<fieldset class="grid gap-1" data-people-options>
+  <legend class="sr-only">{{ _("telegram_hub.link.choose") }}</legend>
+  {% for o in options %}
+  <label class="flex items-center gap-2 text-sm"><input type="radio" name="person" value="{{ o.type }}:{{ o.id }}" required>{{ o.label }} <span class="badge badge-muted">{{ _("telegram_hub.entity." ~ o.type) }}</span></label>
+  {% endfor %}
+</fieldset>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.link.none") }}</p>
+{% endif %}

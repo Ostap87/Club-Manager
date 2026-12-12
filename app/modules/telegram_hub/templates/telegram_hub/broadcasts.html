@@ -1,0 +1,39 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("telegram_hub.section.broadcasts") }}{% endblock %}
+{% block heading %}{{ _("telegram_hub.title") }}{% endblock %}
+{% block content %}
+{% include "telegram_hub/_tabs.html" %}
+<section class="card p-5" aria-labelledby="bc-h">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 id="bc-h" class="card-title">{{ icon("bell", "size-5") }}{{ _("telegram_hub.section.broadcasts") }}</h2>
+    {% if hub_write %}<a class="btn btn-primary btn-sm" href="/telegram/broadcasts/new">{{ icon("plus", "size-4") }}{{ _("telegram_hub.broadcast.new") }}</a>{% endif %}
+  </div>
+  {% if broadcasts %}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">{{ _("telegram_hub.post.when") }}</th>
+        <th scope="col">{{ _("telegram_hub.broadcast.selection") }}</th>
+        <th scope="col">{{ _("telegram_hub.post.author") }}</th>
+        <th scope="col">{{ _("telegram_hub.broadcast.progress") }}</th>
+        <th scope="col">{{ _("telegram_hub.post.status") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for b in broadcasts %}
+        <tr data-broadcast="{{ b.id }}">
+          <td class="whitespace-nowrap"><a class="text-accent-700 hover:underline dark:text-accent-300" href="/telegram/broadcasts/{{ b.id }}">{{ fmt_dt(b.created_at) }}</a></td>
+          <td>{{ _("telegram_hub.selection." ~ b.selection.get("kind", "")) if b.selection.get("kind") else "" }}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}</td>
+          <td>{{ authors.get(b.author_user_id, "—") }}</td>
+          <td class="tabular-nums">{{ b.sent }} / {{ b.total }}{% if b.failed %} · {{ _("telegram_hub.broadcast.failed_n", count=b.failed) }}{% endif %}</td>
+          <td><span class="badge {{ {'done': 'badge-success', 'cancelled': 'badge-muted'}.get(b.status, 'badge-accent') }}">{{ _("telegram_hub.broadcast_status." ~ b.status) }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.broadcasts.empty") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

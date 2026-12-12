@@ -255,6 +255,27 @@ sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can b
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
 notifications.dispatch`. API: `/api/v1/notifications`.
 
+## Telegram
+
+The "Telegram" section (module `telegram_hub`) uses the notifications bot. It has four
+parts:
+
+- **Розмови:** the inbox of private chats with the bot. Reply as the bot, and link a chat
+  to an athlete, guardian, helper or user automatically, by a `/start` code or by a
+  shared phone.
+- **Канали та групи:** chats the bot was added to; an admin confirms them and chooses who
+  may post.
+- **Публікації:** HTML posts with templates, a photo or document, silent, pinned or
+  scheduled, with editing and deleting.
+- **Розсилки:** personal messages to a member club, discipline, team, helper list or
+  users, with a recipient preview and per-recipient status.
+
+The team page can send the roster to the team's group and create an invite link.
+Athletes appear in public posts only with consent.
+
+Permission resource: `telegram` (none / read / write). API: `/api/v1/telegram`. Details:
+[docs/telegram.md](docs/telegram.md).
+
 ## Helpers
 
 `/helpers` is a private list of people who help a coach: contacts (phone, Telegram,

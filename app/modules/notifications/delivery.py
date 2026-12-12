@@ -48,6 +48,7 @@ from app.modules.notifications.models import (
 )
 from app.modules.notifications.rules import KIND_RESOURCES, Item, due_items
 from app.modules.notifications.settings import NotifySettings
+from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 
 log = logging.getLogger("scm.notifications")
 
@@ -520,57 +521,86 @@ def telegram_poll(
     now: datetime | None = None,
     lang: str = "uk",
 ) -> int:
-    """Read bot updates: ``/start <code>`` links a user's chat, ``/chatid`` answers with
-    the chat id (to set up a club group or channel). Returns the number of links made."""
+    """The single ``getUpdates`` consumer of the bot. Every update goes to the handlers of
+    the extension point ``telegram.update_handler`` (see :mod:`.telegram`); this module's
+    own handler links a user's chat (``/start <code>``) and answers ``/chatid``. A
+    ``/start <code>`` no handler recognised gets the "unknown code" answer. Returns the
+    number of user links made."""
+    from app.modules.notifications.telegram import (
+        TelegramUpdate,
+        allowed_updates,
+        dispatch,
+        update_handlers,
+    )
+
     telegram = telegram or TelegramChannel.from_settings(settings)
     if not telegram.configured:
         return 0
     now = now or utcnow()
     t = get_translator(lang)
+    handlers = update_handlers()
     state = _state(session, TELEGRAM_OFFSET_KEY)
     offset = int(state.value) if state else None
-    updates, error = telegram.get_updates(offset)
+    updates, error = telegram.get_updates(offset, allowed_updates(handlers))
     if error:
         log.warning("Telegram polling failed: %s", error)
         return 0
     linked = 0
     last = offset - 1 if offset is not None else None
-    for upd in updates:
-        update_id = int(upd.get("update_id", 0))
-        last = max(last or update_id, update_id)
-        msg = upd.get("message") or upd.get("channel_post") or {}
-        text = str(msg.get("text") or "").strip()
-        chat_id = (msg.get("chat") or {}).get("id")
-        if chat_id is None or not text.startswith("/"):
-            continue
-        command, _, arg = text.partition(" ")
-        command = command.split("@", 1)[0].lower()
-        if command == "/chatid":
-            telegram.send_plain(chat_id, t.gettext("notifications.telegram.chat_id", id=chat_id))
-        elif command == "/start" and arg.strip():
-            pref = session.scalar(
-                select(NotificationPref).where(NotificationPref.link_code == arg.strip().upper())
-            )
-            expires = _aware(pref.link_code_expires_at) if pref else None
-            if pref is None or expires is None or expires < now:
-                telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
-                continue
-            pref.telegram_chat_id = str(chat_id)
-            pref.telegram_linked_at = now
-            pref.link_code = None
-            pref.link_code_expires_at = None
-            if Channel.TELEGRAM.value not in (pref.channels or []):
-                pref.channels = [*(pref.channels or [Channel.IN_APP.value]), Channel.TELEGRAM.value]
-            session.commit()
-            telegram.send_plain(chat_id, t.gettext("notifications.telegram.linked"))
-            linked += 1
+    for raw in updates:
+        upd = TelegramUpdate(session, raw, telegram, now, t)
+        last = max(last or upd.update_id, upd.update_id)
+        dispatch(upd, handlers)
+        linked += int(upd.notes.get("notifications_linked", 0))
+        cmd = upd.command()
+        unknown_code = cmd is not None and cmd[0] == "/start" and bool(cmd[1])
+        if unknown_code and not upd.handled and upd.chat_id is not None:
+            telegram.send_plain(upd.chat_id, t.gettext("notifications.telegram.bad_code"))
     if last is not None and updates:
+        state = _state(session, TELEGRAM_OFFSET_KEY)
         if state is None:
             session.add(NotificationState(key=TELEGRAM_OFFSET_KEY, value=str(last + 1)))
         else:
             state.value = str(last + 1)
         session.commit()
     return linked
+
+
+def _handle_update(upd: TelegramUpdate) -> None:
+    """Notifications' own handler: ``/chatid`` and ``/start <code>`` (user linking)."""
+    cmd = upd.command()
+    chat_id = upd.chat_id
+    if cmd is None or chat_id is None:
+        return
+    command, arg = cmd
+    t = upd.t
+    if command == "/chatid":
+        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.chat_id", id=chat_id))
+        upd.handled = True
+        return
+    if command != "/start" or not arg:
+        return
+    session = upd.session
+    pref = session.scalar(select(NotificationPref).where(NotificationPref.link_code == arg.upper()))
+    if pref is None:
+        return  # maybe another module's code; the poll loop answers if nobody took it
+    upd.handled = True
+    expires = _aware(pref.link_code_expires_at)
+    if expires is None or expires < upd.now:
+        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
+        return
+    pref.telegram_chat_id = str(chat_id)
+    pref.telegram_linked_at = upd.now
+    pref.link_code = None
+    pref.link_code_expires_at = None
+    if Channel.TELEGRAM.value not in (pref.channels or []):
+        pref.channels = [*(pref.channels or [Channel.IN_APP.value]), Channel.TELEGRAM.value]
+    session.commit()
+    upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.linked"))
+    upd.notes["notifications_linked"] = 1
+
+
+NOTIFICATIONS_HANDLER = UpdateHandler("notifications", _handle_update, order=10)
 
 
 # ---- event-driven rules -------------------------------------------------------------------

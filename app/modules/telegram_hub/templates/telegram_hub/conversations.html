@@ -1,0 +1,102 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% from "telegram_hub/_status.html" import error_text with context %}
+{% block title %}{{ _("telegram_hub.section.conversations") }}{% endblock %}
+{% block heading %}{{ _("telegram_hub.title") }}{% endblock %}
+{% block content %}
+{% include "telegram_hub/_tabs.html" %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+  <section class="card p-4 {% if current %}hidden lg:block{% endif %}" aria-labelledby="convs-h" data-tg-conversations>
+    <h2 id="convs-h" class="card-title mb-3">{{ icon("inbox", "size-5") }}{{ _("telegram_hub.section.conversations") }}</h2>
+    <form method="get" action="/telegram" class="mb-3 grid gap-2">
+      <label class="sr-only" for="f-q">{{ _("telegram_hub.search") }}</label>
+      <input class="input" id="f-q" type="search" name="q" value="{{ q }}" placeholder="{{ _('telegram_hub.search') }}">
+      <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="unread" value="true"{% if unread %} checked{% endif %}>{{ _("telegram_hub.filter.unread") }}</label>
+      <button class="btn btn-secondary btn-sm" type="submit">{{ icon("search", "size-4") }}{{ _("telegram_hub.find") }}</button>
+    </form>
+    {% if convs %}
+    <ul class="space-y-1">
+      {% for c in convs %}
+      <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5 {% if current and current.id == c.id %}bg-black/4 dark:bg-white/8{% endif %}" href="/telegram{{ qs(c=c.id, q=q, unread=unread) }}" data-conversation="{{ c.id }}">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate font-medium">{{ labels.get(c.id) or c.name }}</span>
+          <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.last_text }}</span>
+        </span>
+        {% if not labels.get(c.id) %}<span class="badge badge-muted">{{ _("telegram_hub.unlinked") }}</span>{% endif %}
+        {% if c.unread %}<span class="badge badge-accent tabular-nums">{{ c.unread }}</span>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.conversations.empty") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card p-5 {% if not current %}hidden lg:block{% endif %}" aria-labelledby="conv-h">
+    {% if current %}
+    <a class="btn btn-ghost btn-sm mb-3 lg:hidden" href="/telegram{{ qs(q=q, unread=unread) }}">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.back") }}</a>
+    <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 id="conv-h" class="text-lg font-semibold">{{ target.label if target else current.name }}</h2>
+        <p class="text-sm text-ink-500 dark:text-ink-400">{{ current.name }}{% if current.username %} · @{{ current.username }}{% endif %}{% if current.opted_out %} · {{ _("telegram_hub.opted_out") }}{% endif %}{% if current.blocked %} · {{ _("telegram_hub.blocked") }}{% endif %}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% if target and target.href %}<a class="btn btn-secondary btn-sm" href="{{ target.href }}" data-open-person>{{ icon("user", "size-4") }}{{ _("telegram_hub.open." ~ ("helper" if target.entity_type == "helper" else "athlete")) }}</a>{% endif %}
+        {% if target and hub_write %}
+        <form method="post" action="/telegram/conversations/{{ current.id }}/unlink" data-confirm="{{ _('telegram_hub.unlink_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("telegram_hub.unlink") }}</button></form>
+        {% endif %}
+      </div>
+    </div>
+
+    <ol class="mb-4 grid max-h-[32rem] gap-3 overflow-y-auto" data-tg-messages>
+      {% for m in messages %}
+      <li class="max-w-[85%] rounded-2xl px-4 py-2 text-sm {% if m.direction == 'out' %}ml-auto bg-accent-500/10 dark:bg-accent-500/15{% else %}bg-black/4 dark:bg-white/8{% endif %}" data-message="{{ m.direction }}">
+        <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-500 dark:text-ink-400">
+          <span>{{ authors.get(m.author_user_id) or m.sender_name or current.name }}</span>
+          <span>{{ fmt_dt(m.created_at) }}</span>
+          {% if m.status and m.status != "sent" %}<span class="badge {{ 'badge-danger' if m.status == 'error' else 'badge-muted' }}">{{ _("telegram_hub.post_status." ~ m.status) }}</span>{% endif %}
+        </div>
+        {% if m.text %}<p class="whitespace-pre-wrap break-words">{{ plain(m.text) if m.direction == "out" else m.text }}</p>{% endif %}
+        {% if m.media_kind %}
+        <p class="mt-1 flex items-center gap-2">{{ icon("camera" if m.media_kind == "photo" else "document", "size-4") }}
+          {% if m.media_state == "stored" %}<a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/telegram/messages/{{ m.id }}/file">{{ m.media_name or _("telegram_hub.media." ~ m.media_kind) }}</a>
+          {% else %}<span>{{ m.media_name or _("telegram_hub.media." ~ m.media_kind) }} — {{ _("telegram_hub.media_state." ~ (m.media_state or "pending")) }}</span>{% endif %}
+        </p>
+        {% endif %}
+        {% if m.status in ("failed", "error") %}
+        <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ error_text(m.last_error) }}</p>
+        {% if hub_write %}<form method="post" action="/telegram/messages/{{ m.id }}/retry">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("telegram_hub.retry") }}</button></form>{% endif %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+
+    {% if hub_write %}
+    <form method="post" action="/telegram/conversations/{{ current.id }}/reply" class="grid gap-2" data-tg-reply>
+      {{ csrf() }}
+      <label class="label" for="f-reply">{{ _("telegram_hub.reply") }}</label>
+      <textarea class="input min-h-24" id="f-reply" name="text" maxlength="4000" required></textarea>
+      <p class="field-hint">{{ _("telegram_hub.format_hint") }}</p>
+      <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("telegram_hub.send") }}</button></div>
+    </form>
+
+    <details class="mt-6" {% if not target %}open{% endif %}>
+      <summary class="cursor-pointer text-sm font-medium">{{ _("telegram_hub.link.title") }}</summary>
+      <form method="post" action="/telegram/conversations/{{ current.id }}/link" class="mt-3 grid gap-2" data-tg-link>
+        {{ csrf() }}
+        <label class="label" for="f-person-q">{{ _("telegram_hub.link.search") }}</label>
+        <input class="input" id="f-person-q" type="search" name="q" autocomplete="off" hx-get="/telegram/people" hx-trigger="input changed delay:300ms" hx-target="#people-options" hx-include="this">
+        <div id="people-options"></div>
+        <div><button class="btn btn-secondary btn-sm" type="submit">{{ icon("check", "size-4") }}{{ _("telegram_hub.link.submit") }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+    {% else %}
+    <h2 id="conv-h" class="sr-only">{{ _("telegram_hub.section.conversations") }}</h2>
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.pick_conversation") }}</p>
+    <p class="mt-3 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.conversations.how") }}</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

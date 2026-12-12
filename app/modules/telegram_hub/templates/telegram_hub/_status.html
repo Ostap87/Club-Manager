@@ -1,0 +1,10 @@
+{% macro post_status(p) -%}
+{%- set cls = {"sent": "badge-success", "scheduled": "badge-accent", "queued": "badge-muted", "sending": "badge-muted", "failed": "badge-warning", "error": "badge-danger", "deleted": "badge-muted", "cancelled": "badge-muted"} -%}
+<span class="badge {{ cls.get(p.status, 'badge-muted') }}" data-post-status="{{ p.status }}">{{ _("telegram_hub.post_status." ~ p.status) }}</span>
+{%- if p.pending_action %} <span class="badge badge-muted">{{ _("telegram_hub.pending." ~ p.pending_action) }}</span>{% endif %}
+{%- endmacro %}
+{% macro error_text(code) -%}
+{%- if code and code.startswith("telegram_hub.error.network") -%}{{ _("telegram_hub.error.network") }}
+{%- elif code and code.startswith("telegram_hub.") -%}{{ _(code) }}
+{%- elif code -%}{{ code }}{%- endif -%}
+{%- endmacro %}
