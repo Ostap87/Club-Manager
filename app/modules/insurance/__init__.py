@@ -20,6 +20,7 @@ from app.modules.insurance.service import (
     registration_check,
     tournament_label,
 )
+from app.modules.insurance.sheet import SHEET
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -45,6 +46,7 @@ module = ModuleSpec(
     depends_on=["athletes", "competitions"],
     seed=seed,
     extensions={
+        "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(
                 insurance_service,

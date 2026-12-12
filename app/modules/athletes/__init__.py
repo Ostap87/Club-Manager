@@ -15,6 +15,7 @@ from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, IDENTITY, NO
 from app.modules.athletes.sharing import SHARE
 from app.modules.athletes.sharing_router import api as api_sharing
 from app.modules.athletes.sharing_router import web as web_sharing
+from app.modules.athletes.sheet import web as web_sheet
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -23,6 +24,7 @@ api_router.include_router(api_member_clubs)
 api_router.include_router(api_sharing)
 web_router = APIRouter()
 web_router.include_router(web_sharing)
+web_router.include_router(web_sheet)  # before /athletes/{id}: owns /athletes/sheets
 web_router.include_router(web)
 
 module = ModuleSpec(

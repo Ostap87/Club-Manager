@@ -106,5 +106,6 @@
   "entity.federation": "Федерація",
   "entity.sport_rank": "Ранг / розряд",
   "entity.weight_category": "Вагова категорія",
-  "entity.federation_membership": "Членство у федерації"
+  "entity.federation_membership": "Членство у федерації",
+  "sport.sheet.season": "сезон {season}"
 }

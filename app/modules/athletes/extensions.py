@@ -9,6 +9,9 @@ the development timeline on the profile. A provider receives the athlete and ret
 :class:`TimelineEntry` items.
 
 ``athlete.header_badges``: belts, ranks etc. shown under the name in the profile header.
+
+``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
+registration). A provider may receive the id of the tournament the sheet is printed for.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 PROFILE_SECTION = "athlete.profile_section"
 TIMELINE = "athlete.timeline"
 HEADER_BADGES = "athlete.header_badges"
+SHEET_SECTION = "athlete.sheet_section"
 
 
 @dataclass(frozen=True)
@@ -75,3 +79,22 @@ class HeaderBadge:
 class HeaderBadgeProvider:
     resource: str
     badges: Callable[[Session, ClubContext, Athlete], list[HeaderBadge]]
+
+
+@dataclass(frozen=True)
+class SheetRow:
+    label: str
+    value: str
+    wide: bool = False  # span both columns of the sheet grid
+
+
+@dataclass(frozen=True)
+class SheetSection:
+    """A titled block of rows on the printable athlete sheet."""
+
+    key: str
+    label_key: str
+    resource: str  # read permission needed to print the block
+    # (session, ctx, athlete, translator, tournament_id or None) -> rows; [] hides the block
+    rows: Callable[[Session, ClubContext, Athlete, Any, str | None], list[SheetRow]]
+    order: int = 100

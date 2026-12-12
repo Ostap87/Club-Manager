@@ -1,0 +1,151 @@
+{% extends "core/base.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% macro kv(label, value, wide=False) -%}
+<div class="sheet-kv{% if wide %} sheet-wide{% endif %}">
+  <dt>{{ label }}</dt>
+  <dd>{% if value %}{{ value }}{% else %}<span class="sheet-empty">—</span>{% endif %}</dd>
+</div>
+{%- endmacro %}
+{% macro join(parts, sep=" ") -%}{{ parts|select|join(sep) }}{%- endmacro %}
+{% block title %}{% if sheets|length == 1 %}{{ sheets[0].a.full_name }} · {% endif %}{{ _("athletes.sheet.title") }}{% endblock %}
+{% block head %}
+<style>
+  @page { size: A4; margin: 12mm 12mm 14mm; }
+  .sheet-page { background: #fff; color: #0f172a; width: 210mm; min-height: 297mm; margin: 0 auto 1.5rem;
+    padding: 14mm 14mm 16mm; box-shadow: 0 10px 40px rgb(15 23 42 / .18); border-radius: 6px;
+    font-size: 10.5pt; line-height: 1.35; display: flex; flex-direction: column; }
+  .sheet-head { display: grid; grid-template-columns: 38mm 1fr; gap: 7mm; align-items: start;
+    border-bottom: 2px solid #4f46e5; padding-bottom: 5mm; }
+  .sheet-photo { width: 38mm; height: 38mm; border-radius: 4mm; object-fit: cover; background: #e2e8f0;
+    display: grid; place-items: center; font-size: 22pt; font-weight: 600; color: #475569; }
+  .sheet-club { font-size: 9pt; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #4f46e5; }
+  .sheet-name { font-size: 21pt; font-weight: 700; line-height: 1.1; margin: 1mm 0 0; }
+  .sheet-sub { color: #475569; margin-top: 1mm; }
+  .sheet-chips { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-top: 3mm; }
+  .sheet-chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: .2mm 2.5mm; font-size: 9pt; }
+  .sheet-section { margin-top: 5mm; break-inside: avoid; }
+  .sheet-section h2 { font-size: 9pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 1mm; margin-bottom: 2mm; }
+  .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 6mm; }
+  .sheet-kv dt { font-size: 8pt; color: #64748b; }
+  .sheet-kv dd { font-weight: 500; overflow-wrap: anywhere; }
+  .sheet-wide { grid-column: 1 / -1; }
+  .sheet-empty { color: #94a3b8; }
+  .sheet-sign { margin-top: auto; padding-top: 10mm; display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; font-size: 9pt; color: #475569; }
+  .sheet-sign div { border-top: 1px solid #94a3b8; padding-top: 1.5mm; }
+  .sheet-foot { margin-top: 4mm; font-size: 8pt; color: #94a3b8; display: flex; justify-content: space-between; }
+  @media print {
+    html, body { background: #fff !important; }
+    .sheet-toolbar { display: none !important; }
+    .sheet-page { width: auto; min-height: calc(297mm - 26mm); margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
+    .sheet-page + .sheet-page { break-before: page; }
+  }
+</style>
+{% endblock %}
+{% block body %}
+<div class="sheet-toolbar sticky top-0 z-20 mb-6 flex items-center gap-3 border-b border-black/5 bg-white/80 px-6 py-3 backdrop-blur-xl dark:border-white/8 dark:bg-surface-900/80">
+  <a class="btn btn-ghost" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("athletes.sheet.back") }}</a>
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.sheet.count", count=sheets|length) }}</p>
+  <button type="button" class="btn btn-primary ml-auto" data-print {% if sheets %}autofocus{% else %}disabled{% endif %}>{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</button>
+</div>
+<main id="main"{% if auto_print %} data-auto-print{% endif %}>
+{% if not sheets %}
+  <p class="p-10 text-center text-ink-500">{{ _("athletes.sheet.empty") }}</p>
+{% endif %}
+{% for s in sheets %}{% set v = s.v %}{% set a = s.a %}
+<article class="sheet-page" aria-label="{{ a.full_name }}">
+  <header class="sheet-head">
+    {% if v.photo_url %}<img class="sheet-photo" src="{{ v.photo_url }}" alt="{{ _('athletes.field.photo') }}: {{ a.full_name }}">
+    {% else %}<span class="sheet-photo" aria-hidden="true">{{ a.initials }}</span>{% endif %}
+    <div class="min-w-0">
+      <p class="sheet-club">{{ v.club.label if v.club else (club.name if club else "") }}</p>
+      <h1 class="sheet-name">{{ a.last_name }} {{ a.first_name }}{% if a.patronymic %} {{ a.patronymic }}{% endif %}</h1>
+      <p class="sheet-sub">
+        {{ fmt_date(a.birth_date) }} · {{ _("athletes.sheet.age", age=v.age) }}{% if a.sex %} · {{ _("athletes.sex." ~ a.sex) }}{% endif %}{% if v.minor %} · {{ _("athletes.minor") }}{% endif %}{% if a.nickname %} · «{{ a.nickname }}»{% endif %}
+      </p>
+      {% if v.chips %}<div class="sheet-chips">{% for c in v.chips %}<span class="sheet-chip">{{ c.label }}</span>{% endfor %}</div>{% endif %}
+    </div>
+  </header>
+
+  <section class="sheet-section">
+    <h2>{{ _("athletes.section.personal") }}</h2>
+    <dl class="sheet-grid">
+      {{ kv(_("athletes.field.status"), _("athletes.status." ~ a.status)) }}
+      {{ kv(_("athletes.field.joined_date"), fmt_date(a.joined_date) if a.joined_date else "") }}
+      {% if v.can_weight %}
+      {{ kv(_("athletes.field.current_weight"), _("athletes.kg", value=a.current_weight_kg) if a.current_weight_kg is not none else "") }}
+      {{ kv(_("athletes.field.weight_class_target"), a.weight_class_target) }}
+      {% endif %}
+    </dl>
+  </section>
+
+  {% if v.can_contacts %}
+  <section class="sheet-section">
+    <h2>{{ _("athletes.section.contacts") }}</h2>
+    <dl class="sheet-grid">
+      {{ kv(_("athletes.field.phone"), v.phone) }}
+      {{ kv(_("athletes.field.email"), a.email) }}
+      {{ kv(_("athletes.field.address"), a.address, wide=True) }}
+      {{ kv(_("athletes.field.emergency_name"), join([a.emergency_name, ("(" ~ a.emergency_relationship ~ ")") if a.emergency_relationship else ""])) }}
+      {{ kv(_("athletes.field.emergency_phone"), v.emergency_phone) }}
+    </dl>
+  </section>
+  {% endif %}
+
+  {% if v.can_identity %}
+  <section class="sheet-section">
+    <h2>{{ _("athletes.section.identity") }}</h2>
+    <dl class="sheet-grid">
+      {% if a.id_doc_type or a.id_doc_number %}
+      {{ kv(_("athletes.id_doc_type." ~ a.id_doc_type) if a.id_doc_type else _("athletes.field.id_doc_type"), join([a.id_doc_series, a.id_doc_number])) }}
+      {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on) if a.id_doc_issued_on else "") }}
+      {{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by, wide=True) }}
+      {% if a.id_doc_record_no %}{{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no) }}{% endif %}
+      {% if a.id_doc_valid_until %}{{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until)) }}{% endif %}
+      {% endif %}
+      {% if a.birth_cert_number %}
+      {{ kv(_("athletes.sheet.birth_cert"), join([a.birth_cert_series, a.birth_cert_number])) }}
+      {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on) if a.birth_cert_issued_on else "") }}
+      {% if a.birth_cert_issued_by %}{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by, wide=True) }}{% endif %}
+      {% endif %}
+      {{ kv(_("athletes.field.tax_number"), a.tax_number) }}
+      {{ kv(_("athletes.identity.sport_passport"), join([a.sport_passport_number, ("(" ~ fmt_date(a.sport_passport_issued_on) ~ ")") if a.sport_passport_issued_on else ""])) }}
+    </dl>
+  </section>
+  {% endif %}
+
+  {% if v.can_documents and v.minor %}
+  <section class="sheet-section">
+    <h2>{{ _("athletes.section.consent") }}</h2>
+    <dl class="sheet-grid">
+      {{ kv(_("athletes.field.consent_given"), _("common.yes") if a.consent_given else _("athletes.consent_missing")) }}
+      {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date) if a.consent_date else "") }}
+    </dl>
+  </section>
+  {% endif %}
+
+  {% for section, rows in s.sections %}
+  <section class="sheet-section" data-sheet-section="{{ section.key }}">
+    <h2>{{ _(section.label_key) }}</h2>
+    <dl class="sheet-grid">
+      {% for r in rows %}{{ kv(r.label, r.value, wide=r.wide) }}{% endfor %}
+    </dl>
+  </section>
+  {% endfor %}
+
+  {% if v.can_notes and a.notes %}
+  <section class="sheet-section">
+    <h2>{{ _("athletes.field.notes") }}</h2>
+    <p class="whitespace-pre-line">{{ a.notes }}</p>
+  </section>
+  {% endif %}
+
+  <div class="sheet-sign">
+    <div>{{ _("athletes.sheet.sign_coach") }}</div>
+    <div>{{ _("athletes.sheet.sign_athlete") }}</div>
+  </div>
+  <p class="sheet-foot"><span>{{ _("app.name") }}</span><span>{{ _("athletes.sheet.printed", date=fmt_date(printed_on)) }}</span></p>
+</article>
+{% endfor %}
+</main>
+{% endblock %}

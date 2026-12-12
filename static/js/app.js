@@ -36,6 +36,11 @@
     window.dispatchEvent(new CustomEvent("app:toast", { detail: e.detail }));
   });
 
+  // Printable sheets opened with ?print=1 open the print dialog once loaded.
+  window.addEventListener("load", function () {
+    if (document.querySelector("[data-auto-print]")) window.print();
+  });
+
   // ---- Theme toggle ------------------------------------------------------------------
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-print]")) { window.print(); return; }

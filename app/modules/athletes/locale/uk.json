@@ -317,5 +317,16 @@
   "athletes.sharing.error.targets": "Оберіть хоча б один клуб",
   "athletes.sharing.error.fields": "Оберіть хоча б одне поле",
   "athletes.sharing.error.athletes": "Оберіть спортсменів або увімкніть «Увесь клуб»",
-  "athletes.sharing.error.athlete_club": "Можна надати лише спортсменів обраного клубу"
+  "athletes.sharing.error.athlete_club": "Можна надати лише спортсменів обраного клубу",
+  "athletes.sheet.title": "Аркуш спортсмена",
+  "athletes.sheet.back": "Назад",
+  "athletes.sheet.count": "Аркушів для друку: {count}",
+  "athletes.sheet.empty": "Немає спортсменів для друку.",
+  "athletes.sheet.age": "{age} р.",
+  "athletes.sheet.birth_cert": "Свідоцтво про народження",
+  "athletes.sheet.sign_coach": "Підпис тренера / печатка клубу",
+  "athletes.sheet.sign_athlete": "Підпис спортсмена (батьків / опікуна)",
+  "athletes.sheet.printed": "Надруковано {date}",
+  "athletes.sheet.open": "Аркуш для друку (A4)",
+  "athletes.sheet.print_selected": "Друк аркушів"
 }
