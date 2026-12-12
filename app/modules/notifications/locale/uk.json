@@ -27,6 +27,7 @@
   "notifications.kind.membership_debt": "Борг за абонементом",
   "notifications.kind.custom": "Власне нагадування",
   "notifications.kind.result_added": "Привітання з медаллю",
+  "notifications.kind.team_departure": "Виїзд команди на змагання",
   "notifications.kind.test": "Тестове повідомлення",
 
   "notifications.kind_hint.tournament_upcoming": "За N днів до початку турніру.",
@@ -36,6 +37,7 @@
   "notifications.kind_hint.membership_expiring": "За N днів до закінчення поточного абонемента (крім заморожених).",
   "notifications.kind_hint.membership_debt": "Через N днів після початку абонемента, якщо його не сплачено повністю.",
   "notifications.kind_hint.custom": "Ваш текст у вказану дату (або за N днів до неї).",
+  "notifications.kind_hint.team_departure": "За N днів до дати початку виїзду команди (крім скасованих і завершених).",
   "notifications.kind_hint.result_added": "Одразу після внесення результату з 1–3 місцем. Час і «днів до» не застосовуються.",
 
   "notifications.channel.in_app": "У застосунку",
@@ -185,6 +187,12 @@
   "notifications.msg.in_days.many": "через {n} днів",
   "notifications.msg.birthday.title": "🎂 День народження: {name}",
   "notifications.msg.birthday.age": "Виповнюється {age}.",
+  "notifications.msg.team.title": "🚌 Виїзд: {name}",
+  "notifications.msg.team.body": "Початок {date},",
+  "notifications.msg.team.departure": "Відправлення: {at}.",
+  "notifications.msg.team.members.one": "У складі {n} спортсмен.",
+  "notifications.msg.team.members.few": "У складі {n} спортсмени.",
+  "notifications.msg.team.members.many": "У складі {n} спортсменів.",
   "notifications.msg.tournament.title": "🏆 Турнір: {name}",
   "notifications.msg.tournament.body": "Початок {date},",
   "notifications.msg.tournament.registered.one": "Заявлено {n} спортсмена.",

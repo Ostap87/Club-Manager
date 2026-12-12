@@ -118,7 +118,19 @@ docker image prune -f
 ```
 
 Pin a version in production with `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.2.3`
-instead of `latest`; `edge` follows the `main` branch.
+instead of `latest`; `edge` follows the `main` branch. `latest` is published only
+together with a version tag (`v*`); before the first release use `edge`.
+
+**Rolling back to the previous image.** An older image cannot start on a database that a
+newer image has already migrated (its start-up `db upgrade` fails). Restore the backup
+made before the update first, with a one-off container, then start:
+
+```bash
+docker compose stop
+# set SCM_IMAGE in .env back to the previous tag
+docker compose run --rm app python -m app.cli backup restore <backup>.zip --yes
+docker compose up -d
+```
 
 ---
 

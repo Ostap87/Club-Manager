@@ -393,8 +393,7 @@
   }
   .nav-link-active svg { @apply text-accent-600 dark:text-accent-300; }
   .tabs {
-    @apply mb-6 flex gap-1 overflow-x-auto overflow-y-hidden rounded-2xl bg-black/4 p-1 dark:bg-white/5;
-    scrollbar-width: none;
+    @apply mb-6 flex flex-wrap gap-1 rounded-2xl bg-black/4 p-1 dark:bg-white/5;
   }
   .tab {
     @apply inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium whitespace-nowrap

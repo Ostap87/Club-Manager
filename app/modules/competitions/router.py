@@ -13,12 +13,14 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
 from app.modules.athletes.service import DisciplineService
+from app.modules.competitions.extensions import TOURNAMENT_SECTION, TournamentSection
 from app.modules.competitions.models import (
     Registration,
     RegistrationStatus,
@@ -177,6 +179,18 @@ async def tournament_create(
     )
 
 
+def _sections(db: Session, ctx: ClubContext, perms: Any, t: Tournament) -> list[Any]:
+    access = ModuleAccess(db, ctx.club_id)
+    out = [
+        (item, item.context(db, ctx, t))
+        for module, item in registry.extensions(TOURNAMENT_SECTION)
+        if isinstance(item, TournamentSection)
+        and access.is_enabled(module, ctx.actor.role)
+        and perms.can_read(item.resource)
+    ]
+    return sorted(out, key=lambda x: x[0].order)
+
+
 def _detail_page(
     page: Any, db: Session, ctx: ClubContext, perms: Any, t: Tournament, errors: dict[str, str]
 ) -> Response:
@@ -200,11 +214,13 @@ def _detail_page(
     )
     today = date.today()
     common = _form_common(db, ctx)
+    sections = _sections(db, ctx, perms, t)
     db.commit()
     return page.render(
         "competitions/tournament.html",
         status_code=422 if errors else 200,
         t=t,
+        sections=sections,
         regs=regs if show_results else [],
         results=results if show_results else [],
         summary=summarize(results),

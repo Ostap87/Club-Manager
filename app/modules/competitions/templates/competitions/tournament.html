@@ -193,6 +193,13 @@
       {% endif %}
     </section>
 
+    {% for section, sctx in sections %}
+    <section id="{{ section.key }}" class="card p-5 print:hidden" aria-labelledby="sec-{{ section.key }}">
+      <h2 id="sec-{{ section.key }}" class="card-title mb-4">{{ icon(section.icon, "size-5") }}{{ _(section.label_key) }}</h2>
+      {% with ctx = sctx %}{% include section.template %}{% endwith %}
+    </section>
+    {% endfor %}
+
     {% if can_write %}
     <details class="card p-5 print:hidden"{% if errors %} open{% endif %}>
       <summary class="card-title cursor-pointer list-none">{{ icon("pencil", "size-5") }}{{ _("competitions.tournament.edit") }}</summary>

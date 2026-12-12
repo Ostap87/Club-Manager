@@ -26,6 +26,7 @@ class RuleKind(StrEnum):
     MEMBERSHIP_DEBT = "membership_debt"
     CUSTOM = "custom"
     RESULT_ADDED = "result_added"  # event-driven: congratulate on a medal
+    TEAM_DEPARTURE = "team_departure"
 
 
 class Channel(StrEnum):

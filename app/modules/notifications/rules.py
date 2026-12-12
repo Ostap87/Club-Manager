@@ -30,6 +30,7 @@ SOURCE_MODULE: dict[str, str] = {
     RuleKind.MEMBERSHIP_EXPIRING: "membership",
     RuleKind.MEMBERSHIP_DEBT: "membership",
     RuleKind.RESULT_ADDED: "competitions",
+    RuleKind.TEAM_DEPARTURE: "teams",
 }
 KINDS = tuple(k.value for k in RuleKind)
 # Kinds whose items concern a particular athlete (visibility applies per recipient).
@@ -55,6 +56,7 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     RuleKind.MEMBERSHIP_EXPIRING: (_CORE, "membership"),
     RuleKind.MEMBERSHIP_DEBT: (_CORE, "membership", "membership.payment"),
     RuleKind.RESULT_ADDED: (_CORE, "athlete.results"),
+    RuleKind.TEAM_DEPARTURE: ("team",),
     RuleKind.CUSTOM: (),
 }
 
@@ -68,6 +70,7 @@ class Item:
     athlete_id: str | None = None
     member_club_id: str | None = None  # of the athlete; None = not athlete data
     path: str | None = None  # deep link inside the app
+    admins_only: bool = False  # no member club to check a coach against
 
 
 def source_available(session: Session, club_id: str, kind: str) -> bool:
@@ -327,6 +330,58 @@ def _membership_debt(
     return items
 
 
+def _team_departure(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
+    from app.modules.teams.models import MemberStatus, Team, TeamLeg, TeamMember, TeamStatus
+
+    stmt = select(Team).where(
+        Team.club_id == rule.club_id,
+        Team.deleted_at.is_(None),
+        Team.starts_on == target,
+        Team.status.not_in((TeamStatus.CANCELLED.value, TeamStatus.FINISHED.value)),
+    )
+    if rule.member_club_id:
+        stmt = stmt.where(Team.member_club_id == rule.member_club_id)
+    if rule.discipline_id:
+        stmt = stmt.where(Team.discipline_id == rule.discipline_id)
+    items = []
+    for team in session.scalars(stmt):
+        assert team.starts_on is not None
+        going = session.scalar(
+            select(func.count(TeamMember.id)).where(
+                TeamMember.team_id == team.id,
+                TeamMember.deleted_at.is_(None),
+                TeamMember.status.not_in(
+                    (MemberStatus.DECLINED.value, MemberStatus.WITHDRAWN.value)
+                ),
+            )
+        )
+        departure = session.scalar(
+            select(func.min(TeamLeg.starts_at)).where(
+                TeamLeg.team_id == team.id, TeamLeg.deleted_at.is_(None)
+            )
+        )
+        items.append(
+            Item(
+                entity_type="team",
+                entity_id=team.id,
+                occasion=team.starts_on,
+                context={
+                    "name": team.name,
+                    "on": team.starts_on,
+                    "destination": team.destination or "",
+                    "days": (team.starts_on - today).days,
+                    "members": int(going or 0),
+                    "departure": departure.strftime("%d.%m.%Y %H:%M") if departure else "",
+                },
+                # Coaches receive it only for teams of their own member clubs.
+                member_club_id=team.member_club_id,
+                admins_only=team.member_club_id is None,
+                path=f"/teams/{team.id}",
+            )
+        )
+    return items
+
+
 def _custom(_session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
     if rule.custom_date is None or rule.custom_date != target:
         return []
@@ -352,6 +407,7 @@ EVALUATORS: dict[str, Callable[[Session, ReminderRule, date, date], list[Item]]]
     RuleKind.MEMBERSHIP_EXPIRING: _membership_expiring,
     RuleKind.MEMBERSHIP_DEBT: _membership_debt,
     RuleKind.CUSTOM: _custom,
+    RuleKind.TEAM_DEPARTURE: _team_departure,
 }
 
 
