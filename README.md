@@ -106,8 +106,10 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 `/api/v1/medical`.
 
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
-`MembershipExpiring` / `MedicalCertExpiring` once per item. Both run daily through the core job scheduler
-(python -m app.cli jobs list, jobs run medical.daily_check).
+`MembershipExpiring` / `MedicalCertExpiring` once per item. Both run as scheduled jobs
+every day in `GARDA_TIMEZONE`: `membership.daily_check` at 06:10 and
+`medical.daily_check` at 06:15. To run one by hand: `python -m app.cli jobs run
+membership.daily_check` (see `jobs list` for all jobs).
 
 ## Printable athlete sheet
 
