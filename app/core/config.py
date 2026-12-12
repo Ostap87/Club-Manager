@@ -18,6 +18,7 @@ DEFAULT_MODULES = [
     "app.modules.sport",
     "app.modules.regalia",
     "app.modules.competitions",
+    "app.modules.insurance",
 ]
 
 

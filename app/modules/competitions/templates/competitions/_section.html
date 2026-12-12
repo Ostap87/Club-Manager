@@ -71,7 +71,7 @@
           {% if r.weight_class %}<span class="text-ink-500"> · {{ r.weight_class }}</span>{% endif %}
         </span>
         <span class="badge {% if r.status == 'confirmed' %}badge-success{% elif r.status == 'withdrawn' %}badge-muted{% else %}badge-accent{% endif %}">{{ _("competitions.status." ~ r.status) }}</span>
-        {% for w in ctx.warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ w }}</span>{% endfor %}
+        {% for w in ctx.warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
         {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
       </summary>
       {% if ctx.edit_decision != "deny" and not a.deleted_at %}

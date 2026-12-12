@@ -39,5 +39,6 @@
   "reports.template.delete": "Видалити шаблон",
   "reports.template.delete_confirm": "Видалити шаблон «{name}»?",
   "reports.error.name_required": "Вкажіть назву шаблону",
-  "reports.error.name_too_long": "Назва задовга (максимум 120 символів)"
+  "reports.error.name_too_long": "Назва задовга (максимум 120 символів)",
+  "entity.report_template": "Шаблон звіту"
 }

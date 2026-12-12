@@ -1,0 +1,285 @@
+"""Insurance: profile section, policies overview page, dashboard widget, scans and API."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import date
+from typing import Annotated, Any
+
+from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile as StarletteUpload
+
+from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.storage import StorageDep, file_response
+from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.models import Athlete, AthleteStatus
+from app.modules.athletes.record_routes import form_values, mount_record_routes
+from app.modules.athletes.records import Saved
+from app.modules.insurance.models import InsurancePolicy
+from app.modules.insurance.schemas import InsuranceIn, InsuranceOut
+from app.modules.insurance.service import (
+    EXPIRING_DAYS,
+    INSURANCE,
+    STATUS_BADGE,
+    InsuranceService,
+    InsuranceStatus,
+    athlete_status,
+    insurance_service,
+    policies_by_athlete,
+    policy_status,
+)
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["insurance"])
+
+ANCHOR = "insurance"
+WIDGET_LIMIT = 6
+FILTERS = ("all", "valid", "expiring", "expired", "none")
+
+
+def _svc(db: Session, ctx: ClubContext) -> InsuranceService:
+    return insurance_service(db, ctx)
+
+
+# ---- profile section ------------------------------------------------------------------
+
+
+def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
+    svc = _svc(session, ctx)
+    today = date.today()
+    policies = svc.for_athlete(athlete)
+    status, current = athlete_status(policies, today)
+    can_tournaments = svc.perms.can_read("tournament")
+    return {
+        "policies": policies,
+        "status": status.value,
+        "current": current,
+        "statuses": {p.id: policy_status(p, today).value for p in policies},
+        "badges": {s.value: b for s, b in STATUS_BADGE.items()},
+        "tournaments": svc.tournaments() if can_tournaments else [],
+        "show_tournament_links": can_tournaments,
+        "decision": svc.decision("create").value,
+        "edit_decision": svc.decision("update").value,
+        "can_upload": svc.can_upload(),
+    }
+
+
+# ---- overview page and widget ---------------------------------------------------------
+
+
+def _overview(session: Session, ctx: ClubContext, today: date) -> list[dict[str, Any]]:
+    """One row per visible active athlete with their overall insurance status."""
+    svc = _svc(session, ctx)
+    athletes = list(
+        svc.athletes.list(
+            svc.athletes.query()
+            .where(Athlete.status == AthleteStatus.ACTIVE.value)
+            .order_by(Athlete.sort_name)
+        )
+    )
+    by_athlete = policies_by_athlete(session, ctx, [a.id for a in athletes])
+    rows = []
+    for a in athletes:
+        status, policy = athlete_status(by_athlete.get(a.id, []), today)
+        rows.append({"a": a, "status": status.value, "policy": policy})
+    return rows
+
+
+@web.get("/insurance")
+def insurance_page(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    status: Annotated[str, Query()] = "all",
+) -> Response:
+    svc = _svc(db, ctx)
+    svc.perms.require(f"{INSURANCE}.read")
+    today = date.today()
+    rows = _overview(db, ctx, today)
+    counts = {s: 0 for s in FILTERS}
+    counts["all"] = len(rows)
+    for r in rows:
+        key = "valid" if r["status"] == InsuranceStatus.UPCOMING.value else r["status"]
+        counts[key] = counts.get(key, 0) + 1
+    if status not in FILTERS:
+        status = "all"
+    if status != "all":
+        rows = [
+            r
+            for r in rows
+            if r["status"] == status
+            or (status == "valid" and r["status"] == InsuranceStatus.UPCOMING.value)
+        ]
+    db.commit()
+    return page.render(
+        "insurance/list.html",
+        rows=rows,
+        counts=counts,
+        filters=FILTERS,
+        current=status,
+        badges={s.value: b for s, b in STATUS_BADGE.items()},
+        today=today,
+        expiring_days=EXPIRING_DAYS,
+    )
+
+
+def expiry_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
+    today = date.today()
+    everyone = _overview(db, ctx, today)
+    rows = [
+        r
+        for r in everyone
+        if r["status"] in (InsuranceStatus.EXPIRING.value, InsuranceStatus.EXPIRED.value)
+    ]
+    for r in rows:
+        r["days"] = (r["policy"].valid_until - today).days
+    # Still-valid soonest first, then the most recently expired.
+    rows.sort(key=lambda r: (r["days"] < 0, abs(r["days"])))
+    missing = sum(1 for r in everyone if r["status"] == "none")
+    return {
+        "rows": rows[:WIDGET_LIMIT],
+        "more": max(0, len(rows) - WIDGET_LIMIT),
+        "missing": missing,
+        "days": EXPIRING_DAYS,
+    }
+
+
+# ---- scans ----------------------------------------------------------------------------
+
+
+async def _upload(request: Request, name: str = "scan") -> bytes | None:
+    up = (await request.form()).get(name)
+    if isinstance(up, StarletteUpload) and up.filename:
+        return (await up.read()) or None
+    return None
+
+
+def _back(athlete_id: str, kind: str, key: str) -> Response:
+    return redirect(f"/athletes/{athlete_id}#{ANCHOR}", flash=(kind, key))
+
+
+@web.post("/athletes/{athlete_id}/insurance")
+async def insurance_web_create(
+    athlete_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    """Add a policy; an attached scan is stored only when the actor writes directly."""
+    svc = _svc(db, ctx)
+    a = svc.athlete(athlete_id)
+    form = await request.form()
+    data = await _upload(request)
+    try:
+        saved: Saved[InsurancePolicy] = svc.create(a, form_values(form))
+        if data and saved.record is not None:
+            svc.attach_scan(saved.record, data, storage, max_mb=settings.max_upload_mb)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _back(a.id, "error", next(iter(exc.errors.values())))
+    db.commit()
+    if saved.proposed:
+        return _back(a.id, "info", "athletes.flash.proposed")
+    return _back(a.id, "success", "insurance.flash.saved")
+
+
+@web.post("/athletes/{athlete_id}/insurance/{record_id}/scan")
+async def insurance_web_scan(
+    athlete_id: str,
+    record_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx)
+    a = svc.athlete(athlete_id)
+    obj = svc.get(record_id, a)
+    data = await _upload(request)
+    if not data:
+        return _back(a.id, "error", "insurance.error.no_file")
+    try:
+        svc.attach_scan(obj, data, storage, max_mb=settings.max_upload_mb)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _back(a.id, "error", next(iter(exc.errors.values())))
+    db.commit()
+    return _back(a.id, "success", "insurance.flash.scan_saved")
+
+
+@web.get("/athletes/{athlete_id}/insurance/{record_id}/scan")
+def insurance_scan_download(
+    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep
+) -> Response:
+    svc = _svc(db, ctx)
+    svc.perms.require(f"{INSURANCE}.read")
+    obj = svc.get(record_id, svc.athlete(athlete_id))
+    ext = (obj.scan_key or "").rsplit(".", 1)[-1]
+    return file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+
+
+# ---- API ------------------------------------------------------------------------------
+
+
+def _out(p: InsurancePolicy) -> Mapping[str, Any]:
+    return {
+        "id": p.id,
+        "athlete_id": p.athlete_id,
+        "provider": p.provider,
+        "policy_number": p.policy_number,
+        "valid_from": p.valid_from,
+        "valid_until": p.valid_until,
+        "tournament_id": p.tournament_id,
+        "notes": p.notes,
+        "status": policy_status(p).value,
+        "has_scan": bool(p.scan_key),
+    }
+
+
+@api.put(
+    "/athletes/{athlete_id}/insurance/{record_id}/scan",
+    response_model=InsuranceOut,
+    responses={403: {"description": "Direct write level required"}},
+)
+async def insurance_api_scan(
+    athlete_id: str,
+    record_id: str,
+    file: Annotated[UploadFile, File()],
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx)
+    obj = svc.get(record_id, svc.athlete(athlete_id))
+    svc.attach_scan(obj, await file.read(), storage, max_mb=settings.max_upload_mb)
+    db.commit()
+    return JSONResponse(InsuranceOut.model_validate(_out(obj)).model_dump(mode="json"))
+
+
+@api.get("/athletes/{athlete_id}/insurance/{record_id}/scan", include_in_schema=True)
+def insurance_api_scan_download(
+    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep
+) -> Response:
+    return insurance_scan_download(athlete_id, record_id, db, ctx, storage)
+
+
+mount_record_routes(
+    web,
+    api,
+    path="insurance",
+    factory=_svc,
+    anchor=ANCHOR,
+    flash_prefix="insurance",
+    schema_in=InsuranceIn,
+    schema_out=InsuranceOut,
+    out=_out,
+    tag="insurance",
+)

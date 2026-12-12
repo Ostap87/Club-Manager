@@ -102,5 +102,9 @@
   "color.white": "Білий",
   "color.brown": "Коричневий",
   "color.black": "Чорний",
-  "color.yellow": "Жовтий"
+  "color.yellow": "Жовтий",
+  "entity.federation": "Федерація",
+  "entity.sport_rank": "Ранг / розряд",
+  "entity.weight_category": "Вагова категорія",
+  "entity.federation_membership": "Членство у федерації"
 }

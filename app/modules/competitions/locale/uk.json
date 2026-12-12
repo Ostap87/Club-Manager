@@ -157,5 +157,8 @@
   "competitions.month_short.9": "вер",
   "competitions.month_short.10": "жов",
   "competitions.month_short.11": "лис",
-  "competitions.month_short.12": "гру"
+  "competitions.month_short.12": "гру",
+  "entity.tournament": "Турнір",
+  "entity.tournament_registration": "Реєстрація на турнір",
+  "entity.competition_result": "Результат змагань"
 }

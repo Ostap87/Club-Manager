@@ -1,0 +1,72 @@
+"""Insurance module: athletes' insurance policies (annual or bought for one competition),
+policy scans, expiry status, a warning when an athlete is registered for a tournament
+without cover, and an expiry widget on the dashboard."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import ProfileSection
+from app.modules.athletes.records import RecordChangeHandler
+from app.modules.competitions.service import RegistrationCheck
+from app.modules.insurance.reports import EXTENSION
+from app.modules.insurance.router import api, expiry_widget, profile_context, web
+from app.modules.insurance.seed import seed
+from app.modules.insurance.service import (
+    INSURANCE,
+    insurance_service,
+    registration_check,
+    tournament_label,
+)
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="insurance",
+    label_key="module.insurance",
+    package_dir=Path(__file__).parent,
+    resources=[Resource(INSURANCE, "perm.athlete.insurance", "insurance", exportable=True)],
+    nav=[NavItem("nav.insurance", "/insurance", "shield", f"{INSURANCE}.read", order=65)],
+    widgets=[
+        DashboardWidget(
+            key="insurance_expiry",
+            template="insurance/_widget.html",
+            context=expiry_widget,
+            permission=f"{INSURANCE}.read",
+            order=55,
+        )
+    ],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.insurance.models",
+    depends_on=["athletes", "competitions"],
+    seed=seed,
+    extensions={
+        "change.handler": [
+            RecordChangeHandler(
+                insurance_service,
+                "insurance_policy",
+                "insurance.entity.insurance_policy",
+                "insurance.field",
+                "insurance",
+                {"tournament_id": tournament_label},
+            )
+        ],
+        "report.extension": [EXTENSION],
+        "athlete.profile_section": [
+            ProfileSection(
+                key="insurance",
+                label_key="insurance.section",
+                template="insurance/_section.html",
+                context=profile_context,
+                resource=INSURANCE,
+                icon="shield",
+                order=70,
+            )
+        ],
+        "tournament.registration_check": [RegistrationCheck(INSURANCE, registration_check)],
+    },
+)

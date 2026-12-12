@@ -43,5 +43,7 @@
   "regalia.report.belt": "Пояс БЖЖ",
   "regalia.report.belt_since": "Дата поясу",
   "regalia.report.stripe_since": "Дата смужки",
-  "regalia.report.sport_ranks": "Розряди"
+  "regalia.report.sport_ranks": "Розряди",
+  "entity.rank_award": "Пояс / розряд",
+  "entity.athlete_title": "Титул / нагорода"
 }
