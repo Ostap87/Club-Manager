@@ -14,6 +14,10 @@ Planned for v1.0.0:
 
 ### Added
 
+- First-run setup at `/setup`: a fresh installation asks for a one-time setup
+  code (server log / `data/setup-code`), the club name and the club manager.
+- "Перші кроки" checklist on the dashboard for new clubs (coaches,
+  disciplines, athletes), dismissible by an administrator.
 - Crawl test that visits every page with demo data and fails on server errors
   or missing translation keys.
 - Guard test that forbids inline `on*=` event handlers in templates (they are

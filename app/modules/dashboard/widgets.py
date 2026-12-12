@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.core.backup import current_health
 from app.core.context import ClubContext
-from app.core.models import AuditLog, Role, User, UserClub
+from app.core.db import Base
+from app.core.models import AuditLog, Club, Role, User, UserClub
+from app.core.modules.registry import ModuleAccess
 
 
 def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
@@ -42,3 +44,46 @@ def last_backup(_db: Session, ctx: ClubContext) -> dict[str, Any]:
     if not ctx.actor.is_superadmin:
         return {}
     return {"health": current_health()}
+
+
+ONBOARDING_DISMISSED = "onboarding_dismissed"
+
+
+def _club_rows(db: Session, table_name: str, club_id: str) -> int:
+    """Live rows of a module table for the club; the dashboard never imports modules."""
+    table = Base.metadata.tables.get(table_name)
+    if table is None:
+        return 0
+    query = select(func.count()).select_from(table).where(table.c.club_id == club_id)
+    if "deleted_at" in table.c:
+        query = query.where(table.c.deleted_at.is_(None))
+    return db.scalar(query) or 0
+
+
+def first_steps(db: Session, ctx: ClubContext) -> dict[str, Any]:
+    """Checklist for a new club: hidden once dismissed or when every step is done."""
+    club = db.get(Club, ctx.club_id)
+    if club is None or (club.settings or {}).get(ONBOARDING_DISMISSED):
+        return {}
+    access = ModuleAccess(db, ctx.club_id)
+    coaches = team(db, ctx)["coaches"]
+    steps = [
+        {"key": "club", "href": None, "done": True},
+        {"key": "coaches", "href": "/admin/users", "done": coaches > 0},
+    ]
+    if access.is_enabled("athletes"):
+        steps += [
+            {
+                "key": "disciplines",
+                "href": "/admin/disciplines",
+                "done": _club_rows(db, "discipline", ctx.club_id) > 0,
+            },
+            {
+                "key": "athletes",
+                "href": "/athletes/new",
+                "done": _club_rows(db, "athlete", ctx.club_id) > 0,
+            },
+        ]
+    if all(s["done"] for s in steps):
+        return {}
+    return {"steps": steps, "done": sum(1 for s in steps if s["done"])}

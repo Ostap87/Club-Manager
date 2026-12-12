@@ -15,6 +15,14 @@ module = ModuleSpec(
     toggleable=False,
     widgets=[
         DashboardWidget(
+            key="first_steps",
+            template="dashboard/_first_steps.html",
+            context=widgets.first_steps,
+            admin_only=True,
+            order=-100,
+            width=3,
+        ),
+        DashboardWidget(
             key="recent_changes",
             template="dashboard/_recent_changes.html",
             context=widgets.recent_changes,
