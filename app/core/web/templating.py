@@ -99,6 +99,13 @@ def _pending_changes(db: Session, actor: Actor) -> int:
     return int(db.scalar(stmt) or 0)
 
 
+def nav_active(path: str, href: str) -> bool:
+    """Whole-segment prefix match, so "/me" is not active on "/medical"."""
+    if path == href:
+        return True
+    return href != "/" and path.startswith(href.rstrip("/") + "/")
+
+
 def build_nav(
     db: Session, actor: Actor, perms: PermissionService, t: Translator, path: str
 ) -> list[NavEntry]:
@@ -119,7 +126,7 @@ def build_nav(
             t.gettext(i.label_key),
             i.href,
             i.icon,
-            path == i.href or (i.href != "/" and path.startswith(i.href)),
+            nav_active(path, i.href),
         )
         for i in sorted(items, key=lambda i: i.order)
     ]

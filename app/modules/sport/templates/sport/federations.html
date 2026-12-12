@@ -63,7 +63,7 @@
         {% for d in disciplines if d.code in f.discipline_codes %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
       </span>
       <span class="badge {{ 'badge-success' if f.scope == 'national' else 'badge-muted' }}">{{ _("sport.scope." ~ f.scope) }}</span>
-      {% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="text-ink-400 hover:text-accent-600" title="{{ f.url }}" onclick="event.stopPropagation()">{{ icon("external", "size-4") }}</a>{% endif %}
+      {% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="text-ink-400 hover:text-accent-600" title="{{ f.url }}" x-data @click.stop>{{ icon("external", "size-4") }}</a>{% endif %}
       <span class="text-ink-400 transition group-open:rotate-90">{{ icon("chevron-right", "size-4") }}</span>
     </summary>
     <form method="post" action="/admin/federations/{{ f.id }}" class="border-t border-black/5 bg-black/[0.015] px-5 py-4 dark:border-white/8 dark:bg-white/[0.02]">

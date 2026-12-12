@@ -21,17 +21,17 @@
 {% endif %}
 
 <div class="mb-4 flex flex-wrap items-end gap-3">
-  <form method="get" class="flex flex-wrap items-end gap-3">
+  <form method="get" class="flex flex-wrap items-end gap-3" x-data @change="$el.requestSubmit()">
     <div>
       <label class="label" for="flt-d">{{ _("sport.field.discipline") }}</label>
-      <select class="input" id="flt-d" name="discipline" onchange="this.form.submit()">
+      <select class="input" id="flt-d" name="discipline">
         <option value="">{{ _("common.all") }}</option>
         {% for d in disciplines %}<option value="{{ d.id }}"{% if discipline == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
       </select>
     </div>
     <div>
       <label class="label" for="flt-f">{{ _("sport.field.federation") }}</label>
-      <select class="input" id="flt-f" name="federation" onchange="this.form.submit()">
+      <select class="input" id="flt-f" name="federation">
         <option value="">{{ _("common.all") }}</option>
         {% for f in federations %}<option value="{{ f.id }}"{% if federation == f.id %} selected{% endif %}>{{ f.short_name }}</option>{% endfor %}
       </select>

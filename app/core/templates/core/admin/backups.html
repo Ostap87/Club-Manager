@@ -25,7 +25,7 @@
       </div>
       <div class="stat">
         <dt class="stat-label">{{ _("backup.status.duration") }}</dt>
-        <dd class="text-sm font-medium tabular-nums">{% if st.duration_seconds is not none %}{{ _("backup.seconds", n=st.duration_seconds) }}{% else %}—{% endif %}</dd>
+        <dd class="text-sm font-medium tabular-nums">{% if st.duration_seconds is number %}{{ _("backup.seconds", n=st.duration_seconds) }}{% else %}—{% endif %}</dd>
       </div>
     </dl>
     {% if health.level == "error" and st.error %}
