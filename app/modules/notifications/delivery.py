@@ -52,6 +52,7 @@ from app.modules.notifications.settings import NotifySettings
 log = logging.getLogger("garda.notifications")
 
 MODULE = "notifications"
+RESOURCE = "notification"  # same as service.NOTIFICATION (service imports this module)
 BACKOFF_MINUTES = (1, 5, 30, 120, 720)
 STUCK_AFTER = timedelta(minutes=15)
 TELEGRAM_OFFSET_KEY = "telegram_offset"
@@ -160,8 +161,48 @@ def user_recipients(session: Session, club_id: str, user_id: str, kind: str) -> 
     ]
 
 
+def rule_owner_ok(session: Session, rule: ReminderRule) -> bool:
+    """Whether the user who last saved the rule may still send what it sends.
+
+    The rule form validates kind, member club and destinations against its author only
+    when it is saved, so this repeats those checks for a coach-authored rule every time it
+    fires: a coach who lost a club, the permission or the account stops broadcasting.
+    """
+    owner = rule.updated_by or rule.created_by
+    if owner is None:
+        return True  # created by the system (CLI, seed)
+    role = member_role(session, rule.club_id, owner)
+    if role == Role.ADMIN:
+        return True
+    if role != Role.COACH:
+        return False
+    perms = PermissionService(session, Actor(owner, None, rule.club_id, role))
+    if not perms.can_read(RESOURCE):
+        return False
+    if not kind_readable(session, rule.club_id, owner, role, rule.kind):
+        return False
+    clubs = coach_clubs(session, owner)
+    if rule.member_club_id is None or rule.member_club_id not in clubs:
+        return False
+    if rule.destination_ids:
+        allowed = set(
+            session.scalars(
+                select(NotificationDestination.id).where(
+                    NotificationDestination.id.in_(rule.destination_ids),
+                    NotificationDestination.member_club_id.in_(clubs),
+                )
+            )
+        )
+        if not set(rule.destination_ids) <= allowed:
+            return False
+    return True
+
+
 def recipients_for(session: Session, rule: ReminderRule) -> list[Recipient]:
     out: list[Recipient] = []
+    if not rule_owner_ok(session, rule):
+        log.warning("Reminder rule %s skipped: its author lost the required access", rule.id)
+        return out
     if rule.destination_ids:
         for d in session.scalars(
             select(NotificationDestination).where(
@@ -327,6 +368,30 @@ def _message(d: Delivery, settings: NotifySettings, label: str) -> OutgoingMessa
     )
 
 
+def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool:
+    """Re-check right before sending: access may have been revoked after queueing."""
+    if d.rule_id is not None:
+        if d.rule_id not in rules:
+            rule = session.get(ReminderRule, d.rule_id)
+            rules[d.rule_id] = (
+                rule is not None
+                and rule.deleted_at is None
+                and rule.enabled
+                and rule_owner_ok(session, rule)
+            )
+        if not rules[d.rule_id]:
+            return False
+    if d.recipient_user_id is not None:
+        role = member_role(session, d.club_id, d.recipient_user_id)
+        if role is None:
+            return False
+        if role == Role.COACH and not kind_readable(
+            session, d.club_id, d.recipient_user_id, role, d.kind
+        ):
+            return False
+    return True
+
+
 def dispatch(
     session: Session,
     settings: NotifySettings,
@@ -341,7 +406,7 @@ def dispatch(
     now = now or utcnow()
     channels = channels or channels_for(session, settings, env)
     label = get_translator(lang).gettext("notifications.msg.open")
-    stats = {"sent": 0, "failed": 0}
+    stats = {"sent": 0, "failed": 0, "cancelled": 0}
     # Recover deliveries left "sending" by a crashed worker.
     session.execute(
         update(Delivery)
@@ -363,9 +428,17 @@ def dispatch(
         .limit(settings.batch_size)
     ).all()
     enabled: dict[str, bool] = {}
+    rules_ok: dict[str, bool] = {}
     for delivery_id in due:
         d = session.get(Delivery, delivery_id)
         if d is None or not enabled_for(session, d.club_id, enabled):
+            continue
+        if not still_allowed(session, d, rules_ok):
+            d.status = DeliveryStatus.CANCELLED.value
+            d.last_error = "Access revoked"
+            d.next_attempt_at = None
+            session.commit()
+            stats["cancelled"] += 1
             continue
         claimed = session.execute(
             update(Delivery)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -20,11 +21,19 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.config import Settings
-from app.core.context import Actor
+from app.core.context import Actor, ClubContext
 from app.core.i18n import Translator, get_translator
 from app.core.models import ChangeRequest, ChangeStatus, Club, Role
-from app.core.modules.registry import AdminTab, ModuleAccess, registry
+from app.core.modules.registry import (
+    TOPBAR_EXTENSION_POINT,
+    AdminTab,
+    ModuleAccess,
+    TopbarItem,
+    registry,
+)
 from app.core.rbac.service import PermissionService
+
+log = logging.getLogger("garda.web")
 
 CORE_TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
@@ -132,6 +141,26 @@ def build_nav(
     return entries
 
 
+def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[NavEntry]:
+    assert actor.club_id is not None
+    access = ModuleAccess(db, actor.club_id)
+    ctx = ClubContext(club_id=actor.club_id, actor=actor)
+    items: list[TopbarItem] = [
+        item
+        for name, item in registry.extensions(TOPBAR_EXTENSION_POINT)
+        if isinstance(item, TopbarItem) and access.is_enabled(name, actor.role)
+    ]
+    entries = []
+    for i in sorted(items, key=lambda i: i.order):
+        try:
+            count = i.count(db, ctx) if i.count else 0
+        except Exception:  # a broken counter must not break every page
+            log.exception("Top bar counter %s failed", i.key)
+            count = 0
+        entries.append(NavEntry(t.gettext(i.label_key), i.href, i.icon, path == i.href, count))
+    return entries
+
+
 CORE_ADMIN_TABS = [
     AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10),
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
@@ -209,6 +238,7 @@ class Page:
             "actor": actor,
             "user": self.auth.user if self.auth else None,
             "nav": [],
+            "topbar": [],
             "club": None,
             "Role": Role,
             "has_t": self.t.has,
@@ -220,6 +250,7 @@ class Page:
             ctx["perms"] = perms
             ctx["club"] = self.db.get(Club, self.auth.session.club_id)
             ctx["nav"] = build_nav(self.db, actor, perms, self.t, self.request.url.path)
+            ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
         ctx.update(extra)

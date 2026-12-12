@@ -103,6 +103,8 @@ per club, and per role, in *Administration â†’ Modules* (`module_setting` t
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
+| `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
+| `scheduler.job` | core jobs | `ScheduledJob` | daily reminder scan, delivery dispatch |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.

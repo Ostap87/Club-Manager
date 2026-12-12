@@ -376,6 +376,66 @@ def test_permission_matrix_limits_rule_kinds_and_recipients(
     assert coach_client.post(RULES, json={**body, "user_ids": [seed.coach.id]}).status_code == 201
 
 
+def test_rule_stops_when_its_coach_author_loses_access(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "notification", "write")
+    mine = club(admin_client, "Моя", [seed.coach.id])
+    chat = admin_client.post(
+        DESTS,
+        json={"name": "Група", "kind": "telegram", "address": "-100123", "member_club_id": mine},
+    ).json()["id"]
+    body = {"name": "ДН", "kind": "birthday", "member_club_id": mine, "destination_ids": [chat]}
+    assert coach_client.post(RULES, json=body).status_code == 201
+    admin_client.post(RULES, json={"name": "Усі", "kind": "birthday", "emails": ["a@example.com"]})
+    day = date(2027, 5, 10)
+    _set_birthday(db, athlete(admin_client, "Іменинник", mine), date(2015, 5, 10))
+
+    assert delivery.daily_scan(db, "Europe/Kyiv", _now(day)) == 2  # group chat + e-mail
+    queued = _deliveries(db, channel="telegram")
+    assert [d.status for d in queued] == ["queued"]
+
+    set_level(admin_client, seed, "notification", "none")  # revoked after queueing
+    stats = delivery.dispatch(db, NotifySettings(_env_file=None), "dev")
+    assert stats == {"sent": 1, "failed": 0, "cancelled": 1}  # the admin rule still works
+    d = _deliveries(db, channel="telegram")[0]
+    assert (d.status, d.last_error, d.next_attempt_at) == ("cancelled", "Access revoked", None)
+    assert delivery.daily_scan(db, "Europe/Kyiv", _now(date(2028, 5, 10))) == 1
+
+    set_level(admin_client, seed, "notification", "write")
+    from app.modules.athletes.models import member_club_coach
+
+    db.execute(member_club_coach.delete().where(member_club_coach.c.member_club_id == mine))
+    db.commit()
+    rule = db.scalar(select(ReminderRule).where(ReminderRule.name == "ДН"))
+    assert rule is not None and not delivery.rule_owner_ok(db, rule)
+
+
+def test_topbar_bell_shows_unread_count_and_hides_with_module(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    html = admin_client.get("/").text
+    assert 'data-topbar="/notifications"' in html and "Сповіщення (" not in html
+    for key in ("a", "b"):
+        delivery.queue(
+            db,
+            club_id=seed.club.id,
+            kind="custom",
+            recipient=delivery.Recipient(
+                "in_app", seed.admin.id, user_id=seed.admin.id, role=Role.ADMIN
+            ),
+            rendered=delivery.render("custom", text=key, on=date(2027, 1, 1), days=0),
+            key=key,
+        )
+    db.commit()
+    delivery.dispatch(db, NotifySettings(_env_file=None), "dev")
+    assert 'aria-label="Сповіщення (2)"' in admin_client.get("/").text
+
+    disable_module(admin_client, "notifications")
+    assert 'data-topbar="/notifications"' not in admin_client.get("/").text
+
+
 def test_rule_validation(admin_client: TestClient) -> None:
     r = admin_client.post(
         RULES,
@@ -509,11 +569,19 @@ def test_dispatch_retries_with_backoff_until_max_attempts(seed: Seed, db: Sessio
     chans = {"telegram": bot.channel()}
     t0 = datetime(2027, 1, 1, 8, 0, tzinfo=UTC)
 
-    assert delivery.dispatch(db, s, "prod", channels=chans, now=t0) == {"sent": 0, "failed": 1}
+    assert delivery.dispatch(db, s, "prod", channels=chans, now=t0) == {
+        "sent": 0,
+        "failed": 1,
+        "cancelled": 0,
+    }
     db.refresh(d)
     assert (d.status, d.attempts) == ("failed", 1)
     assert d.next_attempt_at is not None
-    assert delivery.dispatch(db, s, "prod", channels=chans, now=t0) == {"sent": 0, "failed": 0}
+    assert delivery.dispatch(db, s, "prod", channels=chans, now=t0) == {
+        "sent": 0,
+        "failed": 0,
+        "cancelled": 0,
+    }
     t1 = t0 + timedelta(minutes=1)
     delivery.dispatch(db, s, "prod", channels=chans, now=t1)
     delivery.dispatch(db, s, "prod", channels=chans, now=t1 + timedelta(minutes=5))
@@ -523,6 +591,7 @@ def test_dispatch_retries_with_backoff_until_max_attempts(seed: Seed, db: Sessio
     assert delivery.dispatch(db, s, "prod", channels=chans, now=t1 + timedelta(days=1)) == {
         "sent": 0,
         "failed": 0,
+        "cancelled": 0,
     }
     assert len(bot.sent()) == 3
 
@@ -553,7 +622,7 @@ def test_dispatch_not_configured_fails_without_exception(seed: Seed, db: Session
     d = _queue_telegram(db, seed)
     stats = delivery.dispatch(db, _live(), "prod")  # real channels, nothing configured
     db.refresh(d)
-    assert stats == {"sent": 0, "failed": 1}
+    assert stats == {"sent": 0, "failed": 1, "cancelled": 0}
     assert d.status == "failed" and "not configured" in (d.last_error or "")
 
 
@@ -572,7 +641,7 @@ def test_dry_run_in_dev_and_in_app_inbox(admin_client: TestClient, seed: Seed, d
     )
     db.commit()
     stats = delivery.dispatch(db, NotifySettings(_env_file=None), "dev")  # dry run in dev
-    assert stats == {"sent": 2, "failed": 0}
+    assert stats == {"sent": 2, "failed": 0, "cancelled": 0}
     assert {d.status for d in _deliveries(db)} == {DeliveryStatus.SENT.value}
 
     assert admin_client.get("/api/v1/notifications/unread-count").json() == {"count": 1}
@@ -764,7 +833,11 @@ def test_module_disabled_hides_routes_nav_and_stops_scan(
     assert 'href="/me/notifications"' not in me  # the profile tab is gone too
     assert delivery.daily_scan(db, "Europe/Kyiv", _now(date(2027, 1, 1))) == 0
     _queue_telegram(db, seed)
-    assert delivery.dispatch(db, NotifySettings(_env_file=None), "dev") == {"sent": 0, "failed": 0}
+    assert delivery.dispatch(db, NotifySettings(_env_file=None), "dev") == {
+        "sent": 0,
+        "failed": 0,
+        "cancelled": 0,
+    }
 
 
 def test_coach_cannot_add_inaccessible_user_and_sees_own_inbox_only(

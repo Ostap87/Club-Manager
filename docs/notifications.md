@@ -34,6 +34,18 @@ Nothing is sent from a web request. Background jobs do the work in the app proce
 - **"Retry" button.** The delivery log in Administration -> Notifications has it to try
   again after you fix the cause.
 - **Run a job by hand:** `python -m app.cli jobs run notifications.dispatch`.
+- **Access is re-checked when sending.** A rule saved by a coach keeps working only while
+  that coach is an active member of the club with the `notification` permission, may read
+  what the reminder kind shows (e.g. `medical` for expiring certificates), and still coaches
+  the rule's member club and every chosen group/channel. Otherwise the scan skips the rule
+  (with a warning in the server log), and its already-queued deliveries get the status
+  "Скасовано" (`cancelled`, "Access revoked") instead of being sent. The same happens when
+  a rule is disabled or deleted after queueing, or a user recipient left the club or lost
+  access. A rule saved by an admin is not affected; an admin who edits a coach's rule
+  becomes its author.
+- **Bell.** The bell next to the user card (and in the header on narrow screens) shows the
+  number of unread in-app notifications and opens the inbox. It disappears when the
+  module is turned off.
 
 **Dry run.** When `GARDA_ENV` is `dev` or `test`, Telegram and e-mail deliveries are not
 sent by default: the server log records "Dry run: delivery …" with ids only. Set

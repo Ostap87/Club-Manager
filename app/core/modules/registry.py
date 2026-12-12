@@ -47,6 +47,25 @@ class DashboardWidget:
     width: int = 1  # grid columns spanned (1-3)
 
 
+TOPBAR_EXTENSION_POINT = "topbar.item"
+
+
+@dataclass(frozen=True)
+class TopbarItem:
+    """Icon button next to the user card and in the narrow-screen header (e.g. a bell).
+
+    Contributed through ``extensions={TOPBAR_EXTENSION_POINT: [...]}``; shown only while the
+    module is enabled for the user's role. ``count`` (e.g. unread items) becomes a badge.
+    """
+
+    key: str
+    href: str
+    icon: str
+    label_key: str
+    count: Callable[[Session, ClubContext], int] | None = None
+    order: int = 100
+
+
 @dataclass(frozen=True)
 class AdminTab:
     """Extra tab in the admin area contributed by a module (e.g. discipline settings)."""

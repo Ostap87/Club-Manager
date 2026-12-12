@@ -5,12 +5,19 @@ log with retries, and each user's own notification settings."""
 from pathlib import Path
 
 from app.core.jobs import JOB_EXTENSION_POINT
-from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.modules.registry import (
+    TOPBAR_EXTENSION_POINT,
+    AdminTab,
+    DashboardWidget,
+    ModuleSpec,
+    NavItem,
+    TopbarItem,
+)
 from app.core.rbac.permissions import Resource
 from app.modules.notifications.jobs import JOBS, on_startup
 from app.modules.notifications.router import ME_TAB, PROFILE_TAB, api, web
 from app.modules.notifications.seed import seed
-from app.modules.notifications.service import NOTIFICATION
+from app.modules.notifications.service import NOTIFICATION, unread_for
 from app.modules.notifications.widgets import upcoming
 
 module = ModuleSpec(
@@ -42,5 +49,9 @@ module = ModuleSpec(
     extensions={
         JOB_EXTENSION_POINT: JOBS,
         PROFILE_TAB: [ME_TAB],
+        # Bell with the unread in-app count next to the user card.
+        TOPBAR_EXTENSION_POINT: [
+            TopbarItem("notifications", "/notifications", "bell", "nav.notifications", unread_for)
+        ],
     },
 )
