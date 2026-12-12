@@ -71,6 +71,11 @@ Planned for v1.0.0:
 - The sidebar menu scrolls when it is taller than the window; before, the
   lower items and "Вийти" were cut off on small screens.
 - Shared-column groups on the sharing form could split into repeated groups.
+- The chosen file name was not shown on the athlete CSV import and weight
+  category import forms (a broken Alpine expression).
+- Pages no longer scroll sideways in a narrow window (about 1024 px): athlete
+  profile, reports, audit log, attendance sessions, disciplines, ranks,
+  dashboard and teams list.
 - The "Мій профіль" menu item was highlighted on "Медицина" and "Абонементи"
   pages (prefix match on `/me`).
 - Weight-category filters and the federation external link did nothing because
