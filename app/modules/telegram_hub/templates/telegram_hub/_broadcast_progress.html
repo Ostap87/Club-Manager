@@ -1,0 +1,22 @@
+<div id="bc-progress" data-bc-progress="{{ b.status }}"{% if b.status in ("queued", "sending") %} hx-get="/telegram/broadcasts/{{ b.id }}" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+  <p class="mb-3 flex flex-wrap items-center gap-2 text-sm">
+    <span class="badge {{ {'done': 'badge-success', 'cancelled': 'badge-muted'}.get(b.status, 'badge-accent') }}">{{ _("telegram_hub.broadcast_status." ~ b.status) }}</span>
+    <span class="tabular-nums">{{ _("telegram_hub.broadcast.sent_of", sent=b.sent, total=b.total) }}</span>
+    {% if b.failed %}<span class="badge badge-danger">{{ _("telegram_hub.broadcast.failed_n", count=b.failed) }}</span>{% endif %}
+    {% if b.without_telegram %}<span class="badge badge-muted">{{ _("telegram_hub.broadcast.without_n", count=b.without_telegram) }}</span>{% endif %}
+  </p>
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th scope="col">{{ _("telegram_hub.broadcast.recipient") }}</th><th scope="col">{{ _("telegram_hub.post.status") }}</th><th scope="col">{{ _("telegram_hub.post.sent_at") }}</th></tr></thead>
+      <tbody>
+        {% for r in recipients %}
+        <tr data-recipient="{{ r.status }}">
+          <td>{{ r.name }}</td>
+          <td><span class="badge {{ {'sent': 'badge-success', 'error': 'badge-danger', 'failed': 'badge-warning'}.get(r.status, 'badge-muted') }}">{{ _("telegram_hub.recipient_status." ~ r.status) }}</span></td>
+          <td class="whitespace-nowrap">{{ fmt_dt(r.sent_at) if r.sent_at else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

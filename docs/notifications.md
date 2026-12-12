@@ -25,6 +25,18 @@ Nothing is sent from a web request. Background jobs do the work in the app proce
 | `notifications.dispatch`       | every 2 min     | Sends queued deliveries and retries failed ones.           |
 | `notifications.telegram_poll`  | every minute    | Reads bot messages: `/start CODE` (linking) and `/chatid`. |
 
+**One update loop for the bot.** `notifications.telegram_poll` is the only reader of
+`getUpdates`; other modules do not poll. Each update goes to every handler registered
+at the extension point `telegram.update_handler`, in their `order`:
+
+- notifications (order 10): `/start CODE` and `/chatid`;
+- the Telegram module (order 50): chats the bot was added to (`my_chat_member`), private
+  conversations and group messages; see [telegram.md](telegram.md).
+
+The poll asks Telegram for the update types the handlers need (`allowed_updates`). An
+update that fails in one handler still reaches the others, and the offset still moves on.
+A `/start CODE` that no handler recognises gets the "code is invalid" answer.
+
 - **Once only.** Each reminder has a de-duplication key (rule, item, date, channel,
   recipient), so it is sent once even though the scan runs many times a day.
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to

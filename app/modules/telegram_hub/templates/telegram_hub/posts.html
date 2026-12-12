@@ -1,0 +1,40 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "telegram_hub/_status.html" import post_status with context %}
+{% block title %}{{ _("telegram_hub.section.posts") }}{% endblock %}
+{% block heading %}{{ _("telegram_hub.title") }}{% endblock %}
+{% block content %}
+{% include "telegram_hub/_tabs.html" %}
+<section class="card p-5" aria-labelledby="posts-h">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 id="posts-h" class="card-title">{{ icon("send", "size-5") }}{{ _("telegram_hub.section.posts") }}</h2>
+    {% if hub_write %}<a class="btn btn-primary btn-sm" href="/telegram/posts/new">{{ icon("pencil", "size-4") }}{{ _("telegram_hub.compose") }}</a>{% endif %}
+  </div>
+  {% if posts %}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">{{ _("telegram_hub.post.when") }}</th>
+        <th scope="col">{{ _("telegram_hub.compose.chat") }}</th>
+        <th scope="col">{{ _("telegram_hub.compose.text") }}</th>
+        <th scope="col">{{ _("telegram_hub.post.author") }}</th>
+        <th scope="col">{{ _("telegram_hub.post.status") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for p in posts %}
+        <tr data-post="{{ p.id }}">
+          <td class="whitespace-nowrap">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }}</td>
+          <td>{{ chats[p.chat_ref_id].title if p.chat_ref_id in chats else "—" }}</td>
+          <td class="max-w-md"><a class="line-clamp-2 text-accent-700 hover:underline dark:text-accent-300" href="/telegram/posts/{{ p.id }}">{{ plain(p.text) or (_("telegram_hub.media." ~ p.media_kind) if p.media_kind else "—") }}</a></td>
+          <td>{{ authors.get(p.author_user_id, "—") }}</td>
+          <td>{{ post_status(p) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.posts.empty") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

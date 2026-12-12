@@ -8,12 +8,15 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- A Telegram hub (in progress).
-- Verification on real hardware (Synology DS925+) and of the cloud copies against a
-  real Google Drive (so far tested with a simulated Drive only).
+- Verification on real hardware (Synology DS925+) and against real services: Google
+  Drive, a real mailbox and a real Telegram bot (so far tested with simulated servers
+  only).
 
 ### Changed
 
+- Notifications: the Telegram poll is shared through the extension point
+  `telegram.update_handler`. The behaviour of `/start CODE` and `/chatid` is unchanged.
+- The bot token is masked in the request URLs that `httpx` writes to the log.
 - SQLite migrations run with foreign keys off and verify integrity afterwards
   (`PRAGMA foreign_key_check`). Before this, upgrading a database with data
   could delete athlete disciplines and weights (`athletes_0002`).
@@ -26,6 +29,15 @@ Planned for v1.0.0:
 
 ### Added
 
+- Telegram module ("Telegram"):
+  - conversations with the bot, linked to athletes, guardians, helpers or users;
+  - channels and groups confirmed by an admin;
+  - posts with templates, files, pinning, scheduling, editing and deleting;
+  - broadcasts with a preview, per-recipient status and cancel;
+  - team roster to the group and invite links;
+  - an admin tab, a dashboard widget and the API `/api/v1/telegram`.
+
+  Public posts name athletes only with consent. See `docs/telegram.md`.
 - Exchange packages (`.gce`) between installations: export chosen athletes,
   columns and files, optional passphrase encryption (mandatory for documents,
   medical and insurance data), import with a preview and per-row decisions.

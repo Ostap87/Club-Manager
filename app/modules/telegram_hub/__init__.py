@@ -1,0 +1,61 @@
+"""Telegram hub ("Telegram"): the club's channels and groups (posts with templates,
+scheduled posts, edits), private conversations with the bot linked to athletes,
+guardians, helpers and users, and broadcasts to people with a linked Telegram account.
+Uses the notifications module's bot and its single ``getUpdates`` loop (extension point
+``telegram.update_handler``)."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.jobs import JOB_EXTENSION_POINT
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
+from app.modules.telegram_hub.jobs import JOBS
+from app.modules.telegram_hub.router import api, web, widget_context
+from app.modules.telegram_hub.seed import seed
+from app.modules.telegram_hub.service import RESOURCE
+from app.modules.telegram_hub.updates import HANDLER
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="telegram_hub",
+    label_key="module.telegram_hub",
+    package_dir=Path(__file__).parent,
+    # Needs notifications (bot token, update loop), checked at run time instead of
+    # ``depends_on``: an installation may leave notifications out of SCM_MODULES.
+    resources=[
+        Resource(
+            RESOURCE,
+            "perm.telegram",
+            "telegram_hub",
+            supports_propose=False,
+            level_labels=(
+                ("read", "telegram_hub.level_perm.read"),
+                ("write", "telegram_hub.level_perm.write"),
+            ),
+        )
+    ],
+    nav=[NavItem("nav.telegram", "/telegram", "send", f"{RESOURCE}.read", order=74)],
+    widgets=[
+        DashboardWidget(
+            key="telegram_unread",
+            template="telegram_hub/_widget.html",
+            context=widget_context,
+            permission=f"{RESOURCE}.read",
+            order=45,
+        )
+    ],
+    admin_tabs=[AdminTab("telegram", "telegram_hub.admin.tab", "/admin/telegram", "send", 66)],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.telegram_hub.models",
+    seed=seed,
+    extensions={
+        JOB_EXTENSION_POINT: JOBS,
+        TELEGRAM_UPDATE_HANDLER: [HANDLER],
+    },
+)
