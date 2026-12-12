@@ -249,7 +249,7 @@ def test_regenerate_requires_current_code(admin_client: TestClient) -> None:
 
 
 def test_reset_rules(app: FastAPI, seed: Seed, db: Session) -> None:
-    club_admin = add_user(db, seed.club, "clubadmin", ADMIN_PASSWORD, Role.ADMIN)
+    add_user(db, seed.club, "clubadmin", ADMIN_PASSWORD, Role.ADMIN)
     with TestClient(app) as c:  # coach: not an admin at all
         web_login(c, "coach", COACH_PASSWORD)
         assert c.post(f"/api/v1/auth/2fa/users/{seed.admin.id}/reset").status_code == 403
@@ -339,3 +339,23 @@ def test_admin_must_set_up_2fa_when_required(strict_app: FastAPI) -> None:
         assert r.json()["code"] == "auth.2fa.required_cannot_disable"
     with TestClient(strict_app) as c:  # coaches are not forced
         assert _password_step(c, "trainer", COACH_PASSWORD) == "/athletes"
+
+
+def test_digit_only_recovery_code_and_changed_secret_key(
+    app: FastAPI, seed: Seed, db: Session
+) -> None:
+    """A recovery code made only of digits is still a recovery code; after the app secret
+    changed (restore without .secret_key) the TOTP secret is unreadable, a code fails
+    cleanly and recovery codes still sign the user in."""
+    with TestClient(app) as c:
+        web_login(c, "coach", COACH_PASSWORD)
+        secret, _codes = _enable(c)
+    user = db.scalars(select(User).where(User.username == "coach")).one()
+    db.add(RecoveryCode(user_id=user.id, code_hash=totp.hash_recovery_code("23456-78923")))
+    user.totp_secret = totp.encrypt_secret(secret, "another-secret-key-" + "x" * 40)
+    db.commit()
+    with TestClient(app) as c:
+        _password_step(c, "coach", COACH_PASSWORD)
+        assert _code_step(c, _next_code(secret)) == 400
+        assert _code_step(c, "2345678923") == 303
+        assert c.get("/api/v1/auth/me").status_code == 200

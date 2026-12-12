@@ -99,8 +99,12 @@ class TwoFactorService:
         if not user.totp_enabled:
             return False
         normalized = totp.normalize_code(code)
-        if normalized.isdigit():
-            return self._check_totp(user, normalized)
+        if len(normalized) == totp.DIGITS and normalized.isdigit():
+            try:
+                return self._check_totp(user, normalized)
+            except TwoFactorError:
+                # Secret not readable (GARDA_SECRET_KEY changed): only recovery codes work.
+                return False
         return self._use_recovery_code(user, normalized)
 
     def _new_recovery_codes(self, user: User) -> list[str]:
