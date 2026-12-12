@@ -1,0 +1,21 @@
+{% from "core/partials/_icons.html" import icon %}
+<div data-mail-profile>
+  {% if ctx.mail_can_write %}
+  <div class="mb-3 flex justify-end">
+    <a class="btn btn-secondary btn-sm" href="/mail/compose?athlete={{ ctx.mail_athlete.id }}" data-mail-compose-athlete>{{ icon("send", "size-4") }}{{ _("mail.write") }}</a>
+  </div>
+  {% endif %}
+  {% if ctx.mail_rows %}
+  <ul class="divide-y divide-ink-100 dark:divide-white/8">
+    {% for m in ctx.mail_rows %}
+    <li><a class="flex items-baseline justify-between gap-3 py-2 text-sm hover:underline" href="/mail?m={{ m.id }}">
+      <span class="min-w-0 truncate {% if not m.seen %}font-semibold{% endif %}">{{ m.subject or _("mail.no_subject") }}
+        <span class="text-xs font-normal text-ink-500 dark:text-ink-400">· {{ m.from_name or m.from_addr }}</span></span>
+      <span class="shrink-0 text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(m.sent_at) }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.profile.empty") }}</p>
+  {% endif %}
+</div>

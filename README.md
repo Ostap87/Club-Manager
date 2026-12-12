@@ -186,7 +186,8 @@ code (generated locally, no internet needed) with an authenticator app, confirm 
 6-digit code and save the 10 one-time recovery codes (shown once, "download as .txt").
 After the password the login asks for the app code (one time step of tolerance, a code
 works once) or a recovery code; failed codes count towards the normal login lockout and
-a half-finished login expires after 5 minutes. Disabling needs the password and a code;
+a half-finished login expires after 5 minutes (15 minutes when the user is setting 2FA
+up for the first time during sign-in). Disabling needs the password and a code;
 new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
 admins set it up right after signing in. Resets: the super-admin for anyone, a club
 admin for non-admin users of the club (`/admin/2fa`), and
@@ -241,6 +242,19 @@ at `none`; an admin grants `read`/`write` in the matrix). CSV export of your own
 API: `/api/v1/helpers`, `/api/v1/helpers/shares`. Details:
 [docs/helpers.md](docs/helpers.md).
 
+## Mail
+
+`/mail` ("Пошта") connects a work mailbox (Gmail with an app password, Outlook /
+Microsoft 365 where password login is allowed, ukr.net, i.ua or any IMAP/SMTP server).
+Messages are synced in the background and read in a three-pane page; HTML is sanitized
+and shown in a sandboxed frame with remote images blocked until asked. Reply, forward
+and write with attachments (uploads or the athlete's documents); messages are linked to
+athletes and helpers by address ("Листування" on the athlete profile). A mailbox is
+private to the user who connected it — also from admins and the super-admin — until the
+owner shares it (read, or read and send). Passwords are stored encrypted with a key
+derived from the secret key. Permission resource: `mail` (coaches start at `none`).
+API: `/api/v1/mail/...`. Details, including the Gmail app password steps:
+[docs/mail.md](docs/mail.md).
 ## Storage and cloud copies
 
 *Administration → Сховище* shows the free space of the disk with `data/`, what uses it

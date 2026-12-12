@@ -27,6 +27,7 @@ DEFAULT_MODULES = [
     "app.modules.exchange",
     "app.modules.teams",
     "app.modules.helpers",
+    "app.modules.mail",
     "app.modules.storage_monitor",
     "app.modules.cloud",
 ]
