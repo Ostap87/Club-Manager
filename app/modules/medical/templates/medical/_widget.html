@@ -1,0 +1,16 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("heart", "size-5") }}{{ _("medical.widget.title") }}</h2>
+  <a class="btn btn-ghost btn-sm" href="/medical?tab=all">{{ _("medical.widget.all") }}{{ icon("chevron-right", "size-4") }}</a>
+</div>
+<ul class="space-y-2 text-sm">
+  <li><a href="/medical?tab=expiring" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-amber"></span><span class="flex-1">{{ _("medical.widget.expiring") }}</span><span class="badge {{ 'badge-warning' if ctx.expiring else 'badge-muted' }} tabular-nums">{{ ctx.expiring }}</span>
+  </a></li>
+  <li><a href="/medical?tab=expired" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-red"></span><span class="flex-1">{{ _("medical.widget.expired") }}</span><span class="badge {{ 'badge-danger' if ctx.expired else 'badge-muted' }} tabular-nums">{{ ctx.expired }}</span>
+  </a></li>
+  <li><a href="/medical?tab=missing" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-muted"></span><span class="flex-1">{{ _("medical.widget.missing") }}</span><span class="badge badge-muted tabular-nums">{{ ctx.missing }}</span>
+  </a></li>
+</ul>

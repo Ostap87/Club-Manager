@@ -1,0 +1,66 @@
+"""Membership module: plans, athletes' memberships, payments and debts."""
+
+from pathlib import Path
+
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.membership import widgets
+from app.modules.membership.events import MembershipExpiring, PaymentRecorded
+from app.modules.membership.handlers import MembershipChangeHandler
+from app.modules.membership.jobs import daily_check
+from app.modules.membership.reports import EXTENSION
+from app.modules.membership.router import api, web
+from app.modules.membership.seed import seed
+from app.modules.membership.service import MEMBERSHIP, PAYMENT
+
+__all__ = ["MembershipExpiring", "PaymentRecorded", "daily_check", "module"]
+
+module = ModuleSpec(
+    name="membership",
+    label_key="module.membership",
+    package_dir=Path(__file__).parent,
+    depends_on=["athletes"],
+    resources=[
+        Resource(MEMBERSHIP, "perm.membership", "membership"),
+        Resource(PAYMENT, "perm.membership.payment", "membership", supports_propose=False),
+    ],
+    nav=[
+        NavItem(
+            "nav.membership", "/membership", "wallet", permission=f"{MEMBERSHIP}.read", order=50
+        )
+    ],
+    widgets=[
+        DashboardWidget(
+            key="membership_overview",
+            template="membership/_widget.html",
+            context=widgets.overview,
+            permission=f"{MEMBERSHIP}.read",
+            order=50,
+        )
+    ],
+    admin_tabs=[
+        AdminTab(
+            "membership_plans", "membership.plans.title", "/admin/membership-plans", "wallet", 55
+        )
+    ],
+    api_router=api,
+    web_router=web,
+    models="app.modules.membership.models",
+    seed=seed,
+    extensions={
+        "change.handler": [MembershipChangeHandler()],
+        "report.extension": [EXTENSION],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="membership",
+                label_key="membership.profile.title",
+                template="membership/_profile.html",
+                context=widgets.profile,
+                resource=MEMBERSHIP,
+                icon="wallet",
+                order=50,
+            )
+        ],
+    },
+)

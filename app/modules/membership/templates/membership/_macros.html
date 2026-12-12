@@ -1,0 +1,42 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+
+{# Payment dialog. `back` is where to return after saving. #}
+{% macro pay_dialog(m, methods, today, back, label) -%}
+<div x-data="{ open: false }" class="inline-block">
+  <button type="button" class="btn btn-secondary btn-sm" @click="open = true; $nextTick(() => $refs.amount.focus())">{{ icon("plus", "size-4") }}{{ label }}</button>
+  <template x-teleport="body">
+    <div x-show="open" x-cloak class="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" @keydown.escape.window="open = false" @click.self="open = false">
+      <form method="post" action="/membership/{{ m.id }}/payments" class="card grid w-full max-w-md gap-4 p-5" role="dialog" aria-modal="true" aria-labelledby="pay-h-{{ m.id }}">
+        {{ csrf() }}
+        <input type="hidden" name="next" value="{{ back }}">
+        <h2 id="pay-h-{{ m.id }}" class="card-title">{{ icon("wallet", "size-5") }}{{ _("membership.payment.add") }}</h2>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label class="label" for="pay-amount-{{ m.id }}">{{ _("membership.payment.amount") }}</label>
+            <input class="input tabular-nums" id="pay-amount-{{ m.id }}" name="amount" inputmode="decimal" required x-ref="amount">
+          </div>
+          <div>
+            <label class="label" for="pay-date-{{ m.id }}">{{ _("membership.payment.paid_on") }}</label>
+            <input class="input tabular-nums" id="pay-date-{{ m.id }}" type="date" name="paid_on" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="label" for="pay-method-{{ m.id }}">{{ _("membership.payment.method") }}</label>
+            <select class="input" id="pay-method-{{ m.id }}" name="method">
+              {% for mt in methods %}<option value="{{ mt }}">{{ _("membership.method." ~ mt) }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="label" for="pay-note-{{ m.id }}">{{ _("membership.field.note") }}</label>
+            <input class="input" id="pay-note-{{ m.id }}" name="note" maxlength="300">
+          </div>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost" @click="open = false">{{ _("common.cancel") }}</button>
+          <button type="submit" class="btn btn-primary">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+    </div>
+  </template>
+</div>
+{%- endmacro %}

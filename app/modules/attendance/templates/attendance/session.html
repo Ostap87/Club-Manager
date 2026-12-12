@@ -1,0 +1,68 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% set c = clubs.get(s.member_club_id) %}
+{% set d = disciplines.get(s.discipline_id) %}
+{% block title %}{{ _("attendance.entity") }} · {{ fmt_date(s.held_on) }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/attendance/sessions">{{ icon("chevron-left", "size-4") }}{{ _("attendance.sessions.title") }}</a>{% endblock %}
+{% block heading %}{{ fmt_date(s.held_on) }}{% if s.start_time %} · {{ s.start_time.strftime("%H:%M") }}{% endif %}{% endblock %}
+{% block actions %}
+{% if can_edit and not s.deleted_at %}
+<a class="btn btn-primary" href="/attendance?session={{ s.id }}">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+  <section class="card p-0" aria-labelledby="marks-h">
+    <h2 id="marks-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("attendance.session.marks") }}</h2>
+    {% if marks %}
+    <table class="table table-compact">
+      <tbody>
+        {% for m in marks %}
+        {% set a = names.get(m.athlete_id) %}
+        <tr>
+          <td>{% if a %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>
+          <td class="text-right"><span class="badge {{ badge[m.status] }}">{{ _("attendance.status." ~ m.status) }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">{{ icon("users") }}<p>{{ _("attendance.session.no_marks") }}</p></div>
+    {% endif %}
+  </section>
+
+  <div class="grid content-start gap-6">
+    <section class="card p-5" aria-labelledby="info-h">
+      <h2 id="info-h" class="card-title mb-4">{{ icon("info", "size-5") }}{{ _("attendance.session.info") }}</h2>
+      <dl class="grid gap-3 text-sm">
+        <div><dt class="stat-label">{{ _("attendance.field.member_club_id") }}</dt><dd class="mt-1">{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}—{% endif %}</dd></div>
+        <div><dt class="stat-label">{{ _("attendance.field.discipline_id") }}</dt><dd class="mt-1">{% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% else %}—{% endif %}</dd></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="stat"><span class="stat-label">{{ _("attendance.status.present") }}</span><span class="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{{ counts.present }}</span></div>
+          <div class="stat"><span class="stat-label">{{ _("attendance.status.absent") }}</span><span class="text-xl font-semibold tabular-nums">{{ counts.absent }}</span></div>
+          <div class="stat"><span class="stat-label">{{ _("attendance.status.excused") }}</span><span class="text-xl font-semibold tabular-nums">{{ counts.excused }}</span></div>
+        </div>
+        {% if s.note %}<div><dt class="stat-label">{{ _("attendance.field.note") }}</dt><dd class="mt-1 whitespace-pre-line">{{ s.note }}</dd></div>{% endif %}
+      </dl>
+    </section>
+
+    {% if actor.is_admin %}
+    <section class="card border-rose-200/70 p-5 dark:border-rose-500/25" aria-labelledby="danger-h">
+      <h2 id="danger-h" class="card-title mb-3 text-rose-700 dark:text-rose-400">{{ icon("alert", "size-5") }}{{ _("attendance.session.danger") }}</h2>
+      {% if not s.deleted_at %}
+      <form method="post" action="/attendance/sessions/{{ s.id }}/delete" data-confirm="{{ _('attendance.session.delete_confirm') }}">
+        {{ csrf() }}
+        <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% else %}
+      <form method="post" action="/attendance/sessions/{{ s.id }}/restore">
+        {{ csrf() }}
+        <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

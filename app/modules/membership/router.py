@@ -1,0 +1,625 @@
+"""Membership web pages (list, form, detail, plans admin tab) and JSON API."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, Response
+
+from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionService
+from app.core.tenancy import NotFound
+from app.core.web.templating import Page, PageDep, redirect
+from app.modules.membership import domain
+from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
+from app.modules.membership.schemas import (
+    MembershipIn,
+    MembershipOut,
+    PaymentIn,
+    PaymentOut,
+    PlanIn,
+    PlanOut,
+    ProposalOut,
+)
+from app.modules.membership.service import (
+    MEMBERSHIP,
+    METHODS,
+    PAYMENT,
+    TABS,
+    MembershipService,
+    PlanService,
+    SaveResult,
+)
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(prefix="/membership", tags=["membership"])
+
+
+def _svc(db: Any, ctx: ClubContext, perms: PermissionService, currency: str) -> MembershipService:
+    return MembershipService(db, ctx, perms, currency)
+
+
+def _form(form: Any) -> dict[str, Any]:
+    return {k: v for k, v in form.items() if isinstance(v, str) and k != "csrf_token"}
+
+
+def _caps(perms: PermissionService) -> dict[str, Any]:
+    return {
+        "can_create": perms.decision(f"{MEMBERSHIP}.create") != Decision.DENY,
+        "can_update": perms.decision(f"{MEMBERSHIP}.update") != Decision.DENY,
+        "will_propose": perms.decision(f"{MEMBERSHIP}.create") == Decision.PROPOSE,
+        "can_pay_read": perms.can_read(PAYMENT),
+        "can_pay": perms.can(f"{PAYMENT}.create"),
+    }
+
+
+# ---- web: list --------------------------------------------------------------------------
+
+
+@web.get("/membership")
+def list_page(
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{MEMBERSHIP}.read")
+    svc = _svc(db, ctx, perms, settings.currency)
+    q = request.query_params
+    tab = str(q.get("tab")) if q.get("tab") in TABS else "active"
+    club_id, plan_id = q.get("club") or "", q.get("plan") or ""
+    today = date.today()
+    rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
+    return page.render(
+        "membership/list.html",
+        rows=rows,
+        tab=tab,
+        tabs=TABS,
+        club_id=club_id,
+        plan_id=plan_id,
+        clubs=svc.clubs(),
+        plans=svc.plans.all(),
+        badge=domain.STATUS_BADGE,
+        money=domain.fmt_money,
+        methods=METHODS,
+        today=today,
+        **_caps(perms),
+    )
+
+
+# ---- web: create / renew ----------------------------------------------------------------
+
+
+def _form_page(
+    page: Page,
+    svc: MembershipService,
+    perms: PermissionService,
+    values: dict[str, Any],
+    errors: dict[str, str] | None = None,
+    m: Membership | None = None,
+    status: int = 200,
+) -> Response:
+    athlete = None
+    aid = m.athlete_id if m else values.get("athlete_id")
+    if aid:
+        try:
+            athlete = svc.athlete(str(aid))
+        except NotFound:
+            athlete = None
+    return page.render(
+        "membership/form.html",
+        status_code=status,
+        v=values,
+        errors=errors or {},
+        m=m,
+        athlete=athlete,
+        athletes=svc.choosable_athletes() if athlete is None else [],
+        plans=svc.plans.all(active_only=True),
+        **_caps(perms),
+    )
+
+
+@web.get("/membership/new")
+def new_page(
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{MEMBERSHIP}.create", allow_propose=True)
+    svc = _svc(db, ctx, perms, settings.currency)
+    q = request.query_params
+    values: dict[str, Any] = {"athlete_id": q.get("athlete") or ""}
+    if q.get("renew"):
+        values = svc.renew_defaults(svc.get(q["renew"]))
+    else:
+        values["start_date"] = date.today().isoformat()
+    return _form_page(page, svc, perms, values)
+
+
+@web.post("/membership/new")
+async def new_save(
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    values = _form(await request.form())
+    values["frozen"] = values.get("frozen") == "true"
+    try:
+        result = svc.save(values, None)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _form_page(page, svc, perms, values, exc.errors, status=422)
+    db.commit()
+    if result.change:
+        return redirect(
+            f"/athletes/{values.get('athlete_id')}", flash=("info", "membership.flash.proposed")
+        )
+    assert result.membership is not None
+    return redirect(
+        f"/membership/{result.membership.id}", flash=("success", "membership.flash.saved")
+    )
+
+
+# ---- web: detail / edit / payments -------------------------------------------------------
+
+
+def _detail(
+    page: Page,
+    svc: MembershipService,
+    perms: PermissionService,
+    m: Membership,
+    errors: dict[str, str] | None = None,
+    status: int = 200,
+) -> Response:
+    today = date.today()
+    return page.render(
+        "membership/detail.html",
+        status_code=status,
+        m=m,
+        athlete=svc.athlete(m.athlete_id),
+        st=domain.status(m, today),
+        badge=domain.STATUS_BADGE,
+        paid=domain.paid(m),
+        debt=domain.debt(m),
+        money=domain.fmt_money,
+        payments=[p for p in m.payments if p.deleted_at is None],
+        plans=svc.plans.all(),
+        methods=METHODS,
+        errors=errors or {},
+        today=today,
+        **_caps(perms),
+    )
+
+
+@web.get("/membership/{membership_id}")
+def detail_page(
+    membership_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{MEMBERSHIP}.read")
+    svc = _svc(db, ctx, perms, settings.currency)
+    return _detail(page, svc, perms, svc.get(membership_id, include_deleted=ctx.actor.is_admin))
+
+
+@web.post("/membership/{membership_id}")
+async def detail_save(
+    membership_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id)
+    values = _form(await request.form())
+    values["frozen"] = values.get("frozen") == "true"
+    try:
+        result = svc.save(values, m)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _detail(page, svc, perms, svc.get(membership_id), exc.errors, 422)
+    db.commit()
+    if result.change:
+        return redirect(f"/membership/{m.id}", flash=("info", "membership.flash.proposed"))
+    return redirect(f"/membership/{m.id}", flash=("success", "membership.flash.saved"))
+
+
+@web.post("/membership/{membership_id}/payments")
+async def payment_save(
+    membership_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id)
+    form = _form(await request.form())
+    back = form.get("next") if str(form.get("next", "")).startswith("/") else f"/membership/{m.id}"
+    try:
+        svc.record_payment(m, form, date.today())
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(str(back), flash=("error", next(iter(exc.errors.values()))))
+    db.commit()
+    return redirect(str(back), flash=("success", "membership.flash.payment"))
+
+
+@web.post("/membership/{membership_id}/delete")
+def delete_web(
+    membership_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    svc.delete(svc.get(membership_id))
+    db.commit()
+    return redirect("/membership", flash=("success", "membership.flash.deleted"))
+
+
+@web.post("/membership/{membership_id}/restore")
+def restore_web(
+    membership_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id, include_deleted=True)
+    svc.restore(m)
+    db.commit()
+    return redirect(f"/membership/{m.id}", flash=("success", "membership.flash.restored"))
+
+
+@web.post("/membership/payments/{payment_id}/delete")
+def payment_delete_web(
+    payment_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    p = _svc(db, ctx, perms, settings.currency).delete_payment(payment_id)
+    db.commit()
+    return redirect(
+        f"/membership/{p.membership_id}", flash=("success", "membership.flash.payment_deleted")
+    )
+
+
+# ---- web: plans (admin tab) ---------------------------------------------------------------
+
+
+def _plans_page(
+    page: Page,
+    db: Any,
+    ctx: ClubContext,
+    errors: dict[str, str] | None = None,
+    v: dict[str, Any] | None = None,
+    status: int = 200,
+) -> Response:
+    return page.render(
+        "membership/plans.html",
+        status_code=status,
+        plans=PlanService(db, ctx).all(),
+        money=domain.fmt_money,
+        errors=errors or {},
+        v=v or {},
+        tab="membership_plans",
+    )
+
+
+@web.get("/admin/membership-plans")
+def plans_page(page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    return _plans_page(page, db, ctx)
+
+
+@web.post("/admin/membership-plans")
+async def plan_create(
+    request: Request,
+    page: PageDep,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+) -> Response:
+    svc = PlanService(db, ctx)
+    values = _form(await request.form())
+    values.setdefault("is_active", "true")
+    try:
+        svc.create(svc.clean(values, settings.currency))
+    except ValidationFailed as exc:
+        db.rollback()
+        return _plans_page(page, db, ctx, exc.errors, values, 422)
+    db.commit()
+    return redirect("/admin/membership-plans", flash=("success", "membership.flash.plan_saved"))
+
+
+@web.post("/admin/membership-plans/{plan_id}")
+async def plan_update(
+    plan_id: str,
+    request: Request,
+    page: PageDep,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+) -> Response:
+    svc = PlanService(db, ctx)
+    plan = svc.repo.get(plan_id)
+    values = _form(await request.form())
+    values["is_active"] = values.get("is_active") == "true"
+    try:
+        svc.update(plan, svc.clean(values, settings.currency))
+    except ValidationFailed as exc:
+        db.rollback()
+        key = next(iter(exc.errors.values()))
+        return redirect("/admin/membership-plans", flash=("error", key))
+    db.commit()
+    return redirect("/admin/membership-plans", flash=("success", "membership.flash.plan_saved"))
+
+
+@web.post("/admin/membership-plans/{plan_id}/delete")
+def plan_delete(plan_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = PlanService(db, ctx)
+    svc.delete(svc.repo.get(plan_id))
+    db.commit()
+    return redirect("/admin/membership-plans", flash=("success", "membership.flash.plan_deleted"))
+
+
+# ---- JSON API ---------------------------------------------------------------------------
+
+
+def _plan_out(p: MembershipPlan) -> PlanOut:
+    return PlanOut(
+        id=p.id,
+        name=p.name,
+        price=p.price,
+        currency=p.currency,
+        duration_months=p.duration_months,
+        sessions_count=p.sessions_count,
+        is_active=p.is_active,
+    )
+
+
+def _payment_out(p: Payment) -> PaymentOut:
+    return PaymentOut(
+        id=p.id,
+        membership_id=p.membership_id,
+        athlete_id=p.athlete_id,
+        paid_on=p.paid_on,
+        amount=p.amount,
+        method=PaymentMethod(p.method),
+        note=p.note,
+        deleted=p.deleted_at is not None,
+    )
+
+
+def _out(
+    svc: MembershipService, perms: PermissionService, m: Membership, *, details: bool = False
+) -> MembershipOut:
+    a = svc.athlete(m.athlete_id)
+    money = perms.can_read(PAYMENT)
+    return MembershipOut(
+        id=m.id,
+        athlete_id=m.athlete_id,
+        athlete_name=a.full_name,
+        plan_id=m.plan_id,
+        plan_name=m.plan.name,
+        start_date=m.start_date,
+        end_date=m.end_date,
+        price=m.price,
+        currency=m.currency,
+        frozen=m.frozen,
+        note=m.note,
+        status=domain.status(m, date.today()),
+        paid=domain.paid(m) if money else None,
+        debt=domain.debt(m) if money else None,
+        deleted=m.deleted_at is not None,
+        payments=[_payment_out(p) for p in m.payments if p.deleted_at is None]
+        if details and money
+        else None,
+    )
+
+
+def _api_result(svc: MembershipService, perms: PermissionService, result: SaveResult) -> Response:
+    if result.change is not None:
+        return JSONResponse(ProposalOut(change_id=result.change.id).model_dump(), 202)
+    assert result.membership is not None
+    body = _out(svc, perms, result.membership, details=True).model_dump(mode="json")
+    return JSONResponse(body, 201 if result.created else 200)
+
+
+@api.get("/plans", response_model=list[PlanOut])
+def api_plans(db: DbSession, ctx: ClubCtx, perms: Perms) -> list[PlanOut]:
+    perms.require(f"{MEMBERSHIP}.read")
+    return [_plan_out(p) for p in PlanService(db, ctx).all()]
+
+
+@api.post("/plans", status_code=201, response_model=PlanOut)
+def api_plan_create(
+    body: PlanIn, _admin: AdminActor, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> PlanOut:
+    svc = PlanService(db, ctx)
+    plan = svc.create(svc.clean(body.model_dump(mode="json"), settings.currency))
+    db.commit()
+    return _plan_out(plan)
+
+
+@api.patch("/plans/{plan_id}", response_model=PlanOut)
+def api_plan_update(
+    plan_id: str,
+    body: PlanIn,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+) -> PlanOut:
+    svc = PlanService(db, ctx)
+    plan = svc.update(
+        svc.repo.get(plan_id), svc.clean(body.model_dump(mode="json"), settings.currency)
+    )
+    db.commit()
+    return _plan_out(plan)
+
+
+@api.delete("/plans/{plan_id}", status_code=204)
+def api_plan_delete(plan_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = PlanService(db, ctx)
+    svc.delete(svc.repo.get(plan_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@api.get("", response_model=list[MembershipOut])
+def api_list(
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+    tab: str = "all",
+    club: str = "",
+    plan: str = "",
+) -> list[MembershipOut]:
+    perms.require(f"{MEMBERSHIP}.read")
+    svc = _svc(db, ctx, perms, settings.currency)
+    rows = svc.rows(
+        date.today(), tab=tab if tab in TABS else "all", member_club_id=club, plan_id=plan
+    )
+    return [_out(svc, perms, r.membership) for r in rows]
+
+
+@api.get("/athletes/{athlete_id}", response_model=list[MembershipOut])
+def api_athlete(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> list[MembershipOut]:
+    perms.require(f"{MEMBERSHIP}.read")
+    svc = _svc(db, ctx, perms, settings.currency)
+    svc.athlete(athlete_id)
+    return [_out(svc, perms, m, details=True) for m in svc.history(athlete_id)]
+
+
+@api.get("/{membership_id}", response_model=MembershipOut)
+def api_get(
+    membership_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> MembershipOut:
+    perms.require(f"{MEMBERSHIP}.read")
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id, include_deleted=ctx.actor.is_admin)
+    return _out(svc, perms, m, details=True)
+
+
+@api.post(
+    "", status_code=201, response_model=MembershipOut, responses={202: {"model": ProposalOut}}
+)
+def api_create(
+    body: MembershipIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    result = svc.save(body.model_dump(mode="json", exclude_unset=True), None)
+    db.commit()
+    return _api_result(svc, perms, result)
+
+
+@api.patch(
+    "/{membership_id}", response_model=MembershipOut, responses={202: {"model": ProposalOut}}
+)
+def api_update(
+    membership_id: str,
+    body: MembershipIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id)
+    raw = body.model_dump(mode="json", exclude_unset=True)
+    raw.pop("athlete_id", None)
+    result = svc.save(raw, m)
+    db.commit()
+    return _api_result(svc, perms, result)
+
+
+@api.delete("/{membership_id}", status_code=204)
+def api_delete(
+    membership_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> Response:
+    perms.require(f"{MEMBERSHIP}.delete")
+    svc = _svc(db, ctx, perms, settings.currency)
+    svc.delete(svc.get(membership_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@api.post("/{membership_id}/restore", response_model=MembershipOut)
+def api_restore(
+    membership_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> MembershipOut:
+    perms.require(f"{MEMBERSHIP}.restore")
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id, include_deleted=True)
+    svc.restore(m)
+    db.commit()
+    return _out(svc, perms, m, details=True)
+
+
+@api.get("/{membership_id}/payments", response_model=list[PaymentOut])
+def api_payments(
+    membership_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> list[PaymentOut]:
+    perms.require(f"{PAYMENT}.read")
+    m = _svc(db, ctx, perms, settings.currency).get(membership_id)
+    return [_payment_out(p) for p in m.payments if p.deleted_at is None]
+
+
+@api.post("/{membership_id}/payments", status_code=201, response_model=PaymentOut)
+def api_payment_create(
+    membership_id: str,
+    body: PaymentIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> PaymentOut:
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id)
+    p = svc.record_payment(m, body.model_dump(mode="json"), date.today())
+    db.commit()
+    return _payment_out(p)
+
+
+@api.delete("/payments/{payment_id}", status_code=204)
+def api_payment_delete(
+    payment_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> Response:
+    perms.require(f"{PAYMENT}.delete")
+    _svc(db, ctx, perms, settings.currency).delete_payment(payment_id)
+    db.commit()
+    return Response(status_code=204)

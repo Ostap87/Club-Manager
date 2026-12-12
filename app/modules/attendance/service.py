@@ -1,0 +1,492 @@
+"""Attendance rules: coach scope, roster, saving marks (direct or proposed), statistics."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, time
+from typing import Any
+
+from sqlalchemy import ColumnElement, Select, false, func, select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.changes.service import ChangeRequestService
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.events.bus import bus
+from app.core.models import ChangeRequest
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.tenancy import TenantRepository
+from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
+from app.modules.athletes.models import athlete_discipline as ad
+from app.modules.athletes.models import member_club_coach as mcc
+from app.modules.athletes.queries import scoped
+from app.modules.athletes.service import DisciplineService, MemberClubService
+from app.modules.attendance.events import AttendanceRecorded
+from app.modules.attendance.models import AttendanceMark, AttendanceSession, MarkStatus
+
+ATTENDANCE = "attendance"
+ENTITY = "attendance_session"
+STATUSES = tuple(s.value for s in MarkStatus)
+
+
+def club_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
+    """Sessions follow the coach scope of athletes: only member clubs the coach is
+    assigned to; a coach without clubs sees no sessions; admins are not limited."""
+    if ctx.actor.is_admin:
+        return None
+    if not ctx.actor.user_id:
+        return false()
+    assigned = select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id)
+    return AttendanceSession.member_club_id.in_(assigned)
+
+
+def present_since(club_id: str, since: date) -> Any:
+    """(athlete_id, visits, last visit) of present marks on or after ``since``."""
+    return (
+        select(
+            AttendanceMark.athlete_id,
+            func.count(AttendanceMark.id),
+            func.max(AttendanceSession.held_on),
+        )
+        .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+        .where(
+            AttendanceSession.club_id == club_id,
+            AttendanceSession.deleted_at.is_(None),
+            AttendanceSession.held_on >= since,
+            AttendanceMark.status == MarkStatus.PRESENT.value,
+        )
+        .group_by(AttendanceMark.athlete_id)
+    )
+
+
+def attended_since(club_id: str, since: date) -> Select[Any]:
+    """Ids of athletes with at least one present mark on or after ``since``."""
+    return (
+        select(AttendanceMark.athlete_id)
+        .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+        .where(
+            AttendanceSession.club_id == club_id,
+            AttendanceSession.deleted_at.is_(None),
+            AttendanceSession.held_on >= since,
+            AttendanceMark.status == MarkStatus.PRESENT.value,
+        )
+    )
+
+
+class SessionRepository(TenantRepository[AttendanceSession]):
+    model = AttendanceSession
+
+    def query(self, *, include_deleted: bool | None = None) -> Select[tuple[AttendanceSession]]:
+        stmt = super().query(include_deleted=include_deleted)
+        cond = club_scope(self.ctx)
+        return stmt if cond is None else stmt.where(cond)
+
+
+@dataclass
+class SessionFilter:
+    member_club_id: str = ""
+    discipline_id: str = ""
+    date_from: date | None = None
+    date_to: date | None = None
+    deleted: bool = False
+
+    @classmethod
+    def from_params(cls, params: Mapping[str, str]) -> SessionFilter:
+        return cls(
+            member_club_id=(params.get("club") or "").strip()[:26],
+            discipline_id=(params.get("discipline") or "").strip()[:26],
+            date_from=parse_date(params.get("from")),
+            date_to=parse_date(params.get("to")),
+            deleted=params.get("deleted") == "1",
+        )
+
+
+@dataclass
+class SaveResult:
+    session: AttendanceSession | None = None
+    change: ChangeRequest | None = None
+    created: bool = False
+
+
+@dataclass
+class MonthBar:
+    label: str
+    present: int
+    total: int
+
+
+@dataclass
+class AthleteStats:
+    present: int
+    total: int  # present + absent (excused sessions are not counted against the athlete)
+    excused: int
+    last_visit: date | None
+    months: list[MonthBar] = field(default_factory=list)
+
+    @property
+    def pct(self) -> int | None:
+        return round(100 * self.present / self.total) if self.total else None
+
+
+def parse_date(raw: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(raw).strip()) if raw else None
+    except ValueError:
+        return None
+
+
+def parse_time(raw: Any) -> time | None:
+    try:
+        return time.fromisoformat(str(raw).strip()) if raw else None
+    except ValueError:
+        return None
+
+
+def months_back(today: date, n: int) -> date:
+    """First day of the month ``n`` months before ``today``'s month."""
+    y, m = today.year, today.month - n
+    while m < 1:
+        y, m = y - 1, m + 12
+    return date(y, m, 1)
+
+
+class AttendanceService:
+    def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms
+        self.repo = SessionRepository(session, ctx)
+
+    # ---- reference data -----------------------------------------------------------------
+
+    def clubs(self) -> Sequence[MemberClub]:
+        return MemberClubService(self.session, self.ctx).visible()
+
+    def disciplines(self) -> Sequence[Discipline]:
+        return DisciplineService(self.session, self.ctx).list(active_only=True)
+
+    # ---- queries ------------------------------------------------------------------------
+
+    def sessions(self, f: SessionFilter) -> Sequence[AttendanceSession]:
+        stmt = self.repo.query(include_deleted=f.deleted)
+        if f.deleted:
+            stmt = stmt.where(AttendanceSession.deleted_at.is_not(None))
+        if f.member_club_id:
+            stmt = stmt.where(AttendanceSession.member_club_id == f.member_club_id)
+        if f.discipline_id:
+            stmt = stmt.where(AttendanceSession.discipline_id == f.discipline_id)
+        if f.date_from:
+            stmt = stmt.where(AttendanceSession.held_on >= f.date_from)
+        if f.date_to:
+            stmt = stmt.where(AttendanceSession.held_on <= f.date_to)
+        stmt = stmt.order_by(
+            AttendanceSession.held_on.desc(), AttendanceSession.start_time.desc()
+        ).limit(500)
+        return self.repo.list(stmt)
+
+    def get(self, session_id: str, *, include_deleted: bool = False) -> AttendanceSession:
+        return self.repo.get(session_id, include_deleted=include_deleted)
+
+    def find(
+        self,
+        member_club_id: str,
+        held_on: date,
+        discipline_id: str | None,
+        start_time: time | None = None,
+    ) -> AttendanceSession | None:
+        stmt = self.repo.query().where(
+            AttendanceSession.member_club_id == member_club_id,
+            AttendanceSession.held_on == held_on,
+            AttendanceSession.discipline_id.is_(None)
+            if not discipline_id
+            else AttendanceSession.discipline_id == discipline_id,
+            AttendanceSession.start_time.is_(None)
+            if start_time is None
+            else AttendanceSession.start_time == start_time,
+        )
+        found: AttendanceSession | None = self.session.scalars(stmt.limit(1)).first()  # type: ignore[assignment]
+        return found
+
+    def roster(
+        self, member_club_id: str, discipline_id: str | None, existing: AttendanceSession | None
+    ) -> list[Athlete]:
+        """Active athletes of the club (training the discipline) plus anyone already
+        marked in the session, in the coach scope."""
+        stmt = select(Athlete).where(
+            Athlete.club_id == self.ctx.club_id,
+            Athlete.deleted_at.is_(None),
+            Athlete.status == AthleteStatus.ACTIVE.value,
+            Athlete.member_club_id == member_club_id,
+        )
+        if discipline_id:
+            stmt = stmt.where(
+                Athlete.id.in_(select(ad.c.athlete_id).where(ad.c.discipline_id == discipline_id))
+            )
+        athletes = {a.id: a for a in self.session.scalars(scoped(stmt, self.ctx))}
+        if existing is not None and existing.marks:
+            ids = [m.athlete_id for m in existing.marks if m.athlete_id not in athletes]
+            if ids:
+                extra = select(Athlete).where(
+                    Athlete.club_id == self.ctx.club_id,
+                    Athlete.deleted_at.is_(None),
+                    Athlete.id.in_(ids),
+                )
+                athletes.update({a.id: a for a in self.session.scalars(scoped(extra, self.ctx))})
+        return sorted(athletes.values(), key=lambda a: a.sort_name)
+
+    # ---- validation ---------------------------------------------------------------------
+
+    def clean(
+        self, raw: Mapping[str, Any], existing: AttendanceSession | None, today: date
+    ) -> dict[str, Any]:
+        """Validate a JSON-safe payload. Returns the normalised payload."""
+        errors: dict[str, str] = {}
+        club_id = str(raw.get("member_club_id") or (existing.member_club_id if existing else ""))
+        if club_id not in {c.id for c in self.clubs()}:
+            errors["member_club_id"] = "attendance.error.club"
+        held_on = parse_date(raw.get("held_on")) or (existing.held_on if existing else None)
+        if held_on is None:
+            errors["held_on"] = "attendance.error.date"
+        elif held_on > today:
+            errors["held_on"] = "attendance.error.future"
+        if existing is not None:
+            discipline_id = existing.discipline_id
+            start = existing.start_time
+        else:
+            discipline_id = str(raw.get("discipline_id") or "") or None
+            start = parse_time(raw.get("start_time"))
+            if raw.get("start_time") and start is None:
+                errors["start_time"] = "attendance.error.time"
+        if (
+            existing is None
+            and discipline_id
+            and discipline_id not in {d.id for d in self.disciplines()}
+        ):
+            errors["discipline_id"] = "attendance.error.discipline"
+        if existing is not None and "note" not in raw:
+            note = existing.note
+        else:
+            note = " ".join(str(raw.get("note") or "").split())[:500] or None
+        marks_raw = raw.get("marks") or {}
+        if not isinstance(marks_raw, Mapping):
+            errors["marks"] = "attendance.error.marks"
+            marks_raw = {}
+        if errors:
+            raise ValidationFailed(errors)
+        allowed = {a.id for a in self.roster(club_id, discipline_id, existing)}
+        marks: dict[str, str] = {}
+        for aid, status in marks_raw.items():
+            if str(status) not in STATUSES:
+                raise ValidationFailed({"marks": "attendance.error.status"})
+            if str(aid) not in allowed:
+                raise ValidationFailed({"marks": "attendance.error.athlete"})
+            marks[str(aid)] = str(status)
+        assert held_on is not None
+        return {
+            "member_club_id": club_id,
+            "held_on": held_on.isoformat(),
+            "discipline_id": discipline_id,
+            "start_time": start.strftime("%H:%M") if start else None,
+            "note": note,
+            "marks": marks,
+        }
+
+    # ---- writing ------------------------------------------------------------------------
+
+    def decision(self, existing: AttendanceSession | None) -> Decision:
+        return self.perms.decision(f"{ATTENDANCE}.{'update' if existing else 'create'}")
+
+    def save(
+        self, raw: Mapping[str, Any], existing: AttendanceSession | None = None, *, today: date
+    ) -> SaveResult:
+        """Write level: applied directly. Propose level: today's session is applied
+        directly (routine marking); anything dated in the past becomes a change request
+        for the admin. Read or none: denied."""
+        action = "update" if existing else "create"
+        decision = self.decision(existing)
+        if decision == Decision.DENY:
+            raise PermissionDenied(f"{ATTENDANCE}.{action}")
+        if existing is None:
+            # Marking the same club/date/discipline/time again re-opens that session.
+            probe = self.clean({**raw, "marks": {}}, None, today)
+            existing = self.find(
+                probe["member_club_id"],
+                date.fromisoformat(probe["held_on"]),
+                probe["discipline_id"],
+                parse_time(probe["start_time"]),
+            )
+            if existing is not None:
+                decision = self.decision(existing)
+                if decision == Decision.DENY:
+                    raise PermissionDenied(f"{ATTENDANCE}.update")
+        data = self.clean(raw, existing, today)
+        past = date.fromisoformat(data["held_on"]) < today
+        if decision == Decision.PROPOSE and past:
+            before = snapshot(existing)
+            cr = ChangeRequestService(self.session, self.ctx).propose(
+                ENTITY,
+                "update" if existing else "create",
+                _changed(data, before) if existing else data,
+                before=before,
+                entity_id=existing.id if existing else None,
+                summary=data["held_on"],
+            )
+            return SaveResult(session=existing, change=cr)
+        created = existing is None
+        return SaveResult(session=self.apply(data, existing), created=created)
+
+    def apply(
+        self, data: Mapping[str, Any], existing: AttendanceSession | None
+    ) -> AttendanceSession:
+        """Write an already validated payload (also used when a proposal is approved)."""
+        s = existing
+        if s is None:
+            s = AttendanceSession(
+                member_club_id=data["member_club_id"],
+                held_on=date.fromisoformat(data["held_on"]),
+                discipline_id=data.get("discipline_id"),
+                start_time=parse_time(data.get("start_time")),
+                coach_user_id=self.ctx.actor.user_id,
+                note=data.get("note"),
+            )
+            self.repo.add(s)
+            self.session.flush()
+        elif "note" in data and data["note"] != s.note:
+            s.note = data["note"]
+        current = {m.athlete_id: m for m in s.marks}
+        changes: dict[str, list[Any]] = {}
+        if existing is None and s.start_time is not None:
+            changes["start_time"] = [None, s.start_time.strftime("%H:%M")]
+        for aid, status in dict(data.get("marks") or {}).items():
+            mark = current.get(aid)
+            if mark is None:
+                s.marks.append(
+                    AttendanceMark(club_id=self.ctx.club_id, athlete_id=aid, status=status)
+                )
+                changes[f"marks.{aid}"] = [None, status]
+            elif mark.status != status:
+                changes[f"marks.{aid}"] = [mark.status, status]
+                mark.status = status
+        self.session.flush()
+        if changes:
+            record(self.session, "update", ENTITY, s.id, changes=changes)
+        present = tuple(sorted(m.athlete_id for m in s.marks if m.status == MarkStatus.PRESENT))
+        bus.publish(
+            self.session,
+            AttendanceRecorded(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                session_id=s.id,
+                member_club_id=s.member_club_id,
+                date=s.held_on,
+                present_ids=present,
+            ),
+        )
+        return s
+
+    def delete(self, s: AttendanceSession) -> None:
+        self.repo.soft_delete(s)
+
+    def restore(self, s: AttendanceSession) -> None:
+        self.repo.restore(s)
+
+    # ---- statistics ---------------------------------------------------------------------
+
+    def athlete_stats(self, athlete_id: str, today: date, months: int = 3) -> AthleteStats:
+        since = months_back(today, months - 1)
+        rows = self.session.execute(
+            select(AttendanceSession.held_on, AttendanceMark.status)
+            .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
+            .where(
+                AttendanceSession.club_id == self.ctx.club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceSession.held_on >= since,
+                AttendanceSession.held_on <= today,
+                AttendanceMark.athlete_id == athlete_id,
+            )
+        ).all()
+        bars = {
+            (d.year, d.month): MonthBar(d.strftime("%m.%Y"), 0, 0)
+            for d in (months_back(today, k) for k in range(months - 1, -1, -1))
+        }
+        present = total = excused = 0
+        for held_on, status in rows:
+            bar = bars.get((held_on.year, held_on.month))
+            if status == MarkStatus.EXCUSED:
+                excused += 1
+                continue
+            total += 1
+            if bar:
+                bar.total += 1
+            if status == MarkStatus.PRESENT:
+                present += 1
+                if bar:
+                    bar.present += 1
+        last = self.session.scalar(
+            select(func.max(AttendanceSession.held_on))
+            .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
+            .where(
+                AttendanceSession.club_id == self.ctx.club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceMark.athlete_id == athlete_id,
+                AttendanceMark.status == MarkStatus.PRESENT.value,
+            )
+        )
+        return AthleteStats(present, total, excused, last, list(bars.values()))
+
+    def recent_sessions(self, athlete_id: str, limit: int = 8) -> list[tuple[date, str]]:
+        rows = self.session.execute(
+            select(AttendanceSession.held_on, AttendanceMark.status)
+            .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
+            .where(
+                AttendanceSession.club_id == self.ctx.club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceMark.athlete_id == athlete_id,
+            )
+            .order_by(AttendanceSession.held_on.desc())
+            .limit(limit)
+        ).all()
+        return [(d, s) for d, s in rows]
+
+
+def snapshot(s: AttendanceSession | None) -> dict[str, Any]:
+    if s is None:
+        return {}
+    return {
+        "member_club_id": s.member_club_id,
+        "held_on": s.held_on.isoformat(),
+        "discipline_id": s.discipline_id,
+        "start_time": s.start_time.strftime("%H:%M") if s.start_time else None,
+        "note": s.note,
+        "marks": {m.athlete_id: m.status for m in s.marks},
+    }
+
+
+def _changed(data: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
+    """Only the fields (and marks) an update actually changes."""
+    out: dict[str, Any] = {}
+    if data.get("note") != before.get("note"):
+        out["note"] = data.get("note")
+    old_marks = dict(before.get("marks") or {})
+    marks = {a: s for a, s in dict(data.get("marks") or {}).items() if old_marks.get(a) != s}
+    if marks:
+        out["marks"] = marks
+    return out
+
+
+def counts_by_session(session: Session, ids: Iterable[str]) -> dict[str, dict[str, int]]:
+    ids = list(ids)
+    out: dict[str, dict[str, int]] = {i: {s: 0 for s in STATUSES} for i in ids}
+    if not ids:
+        return out
+    rows = session.execute(
+        select(AttendanceMark.session_id, AttendanceMark.status, func.count())
+        .where(AttendanceMark.session_id.in_(ids))
+        .group_by(AttendanceMark.session_id, AttendanceMark.status)
+    ).all()
+    for sid, status, n in rows:
+        out[sid][status] = int(n)
+    return out

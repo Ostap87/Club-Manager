@@ -1,0 +1,87 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("medical.entity") }} · {{ athlete.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/medical">{{ icon("chevron-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
+{% block heading %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% endblock %}
+{% block actions %}
+{% if can_create and not c.deleted_at %}<a class="btn btn-secondary" href="/medical/new?athlete={{ athlete.id }}">{{ icon("plus", "size-4") }}{{ _("medical.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <div class="grid content-start gap-6">
+    <section class="card p-5" aria-labelledby="cert-h">
+      <h2 id="cert-h" class="card-title mb-4">{{ icon("heart", "size-5") }}{{ _("medical.entity") }}
+        <span class="badge {{ badge[st] }} ml-auto">{{ _("medical.status." ~ st) }}</span>
+      </h2>
+      <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <div class="stat"><span class="stat-label">{{ _("medical.field.issued_on") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(c.issued_on) }}</span></div>
+        <div class="stat"><span class="stat-label">{{ _("medical.field.valid_until") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(c.valid_until) }}</span></div>
+        <div class="stat col-span-2 sm:col-span-1"><span class="stat-label">{{ _("medical.field.issuer") }}</span><span class="font-semibold">{{ c.issuer or "—" }}</span></div>
+      </div>
+      {% if c.note %}<p class="mt-4 text-sm text-ink-600 dark:text-ink-300">{{ c.note }}</p>{% endif %}
+    </section>
+
+    <section class="card p-5" aria-labelledby="scan-h">
+      <h2 id="scan-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("medical.field.file") }}</h2>
+      {% if c.file_key and is_image %}
+      <a href="/medical/{{ c.id }}/file" target="_blank" rel="noopener">
+        <img src="/medical/{{ c.id }}/file" alt="{{ _('medical.file.preview_alt') }}" class="max-h-[32rem] w-auto rounded-xl border border-black/5 dark:border-white/8">
+      </a>
+      {% elif c.file_key %}
+      <a class="btn btn-secondary" href="/medical/{{ c.id }}/file">{{ icon("download", "size-4") }}{{ _("medical.file.pdf") }}</a>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("medical.file.none") }}</p>
+      {% endif %}
+    </section>
+
+    {% if history %}
+    <section class="card p-0" aria-labelledby="hist-h">
+      <h2 id="hist-h" class="card-title p-5 pb-3">{{ icon("history", "size-5") }}{{ _("medical.history") }}</h2>
+      <table class="table table-compact">
+        <tbody>
+          {% for h in history %}
+          <tr>
+            <td class="tabular-nums">{{ fmt_date(h.issued_on) }} — {{ fmt_date(h.valid_until) }}</td>
+            <td class="text-ink-500">{{ h.issuer or "" }}</td>
+            <td class="text-right"><a class="btn btn-ghost btn-sm" href="/medical/{{ h.id }}">{{ icon("chevron-right", "size-4") }}<span class="sr-only">{{ _("medical.open") }}</span></a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="grid content-start gap-6">
+    {% if can_update and not c.deleted_at %}
+    <section class="card p-5" aria-labelledby="edit-h">
+      <h2 id="edit-h" class="card-title mb-4">{{ icon("pencil", "size-5") }}{{ _("common.edit") }}</h2>
+      <form method="post" action="/medical/{{ c.id }}" enctype="multipart/form-data" class="grid gap-4">
+        {{ csrf() }}
+        {% include "medical/_fields.html" %}
+        {% if will_propose %}<p class="text-xs text-amber-700 dark:text-amber-400">{{ _("medical.form.will_propose") }}</p>{% endif %}
+        <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if actor.is_admin %}
+    <section class="card border-rose-200/70 p-5 dark:border-rose-500/25" aria-labelledby="danger-h">
+      <h2 id="danger-h" class="card-title mb-3 text-rose-700 dark:text-rose-400">{{ icon("alert", "size-5") }}{{ _("medical.danger") }}</h2>
+      {% if not c.deleted_at %}
+      <form method="post" action="/medical/{{ c.id }}/delete" data-confirm="{{ _('medical.delete_confirm') }}">
+        {{ csrf() }}
+        <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% else %}
+      <form method="post" action="/medical/{{ c.id }}/restore">
+        {{ csrf() }}
+        <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

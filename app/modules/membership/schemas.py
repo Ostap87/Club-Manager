@@ -1,0 +1,95 @@
+"""Pydantic schemas of the membership JSON API.
+
+Decimal fields carry no ``gt``/``ge`` constraints on purpose: the app-level 422 handler
+serialises ``exc.errors()`` with Decimal ``ctx`` values it cannot encode (500). Ranges are
+validated by the service and reported as ``validation_error`` with i18n keys instead.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.membership.domain import Status
+from app.modules.membership.models import PaymentMethod
+
+
+class PlanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=120)
+    price: Decimal  # range checked by the service (see module docstring)
+    currency: str | None = Field(default=None, max_length=3)
+    duration_months: int | None = Field(default=None, ge=1, le=36)
+    sessions_count: int | None = Field(default=None, ge=1, le=500)
+    is_active: bool = True
+    sort_order: int = 100
+
+
+class PlanOut(BaseModel):
+    id: str
+    name: str
+    price: Decimal
+    currency: str
+    duration_months: int | None
+    sessions_count: int | None
+    is_active: bool
+
+
+class MembershipIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    athlete_id: str | None = Field(default=None, max_length=26)
+    plan_id: str | None = Field(default=None, max_length=26)
+    start_date: date | None = None
+    end_date: date | None = None
+    price: Decimal | None = None
+    frozen: bool | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class PaymentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Decimal
+    paid_on: date | None = None
+    method: PaymentMethod = PaymentMethod.CASH
+    note: str | None = Field(default=None, max_length=300)
+
+
+class PaymentOut(BaseModel):
+    id: str
+    membership_id: str
+    athlete_id: str
+    paid_on: date
+    amount: Decimal
+    method: PaymentMethod
+    note: str | None
+    deleted: bool
+
+
+class MembershipOut(BaseModel):
+    id: str
+    athlete_id: str
+    athlete_name: str
+    plan_id: str
+    plan_name: str
+    start_date: date
+    end_date: date
+    price: Decimal
+    currency: str
+    frozen: bool
+    note: str | None
+    status: Status
+    # Money details need the membership.payment read permission (null otherwise).
+    paid: Decimal | None
+    debt: Decimal | None
+    deleted: bool
+    payments: list[PaymentOut] | None = None
+
+
+class ProposalOut(BaseModel):
+    change_id: str
+    status: str = "pending"
