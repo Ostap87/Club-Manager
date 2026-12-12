@@ -1,0 +1,72 @@
+"""Regalia module: BJJ belts with stripes, sport ranks (grappling, pankration, MMA) and
+titles. Every promotion is a separate record; the current rank is derived from history."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import ModuleSpec
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import HeaderBadgeProvider, ProfileSection, TimelineProvider
+from app.modules.athletes.records import RecordChangeHandler
+from app.modules.regalia.reports import EXTENSION
+from app.modules.regalia.router import api, header_badges, profile_context, timeline, web
+from app.modules.regalia.seed import seed
+from app.modules.regalia.service import (
+    REGALIA,
+    award_service,
+    discipline_label,
+    kind_label,
+    rank_label,
+    title_service,
+)
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="regalia",
+    label_key="module.regalia",
+    package_dir=Path(__file__).parent,
+    resources=[Resource(REGALIA, "perm.athlete.regalia", "regalia", exportable=True)],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.regalia.models",
+    depends_on=["athletes", "sport"],
+    seed=seed,
+    extensions={
+        "change.handler": [
+            RecordChangeHandler(
+                award_service,
+                "rank_award",
+                "regalia.entity.rank_award",
+                "regalia.field",
+                "regalia",
+                {"rank_id": rank_label, "discipline_id": discipline_label},
+            ),
+            RecordChangeHandler(
+                title_service,
+                "athlete_title",
+                "regalia.entity.athlete_title",
+                "regalia.field",
+                "regalia",
+                {"kind": kind_label, "discipline_id": discipline_label},
+            ),
+        ],
+        "report.extension": [EXTENSION],
+        "athlete.profile_section": [
+            ProfileSection(
+                key="regalia",
+                label_key="regalia.section",
+                template="regalia/_section.html",
+                context=profile_context,
+                resource=REGALIA,
+                icon="star",
+                order=20,
+                wide=True,
+            )
+        ],
+        "athlete.header_badges": [HeaderBadgeProvider(REGALIA, header_badges)],
+        "athlete.timeline": [TimelineProvider(REGALIA, timeline)],
+    },
+)

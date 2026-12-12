@@ -472,7 +472,11 @@ def _timeline(
     if a.joined_date:
         entries.append(
             TimelineEntry(
-                a.joined_date, "joined", t("athletes.timeline.joined"), icon="star", color="violet"
+                a.joined_date,
+                "joined",
+                t.gettext("athletes.timeline.joined"),
+                icon="star",
+                color="violet",
             )
         )
     # Weigh-ins: only the first one of each month keeps the timeline readable.
@@ -486,7 +490,7 @@ def _timeline(
             TimelineEntry(
                 w.measured_on,
                 "weight",
-                t("athletes.kg", value=w.weight_kg),
+                t.gettext("athletes.kg", value=w.weight_kg),
                 w.note or "",
                 icon="scale",
                 color="sky",

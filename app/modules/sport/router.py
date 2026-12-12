@@ -291,7 +291,7 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     used = {m.federation_id for m in items}
     options += [f for f in feds.list() if f.id in used and f not in options]
     return {
-        "items": [(m, fee_state(m, today)) for m in items],
+        "memberships": [(m, fee_state(m, today)) for m in items],
         "federations": options,
         "badges": FEE_BADGES,
         "decision": svc.decision("create").value,

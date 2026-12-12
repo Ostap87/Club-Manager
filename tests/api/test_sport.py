@@ -39,11 +39,11 @@ def test_coach_cannot_manage_reference_data(coach_client: TestClient, seed: Seed
 
 def test_weight_category_csv_import_upserts(admin_client: TestClient) -> None:
     csv = (
-        "discipline;federation;sex;age_group;attire;name;min_kg;max_kg\n"
-        "bjj_gi;IBJJF;male;Adult;gi;Feather;64;70\n"
-        "bjj_gi;NOPE;male;Adult;gi;Light;70;76\n"
-        "bjj_gi;IBJJF;male;Adult;gi;Middle;80;76\n"
-    ).encode()
+        b"discipline;federation;sex;age_group;attire;name;min_kg;max_kg\n"
+        b"bjj_gi;IBJJF;male;Adult;gi;Feather;64;70\n"
+        b"bjj_gi;NOPE;male;Adult;gi;Light;70;76\n"
+        b"bjj_gi;IBJJF;male;Adult;gi;Middle;80;76\n"
+    )
     r = admin_client.post(
         "/api/v1/weight-categories/import", files={"file": ("w.csv", csv, "text/csv")}
     )
@@ -79,6 +79,7 @@ def test_membership_crud_and_coach_propose(
     assert r.status_code == 201, r.text
     rid = r.json()["id"]
     assert r.json()["fee_paid"] is True
+    assert "UFBJJ" in admin_client.get(f"/athletes/{athlete['id']}").text
 
     # Coach without access sees nothing; with "propose" the write becomes a change request.
     assert coach_client.get(url).status_code == 403

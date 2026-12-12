@@ -1,4 +1,4 @@
-{# Federation memberships section. ctx: items [(membership, fee_state)], federations, badges,
+{# Federation memberships section. ctx: memberships [(membership, fee_state)], federations, badges,
    decision / edit_decision ("allow" | "propose" | "deny"), season. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
@@ -45,9 +45,9 @@
 </div>
 {%- endmacro %}
 
-{% if ctx.items %}
+{% if ctx.memberships %}
 <ul class="divide-y divide-black/5 dark:divide-white/8">
-  {% for m, state in ctx.items %}
+  {% for m, state in ctx.memberships %}
   <li>
     <details class="group">
       <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
