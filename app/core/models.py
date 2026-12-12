@@ -51,7 +51,12 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
     is_superadmin: Mapped[bool] = mapped_column(Boolean, default=False)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
     # Fernet token (encrypted with a key derived from the app secret), never the raw secret.
-    totp_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # About 140 characters. SQLite does not enforce VARCHAR lengths and widening the column
+    # there would rebuild "user" (and cascade-delete its children, see core_0003), so the
+    # declared length grows only on PostgreSQL.
+    totp_secret: Mapped[str | None] = mapped_column(
+        String(64).with_variant(String(255), "postgresql"), nullable=True
+    )
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # Last accepted TOTP time step: a code is accepted only for a later step (no replay).
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
