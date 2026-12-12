@@ -300,5 +300,19 @@
   "audit.action.2fa_disabled": "Вимкнення 2FA",
   "audit.action.2fa_reset": "Скидання 2FA",
   "audit.action.2fa_recovery_used": "Використано резервний код 2FA",
-  "audit.action.2fa_recovery_regenerated": "Нові резервні коди 2FA"
+  "audit.action.2fa_recovery_regenerated": "Нові резервні коди 2FA",
+  "storage.error.disk_full": "На диску закінчується місце: файл не збережено. Звільніть місце (наприклад, видаліть старі резервні копії) або зверніться до адміністратора.",
+  "storage.unit.b": "Б",
+  "storage.unit.kb": "КБ",
+  "storage.unit.mb": "МБ",
+  "storage.unit.gb": "ГБ",
+  "storage.unit.tb": "ТБ",
+  "storage.area.athletes": "Фото спортсменів",
+  "storage.area.consents": "Згоди та документи",
+  "storage.area.medical": "Медичні довідки",
+  "storage.area.insurance": "Страхові поліси",
+  "storage.area.profiles": "Фото користувачів",
+  "storage.area.mail": "Вкладення пошти",
+  "storage.area.telegram": "Файли Telegram",
+  "storage.area.backups": "Резервні копії"
 }

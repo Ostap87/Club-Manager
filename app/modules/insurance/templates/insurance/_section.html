@@ -77,6 +77,7 @@
         {{ status_badge(ctx.statuses[p.id]) }}
         {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
       </summary>
+      {% if p.scan_key %}<div class="px-1 pt-2">{% with file_key=p.scan_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</div>{% endif %}
       {% if ctx.edit_decision != "deny" and not a.deleted_at %}
       <form method="post" action="/athletes/{{ a.id }}/insurance/{{ p.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
         {{ csrf() }}

@@ -40,7 +40,7 @@ from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
 from app.core.setup import router as setup_router
 from app.core.setup import service as setup_service
-from app.core.storage import configure_storage
+from app.core.storage import StorageFull, configure_storage
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, init_templates, login_redirect
 
@@ -254,6 +254,9 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
     async def _invalid(request: Request, exc: ValidationFailed) -> Response:
         if _is_api(request):
             return JSONResponse({"detail": "validation_error", "errors": exc.errors}, 422)
+        if isinstance(exc, StorageFull):
+            # A form that does not show field errors itself: say why the file was refused.
+            return _error_page(request, settings, 507, "storage.error.disk_full")
         return _error_page(request, settings, 400, "error.bad_request")
 
     @app.exception_handler(StarletteHTTPException)

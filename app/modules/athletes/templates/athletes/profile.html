@@ -159,6 +159,7 @@
           <div class="min-w-0">
             <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
             <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            {% if a.consent_doc_key %}<dd class="mt-1">{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
           </div>
         </dl>
       </section>

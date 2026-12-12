@@ -1,0 +1,5 @@
+{#- Cloud status badge of a stored file. Include with ``file_key`` set:
+    {% with file_key=x.file_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}
+    Renders nothing unless a module installed the ``file_badge`` global (extension point
+    ``file.badge``) and it is enabled for the club. -#}
+{% if file_key and file_badge is defined %}{{ file_badge(file_key) }}{% endif %}

@@ -27,6 +27,8 @@ DEFAULT_MODULES = [
     "app.modules.exchange",
     "app.modules.teams",
     "app.modules.helpers",
+    "app.modules.storage_monitor",
+    "app.modules.cloud",
 ]
 
 
@@ -66,6 +68,11 @@ class Settings(BaseSettings):
     backup_enabled: bool = True
     backup_cron_hour: int = 3
     backup_retention_count: int = 14
+
+    # Storage space monitoring: warn admins when less than this share of the disk of
+    # data/ is free; refuse new uploads below the hard minimum (0 turns the guard off).
+    storage_warn_percent: float = Field(default=15.0, ge=0, le=100)
+    storage_min_free_mb: int = Field(default=1024, ge=0)
 
     @field_validator("modules", mode="before")
     @classmethod

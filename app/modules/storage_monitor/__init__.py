@@ -1,0 +1,40 @@
+"""Storage monitor: free disk space of ``data/``, size breakdown, cloud quota, warnings.
+
+Works without any cloud. The upload guard itself lives in core (``app.core.storage``) so
+it applies even when this module is switched off; this module adds the admin tab, the
+admin banner, the dashboard widget and the daily "storage low" notification.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.core.jobs import JOB_EXTENSION_POINT
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec
+from app.modules.storage_monitor.jobs import JOBS
+from app.modules.storage_monitor.router import (
+    api,
+    install_template_globals,
+    web,
+    widget_context,
+)
+
+module = ModuleSpec(
+    name="storage_monitor",
+    label_key="module.storage_monitor",
+    package_dir=Path(__file__).parent,
+    admin_tabs=[AdminTab("storage", "storage_monitor.tab", "/admin/storage", "server", 82)],
+    widgets=[
+        DashboardWidget(
+            key="storage_space",
+            template="storage_monitor/_widget.html",
+            context=widget_context,
+            admin_only=True,
+            order=95,
+        )
+    ],
+    api_router=api,
+    web_router=web,
+    on_startup=install_template_globals,
+    extensions={JOB_EXTENSION_POINT: JOBS},
+)
