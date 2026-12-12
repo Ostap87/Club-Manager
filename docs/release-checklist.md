@@ -11,18 +11,18 @@ Legend: **pass** · **fail** (link the issue / fix) · **not run** (say why).
 
 | # | Check | Result | Date | Version (image tag / commit) | Ran by |
 |---|-------|--------|------|------------------------------|--------|
-| 1 | PC, Docker: clean start, admin, demo data, photo, backup | not run | — | — | — |
-| 2 | PC, Docker ⇄ non-Docker backup restore, files open | partial: non-Docker part pass | 2026-12-12 | `feature/exchange-2fa` | Claude Code (dev PC, no Docker) |
+| 1 | PC, Docker: clean start, admin, demo data, photo, backup | pass (athlete photo: see notes) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`garda-d3:new`) | Claude Code (owner's PC) |
+| 2 | PC, Docker ⇄ non-Docker backup restore, files open | pass (scans not checked) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`garda-d3:new`) | Claude Code (owner's PC) |
 | 3 | Synology DS925+ from scratch with [synology.md](synology.md) | not run | — | — | — |
 | 4 | Real Telegram and e-mail delivery | not run | — | — | — |
-| 5 | Upgrade from the previous image with data | partial: non-Docker pass after fix | 2026-12-12 | `main` 99dc55c → `feature/exchange-2fa` | Claude Code (dev PC, no Docker) |
+| 5 | Upgrade from the previous image with data | pass after the `core_0003` fix | 2026-12-12 | local builds: `main` 99dc55c (`garda-d3:old`) → 2f14fb4 (`garda-d3:new`) | Claude Code (owner's PC) |
 
-**State on 2026-12-12 (branch `feature/exchange-2fa`):** checks 1, 3 and 4 have not been
-run: they need the owner's Docker Desktop, the DS925+, a real bot and a real mailbox
-(Docker is not installed on the development machine). The parts of checks 2 and 5 that do
-not need Docker were run with `uv`-style processes on two separate data folders, see the
-notes under each check. Check 5 found a data-loss bug in `core_0003` (fixed, see below);
-the Docker variants of 2 and 5 must still be run.
+**State on 2026-12-12 (branch `feature/exchange-2fa`, 2f14fb4):** checks 1, 2 and 5 were
+run on the owner's Windows PC with Docker Desktop 4.102.0 (engine 29.x, WSL2), using images
+**built locally** from the branch and from `main` 99dc55c (not the CI-published images).
+Checks 3 and 4 have not been run: they need the DS925+, a real Telegram bot and a real
+mailbox. Check 5 first found a data-loss bug in `core_0003` (fixed before the Docker runs,
+see check 5).
 
 Known risk to check first: the compose file defaults to `:latest`, which the image
 workflow publishes only for version tags (`v*`). Before the first tag, set
@@ -46,7 +46,12 @@ Clean folder, Windows PowerShell, Docker Desktop running.
 - [ ] Turn on 2FA for the admin, sign out, sign in with the app code.
 - [ ] Exchange: export two athletes with a passphrase, download the `.gce`.
 
-Result / notes: _not run_
+Result / notes: **pass, 2026-12-12.** `docker compose up -d` → healthy after 10 s, 17
+migrations in the log; `create-admin` and `seed-demo --count 40` via `exec`; login over
+HTTP; 40 athletes; photo uploaded and served (200); "Create backup now" (web form) → zip in
+`data\backups` on the host; 2FA on, new login with the app code; `.gce` with 2 athletes
+and a passphrase exported. The photo was the admin's **profile** photo (same upload and
+storage path); a photo on an athlete card was not uploaded separately.
 
 ## 2. PC, Docker → non-Docker and back
 
@@ -65,7 +70,16 @@ Result / notes: _not run_
       the match is by the earlier link; a fresh installation would match by name + birth
       date.)
 
-Result / notes: **non-Docker part pass, 2026-12-12.** Two data folders, both on
+Result / notes: **pass with Docker, 2026-12-12** (scans not checked: the demo data has none).
+- Docker → `uv`: backup of the check-1 container restored into a new data folder,
+  `uvicorn ... --port 8001`: without the container's `.secret_key` the app code is rejected
+  (400) and a recovery code works; 40 athletes, the photo opens. `.secret_key` copied →
+  the app code works. The `.gce` from check 1: preview `duplicate / update` for both.
+- `uv` → Docker: backup of the `uv` run copied to `data\backups`, `exec ... backup restore
+  --yes`, `restart app` → healthy; the recovery code already used in the `uv` run is
+  rejected (proves the data came from there); the app code works; 40 athletes, photo 200.
+
+Earlier non-Docker run (same day). Two data folders, both on
 `feature/exchange-2fa` code (A = upgraded from `main`, B = empty), no Docker:
 - A: 2FA on for the admin, `.gce` with 2 athletes and a passphrase exported, backup made.
 - B: `backup restore <zip> --yes` → login with the password, then the **app code is
@@ -135,4 +149,12 @@ Result / notes: **non-Docker variant pass after a fix, 2026-12-12.** Data made o
   intact.
 - Rollback: `main` code + `backup restore` of the pre-upgrade zip → login, 30 athletes,
   photo: pass.
-- Not run: the same with Docker images (`edge` → new tag).
+- **Docker run (after the fix): pass.** Compose folder on `garda-d3:old` (`main` 99dc55c):
+  healthy, admin, `seed-demo --count 40`, photo, backup. `GARDA_IMAGE` switched to
+  `garda-d3:new`, `up -d` → healthy; log: `Running upgrade -> exchange_0001` and
+  `core_0002 -> core_0003`; `user_club` intact; login, 40 athletes, photo 200, backups list
+  intact.
+- Docker rollback: `stop`, `GARDA_IMAGE` back to the old image, `docker compose run --rm app
+  python -m app.cli backup restore <pre-upgrade zip> --yes` (arguments skip the
+  entrypoint's `db upgrade`, which the old code could not do on a newer database), `up -d`
+  → healthy; login, 40 athletes, photo: pass.
