@@ -1,0 +1,73 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "membership/_macros.html" import pay_dialog with context %}
+{% block title %}{{ _("nav.membership") }}{% endblock %}
+{% block heading %}{{ _("nav.membership") }}{% endblock %}
+{% block actions %}
+{% if can_create %}<a class="btn btn-primary" href="/membership/new">{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <nav class="tabs" aria-label="{{ _('membership.tabs') }}">
+    {% for t in tabs %}
+    <a class="tab{% if t == tab %} tab-active{% endif %}" href="/membership?tab={{ t }}{% if club_id %}&amp;club={{ club_id }}{% endif %}{% if plan_id %}&amp;plan={{ plan_id }}{% endif %}"{% if t == tab %} aria-current="page"{% endif %}>{{ _("membership.tab." ~ t) }}</a>
+    {% endfor %}
+  </nav>
+  <form method="get" action="/membership" class="ml-auto flex flex-wrap gap-2" x-data @change="$el.requestSubmit()">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label class="sr-only" for="m-club">{{ _("membership.filter.club") }}</label>
+    <select class="input w-auto" id="m-club" name="club">
+      <option value="">{{ _("membership.filter.all_clubs") }}</option>
+      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </select>
+    <label class="sr-only" for="m-plan">{{ _("membership.field.plan_id") }}</label>
+    <select class="input w-auto" id="m-plan" name="plan">
+      <option value="">{{ _("membership.filter.all_plans") }}</option>
+      {% for p in plans %}<option value="{{ p.id }}"{% if p.id == plan_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
+  </form>
+</div>
+
+{% if rows %}
+<div class="card overflow-x-auto p-0">
+  <table class="table table-sticky">
+    <thead>
+      <tr>
+        <th>{{ _("membership.field.athlete_id") }}</th>
+        <th>{{ _("membership.field.plan_id") }}</th>
+        <th>{{ _("membership.field.end_date") }}</th>
+        <th>{{ _("membership.field.status") }}</th>
+        {% if can_pay_read %}<th class="text-right">{{ _("membership.field.debt") }}</th>{% endif %}
+        <th class="text-right">{{ _("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>
+          <a class="font-medium hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>
+          {% if r.athlete.member_club %}<span class="chip chip-{{ r.athlete.member_club.color }} ml-1">{{ r.athlete.member_club.label }}</span>{% endif %}
+        </td>
+        <td>{{ r.membership.plan.name }}</td>
+        <td class="tabular-nums">{{ fmt_date(r.membership.end_date) }}</td>
+        <td><span class="badge {{ badge[r.status] }}">{{ _("membership.status." ~ r.status) }}</span></td>
+        {% if can_pay_read %}
+        <td class="text-right tabular-nums">{% if r.debt > 0 %}<span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(r.debt, r.membership.currency) }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>
+        {% endif %}
+        <td>
+          <div class="flex justify-end gap-2">
+            {% if can_pay and r.debt > 0 %}{{ pay_dialog(r.membership, methods, today, request.url.path ~ "?tab=" ~ tab, _("membership.payment.short")) }}{% endif %}
+            {% if can_create %}<a class="btn btn-ghost btn-sm" href="/membership/new?renew={{ r.membership.id }}">{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>{% endif %}
+            <a class="btn btn-ghost btn-sm" href="/membership/{{ r.membership.id }}">{{ icon("chevron-right", "size-4") }}<span class="sr-only">{{ _("membership.open") }}</span></a>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("wallet") }}<p>{{ _("membership.empty") }}</p></div>
+{% endif %}
+{% endblock %}

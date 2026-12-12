@@ -20,6 +20,7 @@ DEFAULT_MODULES = [
     "app.modules.competitions",
     "app.modules.insurance",
     "app.modules.attendance",
+    "app.modules.membership",
 ]
 
 

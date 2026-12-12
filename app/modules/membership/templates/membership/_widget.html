@@ -1,0 +1,18 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("wallet", "size-5") }}{{ _("membership.widget.title") }}</h2>
+  <a class="btn btn-ghost btn-sm" href="/membership">{{ _("membership.widget.all") }}{{ icon("chevron-right", "size-4") }}</a>
+</div>
+<ul class="space-y-2 text-sm">
+  <li><a href="/membership?tab=expired" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-red"></span><span class="flex-1">{{ _("membership.widget.expired") }}</span><span class="badge {{ 'badge-danger' if ctx.expired else 'badge-muted' }} tabular-nums">{{ ctx.expired }}</span>
+  </a></li>
+  <li><a href="/membership?tab=expiring" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-amber"></span><span class="flex-1">{{ _("membership.widget.expiring") }}</span><span class="badge {{ 'badge-warning' if ctx.expiring else 'badge-muted' }} tabular-nums">{{ ctx.expiring }}</span>
+  </a></li>
+  {% if ctx.can_pay %}
+  <li><a href="/membership?tab=debtors" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot dot-orange"></span><span class="flex-1">{{ ngettext("membership.widget.debtors", ctx.debtors) }}</span><span class="badge {{ 'badge-warning' if ctx.debtors else 'badge-muted' }} tabular-nums">{{ ctx.debt }}</span>
+  </a></li>
+  {% endif %}
+</ul>

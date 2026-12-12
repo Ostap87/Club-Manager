@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from tests.api.test_admin import set_level
 from tests.api.test_member_clubs import _club
 
-__all__ = ["athlete", "club", "discipline", "disable_module", "nav_hrefs", "set_level"]
+__all__ = ["athlete", "club", "disable_module", "discipline", "nav_hrefs", "set_level"]
 
 
 def club(client: TestClient, name: str, coaches: list[str] | None = None) -> str:

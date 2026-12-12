@@ -1,0 +1,28 @@
+"""Domain events published by the membership module."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+from app.core.events.bus import DomainEvent
+
+
+@dataclass(frozen=True, kw_only=True)
+class PaymentRecorded(DomainEvent):
+    payment_id: str
+    membership_id: str
+    athlete_id: str
+    amount: str  # decimal as text, e.g. "1200.00"
+    currency: str
+    paid_on: date
+
+
+@dataclass(frozen=True, kw_only=True)
+class MembershipExpiring(DomainEvent):
+    """Published by :func:`app.modules.membership.jobs.daily_check` once per membership,
+    ``EXPIRING_DAYS`` before its last day."""
+
+    membership_id: str
+    athlete_id: str
+    end_date: date

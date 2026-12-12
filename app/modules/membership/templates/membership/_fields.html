@@ -1,0 +1,39 @@
+{# Membership fields shared by the create form and the detail page.
+   Needs: v (values dict), errors, plans, m (or none). #}
+{% from "core/partials/_form.html" import field_error with context %}
+<div class="grid gap-4 sm:grid-cols-2">
+  <div class="sm:col-span-2">
+    <label class="label" for="ms-plan">{{ _("membership.field.plan_id") }}</label>
+    <select class="input" id="ms-plan" name="plan_id" required>
+      {% for p in plans %}<option value="{{ p.id }}"{% if p.id == (v.get("plan_id") or (m.plan_id if m else "")) %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select>
+    {{ field_error(errors, "plan_id") }}
+  </div>
+  <div>
+    <label class="label" for="ms-start">{{ _("membership.field.start_date") }}</label>
+    <input class="input tabular-nums" id="ms-start" type="date" name="start_date" value="{{ v.get('start_date') or (m.start_date.isoformat() if m else '') }}" required>
+    {{ field_error(errors, "start_date") }}
+  </div>
+  <div>
+    <label class="label" for="ms-end">{{ _("membership.field.end_date") }}</label>
+    <input class="input tabular-nums" id="ms-end" type="date" name="end_date" value="{{ v.get('end_date') or (m.end_date.isoformat() if m else '') }}">
+    <p class="field-hint">{{ _("membership.form.end_hint") }}</p>
+    {{ field_error(errors, "end_date") }}
+  </div>
+  <div>
+    <label class="label" for="ms-price">{{ _("membership.field.price") }}</label>
+    <input class="input tabular-nums" id="ms-price" name="price" inputmode="decimal" value="{{ v.get('price') or (m.price if m else '') }}">
+    <p class="field-hint">{{ _("membership.form.price_hint") }}</p>
+    {{ field_error(errors, "price") }}
+  </div>
+  <div class="flex items-end">
+    <label class="flex items-center gap-2 text-sm">
+      <span class="switch"><input type="checkbox" class="sr-only" name="frozen" value="true"{% if v.get("frozen") or (m and m.frozen) %} checked{% endif %}><span class="switch-track"></span></span>
+      {{ _("membership.field.frozen") }}
+    </label>
+  </div>
+  <div class="sm:col-span-2">
+    <label class="label" for="ms-note">{{ _("membership.field.note") }}</label>
+    <input class="input" id="ms-note" name="note" maxlength="500" value="{{ v.get('note') or (m.note if m and m.note else '') }}">
+  </div>
+</div>

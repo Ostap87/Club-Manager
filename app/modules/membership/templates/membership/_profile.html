@@ -1,0 +1,44 @@
+{% from "core/partials/_icons.html" import icon %}
+{% if ctx.m %}
+{% set m = ctx.m %}
+<div class="grid gap-6 lg:grid-cols-2">
+  <a href="/membership/{{ m.id }}" class="card-hover block rounded-2xl border border-black/5 p-4 dark:border-white/8">
+    <div class="mb-3 flex items-center justify-between gap-2">
+      <span class="font-semibold">{{ m.plan.name }}</span>
+      <span class="badge {{ ctx.badge[ctx.status] }}">{{ _("membership.status." ~ ctx.status) }}</span>
+    </div>
+    <dl class="grid grid-cols-2 gap-3 text-sm">
+      <div><dt class="stat-label">{{ _("membership.field.valid") }}</dt><dd class="tabular-nums">{{ fmt_date(m.start_date) }} — {{ fmt_date(m.end_date) }}</dd></div>
+      <div><dt class="stat-label">{{ _("membership.field.price") }}</dt><dd class="tabular-nums">{{ ctx.price }}</dd></div>
+      {% if ctx.can_pay %}
+      <div><dt class="stat-label">{{ _("membership.field.paid") }}</dt><dd class="tabular-nums">{{ ctx.paid }}</dd></div>
+      <div><dt class="stat-label">{{ _("membership.field.debt") }}</dt><dd class="tabular-nums {{ 'font-semibold text-rose-600 dark:text-rose-400' if ctx.debt > 0 else '' }}">{{ ctx.debt_text }}</dd></div>
+      {% endif %}
+    </dl>
+  </a>
+  {% if ctx.can_pay %}
+  <div>
+    <h3 class="mb-2 text-sm font-semibold">{{ _("membership.payment.history") }}</h3>
+    {% if ctx.payments %}
+    <ul class="divide-y divide-black/5 text-sm dark:divide-white/8">
+      {% for p, amount in ctx.payments %}
+      <li class="flex items-center justify-between py-1.5"><span class="tabular-nums">{{ fmt_date(p.paid_on) }} <span class="text-ink-500">· {{ _("membership.method." ~ p.method) }}</span></span><span class="font-medium tabular-nums">{{ amount }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("membership.payment.none") }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if ctx.can_create %}
+<div class="mt-4 flex gap-2">
+  <a class="btn btn-secondary btn-sm" href="/membership/new?renew={{ m.id }}">{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>
+</div>
+{% endif %}
+{% else %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("membership.profile.none") }}</p>
+  {% if ctx.can_create %}<a class="btn btn-secondary btn-sm" href="/membership/new?athlete={{ ctx.athlete.id }}">{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
+</div>
+{% endif %}
