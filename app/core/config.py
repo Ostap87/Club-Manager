@@ -21,6 +21,7 @@ DEFAULT_MODULES = [
     "app.modules.insurance",
     "app.modules.attendance",
     "app.modules.membership",
+    "app.modules.medical",
 ]
 
 

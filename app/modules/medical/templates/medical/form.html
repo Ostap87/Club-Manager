@@ -1,0 +1,30 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("medical.new") }}{% endblock %}
+{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:underline" href="/medical">{{ icon("arrow-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
+{% block heading %}{{ _("medical.new") }}{% endblock %}
+{% block content %}
+<form method="post" action="/medical/new" enctype="multipart/form-data" class="card grid max-w-2xl gap-5 p-5">
+  {{ csrf() }}
+  {% if athlete %}
+  <input type="hidden" name="athlete_id" value="{{ athlete.id }}">
+  <p class="flex items-center gap-2 font-medium">{{ icon("user", "size-5") }}{{ athlete.full_name }}</p>
+  {% else %}
+  <div>
+    <label class="label" for="md-athlete">{{ _("medical.field.athlete_id") }}</label>
+    <select class="input" id="md-athlete" name="athlete_id" required>
+      <option value="">{{ _("medical.form.choose_athlete") }}</option>
+      {% for a in athletes %}<option value="{{ a.id }}"{% if a.id == v.get("athlete_id") %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  {{ field_error(errors, "athlete_id") }}
+  {% include "medical/_fields.html" %}
+  {% if will_propose %}<p class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("medical.form.will_propose") }}</p>{% endif %}
+  <div class="flex gap-2">
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="{{ '/athletes/' ~ athlete.id if athlete else '/medical' }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}
