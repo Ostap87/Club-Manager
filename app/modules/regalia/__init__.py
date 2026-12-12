@@ -20,6 +20,7 @@ from app.modules.regalia.service import (
     rank_label,
     title_service,
 )
+from app.modules.regalia.sheet import SHEET
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -35,6 +36,7 @@ module = ModuleSpec(
     depends_on=["athletes", "sport"],
     seed=seed,
     extensions={
+        "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(
                 award_service,

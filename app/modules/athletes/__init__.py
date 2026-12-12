@@ -8,6 +8,8 @@ from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, Nav
 from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
+from app.modules.athletes.import_router import api as api_import
+from app.modules.athletes.import_router import web as web_import
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.seed import seed
@@ -15,14 +17,18 @@ from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, IDENTITY, NO
 from app.modules.athletes.sharing import SHARE
 from app.modules.athletes.sharing_router import api as api_sharing
 from app.modules.athletes.sharing_router import web as web_sharing
+from app.modules.athletes.sheet import web as web_sheet
 
 api_router = APIRouter()
+api_router.include_router(api_import)  # before /athletes/{id}
 api_router.include_router(api)
 api_router.include_router(api_disciplines)
 api_router.include_router(api_member_clubs)
 api_router.include_router(api_sharing)
 web_router = APIRouter()
 web_router.include_router(web_sharing)
+web_router.include_router(web_import)  # before /athletes/{id}: owns /athletes/import
+web_router.include_router(web_sheet)  # before /athletes/{id}: owns /athletes/sheets
 web_router.include_router(web)
 
 module = ModuleSpec(

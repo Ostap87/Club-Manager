@@ -50,7 +50,7 @@
       {% if v.can_contacts and a.phone %}
       <a class="btn btn-secondary w-full" href="tel:{{ a.phone }}">{{ icon("phone", "size-4") }}{{ _("athletes.call") }}</a>
       {% endif %}
-      <button type="button" class="btn btn-ghost w-full" data-print>{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</button>
+      <a class="btn btn-ghost w-full" href="/athletes/{{ a.id }}/sheet" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</a>
     </div>
 
     {% if v.consent_missing or v.emergency_missing %}

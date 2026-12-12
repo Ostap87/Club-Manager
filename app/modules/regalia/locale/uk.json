@@ -45,5 +45,9 @@
   "regalia.report.stripe_since": "Дата смужки",
   "regalia.report.sport_ranks": "Розряди",
   "entity.rank_award": "Пояс / розряд",
-  "entity.athlete_title": "Титул / нагорода"
+  "entity.athlete_title": "Титул / нагорода",
+  "regalia.sheet.stripes": "смужок: {n}",
+  "regalia.sheet.since": "з {date}",
+  "regalia.sheet.stripe_since": "остання смужка {date}",
+  "regalia.sheet.rank": "Ранг"
 }

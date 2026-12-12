@@ -1,0 +1,228 @@
+﻿# Architecture
+
+Garda Club Manager is a **modular monolith**: one FastAPI process, one database, and a
+small core that knows nothing about features. Every feature is a module under
+`app/modules/<name>/` that registers itself with the core. Modules talk to each other
+through **named extension points** and **domain events**, not through direct calls into
+each other's internals.
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        B[Browser<br/>Jinja2 + HTMX + Alpine]
+        X[API clients<br/>Telegram bot, mobile - Phase 2]
+    end
+    subgraph App[FastAPI process]
+        direction TB
+        W[Web routes<br/>HTML]
+        A[JSON API<br/>/api/v1 + OpenAPI]
+        subgraph Core[app/core]
+            REG[Module registry<br/>+ module toggles]
+            AUTH[Auth: sessions,<br/>Argon2, CSRF, rate limit]
+            RBAC[RBAC: permission<br/>matrix + decide]
+            TEN[TenantRepository<br/>club_id scoping]
+            CR[Change requests<br/>propose / approve]
+            AUD[Audit log<br/>append-only]
+            BUS[Event bus<br/>after-commit]
+            STO[Storage interface<br/>local disk / S3 later]
+            BK[Backups + scheduler]
+        end
+        subgraph Modules[app/modules]
+            ATH[athletes]
+            REP[reports]
+            SP[sport]
+            RG[regalia]
+            CO[competitions]
+            INS[insurance]
+            ATT[attendance]
+            MEM[membership]
+            MED[medical]
+            DASH[dashboard]
+        end
+    end
+    DB[(SQLite WAL<br/>PostgreSQL later)]
+    FS[(data/uploads)]
+    B --> W
+    X --> A
+    W --> Modules
+    A --> Modules
+    Modules --> Core
+    REG -. discovers .-> Modules
+    TEN --> DB
+    STO --> FS
+```
+
+## Request flow
+
+1. **Auth** resolves the session cookie into an `Actor` (user, club, role, super-admin flag)
+   and stores it in a context variable, so the audit hook knows who acts.
+2. The route builds a `ClubContext(club_id, actor)` and a `PermissionService`.
+3. **Module toggles**: routes, navigation and widgets of a module that is disabled for the
+   club (or for the actor's role) are hidden and return 404.
+4. The service checks a permission string such as `athlete.core.update`. The result is
+   *allow*, *propose* (create a change request instead of writing) or *deny*.
+5. Data access goes through a `TenantRepository`, which always adds `club_id = :club`
+   and hides soft-deleted rows.
+6. On commit, the SQLAlchemy audit hook writes field-level before/after rows to
+   `audit_log`, and queued domain events are dispatched.
+
+Web routes and the JSON API call the same services, so everything the UI does is also
+available through `/api/v1` (OpenAPI at `/api/docs`).
+
+## Module registry
+
+`GARDA_MODULES` (comma-separated dotted paths, default: all bundled modules) decides
+which modules are installed. Each package exposes `module: ModuleSpec`:
+
+| `ModuleSpec` field | Used for |
+| --- | --- |
+| `resources` | rows of the permission matrix (`Resource`) |
+| `nav`, `widgets`, `admin_tabs` | sidebar entries, dashboard widgets, admin tabs |
+| `api_router`, `web_router` | mounted under `/api/v1` and `/` |
+| `models` | imported for metadata and Alembic autogenerate |
+| `migrations/` | an independent Alembic branch labelled with the module name |
+| `templates/`, `locale/` | Jinja2 search path and i18n catalog |
+| `depends_on` | load-time check that required modules are installed |
+| `on_startup` | subscribe to domain events, start background work |
+| `seed` | demo data generator used by `seed-demo` |
+| `extensions` | contributions to named extension points (below) |
+
+The core never imports a module. An uninstalled module contributes nothing: no tables,
+routes, menu items, permissions or widgets. Installed modules can still be switched off
+per club, and per role, in *Administration â†’ Modules* (`module_setting` table).
+
+### Extension points
+
+| Point | Owner | Contribution | Example |
+| --- | --- | --- | --- |
+| `athlete.profile_section` | athletes | `ProfileSection` (template + context) | belts, results, insurance blocks on the profile |
+| `athlete.timeline` | athletes | `TimelineProvider` | belt awarded, result, weigh-in on the timeline |
+| `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
+| `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
+| `report.dataset` | core reports | `Dataset` | a new table in the report builder |
+| `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |
+| `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
+| `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
+
+Consumers call `registry.extensions(point)` and filter the result by module toggle and
+the contribution's `resource` read permission.
+
+## Domain events
+
+```mermaid
+sequenceDiagram
+    participant S as Service
+    participant DB as Session
+    participant BUS as Event bus
+    participant H as Subscribers
+    S->>DB: write rows
+    S->>BUS: publish(session, AthleteCreated)
+    Note over BUS: queued in session.info
+    S->>DB: commit
+    DB-->>BUS: after_commit
+    BUS->>H: dispatch (errors logged, isolated)
+```
+
+Events are dispatched only after a successful commit (dropped on rollback). A failing
+subscriber never breaks the request. The bus interface is small so it can later be backed
+by an outbox table or a broker. Published today:
+
+`AthleteCreated`, `AthleteUpdated`, `AthleteDeleted`, `AthleteRestored`,
+`WeightRecorded`, `RankAwarded`, `AthleteRegistered`, `ResultAdded`,
+`AttendanceRecorded`, `PaymentRecorded`, `MembershipExpiring`, `MedicalCertExpiring`,
+`ChangeProposed`, `ChangeDecided`.
+
+Notifications and the Telegram bot subscribe to these in `on_startup` without changing
+the publishing modules.
+
+## Tenancy
+
+```mermaid
+erDiagram
+    CLUB ||--o{ USER : "has"
+    CLUB ||--o{ MEMBER_CLUB : "has"
+    CLUB ||--o{ ATHLETE : "owns"
+    MEMBER_CLUB ||--o{ ATHLETE : "trains"
+    MEMBER_CLUB }o--o{ USER : "coaches"
+    MEMBER_CLUB ||--o{ ATHLETE_SHARE : "shares"
+    ATHLETE_SHARE }o--o{ MEMBER_CLUB : "with"
+    ATHLETE_SHARE }o--o{ ATHLETE : "includes"
+```
+
+* **Club (tenant).** Every business table has `club_id`. `TenantRepository` adds the
+  filter to every query and sets it on insert, so a module cannot forget it. The first
+  club is created by `create-admin`; another tenant is just another `club` row.
+* **Member clubs** are the sports clubs (gyms, teams) inside one installation. An athlete
+  belongs to one member club. A coach sees only athletes of the member clubs they are
+  assigned to; a coach with no assignment sees no athletes.
+* **Sharing.** A coach (or admin) can share selected athletes of their member club with
+  other member clubs, choosing exactly which fields are visible. Recipients get a
+  read-only view of those fields only. Deleted athletes, athletes who left the club and
+  expired or paused shares drop out automatically.
+* **Exchange between installations** is done with CSV: report builder export (the coach
+  picks the columns) and the athlete CSV import with a preview step.
+
+## RBAC
+
+```mermaid
+flowchart TD
+    P[permission string<br/>athlete.weight.update] --> R{role}
+    R -- admin --> ALLOW[allow]
+    R -- athlete --> DENY[deny<br/>Phase 2: own record only]
+    R -- coach --> A{action}
+    A -- delete / restore / purge / approve --> DENY
+    A -- export --> E{resource exportable<br/>and level = write?}
+    E -- yes --> ALLOW
+    E -- no --> DENY
+    A -- read --> L1{level >= read?}
+    L1 -- yes --> ALLOW
+    L1 -- no --> DENY
+    A -- create / update --> L2{level}
+    L2 -- write --> ALLOW
+    L2 -- propose --> PROP[propose<br/>change request]
+    L2 -- read / none --> DENY
+```
+
+* Permissions are explicit strings `<resource>.<action>`. The only place that interprets
+  roles is `app/core/rbac/permissions.py::decide`; there are no `if role == ...` checks in
+  modules.
+* The admin sets one level per coach and resource (none / read / propose / write) in the
+  permission matrix. Every change to the matrix is audited.
+* **Propose** stores a change request with a before/after diff. An admin approves or
+  rejects it in *Change requests*; approval is applied through the module's
+  `change.handler` and audited.
+* Deletes are soft (`deleted_at`) and admin-only; restore and purge (hard delete, with
+  confirmation) too. `TenantRepository` enforces this a second time.
+* Backups and backup downloads are super-admin only, because a backup holds every club.
+
+## Audit log
+
+An SQLAlchemy `before_flush` hook records create / update / delete with field-level
+before/after values, plus explicit entries for login, approvals, permission changes,
+exports, imports and backups. The table is append-only and has no edit UI. The athlete
+profile's *History* tab shows the entries for one athlete.
+
+## Storage and files
+
+Uploads are stored under `data/uploads/` behind the `Storage` interface; business code
+only sees opaque server-generated keys. Images are re-encoded (EXIF stripped) with
+thumbnails; PDFs are kept. Files are never served statically: each module's endpoint
+checks read permission and then streams the file.
+
+## Data directory
+
+Everything that must survive an upgrade or a move lives in `GARDA_DATA_DIR` (`data/`):
+`garda.db` (+ WAL files), `uploads/`, `backups/`. Moving to a NAS or a VPS means copying
+this directory. See [deployment.md](deployment.md) and
+[backup-restore.md](backup-restore.md).
+
+## Phase 2 extension points
+
+| Feature | What already exists |
+| --- | --- |
+| Athlete self-service | `Role.athlete`, `Actor.athlete_id`, and the `decide` rule that denies athletes on the coach matrix. Self-service routes will check ownership of the record and send edits through the same change-request flow. |
+| Telegram bot / notifications | the full JSON API under `/api/v1`, domain events (`MedicalCertExpiring`, `MembershipExpiring`, `ResultAdded`...) and `on_startup` hooks to subscribe. Survey answers become change requests or direct updates through the same services. |
+| More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
+| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `GARDA_DATABASE_URL`. Backups then use `pg_dump`. |
+| S3-compatible storage | implement the `Storage` protocol and select it in `configure_storage`. |
+| Phone UI | HTMX partials, the JSON API and Tailwind responsive utilities; the attendance screen already uses large tap targets. A phone layout is new templates over the same services. |

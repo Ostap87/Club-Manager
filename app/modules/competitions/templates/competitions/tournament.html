@@ -24,7 +24,12 @@
     <section class="card p-5" id="registrations" aria-labelledby="reg-h">
       <div class="mb-4 flex items-center justify-between gap-3">
         <h2 id="reg-h" class="card-title">{{ icon("users", "size-5") }}{{ _("competitions.tournament.registrations") }}</h2>
-        <span class="pill tabular-nums">{{ registered_athletes|length }}</span>
+        <div class="flex items-center gap-2">
+          {% if registered_athletes %}
+          <a class="btn btn-ghost btn-sm" href="/athletes/sheets?ids={{ registered_athletes|map(attribute='id')|join(',') }}&amp;tournament={{ t.id }}" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("competitions.sheet.print") }}</a>
+          {% endif %}
+          <span class="pill tabular-nums">{{ registered_athletes|length }}</span>
+        </div>
       </div>
       {% if regs %}
       <ul class="divide-y divide-black/5 dark:divide-white/8">

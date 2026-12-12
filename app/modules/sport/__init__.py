@@ -13,6 +13,7 @@ from app.modules.sport.reports import EXTENSION
 from app.modules.sport.router import api, profile_context, web
 from app.modules.sport.seed import seed
 from app.modules.sport.service import MEMBERSHIP, REFERENCE, federation_label, membership_service
+from app.modules.sport.sheet import SHEET
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -41,6 +42,7 @@ module = ModuleSpec(
     models="app.modules.sport.models",
     seed=seed,
     extensions={
+        "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(
                 membership_service,

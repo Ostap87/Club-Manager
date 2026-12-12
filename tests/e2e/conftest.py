@@ -1,0 +1,92 @@
+"""End-to-end smoke tests: a real server process driven by a real browser.
+
+Run with ``pytest -m e2e tests/e2e`` (excluded from the default run). Needs a
+Playwright browser: ``playwright install chromium``.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+ADMIN_USER = "e2e-admin"
+ADMIN_PASSWORD = "E2e-Smoke-Password-2026!"
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture(scope="session")
+def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    data = tmp_path_factory.mktemp("e2e-data")
+    env = {
+        **os.environ,
+        "GARDA_DATA_DIR": str(data),
+        "GARDA_SECRET_KEY": "e2e-" + "x" * 44,
+        "GARDA_ENV": "dev",
+        "GARDA_COOKIE_SECURE": "false",
+        "PYTHONIOENCODING": "utf-8",
+    }
+
+    def cli(*args: str, stdin: bytes | None = None) -> None:
+        subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "app.cli", *args],
+            cwd=ROOT,
+            env=env,
+            input=stdin,
+            check=True,
+            capture_output=True,
+        )
+
+    cli("db", "upgrade")
+    cli(
+        "create-admin",
+        "--username",
+        ADMIN_USER,
+        "--display-name",
+        "E2E Admin",
+        "--club-name",
+        "E2E Club",
+        "--password-stdin",
+        stdin=f"{ADMIN_PASSWORD}\n".encode(),
+    )
+    port = _free_port()
+    url = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", str(port)],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(120):
+            try:
+                with urllib.request.urlopen(f"{url}/healthz") as r:  # noqa: S310
+                    if r.status == 200:
+                        break
+            except OSError:
+                time.sleep(0.25)
+        else:
+            pytest.fail("server did not start")
+        yield url
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def base_url(live_server: str) -> str:
+    return live_server

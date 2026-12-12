@@ -67,5 +67,7 @@
   "insurance.report.status": "Страховка",
   "insurance.report.until": "Страховка до",
   "insurance.report.policy": "Страховий поліс",
-  "entity.insurance_policy": "Страховий поліс"
+  "entity.insurance_policy": "Страховий поліс",
+  "insurance.sheet.policy": "Страховий поліс",
+  "insurance.sheet.for_tournament": "Страховка на турнір"
 }

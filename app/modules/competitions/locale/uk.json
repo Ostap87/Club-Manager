@@ -160,5 +160,11 @@
   "competitions.month_short.12": "гру",
   "entity.tournament": "Турнір",
   "entity.tournament_registration": "Реєстрація на турнір",
-  "entity.competition_result": "Результат змагань"
+  "entity.competition_result": "Результат змагань",
+  "competitions.field.discipline": "Дисципліна",
+  "competitions.sheet.tournament": "Турнір",
+  "competitions.sheet.age_at_event": "Вік на дату турніру",
+  "competitions.sheet.record": "Змагальний досвід",
+  "competitions.sheet.record_value": "Турнірів: {events} · 🥇 {gold} · 🥈 {silver} · 🥉 {bronze} · перемог/поразок: {wins}/{losses}",
+  "competitions.sheet.print": "Друк аркушів"
 }

@@ -5,14 +5,14 @@ pankration). FastAPI + SQLAlchemy + SQLite, server-rendered Jinja2 + HTMX + Alpi
 Tailwind. Runs fully offline on a PC, a Synology NAS (Docker) or a VPS; all state lives
 in one `data/` directory. UI in Ukrainian (all strings go through i18n catalogs).
 
-> **Status: work in progress (Milestone 2 of 5).** The repository contains no real
-> personal data; the demo generator creates fake athletes only. Full documentation
-> (architecture diagram, module tutorial, deployment to PC / Synology / VPS, backup &
-> restore) arrives in Milestone 5.
+> The repository contains no real personal data; the demo generator creates fake
+> athletes only.
+
+Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, RBAC) ·
+[how to add a module](docs/adding-a-module.md) · [deployment](docs/deployment.md)
+(PC, Synology, VPS + Caddy) · [backup and restore](docs/backup-restore.md).
 
 ## Features
-
-Done:
 
 - **Core:** modular monolith with pluggable modules and per-club / per-role module
   toggles, multi-club tenancy, session auth (Argon2, CSRF, login rate limiting),
@@ -22,16 +22,25 @@ Done:
   none / read / propose / write. "Propose" creates a change request with a before/after
   diff for admin approval. Only admins can delete (soft delete, restore, purge).
 - **Athletes:** one-page profile with a large photo (drag-and-drop upload, square
-  crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, weight
-  history with a chart, emergency contact required for minors, guardian consent,
-  card and table views, fast search, filters, sorting, pagination.
+  crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
+  identity documents, weight history with a chart, emergency contact required for
+  minors, guardian consent, card and table views, fast search, filters, sorting,
+  pagination, development timeline.
+- **Sport:** BJJ belts and stripes with dates, sport ranks for grappling, pankration and
+  MMA, federation memberships and annual fees, weight classes per discipline.
+- **Competitions:** tournaments, registrations (with an insurance warning), results with
+  place, fights and wins by method; medals and weight charts on the profile.
+- **Attendance, memberships and payments, medical certificates, insurance** with expiry
+  badges and dashboard widgets (details below).
 - **Report builder:** filter athletes by any field, choose the columns, preview the
   table, save templates and download CSV (Excel-friendly, formula-injection safe).
+- **Sharing between clubs:** a coach shares chosen athletes and chosen fields with other
+  member clubs (read-only); CSV export and import move data between installations.
+- **Printable A4 athlete sheet** and **CSV import** (below), **backups**, Docker images
+  for amd64 / arm64.
 
-Planned: member clubs and personal documents (in progress), belts / stripes / sport
-ranks / federations, competition results and tournaments, attendance, memberships and
-payments, medical certificates and insurance, backups, data exchange between clubs,
-Telegram / email reminders.
+Planned: Telegram / email reminders, user profiles and coach cards (in progress), then
+Phase 2 (see [Phase 2](#phase-2-extension-points)).
 
 ## Quick start (no Docker)
 
@@ -100,14 +109,51 @@ The membership and medical modules provide `jobs.daily_check(session)`, which pu
 `MembershipExpiring` / `MedicalCertExpiring` once per item; it is not yet attached to a
 scheduler.
 
+## Printable athlete sheet
+
+The profile's "Print" button opens `/athletes/{id}/sheet`: an A4 page with the photo,
+personal data, contacts, belts and ranks, federation memberships, medical certificate,
+insurance and recent results, ready for tournament registration. A tournament page
+prints the sheets of all registered athletes at once (`/athletes/sheets?ids=...&tournament=<id>`,
+one per page), including the insurance for that event. Blocks follow the reader's permissions; modules add blocks through the
+`athlete.sheet_section` extension point.
+
+## CSV import
+
+`/athletes/import` (button "Імпорт" on the athletes list) loads athletes from a CSV
+(UTF-8 or Windows-1251, `;` `,` or tab). Columns are matched by the Ukrainian labels used
+by the export, by field keys or by common aliases; a template is available at
+`/athletes/import/template.csv`. The preview shows for every row whether it will be
+created, sent for approval (coach with *propose*), skipped as a duplicate (same name and
+birth date) or rejected with the reason (for example a minor without an emergency
+contact). Nothing is written until "Import" is confirmed; the import is audited. API:
+`POST /api/v1/athletes/import?dry_run=true` (multipart `file`).
+
 ## Development
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
-uv run pytest
+uv run pytest                              # unit + API tests
+uv run playwright install chromium         # once
+uv run pytest -m e2e tests/e2e             # browser smoke tests (login, athlete, result, import)
 python scripts/tailwind.py watch
 ```
+
+## Phase 2 extension points
+
+Designed for, not built yet (details in [architecture.md](docs/architecture.md#phase-2-extension-points)):
+
+- **Athlete self-service:** the `athlete` role and `Actor.athlete_id` already exist and
+  are denied by the coach matrix; self-service routes will check ownership and send edits
+  through the same change-request flow.
+- **Telegram bot:** a separate process using `/api/v1`; notifications subscribe to domain
+  events (`MedicalCertExpiring`, `MembershipExpiring`, `ResultAdded`, ...).
+- **More clubs:** every table has `club_id` and module toggles are per club, so a new
+  club is data; an onboarding UI only creates the club and its first admin.
+- **PostgreSQL / S3:** set `GARDA_DATABASE_URL`; implement the `Storage` interface for S3.
+- **Phone UI:** the JSON API and HTMX partials allow phone-specific templates over the
+  same services.
 
 ## Layout
 
