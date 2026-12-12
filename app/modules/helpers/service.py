@@ -46,8 +46,17 @@ AREAS: tuple[str, ...] = tuple(a.value for a in HelperArea)
 LEVELS: tuple[str, ...] = tuple(lv.value for lv in ShareLevel)
 OWNER = "owner"
 TELEGRAM_RE = re.compile(r"^@?[A-Za-z0-9_]{5,32}$")
-PRIVATE_FIELDS = ("phone", "telegram", "email", "notes")
-FIELDS = ("first_name", "last_name", "athlete_id", "is_active", "areas", *PRIVATE_FIELDS)
+PRIVATE_FIELDS = (
+    "first_name",
+    "last_name",
+    "athlete_id",
+    "areas",
+    "phone",
+    "telegram",
+    "email",
+    "notes",
+)
+FIELDS = ("is_active", *PRIVATE_FIELDS)
 REDACTED = "***"
 ATHLETE_OPTIONS_LIMIT = 20
 

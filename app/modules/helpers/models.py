@@ -37,9 +37,11 @@ class ShareLevel(StrEnum):
 class Helper(BusinessModel, Base):
     __tablename__ = "helper"
     __table_args__ = (Index("ix_helper_club_owner", "club_id", "owner_user_id"),)
-    # Contacts and notes are private to the list: the generic audit trail (visible to the
-    # club admins) records only that they changed, never their values.
-    __audit_exclude__ = frozenset({"phone", "telegram", "email", "notes"})
+    # The whole entry is private to the list: the generic audit trail (visible to the
+    # club admins) records only that these fields changed, never their values.
+    __audit_exclude__ = frozenset(
+        {"first_name", "last_name", "athlete_id", "areas", "phone", "telegram", "email", "notes"}
+    )
 
     owner_user_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True

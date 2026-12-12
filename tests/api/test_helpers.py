@@ -235,7 +235,7 @@ def test_audit_redacts_contacts(clients: dict[str, TestClient], db: Session) -> 
     rows = db.scalars(select(AuditLog).where(AuditLog.entity_id == h["id"])).all()
     assert {r.action for r in rows} >= {"create", "update"}
     blob = repr([(r.changes, r.summary) for r in rows])
-    for secret in ("380671234567", "380509998877", "olena_k", "olena@gmail.com"):
+    for secret in ("380671234567", "380509998877", "olena_k", "olena@gmail.com", "Коваль", "Оля"):
         assert secret not in blob
 
 
