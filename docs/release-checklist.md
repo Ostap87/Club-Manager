@@ -12,18 +12,17 @@ Legend: **pass** · **fail** (link the issue / fix) · **not run** (say why).
 | # | Check | Result | Date | Version (image tag / commit) | Ran by |
 |---|-------|--------|------|------------------------------|--------|
 | 1 | PC, Docker: clean start, admin, demo data, photo, backup | not run | — | — | — |
-| 2 | PC, Docker ⇄ non-Docker backup restore, files open | not run | — | — | — |
+| 2 | PC, Docker ⇄ non-Docker backup restore, files open | partial: non-Docker part pass | 2026-12-12 | `feature/exchange-2fa` | Claude Code (dev PC, no Docker) |
 | 3 | Synology DS925+ from scratch with [synology.md](synology.md) | not run | — | — | — |
 | 4 | Real Telegram and e-mail delivery | not run | — | — | — |
-| 5 | Upgrade from the previous image with data | not run | — | — | — |
+| 5 | Upgrade from the previous image with data | partial: non-Docker pass after fix | 2026-12-12 | `main` 99dc55c → `feature/exchange-2fa` | Claude Code (dev PC, no Docker) |
 
-**State on 2026-12-12 (branch `feature/exchange-2fa`):** none of the five checks has been
-run. They were prepared by the developer without access to the owner's PC, NAS, bot or
-mailbox; Docker is not installed on the development machine. The steps below are ready to
-be executed together with the owner; nothing in them has been confirmed on real hardware
-yet. Automated coverage that exists today: unit/API tests, Playwright e2e against a local
-`uvicorn` process (login, 2FA, athlete, result, CSV import) and the CI image build for
-amd64/arm64.
+**State on 2026-12-12 (branch `feature/exchange-2fa`):** checks 1, 3 and 4 have not been
+run: they need the owner's Docker Desktop, the DS925+, a real bot and a real mailbox
+(Docker is not installed on the development machine). The parts of checks 2 and 5 that do
+not need Docker were run with `uv`-style processes on two separate data folders, see the
+notes under each check. Check 5 found a data-loss bug in `core_0003` (fixed, see below);
+the Docker variants of 2 and 5 must still be run.
 
 Known risk to check first: the compose file defaults to `:latest`, which the image
 workflow publishes only for version tags (`v*`). Before the first tag, set
@@ -61,10 +60,22 @@ Result / notes: _not run_
 - [ ] Make a backup in the `uv` run; restore it into the Docker install
       (`docker compose exec app python -m app.cli backup restore /data/backups/<zip> --yes`,
       then `docker compose restart app`); photos and documents open.
-- [ ] Import the `.gce` from check 1 into the `uv` run (different installation id):
-      preview shows the athletes as duplicates by name + birth date; import works.
+- [ ] Import the `.gce` from check 1 into the `uv` run: preview shows the athletes as
+      duplicates; import works. (A restored backup keeps the source installation id, so
+      the match is by the earlier link; a fresh installation would match by name + birth
+      date.)
 
-Result / notes: _not run_
+Result / notes: **non-Docker part pass, 2026-12-12.** Two data folders, both on
+`feature/exchange-2fa` code (A = upgraded from `main`, B = empty), no Docker:
+- A: 2FA on for the admin, `.gce` with 2 athletes and a passphrase exported, backup made.
+- B: `backup restore <zip> --yes` → login with the password, then the **app code is
+  rejected** (400) without A's `.secret_key`, a **recovery code works** (expected); the
+  profile photo opens (200), 30 athletes listed.
+- A's `.secret_key` copied into B → the app code works again.
+- `.gce` into B: preview `duplicate / update` for both; commit with unchanged data →
+  `skipped: 2, errors: 0` (nothing to change).
+- Not run: the Docker install and restoring into it; a medical / insurance scan (the
+  demo data has none).
 
 ## 3. Synology DS925+
 
@@ -109,4 +120,19 @@ Result / notes: _not run_
 - [ ] Rollback test (optional): previous image + restore of the backup made before the
       upgrade.
 
-Result / notes: _not run_
+Result / notes: **non-Docker variant pass after a fix, 2026-12-12.** Data made on `main`
+99dc55c (`db upgrade`, `create-admin`, `seed-demo --count 30`, profile photo, backup), then
+`db upgrade` with this branch:
+- **First run: FAIL, data loss.** `core_0003` rebuilt the `user` table in SQLite batch
+  mode (to widen `totp_secret`); with foreign keys on, dropping the old table cascaded to
+  every `ON DELETE CASCADE` child: `user_club` and `user_session` were emptied (also
+  grants, profiles, coach assignments...), so nobody could sign in.
+- **Fix:** on SQLite `core_0003` now only does a native `ADD COLUMN` (SQLite does not
+  enforce `VARCHAR` length); PostgreSQL still alters the type. Regression test
+  `tests/unit/test_twofactor_migration.py` (fails on the old migration, passes now).
+- **Second run: pass.** Log shows `Running upgrade -> exchange_0001` and
+  `core_0002 -> core_0003`; login works, 30 athletes, the photo opens, the backups list is
+  intact.
+- Rollback: `main` code + `backup restore` of the pre-upgrade zip → login, 30 athletes,
+  photo: pass.
+- Not run: the same with Docker images (`edge` → new tag).
