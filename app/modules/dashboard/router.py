@@ -7,8 +7,11 @@ from fastapi import APIRouter
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
+from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
-from app.core.web.templating import PageDep
+from app.core.rbac.service import PermissionDenied
+from app.core.web.templating import PageDep, redirect
+from app.modules.dashboard.widgets import ONBOARDING_DISMISSED
 
 web = APIRouter(include_in_schema=False)
 
@@ -19,6 +22,17 @@ class RenderedWidget:
     template: str
     width: int
     context: dict[str, Any]
+
+
+@web.post("/dashboard/first-steps/dismiss")
+def dismiss_first_steps(db: DbSession, ctx: ClubCtx) -> Response:
+    if not ctx.actor.is_admin:
+        raise PermissionDenied("admin")
+    club = db.get(Club, ctx.club_id)
+    if club is not None:
+        club.settings = {**(club.settings or {}), ONBOARDING_DISMISSED: True}
+        db.commit()
+    return redirect("/")
 
 
 @web.get("/")

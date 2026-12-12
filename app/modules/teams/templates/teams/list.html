@@ -1,0 +1,83 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "teams/_macros.html" import status_badge, period with context %}
+{% block title %}{{ _("nav.teams") }}{% endblock %}
+{% block heading %}{{ _("nav.teams") }}{% endblock %}
+{% block subheading %}{{ _("teams.list.hint") }}{% endblock %}
+{% block actions %}
+{% if can_write %}<a href="/teams/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("teams.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<form method="get" action="/teams" class="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_auto]" role="search">
+  <div>
+    <label class="label" for="f-q">{{ _("teams.filter.search") }}</label>
+    <div class="input-icon">{{ icon("search") }}<input class="input" id="f-q" name="q" value="{{ filters.q }}" type="search"></div>
+  </div>
+  <div>
+    <label class="label" for="f-when">{{ _("teams.filter.when") }}</label>
+    <select class="input" id="f-when" name="when">
+      <option value="">{{ _("teams.filter.any") }}</option>
+      {% for w in ("upcoming", "past") %}<option value="{{ w }}"{% if filters.when == w %} selected{% endif %}>{{ _("teams.filter." ~ w) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="f-status">{{ _("teams.filter.status") }}</label>
+    <select class="input" id="f-status" name="status">
+      <option value="">{{ _("teams.filter.any") }}</option>
+      {% for s in statuses %}<option value="{{ s }}"{% if filters.status == s %} selected{% endif %}>{{ _("teams.status." ~ s) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="f-club">{{ _("teams.filter.club") }}</label>
+    <select class="input" id="f-club" name="club">
+      <option value="">{{ _("teams.filter.any") }}</option>
+      {% for c in member_clubs %}<option value="{{ c.id }}"{% if filters.club == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="f-disc">{{ _("teams.filter.discipline") }}</label>
+    <select class="input" id="f-disc" name="discipline">
+      <option value="">{{ _("teams.filter.any") }}</option>
+      {% for d in disciplines %}<option value="{{ d.id }}"{% if filters.discipline == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="flex items-end gap-2">
+    <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("teams.filter.apply") }}</button>
+    {% if filtered %}<a class="btn btn-ghost" href="/teams">{{ _("teams.filter.reset") }}</a>{% endif %}
+  </div>
+</form>
+
+{% if cards %}
+<ul class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-teams>
+  {% for c in cards %}{% set t = c.team %}
+  <li>
+    <a href="/teams/{{ t.id }}" class="card flex h-full flex-col gap-3 p-5 transition hover:-translate-y-0.5 hover:shadow-lg{% if t.deleted_at %} opacity-60{% endif %}" data-team="{{ t.id }}">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="truncate font-semibold">{{ t.name }}</p>
+          <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ [period(t), t.destination]|select|join(" · ") }}</p>
+        </div>
+        {{ status_badge(t.status) }}
+      </div>
+      <div class="flex flex-wrap gap-2 text-sm">
+        <span class="pill tabular-nums" title="{{ _('teams.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.total }}</span>
+        <span class="pill tabular-nums" title="{{ _('teams.count.confirmed') }}">{{ icon("check", "size-3.5") }}{{ c.confirmed }}</span>
+        <span class="pill tabular-nums" title="{{ _('teams.count.staff') }}">{{ icon("user", "size-3.5") }}{{ c.staff }}</span>
+        {% if t.member_club %}<span class="chip chip-{{ t.member_club.color }}">{{ t.member_club.short_name or t.member_club.name }}</span>{% endif %}
+      </div>
+      {% if c.next_leg %}
+      <p class="mt-auto flex items-center gap-1.5 text-xs text-ink-500 dark:text-ink-400">{{ icon("bus", "size-3.5") }}{{ _("teams.next_leg") }}: {{ c.next_leg.title }} · {{ c.next_leg.starts_at.strftime("%d.%m %H:%M") }}</p>
+      {% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty-state">
+  {{ icon("bus") }}
+  {% if filtered %}<p>{{ _("teams.empty_filtered") }}</p>
+  {% else %}<p class="font-medium">{{ _("teams.empty") }}</p><p class="text-sm">{{ _("teams.empty_hint") }}</p>
+  {% if can_write %}<a href="/teams/new" class="btn btn-primary mt-3">{{ icon("plus", "size-4") }}{{ _("teams.new") }}</a>{% endif %}{% endif %}
+</div>
+{% endif %}
+{% endblock %}
