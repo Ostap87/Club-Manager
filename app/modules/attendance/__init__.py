@@ -1,0 +1,57 @@
+"""Attendance module: fast session marking, history, profile statistics, report columns."""
+
+from pathlib import Path
+
+from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.attendance import widgets
+from app.modules.attendance.events import AttendanceRecorded
+from app.modules.attendance.handlers import AttendanceChangeHandler
+from app.modules.attendance.reports import EXTENSION
+from app.modules.attendance.router import api, web
+from app.modules.attendance.seed import seed
+from app.modules.attendance.service import ATTENDANCE
+
+__all__ = ["AttendanceRecorded", "module"]
+
+module = ModuleSpec(
+    name="attendance",
+    label_key="module.attendance",
+    package_dir=Path(__file__).parent,
+    depends_on=["athletes"],
+    resources=[Resource(ATTENDANCE, "perm.attendance", "attendance")],
+    nav=[
+        NavItem(
+            "nav.attendance", "/attendance", "calendar", permission=f"{ATTENDANCE}.read", order=30
+        )
+    ],
+    widgets=[
+        DashboardWidget(
+            key="attendance_overview",
+            template="attendance/_widget.html",
+            context=widgets.overview,
+            permission=f"{ATTENDANCE}.read",
+            order=30,
+        )
+    ],
+    api_router=api,
+    web_router=web,
+    models="app.modules.attendance.models",
+    seed=seed,
+    extensions={
+        "change.handler": [AttendanceChangeHandler()],
+        "report.extension": [EXTENSION],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="attendance",
+                label_key="attendance.profile.title",
+                template="attendance/_profile.html",
+                context=widgets.profile,
+                resource=ATTENDANCE,
+                icon="calendar",
+                order=30,
+            )
+        ],
+    },
+)

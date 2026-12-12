@@ -1,0 +1,36 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.attendance") }}{% endblock %}
+{% block heading %}{{ _("nav.attendance") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.mark.subtitle") }}</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="/attendance/sessions">{{ icon("history", "size-4") }}{{ _("attendance.sessions.title") }}</a>
+{% endblock %}
+{% block content %}
+<form method="get" action="/attendance" class="card mb-4 grid gap-3 p-4 sm:grid-cols-3" x-data @change="$el.requestSubmit()">
+  <div>
+    <label class="label" for="sel-club">{{ _("attendance.field.member_club_id") }}</label>
+    <select class="input" id="sel-club" name="club">
+      <option value="">{{ _("attendance.mark.choose") }}</option>
+      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="sel-date">{{ _("attendance.field.held_on") }}</label>
+    <input class="input tabular-nums" id="sel-date" type="date" name="date" value="{{ day.isoformat() }}" max="{{ today.isoformat() }}">
+  </div>
+  <div>
+    <label class="label" for="sel-disc">{{ _("attendance.field.discipline_id") }}</label>
+    <select class="input" id="sel-disc" name="discipline">
+      <option value="">{{ _("attendance.mark.any_discipline") }}</option>
+      {% for d in disciplines %}<option value="{{ d.id }}"{% if d.id == discipline_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
+</form>
+{% if not clubs %}
+<div class="card empty-state">{{ icon("shield") }}<p>{{ _("attendance.mark.no_clubs") }}</p></div>
+{% else %}
+{% include "attendance/_sheet.html" %}
+{% endif %}
+{% endblock %}

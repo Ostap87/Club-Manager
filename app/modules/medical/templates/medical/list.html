@@ -1,0 +1,62 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.medical") }}{% endblock %}
+{% block heading %}{{ _("nav.medical") }}{% endblock %}
+{% block actions %}
+{% if can_create %}<a class="btn btn-primary" href="/medical/new">{{ icon("plus", "size-4") }}{{ _("medical.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <nav class="tabs" aria-label="{{ _('medical.tabs') }}">
+    {% for t in tabs %}
+    <a class="tab{% if t == tab %} tab-active{% endif %}" href="/medical?tab={{ t }}{% if club_id %}&amp;club={{ club_id }}{% endif %}"{% if t == tab %} aria-current="page"{% endif %}>{{ _("medical.tab." ~ t) }} <span class="tabular-nums text-ink-400">{{ counts[t] }}</span></a>
+    {% endfor %}
+  </nav>
+  <form method="get" action="/medical" class="ml-auto" x-data @change="$el.requestSubmit()">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label class="sr-only" for="md-club">{{ _("medical.filter.club") }}</label>
+    <select class="input w-auto" id="md-club" name="club">
+      <option value="">{{ _("medical.filter.all_clubs") }}</option>
+      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
+  </form>
+</div>
+
+{% if rows %}
+<div class="card overflow-x-auto p-0">
+  <table class="table table-sticky">
+    <thead>
+      <tr>
+        <th>{{ _("medical.field.athlete_id") }}</th>
+        <th>{{ _("medical.field.valid_until") }}</th>
+        <th>{{ _("medical.field.status") }}</th>
+        <th>{{ _("medical.field.issuer") }}</th>
+        <th class="text-right">{{ _("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>
+          <a class="font-medium hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>
+          {% if r.athlete.member_club %}<span class="chip chip-{{ r.athlete.member_club.color }} ml-1">{{ r.athlete.member_club.label }}</span>{% endif %}
+        </td>
+        <td class="tabular-nums">{{ fmt_date(r.cert.valid_until) if r.cert else "—" }}</td>
+        <td><span class="badge {{ badge[r.status] }}">{{ _("medical.status." ~ r.status) }}</span></td>
+        <td class="text-ink-500 dark:text-ink-400">{{ r.cert.issuer if r.cert and r.cert.issuer else "" }}</td>
+        <td>
+          <div class="flex justify-end gap-2">
+            {% if can_create %}<a class="btn btn-ghost btn-sm" href="/medical/new?athlete={{ r.athlete.id }}">{{ icon("plus", "size-4") }}{{ _("medical.add_short") }}</a>{% endif %}
+            {% if r.cert %}<a class="btn btn-ghost btn-icon btn-sm" href="/medical/{{ r.cert.id }}" title="{{ _('medical.open') }}" aria-label="{{ _('medical.open') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("heart") }}<p>{{ _("medical.empty") }}</p></div>
+{% endif %}
+{% endblock %}

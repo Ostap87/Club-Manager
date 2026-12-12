@@ -1,0 +1,44 @@
+{# Certificate fields + drag-and-drop scan. Needs: v, errors, c (or none), today. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import field_error with context %}
+<div class="grid gap-4 sm:grid-cols-2">
+  <div>
+    <label class="label" for="md-issued">{{ _("medical.field.issued_on") }}</label>
+    <input class="input tabular-nums" id="md-issued" type="date" name="issued_on" max="{{ today.isoformat() }}" required value="{{ v.get('issued_on') or (c.issued_on.isoformat() if c else '') }}">
+    {{ field_error(errors, "issued_on") }}
+  </div>
+  <div>
+    <label class="label" for="md-valid">{{ _("medical.field.valid_until") }}</label>
+    <input class="input tabular-nums" id="md-valid" type="date" name="valid_until" required value="{{ v.get('valid_until') or (c.valid_until.isoformat() if c else '') }}">
+    {{ field_error(errors, "valid_until") }}
+  </div>
+  <div class="sm:col-span-2">
+    <label class="label" for="md-issuer">{{ _("medical.field.issuer") }}</label>
+    <input class="input" id="md-issuer" name="issuer" maxlength="200" value="{{ v.get('issuer') or (c.issuer if c and c.issuer else '') }}">
+    {{ field_error(errors, "issuer") }}
+  </div>
+  <div class="sm:col-span-2">
+    <label class="label" for="md-note">{{ _("medical.field.note") }}</label>
+    <input class="input" id="md-note" name="note" maxlength="500" value="{{ v.get('note') or (c.note if c and c.note else '') }}">
+  </div>
+  <div class="sm:col-span-2"
+       x-data="{ dragging: false, name: '', preview: '',
+                 pick(files) { if (!files || !files.length) return; const f = files[0];
+                   this.name = f.name; if (this.preview) URL.revokeObjectURL(this.preview);
+                   this.preview = f.type.startsWith('image/') ? URL.createObjectURL(f) : ''; },
+                 drop(e) { this.dragging = false; const dt = new DataTransfer();
+                   if (e.dataTransfer.files.length) { dt.items.add(e.dataTransfer.files[0]); this.$refs.file.files = dt.files; this.pick(dt.files); } } }">
+    <span class="label">{{ _("medical.field.file") }}</span>
+    <label for="md-file" class="dropzone flex cursor-pointer flex-col items-center justify-center gap-2 p-5 text-center"
+           :class="{ 'dropzone-active': dragging }"
+           @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="drop($event)">
+      <template x-if="preview"><img :src="preview" alt="" class="max-h-48 rounded-lg object-contain"></template>
+      <span x-show="!preview" class="text-ink-400">{{ icon("upload", "size-7") }}</span>
+      <span class="text-sm font-medium" x-text="name || {{ _('medical.file.drop')|tojson|forceescape }}"></span>
+      <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("medical.file.hint") }}</span>
+      <input class="sr-only" id="md-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" x-ref="file" @change="pick($event.target.files)">
+    </label>
+    {% if c and c.file_key %}<p class="field-hint">{{ _("medical.file.replace_hint") }}</p>{% endif %}
+    {{ field_error(errors, "file") }}
+  </div>
+</div>

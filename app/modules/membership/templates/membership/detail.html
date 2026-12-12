@@ -1,0 +1,95 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "membership/_macros.html" import pay_dialog with context %}
+{% block title %}{{ _("membership.entity") }} · {{ athlete.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/membership">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
+{% block heading %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% endblock %}
+{% block actions %}
+{% if can_create and not m.deleted_at %}<a class="btn btn-secondary" href="/membership/new?renew={{ m.id }}">{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+  <div class="grid content-start gap-6">
+    <section class="card p-5" aria-labelledby="sum-h">
+      <h2 id="sum-h" class="card-title mb-4">{{ icon("wallet", "size-5") }}{{ m.plan.name }}
+        <span class="badge {{ badge[st] }} ml-auto">{{ _("membership.status." ~ st) }}</span>
+      </h2>
+      <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div class="stat"><span class="stat-label">{{ _("membership.field.start_date") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(m.start_date) }}</span></div>
+        <div class="stat"><span class="stat-label">{{ _("membership.field.end_date") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(m.end_date) }}</span></div>
+        <div class="stat"><span class="stat-label">{{ _("membership.field.price") }}</span><span class="font-semibold tabular-nums">{{ money(m.price, m.currency) }}</span></div>
+        {% if can_pay_read %}
+        <div class="stat"><span class="stat-label">{{ _("membership.field.debt") }}</span><span class="font-semibold tabular-nums {{ 'text-rose-600 dark:text-rose-400' if debt > 0 else 'text-emerald-600 dark:text-emerald-400' }}">{{ money(debt, m.currency) }}</span></div>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if can_pay_read %}
+    <section class="card p-0" aria-labelledby="pay-h">
+      <div class="flex items-center justify-between p-5 pb-3">
+        <h2 id="pay-h" class="card-title">{{ icon("history", "size-5") }}{{ _("membership.payment.history") }}</h2>
+        {% if can_pay and not m.deleted_at %}{{ pay_dialog(m, methods, today, "/membership/" ~ m.id, _("membership.payment.add")) }}{% endif %}
+      </div>
+      {% if payments %}
+      <table class="table table-compact">
+        <tbody>
+          {% for p in payments|reverse %}
+          <tr>
+            <td class="tabular-nums">{{ fmt_date(p.paid_on) }}</td>
+            <td><span class="chip chip-muted">{{ _("membership.method." ~ p.method) }}</span></td>
+            <td class="text-ink-500">{{ p.note or "" }}</td>
+            <td class="text-right font-medium tabular-nums">{{ money(p.amount, m.currency) }}</td>
+            {% if actor.is_admin %}
+            <td class="w-10 text-right">
+              <form method="post" action="/membership/payments/{{ p.id }}/delete" data-confirm="{{ _('membership.payment.delete_confirm') }}">
+                {{ csrf() }}
+                <button class="btn btn-ghost btn-icon btn-sm text-rose-600" type="submit" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="px-5 pb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("membership.payment.total", paid=money(paid, m.currency)) }}</p>
+      {% else %}
+      <div class="empty-state">{{ _("membership.payment.none") }}</div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="grid content-start gap-6">
+    {% if can_update and not m.deleted_at %}
+    <section class="card p-5" aria-labelledby="edit-h">
+      <h2 id="edit-h" class="card-title mb-4">{{ icon("pencil", "size-5") }}{{ _("common.edit") }}</h2>
+      <form method="post" action="/membership/{{ m.id }}" class="grid gap-4">
+        {{ csrf() }}
+        {% set v = {} %}
+        {% include "membership/_fields.html" %}
+        {% if will_propose %}<p class="text-xs text-amber-700 dark:text-amber-400">{{ _("membership.form.will_propose") }}</p>{% endif %}
+        <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if actor.is_admin %}
+    <section class="card border-rose-200/70 p-5 dark:border-rose-500/25" aria-labelledby="danger-h">
+      <h2 id="danger-h" class="card-title mb-3 text-rose-700 dark:text-rose-400">{{ icon("alert", "size-5") }}{{ _("membership.danger") }}</h2>
+      {% if not m.deleted_at %}
+      <form method="post" action="/membership/{{ m.id }}/delete" data-confirm="{{ _('membership.delete_confirm') }}">
+        {{ csrf() }}
+        <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% else %}
+      <form method="post" action="/membership/{{ m.id }}/restore">
+        {{ csrf() }}
+        <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

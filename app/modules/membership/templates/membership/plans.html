@@ -1,0 +1,72 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% macro plan_fields(p, prefix) -%}
+<div class="grid grid-cols-2 gap-3">
+  <div class="col-span-2">
+    <label class="label" for="{{ prefix }}-name">{{ _("membership.plans.name") }}</label>
+    <input class="input" id="{{ prefix }}-name" name="name" maxlength="120" required value="{{ p.name if p else (v.get('name') or '') }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-price">{{ _("membership.field.price") }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-price" name="price" inputmode="decimal" required value="{{ p.price if p else (v.get('price') or '') }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-cur">{{ _("membership.plans.currency") }}</label>
+    <input class="input uppercase" id="{{ prefix }}-cur" name="currency" maxlength="3" value="{{ p.currency if p else (v.get('currency') or settings.currency) }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-months">{{ _("membership.plans.months") }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-months" name="duration_months" type="number" min="1" max="36" value="{{ (p.duration_months if p else v.get('duration_months')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-sessions">{{ _("membership.plans.sessions") }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-sessions" name="sessions_count" type="number" min="1" max="500" value="{{ (p.sessions_count if p else v.get('sessions_count')) or '' }}">
+  </div>
+</div>
+{%- endmacro %}
+{% block title %}{{ _("membership.plans.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("membership.plans.hint") }}</p>
+
+{% for p in plans %}
+<form id="plan-del-{{ p.id }}" method="post" action="/admin/membership-plans/{{ p.id }}/delete" class="hidden" data-confirm="{{ _('membership.plans.delete_confirm', name=p.name) }}">{{ csrf() }}</form>
+{% endfor %}
+
+<div class="grid gap-4 lg:grid-cols-2">
+  {% for p in plans %}
+  <form method="post" action="/admin/membership-plans/{{ p.id }}" class="card grid gap-4 p-5{% if not p.is_active %} opacity-70{% endif %}">
+    {{ csrf() }}
+    <div class="flex items-center justify-between gap-3">
+      <h2 class="card-title min-w-0"><span class="truncate">{{ p.name }}</span></h2>
+      <span class="chip chip-emerald tabular-nums">{{ money(p.price, p.currency) }}</span>
+    </div>
+    {{ plan_fields(p, "p-" ~ p.id) }}
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4 dark:border-white/8">
+      <label class="flex items-center gap-2 text-sm">
+        <span class="switch"><input type="checkbox" class="peer sr-only" name="is_active" value="true"{% if p.is_active %} checked{% endif %}><span class="switch-track"></span></span>
+        {{ _("membership.plans.active") }}
+      </label>
+      <div class="flex gap-2">
+        <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit" form="plan-del-{{ p.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+        <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+      </div>
+    </div>
+  </form>
+  {% else %}
+  <div class="card empty-state lg:col-span-2">{{ icon("wallet") }}<p>{{ _("membership.plans.empty") }}</p></div>
+  {% endfor %}
+</div>
+
+<section class="card mt-6 p-5" aria-labelledby="new-plan">
+  <h2 id="new-plan" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("membership.plans.add") }}</h2>
+  <form method="post" action="/admin/membership-plans" class="grid gap-4">
+    {{ csrf() }}
+    {{ plan_fields(none, "new") }}
+    <div>{% for k in ["name", "price", "duration_months", "sessions_count"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+    <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
+  </form>
+</section>
+{% endblock %}

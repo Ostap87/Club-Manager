@@ -67,6 +67,39 @@ manual backups from Administration -> Backups or `python -m app.cli backup creat
 and restore with `python -m app.cli backup restore <zip> --yes`. See
 [docs/backup-restore.md](docs/backup-restore.md).
 
+## Attendance
+
+`/attendance` marks a training session in a few clicks: pick the club, date and
+discipline, tick athletes (large checkboxes, "all present" / "clear", keyboard: arrows,
+Space, E for excused) and save; opening the same club / date / discipline re-opens the
+session. History with filters is at `/attendance/sessions`. The athlete profile shows the
+last three months (count, %, per-month bars); reports get "visits in 30 days", "last
+visit" and a "no visits for N days" filter. Coaches with *propose* mark today directly,
+while edits of past sessions go to the admin as change requests. API:
+`/api/v1/attendance`.
+
+## Memberships
+
+Plans (price, months or number of sessions) are managed in Administration -> Plans.
+`/membership` lists current memberships by tab (active, expiring within 7 days, expired,
+debtors) with club and plan filters, a payment dialog and "renew", which pre-fills the
+next period. Debt = price − sum of payments (cash, card, transfer, other; no payment
+gateway). Payments have their own permission (`membership.payment`). Reports get status,
+valid-until and debt columns and a debtors / expired filter. API: `/api/v1/membership`.
+
+## Medical certificates
+
+`/medical` shows certificates by tab (expiring within 30 days, expired, missing, all)
+with a club filter. Scans are uploaded by drag and drop: images are re-encoded without
+metadata, PDFs are kept, and files are served only to users who may read the athlete.
+Coaches with *propose* send new certificates for approval; a rejected proposal's scan is
+deleted. Reports get status and valid-until columns and a status filter. API:
+`/api/v1/medical`.
+
+The membership and medical modules provide `jobs.daily_check(session)`, which publishes
+`MembershipExpiring` / `MedicalCertExpiring` once per item; it is not yet attached to a
+scheduler.
+
 ## Development
 
 ```bash

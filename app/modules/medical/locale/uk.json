@@ -1,0 +1,72 @@
+{
+  "module.medical": "Медичні довідки",
+  "nav.medical": "Медицина",
+  "perm.medical": "Медичні довідки",
+  "entity.medical_certificate": "Медична довідка",
+  "medical.entity": "Медична довідка",
+  "medical.new": "Додати довідку",
+  "medical.add_short": "Довідка",
+  "medical.open": "Відкрити",
+  "medical.empty": "Спортсменів за цими умовами немає.",
+  "medical.history": "Попередні довідки",
+  "medical.danger": "Небезпечна зона",
+  "medical.delete_confirm": "Видалити довідку? Адміністратор зможе її відновити.",
+  "medical.valid_until": "Дійсна до {date}",
+
+  "medical.tabs": "Стан довідок",
+  "medical.tab.expiring": "Закінчуються",
+  "medical.tab.expired": "Прострочені",
+  "medical.tab.missing": "Відсутні",
+  "medical.tab.all": "Усі",
+  "medical.filter.club": "Клуб",
+  "medical.filter.all_clubs": "Усі клуби",
+
+  "medical.status.valid": "Дійсна",
+  "medical.status.expiring": "Закінчується",
+  "medical.status.expired": "Прострочена",
+  "medical.status.missing": "Немає довідки",
+
+  "medical.field.athlete_id": "Спортсмен",
+  "medical.field.issued_on": "Дата видачі",
+  "medical.field.valid_until": "Дійсна до",
+  "medical.field.issuer": "Ким видана",
+  "medical.field.note": "Нотатка",
+  "medical.field.file": "Скан довідки",
+  "medical.field.file_key": "Скан довідки",
+  "medical.field.status": "Стан",
+
+  "medical.form.choose_athlete": "Оберіть спортсмена",
+  "medical.form.will_propose": "Зміну буде надіслано адміністратору на погодження.",
+
+  "medical.file.drop": "Перетягніть файл сюди або натисніть, щоб обрати",
+  "medical.file.hint": "JPG, PNG, WEBP або PDF. Фото буде перезбережено без метаданих.",
+  "medical.file.replace_hint": "Новий файл замінить поточний скан.",
+  "medical.file.attached": "Файл додано",
+  "medical.file.none": "Скан не завантажено.",
+  "medical.file.pdf": "Завантажити PDF",
+  "medical.file.preview_alt": "Скан медичної довідки",
+
+  "medical.profile.title": "Медична довідка",
+  "medical.profile.none": "Довідку ще не додано.",
+
+  "medical.widget.title": "Медичні довідки",
+  "medical.widget.all": "Усі",
+  "medical.widget.expiring": "Закінчуються за 30 днів",
+  "medical.widget.expired": "Прострочені",
+  "medical.widget.missing": "Без довідки",
+
+  "medical.report.group": "Медицина",
+  "medical.report.status": "Медична довідка",
+  "medical.report.valid_until": "Довідка дійсна до",
+
+  "medical.flash.saved": "Довідку збережено.",
+  "medical.flash.proposed": "Зміну надіслано адміністратору на погодження.",
+  "medical.flash.deleted": "Довідку видалено.",
+  "medical.flash.restored": "Довідку відновлено.",
+
+  "medical.error.athlete": "Оберіть спортсмена зі свого списку.",
+  "medical.error.date": "Вкажіть дату.",
+  "medical.error.future": "Дата видачі не може бути в майбутньому.",
+  "medical.error.period": "Дата «дійсна до» раніше за дату видачі.",
+  "medical.error.too_long": "Задовге значення."
+}
