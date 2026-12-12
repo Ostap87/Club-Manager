@@ -47,6 +47,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   optionally required for admins (below).
 - **Printable A4 athlete sheet** and **CSV import** (below), **backups**, Docker images
   for amd64 / arm64.
+- **Helpers:** each coach or admin keeps a private list of helpers (competition
+  organisation, transport, purchases, media...) and shares it with chosen colleagues
+  (view or edit); see [Helpers](#helpers).
 
 Planned: Phase 2 (see [Phase 2](#phase-2-extension-points)).
 
@@ -223,6 +226,17 @@ Bot token and SMTP credentials are environment variables only (`GARDA_NOTIFY_*`,
 sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
 notifications.dispatch`. API: `/api/v1/notifications`.
+
+## Helpers
+
+`/helpers` is a private list of people who help a coach: contacts (phone, Telegram,
+e-mail), areas of help, notes and an optional link to an athlete of the club. Every
+list is visible only to its owner — not to other coaches, admins or the super-admin —
+until the owner shares it at `/helpers/access` with chosen users (view, or view and
+edit); access can be revoked at any time. Permission resource: `helper` (coaches start
+at `none`; an admin grants `read`/`write` in the matrix). CSV export of your own list;
+API: `/api/v1/helpers`, `/api/v1/helpers/shares`. Details:
+[docs/helpers.md](docs/helpers.md).
 
 ## Development
 

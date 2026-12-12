@@ -1,0 +1,72 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ h.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/helpers">{{ icon("chevron-left", "size-4") }}{{ _("nav.helpers") }}</a>{% endblock %}
+{% block heading %}{{ h.full_name }}{% endblock %}
+{% block subheading %}
+<div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
+  {% if h.deleted_at %}<span class="badge badge-danger">{{ _("helpers.archived") }}</span>
+  {% elif h.is_active %}<span class="badge badge-success">{{ _("helpers.active") }}</span>
+  {% else %}<span class="badge badge-muted">{{ _("helpers.inactive") }}</span>{% endif %}
+  {% if not own_list %}
+  <span>{{ _("helpers.shared.owner", name=owner_name) }}</span>
+  <span class="badge {{ 'badge-success' if level == 'write' else 'badge-muted' }}">{{ _("helpers.level." ~ level) }}</span>
+  {% endif %}
+</div>
+{% endblock %}
+{% block actions %}
+{% if can_edit %}
+{% if h.deleted_at %}
+<form method="post" action="/helpers/{{ h.id }}/restore">{{ csrf() }}
+  <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+</form>
+{% else %}
+<a class="btn btn-primary" href="/helpers/{{ h.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
+<form method="post" action="/helpers/{{ h.id }}/archive" data-confirm="{{ _('helpers.archive_confirm') }}">{{ csrf() }}
+  <button class="btn btn-ghost text-rose-600 dark:text-rose-400" type="submit">{{ icon("trash", "size-4") }}{{ _("helpers.archive") }}</button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+  <div class="space-y-6">
+    <section class="card p-5" aria-labelledby="contacts-h">
+      <h2 id="contacts-h" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("helpers.section.contacts") }}</h2>
+      {% if h.phone or h.telegram or h.email %}
+      <dl class="grid gap-3 sm:grid-cols-3">
+        {% if h.phone %}<div><dt class="label">{{ _("helpers.field.phone") }}</dt><dd><a class="inline-flex items-center gap-1.5 hover:underline" href="tel:{{ h.phone }}">{{ icon("phone", "size-4") }}{{ phone }}</a></dd></div>{% endif %}
+        {% if h.telegram %}<div><dt class="label">{{ _("helpers.field.telegram") }}</dt><dd><a class="inline-flex items-center gap-1.5 hover:underline" href="https://t.me/{{ h.telegram }}" target="_blank" rel="noopener noreferrer">{{ icon("send", "size-4") }}@{{ h.telegram }}</a></dd></div>{% endif %}
+        {% if h.email %}<div><dt class="label">{{ _("helpers.field.email") }}</dt><dd><a class="inline-flex items-center gap-1.5 break-all hover:underline" href="mailto:{{ h.email }}">{{ icon("mail", "size-4") }}{{ h.email }}</a></dd></div>{% endif %}
+      </dl>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_contacts") }}</p>
+      {% endif %}
+    </section>
+    <section class="card p-5" aria-labelledby="notes-h">
+      <h2 id="notes-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("helpers.field.notes") }}</h2>
+      {% if h.notes %}<p class="whitespace-pre-line text-sm">{{ h.notes }}</p>
+      {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_notes") }}</p>{% endif %}
+    </section>
+  </div>
+  <aside class="space-y-6">
+    <section class="card p-5" aria-labelledby="areas-h">
+      <h2 id="areas-h" class="card-title mb-4">{{ icon("tag", "size-5") }}{{ _("helpers.field.areas") }}</h2>
+      {% if h.areas %}
+      <ul class="flex flex-wrap gap-1.5">{% for a in h.areas %}<li class="chip chip-slate">{{ _("helpers.area." ~ a) }}</li>{% endfor %}</ul>
+      {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_areas") }}</p>{% endif %}
+    </section>
+    <section class="card p-5" aria-labelledby="athlete-h">
+      <h2 id="athlete-h" class="card-title mb-4">{{ icon("users", "size-5") }}{{ _("helpers.field.athlete") }}</h2>
+      {% if athlete %}
+      <a class="inline-flex items-center gap-2 font-medium hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>
+      {% elif h.athlete_id %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.athlete.hidden") }}</p>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.athlete.none") }}</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

@@ -26,6 +26,7 @@ DEFAULT_MODULES = [
     "app.modules.notifications",
     "app.modules.exchange",
     "app.modules.teams",
+    "app.modules.helpers",
 ]
 
 
