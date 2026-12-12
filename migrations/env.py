@@ -3,7 +3,7 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import Connection, engine_from_config, pool
 
 import app.core.models  # noqa: F401  (registers core tables)
 from app.core.db import Base
@@ -34,8 +34,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        if connection.dialect.name == "sqlite":
-            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        sqlite = connection.dialect.name == "sqlite"
+        if sqlite:
+            # Batch mode rebuilds tables (copy, DROP, rename). With foreign keys on, the
+            # DROP cascades to every ON DELETE CASCADE child, so keep them off while
+            # migrating (SQLite's documented procedure) and check integrity afterwards.
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
             # End the implicit transaction so Alembic owns (and commits) its own one.
             connection.commit()
         context.configure(
@@ -47,6 +51,17 @@ def run_migrations_online() -> None:
         )
         with context.begin_transaction():
             context.run_migrations()
+            if sqlite:
+                _check_foreign_keys(connection)
+
+
+def _check_foreign_keys(connection: Connection) -> None:
+    rows = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+    if rows:
+        tables = sorted({f"{r[0]} -> {r[2]}" for r in rows})
+        raise RuntimeError(
+            f"Foreign key check failed after migration ({len(rows)} rows): " + ", ".join(tables)
+        )
 
 
 if context.is_offline_mode():
