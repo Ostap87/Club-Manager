@@ -68,5 +68,8 @@
   "medical.error.date": "Вкажіть дату.",
   "medical.error.future": "Дата видачі не може бути в майбутньому.",
   "medical.error.period": "Дата «дійсна до» раніше за дату видачі.",
-  "medical.error.too_long": "Задовге значення."
+  "medical.error.too_long": "Задовге значення.",
+  "medical.sheet.until": "дійсна до {date}",
+  "medical.sheet.warning": "Увага",
+  "medical.sheet.expires_before": "Довідка закінчується до кінця турніру"
 }

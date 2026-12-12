@@ -138,3 +138,29 @@ def test_profile_print_links_to_sheet_and_print_is_audited(
         select(AuditLog).where(AuditLog.action == "export", AuditLog.entity_type == "athlete")
     ).all()
     assert [(r.entity_id, r.summary) for r in rows] == [(aid, "athlete sheet count=1")]
+
+
+def test_medical_section_checks_tournament_dates(admin_client: TestClient) -> None:
+    aid = _athlete(admin_client)["id"]
+    t = _tournament(admin_client, name="Літній кубок", starts_on=_d(40), ends_on=_d(41))
+    url = f"/athletes/{aid}/sheet"
+    assert "Немає довідки" in admin_client.get(url).text
+
+    def cert(valid_until: str) -> None:
+        r = admin_client.post(
+            "/api/v1/medical/certificates",
+            data={
+                "athlete_id": aid,
+                "issued_on": TODAY.isoformat(),
+                "valid_until": valid_until,
+                "issuer": "Диспансер",
+            },
+        )
+        assert r.status_code == 201, r.text
+
+    cert(_d(35))
+    html = admin_client.get(url, params={"tournament": t["id"]}).text
+    assert "Диспансер" in html and "Довідка закінчується до кінця турніру" in html
+    cert(_d(120))
+    html = admin_client.get(url, params={"tournament": t["id"]}).text
+    assert "Дійсна" in html and "Довідка закінчується до кінця турніру" not in html
