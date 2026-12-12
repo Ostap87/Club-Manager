@@ -94,7 +94,12 @@ POST   /teams/{id}/members                    {"athlete_ids": [...], "role": "at
 PATCH  /teams/{id}/members/{member_id}        update a roster row (200 or 202)
 DELETE /teams/{id}/members/{member_id}        admin
 POST   /teams/{id}/staff                      add a person
+PATCH  /teams/{id}/staff/{staff_id}           change a person (only the fields sent)
+DELETE /teams/{id}/staff/{staff_id}           admin
 POST   /teams/{id}/legs                       add a leg (member_ids / staff_ids optional)
+PATCH  /teams/{id}/legs/{leg_id}              change a leg (only the fields sent; people
+                                              lists are replaced only when sent)
+DELETE /teams/{id}/legs/{leg_id}              admin
 GET    /teams/{id}/export.csv                 the CSV described above
 ```
 

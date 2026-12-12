@@ -473,3 +473,80 @@ def test_departure_reminder_respects_team_visibility(
     assert len(coach) == 1 and "Північна збірна" in coach[0].title
     assert "2 спортсмени" in coach[0].body
     assert len(admin) == 3 and not any("Скасована" in x or "Пізніше" in x for x in admin)
+
+
+# ---- staff and legs: edit ---------------------------------------------------------------
+
+
+def test_staff_and_leg_can_be_edited(
+    admin_client: TestClient, coach_client: TestClient, world: dict[str, str]
+) -> None:
+    team = _team(admin_client, world["north"])
+    base = f"/api/v1/teams/{team['id']}"
+    members = _add(admin_client, team["id"], world["a1"], world["a2"])["roster"]["members"]
+    m1, m2 = (m["id"] for m in members)
+    staff = admin_client.post(
+        f"{base}/staff", json={"name": "Оксана Водій", "role": "driver", "phone": "+380501112233"}
+    ).json()
+    leg = admin_client.post(
+        f"{base}/legs",
+        json={"title": "Виїзд", "kind": "departure", "place": "Зал", "member_ids": [m1, m2]},
+    ).json()
+
+    r = coach_client.patch(f"{base}/staff/{staff['id']}", json={"role": "medic", "travels": False})
+    assert r.status_code == 200, r.text
+    assert (r.json()["role"], r.json()["travels"], r.json()["name"]) == (
+        "medic",
+        False,
+        "Оксана Водій",
+    )
+    assert r.json()["phone"] == "+380501112233"
+    r = coach_client.patch(f"{base}/staff/{staff['id']}", json={"role": "boss"})
+    assert r.status_code == 422 and "role" in r.json()["errors"]
+
+    r = coach_client.patch(f"{base}/legs/{leg['id']}", json={"place": "Вокзал"})
+    assert r.status_code == 200, r.text
+    assert r.json()["place"] == "Вокзал" and r.json()["title"] == "Виїзд"
+    assert sorted(r.json()["member_ids"]) == sorted([m1, m2])  # people untouched
+    r = coach_client.patch(f"{base}/legs/{leg['id']}", json={"member_ids": [m1]})
+    assert r.json()["member_ids"] == [m1]
+    r = coach_client.patch(f"{base}/legs/{leg['id']}", json={"map_url": "javascript:alert(1)"})
+    assert r.status_code == 422
+
+    # Web: the staff row has an edit form and saving it works.
+    assert "data-staff-edit" in coach_client.get(f"/teams/{team['id']}").text
+    r = admin_client.post(
+        f"/teams/{team['id']}/staff/{staff['id']}",
+        data={"role": "escort", "name": "Оксана Супровід", "travels": "1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    detail = admin_client.get(base).json()
+    assert [(s["role"], s["name"], s["travels"]) for s in detail["staff_people"]] == [
+        ("escort", "Оксана Супровід", True)
+    ]
+
+    # Coaches never delete; admins do (soft delete).
+    assert coach_client.delete(f"{base}/staff/{staff['id']}").status_code == 403
+    assert coach_client.delete(f"{base}/legs/{leg['id']}").status_code == 403
+    assert admin_client.delete(f"{base}/staff/{staff['id']}").status_code == 204
+    assert admin_client.delete(f"{base}/legs/{leg['id']}").status_code == 204
+    detail = admin_client.get(base).json()
+    assert detail["staff_people"] == [] and detail["legs"] == []
+
+
+def test_staff_and_leg_edits_are_limited_to_own_teams(
+    admin_client: TestClient, coach_client: TestClient, world: dict[str, str]
+) -> None:
+    team = _team(admin_client, world["south"])  # not the coach's club
+    base = f"/api/v1/teams/{team['id']}"
+    staff = admin_client.post(f"{base}/staff", json={"name": "Хтось", "role": "coach"}).json()
+    leg = admin_client.post(f"{base}/legs", json={"title": "Виїзд", "kind": "departure"}).json()
+    assert (
+        coach_client.patch(f"{base}/staff/{staff['id']}", json={"role": "medic"}).status_code == 404
+    )
+    assert coach_client.patch(f"{base}/legs/{leg['id']}", json={"place": "X"}).status_code == 404
+    own = _team(admin_client, world["north"])
+    # An id from another team is not reachable through the coach's own team.
+    r = coach_client.patch(f"/api/v1/teams/{own['id']}/staff/{staff['id']}", json={"role": "medic"})
+    assert r.status_code == 404

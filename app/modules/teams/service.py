@@ -809,6 +809,22 @@ class TeamService:
         )
         return leg
 
+    def patch_leg(self, team: Team, leg: TeamLeg, raw: Mapping[str, Any]) -> TeamLeg:
+        """Partial update (API): fields and people lists that are not sent stay as they are."""
+        current: dict[str, Any] = {
+            k: getattr(leg, k)
+            for k in ("kind", "title", "place", "transport", "details", "map_url")
+        }
+        for k in ("starts_at", "ends_at"):
+            value = getattr(leg, k)
+            current[k] = value.isoformat() if value else None
+        members, staff = self.leg_people([leg])[leg.id]
+        live_members = {m.id for m in self.member_rows(team)}
+        live_staff = {s.id for s in self.staff(team)}
+        current["member_ids"] = [m for m in members if m in live_members]
+        current["staff_ids"] = [s for s in staff if s in live_staff]
+        return self.update_leg(team, leg, {**current, **raw})
+
     def move_leg(self, team: Team, leg: TeamLeg, direction: int) -> None:
         self._require_team_write(team)
         legs = self.leg_rows(team)

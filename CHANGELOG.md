@@ -37,6 +37,8 @@ Planned for v1.0.0:
 - The tournament page lists its teams and has a "Створити команду" button
   (new extension point `tournament.section`).
 - Reminder kind "Виїзд команди на змагання" (N days before a team's start).
+- Team staff can be edited on the team page; the API has PATCH and DELETE for
+  team staff and travel legs.
 - Helpers: private per-user lists of people who help the club, shared by the
   owner with chosen users; not visible to other administrators.
 

@@ -29,18 +29,21 @@ from app.modules.teams.models import (
     Team,
     TeamLeg,
     TeamMember,
+    TeamStaff,
     TeamStatus,
     Transport,
 )
 from app.modules.teams.schemas import (
     LegIn,
     LegOut,
+    LegPatch,
     MemberIn,
     MemberOut,
     MembersIn,
     RosterOut,
     StaffIn,
     StaffOut,
+    StaffPatch,
     TeamDetailOut,
     TeamIn,
     TeamOut,
@@ -666,6 +669,18 @@ def _member_out(m: TeamMember, name: str) -> MemberOut:
     )
 
 
+def _staff_out(svc: TeamService, s: TeamStaff) -> StaffOut:
+    return StaffOut(
+        id=s.id,
+        user_id=s.user_id,
+        name=svc.staff_name(s),
+        role=s.role,
+        travels=s.travels,
+        phone=s.phone,
+        notes=s.notes,
+    )
+
+
 def _leg_out(leg: TeamLeg, people: tuple[list[str], list[str]]) -> LegOut:
     return LegOut(
         id=leg.id,
@@ -693,18 +708,7 @@ def _detail_out(svc: TeamService, team: Team) -> TeamDetailOut:
         roster=RosterOut(
             members=[_member_out(r.member, r.name) for r in roster.rows], hidden=roster.hidden
         ),
-        staff_people=[
-            StaffOut(
-                id=s.id,
-                user_id=s.user_id,
-                name=svc.staff_name(s),
-                role=s.role,
-                travels=s.travels,
-                phone=s.phone,
-                notes=s.notes,
-            )
-            for s in svc.staff(team)
-        ],
+        staff_people=[_staff_out(svc, s) for s in svc.staff(team)],
         legs=[
             _leg_out(leg, ([m for m in people[leg.id][0] if m in visible], people[leg.id][1]))
             for leg in legs
@@ -881,15 +885,43 @@ def api_staff_add(
     team = svc.get(team_id)
     s = svc.add_staff(team, body.model_dump(mode="json"))
     db.commit()
-    return StaffOut(
-        id=s.id,
-        user_id=s.user_id,
-        name=svc.staff_name(s),
-        role=s.role,
-        travels=s.travels,
-        phone=s.phone,
-        notes=s.notes,
+    return _staff_out(svc, s)
+
+
+@api.patch("/teams/{team_id}/staff/{staff_id}", response_model=StaffOut)
+def api_staff_update(
+    team_id: str,
+    staff_id: str,
+    body: StaffPatch,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> StaffOut:
+    svc = _api_svc(db, ctx, perms, settings)
+    team = svc.get(team_id)
+    s = svc.update_staff(
+        team, svc.staff_member(team, staff_id), body.model_dump(mode="json", exclude_unset=True)
     )
+    db.commit()
+    return _staff_out(svc, s)
+
+
+@api.delete("/teams/{team_id}/staff/{staff_id}", status_code=204)
+def api_staff_delete(
+    team_id: str,
+    staff_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _api_svc(db, ctx, perms, settings)
+    team = svc.get(team_id)
+    svc.remove_staff(team, svc.staff_member(team, staff_id))
+    db.commit()
+    return Response(status_code=204)
 
 
 @api.post("/teams/{team_id}/legs", response_model=LegOut, status_code=201)
@@ -901,6 +933,44 @@ def api_leg_add(
     leg = svc.add_leg(team, body.model_dump(mode="json"))
     db.commit()
     return _leg_out(leg, svc.leg_people([leg])[leg.id])
+
+
+@api.patch("/teams/{team_id}/legs/{leg_id}", response_model=LegOut)
+def api_leg_update(
+    team_id: str,
+    leg_id: str,
+    body: LegPatch,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> LegOut:
+    svc = _api_svc(db, ctx, perms, settings)
+    team = svc.get(team_id)
+    leg = svc.patch_leg(
+        team, svc.leg(team, leg_id), body.model_dump(mode="json", exclude_unset=True)
+    )
+    db.commit()
+    members, staff = svc.leg_people([leg])[leg.id]
+    visible = {r.member.id for r in svc.roster(team).rows}
+    return _leg_out(leg, ([m for m in members if m in visible], staff))
+
+
+@api.delete("/teams/{team_id}/legs/{leg_id}", status_code=204)
+def api_leg_delete(
+    team_id: str,
+    leg_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _api_svc(db, ctx, perms, settings)
+    team = svc.get(team_id)
+    svc.remove_leg(team, svc.leg(team, leg_id))
+    db.commit()
+    return Response(status_code=204)
 
 
 @api.get(
