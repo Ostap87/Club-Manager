@@ -48,7 +48,7 @@
         <td>
           <div class="flex justify-end gap-2">
             {% if can_create %}<a class="btn btn-ghost btn-sm" href="/medical/new?athlete={{ r.athlete.id }}">{{ icon("plus", "size-4") }}{{ _("medical.add_short") }}</a>{% endif %}
-            {% if r.cert %}<a class="btn btn-ghost btn-sm" href="/medical/{{ r.cert.id }}">{{ icon("chevron-right", "size-4") }}<span class="sr-only">{{ _("medical.open") }}</span></a>{% endif %}
+            {% if r.cert %}<a class="btn btn-ghost btn-icon btn-sm" href="/medical/{{ r.cert.id }}" title="{{ _('medical.open') }}" aria-label="{{ _('medical.open') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
           </div>
         </td>
       </tr>

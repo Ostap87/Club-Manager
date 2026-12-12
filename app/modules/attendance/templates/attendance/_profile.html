@@ -1,7 +1,8 @@
 {% set st = ctx.stats %}
-<div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+{# The profile column can be narrow: stats wrap and the chart sits below them. #}
+<div class="grid gap-5">
   <div class="grid content-start gap-4">
-    <div class="grid grid-cols-3 gap-3">
+    <div class="flex flex-wrap gap-x-8 gap-y-3">
       <div class="stat"><span class="stat-label">{{ _("attendance.profile.present") }}</span><span class="stat-value">{{ st.present }}</span></div>
       <div class="stat"><span class="stat-label">{{ _("attendance.profile.rate") }}</span><span class="stat-value">{% if st.pct is not none %}{{ st.pct }}%{% else %}—{% endif %}</span></div>
       <div class="stat"><span class="stat-label">{{ _("attendance.profile.last_visit") }}</span><span class="text-lg font-semibold tabular-nums">{{ fmt_date(st.last_visit) or "—" }}</span></div>
@@ -16,7 +17,7 @@
     {% endif %}
   </div>
   {% if ctx.chart and st.total %}
-  <svg viewBox="0 0 {{ ctx.chart.width }} {{ ctx.chart.height }}" class="h-auto w-full text-emerald-500" role="img" aria-label="{{ _('attendance.profile.chart_label') }}">
+  <svg viewBox="0 0 {{ ctx.chart.width }} {{ ctx.chart.height }}" class="h-auto w-full max-w-md text-emerald-500" role="img" aria-label="{{ _('attendance.profile.chart_label') }}">
     <line x1="0" x2="{{ ctx.chart.width }}" y1="{{ ctx.chart.baseline }}" y2="{{ ctx.chart.baseline }}" class="stroke-black/10 dark:stroke-white/15" stroke-width="1"/>
     {% for b in ctx.chart.bars %}
     <g>

@@ -28,7 +28,7 @@
   </div>
   <div class="flex items-end">
     <label class="flex items-center gap-2 text-sm">
-      <span class="switch"><input type="checkbox" class="sr-only" name="frozen" value="true"{% if v.get("frozen") or (m and m.frozen) %} checked{% endif %}><span class="switch-track"></span></span>
+      <span class="switch"><input type="checkbox" class="peer sr-only" name="frozen" value="true"{% if v.get("frozen") or (m and m.frozen) %} checked{% endif %}><span class="switch-track"></span></span>
       {{ _("membership.field.frozen") }}
     </label>
   </div>

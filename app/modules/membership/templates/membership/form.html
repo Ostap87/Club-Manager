@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("membership.new") }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:underline" href="/membership">{{ icon("arrow-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/membership">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
 {% block heading %}{{ _("membership.new") }}{% endblock %}
 {% block content %}
 <form method="post" action="/membership/new" class="card grid max-w-2xl gap-5 p-5">

@@ -2,8 +2,8 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro plan_fields(p, prefix) -%}
-<div class="grid gap-3 sm:grid-cols-4">
-  <div class="sm:col-span-4">
+<div class="grid grid-cols-2 gap-3">
+  <div class="col-span-2">
     <label class="label" for="{{ prefix }}-name">{{ _("membership.plans.name") }}</label>
     <input class="input" id="{{ prefix }}-name" name="name" maxlength="120" required value="{{ p.name if p else (v.get('name') or '') }}">
   </div>
@@ -46,7 +46,7 @@
     {{ plan_fields(p, "p-" ~ p.id) }}
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4 dark:border-white/8">
       <label class="flex items-center gap-2 text-sm">
-        <span class="switch"><input type="checkbox" class="sr-only" name="is_active" value="true"{% if p.is_active %} checked{% endif %}><span class="switch-track"></span></span>
+        <span class="switch"><input type="checkbox" class="peer sr-only" name="is_active" value="true"{% if p.is_active %} checked{% endif %}><span class="switch-track"></span></span>
         {{ _("membership.plans.active") }}
       </label>
       <div class="flex gap-2">

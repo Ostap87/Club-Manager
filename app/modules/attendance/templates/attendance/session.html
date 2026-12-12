@@ -4,7 +4,7 @@
 {% set c = clubs.get(s.member_club_id) %}
 {% set d = disciplines.get(s.discipline_id) %}
 {% block title %}{{ _("attendance.entity") }} · {{ fmt_date(s.held_on) }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:underline" href="/attendance/sessions">{{ icon("arrow-left", "size-4") }}{{ _("attendance.sessions.title") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/attendance/sessions">{{ icon("chevron-left", "size-4") }}{{ _("attendance.sessions.title") }}</a>{% endblock %}
 {% block heading %}{{ fmt_date(s.held_on) }}{% if s.start_time %} · {{ s.start_time.strftime("%H:%M") }}{% endif %}{% endblock %}
 {% block actions %}
 {% if can_edit and not s.deleted_at %}

@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "membership/_macros.html" import pay_dialog with context %}
 {% block title %}{{ _("membership.entity") }} · {{ athlete.full_name }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:underline" href="/membership">{{ icon("arrow-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/membership">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
 {% block heading %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% endblock %}
 {% block actions %}
 {% if can_create and not m.deleted_at %}<a class="btn btn-secondary" href="/membership/new?renew={{ m.id }}">{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>{% endif %}

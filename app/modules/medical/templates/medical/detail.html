@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("medical.entity") }} · {{ athlete.full_name }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:underline" href="/medical">{{ icon("arrow-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/medical">{{ icon("chevron-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
 {% block heading %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% endblock %}
 {% block actions %}
 {% if can_create and not c.deleted_at %}<a class="btn btn-secondary" href="/medical/new?athlete={{ athlete.id }}">{{ icon("plus", "size-4") }}{{ _("medical.new") }}</a>{% endif %}

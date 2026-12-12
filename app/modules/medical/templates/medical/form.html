@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("medical.new") }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:underline" href="/medical">{{ icon("arrow-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/medical">{{ icon("chevron-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
 {% block heading %}{{ _("medical.new") }}{% endblock %}
 {% block content %}
 <form method="post" action="/medical/new" enctype="multipart/form-data" class="card grid max-w-2xl gap-5 p-5">
