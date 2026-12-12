@@ -1,0 +1,86 @@
+"""Smoke tests through the browser: login, add an athlete, add a result, import CSV."""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER
+
+pytestmark = pytest.mark.e2e
+
+
+def login(page: Page, password: str = ADMIN_PASSWORD) -> None:
+    page.goto("/login")
+    page.fill("#f-username", ADMIN_USER)
+    page.fill("#f-password", password)
+    page.click("button[type=submit]")
+
+
+def create_athlete(page: Page, last: str, first: str, birth: str) -> str:
+    page.goto("/athletes/new")
+    page.fill("#f-last_name", last)
+    page.fill("#f-first_name", first)
+    page.fill("#f-birth_date", birth)
+    page.locator("form button[type=submit]").last.click()
+    page.wait_for_load_state("networkidle")
+    page.goto(f"/athletes?q={last}")
+    page.locator(f"a[href^='/athletes/']:has-text('{last}')").first.click()
+    expect(page).to_have_url(re.compile(r"/athletes/[0-9A-Z]{26}$"))
+    return page.url
+
+
+def test_login(page: Page) -> None:
+    login(page, "wrong-password-123")
+    expect(page).to_have_url(re.compile(r"/login"))
+    login(page)
+    expect(page).not_to_have_url(re.compile(r"/login"))
+    expect(page.locator("nav a[href='/athletes']").first).to_be_visible()
+
+
+def test_add_athlete(page: Page) -> None:
+    login(page)
+    page.goto("/athletes/new")
+    # A minor without an emergency contact is rejected and the form says why.
+    page.fill("#f-last_name", "Неповнолітній")
+    page.fill("#f-first_name", "Тест")
+    page.fill("#f-birth_date", date(date.today().year - 10, 1, 1).isoformat())
+    page.locator("form button[type=submit]").last.click()
+    expect(page.locator(".field-error").first).to_be_visible()
+
+    create_athlete(page, "Тестенко", "Остап", "1995-05-05")
+    expect(page.locator("h1, h2").filter(has_text="Тестенко").first).to_be_visible()
+
+
+def test_add_result(page: Page) -> None:
+    login(page)
+    create_athlete(page, "Результатенко", "Марко", "1998-08-08")
+    page.locator("details:has(form[action$='/results']) > summary").click()
+    page.fill("#rs-new-name", "Кубок E2E")
+    page.fill("#rs-new-date", date.today().isoformat())
+    page.select_option("#rs-new-place", "1")
+    page.locator("form[action$='/results'] button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(page.get_by_text("Кубок E2E").first).to_be_visible()
+    page.goto("/results")
+    expect(page.get_by_text("Результатенко").first).to_be_visible()
+
+
+def test_import_csv(page: Page, tmp_path: Path) -> None:
+    login(page)
+    csv = tmp_path / "athletes.csv"
+    csv.write_text(
+        "Прізвище;Ім'я;Дата народження\nІмпортенко;Ліна;03.03.2001\n", encoding="utf-8-sig"
+    )
+    page.goto("/athletes/import")
+    page.set_input_files("#import-file", str(csv))
+    page.click("#import-preview")
+    expect(page.locator("tr[data-outcome='create']")).to_have_count(1)
+    page.click("#import-commit")
+    expect(page.locator("#import-done")).to_be_visible()
+    page.goto("/athletes?q=Імпортенко")
+    expect(page.get_by_text("Імпортенко").first).to_be_visible()
