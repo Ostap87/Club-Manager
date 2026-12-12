@@ -330,6 +330,28 @@ new host; see [backup-restore.md](backup-restore.md#moving-between-docker-and-no
 
 ---
 
+## Storage and cloud copies
+
+- **Watch the disk.** *Administration → Сховище* shows the free space of the disk that
+  holds `data/` and what uses it.
+- **Warnings.** Admins are warned below `SCM_STORAGE_WARN_PERCENT` (default 15%) of free
+  space. New uploads are refused below `SCM_STORAGE_MIN_FREE_MB` (default 1024 MB), so a
+  full disk cannot corrupt the database.
+  - **Synology.** The numbers are those of the volume with the shared folder.
+  - **Docker.** The numbers are those of the host disk mounted as `/data`.
+- **Google Drive copies (optional).** You can keep an additional, encrypted copy of
+  scans, photos and backups in Google Drive. The connection works on a PC, a NAS and a
+  VPS alike, because it needs no public URL.
+  - **Setup.** Create your own OAuth client of type "TVs and Limited Input devices" with
+    the publishing status "In production", and set `SCM_CLOUD_GOOGLE_CLIENT_ID` /
+    `SCM_CLOUD_GOOGLE_CLIENT_SECRET`.
+  - **Export the encryption key.** Run `python -m app.modules.cloud key-export` and keep
+    the key away from the server. Without it, encrypted copies cannot be read after a
+    disk loss.
+  - Step by step, including disaster recovery: [cloud.md](cloud.md).
+
+---
+
 ## Encrypting data at rest
 
 `data/` contains personal data of athletes and minors, including scans of identity

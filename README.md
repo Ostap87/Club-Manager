@@ -254,6 +254,29 @@ owner shares it (read, or read and send). Passwords are stored encrypted with a 
 derived from the secret key. Permission resource: `mail` (coaches start at `none`).
 API: `/api/v1/mail/...`. Details, including the Gmail app password steps:
 [docs/mail.md](docs/mail.md).
+## Storage and cloud copies
+
+*Administration → Сховище* shows the free space of the disk with `data/`, what uses it
+(database, files by area, backups) and the cloud quota.
+
+- **Warnings.** Below `SCM_STORAGE_WARN_PERCENT` (15%) admins see a banner, a dashboard
+  widget and a daily "Мало місця" notification.
+- **Upload guard.** Below `SCM_STORAGE_MIN_FREE_MB` (1024) new uploads are refused.
+
+*Administration → Хмара* connects **Google Drive** (OAuth device flow, `drive.file` scope
+only) to keep an **additional** copy of files and backups. The local copy stays the
+source of truth.
+
+- **Areas.** Per area: off / manual (a cloud button next to the file) / automatic.
+  Medical, insurance and consent scans are encrypted before upload (AES-256-GCM); backups
+  always are.
+- **Background work.** Uploads, retries, verification and restores run in background
+  jobs; the app works fully without a cloud or Internet.
+- **Recovery.** Restore one file from the tab, or everything after a disk loss with
+  `python -m app.modules.cloud restore-missing`.
+- **API.** `/api/v1/storage`, `/api/v1/cloud/*`.
+
+Setup, encryption key and recovery: [docs/cloud.md](docs/cloud.md).
 
 ## Development
 

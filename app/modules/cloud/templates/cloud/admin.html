@@ -1,0 +1,136 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("cloud.tab") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<section class="card mb-6 p-5" aria-labelledby="c-acc" data-cloud-account="{{ acc.status if acc else 'not_connected' }}">
+  <h2 id="c-acc" class="card-title mb-3">{{ icon("cloud", "size-5") }}{{ _("cloud.provider.google_drive") }}</h2>
+  {% if not env_ok and not (acc and acc.status == "connected") %}
+  <div class="alert alert-info" role="note">{{ icon("info") }}<div class="text-sm"><p class="font-semibold">{{ _("cloud.not_configured.title") }}</p><p>{{ _("cloud.not_configured.text") }}</p></div></div>
+  {% elif not acc or acc.status in ("error",) %}
+  <p class="text-sm" data-cloud-state="not_connected">{{ _("cloud.state.not_connected") }}</p>
+  {% if acc and acc.last_error %}<p class="mt-1 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.error_code." ~ acc.last_error) if has_t("cloud.error_code." ~ acc.last_error) else _("cloud.error_code.other", code=acc.last_error) }}</p>{% endif %}
+  <p class="field-hint mt-1">{{ _("cloud.connect.hint") }}</p>
+  <form method="post" action="/admin/cloud/connect" class="mt-3">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.connect.button") }}</button></form>
+  {% elif acc.status == "connecting" %}
+  {% include "cloud/_connecting.html" %}
+  <form method="post" action="/admin/cloud/connect/cancel" class="mt-3">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ _("common.cancel") }}</button></form>
+  {% else %}
+  <div class="flex flex-wrap items-center gap-3">
+    <span class="badge {% if acc.status == 'connected' %}badge-success{% else %}badge-danger{% endif %}">{{ _("cloud.state." ~ acc.status) }}</span>
+    {% if acc.account_email %}<span class="text-sm font-medium">{{ acc.account_email }}</span>{% endif %}
+    {% if acc.last_sync_at %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.last_sync", when=fmt_dt(acc.last_sync_at)) }}</span>{% endif %}
+  </div>
+  {% if acc.status == "reauth" %}<p class="mt-2 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.reauth") }}</p>{% endif %}
+  {% if acc.last_error and acc.status == "connected" %}<p class="mt-2 text-sm text-amber-700 dark:text-amber-300">{{ _("cloud.error_code." ~ acc.last_error) if has_t("cloud.error_code." ~ acc.last_error) else _("cloud.error_code.other", code=acc.last_error) }}</p>{% endif %}
+  {% if quota %}
+  <div class="mt-4" data-cloud-quota>
+    <p class="text-sm tabular-nums">{% if quota.total %}{{ _("cloud.quota.usage", used=size(quota.used), total=size(quota.total), free=size(quota.free)) }}{% else %}{{ _("cloud.quota.unlimited", used=size(quota.used)) }}{% endif %}</p>
+    {% if quota.total %}<div class="mt-1 h-2.5 overflow-hidden rounded-full bg-black/8 dark:bg-white/10"><div class="h-full {% if quota.low %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ quota.used_percent }}%"></div></div>{% endif %}
+    {% if quota.low %}<p class="mt-1 text-sm text-amber-700 dark:text-amber-300">{{ _("storage_monitor.cloud.low") if has_t("storage_monitor.cloud.low") else "" }}</p>{% endif %}
+  </div>
+  {% endif %}
+  <div class="mt-4 flex flex-wrap gap-2">
+    {% if acc.status == "reauth" %}
+    <form method="post" action="/admin/cloud/disconnect">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ _("cloud.reconnect") }}</button></form>
+    {% else %}
+    <form method="post" action="/admin/cloud/disconnect" data-confirm="{{ _('cloud.disconnect.confirm') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+  <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
+</section>
+
+<form method="post" action="/admin/cloud/settings" class="card mb-6 overflow-hidden" aria-labelledby="c-areas">
+  {{ csrf() }}
+  <h2 id="c-areas" class="card-title px-5 pt-5">{{ icon("folder", "size-5") }}{{ _("cloud.areas.title") }}</h2>
+  <p class="field-hint px-5">{{ _("cloud.areas.hint") }}</p>
+  <div class="overflow-x-auto">
+  <table class="table mt-3">
+    <thead><tr>
+      <th>{{ _("cloud.areas.area") }}</th><th>{{ _("cloud.areas.mode") }}</th><th>{{ _("cloud.areas.encrypt") }}</th>
+      <th class="text-right">{{ _("cloud.areas.uploaded") }}</th><th class="text-right">{{ _("cloud.areas.queued") }}</th><th class="text-right">{{ _("cloud.areas.errors") }}</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for a in areas %}
+    <tr data-area="{{ a.key }}" x-data="{ enc: {{ 'true' if a.encrypt else 'false' }} }">
+      <td><span class="font-medium">{{ _("storage.area." ~ a.key) }}</span>{% if a.sensitive %}<span class="badge badge-warning ml-2">{{ _("cloud.areas.sensitive") }}</span>{% endif %}</td>
+      <td>
+        <label class="sr-only" for="mode-{{ a.key }}">{{ _("cloud.areas.mode") }}</label>
+        <select class="input py-1" id="mode-{{ a.key }}" name="mode_{{ a.key }}">
+          {% for m in ("off", "manual", "auto") %}<option value="{{ m }}"{% if a.mode == m %} selected{% endif %}>{{ _("cloud.mode." ~ m) }}</option>{% endfor %}
+        </select>
+      </td>
+      <td>
+        <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="encrypt_{{ a.key }}" x-model="enc"{% if a.encrypt %} checked{% endif %}>{{ _("cloud.areas.encrypt_on") }}</label>
+        {% if a.sensitive %}
+        <label class="mt-1 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300" x-show="!enc" x-cloak><input type="checkbox" name="confirm_plain_{{ a.key }}">{{ _("cloud.areas.confirm_plain") }}</label>
+        {% endif %}
+      </td>
+      <td class="text-right tabular-nums">{{ a.uploaded }}</td>
+      <td class="text-right tabular-nums">{{ a.queued }}</td>
+      <td class="text-right tabular-nums">{{ a.errors }}</td>
+      <td class="whitespace-nowrap text-right">
+        {% if acc and acc.status == "connected" and a.mode != "off" %}
+        <button class="btn btn-secondary py-1 text-xs" type="submit" formaction="/admin/cloud/areas/{{ a.key }}/upload-all">{{ _("cloud.areas.upload_all") }}</button>
+        {% endif %}
+        {% if a.errors %}<button class="btn btn-secondary py-1 text-xs" type="submit" formaction="/admin/cloud/retry?area={{ a.key }}">{{ _("cloud.areas.retry") }}</button>{% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.areas.empty") }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="space-y-4 p-5">
+    <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="mirror_deletions"{% if row.mirror_deletions %} checked{% endif %}><span>{{ _("cloud.mirror_deletions") }}<span class="field-hint block">{{ _("cloud.mirror_deletions_hint") }}</span></span></label>
+    {% if is_superadmin %}
+    <fieldset class="rounded-2xl border border-black/8 p-4 dark:border-white/10" data-cloud-backups>
+      <legend class="px-1 text-sm font-semibold">{{ _("cloud.backups.title") }}</legend>
+      <div class="flex flex-wrap items-end gap-4">
+        <div><label class="label" for="bk-mode">{{ _("cloud.backups.mode") }}</label>
+          <select class="input" id="bk-mode" name="backups_mode">{% for m in ("off", "latest", "all") %}<option value="{{ m }}"{% if row.backups_mode == m %} selected{% endif %}>{{ _("cloud.backups.opt." ~ m) }}</option>{% endfor %}</select></div>
+        <div><label class="label" for="bk-keep">{{ _("cloud.backups.keep") }}</label>
+          <input class="input w-28" id="bk-keep" name="backups_keep" type="number" min="1" max="365" value="{{ row.backups_keep }}"></div>
+        <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.backups.counts", uploaded=backup_counts.get("uploaded", 0), queued=backup_counts.get("queued", 0), errors=backup_counts.get("error", 0)) }}</p>
+      </div>
+      <p class="field-hint mt-2">{{ _("cloud.backups.hint") }}</p>
+    </fieldset>
+    {% endif %}
+    <button class="btn btn-primary" type="submit">{{ _("common.save") }}</button>
+  </div>
+</form>
+
+{% if missing %}
+<section class="card mb-6 overflow-hidden" aria-labelledby="c-missing" data-cloud-missing>
+  <h2 id="c-missing" class="card-title px-5 pt-5">{{ icon("alert", "size-5") }}{{ _("cloud.missing.title") }}</h2>
+  <p class="field-hint px-5">{{ _("cloud.missing.hint") }}</p>
+  <div class="overflow-x-auto"><table class="table mt-3"><tbody>
+  {% for o in missing %}
+  <tr><td>{{ _("storage.area." ~ o.area) if has_t("storage.area." ~ o.area) else o.area }}</td><td class="font-mono text-xs">{{ o.storage_key.rsplit("/", 1)[-1] }}</td><td class="tabular-nums">{{ fmt_dt(o.uploaded_at) }}</td>
+  <td class="text-right">{% if o.restore_requested %}<span class="badge badge-warning">{{ _("cloud.missing.queued") }}</span>{% else %}<form method="post" action="/admin/cloud/objects/{{ o.id }}/restore">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.missing.restore") }}</button></form>{% endif %}{% if o.last_error %}<p class="text-xs text-rose-700 dark:text-rose-300">{{ _("cloud.error_code." ~ o.last_error) if has_t("cloud.error_code." ~ o.last_error) else o.last_error }}</p>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+<section class="card overflow-hidden" aria-labelledby="c-errors">
+  <div class="flex items-center justify-between px-5 pt-5">
+    <h2 id="c-errors" class="card-title">{{ icon("history", "size-5") }}{{ _("cloud.errors.title") }}</h2>
+    {% if errors_list %}<form method="post" action="/admin/cloud/retry">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.areas.retry_all") }}</button></form>{% endif %}
+  </div>
+  {% if errors_list %}
+  <div class="overflow-x-auto"><table class="table mt-3"><tbody>
+  {% for o in errors_list %}
+  <tr><td>{{ _("storage.area." ~ o.area) if has_t("storage.area." ~ o.area) else o.area }}</td><td class="font-mono text-xs">{{ o.storage_key.rsplit("/", 1)[-1] }}</td><td>{{ _("cloud.error_code." ~ o.last_error) if o.last_error and has_t("cloud.error_code." ~ o.last_error) else (o.last_error or "") }}</td><td class="tabular-nums">{{ fmt_dt(o.updated_at) }}</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+  {% else %}
+  <p class="px-5 pt-2 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.errors.none") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

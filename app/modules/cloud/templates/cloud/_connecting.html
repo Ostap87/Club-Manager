@@ -1,0 +1,13 @@
+{% from "core/partials/_icons.html" import icon %}
+<div id="cloud-connecting" hx-get="/admin/cloud/connect-status" hx-trigger="every 3s" hx-swap="outerHTML" data-cloud-connecting>
+  {% if acc.user_code %}
+  <ol class="list-decimal space-y-2 pl-5 text-sm">
+    <li>{{ _("cloud.connect.step_open") }} <a href="{{ acc.verification_url }}" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-700 underline dark:text-accent-400">{{ acc.verification_url }}</a></li>
+    <li>{{ _("cloud.connect.step_code") }} <span class="ml-1 rounded-lg bg-black/5 px-2 py-1 font-mono text-lg font-semibold tracking-widest dark:bg-white/10" data-user-code>{{ acc.user_code }}</span></li>
+    <li>{{ _("cloud.connect.step_allow") }}</li>
+  </ol>
+  <p class="field-hint mt-3">{{ _("cloud.connect.waiting") }}</p>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.connect.preparing") }}</p>
+  {% endif %}
+</div>

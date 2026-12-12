@@ -33,6 +33,7 @@
       {% else %}
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("medical.file.none") }}</p>
       {% endif %}
+      {% if c.file_key %}<div class="mt-3">{% with file_key=c.file_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</div>{% endif %}
     </section>
 
     {% if history %}

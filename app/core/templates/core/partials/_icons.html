@@ -69,6 +69,10 @@
   "reply": "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 5 5v6",
   "archive": "M3 4h18v4H3V4Zm2 4v12h14V8M10 12h4",
   "refresh": "M20 11a8 8 0 0 0-14.9-3.6L4 9m0-5v5h5m-5 4a8 8 0 0 0 14.9 3.6L20 15m0 5v-5h-5",
+  "folder": "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z",
+  "cloud": "M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9H7Z",
+  "cloud-check": "M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9H7Zm2.5-4.5 2 2 3.5-4",
+  "cloud-off": "M3 3l18 18M7 18a4 4 0 0 1-.6-8c.3-.8.7-1.5 1.2-2.1M10.5 6.2A6 6 0 0 1 18 9a4.5 4.5 0 0 1 2.4 8.3",
 } %}
 {% macro icon(name, cls="size-5") -%}
 <svg class="{{ cls }} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ _paths.get(name, _paths['info']) }}"/></svg>

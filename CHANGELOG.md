@@ -8,9 +8,9 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- Cloud copies (Google Drive) and storage space monitoring, a mail client and a
-  Telegram hub (in progress).
-- Verification on real hardware (Synology DS925+).
+- A Telegram hub (in progress).
+- Verification on real hardware (Synology DS925+) and of the cloud copies against a
+  real Google Drive (so far tested with a simulated Drive only).
 
 ### Changed
 
@@ -46,6 +46,24 @@ Planned for v1.0.0:
   in a sandboxed frame, reply / forward / compose with attachments, links to
   athletes and helpers, athlete profile section "Листування", dashboard widget
   "Нові листи". Mailboxes are private to their owner and shared explicitly.
+- Storage monitor: *Administration → Сховище*.
+  - Free disk space, what uses it (database, files by area, backups) and the cloud
+    quota.
+  - When space is low: an admin banner, a dashboard widget and a daily "Мало місця"
+    notification.
+  - New uploads are refused below `SCM_STORAGE_MIN_FREE_MB` (`SCM_STORAGE_WARN_PERCENT`
+    sets the warning threshold).
+- Cloud copies in Google Drive (module `cloud`, `docs/cloud.md`).
+  - Connection: OAuth device flow with the `drive.file` scope.
+  - Per area: off, manual or automatic upload; sensitive scans and all backups are
+    encrypted before upload.
+  - Background sync with retries, daily verification, restore from the cloud and
+    `python -m app.modules.cloud restore-missing` for disaster recovery.
+  - `fetch-backup` finds the newest backup in the Drive folder when the local database
+    has no record of it (fresh installation); `decrypt FILE.enc` decrypts a copy
+    downloaded by hand.
+  - Extension points: `storage.listener` (core storage), `backup.created` (core backups),
+    `storage.quota`.
 
 - First-run setup at `/setup`: a fresh installation asks for a one-time setup
   code (server log / `data/setup-code`), the club name and the club manager.

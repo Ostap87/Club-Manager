@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from app.core.backup.scheduler import start_backup_scheduler, stop_backup_scheduler
 from app.core.backup.service import (
+    BACKUP_CREATED_EXTENSION_POINT,
     BackupError,
     BackupHealth,
     BackupInfo,
@@ -25,6 +26,7 @@ from app.core.backup.service import (
 from app.core.config import Settings
 
 __all__ = [
+    "BACKUP_CREATED_EXTENSION_POINT",
     "BackupError",
     "BackupHealth",
     "BackupInfo",

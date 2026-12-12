@@ -1,0 +1,17 @@
+{% from "core/partials/_icons.html" import icon %}
+{% set s = ctx.status %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("server", "size-5") }}{{ _("storage_monitor.widget.title") }}</h2>
+  <a href="/admin/storage" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+</div>
+{% if s.level == "unknown" %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.unknown") }}</p>
+{% else %}
+<p class="text-sm"><span class="text-xl font-semibold tabular-nums">{{ ctx.size(s.free, _) }}</span> {{ _("storage_monitor.widget.free_of", total=ctx.size(s.total, _)) }}</p>
+<div class="mt-2 h-2 overflow-hidden rounded-full bg-black/8 dark:bg-white/10" role="img" aria-label="{{ _('storage_monitor.used_percent', percent=s.used_percent) }}">
+  <div class="h-full {% if s.level == 'critical' %}bg-rose-500{% elif s.level == 'warn' %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ s.used_percent }}%"></div>
+</div>
+<p class="mt-2">
+  <span class="badge {% if s.level == 'critical' %}badge-danger{% elif s.level == 'warn' %}badge-warning{% else %}badge-success{% endif %}" data-storage-level="{{ s.level }}">{{ _("storage_monitor.level." ~ s.level) }}</span>
+</p>
+{% endif %}
