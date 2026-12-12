@@ -1,0 +1,73 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "helpers/_card.html" import helper_card with context %}
+{% block title %}{{ _("helpers.title") }}{% endblock %}
+{% block heading %}{{ _("helpers.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.subtitle") }}</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="/helpers/access">{{ icon("key", "size-4") }}{{ _("helpers.access.button") }}{% if share_count %} <span class="badge badge-accent">{{ share_count }}</span>{% endif %}</a>
+<a class="btn btn-secondary" href="/helpers/export.csv">{{ icon("download", "size-4") }}{{ _("helpers.export") }}</a>
+<a class="btn btn-primary" href="/helpers/new">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>
+{% endblock %}
+{% block content %}
+<section aria-labelledby="mine-h" class="space-y-4">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <h2 id="mine-h" class="card-title">{{ icon("user-plus", "size-5") }}{{ _("helpers.mine") }}</h2>
+    <form method="get" action="/helpers" class="flex flex-wrap items-end gap-2" role="search">
+      <div>
+        <label class="sr-only" for="f-q">{{ _("helpers.search") }}</label>
+        <input class="input" id="f-q" name="q" type="search" value="{{ q }}" placeholder="{{ _('helpers.search') }}">
+      </div>
+      <div>
+        <label class="sr-only" for="f-area">{{ _("helpers.field.areas") }}</label>
+        <select class="input" id="f-area" name="area">
+          <option value="">{{ _("helpers.filter.all_areas") }}</option>
+          {% for a in areas %}<option value="{{ a }}"{% if a == area %} selected{% endif %}>{{ _("helpers.area." ~ a) }}</option>{% endfor %}
+        </select>
+      </div>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}>
+        {{ _("helpers.show_archived") }}
+      </label>
+      <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
+      {% if q or area or archived %}<a class="btn btn-ghost" href="/helpers">{{ _("common.reset") }}</a>{% endif %}
+    </form>
+  </div>
+  {% if helpers %}
+  <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    {% for h in helpers %}{{ helper_card(h, fmt_phone) }}{% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty-state">{{ icon("user-plus") }}
+    <p>{{ _("helpers.empty_archived" if archived else ("helpers.empty_filtered" if q or area else "helpers.empty")) }}</p>
+    {% if not archived %}<a class="btn btn-primary btn-sm mt-3" href="/helpers/new">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section aria-labelledby="shared-h" class="mt-10 space-y-4">
+  <h2 id="shared-h" class="card-title">{{ icon("share", "size-5") }}{{ _("helpers.shared.title") }}</h2>
+  {% if shared %}
+  {% for s in shared %}
+  <div class="space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="flex flex-wrap items-center gap-2 font-medium">
+        {{ _("helpers.shared.owner", name=s.owner_name) }}
+        <span class="badge {{ 'badge-success' if s.level == 'write' else 'badge-muted' }}">{{ _("helpers.level." ~ s.level) }}</span>
+      </p>
+      {% if s.level == "write" %}<a class="btn btn-secondary btn-sm" href="/helpers/new?owner={{ s.owner_user_id }}">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
+    </div>
+    {% if s.helpers %}
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {% for h in s.helpers %}{{ helper_card(h, fmt_phone) }}{% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.shared.empty_list") }}</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.shared.none") }}</p>
+  {% endif %}
+</section>
+{% endblock %}
