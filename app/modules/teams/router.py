@@ -17,9 +17,9 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import to_cell
 from app.core.web.templating import Page, PageDep, redirect
-from app.modules.athletes.domain import AGE_GROUPS
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import form_values
+from app.modules.athletes.service import AgeGroupService
 from app.modules.teams import output
 from app.modules.teams.models import (
     LegKind,
@@ -74,7 +74,7 @@ def _common(svc: TeamService) -> dict[str, Any]:
         "transports": [x.value for x in Transport],
         "member_clubs": svc.owner_clubs(),
         "disciplines": svc.disciplines(),
-        "age_groups": [g.key for g in AGE_GROUPS],
+        "age_groups": AgeGroupService(svc.session, svc.ctx).groups(),
         "can_write": svc.can_write(),
         "can_edit": svc.can_edit(),
         "can_export": svc.can_export(),

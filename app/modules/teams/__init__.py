@@ -26,6 +26,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="upcoming_trips",
+            label_key="teams.widget.title",
             template="teams/_widget.html",
             context=upcoming_widget,
             permission=f"{TEAM}.read",

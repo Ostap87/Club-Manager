@@ -72,7 +72,7 @@
       <div class="mt-3 flex flex-wrap gap-1.5">
         {% if v.club %}<a class="chip chip-{{ v.club.color }}" href="/athletes?club={{ v.club.id }}" title="{{ _('athletes.field.member_club') }}">{{ icon("shield", "size-3.5") }}{{ v.club.label }}</a>{% endif %}
         {% if v.minor %}<span class="badge badge-accent">{{ _("athletes.minor") }}</span>{% endif %}
-        <span class="badge badge-muted">{{ _(v.age_group.label_key) }}</span>
+        {% if v.age_group %}<span class="badge badge-muted">{{ v.age_group.name or _(v.age_group.label_key) }}</span>{% endif %}
         {% for c in v.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}
       </div>
       {% if header_badges %}

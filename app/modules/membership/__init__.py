@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
-from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem, UiElement
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.membership import widgets
@@ -11,7 +11,7 @@ from app.modules.membership.events import MembershipExpiring, PaymentRecorded
 from app.modules.membership.handlers import MembershipChangeHandler
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.reports import EXTENSION
-from app.modules.membership.router import api, web
+from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
 from app.modules.membership.seed import seed
 from app.modules.membership.service import MEMBERSHIP, PAYMENT
 
@@ -34,6 +34,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="membership_overview",
+            label_key="membership.widget.title",
             template="membership/_widget.html",
             context=widgets.overview,
             permission=f"{MEMBERSHIP}.read",
@@ -44,6 +45,14 @@ module = ModuleSpec(
         AdminTab(
             "membership_plans", "membership.plans.title", "/admin/membership-plans", "wallet", 55
         )
+    ],
+    ui_elements=[
+        *(
+            UiElement(UI_TAB + t, f"membership.tab.{t}")
+            for t in ("expiring", "expired", "debtors", "all")
+        ),
+        UiElement(UI_FILTER_CLUB, "membership.filter.club"),
+        UiElement(UI_FILTER_PLAN, "membership.ui.plan_filter"),
     ],
     api_router=api,
     web_router=web,

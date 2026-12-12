@@ -96,7 +96,7 @@ def _display(value: Any) -> str:
 def _current(xc: ExchangeContext, athlete: Athlete | None) -> dict[str, Any]:
     state = snapshot(athlete)
     if athlete is not None:
-        state["disciplines"] = sorted(d.name for d in athlete.disciplines)
+        state["disciplines"] = sorted(d.name for d in athlete.disciplines if d.is_active)
     return state
 
 
@@ -135,7 +135,7 @@ def _make(
         xc: ExchangeContext, athlete: Athlete, columns: set[str], categories: set[str]
     ) -> Exported | None:
         state = snapshot(athlete)
-        state["disciplines"] = sorted(d.name for d in athlete.disciplines)
+        state["disciplines"] = sorted(d.name for d in athlete.disciplines if d.is_active)
         fields = _fields(columns_map, columns)
         if creates:
             fields = list(dict.fromkeys([*IDENTITY_KEYS, *fields]))

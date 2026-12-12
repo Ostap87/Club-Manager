@@ -12,7 +12,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, RunContext
 from app.modules.athletes import queries
-from app.modules.athletes.domain import AGE_GROUPS, age_group, age_on, format_phone, is_minor
+from app.modules.athletes.domain import age_group, age_on, format_phone, is_minor
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire
 from app.modules.athletes.service import (
     CONTACTS,
@@ -21,6 +21,7 @@ from app.modules.athletes.service import (
     IDENTITY,
     NOTES,
     WEIGHT,
+    AgeGroupService,
     DisciplineService,
     MemberClubService,
 )
@@ -64,15 +65,22 @@ def _id_doc(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
 def _discipline_options(
     session: Session, ctx: ClubContext, _t: Translator
 ) -> list[tuple[str, str]]:
-    return [(d.id, d.name) for d in DisciplineService(session, ctx).list()]
+    return [(d.id, d.name) for d in DisciplineService(session, ctx).list(active_only=True)]
 
 
 def _attire_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     return [(a.value, t.gettext(f"athletes.attire.{a.value}")) for a in Attire]
 
 
-def _age_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
-    return [(g.key, t.gettext(g.label_key)) for g in AGE_GROUPS]
+def _age_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [
+        (g.key, g.name or t.gettext(g.label_key)) for g in AgeGroupService(session, ctx).groups()
+    ]
+
+
+def _age_label(a: Athlete, rc: RunContext) -> str:
+    g = age_group(a.birth_date, rc.today, AgeGroupService(rc.session, rc.ctx).groups())
+    return "" if g is None else (g.name or rc.t.gettext(g.label_key))
 
 
 def _status_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
@@ -174,7 +182,9 @@ FILTERS = [
         "athletes.filter.age_group",
         "multi",
         CORE,
-        lambda s, v, rc: s.where(queries.in_age_groups(v, rc.today)),
+        lambda s, v, rc: s.where(
+            queries.in_age_groups(v, rc.today, AgeGroupService(rc.session, rc.ctx).groups())
+        ),
         _age_options,
         G_PROFILE,
         order=40,
@@ -242,7 +252,7 @@ COLUMNS = [
         "age_group",
         "athletes.filter.age_group",
         CORE,
-        lambda a, rc: rc.t.gettext(age_group(a.birth_date, rc.today).label_key),
+        _age_label,
         order=12,
     ),
     _col(
@@ -264,7 +274,7 @@ COLUMNS = [
         "disciplines",
         "athletes.field.disciplines",
         CORE,
-        lambda a, rc: [Chip(d.name, d.color) for d in a.disciplines],
+        lambda a, rc: [Chip(d.name, d.color) for d in a.disciplines if d.is_active],
         "chips",
         True,
         20,

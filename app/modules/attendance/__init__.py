@@ -29,6 +29,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="attendance_overview",
+            label_key="attendance.widget.title",
             template="attendance/_widget.html",
             context=widgets.overview,
             permission=f"{ATTENDANCE}.read",

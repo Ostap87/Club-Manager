@@ -189,7 +189,8 @@ class CoachCard:
         seen: dict[str, Discipline] = {}
         for a in self.current or self.past:
             for d in a.disciplines:
-                seen.setdefault(d.id, d)
+                if d.is_active:  # switched off club-wide
+                    seen.setdefault(d.id, d)
         return sorted(seen.values(), key=lambda d: (d.sort_order, d.name))
 
     @property

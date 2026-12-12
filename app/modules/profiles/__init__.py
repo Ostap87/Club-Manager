@@ -24,8 +24,15 @@ module = ModuleSpec(
         Resource(COACH, "perm.coach", "profiles", supports_propose=False),
     ],
     nav=[
-        NavItem("nav.coaches", "/coaches", "id-badge", permission=f"{COACH}.read", order=70),
-        NavItem("nav.me", "/me", "user", order=90),
+        NavItem(
+            "nav.coaches",
+            "/coaches",
+            "id-badge",
+            permission=f"{COACH}.read",
+            order=70,
+            paths=("/api/v1/coach-assignments",),
+        ),
+        NavItem("nav.me", "/me", "user", order=90, hideable=False),
     ],
     admin_tabs=[AdminTab("coaches", "profiles.admin.tab", "/admin/coaches", "id-badge", 60)],
     api_router=api,

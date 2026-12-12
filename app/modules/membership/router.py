@@ -14,6 +14,7 @@ from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
+from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.membership import domain
 from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
@@ -58,6 +59,25 @@ def _caps(perms: PermissionService) -> dict[str, Any]:
     }
 
 
+# ---- interface elements the administrator can hide (Administration -> Interface) -----
+
+UI_TAB = "ui:membership.tab."  # + tab name; "active" always stays
+UI_FILTER_CLUB = "ui:membership.filter.club"
+UI_FILTER_PLAN = "ui:membership.filter.plan"
+
+
+def visible_tabs(hidden: frozenset[str]) -> tuple[str, ...]:
+    return tuple(t for t in TABS if t == "active" or UI_TAB + t not in hidden)
+
+
+def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str, str]:
+    """A hidden filter filters nothing, also when its parameter is passed by hand."""
+    return (
+        "" if UI_FILTER_CLUB in hidden else club,
+        "" if UI_FILTER_PLAN in hidden else plan,
+    )
+
+
 # ---- web: list --------------------------------------------------------------------------
 
 
@@ -73,15 +93,17 @@ def list_page(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     q = request.query_params
-    tab = str(q.get("tab")) if q.get("tab") in TABS else "active"
-    club_id, plan_id = q.get("club") or "", q.get("plan") or ""
+    hidden = hidden_ui(db, ctx.actor)
+    tabs = visible_tabs(hidden)
+    tab = str(q.get("tab")) if q.get("tab") in tabs else "active"
+    club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
     today = date.today()
     rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
     return page.render(
         "membership/list.html",
         rows=rows,
         tab=tab,
-        tabs=TABS,
+        tabs=tabs,
         club_id=club_id,
         plan_id=plan_id,
         clubs=svc.clubs(),
@@ -509,9 +531,12 @@ def api_list(
 ) -> list[MembershipOut]:
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
-    rows = svc.rows(
-        date.today(), tab=tab if tab in TABS else "all", member_club_id=club, plan_id=plan
-    )
+    hidden = hidden_ui(db, ctx.actor)
+    tabs = visible_tabs(hidden)
+    tab = tab if tab in TABS else "all"
+    tab = tab if tab in tabs else "active"
+    club, plan = _visible_filters(hidden, club, plan)
+    rows = svc.rows(date.today(), tab=tab, member_club_id=club, plan_id=plan)
     return [_out(svc, perms, r.membership) for r in rows]
 
 

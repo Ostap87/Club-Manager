@@ -421,7 +421,7 @@ def _assignment_out(a: CoachAssignment, names: dict[str, str], today: date) -> A
         user_id=a.user_id,
         user_name=names.get(a.user_id, ""),
         member_club=_ref(a.member_club_id, a.member_club.label),
-        disciplines=[_ref(d.id, d.name) for d in a.disciplines],
+        disciplines=[_ref(d.id, d.name) for d in a.disciplines if d.is_active],
         groups=list(a.groups or []),
         since=a.since,
         until=a.until,

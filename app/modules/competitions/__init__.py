@@ -49,6 +49,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="upcoming_tournaments",
+            label_key="competitions.widget.upcoming",
             template="competitions/_widget_upcoming.html",
             context=upcoming_widget,
             permission=f"{TOURNAMENT}.read",

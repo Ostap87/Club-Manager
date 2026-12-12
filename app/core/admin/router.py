@@ -9,6 +9,7 @@ from fastapi import APIRouter, Form, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from app.core import ui
 from app.core.admin import backups
 from app.core.admin.service import (
     AuditFilter,
@@ -529,3 +530,106 @@ def api_audit(
 
 web.include_router(backups.web)
 api.include_router(backups.api)
+
+
+# ---- interface visibility (Administration -> Interface) -------------------------------
+
+
+def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:
+    assert actor.club_id is not None
+    coaches = PermissionMatrixService(db, actor).coaches()
+    if user != ui.DEFAULT and user not in {c.id for c in coaches}:
+        raise HTTPException(404)
+    svc = ui.UiSettingsService(db, actor.club_id)
+    defaults = svc.rows(ui.DEFAULT)
+    overrides = svc.rows(user) if user != ui.DEFAULT else {}
+    effective = ui.hidden_for(db, actor.club_id, None if user == ui.DEFAULT else user)
+    sections = [
+        {
+            "module": s.module,
+            "label_key": s.label_key,
+            "elements": [
+                {
+                    "key": e.key,
+                    "kind": e.key.split(":", 1)[0],  # nav, widget or ui (part of a page)
+                    "label_key": e.label_key,
+                    "parent": e.parent,
+                    "default_visible": defaults.get(e.key, True),
+                    "override": overrides.get(e.key),
+                    "visible": e.key not in effective,
+                }
+                for e in s.elements
+            ],
+        }
+        for s in ui.ui_sections(db, actor.club_id)
+    ]
+    return {"user": user, "coaches": coaches, "sections": sections}
+
+
+@web.get("/interface")
+def interface_page(
+    page: PageDep, db: DbSession, actor: AdminActor, user: str = ui.DEFAULT
+) -> Response:
+    state = _ui_state(db, actor, user)
+    state["target"] = state.pop("user")  # "user" is the signed-in user in the layout
+    return page.render("core/admin/interface.html", tab="interface", **state)
+
+
+@web.post("/interface")
+def interface_set(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    element: Annotated[str, Form(max_length=120)],
+    user: Annotated[str, Form(max_length=26)] = ui.DEFAULT,
+    state: Annotated[str, Form(max_length=8)] = "",
+    visible: Annotated[bool, Form()] = False,
+) -> Response:
+    _ui_state(db, actor, user)  # validates the user
+    assert actor.club_id is not None
+    value: bool | None = visible if user == ui.DEFAULT else {"show": True, "hide": False}.get(state)
+    try:
+        ui.UiSettingsService(db, actor.club_id).set(element, user, value)
+    except KeyError as e:
+        raise HTTPException(422) from e
+    db.commit()
+    target = "/admin/interface" + ("" if user == ui.DEFAULT else f"?user={user}")
+    return redirect(target, flash=("success", "common.saved"), htmx=page.is_htmx)
+
+
+@web.post("/interface/reset")
+def interface_reset(
+    db: DbSession, actor: AdminActor, user: Annotated[str, Form(max_length=26)]
+) -> Response:
+    _ui_state(db, actor, user)
+    assert actor.club_id is not None
+    ui.UiSettingsService(db, actor.club_id).reset_user(user)
+    db.commit()
+    return redirect(f"/admin/interface?user={user}", flash=("success", "common.saved"))
+
+
+class UiSettingIn(BaseModel):
+    element: str = Field(max_length=120)
+    user_id: str = Field(default=ui.DEFAULT, max_length=26)
+    # Club default: true/false. A coach: true/false overrides the default, null follows it.
+    visible: bool | None = None
+
+
+@api.get("/interface")
+def api_interface(db: DbSession, actor: AdminActor, user: str = ui.DEFAULT) -> dict[str, Any]:
+    state = _ui_state(db, actor, user)
+    state["coaches"] = [{"id": c.id, "display_name": c.display_name} for c in state["coaches"]]
+    return state
+
+
+@api.put("/interface", status_code=204)
+def api_interface_set(body: UiSettingIn, db: DbSession, actor: AdminActor) -> Response:
+    _ui_state(db, actor, body.user_id)
+    assert actor.club_id is not None
+    visible = True if body.user_id == ui.DEFAULT and body.visible is None else body.visible
+    try:
+        ui.UiSettingsService(db, actor.club_id).set(body.element, body.user_id, visible)
+    except KeyError as e:
+        raise HTTPException(422, "unknown element") from e
+    db.commit()
+    return Response(status_code=204)

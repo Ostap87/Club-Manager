@@ -32,6 +32,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.rbac.service import PermissionService
+from app.core.ui import hidden_ui, module_hidden
 
 log = logging.getLogger("scm.web")
 
@@ -111,12 +112,15 @@ def build_nav(
 ) -> list[NavEntry]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
+    hidden = hidden_ui(db, actor)
     items = []
     for spec in registry.all():
         if not access.is_enabled(spec.name, actor.role):
             continue
         for item in spec.nav:
             if item.admin_only and not actor.is_admin:
+                continue
+            if item.ui_key in hidden:
                 continue
             if item.permission and not perms.can(item.permission):
                 continue
@@ -155,7 +159,9 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
     items: list[TopbarItem] = [
         item
         for name, item in registry.extensions(TOPBAR_EXTENSION_POINT)
-        if isinstance(item, TopbarItem) and access.is_enabled(name, actor.role)
+        if isinstance(item, TopbarItem)
+        and access.is_enabled(name, actor.role)
+        and not module_hidden(db, actor, name)
     ]
     entries = []
     for i in sorted(items, key=lambda i: i.order):
@@ -174,6 +180,7 @@ CORE_ADMIN_TABS = [
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40),
+    AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90),
 ]
 # Backups contain every club's data: shown to the super-admin only.
@@ -252,10 +259,12 @@ class Page:
             "has_t": self.t.has,
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
+            "ui_hidden": frozenset(),
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
             ctx["perms"] = perms
+            ctx["ui_hidden"] = hidden_ui(self.db, actor)
             ctx["club"] = self.db.get(Club, self.auth.session.club_id)
             ctx["nav"] = build_nav(self.db, actor, perms, self.t, self.request.url.path)
             ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)

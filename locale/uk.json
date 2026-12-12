@@ -314,5 +314,21 @@
   "storage.area.profiles": "Фото користувачів",
   "storage.area.mail": "Вкладення пошти",
   "storage.area.telegram": "Файли Telegram",
-  "storage.area.backups": "Резервні копії"
+  "storage.area.backups": "Резервні копії",
+  "common.show": "Показати",
+  "admin.tabs.interface": "Інтерфейс",
+  "admin.interface.title": "Інтерфейс",
+  "admin.interface.hint": "Тут ви вирішуєте, що бачать тренери: пункти меню, віджети головної сторінки, фільтри та вкладки розділів. Прихований пункт зникає з інтерфейсу, а його сторінки, API та параметри фільтрів перестають працювати для цих користувачів. Адміністратор завжди бачить усе.",
+  "admin.interface.for": "Налаштування для",
+  "admin.interface.everyone": "Усі тренери (типово)",
+  "admin.interface.user_hint": "Виняток для одного тренера: «як типово» бере налаштування для всіх.",
+  "admin.interface.reset": "Скинути винятки цього тренера",
+  "admin.interface.empty": "Немає елементів, які можна приховати.",
+  "admin.interface.as_default.shown": "Як типово (показано)",
+  "admin.interface.as_default.hidden": "Як типово (приховано)",
+  "admin.interface.show": "Показати",
+  "admin.interface.hide": "Приховати",
+  "admin.interface.kind.nav": "меню",
+  "admin.interface.kind.widget": "віджет",
+  "admin.interface.kind.ui": "частина сторінки"
 }

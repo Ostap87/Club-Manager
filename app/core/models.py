@@ -168,6 +168,23 @@ class ModuleSetting(IdMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class UiSetting(IdMixin, Base):
+    """Visibility of one interface element (see ``app.core.ui``) for non-admin users.
+
+    ``user_id='*'`` is the club default for everyone; a row with a user id overrides the
+    default for that user. A missing row means "shown".
+    """
+
+    __tablename__ = "ui_setting"
+    __table_args__ = (UniqueConstraint("club_id", "element", "user_id"),)
+    __audited__ = True
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    element: Mapped[str] = mapped_column(String(120))
+    user_id: Mapped[str] = mapped_column(String(26), default="*")
+    visible: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class ChangeStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"

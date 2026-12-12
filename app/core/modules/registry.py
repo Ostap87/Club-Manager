@@ -34,6 +34,34 @@ class NavItem:
     permission: str | None = None
     order: int = 100
     admin_only: bool = False
+    # False: the administrator cannot hide the entry (home page, own profile).
+    hideable: bool = True
+    # More path prefixes of this section that are refused while the entry is hidden, for
+    # routes that do not live under ``href`` (e.g. "/api/v1/athlete-shares").
+    paths: tuple[str, ...] = ()
+    # Regular expressions of paths that stay reachable although the entry is hidden,
+    # because other sections show them (e.g. athlete photos in attendance lists).
+    allow: tuple[str, ...] = ()
+
+    @property
+    def ui_key(self) -> str:
+        return f"nav:{self.href}"
+
+
+@dataclass(frozen=True)
+class UiElement:
+    """A part of the interface the administrator can hide from non-admin users.
+
+    ``paths`` are request path prefixes (web pages and API) refused with 404 while the
+    element is hidden; elements without paths are enforced by the module itself (e.g. a
+    filter whose parameter is ignored). Hiding ``parent`` hides the element too.
+    """
+
+    key: str
+    label_key: str
+    paths: tuple[str, ...] = ()
+    parent: str | None = None
+    allow: tuple[str, ...] = ()  # regular expressions of paths exempt from ``paths``
 
 
 @dataclass(frozen=True)
@@ -45,6 +73,11 @@ class DashboardWidget:
     order: int = 100
     admin_only: bool = False
     width: int = 1  # grid columns spanned (1-3)
+    label_key: str | None = None  # name in Administration -> Interface (None: not hideable)
+
+    @property
+    def ui_key(self) -> str:
+        return f"widget:{self.key}"
 
 
 TOPBAR_EXTENSION_POINT = "topbar.item"
@@ -96,6 +129,26 @@ class ModuleSpec:
     # Named extension points: other modules (or core) collect contributions by name,
     # e.g. "report.dataset", "athlete.profile_section". See ModuleRegistry.extensions().
     extensions: dict[str, list[Any]] = field(default_factory=dict)
+    # Parts of the module's pages the administrator can hide (Administration -> Interface).
+    ui_elements: list[UiElement] = field(default_factory=list)
+
+    def all_ui_elements(self) -> list[UiElement]:
+        """Hideable nav entries and widgets, then the module's own elements."""
+        out = [
+            UiElement(n.ui_key, n.label_key, (n.href, f"/api/v1{n.href}", *n.paths), allow=n.allow)
+            for n in self.nav
+            if n.hideable and n.href != "/"
+        ]
+        out += [UiElement(w.ui_key, w.label_key) for w in self.widgets if w.label_key]
+        return out + list(self.ui_elements)
+
+    def section_keys(self) -> tuple[str, ...]:
+        """Keys of the menu entries when the whole module is a hideable section: every
+        entry can be hidden. With all of them hidden the module behaves as switched off
+        for that user (all its routes, widgets and contributions to other pages)."""
+        if not self.nav or not all(n.hideable and n.href != "/" for n in self.nav):
+            return ()
+        return tuple(n.ui_key for n in self.nav)
 
     @property
     def templates_dir(self) -> Path | None:

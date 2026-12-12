@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -30,9 +31,13 @@ def years_ago(today: date, years: int) -> date:
 
 @dataclass(frozen=True)
 class AgeGroup:
-    key: str
+    """An age group. Built-in groups (``AGE_GROUPS``) are the defaults of every club; the
+    administrator edits them in Administration -> Age groups (``AgeGroupService``)."""
+
+    key: str  # built-in code (kids, juniors...) or the id of a group the admin added
     min_age: int
     max_age: int | None  # inclusive
+    name: str | None = None  # admin-chosen name; None: the translated built-in name
 
     @property
     def label_key(self) -> str:
@@ -53,12 +58,13 @@ AGE_GROUPS = (
 )
 
 
-def age_group(birth: date, today: date) -> AgeGroup:
+def age_group(birth: date, today: date, groups: Sequence[AgeGroup] = AGE_GROUPS) -> AgeGroup | None:
+    """The first group the age falls into; None when the club's groups do not cover it."""
     age = age_on(birth, today)
-    for g in AGE_GROUPS:
+    for g in groups:
         if age >= g.min_age and (g.max_age is None or age <= g.max_age):
             return g
-    return AGE_GROUPS[0]
+    return None
 
 
 def normalize_phone(raw: str | None, region: str = DEFAULT_REGION) -> str | None:
