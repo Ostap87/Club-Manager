@@ -55,6 +55,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="mail_unread",
+            label_key="mail.widget.title",
             template="mail/_widget.html",
             context=widget_context,
             permission=f"{RESOURCE}.read",

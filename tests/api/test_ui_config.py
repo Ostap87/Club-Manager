@@ -297,3 +297,12 @@ def test_switched_off_discipline_stays_linked_through_edits(
     row = db.get(Athlete, a)
     assert row is not None
     assert sorted(d.id for d in row.disciplines) == sorted([first, second])
+
+
+def test_new_modules_are_hideable(admin_client: TestClient) -> None:
+    keys = {
+        e["key"]
+        for s in admin_client.get("/api/v1/admin/interface").json()["sections"]
+        for e in s["elements"]
+    }
+    assert {"nav:/telegram", "widget:telegram_unread", "nav:/mail", "widget:mail_unread"} <= keys
