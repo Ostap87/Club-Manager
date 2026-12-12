@@ -7,7 +7,6 @@ Web requests never send anything: they only queue deliveries; the dispatch job s
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -710,7 +709,3 @@ def api_read(notification_id: str, db: DbSession, ctx: ClubCtx) -> NotificationO
     n = InboxService(db, ctx).mark_read(notification_id)
     db.commit()
     return NotificationOut.model_validate(n)
-
-
-def _today() -> date:
-    return date.today()

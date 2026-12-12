@@ -4,11 +4,11 @@
 {% block title %}{{ _("notifications.rules.edit") if rule else _("notifications.rules.add") }}{% endblock %}
 {% block heading %}{{ _("notifications.rules.edit") if rule else _("notifications.rules.add") }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb mb-4"><a href="/notifications/rules">{{ icon("arrow-left", "size-4") }}{{ _("notifications.rules.title") }}</a></nav>
+<nav class="breadcrumb mb-4"><a class="inline-flex items-center gap-1" href="/notifications/rules">{{ icon("arrow-left", "size-4") }}{{ _("notifications.rules.title") }}</a></nav>
 {% if errors %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}{% if errors.recipients %} {{ _(errors.recipients) }}{% endif %}</p></div>{% endif %}
 {% if not is_admin %}<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.coach_hint") }}</p>{% endif %}
 <form method="post" action="{{ '/notifications/rules/' ~ rule.id if rule else '/notifications/rules/new' }}" novalidate
-      class="grid gap-6 lg:grid-cols-2" x-data="{ kind: {{ (v.get('kind') or 'birthday')|tojson }} }">
+      class="grid gap-6 lg:grid-cols-2" x-data='{ kind: {{ (v.get("kind") or "birthday")|tojson }} }'>
   {{ csrf() }}
   <section class="card grid content-start gap-4 p-5">
     <div>
