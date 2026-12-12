@@ -1,6 +1,6 @@
 ﻿# Architecture
 
-Garda Club Manager is a **modular monolith**: one FastAPI process, one database, and a
+Sport Club Manager is a **modular monolith**: one FastAPI process, one database, and a
 small core that knows nothing about features. Every feature is a module under
 `app/modules/<name>/` that registers itself with the core. Modules talk to each other
 through **named extension points** and **domain events**, not through direct calls into
@@ -71,7 +71,7 @@ available through `/api/v1` (OpenAPI at `/api/docs`).
 
 ## Module registry
 
-`GARDA_MODULES` (comma-separated dotted paths, default: all bundled modules) decides
+`SCM_MODULES` (comma-separated dotted paths, default: all bundled modules) decides
 which modules are installed. Each package exposes `module: ModuleSpec`:
 
 | `ModuleSpec` field | Used for |
@@ -213,8 +213,8 @@ checks read permission and then streams the file.
 
 ## Data directory
 
-Everything that must survive an upgrade or a move lives in `GARDA_DATA_DIR` (`data/`):
-`garda.db` (+ WAL files), `uploads/`, `backups/`. Moving to a NAS or a VPS means copying
+Everything that must survive an upgrade or a move lives in `SCM_DATA_DIR` (`data/`):
+`scm.db` (+ WAL files), `uploads/`, `backups/`. Moving to a NAS or a VPS means copying
 this directory. See [deployment.md](deployment.md) and
 [backup-restore.md](backup-restore.md).
 
@@ -225,6 +225,6 @@ this directory. See [deployment.md](deployment.md) and
 | Athlete self-service | `Role.athlete`, `Actor.athlete_id`, and the `decide` rule that denies athletes on the coach matrix. Self-service routes will check ownership of the record and send edits through the same change-request flow. |
 | Telegram bot / notifications | the full JSON API under `/api/v1`, domain events (`MedicalCertExpiring`, `MembershipExpiring`, `ResultAdded`...) and `on_startup` hooks to subscribe. Survey answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
-| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `GARDA_DATABASE_URL`. Backups then use `pg_dump`. |
+| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `SCM_DATABASE_URL`. Backups then use `pg_dump`. |
 | S3-compatible storage | implement the `Storage` protocol and select it in `configure_storage`. |
 | Phone UI | HTMX partials, the JSON API and Tailwind responsive utilities; the attendance screen already uses large tap targets. A phone layout is new templates over the same services. |

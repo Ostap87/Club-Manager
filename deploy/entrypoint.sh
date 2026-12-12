@@ -1,6 +1,6 @@
 #!/bin/sh
 # Container entrypoint: apply migrations, then start the web server.
-# Any arguments replace the server command, e.g. `docker run ... garda python -m app.cli backup list`.
+# Any arguments replace the server command, e.g. `docker run ... scm python -m app.cli backup list`.
 set -eu
 
 if [ "$#" -gt 0 ]; then

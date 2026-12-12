@@ -31,7 +31,7 @@ def test_login_failure_rerenders_form(client: TestClient, seed: Seed) -> None:
     r = client.post("/login", data={"username": "admin", "password": "nope", "csrf_token": token})
     assert r.status_code == 400
     assert 'name="username"' in r.text
-    assert "garda_session" not in client.cookies
+    assert "scm_session" not in client.cookies
 
 
 def test_open_redirect_is_blocked(client: TestClient, seed: Seed) -> None:

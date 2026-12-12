@@ -25,7 +25,7 @@ from app.core.models import LoginAttempt, Role, User, UserSession
 
 # A session waiting for the TOTP code expires after this many minutes.
 PENDING_MINUTES = 5
-# A session of an admin who must set up 2FA first (GARDA_REQUIRE_2FA_FOR_ADMINS).
+# A session of an admin who must set up 2FA first (SCM_REQUIRE_2FA_FOR_ADMINS).
 SETUP_PENDING_MINUTES = 15
 
 
@@ -109,7 +109,7 @@ class AuthService:
         return user.totp_enabled or self.setup_required(user, club_id)
 
     def must_use_2fa(self, user: User, club_id: str) -> bool:
-        """GARDA_REQUIRE_2FA_FOR_ADMINS: admins (and super-admins) must use 2FA."""
+        """SCM_REQUIRE_2FA_FOR_ADMINS: admins (and super-admins) must use 2FA."""
         if not self.settings.require_2fa_for_admins:
             return False
         actor = Actor(user.id, None, club_id, user.role_in(club_id), user.is_superadmin)

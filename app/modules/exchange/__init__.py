@@ -1,4 +1,4 @@
-"""Exchange module: data packages between installations of Garda Club Manager.
+"""Exchange module: data packages between installations of Sport Club Manager.
 
 The ``module`` spec is loaded lazily, so other modules can import
 ``app.modules.exchange.extensions`` (to contribute field handlers) without pulling in

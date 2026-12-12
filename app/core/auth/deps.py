@@ -17,8 +17,8 @@ from app.core.db import get_session
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionDenied, PermissionService
 
-SESSION_COOKIE = "garda_session"
-PRE_SESSION_COOKIE = "garda_pre"
+SESSION_COOKIE = "scm_session"
+PRE_SESSION_COOKIE = "scm_pre"
 CSRF_HEADER = "X-CSRF-Token"
 CSRF_FIELD = "csrf_token"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})

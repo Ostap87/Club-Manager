@@ -3,7 +3,7 @@
 
 services:
   app:
-    image: garda-club-manager:local
+    image: sport-club-manager:local
     build:
       context: .
       args:

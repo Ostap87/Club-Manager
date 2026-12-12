@@ -60,7 +60,7 @@ def test_admin_lists_creates_and_downloads(admin_client: TestClient, db: Session
         assert d.headers["content-type"] == "application/zip"
         assert name in d.headers["content-disposition"]
         with zipfile.ZipFile(BytesIO(d.content)) as zf:
-            assert {"garda.db", "manifest.json"} <= set(zf.namelist())
+            assert {"scm.db", "manifest.json"} <= set(zf.namelist())
 
     events = db.scalars(select(AuditLog.summary).where(AuditLog.action == "backup")).all()
     assert sorted(events) == ["created", "downloaded", "downloaded"]
@@ -76,7 +76,7 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
     r = admin_client.post("/admin/backups", data={"csrf_token": token}, follow_redirects=False)
     assert r.status_code == 303
     page = admin_client.get("/admin/backups")
-    assert "garda-backup-" in page.text
+    assert "scm-backup-" in page.text
     assert "/download" in page.text
 
 
@@ -90,9 +90,9 @@ def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: Test
     [
         ("get", "/api/v1/admin/backups"),
         ("post", "/api/v1/admin/backups"),
-        ("get", "/api/v1/admin/backups/garda-backup-20260101-030000.zip/download"),
+        ("get", "/api/v1/admin/backups/scm-backup-20260101-030000.zip/download"),
         ("get", "/admin/backups"),
-        ("get", "/admin/backups/garda-backup-20260101-030000.zip/download"),
+        ("get", "/admin/backups/scm-backup-20260101-030000.zip/download"),
     ],
 )
 def test_coach_is_forbidden(coach_client: TestClient, method: str, url: str) -> None:
@@ -105,9 +105,9 @@ def test_coach_is_forbidden(coach_client: TestClient, method: str, url: str) -> 
     [
         ("get", "/api/v1/admin/backups"),
         ("post", "/api/v1/admin/backups"),
-        ("get", "/api/v1/admin/backups/garda-backup-20260101-030000.zip/download"),
+        ("get", "/api/v1/admin/backups/scm-backup-20260101-030000.zip/download"),
         ("get", "/admin/backups"),
-        ("get", "/admin/backups/garda-backup-20260101-030000.zip/download"),
+        ("get", "/admin/backups/scm-backup-20260101-030000.zip/download"),
     ],
 )
 def test_club_admin_who_is_not_superadmin_is_forbidden(
@@ -130,26 +130,26 @@ def test_anonymous_is_rejected(client: TestClient) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        "..%2F..%2Fgarda.db",
-        "..%2Fgarda.db",
-        "garda.db",
+        "..%2F..%2Fscm.db",
+        "..%2Fscm.db",
+        "scm.db",
         ".secret_key",
         "status.json",
-        "garda-backup-20260101-030000.zip.part",
-        "..%5C..%5Cgarda.db",
-        "garda-backup-29991399-999999.zip",
+        "scm-backup-20260101-030000.zip.part",
+        "..%5C..%5Cscm.db",
+        "scm-backup-29991399-999999.zip",
     ],
 )
 def test_download_rejects_traversal_and_unknown_files(
     admin_client: TestClient, settings: Settings, name: str
 ) -> None:
     create(admin_client)
-    (settings.backups_dir / "garda-backup-20260101-030000.zip.part").write_bytes(b"x")
+    (settings.backups_dir / "scm-backup-20260101-030000.zip.part").write_bytes(b"x")
     for prefix in ("/api/v1/admin/backups", "/admin/backups"):
         r = admin_client.get(f"{prefix}/{name}/download")
         assert r.status_code == 404, (prefix, name)
 
 
 def test_download_of_missing_backup_is_404(admin_client: TestClient) -> None:
-    r = admin_client.get("/api/v1/admin/backups/garda-backup-20260101-030000.zip/download")
+    r = admin_client.get("/api/v1/admin/backups/scm-backup-20260101-030000.zip/download")
     assert r.status_code == 404

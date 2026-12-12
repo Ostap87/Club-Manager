@@ -1,6 +1,6 @@
 # Data exchange between installations (`.gce` packages)
 
-The `exchange` module moves athlete data from one Garda installation to another as a
+The `exchange` module moves athlete data from one SCM installation to another as a
 single file. No cloud, server-to-server link or internet connection is involved: the
 file travels on a USB stick, a messenger or e-mail, and the receiving side decides
 row by row what to take.
@@ -41,7 +41,7 @@ decided by the ordinary permissions of each data group:
 3. Choose file categories you can read: photos, consent scans, medical and insurance
    scans.
 4. Optionally save the selection of fields and files as a personal **preset**.
-5. Set a passphrase (at least 10 characters) and download `garda-exchange-<club>-<time>.gce`.
+5. Set a passphrase (at least 10 characters) and download `scm-exchange-<club>-<time>.gce`.
 
 **Encryption is mandatory** when the package contains identity documents, consent,
 medical or insurance data, or any scan. Photos and plain fields (name, birth date,
@@ -92,7 +92,7 @@ Every import is audited (`import`, entity `exchange`) and listed in the admin ta
 A `.gce` file is a zip archive, optionally wrapped in an encryption envelope.
 
 ```
-manifest.json     format "garda-exchange", format_version 1, encrypted flag,
+manifest.json     format "scm-exchange", format_version 1, encrypted flag,
                   source installation {id, name}, exporter, created_at, columns
                   (key + label), file categories, counts, entries {name: sha256}
 athletes.json     [{source_id, values: {column: formatted text},
@@ -107,7 +107,7 @@ authenticated data, so a modified header or body is rejected.
 
 Checks on import: entry names must match the fixed layout (no paths, no `..`, no
 directories; prevents zip-slip), no duplicates, at most 5000 entries, total unpacked
-size at most four times `GARDA_EXCHANGE_MAX_PACKAGE_MB`, compression ratio at most
+size at most four times `SCM_EXCHANGE_MAX_PACKAGE_MB`, compression ratio at most
 200:1 (zip bombs), SHA-256 of every entry against the manifest (tampering), a known
 format version, and scrypt parameters within safe bounds (an attacker cannot make the
 server spend unbounded memory).
@@ -123,7 +123,7 @@ one.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `GARDA_EXCHANGE_MAX_PACKAGE_MB` | `200` | Largest package accepted for import. |
+| `SCM_EXCHANGE_MAX_PACKAGE_MB` | `200` | Largest package accepted for import. |
 
 ## For module authors: `exchange.field_handler`
 

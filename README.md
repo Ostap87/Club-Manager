@@ -1,4 +1,4 @@
-# Garda Club Manager
+# Sport Club Manager (SCM)
 
 Self-hosted athlete database for combat sports clubs (MMA, grappling, BJJ Gi / No-Gi,
 pankration). FastAPI + SQLAlchemy + SQLite, server-rendered Jinja2 + HTMX + Alpine.js +
@@ -60,9 +60,9 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync                                   # install dependencies
 python scripts/tailwind.py build          # build CSS (downloads the standalone Tailwind CLI)
-uv run python -m app.cli db upgrade       # create / migrate data/garda.db
+uv run python -m app.cli db upgrade       # create / migrate data/scm.db
 uv run python -m app.cli seed-demo        # optional, after setup: fake demo athletes
-GARDA_ENV=dev uv run uvicorn app.main:create_app --factory --reload
+SCM_ENV=dev uv run uvicorn app.main:create_app --factory --reload
 ```
 
 Open http://127.0.0.1:8000. API docs: `/api/docs` (after login). JSON API: `/api/v1`.
@@ -185,7 +185,7 @@ code (generated locally, no internet needed) with an authenticator app, confirm 
 After the password the login asks for the app code (one time step of tolerance, a code
 works once) or a recovery code; failed codes count towards the normal login lockout and
 a half-finished login expires after 5 minutes. Disabling needs the password and a code;
-new recovery codes need a current app code. `GARDA_REQUIRE_2FA_FOR_ADMINS=true` makes
+new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
 admins set it up right after signing in. Resets: the super-admin for anyone, a club
 admin for non-admin users of the club (`/admin/2fa`), and
 `python -m app.cli reset-2fa --username NAME` for a locked-out super-admin. Secrets are
@@ -221,7 +221,7 @@ Telegram at `/me/notifications`; in-app notifications are at `/notifications`.
 
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
-Bot token and SMTP credentials are environment variables only (`GARDA_NOTIFY_*`, see
+Bot token and SMTP credentials are environment variables only (`SCM_NOTIFY_*`, see
 `.env.example`); in dev/test the module runs in dry run and writes to the log instead of
 sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
@@ -260,7 +260,7 @@ Designed for, not built yet (details in [architecture.md](docs/architecture.md#p
   events (`MedicalCertExpiring`, `MembershipExpiring`, `ResultAdded`, ...).
 - **More clubs:** every table has `club_id` and module toggles are per club, so a new
   club is data; an onboarding UI only creates the club and its first admin.
-- **PostgreSQL / S3:** set `GARDA_DATABASE_URL`; implement the `Storage` interface for S3.
+- **PostgreSQL / S3:** set `SCM_DATABASE_URL`; implement the `Storage` interface for S3.
 - **Phone UI:** the JSON API and HTMX partials allow phone-specific templates over the
   same services.
 

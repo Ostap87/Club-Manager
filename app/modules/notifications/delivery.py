@@ -49,7 +49,7 @@ from app.modules.notifications.models import (
 from app.modules.notifications.rules import KIND_RESOURCES, Item, due_items
 from app.modules.notifications.settings import NotifySettings
 
-log = logging.getLogger("garda.notifications")
+log = logging.getLogger("scm.notifications")
 
 MODULE = "notifications"
 RESOURCE = "notification"  # same as service.NOTIFICATION (service imports this module)

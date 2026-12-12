@@ -38,9 +38,9 @@ class SecretUnreadable(Exception):
 
 
 def _fernet(app_secret: str) -> Fernet:
-    key = HKDF(
-        algorithm=hashes.SHA256(), length=32, salt=None, info=b"garda-totp-secret-v1"
-    ).derive(app_secret.encode())
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"scm-totp-secret-v1").derive(
+        app_secret.encode()
+    )
     return Fernet(base64.urlsafe_b64encode(key))
 
 

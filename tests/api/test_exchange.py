@@ -138,7 +138,7 @@ def other_installation(
 
     data_dir = tmp_path / "other"
     data_dir.mkdir()
-    shutil.copy(template_db, data_dir / "garda.db")
+    shutil.copy(template_db, data_dir / "scm.db")
     app = create_app(make_settings(data_dir))
     session = get_db().session()
     bind_actor(session, Actor(None, "test", None, None))

@@ -318,7 +318,7 @@ def test_coach_rules_are_limited_to_own_clubs_and_recipients(
         },
     ).json()["id"]
     club_chat = admin_client.post(
-        DESTS, json={"name": "Канал клубу", "kind": "telegram", "address": "@garda_club"}
+        DESTS, json={"name": "Канал клубу", "kind": "telegram", "address": "@scm_club"}
     ).json()["id"]
     body = {"name": "ДН", "kind": "birthday", "member_club_id": mine, "destination_ids": [my_chat]}
 
@@ -528,7 +528,7 @@ def test_email_channel_with_fake_smtp() -> None:
 
 
 def test_log_channel_writes_no_personal_data(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO, logger="garda.notifications"):
+    with caplog.at_level(logging.INFO, logger="scm.notifications"):
         assert LogChannel("telegram").send(_msg()).ok
     assert "D1" in caplog.text
     assert "Іван" not in caplog.text and "-100500" not in caplog.text
@@ -674,7 +674,7 @@ def test_telegram_link_by_code_and_unlink(
     bot.updates = [
         {"update_id": 10, "message": {"chat": {"id": 555}, "text": "/start WRONG"}},
         {"update_id": 11, "message": {"chat": {"id": 777}, "text": f"/start {code}"}},
-        {"update_id": 12, "message": {"chat": {"id": -100}, "text": "/chatid@garda_bot"}},
+        {"update_id": 12, "message": {"chat": {"id": -100}, "text": "/chatid@scm_bot"}},
     ]
     s = _live(telegram_bot_token="123:SECRET")
     assert delivery.telegram_poll(db, s, bot.channel()) == 1

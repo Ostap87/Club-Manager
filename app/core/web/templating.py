@@ -33,11 +33,11 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.service import PermissionService
 
-log = logging.getLogger("garda.web")
+log = logging.getLogger("scm.web")
 
 CORE_TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
-FLASH_COOKIE = "garda_flash"
+FLASH_COOKIE = "scm_flash"
 FLASH_LEVELS = frozenset({"success", "info", "warning", "error"})
 
 

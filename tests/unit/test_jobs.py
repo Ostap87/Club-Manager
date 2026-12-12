@@ -89,7 +89,7 @@ def test_failing_job_is_isolated_and_logged_without_message(
 
     job = jobs.ScheduledJob("t.boom", boom, min_interval_seconds=0)
     settings = _settings(tmp_path)
-    with caplog.at_level(logging.INFO, logger="garda.jobs"):
+    with caplog.at_level(logging.INFO, logger="scm.jobs"):
         assert jobs.run_job(settings, job) is False
     text = caplog.text
     assert "t.boom" in text and "RuntimeError" in text
@@ -106,8 +106,8 @@ def test_scheduler_off_in_tests_and_started_otherwise(tmp_path: Path) -> None:
     try:
         assert scheduler is not None
         scheduled = {j.id for j in scheduler.get_jobs()}
-        assert "garda-job-medical.daily_check" in scheduled
-        job = scheduler.get_job("garda-job-medical.daily_check")
+        assert "scm-job-medical.daily_check" in scheduled
+        job = scheduler.get_job("scm-job-medical.daily_check")
         assert job.coalesce is True and job.misfire_grace_time == 3600
     finally:
         jobs.stop_job_scheduler(scheduler)

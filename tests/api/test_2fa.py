@@ -130,7 +130,7 @@ def test_login_requires_code_and_rotates_session(
     with TestClient(app) as c:
         target = _password_step(c, "admin", ADMIN_PASSWORD)
         assert target == "/login/2fa?next=/athletes"
-        pending_token = c.cookies.get("garda_session")
+        pending_token = c.cookies.get("scm_session")
         assert pending_token
         pending = db.get(UserSession, hash_token(pending_token))
         assert pending is not None and pending.pending_2fa
@@ -143,7 +143,7 @@ def test_login_requires_code_and_rotates_session(
 
         assert _code_step(c, "000000") == 400
         assert _code_step(c, _next_code(secret)) == 303
-        new_token = c.cookies.get("garda_session")
+        new_token = c.cookies.get("scm_session")
         assert new_token and new_token != pending_token
         assert c.get("/api/v1/auth/me").status_code == 200
     db.expire_all()
@@ -190,7 +190,7 @@ def test_pending_session_expires(app: FastAPI, admin_client: TestClient, db: Ses
     secret, _ = _enable(admin_client)
     with TestClient(app) as c:
         _password_step(c, "admin", ADMIN_PASSWORD)
-        token = c.cookies.get("garda_session")
+        token = c.cookies.get("scm_session")
         assert token
         sess = db.get(UserSession, hash_token(token))
         assert sess is not None
@@ -292,7 +292,7 @@ def test_cli_has_reset_command() -> None:
         cli.main(["reset-2fa", "--help"])
 
 
-# ---- GARDA_REQUIRE_2FA_FOR_ADMINS ------------------------------------------------------------
+# ---- SCM_REQUIRE_2FA_FOR_ADMINS ------------------------------------------------------------
 
 
 @pytest.fixture
@@ -301,7 +301,7 @@ def strict_app(tmp_path: Path, template_db: Path) -> Iterator[FastAPI]:
 
     data_dir = tmp_path / "strict"
     data_dir.mkdir()
-    shutil.copy(template_db, data_dir / "garda.db")
+    shutil.copy(template_db, data_dir / "scm.db")
     application = create_app(make_settings(data_dir, require_2fa_for_admins=True))
     yield application
     get_db().engine.dispose()

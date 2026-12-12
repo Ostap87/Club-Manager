@@ -44,7 +44,7 @@ from app.core.storage import configure_storage
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, init_templates, login_redirect
 
-log = logging.getLogger("garda")
+log = logging.getLogger("scm")
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = ROOT / "static"
@@ -106,7 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stop_backup_scheduler(backup_scheduler)
 
     app = FastAPI(
-        title="Garda Club Manager API",
+        title="Sport Club Manager API",
         version="1.0",
         docs_url=None,
         redoc_url=None,
@@ -149,7 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         def swagger() -> HTMLResponse:
             return get_swagger_ui_html(
                 openapi_url="/api/v1/openapi.json",
-                title="Garda Club Manager API",
+                title="Sport Club Manager API",
                 swagger_js_url="/static/vendor/swagger-ui-bundle.js",
                 swagger_css_url="/static/vendor/swagger-ui.css",
                 swagger_favicon_url="/static/img/favicon.svg",

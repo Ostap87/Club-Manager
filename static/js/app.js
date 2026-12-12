@@ -48,7 +48,7 @@
     if (!btn) return;
     var dark = !document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", dark);
-    try { localStorage.setItem("garda-theme", dark ? "dark" : "light"); } catch (err) { /* ignore */ }
+    try { localStorage.setItem("scm-theme", dark ? "dark" : "light"); } catch (err) { /* ignore */ }
   });
 
   // ---- Confirm dialogs ---------------------------------------------------------------

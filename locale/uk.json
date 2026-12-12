@@ -1,5 +1,5 @@
 {
-  "app.name": "Garda Club Manager",
+  "app.name": "Sport Club Manager",
   "app.tagline": "База спортсменів клубу",
   "a11y.skip_to_content": "Перейти до вмісту",
   "nav.main": "Головна навігація",
@@ -255,7 +255,7 @@
   "auth.2fa.codes_title": "Резервні коди",
   "auth.2fa.codes_hint": "Збережіть ці коди в надійному місці. Кожен код спрацює один раз, якщо телефон недоступний. Більше їх не буде показано.",
   "auth.2fa.codes_download": "Завантажити .txt",
-  "auth.2fa.codes_filename": "garda-recovery-codes.txt",
+  "auth.2fa.codes_filename": "scm-recovery-codes.txt",
   "auth.2fa.codes_saved": "Я зберіг коди",
   "auth.2fa.continue": "Продовжити",
   "auth.2fa.codes_left": "Невикористаних резервних кодів: {n}.",

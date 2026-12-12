@@ -1,5 +1,5 @@
 [project]
-name = "garda-club-manager"
+name = "sport-club-manager"
 version = "0.1.0"
 description = "Internal athlete database for combat sports clubs"
 readme = "README.md"

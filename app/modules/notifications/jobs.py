@@ -13,7 +13,7 @@ from app.core.modules.registry import registry
 from app.modules.notifications import delivery
 from app.modules.notifications.settings import get_notify_settings
 
-log = logging.getLogger("garda.notifications")
+log = logging.getLogger("scm.notifications")
 
 
 def scan_job() -> None:

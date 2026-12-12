@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Garda Club Manager. The format follows
+All notable changes to Sport Club Manager. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
@@ -11,6 +11,14 @@ Planned for v1.0.0:
 - Exchange packages between clubs and optional TOTP 2FA for administrators.
 - Competition teams (roster, staff, travel legs, CSV and printable list).
 - Verification on real hardware (Synology DS925+, Docker on a PC).
+
+### Changed
+
+- The application is now called **Sport Club Manager (SCM)**. Settings use the
+  `SCM_` prefix, the database file is `data/scm.db`, backups are named
+  `scm-backup-*.zip`, exchange packages `scm-exchange-*.gce`. Development
+  installations from before the rename: rename the variables in `.env`, rename
+  the old database file in `data/` to `scm.db`, and set up 2FA again.
 
 ### Added
 

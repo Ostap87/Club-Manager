@@ -293,7 +293,7 @@ module = ModuleSpec(
 ## 6. Enable it and create the migration
 
 Add the dotted path to `DEFAULT_MODULES` in `app/core/config.py` (or set
-`GARDA_MODULES` to a comma-separated list), then:
+`SCM_MODULES` to a comma-separated list), then:
 
 ```bash
 uv run python -m app.cli db upgrade                                   # bring the DB to head first
@@ -310,7 +310,7 @@ name. Before committing it:
 * run `uv run ruff format .`.
 
 Then `uv run python -m app.cli db upgrade` creates the table. Migrations must work from
-an empty database: run `db upgrade` on a fresh `GARDA_DATA_DIR` to check.
+an empty database: run `db upgrade` on a fresh `SCM_DATA_DIR` to check.
 
 ## 7. Tests
 

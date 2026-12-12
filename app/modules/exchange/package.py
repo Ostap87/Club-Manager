@@ -32,7 +32,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-FORMAT = "garda-exchange"
+FORMAT = "scm-exchange"
 FORMAT_VERSION = 1
 MAGIC = b"GCE1"
 MIN_PASSPHRASE = 10

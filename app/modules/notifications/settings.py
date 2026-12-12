@@ -1,4 +1,4 @@
-"""Module settings, from environment variables only (prefix ``GARDA_NOTIFY_``).
+"""Module settings, from environment variables only (prefix ``SCM_NOTIFY_``).
 
 Secrets (bot token, SMTP password) live only here: never in the database, the UI, the
 audit log or the application log. Per-club destinations (chat ids, addresses) are data.
@@ -15,7 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class NotifySettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="GARDA_NOTIFY_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_prefix="SCM_NOTIFY_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
     telegram_bot_token: SecretStr | None = None
@@ -34,7 +34,7 @@ class NotifySettings(BaseSettings):
     # Base URL of the app (e.g. https://club.example.com) for links in messages.
     public_url: str | None = None
     # Dry run: Telegram and e-mail deliveries go to the app log instead. Unset = on when
-    # GARDA_ENV is dev or test, off in prod.
+    # SCM_ENV is dev or test, off in prod.
     dry_run: bool | None = None
     max_attempts: int = 5
     batch_size: int = 50

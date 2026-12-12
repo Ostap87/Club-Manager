@@ -309,7 +309,7 @@ wheels = [
 ]
 
 [[package]]
-name = "garda-club-manager"
+name = "sport-club-manager"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

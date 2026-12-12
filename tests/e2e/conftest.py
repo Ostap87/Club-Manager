@@ -33,10 +33,10 @@ def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     data = tmp_path_factory.mktemp("e2e-data")
     env = {
         **os.environ,
-        "GARDA_DATA_DIR": str(data),
-        "GARDA_SECRET_KEY": "e2e-" + "x" * 44,
-        "GARDA_ENV": "dev",
-        "GARDA_COOKIE_SECURE": "false",
+        "SCM_DATA_DIR": str(data),
+        "SCM_SECRET_KEY": "e2e-" + "x" * 44,
+        "SCM_ENV": "dev",
+        "SCM_COOKIE_SECURE": "false",
         "PYTHONIOENCODING": "utf-8",
     }
 

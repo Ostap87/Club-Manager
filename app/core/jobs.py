@@ -37,7 +37,7 @@ from app.core.config import Settings
 from app.core.db import get_db
 from app.core.modules.registry import ModuleRegistry
 
-log = logging.getLogger("garda.jobs")
+log = logging.getLogger("scm.jobs")
 
 JOB_EXTENSION_POINT = "scheduler.job"
 JOBS_DIR_NAME = "jobs"
@@ -183,7 +183,7 @@ def start_job_scheduler(settings: Settings, registry: ModuleRegistry) -> Backgro
             run_job,
             CronTrigger(timezone=tz, **job.cron),
             args=[settings, job],
-            id=f"garda-job-{job.id}",
+            id=f"scm-job-{job.id}",
             coalesce=True,
             max_instances=1,
             misfire_grace_time=job.misfire_grace_time,
