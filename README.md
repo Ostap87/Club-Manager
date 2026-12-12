@@ -106,8 +106,8 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 `/api/v1/medical`.
 
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
-`MembershipExpiring` / `MedicalCertExpiring` once per item; it is not yet attached to a
-scheduler.
+`MembershipExpiring` / `MedicalCertExpiring` once per item. Both run daily through the core job scheduler
+(python -m app.cli jobs list, jobs run medical.daily_check).
 
 ## Printable athlete sheet
 
@@ -128,6 +128,38 @@ created, sent for approval (coach with *propose*), skipped as a duplicate (same 
 birth date) or rejected with the reason (for example a minor without an emergency
 contact). Nothing is written until "Import" is confirmed; the import is audited. API:
 `POST /api/v1/athletes/import?dry_run=true` (multipart `file`).
+
+## Profiles and coaches
+
+Every user edits their own profile at `/me`: a square-cropped photo, bio, hobbies and
+contacts (phone, e-mail, Telegram, preferred channel, date of birth); the password is
+changed at `/account/password`. `/coaches` shows coach cards (toggle "show former
+coaches"); a card lists current and past assignments and athlete counts per club, only
+for clubs the viewer may see. Assignments (member club, disciplines, free-text groups,
+since / until) are kept as history and managed by an admin in Administration ->
+Coaches; a coach edits only their own profile. Athlete profiles get a "Coaches"
+section. Permissions: `coach` (cards), `profile` (other users' contacts). API:
+`/api/v1/profiles/me`, `/api/v1/coaches`, `/api/v1/coach-assignments`.
+
+## Notifications
+
+Reminder rules (`/notifications/rules`) send, at a chosen time, reminders about
+tournaments, birthdays, expiring medical certificates, insurance and memberships,
+membership debts and custom dates, N days ahead, filtered by member club and discipline,
+plus congratulations on medals. Recipients: club Telegram groups / channels and e-mail
+addresses (set up in Administration -> Notifications, with a "send test message"
+button and the delivery log), chosen users and extra e-mail addresses. Admins manage
+all rules; a coach with `notification: write` manages rules of their own clubs and gets
+data only about athletes they may see. Each user chooses kinds and channels and links
+Telegram at `/me/notifications`; in-app notifications are at `/notifications`.
+
+Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
+`notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
+Bot token and SMTP credentials are environment variables only (`GARDA_NOTIFY_*`, see
+`.env.example`); in dev/test the module runs in dry run and writes to the log instead of
+sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
+and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
+notifications.dispatch`. API: `/api/v1/notifications`.
 
 ## Development
 

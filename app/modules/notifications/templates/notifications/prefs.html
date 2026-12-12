@@ -1,0 +1,73 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("notifications.me.title") }}{% endblock %}
+{% block heading %}{{ _("notifications.me.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ user.display_name }}</p>{% endblock %}
+{% block content %}
+{% if tabs and tabs|length > 1 %}
+<nav class="tabs mb-6" aria-label="{{ _('notifications.me.title') }}">
+  {% for t in tabs %}
+  <a href="{{ t.href }}" class="tab{% if t.active %} tab-active{% endif %}"{% if t.active %} aria-current="page"{% endif %}>{{ icon(t.icon, "size-4") }}{{ _(t.label_key) }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% if errors %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}</p></div>{% endif %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
+  <form method="post" action="/me/notifications" class="card grid content-start gap-5 p-5" novalidate>
+    {{ csrf() }}
+    <fieldset>
+      <legend class="label">{{ _("notifications.me.kinds") }}</legend>
+      <div class="grid gap-2 sm:grid-cols-2">
+        {% for k in kinds %}
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="kinds" value="{{ k }}"{% if k in v.kinds %} checked{% endif %}>{{ _("notifications.kind." ~ k) }}</label>
+        {% endfor %}
+      </div>
+      <p class="field-hint">{{ _("notifications.me.kinds_hint") }}</p>
+      {{ field_error(errors, "kinds") }}
+    </fieldset>
+    <fieldset>
+      <legend class="label">{{ _("notifications.me.channels") }}</legend>
+      <div class="flex flex-wrap gap-2">
+        {% for c in channels %}
+        {% set off = c == "telegram" and not pref.telegram_chat_id %}
+        <label class="flex items-center gap-2 rounded-xl border border-black/8 px-3 py-1.5 text-sm dark:border-white/10{{ ' opacity-50' if off }}">
+          <input type="checkbox" class="checkbox" name="channels" value="{{ c }}"{% if c in v.channels %} checked{% endif %}{% if off %} disabled{% endif %}>{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}[c], "size-4") }}{{ _("notifications.channel." ~ c) }}
+        </label>
+        {% endfor %}
+      </div>
+      <p class="field-hint">{{ _("notifications.me.channels_hint") }}</p>
+      {{ field_error(errors, "channels") }}
+    </fieldset>
+    <div>
+      <label class="label" for="email">{{ _("notifications.field.email") }}</label>
+      <input class="input{% if errors.email %} input-invalid{% endif %}" id="email" name="email" type="email" maxlength="254" value="{{ v.email or '' }}" autocomplete="email">
+      {{ field_error(errors, "email") }}
+    </div>
+    <div><button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+  </form>
+
+  <section id="telegram" class="card grid content-start gap-4 p-5" aria-labelledby="tg-h">
+    <h2 id="tg-h" class="card-title">{{ icon("send", "size-5") }}{{ _("notifications.me.telegram") }}</h2>
+    {% if pref.telegram_chat_id %}
+    <p class="flex items-center gap-2 text-sm"><span class="badge badge-success">{{ icon("check", "size-3.5") }}</span>{{ _("notifications.me.telegram_linked", date=fmt_date(pref.telegram_linked_at)) }}</p>
+    <form method="post" action="/me/notifications/telegram/unlink" data-confirm="{{ _('notifications.me.telegram_unlink_confirm') }}">{{ csrf() }}
+      <button class="btn btn-ghost" type="submit">{{ icon("x", "size-4") }}{{ _("notifications.me.telegram_unlink") }}</button>
+    </form>
+    {% elif not telegram_configured %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_off") }}</p>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_not_linked") }}</p>
+    {% if pref.link_code %}
+    <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}</p>
+    <code class="block select-all rounded-xl bg-black/5 px-4 py-3 text-center font-mono text-lg tracking-wider dark:bg-white/8">/start {{ pref.link_code }}</code>
+    <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
+    {% if bot_url %}<a class="btn btn-secondary" href="{{ bot_url }}" target="_blank" rel="noopener">{{ icon("external", "size-4") }}{{ _("notifications.me.telegram_open_bot") }}</a>{% endif %}
+    {% endif %}
+    <form method="post" action="/me/notifications/telegram">{{ csrf() }}
+      <button class="btn {{ 'btn-ghost' if pref.link_code else 'btn-primary' }}" type="submit">{{ icon("send", "size-4") }}{{ _("notifications.me.telegram_new_code") if pref.link_code else _("notifications.me.telegram_link") }}</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

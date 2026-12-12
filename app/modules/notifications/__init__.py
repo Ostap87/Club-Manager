@@ -1,0 +1,46 @@
+"""Notifications module: reminder rules (birthdays, tournaments, expiring documents,
+membership debts, custom dates), delivery over Telegram, e-mail and in-app, a delivery
+log with retries, and each user's own notification settings."""
+
+from pathlib import Path
+
+from app.core.jobs import JOB_EXTENSION_POINT
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.notifications.jobs import JOBS, on_startup
+from app.modules.notifications.router import ME_TAB, PROFILE_TAB, api, web
+from app.modules.notifications.seed import seed
+from app.modules.notifications.service import NOTIFICATION
+from app.modules.notifications.widgets import upcoming
+
+module = ModuleSpec(
+    name="notifications",
+    label_key="module.notifications",
+    package_dir=Path(__file__).parent,
+    depends_on=["athletes"],
+    resources=[
+        # Reminder rules. Every user always sees their own inbox and settings.
+        Resource(NOTIFICATION, "perm.notification", "notifications", supports_propose=False),
+    ],
+    nav=[NavItem("nav.notifications", "/notifications", "bell", order=80)],
+    widgets=[
+        DashboardWidget(
+            key="notifications_upcoming",
+            template="notifications/_widget.html",
+            context=upcoming,
+            order=35,
+        )
+    ],
+    admin_tabs=[
+        AdminTab("notifications", "notifications.admin.tab", "/admin/notifications", "bell", 65)
+    ],
+    api_router=api,
+    web_router=web,
+    models="app.modules.notifications.models",
+    on_startup=on_startup,
+    seed=seed,
+    extensions={
+        JOB_EXTENSION_POINT: JOBS,
+        PROFILE_TAB: [ME_TAB],
+    },
+)

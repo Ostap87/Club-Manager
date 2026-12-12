@@ -1,0 +1,46 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% block title %}{{ _("notifications.title") }}{% endblock %}
+{% block heading %}{{ _("notifications.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.unread_count", n=unread) }}</p>{% endblock %}
+{% block actions %}
+{% if can_rules %}<a class="btn btn-secondary" href="/notifications/rules">{{ icon("clipboard", "size-4") }}{{ _("notifications.rules_link") }}</a>{% endif %}
+<a class="btn btn-ghost" href="/me/notifications">{{ icon("toggle", "size-4") }}{{ _("notifications.settings_link") }}</a>
+{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <nav class="tabs" aria-label="{{ _('notifications.title') }}">
+    <a href="/notifications" class="tab{% if not unread_only %} tab-active{% endif %}"{% if not unread_only %} aria-current="page"{% endif %}>{{ _("notifications.show_all") }}</a>
+    <a href="/notifications?unread=1" class="tab{% if unread_only %} tab-active{% endif %}"{% if unread_only %} aria-current="page"{% endif %}>{{ _("notifications.show_unread") }}{% if unread %} <span class="badge badge-accent ml-1">{{ unread }}</span>{% endif %}</a>
+  </nav>
+  {% if unread %}
+  <form method="post" action="/notifications/read-all">{{ csrf() }}
+    <button class="btn btn-ghost btn-sm" type="submit">{{ icon("check", "size-4") }}{{ _("notifications.read_all") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% if items %}
+<ul class="card divide-y divide-black/5 overflow-hidden dark:divide-white/8">
+  {% for n in items %}
+  <li class="flex items-start gap-3 p-4{% if n.read_at is none %} bg-accent-500/5{% endif %}">
+    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl {{ 'bg-accent-500/15 text-accent-700 dark:text-accent-300' if n.read_at is none else 'bg-black/5 text-ink-500 dark:bg-white/8 dark:text-ink-400' }}">{{ icon("bell", "size-4") }}</span>
+    <div class="min-w-0 flex-1">
+      <p class="text-sm {{ 'font-semibold' if n.read_at is none else 'font-medium' }}">{{ n.title }}</p>
+      {% if n.body %}<p class="mt-0.5 whitespace-pre-line text-sm text-ink-600 dark:text-ink-300">{{ n.body }}</p>{% endif %}
+      <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("notifications.kind." ~ n.kind) if has_t("notifications.kind." ~ n.kind) else n.kind }} · {{ fmt_dt(n.created_at) }}</p>
+    </div>
+    <form method="post" action="/notifications/{{ n.id }}/read" class="shrink-0">{{ csrf() }}
+      {% if n.link %}
+      <button class="btn btn-ghost btn-sm" type="submit">{{ icon("external", "size-4") }}{{ _("notifications.open") }}</button>
+      {% elif n.read_at is none %}
+      <button class="btn-icon" type="submit" title="{{ _('notifications.mark_read') }}" aria-label="{{ _('notifications.mark_read') }}">{{ icon("check", "size-4") }}</button>
+      {% endif %}
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty-state">{{ icon("bell") }}<p>{{ _("notifications.empty_unread") if unread_only else _("notifications.empty") }}</p></div>
+{% endif %}
+{% endblock %}

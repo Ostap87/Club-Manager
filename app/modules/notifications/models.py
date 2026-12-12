@@ -1,0 +1,162 @@
+"""Notifications module tables: destinations, reminder rules, user preferences, in-app
+notifications, the delivery log and a tiny key/value state (Telegram polling offset)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from enum import StrEnum
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base, BusinessModel, IdMixin, TimestampMixin, utcnow
+
+
+class DestinationKind(StrEnum):
+    TELEGRAM = "telegram"  # a chat, group or channel id
+    EMAIL = "email"
+
+
+class RuleKind(StrEnum):
+    TOURNAMENT_UPCOMING = "tournament_upcoming"
+    BIRTHDAY = "birthday"
+    MEDICAL_EXPIRING = "medical_expiring"
+    INSURANCE_EXPIRING = "insurance_expiring"
+    MEMBERSHIP_EXPIRING = "membership_expiring"
+    MEMBERSHIP_DEBT = "membership_debt"
+    CUSTOM = "custom"
+    RESULT_ADDED = "result_added"  # event-driven: congratulate on a medal
+
+
+class Channel(StrEnum):
+    IN_APP = "in_app"
+    TELEGRAM = "telegram"
+    EMAIL = "email"
+
+
+class DeliveryStatus(StrEnum):
+    QUEUED = "queued"
+    SENDING = "sending"
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class NotificationDestination(BusinessModel, Base):
+    """A club-level recipient: a Telegram group/channel or a mailing address."""
+
+    __tablename__ = "notification_destination"
+
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))
+    address: Mapped[str] = mapped_column(String(254))
+    # Optional: the member club the destination belongs to (coaches may pick only these).
+    member_club_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ReminderRule(BusinessModel, Base):
+    __tablename__ = "reminder_rule"
+
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(32), index=True)
+    # Days before the occasion (for membership_debt: days after the membership start).
+    days_before: Mapped[int] = mapped_column(Integer, default=0)
+    send_time: Mapped[str] = mapped_column(String(5), default="09:00")  # HH:MM, club time
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    member_club_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    discipline_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("discipline.id", ondelete="SET NULL"), nullable=True
+    )
+    custom_text: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    custom_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Explicit recipients.
+    destination_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    user_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    emails: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class NotificationPref(IdMixin, TimestampMixin, Base):
+    """A user's own notification settings (one row per user)."""
+
+    __tablename__ = "notification_pref"
+    __audited__ = True
+    # The chat id and the one-time link code are not business data for the audit trail;
+    # linking/unlinking shows up as a change of ``telegram_linked_at``.
+    __audit_exclude__ = frozenset({"telegram_chat_id", "link_code", "link_code_expires_at"})
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), unique=True
+    )
+    club_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("club.id", ondelete="CASCADE"), nullable=True
+    )
+    kinds: Mapped[list[str]] = mapped_column(JSON, default=list)  # wanted kinds
+    channels: Mapped[list[str]] = mapped_column(JSON, default=list)  # wanted channels
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    telegram_linked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    link_code: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True)
+    link_code_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class Notification(IdMixin, Base):
+    """An in-app notification (the bell / "Сповіщення" page)."""
+
+    __tablename__ = "notification"
+    __table_args__ = (Index("ix_notification_user_read", "user_id", "read_at"),)
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Delivery(IdMixin, TimestampMixin, Base):
+    """One message to one recipient over one channel; the delivery log."""
+
+    __tablename__ = "notification_delivery"
+    __table_args__ = (
+        Index("ix_notification_delivery_status_next", "status", "next_attempt_at"),
+        Index("ix_notification_delivery_club_created", "club_id", "created_at"),
+    )
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    rule_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("reminder_rule.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    destination_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    channel: Mapped[str] = mapped_column(String(16))
+    recipient: Mapped[str] = mapped_column(String(254))  # chat id, e-mail or user id
+    recipient_user_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # SHA-256 of rule/entity/occasion/channel/recipient: the same reminder is sent once.
+    dedup_key: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default=DeliveryStatus.QUEUED.value)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NotificationState(Base):
+    """Small key/value store of the module (e.g. the Telegram getUpdates offset)."""
+
+    __tablename__ = "notification_state"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))

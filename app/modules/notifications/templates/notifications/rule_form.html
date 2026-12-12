@@ -1,0 +1,111 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("notifications.rules.edit") if rule else _("notifications.rules.add") }}{% endblock %}
+{% block heading %}{{ _("notifications.rules.edit") if rule else _("notifications.rules.add") }}{% endblock %}
+{% block content %}
+<nav class="breadcrumb mb-4"><a class="inline-flex items-center gap-1" href="/notifications/rules">{{ icon("arrow-left", "size-4") }}{{ _("notifications.rules.title") }}</a></nav>
+{% if errors %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}{% if errors.recipients %} {{ _(errors.recipients) }}{% endif %}</p></div>{% endif %}
+{% if not is_admin %}<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.coach_hint") }}</p>{% endif %}
+<form method="post" action="{{ '/notifications/rules/' ~ rule.id if rule else '/notifications/rules/new' }}" novalidate
+      class="grid gap-6 lg:grid-cols-2" x-data='{ kind: {{ (v.get("kind") or "birthday")|tojson }} }'>
+  {{ csrf() }}
+  <section class="card grid content-start gap-4 p-5">
+    <div>
+      <label class="label" for="name">{{ _("notifications.field.name") }}</label>
+      <input class="input{% if errors.name %} input-invalid{% endif %}" id="name" name="name" maxlength="120" required value="{{ v.get('name') or '' }}">
+      {{ field_error(errors, "name") }}
+    </div>
+    <div>
+      <label class="label" for="kind">{{ _("notifications.field.kind") }}</label>
+      <select class="input{% if errors.kind %} input-invalid{% endif %}" id="kind" name="kind" x-model="kind">
+        {% for k in kinds %}<option value="{{ k }}"{% if v.get("kind") == k %} selected{% endif %}>{{ _("notifications.kind." ~ k) }}</option>{% endfor %}
+      </select>
+      {% for k in kinds %}<p class="field-hint" x-show="kind === '{{ k }}'"{% if v.get("kind") != k %} x-cloak{% endif %}>{{ _("notifications.kind_hint." ~ k) }}</p>{% endfor %}
+      {{ field_error(errors, "kind") }}
+    </div>
+    <div class="grid grid-cols-2 gap-3" x-show="kind !== 'result_added'">
+      <div>
+        <label class="label" for="days_before"><span x-show="kind !== 'membership_debt'">{{ _("notifications.field.days_before") }}</span><span x-show="kind === 'membership_debt'" x-cloak>{{ _("notifications.field.days_after") }}</span></label>
+        <input class="input{% if errors.days_before %} input-invalid{% endif %}" id="days_before" name="days_before" type="number" min="0" max="365" value="{{ v.get('days_before', 0) }}">
+        {{ field_error(errors, "days_before") }}
+      </div>
+      <div>
+        <label class="label" for="send_time">{{ _("notifications.field.send_time") }}</label>
+        <input class="input{% if errors.send_time %} input-invalid{% endif %}" id="send_time" name="send_time" type="time" value="{{ v.get('send_time') or '09:00' }}">
+        {{ field_error(errors, "send_time") }}
+      </div>
+      <p class="field-hint col-span-2 -mt-2">{{ _("notifications.hint.send_time") }}</p>
+    </div>
+    <div class="grid gap-3" x-show="kind === 'custom'"{% if v.get("kind") != "custom" %} x-cloak{% endif %}>
+      <div>
+        <label class="label" for="custom_text">{{ _("notifications.field.custom_text") }}</label>
+        <textarea class="input{% if errors.custom_text %} input-invalid{% endif %}" id="custom_text" name="custom_text" rows="3" maxlength="500">{{ v.get('custom_text') or '' }}</textarea>
+        {{ field_error(errors, "custom_text") }}
+      </div>
+      <div>
+        <label class="label" for="custom_date">{{ _("notifications.field.custom_date") }}</label>
+        <input class="input{% if errors.custom_date %} input-invalid{% endif %}" id="custom_date" name="custom_date" type="date" value="{{ v.get('custom_date') or '' }}">
+        {{ field_error(errors, "custom_date") }}
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="label" for="member_club_id">{{ _("notifications.field.member_club") }}</label>
+        <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="member_club_id" name="member_club_id">
+          {% if is_admin %}<option value="">{{ _("notifications.rules.all_clubs") }}</option>{% else %}<option value="">—</option>{% endif %}
+          {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "member_club_id") }}
+      </div>
+      <div>
+        <label class="label" for="discipline_id">{{ _("notifications.field.discipline") }}</label>
+        <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="discipline_id" name="discipline_id">
+          <option value="">{{ _("notifications.hint.any") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "discipline_id") }}
+      </div>
+    </div>
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" class="checkbox" name="enabled" value="true"{% if v.get("enabled") %} checked{% endif %}>{{ _("notifications.field.enabled") }}
+    </label>
+  </section>
+
+  <section class="card grid content-start gap-4 p-5">
+    <h2 class="card-title">{{ icon("send", "size-5") }}{{ _("notifications.rules.recipients") }}</h2>
+    <fieldset>
+      <legend class="label">{{ _("notifications.field.destinations") }}</legend>
+      {% if destinations %}
+      <div class="grid gap-2">
+        {% for d in destinations %}
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="destination_ids" value="{{ d.id }}"{% if d.id in (v.get("destination_ids") or []) %} checked{% endif %}>{{ icon("send" if d.kind == "telegram" else "mail", "size-4") }}{{ d.name }}</label>
+        {% endfor %}
+      </div>
+      {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.hint.no_destinations") }}</p>{% endif %}
+      <p class="field-hint">{{ _("notifications.hint.destinations") }}</p>
+      {{ field_error(errors, "destination_ids") }}
+    </fieldset>
+    <fieldset>
+      <legend class="label">{{ _("notifications.field.users") }}</legend>
+      <div class="grid max-h-56 gap-2 overflow-y-auto sm:grid-cols-2">
+        {% for u in users %}
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="user_ids" value="{{ u.id }}"{% if u.id in (v.get("user_ids") or []) %} checked{% endif %}>{{ u.display_name }}</label>
+        {% endfor %}
+      </div>
+      <p class="field-hint">{{ _("notifications.hint.users") }}</p>
+      {{ field_error(errors, "user_ids") }}
+    </fieldset>
+    <div>
+      <label class="label" for="emails">{{ _("notifications.field.emails") }}</label>
+      <textarea class="input{% if errors.emails %} input-invalid{% endif %}" id="emails" name="emails" rows="3" placeholder="{{ _('notifications.hint.emails_placeholder') }}">{{ v.get('emails') if v.get('emails') is string else (v.get('emails') or [])|join('\n') }}</textarea>
+      <p class="field-hint">{{ _("notifications.hint.emails") }}</p>
+      {{ field_error(errors, "emails") }}
+    </div>
+  </section>
+  <div class="flex flex-wrap gap-2 lg:col-span-2">
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") if rule else _("common.create") }}</button>
+    <a class="btn btn-ghost" href="/notifications/rules">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}

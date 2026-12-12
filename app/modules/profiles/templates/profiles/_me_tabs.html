@@ -1,0 +1,8 @@
+{% from "core/partials/_icons.html" import icon %}
+{% if tabs and tabs|length > 1 %}
+<nav class="tabs mb-6" aria-label="{{ _('profiles.me.tabs') }}">
+  {% for t in tabs %}
+  <a href="{{ t.href }}" class="tab{% if t.active %} tab-active{% endif %}"{% if t.active %} aria-current="page"{% endif %}>{{ icon(t.icon, "size-4") }}{{ _(t.label_key) }}</a>
+  {% endfor %}
+</nav>
+{% endif %}

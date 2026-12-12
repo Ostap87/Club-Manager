@@ -22,6 +22,8 @@ DEFAULT_MODULES = [
     "app.modules.attendance",
     "app.modules.membership",
     "app.modules.medical",
+    "app.modules.profiles",
+    "app.modules.notifications",
 ]
 
 

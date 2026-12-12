@@ -1,0 +1,2 @@
+{{ _("notifications.msg.result.title", name=name) }}
+{{ _("notifications.msg.result.body", place=place, event=event, date=on|d) }}

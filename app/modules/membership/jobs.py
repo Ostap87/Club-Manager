@@ -1,7 +1,7 @@
-"""Daily membership check, to be wired to a scheduler by the platform.
+"""Daily membership check.
 
-Not hooked into the backup scheduler (that code belongs to another change); call
-``daily_check(session)`` once a day, e.g. from a small scheduler job or a cron'd CLI.
+Registered as the core scheduled job `membership.daily_check` (see `app.core.jobs`);
+run it by hand with `python -m app.cli jobs run membership.daily_check`.
 """
 
 from __future__ import annotations

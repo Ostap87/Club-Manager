@@ -35,6 +35,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus, install_event_hooks
+from app.core.jobs import start_job_scheduler, stop_job_scheduler
 from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
 from app.core.storage import configure_storage
@@ -89,7 +90,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if spec.on_startup:
                 spec.on_startup()
         backup_scheduler = start_backup_scheduler(settings)
+        job_scheduler = start_job_scheduler(settings, registry)
         yield
+        stop_job_scheduler(job_scheduler)
         stop_backup_scheduler(backup_scheduler)
 
     app = FastAPI(

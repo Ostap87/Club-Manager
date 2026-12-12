@@ -8,6 +8,7 @@ Commands
   seed-demo                           generate fake demo data (never real data)
   backup create | list                back up data/ now, or list existing backups
   backup restore ZIP --yes            restore a backup (stop the server first)
+  jobs list | run JOB_ID              list module scheduled jobs, or run one now
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import secrets
 import sys
 import unicodedata
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -243,6 +245,46 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
         raise SystemExit(f"Error: {e}") from e
 
 
+# ---- jobs (module scheduled jobs, see app.core.jobs) -------------------------------------
+
+
+def _add_jobs_parser(sub: Any) -> None:
+    jb = sub.add_parser("jobs").add_subparsers(dest="jobs_cmd", required=True)
+    jb.add_parser("list", help="list the scheduled jobs of the installed modules")
+    jr = jb.add_parser("run", help="run one job now (e.g. from cron)")
+    jr.add_argument("job_id")
+
+
+def cmd_jobs(settings: Settings, args: argparse.Namespace) -> None:
+    from app.core import i18n, jobs
+    from app.core.events.bus import bus, install_event_hooks
+
+    init_db(settings.db_url)
+    install_audit_hooks()
+    install_event_hooks()
+    configure_storage(settings)
+    bus.clear()
+    registry.load(settings.modules)
+    i18n.setup([settings.default_locale], [m.locale_dir for m in registry.all() if m.locale_dir])
+    if args.jobs_cmd == "list":
+        items = jobs.collect_jobs(registry)
+        if not items:
+            print("No scheduled jobs (no installed module contributes one).")
+        for j in items:
+            cron = " ".join(f"{k}={v}" for k, v in j.cron.items())
+            print(f"{j.id:<32} {cron:<24} {j.description}")
+        return
+    job = jobs.find_job(registry, args.job_id)
+    if job is None:
+        raise SystemExit(f"Unknown job {args.job_id!r}. See `python -m app.cli jobs list`.")
+    for spec in registry.all():  # event subscribers, as in the app lifespan
+        if spec.on_startup:
+            spec.on_startup()
+    if not jobs.run_job(settings, job, manual=True):
+        raise SystemExit(f"Job {job.id} did not complete (locked or failed); see the log.")
+    print(f"Job {job.id} done.")
+
+
 def main(argv: list[str] | None = None) -> None:
     settings = get_settings()
     parser = argparse.ArgumentParser(prog="python -m app.cli")
@@ -275,6 +317,7 @@ def main(argv: list[str] | None = None) -> None:
     br = bk.add_parser("restore", help="restore a backup zip (the server must be stopped)")
     br.add_argument("zip", help="path to the backup zip, or a file name from `backup list`")
     br.add_argument("--yes", action="store_true", help="confirm: the server is stopped")
+    _add_jobs_parser(sub)
 
     args = parser.parse_args(argv)
     if args.cmd == "db":
@@ -290,6 +333,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_seed_demo(settings, args)
     elif args.cmd == "backup":
         cmd_backup(settings, args)
+    elif args.cmd == "jobs":
+        cmd_jobs(settings, args)
 
 
 if __name__ == "__main__":

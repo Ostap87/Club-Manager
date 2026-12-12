@@ -1,0 +1,2 @@
+{{ _("notifications.msg.test.title") }}
+{{ _("notifications.msg.test.body", name=name, sent_by=sent_by) }}

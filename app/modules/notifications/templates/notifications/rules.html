@@ -1,0 +1,69 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% block title %}{{ _("notifications.rules.title") }}{% endblock %}
+{% block heading %}{{ _("notifications.rules.title") }}{% endblock %}
+{% block actions %}
+<a class="btn btn-ghost" href="/notifications">{{ icon("bell", "size-4") }}{{ _("nav.notifications") }}</a>
+{% if can_write %}<a class="btn btn-primary" href="/notifications/rules/new">{{ icon("plus", "size-4") }}{{ _("notifications.rules.add") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.hint") }}</p>
+{% if rules %}
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th>{{ _("notifications.field.name") }}</th>
+        <th>{{ _("notifications.field.kind") }}</th>
+        <th>{{ _("notifications.field.member_club") }}</th>
+        <th>{{ _("notifications.rules.recipients") }}</th>
+        <th><span class="sr-only">{{ _("common.actions") }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for r in rules %}
+      {% set deleted = r.deleted_at is not none %}
+      <tr class="{{ 'opacity-60' if deleted or not r.enabled }}">
+        <td>
+          <p class="font-medium">{{ r.name }}</p>
+          <p class="mt-1 text-xs tabular-nums text-ink-500 dark:text-ink-400">
+            {% if r.kind == "result_added" %}{{ _("notifications.rules.instant") }}
+            {% elif r.kind == "membership_debt" %}{{ _("notifications.rules.days_after", n=r.days_before) }} · {{ r.send_time }}
+            {% elif r.days_before %}{{ _("notifications.rules.days_before", n=r.days_before) }} · {{ r.send_time }}
+            {% else %}{{ _("notifications.rules.on_day") }} · {{ r.send_time }}{% endif %}
+          </p>
+        </td>
+        <td>
+          <span class="text-sm">{{ _("notifications.kind." ~ r.kind) }}</span>
+          <div class="mt-1">
+            {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
+            {% elif r.enabled %}<span class="badge badge-success">{{ _("notifications.rules.enabled") }}</span>
+            {% else %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
+          </div>
+        </td>
+        <td>{% if r.member_club_id and clubs.get(r.member_club_id) %}{% set c = clubs[r.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.all_clubs") }}</span>{% endif %}</td>
+        <td class="text-sm">
+          <div class="flex flex-wrap gap-1">
+            {% for d in r.destination_ids %}{% if dests.get(d) %}<span class="pill">{{ icon("send" if dests[d].kind == "telegram" else "mail", "size-3.5") }}{{ dests[d].name }}</span>{% endif %}{% endfor %}
+            {% for u in r.user_ids %}{% if users.get(u) %}<span class="pill">{{ icon("user", "size-3.5") }}{{ users[u].display_name }}</span>{% endif %}{% endfor %}
+            {% for e in r.emails %}<span class="pill">{{ icon("mail", "size-3.5") }}{{ e }}</span>{% endfor %}
+          </div>
+        </td>
+        <td class="whitespace-nowrap text-right">
+          {% if deleted %}
+          {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>{% endif %}
+          {% else %}
+          {% if can_write %}<a class="btn-icon" href="/notifications/rules/{{ r.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>{% endif %}
+          {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/delete" class="inline" data-confirm="{{ _('notifications.rules.delete_confirm') }}">{{ csrf() }}<button class="btn-icon text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("bell") }}<p>{{ _("notifications.rules.empty") }}</p></div>
+{% endif %}
+{% endblock %}

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
@@ -49,6 +50,15 @@ module = ModuleSpec(
     models="app.modules.membership.models",
     seed=seed,
     extensions={
+        JOB_EXTENSION_POINT: [
+            ScheduledJob(
+                "membership.daily_check",
+                session_job(daily_check),
+                {"hour": 6, "minute": 10},
+                "Publish MembershipExpiring for memberships ending in 7 days",
+                min_interval_seconds=3600,
+            )
+        ],
         "change.handler": [MembershipChangeHandler()],
         "report.extension": [EXTENSION],
         PROFILE_SECTION: [

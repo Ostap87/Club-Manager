@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, SHEET_SECTION, ProfileSection
@@ -38,6 +39,15 @@ module = ModuleSpec(
     models="app.modules.medical.models",
     seed=seed,
     extensions={
+        JOB_EXTENSION_POINT: [
+            ScheduledJob(
+                "medical.daily_check",
+                session_job(daily_check),
+                {"hour": 6, "minute": 15},
+                "Publish MedicalCertExpiring for certificates valid for 30 more days",
+                min_interval_seconds=3600,
+            )
+        ],
         "change.handler": [MedicalChangeHandler()],
         "report.extension": [EXTENSION],
         SHEET_SECTION: [SHEET],

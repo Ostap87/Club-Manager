@@ -1,0 +1,150 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("notifications.admin.tab") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<section class="card mb-6 p-5" aria-labelledby="status-h">
+  <h2 id="status-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("notifications.admin.status") }}</h2>
+  <ul class="grid gap-2 text-sm">
+    <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if telegram_configured else 'badge-muted' }}">{{ icon("check" if telegram_configured else "x", "size-3.5") }}</span>{{ _("notifications.admin.telegram_ok") if telegram_configured else _("notifications.admin.telegram_off") }}</li>
+    <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if smtp_configured else 'badge-muted' }}">{{ icon("check" if smtp_configured else "x", "size-3.5") }}</span>{{ _("notifications.admin.smtp_ok") if smtp_configured else _("notifications.admin.smtp_off") }}</li>
+  </ul>
+  {% if dry_run %}<div class="alert mt-3">{{ icon("info") }}<p>{{ _("notifications.admin.dry_run") }}</p></div>{% endif %}
+  {% if not public_url %}<p class="field-hint mt-2">{{ _("notifications.admin.public_url_off") }}</p>{% endif %}
+  <p class="field-hint mt-1">{{ _("notifications.admin.secrets_hint") }}</p>
+</section>
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
+  <section class="card overflow-hidden" aria-labelledby="dest-h">
+    <h2 id="dest-h" class="card-title px-5 pt-5">{{ icon("send", "size-5") }}{{ _("notifications.admin.destinations") }}</h2>
+    {% if destinations %}
+    <div class="overflow-x-auto">
+      <table class="table mt-3">
+        <thead><tr>
+          <th>{{ _("notifications.field.name") }}</th>
+          <th>{{ _("notifications.field.address") }}</th>
+          <th><span class="sr-only">{{ _("common.actions") }}</span></th>
+        </tr></thead>
+        <tbody>
+        {% for d in destinations %}
+        {% set deleted = d.deleted_at is not none %}
+        <tr class="{{ 'opacity-60' if deleted or not d.is_active }}">
+          <td>
+            <p class="flex items-center gap-2 font-medium">{{ icon("send" if d.kind == "telegram" else "mail", "size-4") }}{{ d.name }}</p>
+            <div class="mt-1 flex flex-wrap gap-1">
+              {% if d.member_club_id and clubs.get(d.member_club_id) %}{% set c = clubs[d.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endif %}
+              {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% elif not d.is_active %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
+            </div>
+          </td>
+          <td class="font-mono text-xs">{{ d.address }}</td>
+          <td class="whitespace-nowrap text-right">
+            {% if deleted %}
+            <form method="post" action="/admin/notifications/destinations/{{ d.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>
+            {% else %}
+            <form method="post" action="/admin/notifications/destinations/{{ d.id }}/test" class="inline">{{ csrf() }}<button class="btn-icon" type="submit" title="{{ _('notifications.admin.send_test') }}" aria-label="{{ _('notifications.admin.send_test') }}: {{ d.name }}">{{ icon("send", "size-4") }}</button></form>
+            <a class="btn-icon" href="/admin/notifications?edit={{ d.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
+            <form method="post" action="/admin/notifications/destinations/{{ d.id }}/delete" class="inline" data-confirm="{{ _('notifications.admin.delete_confirm') }}">{{ csrf() }}<button class="btn-icon text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button></form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">{{ icon("send") }}<p>{{ _("notifications.admin.destinations_empty") }}</p></div>
+    {% endif %}
+  </section>
+
+  <section class="card p-5" aria-labelledby="dform-h">
+    <h2 id="dform-h" class="card-title mb-4">{{ icon("pencil" if edit else "plus", "size-5") }}{{ _("notifications.admin.edit_dest") if edit else _("notifications.admin.add_dest") }}</h2>
+    {% if errors %}<div class="alert alert-error mb-4" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}</p></div>{% endif %}
+    <form method="post" action="{{ '/admin/notifications/destinations/' ~ edit.id if edit else '/admin/notifications/destinations' }}" class="grid gap-4" novalidate>
+      {{ csrf() }}
+      <div>
+        <label class="label" for="d-name">{{ _("notifications.field.name") }}</label>
+        <input class="input{% if errors.name %} input-invalid{% endif %}" id="d-name" name="name" maxlength="120" required value="{{ v.get('name') or '' }}">
+        {{ field_error(errors, "name") }}
+      </div>
+      <div>
+        <label class="label" for="d-kind">{{ _("notifications.field.channel") }}</label>
+        <select class="input{% if errors.kind %} input-invalid{% endif %}" id="d-kind" name="kind">
+          {% for k in ("telegram", "email") %}<option value="{{ k }}"{% if v.get("kind") == k %} selected{% endif %}>{{ _("notifications.admin.dest_kind." ~ k) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "kind") }}
+      </div>
+      <div>
+        <label class="label" for="d-address">{{ _("notifications.field.address") }}</label>
+        <input class="input font-mono{% if errors.address %} input-invalid{% endif %}" id="d-address" name="address" maxlength="254" required value="{{ v.get('address') or '' }}">
+        <p class="field-hint">{{ _("notifications.admin.address_hint") }}</p>
+        {{ field_error(errors, "address") }}
+      </div>
+      <div>
+        <label class="label" for="d-club">{{ _("notifications.field.member_club") }}</label>
+        <select class="input" id="d-club" name="member_club_id">
+          <option value="">{{ _("notifications.rules.all_clubs") }}</option>
+          {% for c in clubs.values() %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </select>
+        <p class="field-hint">{{ _("notifications.admin.club_hint") }}</p>
+        {{ field_error(errors, "member_club_id") }}
+      </div>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="is_active" value="true"{% if v.get("is_active") %} checked{% endif %}>{{ _("notifications.field.active") }}</label>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") if edit else _("common.create") }}</button>
+        {% if edit %}<a class="btn btn-ghost" href="/admin/notifications">{{ _("common.cancel") }}</a>{% endif %}
+      </div>
+    </form>
+  </section>
+</div>
+
+<section class="card mt-6 overflow-hidden" aria-labelledby="log-h">
+  <div class="flex flex-wrap items-center justify-between gap-3 px-5 pt-5">
+    <h2 id="log-h" class="card-title">{{ icon("history", "size-5") }}{{ _("notifications.admin.log") }}</h2>
+    <nav class="tabs" aria-label="{{ _('notifications.field.status') }}">
+      <a href="/admin/notifications" class="tab{% if not status_filter %} tab-active{% endif %}">{{ _("common.all") }}</a>
+      {% for s in statuses %}<a href="/admin/notifications?status={{ s }}" class="tab{% if status_filter == s %} tab-active{% endif %}">{{ _("notifications.status." ~ s) }}{% if counts.get(s) %} <span class="text-xs tabular-nums opacity-70">{{ counts[s] }}</span>{% endif %}</a>{% endfor %}
+    </nav>
+  </div>
+  {% if deliveries %}
+  <div class="overflow-x-auto">
+    <table class="table mt-3">
+      <thead><tr>
+        <th>{{ _("notifications.field.created") }}</th>
+        <th>{{ _("notifications.field.kind") }}</th>
+        <th>{{ _("notifications.field.recipient") }}</th>
+        <th>{{ _("notifications.field.status") }}</th>
+        <th>{{ _("notifications.field.error") }}</th>
+        <th><span class="sr-only">{{ _("common.actions") }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for d in deliveries %}
+      <tr>
+        <td class="whitespace-nowrap text-xs tabular-nums">{{ fmt_dt(d.created_at) }}</td>
+        <td class="text-sm"><p>{{ _("notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-ink-500 dark:text-ink-400" title="{{ d.title }}">{{ d.title }}</p></td>
+        <td class="text-sm"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="max-w-[14rem] truncate font-mono text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span></span></td>
+        <td class="whitespace-nowrap">
+          <span class="badge {{ {'sent': 'badge-success', 'failed': 'badge-danger', 'queued': 'badge-warning', 'sending': 'badge-accent'}.get(d.status, 'badge-muted') }}">{{ _("notifications.status." ~ d.status) }}</span>
+          <p class="mt-1 text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("notifications.field.attempts") }}: {{ d.attempts }}{% if d.sent_at %} · {{ fmt_dt(d.sent_at) }}{% endif %}</p>
+        </td>
+        <td class="max-w-xs text-xs text-red-700 dark:text-red-300">
+          {{ d.last_error or "" }}
+          {% if d.status == "failed" %}<p class="mt-1 text-ink-500 dark:text-ink-400">{{ _("notifications.admin.next_attempt", time=fmt_dt(d.next_attempt_at)) if d.next_attempt_at else _("notifications.admin.gave_up") }}</p>{% endif %}
+        </td>
+        <td class="text-right">
+          {% if d.status == "failed" %}
+          <form method="post" action="/admin/notifications/deliveries/{{ d.id }}/retry">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("notifications.admin.retry") }}</button></form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">{{ icon("history") }}<p>{{ _("notifications.admin.log_empty") }}</p></div>
+  {% endif %}
+</section>
+{% endblock %}
