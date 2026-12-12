@@ -13,7 +13,6 @@
   "membership.empty": "Абонементів за цими умовами немає.",
   "membership.danger": "Небезпечна зона",
   "membership.delete_confirm": "Видалити абонемент? Адміністратор зможе його відновити.",
-
   "membership.tabs": "Стан абонементів",
   "membership.tab.active": "Активні",
   "membership.tab.expiring": "Закінчуються",
@@ -23,12 +22,10 @@
   "membership.filter.club": "Клуб",
   "membership.filter.all_clubs": "Усі клуби",
   "membership.filter.all_plans": "Усі тарифи",
-
   "membership.status.active": "Активний",
   "membership.status.expiring": "Закінчується",
   "membership.status.expired": "Прострочений",
   "membership.status.frozen": "Заморожений",
-
   "membership.field.athlete_id": "Спортсмен",
   "membership.field.plan_id": "Тариф",
   "membership.field.start_date": "Початок",
@@ -40,12 +37,10 @@
   "membership.field.status": "Стан",
   "membership.field.frozen": "Заморожений",
   "membership.field.note": "Нотатка",
-
   "membership.form.choose_athlete": "Оберіть спортсмена",
   "membership.form.end_hint": "Порожнє поле — розрахувати за тарифом.",
   "membership.form.price_hint": "Порожнє поле — ціна тарифу.",
   "membership.form.will_propose": "Зміну буде надіслано адміністратору на погодження.",
-
   "membership.payment.add": "Внести оплату",
   "membership.payment.short": "Оплата",
   "membership.payment.amount": "Сума",
@@ -59,7 +54,6 @@
   "membership.method.card": "Картка",
   "membership.method.transfer": "Переказ",
   "membership.method.other": "Інше",
-
   "membership.plans.title": "Тарифи",
   "membership.plans.hint": "Тарифи абонементів: ціна й тривалість у місяцях або кількість тренувань.",
   "membership.plans.name": "Назва",
@@ -71,10 +65,8 @@
   "membership.plans.empty": "Тарифів ще немає.",
   "membership.plans.none": "Немає жодного тарифу. Адміністратор може додати їх у розділі «Тарифи».",
   "membership.plans.delete_confirm": "Видалити тариф «{name}»?",
-
   "membership.profile.title": "Абонемент",
   "membership.profile.none": "Абонемента немає.",
-
   "membership.widget.title": "Абонементи",
   "membership.widget.all": "Усі",
   "membership.widget.expired": "Прострочені",
@@ -82,7 +74,6 @@
   "membership.widget.debtors.one": "{n} боржник, разом",
   "membership.widget.debtors.few": "{n} боржники, разом",
   "membership.widget.debtors.many": "{n} боржників, разом",
-
   "membership.report.group": "Абонементи",
   "membership.report.state": "Абонемент",
   "membership.report.state.debtors": "Боржники",
@@ -94,7 +85,6 @@
   "membership.report.status": "Абонемент: стан",
   "membership.report.until": "Абонемент діє до",
   "membership.report.debt": "Борг за абонемент",
-
   "membership.flash.saved": "Абонемент збережено.",
   "membership.flash.proposed": "Зміну надіслано адміністратору на погодження.",
   "membership.flash.payment": "Оплату внесено.",
@@ -103,7 +93,6 @@
   "membership.flash.restored": "Абонемент відновлено.",
   "membership.flash.plan_saved": "Тариф збережено.",
   "membership.flash.plan_deleted": "Тариф видалено.",
-
   "membership.error.required": "Обов'язкове поле.",
   "membership.error.too_long": "Задовге значення.",
   "membership.error.price": "Вкажіть коректну вартість.",
@@ -117,5 +106,6 @@
   "membership.error.amount": "Вкажіть суму більше нуля.",
   "membership.error.future": "Дата оплати не може бути в майбутньому.",
   "membership.error.method": "Невідомий спосіб оплати.",
-  "membership.error.deleted": "Абонемент видалено."
+  "membership.error.deleted": "Абонемент видалено.",
+  "membership.ui.plan_filter": "Фільтр за тарифом"
 }

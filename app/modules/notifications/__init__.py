@@ -33,6 +33,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="notifications_upcoming",
+            label_key="notifications.widget.title",
             template="notifications/_widget.html",
             context=upcoming,
             order=35,

@@ -14,6 +14,9 @@ Planned for v1.0.0:
 
 ### Changed
 
+- A discipline switched off in Administration → Дисципліни now disappears for coaches
+  everywhere: cards, filters, reports, `GET /api/v1/disciplines` and athlete API output.
+  Before, it was hidden only from forms and the filter panel.
 - SQLite migrations run with foreign keys off and verify integrity afterwards
   (`PRAGMA foreign_key_check`). Before this, upgrading a database with data
   could delete athlete disciplines and weights (`athletes_0002`).
@@ -26,6 +29,12 @@ Planned for v1.0.0:
 
 ### Added
 
+- Administration → Інтерфейс: hide menu sections, dashboard widgets, athlete filters
+  and member-club tabs, and membership tabs and filters. Each can be set for all coaches
+  or for one coach. Hidden parts answer 404, or are ignored, on the server too.
+  `GET /api/v1/auth/me` returns `hidden_ui`. See `docs/interface.md`.
+- Administration → Вікові групи: rename, re-limit, switch off or add age groups. They
+  were fixed in code before.
 - Exchange packages (`.gce`) between installations: export chosen athletes,
   columns and files, optional passphrase encryption (mandatory for documents,
   medical and insurance data), import with a preview and per-row decisions.

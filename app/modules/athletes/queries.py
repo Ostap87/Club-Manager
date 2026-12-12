@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, false, or_, select
 
 from app.core.context import ClubContext
-from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, fold, years_ago
+from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, fold, years_ago
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Discipline
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
@@ -52,13 +52,12 @@ class AthleteFilter:
         def many(k: str) -> list[str]:
             return [str(v) for v in params.get(k, []) if v]
 
-        group_keys = {g.key for g in AGE_GROUPS}
         return cls(
             q=one("q")[:100],
             clubs=many("club")[:50],
             disciplines=many("discipline"),
             attire=one("attire") if one("attire") in {a.value for a in Attire} else "",
-            age_groups=[g for g in many("age") if g in group_keys],
+            age_groups=[g[:32] for g in many("age")][:20],  # unknown keys match nobody
             minor=one("minor") if one("minor") in ("yes", "no") else "",
             statuses=[s for s in many("status") if s in {x.value for x in AthleteStatus}],
             weight_min=_dec(one("wmin")),
@@ -110,6 +109,42 @@ class AthleteFilter:
         return out
 
 
+# ---- interface elements the administrator can hide (Administration -> Interface) -----
+
+UI_FILTERS = "ui:athletes.filters"  # the whole filter panel
+UI_CLUB_TABS = "ui:athletes.club_tabs"
+# filter field -> element key; hidden filters are dropped from the list, export and API
+UI_FILTER_FIELDS = {
+    "disciplines": "ui:athletes.filter.discipline",
+    "attire": "ui:athletes.filter.attire",
+    "age_groups": "ui:athletes.filter.age",
+    "minor": "ui:athletes.filter.minor",
+    "statuses": "ui:athletes.filter.status",
+    "weight": "ui:athletes.filter.weight",
+    "consent_missing": "ui:athletes.filter.consent",
+}
+
+
+def restrict(f: AthleteFilter, hidden: frozenset[str]) -> AthleteFilter:
+    """Drop the filters the administrator hid from this user (they then filter nothing)."""
+    if not hidden:
+        return f
+    if UI_CLUB_TABS in hidden:
+        f.clubs = []
+    for name, key in UI_FILTER_FIELDS.items():
+        if key not in hidden:
+            continue
+        if name == "weight":
+            f.weight_min = f.weight_max = None
+        elif name == "consent_missing":
+            f.consent_missing = False
+        elif name in ("attire", "minor"):
+            setattr(f, name, "")
+        else:
+            setattr(f, name, [])
+    return f
+
+
 # ---- reusable predicates --------------------------------------------------------------
 
 
@@ -119,21 +154,29 @@ def search(q: str) -> ColumnElement[bool]:
 
 
 def has_disciplines(ids: Sequence[str]) -> ColumnElement[bool]:
-    return Athlete.id.in_(select(ad.c.athlete_id).where(ad.c.discipline_id.in_(ids)))
+    """Athletes in any of the disciplines; a switched-off discipline matches nobody."""
+    sub = (
+        select(ad.c.athlete_id)
+        .join(Discipline, Discipline.id == ad.c.discipline_id)
+        .where(ad.c.discipline_id.in_(ids), Discipline.is_active.is_(True))
+    )
+    return Athlete.id.in_(sub)
 
 
 def has_attire(attire: str) -> ColumnElement[bool]:
     sub = (
         select(ad.c.athlete_id)
         .join(Discipline, Discipline.id == ad.c.discipline_id)
-        .where(Discipline.attire == attire)
+        .where(Discipline.attire == attire, Discipline.is_active.is_(True))
     )
     return Athlete.id.in_(sub)
 
 
-def in_age_groups(keys: Sequence[str], today: date) -> ColumnElement[bool]:
+def in_age_groups(
+    keys: Sequence[str], today: date, groups: Sequence[AgeGroup] = AGE_GROUPS
+) -> ColumnElement[bool]:
     conds = []
-    for g in AGE_GROUPS:
+    for g in groups:
         if g.key in keys:
             earliest, latest = g.birth_range(today)
             c = Athlete.birth_date <= latest
@@ -178,7 +221,12 @@ def scoped(stmt: Select[Any], ctx: ClubContext) -> Select[Any]:
     return stmt if cond is None else stmt.where(cond)
 
 
-def apply_filter(stmt: Select[Any], f: AthleteFilter, today: date) -> Select[Any]:
+def apply_filter(
+    stmt: Select[Any],
+    f: AthleteFilter,
+    today: date,
+    groups: Sequence[AgeGroup] = AGE_GROUPS,
+) -> Select[Any]:
     if f.q:
         stmt = stmt.where(search(f.q))
     if f.clubs:
@@ -188,7 +236,7 @@ def apply_filter(stmt: Select[Any], f: AthleteFilter, today: date) -> Select[Any
     if f.attire:
         stmt = stmt.where(has_attire(f.attire))
     if f.age_groups:
-        stmt = stmt.where(in_age_groups(f.age_groups, today))
+        stmt = stmt.where(in_age_groups(f.age_groups, today, groups))
     if f.minor == "yes":
         stmt = stmt.where(minor_cond(today))
     elif f.minor == "no":

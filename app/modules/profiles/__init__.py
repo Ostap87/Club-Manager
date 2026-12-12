@@ -25,7 +25,7 @@ module = ModuleSpec(
     ],
     nav=[
         NavItem("nav.coaches", "/coaches", "id-badge", permission=f"{COACH}.read", order=70),
-        NavItem("nav.me", "/me", "user", order=90),
+        NavItem("nav.me", "/me", "user", order=90, hideable=False),
     ],
     admin_tabs=[AdminTab("coaches", "profiles.admin.tab", "/admin/coaches", "id-badge", 60)],
     api_router=api,

@@ -96,6 +96,9 @@ which modules are installed. Each package exposes `module: ModuleSpec`:
 The core never imports a module. An uninstalled module contributes nothing: no tables,
 routes, menu items, permissions or widgets. Installed modules can still be switched off
 per club, and per role, in *Administration â†’ Modules* (`module_setting` table).
+Parts of the interface (menu entries, widgets, filters, list tabs) can be hidden from
+non-admin users in *Administration → Інтерфейс* (`ui_setting` table, `app/core/ui.py`,
+`ModuleSpec.ui_elements`); see [interface.md](interface.md).
 
 ### Extension points
 

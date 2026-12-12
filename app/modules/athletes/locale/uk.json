@@ -181,7 +181,7 @@
   "athletes.flash.discipline_saved": "Дисципліну збережено",
   "athletes.flash.discipline_invalid": "Перевірте дані дисципліни",
   "athletes.disciplines.title": "Дисципліни",
-  "athletes.disciplines.hint": "Дисципліни, які тренуються в клубі. Неактивні приховуються з форм, але зберігаються в історії.",
+  "athletes.disciplines.hint": "Дисципліни, які тренуються в клубі. Вимкнена дисципліна зникає для тренерів усюди: з фільтрів, карток, форм, звітів і API. Зв'язки зі спортсменами та історія зберігаються, тож її можна ввімкнути знову.",
   "athletes.disciplines.name": "Назва",
   "athletes.disciplines.attire": "Форма",
   "athletes.disciplines.attire_none": "Не важливо",
@@ -366,5 +366,16 @@
   "athletes.import.error.header": "Не знайдено колонок «Прізвище» та «Ім'я» (або «Спортсмен»)",
   "athletes.import.error.discipline": "невідома дисципліна",
   "athletes.import.error.club": "невідомий клуб",
-  "athletes.import.error.permission": "Недостатньо прав"
+  "athletes.import.error.permission": "Недостатньо прав",
+  "athletes.ui.filters": "Панель фільтрів",
+  "athletes.ui.club_tabs": "Вкладки клубів-членів",
+  "athletes.age_groups.title": "Вікові групи",
+  "athletes.age_groups.hint": "Вікові групи використовуються у фільтрі спортсменів, на профілі, у звітах і при доборі до команд. Вік рахується на сьогодні. Вбудовані групи можна перейменувати (порожня назва — стандартна), змінити межі або вимкнути; можна додати власні. Вимкнена група зникає з фільтрів і звітів.",
+  "athletes.age_groups.name": "Назва",
+  "athletes.age_groups.min_age": "Вік від",
+  "athletes.age_groups.max_age": "Вік до (включно)",
+  "athletes.age_groups.no_limit": "без межі",
+  "athletes.age_groups.add": "Нова вікова група",
+  "athletes.age_groups.invalid": "Групу не збережено: перевірте назву та межі віку.",
+  "athletes.age_groups.error.range": "«Вік до» має бути не меншим за «Вік від»."
 }

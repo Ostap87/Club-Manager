@@ -16,6 +16,7 @@ from app.core.context import Actor, ClubContext
 from app.core.db import get_session
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.ui import blocked_path
 
 SESSION_COOKIE = "scm_session"
 PRE_SESSION_COOKIE = "scm_pre"
@@ -147,11 +148,14 @@ AdminActor = Annotated[Actor, Depends(require_admin)]
 
 
 def module_guard(module: str) -> Callable[..., None]:
-    """Router-level dependency: a module disabled for the club/role behaves as absent."""
+    """Router-level dependency: a module disabled for the club/role behaves as absent,
+    and so does a page the administrator hid from the user (``app.core.ui``)."""
 
-    def dep(db: DbSession, actor: ActorDep) -> None:
+    def dep(request: Request, db: DbSession, actor: ActorDep) -> None:
         assert actor.club_id is not None
         if not ModuleAccess(db, actor.club_id).is_enabled(module, actor.role):
+            raise HTTPException(status_code=404)
+        if blocked_path(db, actor, request.url.path):
             raise HTTPException(status_code=404)
 
     return dep

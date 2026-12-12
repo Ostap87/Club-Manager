@@ -55,6 +55,19 @@ athlete_discipline = Table(
 )
 
 
+class AgeGroupDef(BusinessModel, Base):
+    """Per-club age group (Administration -> Age groups). Built-ins carry a code."""
+
+    __tablename__ = "age_group"
+
+    code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    name: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    min_age: Mapped[int] = mapped_column(Integer, default=0)
+    max_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=100)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class Discipline(BusinessModel, Base):
     """Per-club reference data. Jiu-jitsu is always split into Gi and No-Gi entries."""
 

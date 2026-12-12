@@ -18,7 +18,7 @@ from app.core.web.templating import PageDep
 from app.modules.athletes.extensions import SHEET_SECTION, SheetRow, SheetSection
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.router import AthleteView, _service, _visible
-from app.modules.athletes.service import CORE
+from app.modules.athletes.service import CORE, AgeGroupService
 
 web = APIRouter(include_in_schema=False)
 
@@ -52,9 +52,10 @@ def _render(
     auto_print: bool,
 ) -> Response:
     today = date.today()
+    groups = AgeGroupService(db, ctx).groups()
     sheets = [
         {
-            "v": AthleteView(a, today, perms),
+            "v": AthleteView(a, today, perms, groups),
             "a": a,
             "sections": _sections(db, ctx, perms, a, page.t, tournament_id),
         }

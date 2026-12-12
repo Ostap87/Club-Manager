@@ -35,6 +35,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="insurance_expiry",
+            label_key="insurance.widget.title",
             template="insurance/_widget.html",
             context=expiry_widget,
             permission=f"{INSURANCE}.read",

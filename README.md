@@ -179,6 +179,30 @@ Coaches; a coach edits only their own profile. Athlete profiles get a "Coaches"
 section. Permissions: `coach` (cards), `profile` (other users' contacts). API:
 `/api/v1/profiles/me`, `/api/v1/coaches`, `/api/v1/coach-assignments`.
 
+## Interface settings
+
+The administrator decides what coaches see in **Administration → Інтерфейс**:
+
+- any menu section and dashboard widget;
+- the athletes filter panel or single filters, and the member-club tabs;
+- the membership list tabs and filters.
+
+There is a club default for all coaches, and an exception per coach. A hidden part is
+unavailable, not only invisible:
+
+- its pages and API answer 404;
+- hidden filters and tabs are ignored when passed by hand.
+
+Administrators always see everything.
+
+Two more admin tabs:
+
+- **Вікові групи:** edit the age groups used by filters, badges, reports and team
+  pickers.
+- **Дисципліни:** a discipline switched off there disappears for coaches everywhere.
+
+Details: [docs/interface.md](docs/interface.md).
+
 ## Two-factor authentication
 
 Any user turns on 2FA at `/account/2fa` (linked from the password page): scan the QR

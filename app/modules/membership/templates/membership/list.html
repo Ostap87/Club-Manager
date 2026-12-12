@@ -15,16 +15,20 @@
   </nav>
   <form method="get" action="/membership" class="ml-auto flex flex-wrap gap-2" x-data @change="$el.requestSubmit()">
     <input type="hidden" name="tab" value="{{ tab }}">
+    {% if "ui:membership.filter.club" not in ui_hidden %}
     <label class="sr-only" for="m-club">{{ _("membership.filter.club") }}</label>
     <select class="input w-auto" id="m-club" name="club">
       <option value="">{{ _("membership.filter.all_clubs") }}</option>
       {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
     </select>
+    {% endif %}
+    {% if "ui:membership.filter.plan" not in ui_hidden %}
     <label class="sr-only" for="m-plan">{{ _("membership.field.plan_id") }}</label>
     <select class="input w-auto" id="m-plan" name="plan">
       <option value="">{{ _("membership.filter.all_plans") }}</option>
       {% for p in plans %}<option value="{{ p.id }}"{% if p.id == plan_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
     </select>
+    {% endif %}
     <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
   </form>
 </div>

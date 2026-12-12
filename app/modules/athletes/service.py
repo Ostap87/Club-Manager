@@ -29,8 +29,16 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, new_key
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.tenancy import TenantRepository
-from app.modules.athletes.domain import fold, is_minor, normalize_email, normalize_phone
+from app.modules.athletes.domain import (
+    AGE_GROUPS,
+    AgeGroup,
+    fold,
+    is_minor,
+    normalize_email,
+    normalize_phone,
+)
 from app.modules.athletes.models import (
+    AgeGroupDef,
     Athlete,
     AthleteStatus,
     Attire,
@@ -306,6 +314,110 @@ class DisciplineRepository(TenantRepository[Discipline]):
 
 class MemberClubRepository(TenantRepository[MemberClub]):
     model = MemberClub
+
+
+class AgeGroupRepository(TenantRepository[AgeGroupDef]):
+    model = AgeGroupDef
+
+
+_AGE_CACHE = "athletes.age_groups"
+
+
+class AgeGroupService:
+    """Age groups of the club. The built-in groups are created lazily as defaults; the
+    administrator renames, re-limits, disables or adds groups."""
+
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.repo = AgeGroupRepository(session, ctx)
+
+    def ensure_defaults(self) -> None:
+        have = set(
+            self.session.scalars(
+                select(AgeGroupDef.code).where(AgeGroupDef.club_id == self.ctx.club_id)
+            )
+        )
+        missing = [g for g in AGE_GROUPS if g.key not in have]
+        for i, g in enumerate(AGE_GROUPS):
+            if g in missing:
+                self.repo.add(
+                    AgeGroupDef(
+                        code=g.key, min_age=g.min_age, max_age=g.max_age, sort_order=(i + 1) * 10
+                    )
+                )
+        if missing:
+            self.session.flush()
+
+    def list(self, *, active_only: bool = False) -> Sequence[AgeGroupDef]:
+        self.ensure_defaults()
+        stmt = self.repo.query()
+        if active_only:
+            stmt = stmt.where(AgeGroupDef.is_active.is_(True))
+        return self.repo.list(stmt.order_by(AgeGroupDef.sort_order, AgeGroupDef.min_age))
+
+    def groups(self) -> tuple[AgeGroup, ...]:
+        """Active groups in order, as used by filters, badges and reports (cached per
+        request on the database session)."""
+        cache: dict[str, tuple[AgeGroup, ...]] = self.session.info.setdefault(_AGE_CACHE, {})
+        if self.ctx.club_id not in cache:
+            cache[self.ctx.club_id] = tuple(
+                AgeGroup(r.code or r.id, r.min_age, r.max_age, r.name)
+                for r in self.list(active_only=True)
+            )
+        return cache[self.ctx.club_id]
+
+    def clean(self, raw: Mapping[str, Any], *, builtin: bool) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+        name = " ".join(str(raw.get("name") or "").split()) or None
+        if name is None and not builtin:
+            errors["name"] = "athletes.error.required"
+        elif name is not None and len(name) > 60:
+            errors["name"] = "athletes.error.too_long"
+
+        def age(key: str, required: bool) -> int | None:
+            text = str(raw.get(key) or "").strip()
+            if not text:
+                if required:
+                    errors[key] = "athletes.error.required"
+                return None
+            try:
+                value = int(text)
+            except ValueError:
+                errors[key] = "athletes.error.number"
+                return None
+            if not 0 <= value <= 120:
+                errors[key] = "athletes.error.number"
+            return value
+
+        min_age, max_age = age("min_age", True), age("max_age", False)
+        if min_age is not None and max_age is not None and max_age < min_age:
+            errors["max_age"] = "athletes.age_groups.error.range"
+        try:
+            order = int(str(raw.get("sort_order") or 100))
+        except ValueError:
+            errors["sort_order"] = "athletes.error.number"
+            order = 100
+        if errors:
+            raise ValidationFailed(errors)
+        return {"name": name, "min_age": min_age, "max_age": max_age, "sort_order": order}
+
+    def create(self, raw: Mapping[str, Any]) -> AgeGroupDef:
+        self._require_admin()
+        g = self.repo.add(AgeGroupDef(**self.clean(raw, builtin=False)))
+        self.session.flush()
+        self.session.info.pop(_AGE_CACHE, None)
+        return g
+
+    def update(self, g: AgeGroupDef, raw: Mapping[str, Any], *, active: bool) -> AgeGroupDef:
+        self._require_admin()
+        self.repo.update(g, {**self.clean(raw, builtin=g.code is not None), "is_active": active})
+        self.session.info.pop(_AGE_CACHE, None)
+        return g
+
+    def _require_admin(self) -> None:
+        if not self.ctx.actor.is_admin:
+            raise PermissionDenied("athlete.age_group.update")
 
 
 DEFAULT_DISCIPLINES = (

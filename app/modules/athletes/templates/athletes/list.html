@@ -19,17 +19,19 @@
 <form id="athlete-filters" method="get" action="/athletes"
       hx-get="/athletes" hx-target="#results" hx-push-url="true" hx-indicator="#results"
       hx-trigger="change, input from:#q delay:300ms, submit"
-      class="grid gap-6 xl:grid-cols-[17rem_1fr]">
+      class="grid gap-6{% if 'ui:athletes.filters' not in ui_hidden %} xl:grid-cols-[17rem_1fr]{% endif %}">
   {% if f.deleted %}<input type="hidden" name="deleted" value="1">{% endif %}
   <input type="hidden" name="view" value="{{ view }}" id="view-input">
 
-  {# ---- Filters ---- #}
+  {# ---- Filters (the administrator may hide the panel: Administration -> Interface) ---- #}
+  {% if "ui:athletes.filters" not in ui_hidden %}
   <aside class="glass h-fit space-y-5 rounded-[var(--radius-card)] p-5 xl:sticky xl:top-6" aria-label="{{ _('athletes.filter.title') }}">
     <div class="flex items-center justify-between">
       <h2 class="section-title">{{ icon("filter", "size-4") }}{{ _("athletes.filter.title") }}</h2>
       {% if f.active_count %}<a href="/athletes{{ '?deleted=1' if f.deleted else '' }}" class="text-xs font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("athletes.filter.reset") }}</a>{% endif %}
     </div>
 
+    {% if "ui:athletes.filter.discipline" not in ui_hidden %}
     <fieldset>
       <legend class="label">{{ _("athletes.field.disciplines") }}</legend>
       <div class="flex flex-wrap gap-1.5">
@@ -41,7 +43,9 @@
         {% endfor %}
       </div>
     </fieldset>
+    {% endif %}
 
+    {% if "ui:athletes.filter.attire" not in ui_hidden %}
     <fieldset>
       <legend class="label">{{ _("athletes.filter.attire") }}</legend>
       <div class="segmented w-full">
@@ -52,18 +56,22 @@
         {% endfor %}
       </div>
     </fieldset>
+    {% endif %}
 
+    {% if "ui:athletes.filter.age" not in ui_hidden %}
     <fieldset>
       <legend class="label">{{ _("athletes.filter.age_group") }}</legend>
       <div class="flex flex-wrap gap-1.5">
         {% for g in age_groups %}
         <label class="pill">
-          <input type="checkbox" class="sr-only" name="age" value="{{ g.key }}"{% if g.key in f.age_groups %} checked{% endif %}>{{ _(g.label_key) }}
+          <input type="checkbox" class="sr-only" name="age" value="{{ g.key }}"{% if g.key in f.age_groups %} checked{% endif %}>{{ g.name or _(g.label_key) }}
         </label>
         {% endfor %}
       </div>
     </fieldset>
+    {% endif %}
 
+    {% if "ui:athletes.filter.minor" not in ui_hidden %}
     <fieldset>
       <legend class="label">{{ _("athletes.filter.minor") }}</legend>
       <div class="segmented w-full">
@@ -74,7 +82,9 @@
         {% endfor %}
       </div>
     </fieldset>
+    {% endif %}
 
+    {% if "ui:athletes.filter.status" not in ui_hidden %}
     <fieldset>
       <legend class="label">{{ _("athletes.field.status") }}</legend>
       <div class="flex flex-wrap gap-1.5">
@@ -85,8 +95,10 @@
         {% endfor %}
       </div>
     </fieldset>
+    {% endif %}
 
     {% if can_weight %}
+    {% if "ui:athletes.filter.weight" not in ui_hidden %}
     <fieldset>
       <legend class="label">{{ _("athletes.filter.weight") }}</legend>
       <div class="flex items-center gap-2">
@@ -96,8 +108,9 @@
       </div>
     </fieldset>
     {% endif %}
+    {% endif %}
 
-    {% if can_documents %}
+    {% if can_documents and "ui:athletes.filter.consent" not in ui_hidden %}
     <label class="flex items-center gap-2 text-sm">
       <input type="checkbox" class="checkbox" name="consent" value="missing"{% if f.consent_missing %} checked{% endif %}>
       {{ _("athletes.consent_missing") }}
@@ -106,10 +119,11 @@
 
     <noscript><button class="btn btn-primary w-full" type="submit">{{ _("athletes.filter.apply") }}</button></noscript>
   </aside>
+  {% endif %}
 
   {# ---- Results ---- #}
   <div class="min-w-0 space-y-4">
-    {% if clubs %}
+    {% if clubs and "ui:athletes.club_tabs" not in ui_hidden %}
     <div class="flex gap-1 overflow-x-auto rounded-2xl bg-black/4 p-1 dark:bg-white/6" role="radiogroup" aria-label="{{ _('athletes.field.member_club') }}">
       {% set tabs = [("", _("athletes.clubs.all"), none)] %}
       {% for c in clubs %}{% set _x = tabs.append((c.id, c.label, c.color)) %}{% endfor %}

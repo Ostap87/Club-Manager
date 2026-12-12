@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Annotated, Any
 from urllib.parse import urlencode
@@ -25,11 +25,13 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import PREVIEW_ALL, Chip, ReportEngine, ReportState, to_csv
 from app.core.storage import Storage, StorageDep, file_response
 from app.core.storage.images import CropBox
+from app.core.ui import hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.charts import line_chart
 from app.modules.athletes.domain import (
     AGE_GROUPS,
+    AgeGroup,
     age_group,
     age_on,
     format_phone,
@@ -66,6 +68,7 @@ from app.modules.athletes.service import (
     IDENTITY,
     NOTES,
     WEIGHT,
+    AgeGroupService,
     AthleteService,
     DisciplineService,
     MemberClubService,
@@ -102,13 +105,19 @@ def _params(request: Request) -> dict[str, list[str]]:
 class AthleteView:
     """Template-friendly wrapper: derived values and permission-aware accessors."""
 
-    def __init__(self, a: Athlete, today: date, perms: PermissionService) -> None:
+    def __init__(
+        self,
+        a: Athlete,
+        today: date,
+        perms: PermissionService,
+        groups: Sequence[AgeGroup] = AGE_GROUPS,
+    ) -> None:
         self.a = a
         self.id = a.id
         self.today = today
         self.age = age_on(a.birth_date, today)
         self.minor = is_minor(a.birth_date, today)
-        self.age_group = age_group(a.birth_date, today)
+        self.age_group = age_group(a.birth_date, today, groups)
         self.can_contacts = perms.can_read(CONTACTS)
         self.can_weight = perms.can_read(WEIGHT)
         self.can_notes = perms.can_read(NOTES)
@@ -125,7 +134,8 @@ class AthleteView:
         version = a.updated_at.strftime("%Y%m%d%H%M%S") if a.updated_at else ""
         self.photo_url = f"/athletes/{a.id}/photo?v={version}" if a.photo_key else None
         self.thumb_url = f"/athletes/{a.id}/photo?size=thumb&v={version}" if a.photo_key else None
-        self.chips = [Chip(d.name, d.color) for d in a.disciplines]
+        # A discipline the administrator switched off disappears everywhere.
+        self.chips = [Chip(d.name, d.color) for d in a.disciplines if d.is_active]
 
 
 def _discipline_choices(db: Any, ctx: ClubContext) -> list[Any]:
@@ -135,7 +145,9 @@ def _discipline_choices(db: Any, ctx: ClubContext) -> list[Any]:
 def _list_context(
     request: Request, db: Any, ctx: ClubContext, perms: PermissionService
 ) -> dict[str, Any]:
-    f = queries.AthleteFilter.from_params(_params(request))
+    f = queries.restrict(
+        queries.AthleteFilter.from_params(_params(request)), hidden_ui(db, ctx.actor)
+    )
     view = request.query_params.get("view", "grid")
     view = view if view in ("grid", "table") else "grid"
     try:
@@ -149,7 +161,8 @@ def _list_context(
         f.deleted = False
         stmt = svc_repo.repo.query()
     today = date.today()
-    stmt = queries.apply_filter(stmt, f, today)
+    groups = AgeGroupService(db, ctx).groups()
+    stmt = queries.apply_filter(stmt, f, today, groups)
     total = svc_repo.repo.count(stmt)
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page_no = min(page_no, pages)
@@ -173,7 +186,7 @@ def _list_context(
     return {
         "f": f,
         "view": view,
-        "athletes": [AthleteView(a, today, perms) for a in rows],
+        "athletes": [AthleteView(a, today, perms, groups) for a in rows],
         "total": total,
         "page_no": page_no,
         "pages": pages,
@@ -184,7 +197,7 @@ def _list_context(
         "club_tab": f.clubs[0] if len(f.clubs) == 1 else ("" if not f.clubs else None),
         "no_club": queries.NO_CLUB,
         "disciplines": _discipline_choices(db, ctx),
-        "age_groups": AGE_GROUPS,
+        "age_groups": groups,
         "statuses": [s.value for s in AthleteStatus],
         "attires": [a.value for a in Attire],
         "can_create": perms.decision(f"{CORE}.create") != Decision.DENY,
@@ -221,7 +234,9 @@ def athletes_export(
     ds = engine.dataset("athletes")
     if ds is None:
         raise PermissionDenied(f"{CORE}.read")
-    f = queries.AthleteFilter.from_params(_params(request))
+    f = queries.restrict(
+        queries.AthleteFilter.from_params(_params(request)), hidden_ui(db, ctx.actor)
+    )
     state = ReportState.from_dict({"filters": report_filters(f)}, ds)
     state.columns = [c.key for c in ds.columns if c.key in EXPORT_COLUMNS]
     result = engine.run(ds, state, PREVIEW_ALL)
@@ -514,7 +529,7 @@ def athlete_profile(
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
     today = date.today()
-    view = AthleteView(a, today, perms)
+    view = AthleteView(a, today, perms, AgeGroupService(db, ctx).groups())
     weights = list(svc.weight_history(a)) if view.can_weight else []
     chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
     changes = ChangeRequestService(db, ctx)
@@ -738,6 +753,63 @@ async def discipline_update(
     return redirect("/admin/disciplines", flash=("success", "athletes.flash.discipline_saved"))
 
 
+# ---- web: age groups admin tab ---------------------------------------------------------
+
+AGE_FIELDS = ("name", "min_age", "max_age", "sort_order")
+
+
+def _age_groups_page(
+    page: Any, svc: AgeGroupService, status_code: int = 200, **extra: Any
+) -> Response:
+    return page.render(
+        "athletes/age_groups.html",
+        status_code=status_code,
+        tab="age_groups",
+        items=svc.list(),
+        **{"errors": {}, "v": {}, **extra},
+    )
+
+
+@web.get("/admin/age-groups")
+def age_groups_page(page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = AgeGroupService(db, ctx)
+    response = _age_groups_page(page, svc)
+    db.commit()  # persist lazily created defaults
+    return response
+
+
+@web.post("/admin/age-groups")
+async def age_group_create(
+    request: Request, page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx
+) -> Response:
+    form = await request.form()
+    svc = AgeGroupService(db, ctx)
+    raw = {k: form.get(k) for k in AGE_FIELDS}
+    try:
+        svc.create(raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _age_groups_page(page, svc, 422, errors=exc.errors, v=raw)
+    db.commit()
+    return redirect("/admin/age-groups", flash=("success", "common.saved"))
+
+
+@web.post("/admin/age-groups/{group_id}")
+async def age_group_update(
+    group_id: str, request: Request, _admin: AdminActor, db: DbSession, ctx: ClubCtx
+) -> Response:
+    form = await request.form()
+    svc = AgeGroupService(db, ctx)
+    g = svc.repo.get(group_id)
+    try:
+        svc.update(g, {k: form.get(k) for k in AGE_FIELDS}, active=form.get("is_active") == "true")
+    except ValidationFailed:
+        db.rollback()
+        return redirect("/admin/age-groups", flash=("error", "athletes.age_groups.invalid"))
+    db.commit()
+    return redirect("/admin/age-groups", flash=("success", "common.saved"))
+
+
 # ---- web: member clubs admin tab ------------------------------------------------------
 
 CLUB_FIELDS = ("name", "short_name", "city", "color", "sort_order", "notes")
@@ -842,6 +914,8 @@ def _out(a: Athlete, perms: PermissionService, today: date) -> AthleteOut:
                     data[f] = snap.get(f)
     if perms.can_read(DOCUMENTS):
         data["has_consent_doc"] = bool(a.consent_doc_key)
+    if "disciplines" in data and not perms.actor.is_admin:
+        data["disciplines"] = sorted(d.id for d in a.disciplines if d.is_active)
     return AthleteOut.model_validate(data)
 
 
@@ -872,10 +946,12 @@ def api_list(
     size: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> AthletePage:
     perms.require(f"{CORE}.read")
-    f = queries.AthleteFilter.from_params(_params(request))
+    f = queries.restrict(
+        queries.AthleteFilter.from_params(_params(request)), hidden_ui(db, ctx.actor)
+    )
     f.deleted = False
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
-    stmt = queries.apply_filter(repo.query(), f, date.today())
+    stmt = queries.apply_filter(repo.query(), f, date.today(), AgeGroupService(db, ctx).groups())
     total = repo.count(stmt)
     rows = repo.list(stmt.limit(size).offset((page - 1) * size))
     today = date.today()
@@ -978,7 +1054,8 @@ def api_weight_add(
 @api_disciplines.get("", response_model=list[DisciplineOut])
 def api_disciplines_list(db: DbSession, ctx: ClubCtx, perms: Perms) -> list[DisciplineOut]:
     perms.require(f"{CORE}.read")
-    items = DisciplineService(db, ctx).list()
+    # Switched-off disciplines are listed for administrators only (to switch them on).
+    items = DisciplineService(db, ctx).list(active_only=not ctx.actor.is_admin)
     db.commit()
     return [DisciplineOut.model_validate(d, from_attributes=True) for d in items]
 

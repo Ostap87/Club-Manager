@@ -29,6 +29,7 @@ from app.core.i18n import get_translator
 from app.core.models import Club, User
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import resources
+from app.core.ui import hidden_ui
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -167,6 +168,7 @@ def _me(db: Session, auth: Auth, actor: ActorDep, perms: Perms) -> MeOut:
         csrf_token=auth.session.csrf_token,
         permissions={r.key: perms.level(r.key).value for r in resources.all()},
         modules=[m.name for m in registry.all() if access.is_enabled(m.name, actor.role)],
+        hidden_ui=sorted(hidden_ui(db, actor)),
     )
 
 

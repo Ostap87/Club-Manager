@@ -4,13 +4,14 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem, UiElement
 from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
 from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
+from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.seed import seed
@@ -61,6 +62,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="athletes_roster",
+            label_key="athletes.widget.roster",
             template="athletes/_widget_roster.html",
             context=widgets.roster,
             permission=f"{CORE}.read",
@@ -68,6 +70,7 @@ module = ModuleSpec(
         ),
         DashboardWidget(
             key="athletes_attention",
+            label_key="athletes.widget.attention",
             template="athletes/_widget_attention.html",
             context=widgets.attention,
             permission=f"{CORE}.read",
@@ -77,6 +80,23 @@ module = ModuleSpec(
     admin_tabs=[
         AdminTab("member_clubs", "athletes.clubs.title", "/admin/member-clubs", "shield", 45),
         AdminTab("disciplines", "athletes.disciplines.title", "/admin/disciplines", "tag", 50),
+        AdminTab("age_groups", "athletes.age_groups.title", "/admin/age-groups", "cake", 51),
+    ],
+    ui_elements=[
+        UiElement(UI_CLUB_TABS, "athletes.ui.club_tabs"),
+        UiElement(UI_FILTERS, "athletes.ui.filters"),
+        *(
+            UiElement(UI_FILTER_FIELDS[name], label, parent=UI_FILTERS)
+            for name, label in (
+                ("disciplines", "athletes.field.disciplines"),
+                ("attire", "athletes.filter.attire"),
+                ("age_groups", "athletes.filter.age_group"),
+                ("minor", "athletes.filter.minor"),
+                ("statuses", "athletes.field.status"),
+                ("weight", "athletes.filter.weight"),
+                ("consent_missing", "athletes.consent_missing"),
+            )
+        ),
     ],
     api_router=api_router,
     web_router=web_router,

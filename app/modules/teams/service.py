@@ -492,6 +492,7 @@ class TeamService:
         """Athletes the viewer may add: visible ones plus shared ones with a name, not on
         the team yet."""
         from app.modules.athletes.queries import in_age_groups
+        from app.modules.athletes.service import AgeGroupService
 
         on_team = select(TeamMember.athlete_id).where(
             TeamMember.team_id == team.id, TeamMember.deleted_at.is_(None)
@@ -514,7 +515,8 @@ class TeamService:
         if weight:
             stmt = stmt.where(Athlete.weight_class_target.ilike(f"%{weight.strip()}%"))
         if age_group:
-            stmt = stmt.where(in_age_groups([age_group], self.today))
+            groups = AgeGroupService(self.session, self.ctx).groups()
+            stmt = stmt.where(in_age_groups([age_group], self.today, groups))
         return list(self.session.scalars(stmt.order_by(Athlete.sort_name).limit(500)).unique())
 
     # ---- members --------------------------------------------------------------------
