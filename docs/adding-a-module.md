@@ -1,0 +1,332 @@
+# How to add a module
+
+This tutorial builds a small **injuries** module: a log of athletes' injuries with its own
+permission, a page in the sidebar, a section on the athlete profile, a JSON API and a
+domain event. The code below was run against the app as written. Read
+[architecture.md](architecture.md) first for the concepts (registry, tenancy, RBAC,
+events).
+
+A module is a package under `app/modules/<name>/`:
+
+```
+app/modules/injuries/
+    __init__.py          # module: ModuleSpec  (the only thing core looks at)
+    models.py            # SQLAlchemy models
+    service.py           # permissions, tenant-scoped queries, events
+    router.py            # web + /api/v1 routes, profile section context
+    templates/injuries/  # Jinja2 templates (namespaced by module name)
+    locale/uk.json       # UI strings
+    migrations/          # Alembic branch of this module
+```
+
+## 1. Model
+
+Business tables inherit `BusinessModel`, which adds `id` (ULID), `club_id`,
+`created_at/updated_at/created_by/updated_by`, `deleted_at/deleted_by`, and turns on the
+field-level audit log. Use portable SQLAlchemy types only (SQLite now, PostgreSQL later).
+
+```python
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import Date, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base, BusinessModel
+
+
+class Injury(BusinessModel, Base):
+    __tablename__ = "injury"
+
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+    occurred_on: Mapped[date] = mapped_column(Date)
+    description: Mapped[str] = mapped_column(String(300))
+    recovered_on: Mapped[date | None] = mapped_column(Date)
+```
+
+## 2. Service: permissions, tenancy, events
+
+* Declare a **resource** key; permissions are `<resource>.<action>`
+  (`athlete.injury.read`, `.create`, `.update`). Never check roles directly.
+* Subclass `TenantRepository` so every query is filtered by `club_id` and soft-deleted
+  rows are hidden. Delete / restore / purge on it are admin-only.
+* Data about athletes must also respect the **coach member-club scope**: join `Athlete`
+  and apply `scoped()`, and load the athlete through `AthleteRepository` (it raises
+  `NotFound` -> 404 for athletes the actor cannot see).
+* Publish a **domain event** with `bus.publish(session, event)`; it is dispatched only
+  after the commit.
+
+```python
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.events.bus import DomainEvent, bus
+from app.core.rbac.service import PermissionService
+from app.core.tenancy import TenantRepository
+from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import scoped
+from app.modules.athletes.service import AthleteRepository
+from app.modules.injuries.models import Injury
+
+INJURY = "athlete.injury"  # permission resource: athlete.injury.read / .create / ...
+
+
+@dataclass(frozen=True, kw_only=True)
+class InjuryRecorded(DomainEvent):
+    injury_id: str
+    athlete_id: str
+
+
+class InjuryRepository(TenantRepository[Injury]):
+    model = Injury
+
+
+class InjuryService:
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = PermissionService(session, ctx.actor)
+        self.repo = InjuryRepository(session, ctx)
+
+    def list(self, athlete_id: str | None = None) -> Sequence[Injury]:
+        self.perms.require(f"{INJURY}.read")
+        # Join the athlete so coaches only see their own member clubs.
+        stmt = scoped(self.repo.query().join(Athlete, Athlete.id == Injury.athlete_id), self.ctx)
+        if athlete_id:
+            stmt = stmt.where(Injury.athlete_id == athlete_id)
+        return self.repo.list(stmt.order_by(Injury.occurred_on.desc()))
+
+    def add(self, athlete_id: str, occurred_on: date, description: str) -> Injury:
+        self.perms.require(f"{INJURY}.create")
+        athlete = AthleteRepository(self.session, self.ctx).get(athlete_id)  # 404 if not visible
+        injury = self.repo.add(
+            Injury(athlete_id=athlete.id, occurred_on=occurred_on, description=description)
+        )
+        self.session.flush()
+        bus.publish(
+            self.session,
+            InjuryRecorded(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                injury_id=injury.id,
+                athlete_id=athlete.id,
+            ),
+        )
+        return injury
+```
+
+For *propose* support (coach edits become change requests), call
+`perms.require(..., allow_propose=True)` and, on `Decision.PROPOSE`, store a change request
+instead of writing. The existing record modules (`regalia`, `insurance`, `medical`) do
+this through `app.modules.athletes.records` and register a `change.handler` that applies
+an approved proposal; copy that pattern.
+
+## 3. Routes
+
+`api_router` is mounted under `/api/v1` (and appears in OpenAPI); `web_router` at `/`.
+Both get a module guard, so when the module is switched off for a club or role, every
+route returns 404. `PermissionDenied` is turned into 403, `NotFound` into 404 and
+`ValidationFailed` into 422 by the core. Commit in the route, after the service call.
+
+```python
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from app.core.auth.deps import ClubCtx, DbSession
+from app.core.context import ClubContext
+from app.core.web.templating import PageDep
+from app.modules.athletes.models import Athlete
+from app.modules.injuries.models import Injury
+from app.modules.injuries.service import InjuryService
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["injuries"])
+
+
+class InjuryIn(BaseModel):
+    athlete_id: str
+    occurred_on: date
+    description: str = Field(min_length=1, max_length=300)
+
+
+class InjuryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    athlete_id: str
+    occurred_on: date
+    description: str
+    recovered_on: date | None
+
+
+@api.get("/injuries", response_model=list[InjuryOut])
+def list_injuries(db: DbSession, ctx: ClubCtx, athlete_id: str | None = None) -> Sequence[Injury]:
+    return InjuryService(db, ctx).list(athlete_id)
+
+
+@api.post("/injuries", response_model=InjuryOut, status_code=201)
+def create_injury(body: InjuryIn, db: DbSession, ctx: ClubCtx) -> Injury:
+    injury = InjuryService(db, ctx).add(body.athlete_id, body.occurred_on, body.description)
+    db.commit()
+    return injury
+
+
+@web.get("/injuries")
+def injuries_page(page: PageDep, db: DbSession, ctx: ClubCtx) -> Any:
+    return page.render("injuries/list.html", injuries=InjuryService(db, ctx).list())
+
+
+def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
+    return {"injuries": InjuryService(session, ctx).list(athlete.id)}
+```
+
+## 4. Templates and strings
+
+Templates live under `templates/<module>/` and extend `core/layout.html`. Never hardcode
+text: use `_("key")`, and ship the keys in `locale/uk.json` (English later means adding
+`locale/en.json`). A profile section template receives its data as `ctx`.
+
+```html+jinja
+{% extends "core/layout.html" %}
+
+{% block title %}{{ _("injuries.page.title") }}{% endblock %}
+{% block heading %}{{ _("injuries.page.title") }}{% endblock %}
+
+{% block content %}
+<div class="card p-5">
+  {% for i in injuries %}
+  <p>{{ fmt_date(i.occurred_on) }} · {{ i.description }}</p>
+  {% else %}
+  <p class="text-muted">{{ _("injuries.empty") }}</p>
+  {% endfor %}
+</div>
+{% endblock %}
+```
+
+```html+jinja
+{% for i in ctx.injuries %}
+<p class="text-sm">{{ fmt_date(i.occurred_on) }} · {{ i.description }}</p>
+{% else %}
+<p class="text-sm text-muted">{{ _("injuries.empty") }}</p>
+{% endfor %}
+```
+
+```json
+{
+  "module.injuries": "Травми",
+  "nav.injuries": "Травми",
+  "perm.athlete.injury": "Травми спортсменів",
+  "injuries.section": "Травми",
+  "injuries.page.title": "Травми",
+  "injuries.empty": "Травм не записано"
+}
+```
+
+## 5. Register the module
+
+```python
+"""Injuries: a log of athletes' injuries with a profile section and a JSON API."""
+
+from pathlib import Path
+
+from app.core.modules.registry import ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import ProfileSection
+from app.modules.injuries.router import api, profile_context, web
+from app.modules.injuries.service import INJURY
+
+module = ModuleSpec(
+    name="injuries",
+    label_key="module.injuries",
+    package_dir=Path(__file__).parent,
+    resources=[Resource(INJURY, "perm.athlete.injury", "injuries")],
+    nav=[NavItem("nav.injuries", "/injuries", "heart", f"{INJURY}.read", order=90)],
+    api_router=api,
+    web_router=web,
+    models="app.modules.injuries.models",
+    depends_on=["athletes"],
+    extensions={
+        "athlete.profile_section": [
+            ProfileSection(
+                key="injuries",
+                label_key="injuries.section",
+                template="injuries/_section.html",
+                context=profile_context,
+                resource=INJURY,
+                icon="heart",
+                order=90,
+            )
+        ],
+    },
+)
+```
+
+* `resources` adds a row to the permission matrix (*Administration → Permissions*); coaches
+  start at **none**.
+* `nav` shows "Травми" in the sidebar only to users who can read the resource.
+* `extensions` contributes to named extension points. Available points:
+  `athlete.profile_section`, `athlete.timeline`, `athlete.header_badges`,
+  `athlete.sheet_section` (printable sheet), `report.dataset` / `report.extension`
+  (report builder columns and filters; also makes fields shareable between clubs),
+  `change.handler`, `tournament.registration_check`. See the dataclasses in
+  `app/modules/athletes/extensions.py`, `app/core/reports.py` and
+  `app/core/changes/handlers.py`.
+* Optional: `widgets` (dashboard), `admin_tabs`, `seed` (demo data for `seed-demo`),
+  `on_startup` (e.g. `bus.subscribe(InjuryRecorded, notify)`).
+
+## 6. Enable it and create the migration
+
+Add the dotted path to `DEFAULT_MODULES` in `app/core/config.py` (or set
+`GARDA_MODULES` to a comma-separated list), then:
+
+```bash
+uv run python -m app.cli db upgrade                                   # bring the DB to head first
+uv run python -m app.cli db revision -m "injuries initial" --module injuries
+```
+
+The first revision of a module starts its own Alembic branch labelled with the module
+name. Before committing it:
+
+* rename the file and `revision` to `injuries_0001` (project convention);
+* set `depends_on` to the migration that creates the tables you reference: here the
+  table has a foreign key to `athlete`, so use `("athletes_0001",)` instead of the
+  generated `"core_0001"`;
+* run `uv run ruff format .`.
+
+Then `uv run python -m app.cli db upgrade` creates the table. Migrations must work from
+an empty database: run `db upgrade` on a fresh `GARDA_DATA_DIR` to check.
+
+## 7. Tests
+
+Add API tests under `tests/api/` with the existing fixtures (`admin_client`,
+`coach_client`, `seed`) and `set_level(...)` to grant coach levels. At minimum cover:
+admin can create and list; a coach with *none* gets 403; a coach with *read* cannot
+create; a coach does not see athletes outside their member clubs; with the module
+switched off the routes return 404.
+
+## Checklist
+
+- [ ] every table inherits `BusinessModel`; every query goes through a `TenantRepository`
+- [ ] athlete data is limited with `scoped()` / `AthleteRepository`
+- [ ] permissions are strings on a declared `Resource`; no role checks
+- [ ] no hardcoded UI text; keys in `locale/uk.json`
+- [ ] files go through `app.core.storage` and authorized endpoints only
+- [ ] events for things other modules may care about
+- [ ] migration branch with correct `depends_on`; works from scratch
+- [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
