@@ -1,0 +1,34 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("auth.2fa.admin_title") }}{% endblock %}
+{% block heading %}{{ _("auth.2fa.admin_title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.admin_hint") }}</p>{% endblock %}
+{% block content %}
+<div class="card overflow-x-auto">
+  {% if users %}
+  <table class="table w-full">
+    <thead><tr><th>{{ _("auth.2fa.col_user") }}</th><th>{{ _("auth.login.username") }}</th><th>{{ _("auth.2fa.col_status") }}</th><th></th></tr></thead>
+    <tbody>
+    {% for u, can_reset in users %}
+      <tr>
+        <td>{{ u.display_name }}</td>
+        <td class="font-mono text-sm">{{ u.username }}</td>
+        <td>{% if u.totp_enabled %}<span class="badge badge-success">{{ _("auth.2fa.enabled_badge") }}</span>{% else %}<span class="badge badge-muted">{{ _("auth.2fa.disabled_badge") }}</span>{% endif %}</td>
+        <td class="text-right">
+          {% if u.totp_enabled and can_reset %}
+          <form method="post" action="/admin/2fa/{{ u.id }}/reset" x-data @submit="if (!confirm($el.dataset.confirm)) $event.preventDefault()" data-confirm="{{ _('auth.2fa.reset_confirm', name=u.display_name) }}">
+            {{ csrf() }}
+            <button type="submit" class="btn btn-ghost text-sm">{{ icon("restore", "size-4") }}<span>{{ _("auth.2fa.reset") }}</span></button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="p-6 text-sm text-ink-500">{{ _("auth.2fa.no_users") }}</p>
+  {% endif %}
+</div>
+{% endblock %}

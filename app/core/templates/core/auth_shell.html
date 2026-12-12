@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{# Standalone page frame for steps before a full session (2FA code, forced 2FA setup). #}
+{% block body %}
+<main id="main" class="grid min-h-full place-items-center px-4 py-12">
+  <div class="w-full max-w-xl">
+    <div class="mb-6 text-center">
+      <h1 class="text-gradient text-2xl font-bold tracking-tight">{% block heading %}{% endblock %}</h1>
+      {% block subheading %}{% endblock %}
+    </div>
+    {% block content %}{% endblock %}
+  </div>
+</main>
+{% endblock %}

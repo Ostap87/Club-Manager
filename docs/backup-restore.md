@@ -18,8 +18,14 @@ amd64 or arm64.
 Not included, on purpose:
 
 - `backups/` itself (no backups inside backups).
-- `.secret_key`. It only signs short-lived login/CSRF tokens. A restored instance works
-  with its own key; users just sign in again.
+- `.secret_key`. It signs login/CSRF tokens and is the key from which the encryption key
+  of two-factor (TOTP) secrets is derived. A restored instance with a different key works,
+  users sign in again, but **two-factor authentication of every user who enabled it stops
+  accepting app codes**: those users sign in with one of their recovery codes and set 2FA
+  up again, or an admin resets it (page `/admin/2fa`, or
+  `python -m app.cli reset-2fa --username <name>`). To avoid that, copy `data/.secret_key`
+  (or keep the same `GARDA_SECRET_KEY`) to the new installation yourself and store it as
+  carefully as the backups.
 - `restore-previous-*` folders (see below).
 
 > A backup contains **all personal data** of the club, including documents. Store copies

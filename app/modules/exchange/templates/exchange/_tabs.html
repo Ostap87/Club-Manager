@@ -1,0 +1,5 @@
+{% from "core/partials/_icons.html" import icon %}
+<nav class="tabs mb-6" aria-label="{{ _('exchange.title') }}">
+  {% if can_export %}<a href="/exchange/export" class="tab{% if tab == 'export' %} tab-active{% endif %}"{% if tab == 'export' %} aria-current="page"{% endif %}>{{ icon("download", "size-4") }}{{ _("exchange.tab.export") }}</a>{% endif %}
+  <a href="/exchange/import" class="tab{% if tab == 'import' %} tab-active{% endif %}"{% if tab == 'import' %} aria-current="page"{% endif %}>{{ icon("upload", "size-4") }}{{ _("exchange.tab.import") }}</a>
+</nav>

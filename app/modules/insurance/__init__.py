@@ -11,6 +11,7 @@ from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.competitions.service import RegistrationCheck
+from app.modules.insurance.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.insurance.reports import EXTENSION
 from app.modules.insurance.router import api, expiry_widget, profile_context, web
 from app.modules.insurance.seed import seed
@@ -58,6 +59,7 @@ module = ModuleSpec(
             )
         ],
         "report.extension": [EXTENSION],
+        "exchange.field_handler": [EXCHANGE_HANDLER],
         "athlete.profile_section": [
             ProfileSection(
                 key="insurance",

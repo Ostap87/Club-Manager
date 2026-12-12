@@ -22,7 +22,15 @@ PRE_SESSION_COOKIE = "garda_pre"
 CSRF_HEADER = "X-CSRF-Token"
 CSRF_FIELD = "csrf_token"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-CSRF_EXEMPT_JSON_PATHS = frozenset({"/api/v1/auth/login"})
+# JSON-only POSTs reachable before a full session exists (login, 2FA code, forced setup).
+CSRF_EXEMPT_JSON_PATHS = frozenset(
+    {
+        "/api/v1/auth/login",
+        "/api/v1/auth/2fa/verify",
+        "/api/v1/auth/2fa/setup",
+        "/api/v1/auth/2fa/confirm",
+    }
+)
 
 
 class NotAuthenticated(Exception):

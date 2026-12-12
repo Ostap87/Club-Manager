@@ -124,6 +124,9 @@ instead of `latest`; `edge` follows the `main` branch.
 
 ## Synology DS925+ (Container Manager)
 
+A more detailed checklist-style guide (NAS user, folder layout under `/volume1/docker`,
+HTTPS, updates) is in [synology.md](synology.md).
+
 The DS925+ has an AMD Ryzen CPU, so it uses the `linux/amd64` image. The steps are for
 DSM 7.2 with **Container Manager** installed from the Package Center; labels can differ
 slightly between DSM versions.
@@ -301,8 +304,10 @@ Because all state is in `data/`, moving is "copy the folder, start the app":
 1. On the old host make a final backup and stop the app
    (`docker compose stop app`, or stop uvicorn).
 2. Copy the whole `data/` directory to the new host (`rsync -a`, a USB disk, Hyper
-   Backup restore...). Include the hidden `.secret_key` file if you want existing
-   sessions to stay valid; without it users simply sign in again.
+   Backup restore...). Include the hidden `.secret_key` file (or keep the same
+   `GARDA_SECRET_KEY`): without it users sign in again and two-factor authentication
+   stops accepting app codes until each user signs in with a recovery code or an admin
+   resets 2FA (see [backup-restore.md](backup-restore.md#what-is-in-a-backup)).
 3. On the new host fix ownership for Docker (`chown -R <PUID>:<PGID> data`).
 4. Start the app there. Migrations run on start (Docker) or with
    `python -m app.cli db upgrade` (no Docker).

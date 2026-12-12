@@ -24,6 +24,7 @@ DEFAULT_MODULES = [
     "app.modules.medical",
     "app.modules.profiles",
     "app.modules.notifications",
+    "app.modules.exchange",
     "app.modules.teams",
 ]
 
@@ -54,6 +55,8 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
     api_docs_enabled: bool = True
+    # When true, an admin without 2FA must set it up right after the password step.
+    require_2fa_for_admins: bool = False
 
     # Uploads
     max_upload_mb: int = 15

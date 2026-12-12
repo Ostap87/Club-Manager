@@ -6,7 +6,17 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, SoftDeleteMixin, TimestampMixin, utcnow
@@ -30,7 +40,9 @@ class Club(IdMixin, TimestampMixin, Base):
 class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "user"
     __audited__ = True
-    __audit_exclude__ = frozenset({"password_hash", "totp_secret", "last_login_at"})
+    __audit_exclude__ = frozenset(
+        {"password_hash", "totp_secret", "totp_last_step", "last_login_at"}
+    )
 
     username: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(200))
@@ -38,8 +50,16 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_superadmin: Mapped[bool] = mapped_column(Boolean, default=False)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
-    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Fernet token (encrypted with a key derived from the app secret), never the raw secret.
+    # About 140 characters. SQLite does not enforce VARCHAR lengths and widening the column
+    # there would rebuild "user" (and cascade-delete its children, see core_0003), so the
+    # declared length grows only on PostgreSQL.
+    totp_secret: Mapped[str | None] = mapped_column(
+        String(64).with_variant(String(255), "postgresql"), nullable=True
+    )
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Last accepted TOTP time step: a code is accepted only for a later step (no replay).
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
     updated_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
@@ -53,6 +73,19 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
             if m.club_id == club_id:
                 return Role(m.role)
         return None
+
+
+class RecoveryCode(IdMixin, Base):
+    """One-time 2FA recovery code. Only the Argon2 hash is stored."""
+
+    __tablename__ = "user_recovery_code"
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class UserClub(Base):

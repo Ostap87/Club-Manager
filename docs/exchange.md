@@ -1,0 +1,150 @@
+# Data exchange between installations (`.gce` packages)
+
+The `exchange` module moves athlete data from one Garda installation to another as a
+single file. No cloud, server-to-server link or internet connection is involved: the
+file travels on a USB stick, a messenger or e-mail, and the receiving side decides
+row by row what to take.
+
+Typical use: a federation coach sends the national-team candidates to the team doctor's
+installation, or a club that is merging into another hands over its athletes.
+
+Menu: **Обмін даними** (`/exchange`, nav order 90). Admin tab: **Адміністрування →
+Обмін даними** (`/admin/exchange`: installation id and import history).
+
+## Permissions
+
+Resource `exchange` (levels none / read / write; there is no "propose" level because a
+package is not a single record):
+
+| Action | Admin | Coach |
+|--------|-------|-------|
+| Open the pages, see presets | yes | `read` or `write` |
+| Export a package | yes | `write` (the resource is exportable) |
+| Import a package | yes | `write` |
+
+The exchange permission only opens the door. **What** can be exported and imported is
+decided by the ordinary permissions of each data group:
+
+- Export offers only the athletes the user can see (coach: own member clubs) and only the
+  columns the user can read (the same list as the report builder and club sharing).
+- Import writes each data group through that module's regular service, with the user's
+  level for that group: `write` applies, `propose` creates a change request for an
+  admin, `none` skips the group. A coach files new athletes only into their own member
+  clubs.
+
+## Export
+
+1. Choose athletes (search, member club and discipline filters, "select all").
+2. Choose fields. Fields marked **імпорт** can be written by the receiving installation;
+   the others (age, attendance, results, fees, ...) travel as formatted reference values
+   and are shown on import, but never written.
+3. Choose file categories you can read: photos, consent scans, medical and insurance
+   scans.
+4. Optionally save the selection of fields and files as a personal **preset**.
+5. Set a passphrase (at least 10 characters) and download `garda-exchange-<club>-<time>.gce`.
+
+**Encryption is mandatory** when the package contains identity documents, consent,
+medical or insurance data, or any scan. Photos and plain fields (name, birth date,
+contacts, belts) may be sent unencrypted. Send the passphrase through a different
+channel than the file.
+
+API: `GET /api/v1/exchange/fields`, `GET /api/v1/exchange/athletes`,
+`POST /api/v1/exchange/export` (JSON body, returns the file), presets under
+`/api/v1/exchange/presets`.
+
+Every export is audited (`export`, entity `exchange`): number of athletes and files,
+whether it was encrypted and which fields and file categories were included. Values are
+never written to the audit log or the application log.
+
+## Import
+
+1. Upload the `.gce` file (and the passphrase if it is encrypted). Nothing is written
+   yet: the package is checked and parked on the server for one hour, encrypted with a
+   key derived from the app secret and a one-time token.
+2. The preview lists every athlete in the package:
+   - **Новий**: no match; default action *create*.
+   - **Уже є**: matched to a visible athlete, either through an earlier import of the
+     same athlete from the same installation (link table) or by last name + first name +
+     birth date; default action *update*. For each data group it shows the current and
+     incoming values.
+   - **Помилка**: the package has no name or birth date for the row; it can only be
+     skipped.
+   Data groups the user may not write, or whose module is switched off here, are marked
+   and skipped.
+3. Choose the member club for new athletes, the fields to update on existing athletes
+   (new athletes get every field the user may write), and the action per row.
+4. **Імпортувати**. Each row is applied in its own savepoint: a failing row does not
+   undo the others. The result shows created / updated / proposed / skipped / errors.
+
+Re-importing an updated package from the same installation updates the same athletes
+(link table `exchange_link`), even after they were renamed. An unchanged value is not
+written twice; a medical certificate or insurance policy with the same expiry date is
+not added again; a belt or rank that is already current is skipped.
+
+API: `POST /api/v1/exchange/import/preview` (multipart `file` + `passphrase`) returns a
+token and the preview; `POST /api/v1/exchange/import/commit` with
+`{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`.
+
+Every import is audited (`import`, entity `exchange`) and listed in the admin tab.
+
+## Package format (version 1)
+
+A `.gce` file is a zip archive, optionally wrapped in an encryption envelope.
+
+```
+manifest.json     format "garda-exchange", format_version 1, encrypted flag,
+                  source installation {id, name}, exporter, created_at, columns
+                  (key + label), file categories, counts, entries {name: sha256}
+athletes.json     [{source_id, values: {column: formatted text},
+                    data: {handler key: raw values}, files: {handler: {category: path}}}]
+files/00001.jpg   photos and scans (JPEG or PDF only)
+```
+
+Encrypted envelope: `GCE1` magic, 2-byte header length, a JSON header (scrypt
+parameters, salt, nonce) and the zip encrypted with AES-256-GCM; the key is derived
+from the passphrase with scrypt (n=2^15, r=8, p=1); the magic and header are
+authenticated data, so a modified header or body is rejected.
+
+Checks on import: entry names must match the fixed layout (no paths, no `..`, no
+directories; prevents zip-slip), no duplicates, at most 5000 entries, total unpacked
+size at most four times `GARDA_EXCHANGE_MAX_PACKAGE_MB`, compression ratio at most
+200:1 (zip bombs), SHA-256 of every entry against the manifest (tampering), a known
+format version, and scrypt parameters within safe bounds (an attacker cannot make the
+server spend unbounded memory).
+
+## Installation id
+
+Each database gets a ULID on first use (`exchange_installation`). It is written into
+every package and is how the receiving side recognises athletes it imported before. It
+is shown in the admin tab. A restored backup keeps the id; a fresh database gets a new
+one.
+
+## Settings
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `GARDA_EXCHANGE_MAX_PACKAGE_MB` | `200` | Largest package accepted for import. |
+
+## For module authors: `exchange.field_handler`
+
+A module makes its data exchangeable by contributing `FieldHandler` objects
+(`app/modules/exchange/extensions.py`) to the extension point `exchange.field_handler`:
+
+```python
+ModuleSpec(
+    ...,
+    extensions={"exchange.field_handler": [HANDLER]},
+)
+```
+
+A handler names the permission resource it reads and writes, the report column keys it
+can import, optional file categories, and four callables: `export` (raw values and
+files of one athlete), `preview` (current vs incoming rows), `apply` (write through the
+module's own service, returning applied / proposed / skipped / error) and `writable`.
+Handlers of modules that are switched off for the club, or not installed, are skipped.
+Importing `app.modules.exchange.extensions` does not load the exchange module itself,
+so a module can ship its handler whether or not `exchange` is installed.
+
+Handlers shipped: athletes (core fields + photo, contacts, consent + scan, identity
+document), regalia (current belt and sport ranks), medical (current certificate + scan)
+and insurance (latest policy + scan).

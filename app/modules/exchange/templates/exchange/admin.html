@@ -1,0 +1,36 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("exchange.admin.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<section class="card mb-6 p-5" aria-labelledby="x-inst">
+  <h2 id="x-inst" class="card-title mb-2">{{ icon("server", "size-5") }}{{ _("exchange.admin.installation") }}</h2>
+  <p class="font-mono text-sm" data-installation>{{ installation.id }}</p>
+  <p class="field-hint mt-1">{{ _("exchange.admin.installation_hint") }}</p>
+</section>
+<section class="card overflow-hidden" aria-labelledby="x-hist">
+  <h2 id="x-hist" class="card-title px-5 pt-5">{{ icon("history", "size-5") }}{{ _("exchange.admin.history") }}</h2>
+  {% if history %}
+  <div class="overflow-x-auto">
+    <table class="table mt-3">
+      <thead><tr>
+        <th>{{ _("exchange.admin.when") }}</th><th>{{ _("exchange.admin.source") }}</th><th>{{ _("exchange.admin.file") }}</th><th>{{ _("exchange.admin.result") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for r in history %}
+        <tr>
+          <td class="tabular-nums">{{ r.created_at.strftime("%d.%m.%Y %H:%M") }}</td>
+          <td>{{ r.source_name }}{% if r.exporter_name %} · {{ r.exporter_name }}{% endif %}<div class="font-mono text-xs text-ink-500 dark:text-ink-400">{{ r.source_installation_id }}</div></td>
+          <td>{{ r.file_name }}{% if r.encrypted %} {{ icon("lock", "size-3.5") }}{% endif %}</td>
+          <td class="text-sm">{% for k in ("created", "updated", "proposed", "skipped", "errors") %}{% if r.counts.get(k) %}<span class="mr-2">{{ _("exchange.count." ~ k) }}: {{ r.counts[k] }}</span>{% endif %}{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="px-5 pt-2 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.admin.history_empty") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

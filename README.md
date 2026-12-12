@@ -10,7 +10,9 @@ in one `data/` directory. UI in Ukrainian (all strings go through i18n catalogs)
 
 Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, RBAC) ·
 [how to add a module](docs/adding-a-module.md) · [deployment](docs/deployment.md)
-(PC, Synology, VPS + Caddy) · [backup and restore](docs/backup-restore.md).
+(PC, Synology, VPS + Caddy) · [Synology step by step](docs/synology.md) ·
+[backup and restore](docs/backup-restore.md) · [data exchange](docs/exchange.md) ·
+[release checklist](docs/release-checklist.md).
 
 ## Features
 
@@ -39,11 +41,14 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   table, save templates and download CSV (Excel-friendly, formula-injection safe).
 - **Sharing between clubs:** a coach shares chosen athletes and chosen fields with other
   member clubs (read-only); CSV export and import move data between installations.
+- **Data exchange between installations:** encrypted `.gce` packages with chosen
+  athletes, fields and scans; preview with duplicates and diffs before import (below).
+- **Two-factor authentication** (TOTP app codes + recovery codes) for every user,
+  optionally required for admins (below).
 - **Printable A4 athlete sheet** and **CSV import** (below), **backups**, Docker images
   for amd64 / arm64.
 
-Planned: Telegram / email reminders, user profiles and coach cards (in progress), then
-Phase 2 (see [Phase 2](#phase-2-extension-points)).
+Planned: Phase 2 (see [Phase 2](#phase-2-extension-points)).
 
 ## Quick start (no Docker)
 
@@ -169,6 +174,36 @@ Coaches; a coach edits only their own profile. Athlete profiles get a "Coaches"
 section. Permissions: `coach` (cards), `profile` (other users' contacts). API:
 `/api/v1/profiles/me`, `/api/v1/coaches`, `/api/v1/coach-assignments`.
 
+## Two-factor authentication
+
+Any user turns on 2FA at `/account/2fa` (linked from the password page): scan the QR
+code (generated locally, no internet needed) with an authenticator app, confirm with a
+6-digit code and save the 10 one-time recovery codes (shown once, "download as .txt").
+After the password the login asks for the app code (one time step of tolerance, a code
+works once) or a recovery code; failed codes count towards the normal login lockout and
+a half-finished login expires after 5 minutes. Disabling needs the password and a code;
+new recovery codes need a current app code. `GARDA_REQUIRE_2FA_FOR_ADMINS=true` makes
+admins set it up right after signing in. Resets: the super-admin for anyone, a club
+admin for non-admin users of the club (`/admin/2fa`), and
+`python -m app.cli reset-2fa --username NAME` for a locked-out super-admin. Secrets are
+stored encrypted with a key derived from the app secret key: keep `data/.secret_key`
+when moving (see [backup-restore.md](docs/backup-restore.md#what-is-in-a-backup)). API:
+`/api/v1/auth/2fa` (status, setup, confirm, verify, recovery-codes, disable, users).
+
+## Data exchange
+
+"Обмін даними" (`/exchange`) sends athletes to another installation as one file:
+choose athletes, fields (the sharing vocabulary, only what you can read) and scans,
+optionally save the choice as a preset, set a passphrase (mandatory for documents,
+medical and insurance data and scans) and download a `.gce` package. The receiving side
+uploads it, sees new athletes, possible duplicates (earlier import of the same athlete,
+or name + birth date) with a field-by-field diff, picks create / update / skip per row
+and the member club for new athletes, and imports through the normal permissions
+(`write` applies, `propose` creates change requests). Permission `exchange`: read = see
+the page, write = export and import. Package format, checks and the
+`exchange.field_handler` extension point: [docs/exchange.md](docs/exchange.md). API:
+`/api/v1/exchange`.
+
 ## Notifications
 
 Reminder rules (`/notifications/rules`) send, at a chosen time, reminders about
@@ -196,7 +231,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run pytest                              # unit + API tests
 uv run playwright install chromium         # once
-uv run pytest -m e2e tests/e2e             # browser smoke tests (login, athlete, result, import)
+uv run pytest -m e2e tests/e2e             # browser smoke tests (login, 2FA, athlete, result, import)
 python scripts/tailwind.py watch
 ```
 
