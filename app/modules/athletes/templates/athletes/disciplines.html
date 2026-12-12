@@ -40,7 +40,7 @@
     <span>{{ _("athletes.disciplines.active") }}</span><span class="sr-only">{{ _("common.actions") }}</span>
   </div>
   {% for d in items %}
-  <form method="post" action="/admin/disciplines/{{ d.id }}" class="grid items-center gap-3 px-5 py-3 md:grid-cols-[minmax(0,2fr)_10.5rem_12rem_5.5rem_7rem_auto]{% if not d.is_active %} opacity-60{% endif %}">
+  <form method="post" action="/admin/disciplines/{{ d.id }}" class="grid items-center gap-3 px-5 py-3 xl:grid-cols-[minmax(0,2fr)_10.5rem_12rem_5.5rem_7rem_auto]{% if not d.is_active %} opacity-60{% endif %}">
     {{ csrf() }}
     {{ row_fields(d, "d-" ~ d.id) }}
     <label class="flex items-center gap-2 text-sm">
@@ -56,7 +56,7 @@
 
 <section class="card mt-6 p-5" aria-labelledby="new-d">
   <h2 id="new-d" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("athletes.disciplines.add") }}</h2>
-  <form method="post" action="/admin/disciplines" class="grid items-start gap-3 md:grid-cols-[minmax(0,2fr)_10.5rem_12rem_5.5rem_auto]">
+  <form method="post" action="/admin/disciplines" class="grid items-start gap-3 xl:grid-cols-[minmax(0,2fr)_10.5rem_12rem_5.5rem_auto]">
     {{ csrf() }}
     {{ row_fields(none, "new") }}
     <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>

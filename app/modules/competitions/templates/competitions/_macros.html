@@ -106,7 +106,8 @@
 {%- endmacro %}
 
 {% macro summary_stats(s) -%}
-<dl class="grid grid-cols-3 gap-3 sm:grid-cols-6">
+<div class="@container">
+<dl class="grid grid-cols-3 gap-3 @xl:grid-cols-6">
   {% for p, n in ((1, s.gold), (2, s.silver), (3, s.bronze)) %}
   <div class="stat"><dt class="stat-label flex items-center gap-1.5">{{ medal(p) }}{{ _("competitions.place_short." ~ p) }}</dt><dd class="stat-value">{{ n }}</dd></div>
   {% endfor %}
@@ -114,6 +115,7 @@
   <div class="stat"><dt class="stat-label">{{ _("competitions.stat.record") }}</dt><dd class="stat-value">{{ s.wins }}–{{ s.losses }}</dd></div>
   <div class="stat"><dt class="stat-label">{{ _("competitions.stat.win_rate") }}</dt><dd class="stat-value">{% if s.win_rate is not none %}{{ s.win_rate }}%{% else %}—{% endif %}</dd></div>
 </dl>
+</div>
 {% if s.wins %}
 <p class="mt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("competitions.stat.by_method", sub=s.by_method["submission"], pts=s.by_method["points"], ko=s.by_method["ko"]) }}</p>
 {% endif %}

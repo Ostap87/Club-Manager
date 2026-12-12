@@ -39,7 +39,7 @@
     <label class="label" for="f-to">{{ _("common.date_to") }}</label>
     <input class="input" id="f-to" type="date" name="date_to" value="{{ f.date_to or '' }}">
   </div>
-  <div class="flex items-end gap-2">
+  <div class="flex flex-wrap items-end gap-2">
     <button class="btn btn-primary flex-1" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
     <a class="btn btn-ghost" href="/admin/audit">{{ _("common.reset") }}</a>
   </div>

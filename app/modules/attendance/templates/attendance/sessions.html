@@ -29,7 +29,7 @@
     <label class="label" for="f-to">{{ _("attendance.sessions.to") }}</label>
     <input class="input tabular-nums" id="f-to" type="date" name="to" value="{{ f.date_to.isoformat() if f.date_to else '' }}">
   </div>
-  <div class="flex items-end gap-2">
+  <div class="flex flex-wrap items-end gap-2">
     <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
     {% if actor.is_admin %}
     <a class="btn btn-ghost btn-sm" href="/attendance/sessions?deleted={{ '' if f.deleted else '1' }}">{{ icon("trash", "size-4") }}{{ _("attendance.sessions.deleted") if not f.deleted else _("attendance.sessions.active") }}</a>
