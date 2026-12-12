@@ -1,0 +1,502 @@
+"""Competition services: tournaments, registrations and results."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.events.bus import DomainEvent, bus
+from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.tenancy import TenantRepository
+from app.modules.athletes.models import Athlete
+from app.modules.athletes.records import Cleaner, RecordService
+from app.modules.athletes.service import AthleteRepository, DisciplineService
+from app.modules.competitions.models import (
+    Registration,
+    RegistrationStatus,
+    Result,
+    Tournament,
+    TournamentLevel,
+)
+from app.modules.sport.service import FederationService, RankService
+
+TOURNAMENT = "tournament"
+RESULTS = "athlete.results"
+REGISTRATION_CHECK = "tournament.registration_check"
+PLACES = ("1", "2", "3", "0")
+MEDAL_COLORS = {1: "amber", 2: "slate", 3: "orange", 0: "muted"}
+MAX_FIGHTS = 100
+
+
+@dataclass(frozen=True, kw_only=True)
+class AthleteRegistered(DomainEvent):
+    """An athlete was entered into a tournament."""
+
+    athlete_id: str
+    tournament_id: str
+    registration_id: str
+    starts_on: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class ResultAdded(DomainEvent):
+    """A competition result was recorded for an athlete."""
+
+    athlete_id: str
+    result_id: str
+    tournament_id: str | None
+    event_date: str
+    place: int
+
+
+# ---- extension point: registration checks ---------------------------------------------
+
+
+@dataclass(frozen=True)
+class RegistrationCheck:
+    """Contributed by other modules (e.g. insurance) to warn about a registration.
+
+    ``check(session, ctx, athlete, tournament)`` returns i18n keys of warnings; it must
+    not block the registration, only inform the coach.
+    """
+
+    resource: str  # read permission needed for the warning to be shown
+    check: Callable[[Session, ClubContext, Athlete, Tournament], list[str]]
+
+
+def registration_warnings(
+    session: Session, ctx: ClubContext, perms: PermissionService, athlete: Athlete, t: Tournament
+) -> list[str]:
+    access = ModuleAccess(session, ctx.club_id)
+    out: list[str] = []
+    for module, item in registry.extensions(REGISTRATION_CHECK):
+        if not access.is_enabled(module, ctx.actor.role) or not perms.can_read(item.resource):
+            continue
+        out.extend(item.check(session, ctx, athlete, t))
+    return out
+
+
+# ---- tournaments ----------------------------------------------------------------------
+
+
+class TournamentRepository(TenantRepository[Tournament]):
+    model = Tournament
+
+
+class TournamentService:
+    fields = (
+        "name",
+        "starts_on",
+        "ends_on",
+        "location",
+        "organizer",
+        "federation_id",
+        "level",
+        "registration_deadline",
+        "url",
+        "notes",
+    )
+
+    def __init__(
+        self, session: Session, ctx: ClubContext, perms: PermissionService | None = None
+    ) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms or PermissionService(session, ctx.actor)
+        self.repo = TournamentRepository(session, ctx)
+        self.athletes = AthleteRepository(session, ctx)
+
+    # ---- queries ----------------------------------------------------------------------
+
+    def can_write(self) -> bool:
+        return self.perms.decision(f"{TOURNAMENT}.create") == Decision.ALLOW
+
+    def list(self, *, upcoming: bool | None = None, today: date | None = None) -> list[Tournament]:
+        today = today or date.today()
+        stmt = self.repo.query()
+        last_day = func.coalesce(Tournament.ends_on, Tournament.starts_on)
+        if upcoming is True:
+            stmt = stmt.where(last_day >= today).order_by(Tournament.starts_on, Tournament.name)
+        elif upcoming is False:
+            stmt = stmt.where(last_day < today).order_by(Tournament.starts_on.desc())
+        else:
+            stmt = stmt.order_by(Tournament.starts_on.desc())
+        return list(self.repo.list(stmt))
+
+    def get(self, tournament_id: str) -> Tournament:
+        return self.repo.get(tournament_id)
+
+    def _visible_ids(self) -> Select[Any]:
+        return self.athletes.query().with_only_columns(Athlete.id)
+
+    def registrations(self, t: Tournament) -> list[Registration]:
+        stmt = (
+            select(Registration)
+            .join(Athlete, Athlete.id == Registration.athlete_id)
+            .where(
+                Registration.club_id == self.ctx.club_id,
+                Registration.deleted_at.is_(None),
+                Registration.tournament_id == t.id,
+                Registration.athlete_id.in_(self._visible_ids()),
+            )
+            .order_by(Athlete.sort_name)
+        )
+        return list(self.session.scalars(stmt))
+
+    def results(self, t: Tournament) -> list[Result]:
+        stmt = (
+            select(Result)
+            .join(Athlete, Athlete.id == Result.athlete_id)
+            .where(
+                Result.club_id == self.ctx.club_id,
+                Result.deleted_at.is_(None),
+                Result.tournament_id == t.id,
+                Result.athlete_id.in_(self._visible_ids()),
+            )
+            .order_by(Result.place == 0, Result.place, Athlete.sort_name)
+        )
+        return list(self.session.scalars(stmt))
+
+    def registration_counts(self, ids: Iterable[str]) -> dict[str, int]:
+        ids = list(ids)
+        if not ids:
+            return {}
+        rows = self.session.execute(
+            select(Registration.tournament_id, func.count())
+            .where(
+                Registration.club_id == self.ctx.club_id,
+                Registration.deleted_at.is_(None),
+                Registration.status != RegistrationStatus.WITHDRAWN.value,
+                Registration.tournament_id.in_(ids),
+                Registration.athlete_id.in_(self._visible_ids()),
+            )
+            .group_by(Registration.tournament_id)
+        ).all()
+        return {tid: int(n) for tid, n in rows}
+
+    # ---- writes -----------------------------------------------------------------------
+
+    def clean(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+        c = Cleaner(raw, "competitions")
+        feds = {f.id for f in FederationService(self.session, self.ctx).list()}
+        values = {
+            "name": c.text("name", 200, required=True),
+            "starts_on": c.day("starts_on", required=True),
+            "ends_on": c.day("ends_on"),
+            "location": c.text("location", 200),
+            "organizer": c.text("organizer", 200),
+            "federation_id": c.choice("federation_id", feds),
+            "level": c.choice("level", [x.value for x in TournamentLevel])
+            or TournamentLevel.REGIONAL.value,
+            "registration_deadline": c.day("registration_deadline"),
+            "url": c.text("url", 300),
+            "notes": c.long_text("notes", 4000),
+        }
+        start, end = values["starts_on"], values["ends_on"]
+        if start and end and end < start:
+            c.error("ends_on", "competitions.error.ends_before_start")
+        url = values["url"]
+        if url and not url.lower().startswith(("http://", "https://")):
+            c.error("url", "competitions.error.url")
+        c.done()
+        return values
+
+    def create(self, raw: Mapping[str, Any]) -> Tournament:
+        self.perms.require(f"{TOURNAMENT}.create")
+        obj = self.repo.add(Tournament(**self.clean(raw)))
+        self.session.flush()
+        return obj
+
+    def update(self, obj: Tournament, raw: Mapping[str, Any]) -> Tournament:
+        self.perms.require(f"{TOURNAMENT}.update")
+        self.repo.update(obj, self.clean(raw))
+        self.session.flush()
+        return obj
+
+    def delete(self, obj: Tournament) -> None:
+        if not self.ctx.actor.is_admin:
+            raise PermissionDenied(f"{TOURNAMENT}.delete")
+        self.repo.soft_delete(obj)
+
+    def snapshot(self, obj: Tournament) -> dict[str, Any]:
+        return {f: getattr(obj, f) for f in self.fields}
+
+
+# ---- registrations --------------------------------------------------------------------
+
+
+class RegistrationService(RecordService[Registration]):
+    model = Registration
+    resource = RESULTS
+    entity_type = "tournament_registration"
+    fields = ("tournament_id", "discipline_id", "weight_class", "age_category", "status", "notes")
+    order_by = (Registration.created_at.desc(),)
+
+    def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
+        c = Cleaner(raw, "competitions")
+        tournaments = {t.id for t in TournamentService(self.session, self.ctx, self.perms).list()}
+        disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
+        values = {
+            "tournament_id": c.choice("tournament_id", tournaments, required=True),
+            "discipline_id": c.choice("discipline_id", disciplines),
+            "weight_class": c.text("weight_class", 60),
+            "age_category": c.text("age_category", 60),
+            "status": c.choice("status", [s.value for s in RegistrationStatus])
+            or RegistrationStatus.REGISTERED.value,
+            "notes": c.text("notes", 1000),
+        }
+        c.done()
+        return values
+
+    def for_athlete(self, athlete: Athlete) -> list[Registration]:
+        items = super().for_athlete(athlete)
+        return sorted(items, key=lambda r: r.tournament.starts_on, reverse=True)
+
+    def insert(self, athlete: Athlete, values: Mapping[str, Any]) -> Registration:
+        dup = self.session.scalar(
+            self.repo.query().where(
+                Registration.athlete_id == athlete.id,
+                Registration.tournament_id == values["tournament_id"],
+                Registration.discipline_id.is_(None)
+                if values.get("discipline_id") is None
+                else Registration.discipline_id == values["discipline_id"],
+            )
+        )
+        if dup is not None:
+            raise ValidationFailed({"tournament_id": "competitions.error.duplicate"})
+        return super().insert(athlete, values)
+
+    def after_create(self, obj: Registration, athlete: Athlete) -> None:
+        bus.publish(
+            self.session,
+            AthleteRegistered(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                athlete_id=athlete.id,
+                tournament_id=obj.tournament_id,
+                registration_id=obj.id,
+                starts_on=obj.tournament.starts_on.isoformat(),
+            ),
+        )
+
+
+# ---- results --------------------------------------------------------------------------
+
+
+class ResultService(RecordService[Result]):
+    model = Result
+    resource = RESULTS
+    entity_type = "competition_result"
+    fields = (
+        "tournament_id",
+        "event_name",
+        "event_date",
+        "location",
+        "discipline_id",
+        "weight_class",
+        "age_category",
+        "rank_id",
+        "place",
+        "fights",
+        "wins",
+        "losses",
+        "wins_submission",
+        "wins_points",
+        "wins_ko",
+        "notes",
+    )
+    order_by = (Result.event_date.desc(), Result.created_at.desc())
+
+    def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
+        c = Cleaner(raw, "competitions")
+        today = date.today()
+        tournaments = {
+            t.id: t for t in TournamentService(self.session, self.ctx, self.perms).list()
+        }
+        disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
+        ranks = set(RankService(self.session, self.ctx).by_id())
+        tid = c.choice("tournament_id", set(tournaments))
+        t = tournaments.get(tid) if tid else None
+        name = c.text("event_name", 200) or (t.name if t else None)
+        if not name:
+            c.error("event_name", "athletes.error.required")
+        event_date = c.day("event_date", not_future=today) or (t.starts_on if t else None)
+        if event_date is None:
+            c.error("event_date", "athletes.error.required")
+        elif event_date > today:
+            c.error("event_date", "athletes.error.future")
+        counts = {
+            k: c.integer(k, 0, MAX_FIGHTS, default=0) or 0
+            for k in ("fights", "wins", "losses", "wins_submission", "wins_points", "wins_ko")
+        }
+        if counts["wins"] + counts["losses"] > counts["fights"]:
+            if counts["fights"] == 0:
+                counts["fights"] = counts["wins"] + counts["losses"]
+            else:
+                c.error("fights", "competitions.error.fights")
+        if counts["wins_submission"] + counts["wins_points"] + counts["wins_ko"] > counts["wins"]:
+            c.error("wins", "competitions.error.win_methods")
+        values = {
+            "tournament_id": tid,
+            "event_name": name,
+            "event_date": event_date,
+            "location": c.text("location", 200) or (t.location if t else None),
+            "discipline_id": c.choice("discipline_id", disciplines),
+            "weight_class": c.text("weight_class", 60),
+            "age_category": c.text("age_category", 60),
+            "rank_id": c.choice("rank_id", ranks),
+            "place": int(c.choice("place", PLACES) or 0),
+            **counts,
+            "notes": c.text("notes", 1000),
+        }
+        c.done()
+        return values
+
+    def after_create(self, obj: Result, athlete: Athlete) -> None:
+        bus.publish(
+            self.session,
+            ResultAdded(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                athlete_id=athlete.id,
+                result_id=obj.id,
+                tournament_id=obj.tournament_id,
+                event_date=obj.event_date.isoformat(),
+                place=obj.place,
+            ),
+        )
+
+    def visible(self) -> Select[tuple[Result]]:
+        """All results of athletes visible to the actor."""
+        ids = self.athletes.query().with_only_columns(Athlete.id)
+        return self.repo.query().where(Result.athlete_id.in_(ids))
+
+
+def registration_service(session: Session, ctx: ClubContext) -> RegistrationService:
+    return RegistrationService(session, ctx, PermissionService(session, ctx.actor))
+
+
+def result_service(session: Session, ctx: ClubContext) -> ResultService:
+    return ResultService(session, ctx, PermissionService(session, ctx.actor))
+
+
+# ---- statistics -----------------------------------------------------------------------
+
+
+@dataclass
+class MedalSummary:
+    gold: int = 0
+    silver: int = 0
+    bronze: int = 0
+    participated: int = 0
+    fights: int = 0
+    wins: int = 0
+    losses: int = 0
+    by_method: Counter[str] = field(default_factory=Counter)
+
+    @property
+    def medals(self) -> int:
+        return self.gold + self.silver + self.bronze
+
+    @property
+    def events(self) -> int:
+        return self.medals + self.participated
+
+    @property
+    def win_rate(self) -> int | None:
+        decided = self.wins + self.losses
+        return round(100 * self.wins / decided) if decided else None
+
+
+def summarize(results: Iterable[Result]) -> MedalSummary:
+    s = MedalSummary()
+    for r in results:
+        if r.place == 1:
+            s.gold += 1
+        elif r.place == 2:
+            s.silver += 1
+        elif r.place == 3:
+            s.bronze += 1
+        else:
+            s.participated += 1
+        s.fights += r.fights
+        s.wins += r.wins
+        s.losses += r.losses
+        s.by_method.update(
+            {"submission": r.wins_submission, "points": r.wins_points, "ko": r.wins_ko}
+        )
+    return s
+
+
+@dataclass(frozen=True)
+class YearBar:
+    year: int
+    gold: int
+    silver: int
+    bronze: int
+    other: int
+
+    @property
+    def total(self) -> int:
+        return self.gold + self.silver + self.bronze + self.other
+
+
+def medals_by_year(results: Sequence[Result]) -> list[YearBar]:
+    """Per-year stacked counts for the medals chart, without gaps between years."""
+    if not results:
+        return []
+    years: dict[int, Counter[int]] = {}
+    for r in results:
+        years.setdefault(r.event_date.year, Counter())[r.place if r.place in (1, 2, 3) else 0] += 1
+    lo, hi = min(years), max(years)
+    lo = max(lo, hi - 9)  # at most ten bars
+    return [
+        YearBar(
+            y,
+            years.get(y, Counter())[1],
+            years.get(y, Counter())[2],
+            years.get(y, Counter())[3],
+            years.get(y, Counter())[0],
+        )
+        for y in range(lo, hi + 1)
+    ]
+
+
+# ---- change-request formatters --------------------------------------------------------
+
+
+def tournament_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:
+    try:
+        return TournamentRepository(session, ctx).get(str(value), include_deleted=True).name
+    except Exception:
+        return str(value)
+
+
+def place_label(_s: Session, _c: ClubContext, value: Any, t: Any) -> str:
+    return str(t.gettext(f"competitions.place.{value}"))
+
+
+def status_label(_s: Session, _c: ClubContext, value: Any, t: Any) -> str:
+    return str(t.gettext(f"competitions.status.{value}"))
+
+
+def rank_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:
+    rank = RankService(session, ctx).by_id().get(str(value))
+    return rank.name if rank else str(value)
+
+
+def discipline_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:
+    for d in DisciplineService(session, ctx).list():
+        if d.id == value:
+            return str(d.name)
+    return str(value)

@@ -1,0 +1,144 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("sport.weights.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("sport.weights.hint") }}</p>
+
+{% if report %}
+<div class="card mb-4 p-4" role="status">
+  <p class="flex items-center gap-2 text-sm font-medium">{{ icon("check", "size-4 text-emerald-600") }}{{ _("sport.weights.imported", created=report.created, updated=report.updated) }}</p>
+  {% if report.errors %}
+  <p class="mt-2 text-sm text-rose-600 dark:text-rose-400">{{ ngettext("sport.weights.import_errors", report.errors|length) }}</p>
+  <ul class="mt-1 max-h-40 overflow-auto text-xs text-ink-500">
+    {% for line, err in report.errors[:50] %}{% set f, key = err.split(": ", 1) %}<li>{{ _("sport.weights.line", line=line) }} — {{ f }}: {{ _(key) }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="mb-4 flex flex-wrap items-end gap-3">
+  <form method="get" class="flex flex-wrap items-end gap-3">
+    <div>
+      <label class="label" for="flt-d">{{ _("sport.field.discipline") }}</label>
+      <select class="input" id="flt-d" name="discipline" onchange="this.form.submit()">
+        <option value="">{{ _("common.all") }}</option>
+        {% for d in disciplines %}<option value="{{ d.id }}"{% if discipline == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="flt-f">{{ _("sport.field.federation") }}</label>
+      <select class="input" id="flt-f" name="federation" onchange="this.form.submit()">
+        <option value="">{{ _("common.all") }}</option>
+        {% for f in federations %}<option value="{{ f.id }}"{% if federation == f.id %} selected{% endif %}>{{ f.short_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <noscript><button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}</button></noscript>
+  </form>
+  <div class="ml-auto flex flex-wrap gap-2">
+    <a class="btn btn-secondary" href="/admin/weight-categories/export.csv">{{ icon("download", "size-4") }}{{ _("sport.weights.export") }}</a>
+    <form method="post" action="/admin/weight-categories/import" enctype="multipart/form-data" class="flex items-center gap-2" x-data="{ name: '' }">
+      {{ csrf() }}
+      <label class="btn btn-secondary cursor-pointer">
+        {{ icon("upload", "size-4") }}<span x-text="name || {{ _('sport.weights.choose_csv')|tojson }}">{{ _("sport.weights.choose_csv") }}</span>
+        <input type="file" name="file" accept=".csv,text/csv" class="sr-only" required @change="name = $event.target.files[0]?.name || ''">
+      </label>
+      <button class="btn btn-primary" type="submit" :disabled="!name">{{ _("sport.weights.import") }}</button>
+    </form>
+  </div>
+</div>
+{{ field_error(errors, "file") }}
+
+<div class="card overflow-x-auto p-0">
+  <table class="table w-full text-sm">
+    <thead><tr>
+      <th>{{ _("sport.field.discipline") }}</th><th>{{ _("sport.field.federation") }}</th>
+      <th>{{ _("athletes.field.sex") }}</th><th>{{ _("sport.weights.age_group") }}</th>
+      <th>{{ _("athletes.disciplines.attire") }}</th><th>{{ _("sport.weights.name") }}</th>
+      <th class="text-right">{{ _("sport.weights.range") }}</th><th class="sr-only">{{ _("common.actions") }}</th>
+    </tr></thead>
+    <tbody>
+    {% for w in items %}
+    <tr>
+      <td>{% if w.discipline %}<span class="chip chip-{{ w.discipline.color }}">{{ w.discipline.name }}</span>{% else %}—{% endif %}</td>
+      <td>{{ w.federation.short_name if w.federation else "—" }}</td>
+      <td>{{ _("athletes.sex." ~ w.sex) if w.sex else "—" }}</td>
+      <td>{{ w.age_group or "—" }}</td>
+      <td>{{ _("athletes.attire." ~ w.attire) if w.attire else "—" }}</td>
+      <td class="font-medium">{{ w.name }}</td>
+      <td class="text-right tabular-nums">{% if w.min_kg is not none and w.max_kg is not none %}{{ w.min_kg }}–{{ w.max_kg }}{% elif w.max_kg is not none %}≤ {{ w.max_kg }}{% elif w.min_kg is not none %}&gt; {{ w.min_kg }}{% else %}—{% endif %} {{ _("athletes.unit.kg") }}</td>
+      <td class="text-right">
+        <form method="post" action="/admin/weight-categories/{{ w.id }}/delete" data-confirm="{{ _('sport.weights.delete_confirm') }}">
+          {{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" title="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}<span class="sr-only">{{ _("common.delete") }}</span></button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8"><div class="empty-state">{{ icon("scale") }}<p>{{ _("sport.weights.empty") }}</p></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<section class="card mt-6 p-5" aria-labelledby="new-w">
+  <h2 id="new-w" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("sport.weights.add") }}</h2>
+  <form method="post" action="/admin/weight-categories" class="grid items-end gap-3 md:grid-cols-4 lg:grid-cols-[repeat(5,minmax(0,1fr))_6rem_6rem_8rem]">
+    {{ csrf() }}
+    <div>
+      <label class="label" for="w-d">{{ _("sport.field.discipline") }}</label>
+      <select class="input" id="w-d" name="discipline">
+        <option value="">—</option>
+        {% for d in disciplines %}<option value="{{ d.id }}"{% if (v.get('discipline') or discipline) == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="w-f">{{ _("sport.field.federation") }}</label>
+      <select class="input" id="w-f" name="federation">
+        <option value="">—</option>
+        {% for f in federations %}<option value="{{ f.id }}"{% if (v.get('federation') or federation) == f.id %} selected{% endif %}>{{ f.short_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="w-s">{{ _("athletes.field.sex") }}</label>
+      <select class="input" id="w-s" name="sex">
+        <option value="">—</option>
+        {% for s in sexes %}<option value="{{ s }}"{% if v.get('sex') == s %} selected{% endif %}>{{ _("athletes.sex." ~ s) }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="w-a">{{ _("sport.weights.age_group") }}</label>
+      <input class="input" id="w-a" name="age_group" maxlength="60" value="{{ v.get('age_group') or '' }}" placeholder="{{ _('sport.weights.age_group_ph') }}">
+    </div>
+    <div>
+      <label class="label" for="w-n">{{ _("sport.weights.name") }}</label>
+      <input class="input" id="w-n" name="name" maxlength="60" required value="{{ v.get('name') or '' }}" placeholder="{{ _('sport.weights.name_ph') }}">
+    </div>
+    <div>
+      <label class="label" for="w-min">{{ _("sport.weights.min") }}</label>
+      <input class="input tabular-nums" id="w-min" name="min_kg" inputmode="decimal" value="{{ v.get('min_kg') or '' }}">
+    </div>
+    <div>
+      <label class="label" for="w-max">{{ _("sport.weights.max") }}</label>
+      <input class="input tabular-nums" id="w-max" name="max_kg" inputmode="decimal" value="{{ v.get('max_kg') or '' }}">
+    </div>
+    <div>
+      <label class="label" for="w-at">{{ _("athletes.disciplines.attire") }}</label>
+      <select class="input" id="w-at" name="attire">
+        <option value="">—</option>
+        {% for a in attires %}<option value="{{ a }}"{% if v.get('attire') == a %} selected{% endif %}>{{ _("athletes.attire." ~ a) }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    <div class="md:col-span-4 lg:col-span-4">{% for k in ["discipline", "federation", "sex", "age_group", "attire", "name", "min_kg", "max_kg"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+  </form>
+</section>
+
+<details class="card mt-6 p-5">
+  <summary class="card-title cursor-pointer">{{ icon("info", "size-5") }}{{ _("sport.weights.format_title") }}</summary>
+  <p class="mt-3 text-sm text-ink-500">{{ _("sport.weights.format_hint") }}</p>
+  <pre class="mt-3 overflow-x-auto rounded-xl bg-black/[0.04] p-3 text-xs dark:bg-white/[0.05]">{{ _("sport.weights.format_example") }}</pre>
+</details>
+{% endblock %}

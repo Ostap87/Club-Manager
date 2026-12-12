@@ -1,0 +1,66 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "competitions/_macros.html" import tournament_fields, level_badge with context %}
+{% set c = {"federations": federations, "levels": levels} %}
+
+{% macro row(t, past) -%}
+<a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+  <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-black/[0.035] py-1.5 text-center dark:bg-white/[0.05]{% if past %} opacity-70{% endif %}">
+    <span class="text-lg font-semibold leading-none tabular-nums">{{ t.starts_on.day }}</span>
+    <span class="text-[11px] uppercase text-ink-500 dark:text-ink-400">{{ _("competitions.month_short." ~ t.starts_on.month) }}</span>
+  </div>
+  <div class="min-w-0 flex-1">
+    <p class="truncate font-medium">{{ t.name }}</p>
+    <p class="truncate text-sm text-ink-500 dark:text-ink-400">
+      {{ [t.location, t.federation.short_name if t.federation else none, t.organizer]|select|join(" · ") or fmt_date(t.starts_on) }}
+    </p>
+  </div>
+  {{ level_badge(t.level) }}
+  {% if not past %}
+    {% set days = (t.starts_on - today).days %}
+    <span class="hidden w-28 text-right text-sm tabular-nums text-ink-500 sm:inline">{% if days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", days) }}{% endif %}</span>
+  {% else %}
+    <span class="hidden w-28 text-right text-sm tabular-nums text-ink-500 sm:inline">{{ fmt_date(t.starts_on) }}</span>
+  {% endif %}
+  <span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ counts.get(t.id, 0) }}</span>
+</a>
+{%- endmacro %}
+
+{% block title %}{{ _("nav.tournaments") }}{% endblock %}
+{% block heading %}{{ _("nav.tournaments") }}{% endblock %}
+{% block subheading %}{{ _("competitions.tournaments.hint") }}{% endblock %}
+{% block actions %}
+{% if can_write %}<a href="#new-t" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<section aria-labelledby="up-h">
+  <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
+  <div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
+    {% for t in upcoming %}{{ row(t, false) }}{% else %}
+    <div class="empty-state">{{ icon("calendar") }}<p>{{ _("competitions.tournaments.empty_upcoming") }}</p></div>
+    {% endfor %}
+  </div>
+</section>
+
+{% if past %}
+<section class="mt-8" aria-labelledby="past-h">
+  <h2 id="past-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("history", "size-4") }}{{ _("competitions.tournaments.past") }}</h2>
+  <div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
+    {% for t in past %}{{ row(t, true) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if can_write %}
+<section class="card mt-8 p-5" aria-labelledby="new-t">
+  <h2 id="new-t" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("competitions.tournaments.add") }}</h2>
+  <form method="post" action="/tournaments" class="grid gap-3">
+    {{ csrf() }}
+    {{ tournament_fields(none, v, c, "new") }}
+    <div>{% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "notes"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+    <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

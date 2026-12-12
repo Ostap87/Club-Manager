@@ -1,0 +1,232 @@
+{# Regalia section. ctx: current [CurrentRank], awards, titles, rank_groups [(scale, ranks)],
+   known_scales, disciplines, federations, kinds, decision / edit_decision, is_belt. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "athletes/_belt.html" import belt %}
+
+{% macro scale_label(s) -%}{% if s in ctx.known_scales %}{{ _("sport.scale." ~ s) }}{% else %}{{ s }}{% endif %}{%- endmacro %}
+
+{% macro award_fields(r, prefix) -%}
+<div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
+  <div>
+    <label class="label" for="{{ prefix }}-rank">{{ _("regalia.field.rank_id") }}</label>
+    <select class="input" id="{{ prefix }}-rank" name="rank_id" required>
+      {% for s, ranks in ctx.rank_groups %}
+      <optgroup label="{{ scale_label(s) }}">
+        {% for k in ranks %}<option value="{{ k.id }}"{% if r and r.rank_id == k.id %} selected{% endif %}>{{ k.name }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-stripes">{{ _("regalia.field.stripes") }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-stripes" name="stripes" type="number" min="0" max="10" value="{{ r.stripes if r else 0 }}">
+  </div>
+</div>
+<div class="grid gap-3 sm:grid-cols-3">
+  <div>
+    <label class="label" for="{{ prefix }}-on">{{ _("regalia.field.awarded_on") }}</label>
+    <input class="input" id="{{ prefix }}-on" name="awarded_on" type="date" max="{{ today }}" value="{{ r.awarded_on if r else today }}" required>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-disc">{{ _("regalia.field.discipline_id") }}</label>
+    <select class="input" id="{{ prefix }}-disc" name="discipline_id">
+      <option value="">—</option>
+      {% for d in ctx.disciplines %}<option value="{{ d.id }}"{% if r and r.discipline_id == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-fed">{{ _("regalia.field.federation_id") }}</label>
+    <select class="input" id="{{ prefix }}-fed" name="federation_id">
+      <option value="">—</option>
+      {% for f in ctx.federations %}<option value="{{ f.id }}"{% if r and r.federation_id == f.id %} selected{% endif %}>{{ f.short_name }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<div class="grid gap-3 sm:grid-cols-3">
+  <div>
+    <label class="label" for="{{ prefix }}-by">{{ _("regalia.field.awarded_by") }}</label>
+    <input class="input" id="{{ prefix }}-by" name="awarded_by" maxlength="120" value="{{ (r.awarded_by if r else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-cert">{{ _("regalia.field.certificate_no") }}</label>
+    <input class="input" id="{{ prefix }}-cert" name="certificate_no" maxlength="60" value="{{ (r.certificate_no if r else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-notes">{{ _("regalia.field.notes") }}</label>
+    <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="1000" value="{{ (r.notes if r else '') or '' }}">
+  </div>
+</div>
+<p class="field-hint mt-0">{{ _("regalia.form.hint") }}</p>
+{%- endmacro %}
+
+{% macro title_fields(x, prefix) -%}
+<div class="grid gap-3 sm:grid-cols-[1fr_2fr]">
+  <div>
+    <label class="label" for="{{ prefix }}-kind">{{ _("regalia.field.kind") }}</label>
+    <select class="input" id="{{ prefix }}-kind" name="kind">
+      {% for k in ctx.kinds %}<option value="{{ k }}"{% if x and x.kind == k %} selected{% endif %}>{{ _("regalia.kind." ~ k) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-name">{{ _("regalia.field.name") }}</label>
+    <input class="input" id="{{ prefix }}-name" name="name" maxlength="200" value="{{ (x.name if x else '') or '' }}" required>
+  </div>
+</div>
+<div class="grid gap-3 sm:grid-cols-4">
+  <div>
+    <label class="label" for="{{ prefix }}-disc">{{ _("regalia.field.discipline_id") }}</label>
+    <select class="input" id="{{ prefix }}-disc" name="discipline_id">
+      <option value="">—</option>
+      {% for d in ctx.disciplines %}<option value="{{ d.id }}"{% if x and x.discipline_id == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-on">{{ _("regalia.field.awarded_on") }}</label>
+    <input class="input" id="{{ prefix }}-on" name="awarded_on" type="date" max="{{ today }}" value="{{ (x.awarded_on if x else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-issuer">{{ _("regalia.field.issuer") }}</label>
+    <input class="input" id="{{ prefix }}-issuer" name="issuer" maxlength="200" value="{{ (x.issuer if x else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-tnotes">{{ _("regalia.field.notes") }}</label>
+    <input class="input" id="{{ prefix }}-tnotes" name="notes" maxlength="1000" value="{{ (x.notes if x else '') or '' }}">
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro edit_controls(path, obj, decision) -%}
+{% if decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+{%- endmacro %}
+
+{# ---- current ranks ---- #}
+{% if ctx.current %}
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  {% for c in ctx.current %}
+  <div class="rounded-2xl bg-black/[0.025] p-4 ring-1 ring-black/5 dark:bg-white/[0.04] dark:ring-white/8">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">
+        {% if c.is_belt %}{{ scale_label(c.rank.scale) }}{% else %}{{ c.award.discipline.name if c.award.discipline else scale_label(c.rank.scale) }}{% endif %}
+      </span>
+      {% if c.award.federation %}<span class="pill">{{ c.award.federation.short_name }}</span>{% endif %}
+    </div>
+    <div class="mt-3 flex items-center gap-3">
+      {% if c.is_belt %}{{ belt(c.rank.color, c.stripes, "lg") }}{% else %}<span class="grid size-10 place-items-center rounded-xl chip-{{ c.rank.color }} ring-1">{{ icon("star", "size-5") }}</span>{% endif %}
+      <div class="min-w-0">
+        <p class="truncate font-semibold">{{ c.rank.name }}</p>
+        {% if c.is_belt and c.stripes %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ ngettext("regalia.stripes_n", c.stripes) }}</p>{% endif %}
+      </div>
+    </div>
+    <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
+      <div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("regalia.since") }}</dt><dd class="tabular-nums">{{ fmt_date(c.since) }}</dd></div>
+      {% if c.stripe_since %}<div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("regalia.stripe_since") }}</dt><dd class="tabular-nums">{{ fmt_date(c.stripe_since) }}</dd></div>{% endif %}
+    </dl>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state py-6">{{ icon("star") }}<p>{{ _("regalia.empty") }}</p></div>
+{% endif %}
+
+{# ---- award history ---- #}
+{% if ctx.awards %}
+<h3 class="mb-2 mt-6 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("regalia.history") }}</h3>
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r in ctx.awards %}
+  <li>
+    <details class="group">
+      <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
+        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.awarded_on.isoformat() }}">{{ fmt_date(r.awarded_on) }}</time>
+        {% if ctx.is_belt(r.rank) %}{{ belt(r.rank.color, r.stripes) }}{% else %}<span class="chip chip-{{ r.rank.color }}">{{ r.rank.label }}</span>{% endif %}
+        <span class="min-w-0 flex-1 truncate text-sm">{{ r.rank.name }}{% if r.discipline %} · {{ r.discipline.name }}{% endif %}{% if r.awarded_by %} · {{ r.awarded_by }}{% endif %}</span>
+        {% if r.certificate_no %}<span class="hidden text-xs text-ink-500 sm:inline">№ {{ r.certificate_no }}</span>{% endif %}
+        {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+      </summary>
+      {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/ranks/{{ r.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+        {{ csrf() }}
+        {{ award_fields(r, "ra-" ~ r.id) }}
+        <div class="flex flex-wrap items-center gap-2">
+          {{ edit_controls("ranks", r, ctx.edit_decision) }}
+          <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if actor.is_admin %}
+      <form method="post" action="/athletes/{{ a.id }}/ranks/{{ r.id }}/delete" data-confirm="{{ _('regalia.delete_confirm') }}" class="mb-3 text-right print:hidden">
+        {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% endif %}
+      {% if r.notes %}<p class="mb-2 text-sm text-ink-500">{{ r.notes }}</p>{% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if ctx.decision != "deny" and not a.deleted_at %}
+<details class="mt-3 print:hidden">
+  <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("regalia.add_rank") }}</summary>
+  <form method="post" action="/athletes/{{ a.id }}/ranks" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+    {{ csrf() }}
+    {{ award_fields(none, "ra-new") }}
+    <div class="flex flex-wrap items-center gap-2">
+      {{ edit_controls("ranks", none, ctx.decision) }}
+      <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    </div>
+  </form>
+</details>
+{% endif %}
+
+{# ---- titles ---- #}
+<h3 class="mb-2 mt-6 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("trophy", "size-4") }}{{ _("regalia.titles") }}</h3>
+{% if ctx.titles %}
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for x in ctx.titles %}
+  <li>
+    <details class="group">
+      <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
+        <span class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400">{% if x.awarded_on %}{{ fmt_date(x.awarded_on) }}{% else %}—{% endif %}</span>
+        <span class="badge {% if x.kind == 'title' %}badge-warning{% else %}badge-muted{% endif %}">{{ _("regalia.kind." ~ x.kind) }}</span>
+        <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ x.name }}</span>
+        {% if x.issuer %}<span class="hidden truncate text-xs text-ink-500 sm:inline">{{ x.issuer }}</span>{% endif %}
+        {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+      </summary>
+      {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/titles/{{ x.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+        {{ csrf() }}
+        {{ title_fields(x, "rt-" ~ x.id) }}
+        <div class="flex flex-wrap items-center gap-2">
+          {{ edit_controls("titles", x, ctx.edit_decision) }}
+          <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if actor.is_admin %}
+      <form method="post" action="/athletes/{{ a.id }}/titles/{{ x.id }}/delete" data-confirm="{{ _('regalia.delete_confirm') }}" class="mb-3 text-right print:hidden">
+        {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% endif %}
+      {% if x.notes %}<p class="mb-2 text-sm text-ink-500">{{ x.notes }}</p>{% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("regalia.titles_empty") }}</p>
+{% endif %}
+
+{% if ctx.decision != "deny" and not a.deleted_at %}
+<details class="mt-3 print:hidden">
+  <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("regalia.add_title") }}</summary>
+  <form method="post" action="/athletes/{{ a.id }}/titles" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+    {{ csrf() }}
+    {{ title_fields(none, "rt-new") }}
+    <div class="flex flex-wrap items-center gap-2">
+      {{ edit_controls("titles", none, ctx.decision) }}
+      <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    </div>
+  </form>
+</details>
+{% endif %}

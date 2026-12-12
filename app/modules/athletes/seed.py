@@ -64,7 +64,7 @@ def _identity(a: Athlete, rng: random.Random, today: date, minor: bool) -> None:
     if rng.random() < 0.25:
         return
     if minor and a.birth_date and rng.random() < 0.8:
-        a.birth_cert_series = "I-" + rng.choice(["КВ", "ХА", "ЛВ"])  # noqa: RUF001
+        a.birth_cert_series = "I-" + rng.choice(["КВ", "ХА", "ЛВ"])
         a.birth_cert_number = f"{rng.randint(100000, 999999)}"
         a.birth_cert_issued_by = "Демо-відділ ДРАЦС"
         a.birth_cert_issued_on = a.birth_date + timedelta(days=rng.randint(5, 40))
@@ -76,7 +76,7 @@ def _identity(a: Athlete, rng: random.Random, today: date, minor: bool) -> None:
             a.id_doc_issued_by = str(rng.randint(1000, 9999))
         else:
             a.id_doc_type = IdDocType.PASSPORT_BOOK.value
-            a.id_doc_series = rng.choice(["КВ", "МЕ", "НС"])  # noqa: RUF001
+            a.id_doc_series = rng.choice(["КВ", "МЕ", "НС"])
             a.id_doc_number = f"{rng.randint(100000, 999999)}"
             a.id_doc_issued_by = "Демо-районний відділ"
         issued = today - timedelta(days=rng.randint(100, 3000))
@@ -94,7 +94,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     from faker import Faker
 
     fake = Faker("uk_UA")
-    rng = random.Random()  # noqa: S311 - demo data
+    rng = random.Random()
     storage = current_storage()
     disciplines = list(DisciplineService(db, ctx).list(active_only=True))
     today = date.today()

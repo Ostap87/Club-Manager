@@ -1,0 +1,24 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("shield", "size-5") }}{{ _("insurance.widget.title") }}</h2>
+  <a href="/insurance" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+</div>
+{% if ctx.rows %}
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r in ctx.rows %}
+  <li>
+    <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ r.a.full_name }}</span>
+        <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ r.policy.provider }} · {{ fmt_date(r.policy.valid_until) }}</span>
+      </span>
+      <span class="badge {% if r.days < 0 %}badge-danger{% else %}badge-warning{% endif %} tabular-nums">{% if r.days >= 0 %}{{ ngettext("insurance.days_left", r.days) }}{% else %}{{ _("insurance.status.expired") }}{% endif %}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if ctx.more %}<p class="mt-2 text-xs text-ink-500">{{ _("insurance.widget.more", count=ctx.more) }}</p>{% endif %}
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("insurance.widget.none", days=ctx.days) }}</p>
+{% endif %}
+{% if ctx.missing %}<a href="/insurance?status=none" class="mt-3 inline-flex text-xs font-medium text-ink-500 hover:underline dark:text-ink-400">{{ _("insurance.widget.missing", count=ctx.missing) }}</a>{% endif %}

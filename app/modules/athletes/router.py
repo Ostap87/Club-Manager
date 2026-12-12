@@ -35,7 +35,16 @@ from app.modules.athletes.domain import (
     format_phone,
     is_minor,
 )
-from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    HEADER_BADGES,
+    PROFILE_SECTION,
+    TIMELINE,
+    HeaderBadge,
+    HeaderBadgeProvider,
+    ProfileSection,
+    TimelineEntry,
+    TimelineProvider,
+)
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire, IdDocType, Sex
 from app.modules.athletes.reports import EXPORT_COLUMNS, report_filters
 from app.modules.athletes.schemas import (
@@ -422,17 +431,73 @@ async def athlete_update(
 # ---- web: profile ---------------------------------------------------------------------
 
 
-def _sections(db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete) -> list[Any]:
+def _visible(db: Any, ctx: ClubContext, perms: PermissionService, point: str) -> list[Any]:
     access = ModuleAccess(db, ctx.club_id)
-    out = []
-    for module, item in registry.extensions(PROFILE_SECTION):
-        if (
-            isinstance(item, ProfileSection)
-            and access.is_enabled(module, ctx.actor.role)
-            and perms.can_read(item.resource)
-        ):
-            out.append((item, item.context(db, ctx, a)))
+    return [
+        item
+        for module, item in registry.extensions(point)
+        if access.is_enabled(module, ctx.actor.role) and perms.can_read(item.resource)
+    ]
+
+
+def _sections(db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete) -> list[Any]:
+    out = [
+        (item, item.context(db, ctx, a))
+        for item in _visible(db, ctx, perms, PROFILE_SECTION)
+        if isinstance(item, ProfileSection)
+    ]
     return sorted(out, key=lambda x: x[0].order)
+
+
+def _header_badges(
+    db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete
+) -> list[HeaderBadge]:
+    out: list[HeaderBadge] = []
+    for item in _visible(db, ctx, perms, HEADER_BADGES):
+        if isinstance(item, HeaderBadgeProvider):
+            out.extend(item.badges(db, ctx, a))
+    return out
+
+
+TIMELINE_LIMIT = 40
+
+
+def _timeline(
+    db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete, t: Any, weights: list[Any]
+) -> list[TimelineEntry]:
+    entries: list[TimelineEntry] = []
+    for item in _visible(db, ctx, perms, TIMELINE):
+        if isinstance(item, TimelineProvider):
+            entries.extend(item.entries(db, ctx, a, t))
+    if a.joined_date:
+        entries.append(
+            TimelineEntry(
+                a.joined_date,
+                "joined",
+                t.gettext("athletes.timeline.joined"),
+                icon="star",
+                color="violet",
+            )
+        )
+    # Weigh-ins: only the first one of each month keeps the timeline readable.
+    seen: set[tuple[int, int]] = set()
+    for w in weights:
+        key = (w.measured_on.year, w.measured_on.month)
+        if key in seen:
+            continue
+        seen.add(key)
+        entries.append(
+            TimelineEntry(
+                w.measured_on,
+                "weight",
+                t.gettext("athletes.kg", value=w.weight_kg),
+                w.note or "",
+                icon="scale",
+                color="sky",
+            )
+        )
+    entries.sort(key=lambda e: e.on, reverse=True)
+    return entries[:TIMELINE_LIMIT]
 
 
 @web.get("/athletes/{athlete_id}")
@@ -481,6 +546,8 @@ def athlete_profile(
         pending=[changes.view(cr, page.t) for cr in pending],
         history=history,
         sections=_sections(db, ctx, perms, a),
+        header_badges=_header_badges(db, ctx, perms, a),
+        timeline=_timeline(db, ctx, perms, a, page.t, weights),
         today=today.isoformat(),
     )
 

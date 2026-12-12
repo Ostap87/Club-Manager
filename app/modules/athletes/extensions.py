@@ -3,12 +3,19 @@
 ``athlete.profile_section``: other modules (regalia, results, attendance, documents...)
 contribute a section to the one-page athlete profile without the athletes module
 knowing about them.
+
+``athlete.timeline``: modules contribute dated events (belts, results, weigh-ins...) to
+the development timeline on the profile. A provider receives the athlete and returns
+:class:`TimelineEntry` items.
+
+``athlete.header_badges``: belts, ranks etc. shown under the name in the profile header.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
@@ -19,6 +26,8 @@ if TYPE_CHECKING:
     from app.modules.athletes.models import Athlete
 
 PROFILE_SECTION = "athlete.profile_section"
+TIMELINE = "athlete.timeline"
+HEADER_BADGES = "athlete.header_badges"
 
 
 @dataclass(frozen=True)
@@ -31,3 +40,38 @@ class ProfileSection:
     icon: str = "info"
     order: int = 100
     wide: bool = False  # span the full content width
+
+
+@dataclass(frozen=True)
+class TimelineEntry:
+    on: date
+    kind: str  # e.g. "belt", "result", "weight"
+    title: str
+    subtitle: str = ""
+    icon: str = "info"
+    color: str = "muted"  # CSS colour token: emerald, amber, blue...
+    href: str | None = None
+
+
+@dataclass(frozen=True)
+class TimelineProvider:
+    resource: str  # read permission needed to contribute
+    # (session, ctx, athlete, translator) -> entries
+    entries: Callable[[Session, ClubContext, Athlete, Any], list[TimelineEntry]]
+
+
+@dataclass(frozen=True)
+class HeaderBadge:
+    """A small item in the profile header (belt, sport rank...)."""
+
+    label: str
+    color: str = "slate"
+    kind: str = "chip"  # chip | belt
+    stripes: int = 0
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class HeaderBadgeProvider:
+    resource: str
+    badges: Callable[[Session, ClubContext, Athlete], list[HeaderBadge]]

@@ -1,0 +1,209 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "competitions/_macros.html" import tournament_fields, level_badge, medal, record, result_fields, summary_stats with context %}
+{% set c = {"federations": federations, "levels": levels, "places": places, "disciplines": disciplines, "ranks": ranks, "tournaments": []} %}
+
+{% block title %}{{ t.name }}{% endblock %}
+{% block heading %}{{ t.name }}{% endblock %}
+{% block subheading %}
+{{ fmt_date(t.starts_on) }}{% if t.ends_on and t.ends_on != t.starts_on %} – {{ fmt_date(t.ends_on) }}{% endif %}
+{% if t.location %} · {{ t.location }}{% endif %}
+{% endblock %}
+{% block actions %}
+<a href="/tournaments" class="btn btn-ghost">{{ icon("arrow-left", "size-4") }}{{ _("nav.tournaments") }}</a>
+{% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">{{ icon("external", "size-4") }}{{ _("competitions.tournament.website") }}</a>{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+  <div class="grid content-start gap-6">
+
+    {# ---- registrations ---- #}
+    {% if show_results %}
+    <section class="card p-5" id="registrations" aria-labelledby="reg-h">
+      <div class="mb-4 flex items-center justify-between gap-3">
+        <h2 id="reg-h" class="card-title">{{ icon("users", "size-5") }}{{ _("competitions.tournament.registrations") }}</h2>
+        <span class="pill tabular-nums">{{ registered_athletes|length }}</span>
+      </div>
+      {% if regs %}
+      <ul class="divide-y divide-black/5 dark:divide-white/8">
+        {% for r in regs %}
+        <li class="flex flex-wrap items-center gap-3 py-2.5{% if r.status == 'withdrawn' %} opacity-60{% endif %}">
+          <a href="/athletes/{{ r.athlete_id }}#results" class="min-w-0 flex-1 truncate text-sm font-medium hover:text-accent-700 dark:hover:text-accent-300">{{ r.athlete.full_name }}</a>
+          <span class="text-xs text-ink-500 dark:text-ink-400">{{ [r.discipline.name if r.discipline else none, r.weight_class, r.age_category]|select|join(" · ") }}</span>
+          {% for w in warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
+          {% if reg_edit_decision != "deny" %}
+          <form method="post" action="/tournaments/{{ t.id }}/registrations/{{ r.id }}/status" class="print:hidden" x-data>
+            {{ csrf() }}
+            <label class="sr-only" for="st-{{ r.id }}">{{ _("competitions.field.status") }}</label>
+            <select class="input h-8 py-0 text-xs" id="st-{{ r.id }}" name="status" @change="$el.form.requestSubmit()">
+              {% for s in statuses %}<option value="{{ s }}"{% if r.status == s %} selected{% endif %}>{{ _("competitions.status." ~ s) }}</option>{% endfor %}
+            </select>
+          </form>
+          {% else %}
+          <span class="badge {% if r.status == 'confirmed' %}badge-success{% elif r.status == 'withdrawn' %}badge-muted{% else %}badge-accent{% endif %}">{{ _("competitions.status." ~ r.status) }}</span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state py-6">{{ icon("users") }}<p>{{ _("competitions.tournament.no_registrations") }}</p></div>
+      {% endif %}
+
+      {% if reg_decision != "deny" and not is_past and candidates %}
+      <details class="mt-4 print:hidden" x-data="{ q: '' }">
+        <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.tournament.register_athletes") }}</summary>
+        <form method="post" action="/tournaments/{{ t.id }}/register" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+          {{ csrf() }}
+          <div class="relative">
+            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400">{{ icon("search", "size-4") }}</span>
+            <input class="input pl-9" type="search" x-model="q" placeholder="{{ _('competitions.tournament.search_athlete') }}" aria-label="{{ _('competitions.tournament.search_athlete') }}">
+          </div>
+          <div class="grid max-h-64 gap-1 overflow-y-auto sm:grid-cols-2">
+            {% for a in candidates %}
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.03] dark:hover:bg-white/[0.05]" data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
+              <input type="checkbox" name="athlete_ids" value="{{ a.id }}" class="size-4 accent-[var(--color-accent-600)]">
+              <span class="truncate">{{ a.full_name }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label class="label" for="rg-disc">{{ _("competitions.field.discipline_id") }}</label>
+              <select class="input" id="rg-disc" name="discipline_id">
+                <option value="">—</option>
+                {% for d in disciplines %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="label" for="rg-wc">{{ _("competitions.field.weight_class") }}</label>
+              <input class="input" id="rg-wc" name="weight_class" maxlength="60">
+            </div>
+            <div>
+              <label class="label" for="rg-age">{{ _("competitions.field.age_category") }}</label>
+              <input class="input" id="rg-age" name="age_category" maxlength="60">
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            {% if reg_decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+            <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("check", "size-4") }}{{ _("competitions.register") }}</button>
+          </div>
+        </form>
+      </details>
+      {% endif %}
+    </section>
+
+    {# ---- results ---- #}
+    <section class="card p-5" id="results" aria-labelledby="res-h">
+      <h2 id="res-h" class="card-title mb-4">{{ icon("trophy", "size-5") }}{{ _("competitions.tournament.results") }}</h2>
+      {% if results %}
+      {{ summary_stats(summary) }}
+      <div class="mt-4 overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-left text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">
+            <tr>
+              <th class="py-2 pr-3 font-medium">{{ _("competitions.field.place") }}</th>
+              <th class="py-2 pr-3 font-medium">{{ _("competitions.athlete") }}</th>
+              <th class="py-2 pr-3 font-medium">{{ _("competitions.field.discipline_id") }}</th>
+              <th class="py-2 pr-3 font-medium">{{ _("competitions.field.weight_class") }}</th>
+              <th class="py-2 pr-3 font-medium">{{ _("competitions.stat.record") }}</th>
+              <th class="py-2 font-medium">{{ _("competitions.age") }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-black/5 dark:divide-white/8">
+            {% for r in results %}
+            <tr>
+              <td class="py-2 pr-3">{{ medal(r.place) }}</td>
+              <td class="py-2 pr-3"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a></td>
+              <td class="py-2 pr-3 text-ink-500">{{ r.discipline.name if r.discipline else "—" }}</td>
+              <td class="py-2 pr-3 text-ink-500">{{ r.weight_class or "—" }}</td>
+              <td class="py-2 pr-3 text-ink-500">{{ record(r) or "—" }}</td>
+              <td class="py-2 tabular-nums text-ink-500">{{ ages[r.id] }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state py-6">{{ icon("trophy") }}<p>{{ _("competitions.tournament.no_results") }}</p></div>
+      {% endif %}
+
+      {% if res_decision != "deny" and is_past and (registered_athletes or candidates) %}
+      <details class="mt-4 print:hidden">
+        <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.add_result") }}</summary>
+        <form method="post" action="/tournaments/{{ t.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+          {{ csrf() }}
+          <div>
+            <label class="label" for="res-a">{{ _("competitions.athlete") }}</label>
+            <select class="input" id="res-a" name="athlete_id" required>
+              {% if registered_athletes %}
+              <optgroup label="{{ _('competitions.tournament.registered_group') }}">
+                {% for a in registered_athletes %}<option value="{{ a.id }}">{{ a.full_name }}</option>{% endfor %}
+              </optgroup>
+              {% endif %}
+              {% if candidates %}
+              <optgroup label="{{ _('competitions.tournament.others_group') }}">
+                {% for a in candidates %}<option value="{{ a.id }}">{{ a.full_name }}</option>{% endfor %}
+              </optgroup>
+              {% endif %}
+            </select>
+          </div>
+          {{ result_fields(c, none, "tr-new", false) }}
+          <div class="flex flex-wrap items-center gap-2">
+            {% if res_decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+            <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+          </div>
+        </form>
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  {# ---- info / edit ---- #}
+  <aside class="grid content-start gap-6">
+    <section class="card p-5" aria-labelledby="info-h">
+      <div class="mb-4 flex items-center justify-between gap-2">
+        <h2 id="info-h" class="card-title">{{ icon("info", "size-5") }}{{ _("competitions.tournament.info") }}</h2>
+        {{ level_badge(t.level) }}
+      </div>
+      <dl class="grid gap-3 text-sm">
+        {% for label, value in (
+          ("competitions.tfield.starts_on", fmt_date(t.starts_on)),
+          ("competitions.tfield.ends_on", fmt_date(t.ends_on) if t.ends_on else none),
+          ("competitions.tfield.location", t.location),
+          ("competitions.tfield.organizer", t.organizer),
+          ("competitions.tfield.federation_id", t.federation.name if t.federation else none),
+          ("competitions.tfield.registration_deadline", fmt_date(t.registration_deadline) if t.registration_deadline else none),
+        ) if value %}
+        <div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _(label) }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+        {% if t.notes %}<div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("competitions.field.notes") }}</dt><dd class="whitespace-pre-line">{{ t.notes }}</dd></div>{% endif %}
+      </dl>
+      {% if t.registration_deadline and not is_past %}
+        {% set left = (t.registration_deadline - today).days %}
+        {% if left < 0 %}<p class="badge badge-danger mt-4">{{ icon("alert") }}{{ _("competitions.tournament.deadline_passed") }}</p>
+        {% elif left <= 7 %}<p class="badge badge-warning mt-4">{{ icon("alert") }}{{ ngettext("competitions.tournament.deadline_in", left) }}</p>{% endif %}
+      {% endif %}
+    </section>
+
+    {% if can_write %}
+    <details class="card p-5 print:hidden"{% if errors %} open{% endif %}>
+      <summary class="card-title cursor-pointer list-none">{{ icon("pencil", "size-5") }}{{ _("competitions.tournament.edit") }}</summary>
+      <form method="post" action="/tournaments/{{ t.id }}" class="mt-4 grid gap-3">
+        {{ csrf() }}
+        {{ tournament_fields(t, v, c, "ed") }}
+        <div>{% for k in ["name", "starts_on", "ends_on", "url"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+        <div><button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+    {% if actor.is_admin %}
+    <form method="post" action="/tournaments/{{ t.id }}/delete" data-confirm="{{ _('competitions.tournament.delete_confirm') }}" class="print:hidden">
+      {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("competitions.tournament.delete") }}</button>
+    </form>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

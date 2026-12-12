@@ -1,0 +1,105 @@
+"""Competitions module: tournaments (events), registrations of athletes, competition
+results with medals and fight records, results overview and medal charts."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import ProfileSection, TimelineProvider
+from app.modules.athletes.records import RecordChangeHandler
+from app.modules.competitions.reports import EXTENSION
+from app.modules.competitions.router import (
+    api,
+    profile_context,
+    timeline,
+    upcoming_widget,
+    web,
+)
+from app.modules.competitions.seed import seed
+from app.modules.competitions.service import (
+    RESULTS,
+    TOURNAMENT,
+    discipline_label,
+    place_label,
+    rank_label,
+    registration_service,
+    result_service,
+    status_label,
+    tournament_label,
+)
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="competitions",
+    label_key="module.competitions",
+    package_dir=Path(__file__).parent,
+    resources=[
+        Resource(TOURNAMENT, "perm.tournament", "competitions", supports_propose=False),
+        Resource(RESULTS, "perm.athlete.results", "competitions", exportable=True),
+    ],
+    nav=[
+        NavItem("nav.tournaments", "/tournaments", "calendar", f"{TOURNAMENT}.read", order=40),
+        NavItem("nav.results", "/results", "trophy", f"{RESULTS}.read", order=45),
+    ],
+    widgets=[
+        DashboardWidget(
+            key="upcoming_tournaments",
+            template="competitions/_widget_upcoming.html",
+            context=upcoming_widget,
+            permission=f"{TOURNAMENT}.read",
+            order=40,
+        )
+    ],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.competitions.models",
+    depends_on=["athletes", "sport"],
+    seed=seed,
+    extensions={
+        "change.handler": [
+            RecordChangeHandler(
+                result_service,
+                "competition_result",
+                "competitions.entity.competition_result",
+                "competitions.field",
+                "results",
+                {
+                    "tournament_id": tournament_label,
+                    "discipline_id": discipline_label,
+                    "rank_id": rank_label,
+                    "place": place_label,
+                },
+            ),
+            RecordChangeHandler(
+                registration_service,
+                "tournament_registration",
+                "competitions.entity.tournament_registration",
+                "competitions.field",
+                "results",
+                {
+                    "tournament_id": tournament_label,
+                    "discipline_id": discipline_label,
+                    "status": status_label,
+                },
+            ),
+        ],
+        "report.extension": [EXTENSION],
+        "athlete.profile_section": [
+            ProfileSection(
+                key="results",
+                label_key="competitions.section",
+                template="competitions/_section.html",
+                context=profile_context,
+                resource=RESULTS,
+                icon="trophy",
+                order=30,
+                wide=True,
+            )
+        ],
+        "athlete.timeline": [TimelineProvider(RESULTS, timeline)],
+    },
+)

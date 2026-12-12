@@ -15,6 +15,10 @@ DEFAULT_MODULES = [
     "app.modules.dashboard",
     "app.modules.athletes",
     "app.modules.reports",
+    "app.modules.sport",
+    "app.modules.regalia",
+    "app.modules.competitions",
+    "app.modules.insurance",
 ]
 
 

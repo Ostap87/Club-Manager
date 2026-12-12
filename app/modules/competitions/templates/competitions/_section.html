@@ -1,0 +1,170 @@
+{# Competition results section on the athlete profile. ctx: see router.profile_context. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "competitions/_macros.html" import medal, record, result_fields, year_chart, summary_stats with context %}
+
+{% macro reg_fields(r, prefix) -%}
+<div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
+  <div>
+    <label class="label" for="{{ prefix }}-t">{{ _("competitions.field.tournament_id") }}</label>
+    <select class="input" id="{{ prefix }}-t" name="tournament_id" required>
+      {% for t in ctx.upcoming %}<option value="{{ t.id }}"{% if r and r.tournament_id == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
+      {% if r and r.tournament not in ctx.upcoming %}<option value="{{ r.tournament_id }}" selected>{{ r.tournament.name }}</option>{% endif %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-status">{{ _("competitions.field.status") }}</label>
+    <select class="input" id="{{ prefix }}-status" name="status">
+      {% for s in ctx.statuses %}<option value="{{ s }}"{% if r and r.status == s %} selected{% endif %}>{{ _("competitions.status." ~ s) }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<div class="grid gap-3 sm:grid-cols-4">
+  <div>
+    <label class="label" for="{{ prefix }}-disc">{{ _("competitions.field.discipline_id") }}</label>
+    <select class="input" id="{{ prefix }}-disc" name="discipline_id">
+      <option value="">—</option>
+      {% for d in ctx.disciplines %}<option value="{{ d.id }}"{% if r and r.discipline_id == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-wc">{{ _("competitions.field.weight_class") }}</label>
+    <input class="input" id="{{ prefix }}-wc" name="weight_class" maxlength="60" value="{{ (r.weight_class if r else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-age">{{ _("competitions.field.age_category") }}</label>
+    <input class="input" id="{{ prefix }}-age" name="age_category" maxlength="60" value="{{ (r.age_category if r else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-notes">{{ _("competitions.field.notes") }}</label>
+    <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="1000" value="{{ (r.notes if r else '') or '' }}">
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro propose_hint(decision) -%}
+{% if decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+{%- endmacro %}
+
+{# ---- summary + chart ---- #}
+{% if ctx.results %}
+<div class="grid gap-6 lg:grid-cols-[3fr_2fr]">
+  <div>{{ summary_stats(ctx.summary) }}</div>
+  {% if ctx.years|length > 0 %}<div>{{ year_chart(ctx.years) }}</div>{% endif %}
+</div>
+{% else %}
+<div class="empty-state py-6">{{ icon("trophy") }}<p>{{ _("competitions.empty") }}</p></div>
+{% endif %}
+
+{# ---- upcoming registrations ---- #}
+{% if ctx.registrations %}
+<h3 class="mb-2 mt-6 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.upcoming") }}</h3>
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r in ctx.registrations %}
+  <li>
+    <details class="group">
+      <summary class="flex cursor-pointer list-none flex-wrap items-center gap-3 py-2.5">
+        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.tournament.starts_on.isoformat() }}">{{ fmt_date(r.tournament.starts_on) }}</time>
+        <span class="min-w-0 flex-1 truncate text-sm font-medium">
+          {% if ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.tournament.name }}</a>{% else %}{{ r.tournament.name }}{% endif %}
+          {% if r.discipline %}<span class="text-ink-500"> · {{ r.discipline.name }}</span>{% endif %}
+          {% if r.weight_class %}<span class="text-ink-500"> · {{ r.weight_class }}</span>{% endif %}
+        </span>
+        <span class="badge {% if r.status == 'confirmed' %}badge-success{% elif r.status == 'withdrawn' %}badge-muted{% else %}badge-accent{% endif %}">{{ _("competitions.status." ~ r.status) }}</span>
+        {% for w in ctx.warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
+        {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+      </summary>
+      {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/registrations/{{ r.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+        {{ csrf() }}
+        {{ reg_fields(r, "rg-" ~ r.id) }}
+        <div class="flex flex-wrap items-center gap-2">
+          {{ propose_hint(ctx.edit_decision) }}
+          <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if actor.is_admin %}
+      <form method="post" action="/athletes/{{ a.id }}/registrations/{{ r.id }}/delete" data-confirm="{{ _('competitions.delete_confirm') }}" class="mb-3 text-right print:hidden">
+        {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{# ---- results history ---- #}
+{% if ctx.results %}
+<h3 class="mb-2 mt-6 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("competitions.history") }}</h3>
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r in ctx.results %}
+  <li>
+    <details class="group">
+      <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
+        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.event_date.isoformat() }}">{{ fmt_date(r.event_date) }}</time>
+        {{ medal(r.place) }}
+        <span class="min-w-0 flex-1 truncate text-sm">
+          <span class="font-medium">{% if r.tournament_id and ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</span>
+          {% if r.discipline %}<span class="text-ink-500"> · {{ r.discipline.name }}</span>{% endif %}
+          {% if r.weight_class %}<span class="text-ink-500"> · {{ r.weight_class }}</span>{% endif %}
+        </span>
+        <span class="hidden text-xs text-ink-500 sm:inline">{{ record(r) }}</span>
+        <span class="hidden w-16 text-right text-xs text-ink-500 md:inline">{{ ngettext("competitions.age_n", ctx.ages[r.id]) }}</span>
+        {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+      </summary>
+      {% if r.location or r.age_category or r.rank or r.notes %}
+      <p class="mb-2 text-sm text-ink-500 dark:text-ink-400">
+        {{ [r.location, r.age_category, r.rank.name if r.rank else none, r.notes]|select|join(" · ") }}
+      </p>
+      {% endif %}
+      {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/results/{{ r.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+        {{ csrf() }}
+        {{ result_fields(ctx, r, "rs-" ~ r.id, true, today) }}
+        <div class="flex flex-wrap items-center gap-2">
+          {{ propose_hint(ctx.edit_decision) }}
+          <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if actor.is_admin %}
+      <form method="post" action="/athletes/{{ a.id }}/results/{{ r.id }}/delete" data-confirm="{{ _('competitions.delete_confirm') }}" class="mb-3 text-right print:hidden">
+        {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if ctx.decision != "deny" and not a.deleted_at %}
+<div class="mt-4 flex flex-wrap gap-2 print:hidden">
+  <details class="w-full">
+    <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.add_result") }}</summary>
+    <form method="post" action="/athletes/{{ a.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+      {{ csrf() }}
+      {{ result_fields(ctx, none, "rs-new", true, today) }}
+      <div class="flex flex-wrap items-center gap-2">
+        {{ propose_hint(ctx.decision) }}
+        <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+      </div>
+    </form>
+  </details>
+  {% if ctx.upcoming %}
+  <details class="w-full">
+    <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("calendar", "size-4") }}{{ _("competitions.register") }}</summary>
+    <form method="post" action="/athletes/{{ a.id }}/registrations" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+      {{ csrf() }}
+      {{ reg_fields(none, "rg-new") }}
+      <div class="flex flex-wrap items-center gap-2">
+        {{ propose_hint(ctx.decision) }}
+        <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("competitions.register") }}</button>
+      </div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endif %}

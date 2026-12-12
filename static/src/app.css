@@ -276,6 +276,34 @@
   .dot-emerald { @apply bg-emerald-500; } .dot-teal { @apply bg-teal-500; } .dot-sky { @apply bg-sky-500; }
   .dot-blue { @apply bg-blue-500; } .dot-indigo { @apply bg-indigo-500; } .dot-violet { @apply bg-violet-500; }
   .dot-fuchsia { @apply bg-fuchsia-500; } .dot-pink { @apply bg-pink-500; } .dot-slate, .dot-muted { @apply bg-slate-400; }
+  .chip-white { @apply bg-white text-slate-700 ring-slate-300 dark:bg-white/10 dark:text-slate-100 dark:ring-white/25; }
+  .chip-yellow { @apply bg-yellow-50 text-yellow-800 ring-yellow-600/25 dark:bg-yellow-500/15 dark:text-yellow-300 dark:ring-yellow-400/20; }
+  .chip-brown { @apply bg-amber-900/10 text-amber-900 ring-amber-900/20 dark:bg-amber-800/30 dark:text-amber-200 dark:ring-amber-700/30; }
+  .chip-black { @apply bg-slate-900 text-white ring-slate-900 dark:bg-black dark:text-white dark:ring-white/20; }
+  .chip-rose { @apply bg-rose-50 text-rose-700 ring-rose-600/15 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/20; }
+  .dot-white { @apply bg-white ring-1 ring-slate-300; } .dot-yellow { @apply bg-yellow-400; }
+  .dot-brown { @apply bg-amber-800; } .dot-black { @apply bg-slate-900 dark:bg-black dark:ring-1 dark:ring-white/30; }
+  .dot-rose { @apply bg-rose-500; }
+
+  /* Belt graphic: <span class="belt belt-blue"><span class="belt-bar"><i></i><i></i></span></span> */
+  .belt { @apply inline-flex h-4 w-24 shrink-0 items-center overflow-hidden rounded-[3px] shadow-sm ring-1 ring-black/15 dark:ring-white/20; }
+  .belt-lg { @apply h-6 w-40; }
+  .belt-bar { @apply ml-auto mr-3 flex h-full w-8 items-center justify-end gap-[3px] bg-slate-900 px-1; }
+  .belt-black .belt-bar { @apply bg-red-600; }
+  .belt-bar i { @apply block h-full w-[3px] bg-white; }
+  .belt-white { @apply bg-white; } .belt-blue { @apply bg-blue-600; } .belt-violet { @apply bg-violet-600; }
+  .belt-brown { @apply bg-amber-800; } .belt-black { @apply bg-slate-950; } .belt-slate { @apply bg-slate-400; }
+  .belt-yellow { @apply bg-yellow-400; } .belt-orange { @apply bg-orange-500; } .belt-emerald { @apply bg-emerald-600; }
+  .belt-red { @apply bg-red-600; } .belt-amber { @apply bg-amber-500; } .belt-sky { @apply bg-sky-500; }
+  .belt-teal { @apply bg-teal-600; } .belt-indigo { @apply bg-indigo-600; } .belt-fuchsia { @apply bg-fuchsia-600; }
+  .belt-pink { @apply bg-pink-500; }
+
+  /* Medal colours */
+  .medal { @apply inline-flex size-6 items-center justify-center rounded-full text-xs font-bold shadow-sm ring-1 ring-inset; }
+  .medal-1 { @apply bg-amber-300 text-amber-900 ring-amber-500/40; }
+  .medal-2 { @apply bg-slate-200 text-slate-700 ring-slate-400/40; }
+  .medal-3 { @apply bg-orange-300 text-orange-900 ring-orange-500/40; }
+  .medal-0 { @apply bg-black/5 text-ink-500 ring-black/10 dark:bg-white/8 dark:text-ink-400 dark:ring-white/10; }
 
   .alert {
     @apply flex items-start gap-3 rounded-2xl border border-surface-200 bg-white/70 px-4 py-3 text-sm backdrop-blur

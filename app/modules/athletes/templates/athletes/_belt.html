@@ -1,0 +1,4 @@
+{# Belt graphic. Usage: {% from "athletes/_belt.html" import belt %}{{ belt("blue", 2) }} #}
+{% macro belt(color, stripes=0, size="") -%}
+<span class="belt belt-{{ color }}{% if size %} belt-{{ size }}{% endif %}" aria-hidden="true"><span class="belt-bar">{% for _i in range(stripes or 0) %}<i></i>{% endfor %}</span></span>
+{%- endmacro %}

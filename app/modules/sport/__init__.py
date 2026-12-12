@@ -1,0 +1,67 @@
+"""Sport module: federations, rank scales, weight categories and athletes' federation
+memberships with annual fees. Reference data is per club and editable by the admin."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import AdminTab, ModuleSpec
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import ProfileSection
+from app.modules.athletes.records import RecordChangeHandler
+from app.modules.sport.reports import EXTENSION
+from app.modules.sport.router import api, profile_context, web
+from app.modules.sport.seed import seed
+from app.modules.sport.service import MEMBERSHIP, REFERENCE, federation_label, membership_service
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="sport",
+    label_key="module.sport",
+    package_dir=Path(__file__).parent,
+    resources=[
+        Resource(MEMBERSHIP, "perm.athlete.federation", "sport", exportable=True),
+        Resource(REFERENCE, "perm.sport.reference", "sport", admin_only=True),
+    ],
+    admin_tabs=[
+        AdminTab("federations", "sport.federations.title", "/admin/federations", "shield", 55),
+        AdminTab("ranks", "sport.ranks.title", "/admin/ranks", "star", 56),
+        AdminTab(
+            "weight_categories",
+            "sport.weights.title",
+            "/admin/weight-categories",
+            "scale",
+            57,
+        ),
+    ],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.sport.models",
+    seed=seed,
+    extensions={
+        "change.handler": [
+            RecordChangeHandler(
+                membership_service,
+                "federation_membership",
+                "sport.entity.membership",
+                "sport.field",
+                "federations",
+                {"federation_id": federation_label},
+            )
+        ],
+        "report.extension": [EXTENSION],
+        "athlete.profile_section": [
+            ProfileSection(
+                key="federations",
+                label_key="sport.section",
+                template="sport/_section.html",
+                context=profile_context,
+                resource=MEMBERSHIP,
+                icon="shield",
+                order=60,
+            )
+        ],
+    },
+)

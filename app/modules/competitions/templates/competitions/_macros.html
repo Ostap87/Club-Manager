@@ -1,0 +1,181 @@
+{# Shared macros for competition templates. Expect the common form context (disciplines,
+   federations, levels, statuses, places, ranks) to be passed in `c`. #}
+{% from "core/partials/_icons.html" import icon %}
+
+{% macro medal(place) -%}
+<span class="medal medal-{{ place }}" title="{{ _('competitions.place.' ~ place) }}">{% if place %}{{ place }}{% else %}·{% endif %}</span>
+{%- endmacro %}
+
+{% macro record(r) -%}
+{% if r.fights %}<span class="tabular-nums">{{ r.wins }}–{{ r.losses }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro result_fields(c, r, prefix, with_event=true, max_date=none) -%}
+{% if with_event %}
+<div class="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]">
+  <div>
+    <label class="label" for="{{ prefix }}-t">{{ _("competitions.field.tournament_id") }}</label>
+    <select class="input" id="{{ prefix }}-t" name="tournament_id">
+      <option value="">{{ _("competitions.form.no_tournament") }}</option>
+      {% for t in c.tournaments %}<option value="{{ t.id }}"{% if r and r.tournament_id == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-name">{{ _("competitions.field.event_name") }}</label>
+    <input class="input" id="{{ prefix }}-name" name="event_name" maxlength="200" value="{{ (r.event_name if r else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-date">{{ _("competitions.field.event_date") }}</label>
+    <input class="input" id="{{ prefix }}-date" name="event_date" type="date" max="{{ max_date or '' }}" value="{{ (r.event_date if r else '') or '' }}">
+  </div>
+</div>
+<div>
+  <label class="label" for="{{ prefix }}-loc">{{ _("competitions.field.location") }}</label>
+  <input class="input" id="{{ prefix }}-loc" name="location" maxlength="200" value="{{ (r.location if r else '') or '' }}">
+</div>
+<p class="field-hint mt-0">{{ _("competitions.form.tournament_hint") }}</p>
+{% endif %}
+<div class="grid gap-3 sm:grid-cols-4">
+  <div>
+    <label class="label" for="{{ prefix }}-place">{{ _("competitions.field.place") }}</label>
+    <select class="input" id="{{ prefix }}-place" name="place">
+      {% for p in c.places %}<option value="{{ p }}"{% if r and r.place|string == p %} selected{% endif %}>{{ _("competitions.place." ~ p) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-disc">{{ _("competitions.field.discipline_id") }}</label>
+    <select class="input" id="{{ prefix }}-disc" name="discipline_id">
+      <option value="">—</option>
+      {% for d in c.disciplines %}<option value="{{ d.id }}"{% if r and r.discipline_id == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-wc">{{ _("competitions.field.weight_class") }}</label>
+    <input class="input" id="{{ prefix }}-wc" name="weight_class" maxlength="60" value="{{ (r.weight_class if r else '') or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-age">{{ _("competitions.field.age_category") }}</label>
+    <input class="input" id="{{ prefix }}-age" name="age_category" maxlength="60" value="{{ (r.age_category if r else '') or '' }}">
+  </div>
+</div>
+<div class="grid grid-cols-3 gap-3 sm:grid-cols-6">
+  {% for k in ("fights", "wins", "losses", "wins_submission", "wins_points", "wins_ko") %}
+  <div>
+    <label class="label" for="{{ prefix }}-{{ k }}">{{ _("competitions.field." ~ k) }}</label>
+    <input class="input tabular-nums" id="{{ prefix }}-{{ k }}" name="{{ k }}" type="number" min="0" max="100" value="{{ r[k] if r else 0 }}">
+  </div>
+  {% endfor %}
+</div>
+<div class="grid gap-3 sm:grid-cols-[1fr_2fr]">
+  <div>
+    <label class="label" for="{{ prefix }}-rank">{{ _("competitions.field.rank_id") }}</label>
+    <select class="input" id="{{ prefix }}-rank" name="rank_id">
+      <option value="">—</option>
+      {% for k in c.ranks %}<option value="{{ k.id }}"{% if r and r.rank_id == k.id %} selected{% endif %}>{{ k.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-notes">{{ _("competitions.field.notes") }}</label>
+    <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="1000" value="{{ (r.notes if r else '') or '' }}">
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro year_chart(bars) -%}
+{# Stacked bars per year: gold / silver / bronze / participated. #}
+{% set peak = namespace(v=1) %}
+{% for b in bars %}{% if b.total > peak.v %}{% set peak.v = b.total %}{% endif %}{% endfor %}
+<div class="flex h-36 items-end gap-2" role="img" aria-label="{{ _('competitions.chart.medals_by_year') }}">
+  {% for b in bars %}
+  <div class="flex min-w-0 flex-1 flex-col items-center gap-1">
+    <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ b.total }}</span>
+    <div class="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-md" style="height: {{ (100 * b.total / peak.v)|round|int }}px">
+      {% for n, cls in ((b.gold, "bg-amber-400"), (b.silver, "bg-slate-300 dark:bg-slate-400"), (b.bronze, "bg-orange-400"), (b.other, "bg-indigo-200 dark:bg-indigo-400/40")) %}
+      {% if n %}<div class="{{ cls }}" style="height: {{ (100 * n / b.total)|round(2) }}%" title="{{ n }}"></div>{% endif %}
+      {% endfor %}
+    </div>
+    <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ b.year }}</span>
+  </div>
+  {% endfor %}
+</div>
+<div class="mt-2 flex flex-wrap gap-3 text-xs text-ink-500 dark:text-ink-400">
+  {% for p, cls in ((1, "bg-amber-400"), (2, "bg-slate-300 dark:bg-slate-400"), (3, "bg-orange-400"), (0, "bg-indigo-200 dark:bg-indigo-400/40")) %}
+  <span class="inline-flex items-center gap-1.5"><span class="size-2.5 rounded-sm {{ cls }}"></span>{{ _("competitions.place." ~ p) }}</span>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro summary_stats(s) -%}
+<dl class="grid grid-cols-3 gap-3 sm:grid-cols-6">
+  {% for p, n in ((1, s.gold), (2, s.silver), (3, s.bronze)) %}
+  <div class="stat"><dt class="stat-label flex items-center gap-1.5">{{ medal(p) }}{{ _("competitions.place_short." ~ p) }}</dt><dd class="stat-value">{{ n }}</dd></div>
+  {% endfor %}
+  <div class="stat"><dt class="stat-label">{{ _("competitions.stat.events") }}</dt><dd class="stat-value">{{ s.events }}</dd></div>
+  <div class="stat"><dt class="stat-label">{{ _("competitions.stat.record") }}</dt><dd class="stat-value">{{ s.wins }}–{{ s.losses }}</dd></div>
+  <div class="stat"><dt class="stat-label">{{ _("competitions.stat.win_rate") }}</dt><dd class="stat-value">{% if s.win_rate is not none %}{{ s.win_rate }}%{% else %}—{% endif %}</dd></div>
+</dl>
+{% if s.wins %}
+<p class="mt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("competitions.stat.by_method", sub=s.by_method["submission"], pts=s.by_method["points"], ko=s.by_method["ko"]) }}</p>
+{% endif %}
+{%- endmacro %}
+
+
+{% macro tournament_fields(t, v, c, prefix) -%}
+<div class="grid gap-3 md:grid-cols-[minmax(0,2fr)_10rem_10rem]">
+  <div>
+    <label class="label" for="{{ prefix }}-name">{{ _("competitions.tfield.name") }}</label>
+    <input class="input" id="{{ prefix }}-name" name="name" maxlength="200" required value="{{ (t.name if t else v.get('name')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-start">{{ _("competitions.tfield.starts_on") }}</label>
+    <input class="input" id="{{ prefix }}-start" name="starts_on" type="date" required value="{{ (t.starts_on if t else v.get('starts_on')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-end">{{ _("competitions.tfield.ends_on") }}</label>
+    <input class="input" id="{{ prefix }}-end" name="ends_on" type="date" value="{{ (t.ends_on if t else v.get('ends_on')) or '' }}">
+  </div>
+</div>
+<div class="grid gap-3 md:grid-cols-4">
+  <div>
+    <label class="label" for="{{ prefix }}-loc">{{ _("competitions.tfield.location") }}</label>
+    <input class="input" id="{{ prefix }}-loc" name="location" maxlength="200" value="{{ (t.location if t else v.get('location')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-org">{{ _("competitions.tfield.organizer") }}</label>
+    <input class="input" id="{{ prefix }}-org" name="organizer" maxlength="200" value="{{ (t.organizer if t else v.get('organizer')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-fed">{{ _("competitions.tfield.federation_id") }}</label>
+    {% set fed = (t.federation_id if t else v.get('federation_id')) or '' %}
+    <select class="input" id="{{ prefix }}-fed" name="federation_id">
+      <option value="">—</option>
+      {% for f in c.federations %}<option value="{{ f.id }}"{% if fed == f.id %} selected{% endif %}>{{ f.short_name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-level">{{ _("competitions.tfield.level") }}</label>
+    {% set lvl = (t.level if t else v.get('level')) or 'regional' %}
+    <select class="input" id="{{ prefix }}-level" name="level">
+      {% for l in c.levels %}<option value="{{ l }}"{% if lvl == l %} selected{% endif %}>{{ _("competitions.level." ~ l) }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<div class="grid gap-3 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)]">
+  <div>
+    <label class="label" for="{{ prefix }}-dl">{{ _("competitions.tfield.registration_deadline") }}</label>
+    <input class="input" id="{{ prefix }}-dl" name="registration_deadline" type="date" value="{{ (t.registration_deadline if t else v.get('registration_deadline')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-url">{{ _("competitions.tfield.url") }}</label>
+    <input class="input" id="{{ prefix }}-url" name="url" type="url" maxlength="300" value="{{ (t.url if t else v.get('url')) or '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-notes">{{ _("competitions.field.notes") }}</label>
+    <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="2000" value="{{ (t.notes if t else v.get('notes')) or '' }}">
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro level_badge(level) -%}
+<span class="badge {% if level in ('international', 'world') %}badge-accent{% elif level == 'national' %}badge-success{% else %}badge-muted{% endif %}">{{ _("competitions.level." ~ level) }}</span>
+{%- endmacro %}

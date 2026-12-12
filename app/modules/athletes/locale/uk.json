@@ -124,6 +124,8 @@
   "athletes.section.emergency": "Екстрений контакт",
   "athletes.section.consent": "Згода батьків",
   "athletes.section.weight": "Вага",
+  "athletes.section.timeline": "Хронологія розвитку",
+  "athletes.timeline.joined": "Прийшов у клуб",
   "athletes.section.history": "Історія змін",
   "athletes.section.danger": "Небезпечна зона",
   "athletes.weight.delta": "{delta} кг за {count} зважувань",

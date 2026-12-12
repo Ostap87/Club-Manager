@@ -1,0 +1,131 @@
+{# Insurance section. ctx: policies, status, current, statuses {id: status}, badges,
+   tournaments, show_tournament_links, decision / edit_decision, can_upload. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+
+{% macro status_badge(s) -%}
+<span class="badge {{ ctx.badges.get(s, 'badge-muted') }}">{{ _("insurance.status." ~ s) }}</span>
+{%- endmacro %}
+
+{% macro period(p) -%}
+{% if p.valid_from %}{{ _("insurance.period", start=fmt_date(p.valid_from), end=fmt_date(p.valid_until)) }}{% else %}{{ _("insurance.until", date=fmt_date(p.valid_until)) }}{% endif %}
+{%- endmacro %}
+
+{% macro fields(p, prefix) -%}
+<div class="grid gap-3 sm:grid-cols-2">
+  <div>
+    <label class="label" for="{{ prefix }}-prov">{{ _("insurance.field.provider") }}</label>
+    <input class="input" id="{{ prefix }}-prov" name="provider" maxlength="200" value="{{ (p.provider if p else '') or '' }}" required>
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-num">{{ _("insurance.field.policy_number") }}</label>
+    <input class="input" id="{{ prefix }}-num" name="policy_number" maxlength="80" value="{{ (p.policy_number if p else '') or '' }}">
+  </div>
+</div>
+<div class="grid grid-cols-2 gap-3">
+  <div>
+    <label class="label" for="{{ prefix }}-from">{{ _("insurance.field.valid_from") }}</label>
+    <input class="input" id="{{ prefix }}-from" name="valid_from" type="date" value="{{ p.valid_from if p and p.valid_from else '' }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-until">{{ _("insurance.field.valid_until") }}</label>
+    <input class="input" id="{{ prefix }}-until" name="valid_until" type="date" value="{{ p.valid_until if p else '' }}">
+  </div>
+  <div class="col-span-2">
+    <label class="label" for="{{ prefix }}-t">{{ _("insurance.field.tournament_id") }}</label>
+    <select class="input" id="{{ prefix }}-t" name="tournament_id">
+      <option value="">{{ _("insurance.general") }}</option>
+      {% for t in ctx.tournaments %}<option value="{{ t.id }}"{% if p and p.tournament_id == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<div>
+  <label class="label" for="{{ prefix }}-notes">{{ _("insurance.field.notes") }}</label>
+  <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="2000" value="{{ (p.notes if p else '') or '' }}">
+</div>
+<p class="field-hint mt-0">{{ _("insurance.tournament_hint") }}</p>
+{%- endmacro %}
+
+{# ---- current status ---- #}
+<div class="flex flex-wrap items-center gap-3 rounded-2xl bg-black/[0.025] p-4 ring-1 ring-black/5 dark:bg-white/[0.04] dark:ring-white/8">
+  <span class="grid size-10 place-items-center rounded-xl {% if ctx.status in ('valid', 'upcoming') %}chip-emerald{% elif ctx.status == 'expiring' %}chip-amber{% elif ctx.status == 'expired' %}chip-rose{% else %}chip-muted{% endif %} ring-1">{{ icon("shield", "size-5") }}</span>
+  <div class="min-w-0 flex-1">
+    <p class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("insurance.current") }}</p>
+    {% if ctx.current %}
+    <p class="truncate font-semibold">{{ ctx.current.provider }}{% if ctx.current.policy_number %} · № {{ ctx.current.policy_number }}{% endif %}</p>
+    <p class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ period(ctx.current) }}</p>
+    {% else %}
+    <p class="font-semibold">{{ _("insurance.status.none") }}</p>
+    {% endif %}
+  </div>
+  {{ status_badge(ctx.status) }}
+</div>
+
+{# ---- all policies ---- #}
+{% if ctx.policies %}
+<h3 class="mb-2 mt-5 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("insurance.history") }}</h3>
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for p in ctx.policies %}
+  <li>
+    <details class="group">
+      <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
+          <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% endif %}</span>
+        </span>
+        {% if p.scan_key %}<a href="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="{{ _('insurance.scan_open') }}" aria-label="{{ _('insurance.scan_open') }}">{{ icon("document", "size-4") }}</a>{% endif %}
+        {{ status_badge(ctx.statuses[p.id]) }}
+        {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+      </summary>
+      {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/insurance/{{ p.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+        {{ csrf() }}
+        {{ fields(p, "ins-" ~ p.id) }}
+        <div class="flex flex-wrap items-center gap-2">
+          {% if ctx.edit_decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+          <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if ctx.can_upload and not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" enctype="multipart/form-data" class="mb-3 flex flex-wrap items-center gap-2 print:hidden" x-data="{ picked: false }">
+        {{ csrf() }}
+        <label class="label sr-only" for="ins-scan-{{ p.id }}">{{ _("insurance.field.scan") }}</label>
+        <input class="input max-w-xs py-1.5 text-sm" id="ins-scan-{{ p.id }}" name="scan" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" @change="picked = $event.target.files.length > 0">
+        <button class="btn btn-secondary btn-sm" type="submit" :disabled="!picked">{{ icon("upload", "size-4") }}{% if p.scan_key %}{{ _("insurance.scan_replace") }}{% else %}{{ _("insurance.scan_upload") }}{% endif %}</button>
+      </form>
+      {% endif %}
+      {% if actor.is_admin %}
+      <form method="post" action="/athletes/{{ a.id }}/insurance/{{ p.id }}/delete" data-confirm="{{ _('insurance.delete_confirm') }}" class="mb-3 text-right print:hidden">
+        {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% endif %}
+      {% if p.notes %}<p class="mb-2 text-sm text-ink-500">{{ p.notes }}</p>{% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="mt-4 text-sm text-ink-500 dark:text-ink-400">{{ _("insurance.empty") }}</p>
+{% endif %}
+
+{% if ctx.decision != "deny" and not a.deleted_at %}
+<details class="mt-3 print:hidden">
+  <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("insurance.add") }}</summary>
+  <form method="post" action="/athletes/{{ a.id }}/insurance" enctype="multipart/form-data" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+    {{ csrf() }}
+    {{ fields(none, "ins-new") }}
+    {% if ctx.can_upload %}
+    <div>
+      <label class="label" for="ins-new-scan">{{ _("insurance.scan") }}</label>
+      <input class="input py-1.5 text-sm" id="ins-new-scan" name="scan" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+      <p class="field-hint">{{ _("insurance.scan_hint") }}</p>
+    </div>
+    {% endif %}
+    <div class="flex flex-wrap items-center gap-2">
+      {% if ctx.decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }} {{ _("insurance.scan_propose_hint") }}</p>{% endif %}
+      <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    </div>
+  </form>
+</details>
+{% endif %}
