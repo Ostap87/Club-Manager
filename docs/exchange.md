@@ -131,7 +131,10 @@ A module makes its data exchangeable by contributing `FieldHandler` objects
 (`app/modules/exchange/extensions.py`) to the extension point `exchange.field_handler`:
 
 ```python
-extensions={"exchange.field_handler": [HANDLER]}
+ModuleSpec(
+    ...,
+    extensions={"exchange.field_handler": [HANDLER]},
+)
 ```
 
 A handler names the permission resource it reads and writes, the report column keys it
