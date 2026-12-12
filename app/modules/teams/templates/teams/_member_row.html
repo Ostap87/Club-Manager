@@ -1,0 +1,36 @@
+{# One roster row with inline edits (HTMX). Context: team, r (RosterRow), row_cells, roster, can_edit, member_statuses, member_roles, is_admin. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "teams/_macros.html" import member_badge with context %}
+{% set m = r.member %}
+<tr id="m-{{ m.id }}" data-member="{{ m.id }}"{% if can_edit %} hx-post="/teams/{{ team.id }}/members/{{ m.id }}" hx-trigger="change" hx-include="this" hx-target="this" hx-swap="outerHTML"{% endif %}>
+  {% for c in roster.columns %}{% set cell = row_cells[c.key] %}
+  <td class="{{ 'text-right tabular-nums whitespace-nowrap' if c.kind == 'number' else '' }}{{ ' whitespace-nowrap' if c.kind == 'date' else '' }}">
+    {% if can_edit and c.key == "status" %}
+      <select class="input py-1 text-sm" name="status" aria-label="{{ _('teams.col.status') }}: {{ r.name }}">
+        {% for s in member_statuses %}<option value="{{ s }}"{% if m.status == s %} selected{% endif %}>{{ _("teams.member_status." ~ s) }}</option>{% endfor %}
+      </select>
+    {% elif can_edit and c.key == "role" %}
+      <select class="input py-1 text-sm" name="role" aria-label="{{ _('teams.col.role') }}: {{ r.name }}">
+        {% for s in member_roles %}<option value="{{ s }}"{% if m.role == s %} selected{% endif %}>{{ _("teams.member_role." ~ s) }}</option>{% endfor %}
+      </select>
+    {% elif can_edit and c.key in ("weight_class", "age_category") %}
+      <input class="input w-28 py-1 text-sm" name="{{ c.key }}" value="{{ m[c.key] or '' }}" maxlength="60" aria-label="{{ _(c.label_key) }}: {{ r.name }}">
+    {% elif can_edit and c.key in ("travels", "needs_accommodation") %}
+      <input type="checkbox" class="size-4" name="{{ c.key }}" value="1"{% if m[c.key] %} checked{% endif %} aria-label="{{ _(c.label_key) }}: {{ r.name }}">
+    {% elif c.key == "status" %}{{ member_badge(m.status) }}
+    {% elif c.key == "last_name" and loop.index0 == 1 %}<span class="font-medium">{{ cell.label if cell.kind != "empty" else "—" }}</span>
+    {% elif cell.kind == "empty" %}<span class="text-ink-300 dark:text-ink-600">&mdash;</span>
+    {% elif cell.kind == "chips" %}{% for ch in cell.chips %}<span class="chip chip-{{ ch.color }}">{{ ch.label }}</span> {% endfor %}
+    {% elif cell.kind == "bool" %}{% if cell.value %}{{ icon("check", "size-4") }}{% else %}<span class="text-ink-300">&mdash;</span>{% endif %}
+    {% else %}{{ cell.label }}{% endif %}
+  </td>
+  {% endfor %}
+  <td class="whitespace-nowrap text-right">
+    {% if can_edit %}<input type="hidden" name="flags" value="1">{% endif %}
+    {% if proposed %}<span class="badge badge-warning">{{ _("teams.proposed_note") }}</span>{% endif %}
+    {% if is_admin %}
+    <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}/delete" class="inline" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost px-2 py-1" type="submit" title="{{ _('teams.remove') }}" aria-label="{{ _('teams.remove') }}: {{ r.name }}">{{ icon("trash", "size-4") }}</button></form>
+    {% endif %}
+  </td>
+</tr>

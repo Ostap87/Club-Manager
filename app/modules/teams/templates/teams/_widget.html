@@ -1,0 +1,24 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("bus", "size-5") }}{{ _("teams.widget.title") }}</h2>
+  <a href="/teams?when=upcoming" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+</div>
+{% if ctx.cards %}
+<ul class="divide-y divide-black/5 dark:divide-white/8" data-widget-teams>
+  {% for c in ctx.cards %}{% set t = c.team %}
+  <li>
+    <a href="/teams/{{ t.id }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ t.name }}</span>
+        <span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">
+          {% if c.next_leg and c.next_leg.starts_at %}{{ _("teams.widget.departure") }}: {{ c.next_leg.starts_at.strftime("%d.%m.%Y %H:%M") }}{% else %}{{ fmt_date(t.starts_on) }}{% endif %}{% if t.destination %} · {{ t.destination }}{% endif %}
+        </span>
+      </span>
+      <span class="pill tabular-nums" title="{{ _('teams.count.confirmed') }}">{{ icon("check", "size-3.5") }}{{ c.confirmed }}/{{ c.total }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("teams.widget.none") }}</p>
+{% endif %}

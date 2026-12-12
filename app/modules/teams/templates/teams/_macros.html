@@ -1,0 +1,15 @@
+{% from "core/partials/_icons.html" import icon %}
+{% macro status_badge(status) -%}
+{%- set cls = {"draft": "badge-muted", "confirmed": "badge-success", "travelling": "badge-accent", "finished": "badge-muted", "cancelled": "badge-danger"} -%}
+<span class="badge {{ cls.get(status, 'badge-muted') }}">{{ _("teams.status." ~ status) }}</span>
+{%- endmacro %}
+{% macro member_badge(status) -%}
+{%- set cls = {"invited": "badge-warning", "confirmed": "badge-success", "declined": "badge-danger", "withdrawn": "badge-muted"} -%}
+<span class="badge {{ cls.get(status, 'badge-muted') }}">{{ _("teams.member_status." ~ status) }}</span>
+{%- endmacro %}
+{% macro period(team) -%}
+{%- if team.starts_on -%}{{ fmt_date(team.starts_on) }}{% if team.ends_on and team.ends_on != team.starts_on %} – {{ fmt_date(team.ends_on) }}{% endif %}{%- endif -%}
+{%- endmacro %}
+{% macro hidden_note(n) -%}
+{% if n %}<p class="mt-2 flex items-center gap-1.5 text-sm text-ink-500 dark:text-ink-400" data-hidden-count="{{ n }}">{{ icon("eye-off", "size-4") }}{{ ngettext("teams.hidden", n) }}</p>{% endif %}
+{%- endmacro %}
