@@ -39,6 +39,7 @@ class DeliveryStatus(StrEnum):
     SENDING = "sending"
     SENT = "sent"
     FAILED = "failed"
+    CANCELLED = "cancelled"  # the rule or the recipient lost the right to this data
 
 
 class NotificationDestination(BusinessModel, Base):

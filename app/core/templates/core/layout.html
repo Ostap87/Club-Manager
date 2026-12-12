@@ -1,12 +1,19 @@
 {% extends "core/base.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% block body %}
+{% macro topbar_items() %}
+{% for item in topbar %}
+<a href="{{ item.href }}" class="btn-icon relative{% if item.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ item.label }}{% if item.count %} ({{ item.count }}){% endif %}" title="{{ item.label }}" data-topbar="{{ item.href }}">
+  {{ icon(item.icon) }}{% if item.count %}<span class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white tabular-nums" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
+</a>
+{% endfor %}
+{% endmacro %}{% block body %}
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
   <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-white/60 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden dark:border-white/8 dark:bg-surface-900/75">
     <button type="button" class="btn-icon" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}">{{ icon("menu") }}</button>
     <span class="font-semibold">{{ club.name if club else _("app.name") }}</span>
+    <div class="ml-auto flex items-center">{{ topbar_items() }}</div>
   </header>
 
   {# Sidebar #}
@@ -38,6 +45,7 @@
           <p class="truncate text-sm font-medium">{{ user.display_name }}</p>
           <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ _("role." ~ actor.role.value) }}</p>
         </div>
+        {{ topbar_items() }}
         <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
           <span class="dark:hidden">{{ icon("moon") }}</span><span class="hidden dark:inline">{{ icon("sun") }}</span>
         </button>

@@ -535,3 +535,8 @@ class DeliveryLog:
         if d.status != DeliveryStatus.SENT.value:
             retry_now(d)
         return d
+
+
+def unread_for(session: Session, ctx: ClubContext) -> int:
+    """Unread in-app notifications of the current user (the top bar bell)."""
+    return InboxService(session, ctx).unread_count()
