@@ -17,7 +17,7 @@ DAYS_BACK = 91
 
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
-    rng = random.Random()  # noqa: S311 - demo data
+    rng = random.Random()
     today = date.today()
     clubs = list(
         db.scalars(

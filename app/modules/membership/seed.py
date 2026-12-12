@@ -24,7 +24,7 @@ DEMO_PLANS = [
 
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
-    rng = random.Random()  # noqa: S311 - demo data
+    rng = random.Random()
     today = date.today()
     plans = list(
         db.scalars(
