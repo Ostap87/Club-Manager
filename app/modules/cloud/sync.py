@@ -1,0 +1,817 @@
+"""Background side of the cloud module: everything that talks to the cloud.
+
+* ``storage.listener`` / ``backup.created`` hooks only drop a line into the spool folder
+  ``data/cloud/spool`` (no database write inside the caller's transaction, no network).
+* ``cloud.sync`` (every 3 min): ingest the spool, finish a pending device authorization,
+  restore requested files, mirror deletions, upload queued objects with retries and
+  backoff, apply backup retention, refresh the quota.
+* ``cloud.verify`` (daily): check that uploaded copies still exist (re-queue missing ones)
+  and queue local files of "automatic" areas that have no copy yet.
+* The connect worker (a thread started by the "Connect" button) runs the device flow.
+
+Network calls never happen inside an open database write: rows are committed before.
+Errors are stored as short codes; tokens and file contents are never logged.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import logging
+import os
+import tempfile
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.config import Settings
+from app.core.db import get_db
+from app.core.ids import new_id
+from app.core.modules.registry import ModuleAccess
+from app.core.storage import StorageEvent, current_storage, key_area, storage_settings
+from app.modules.cloud import crypto
+from app.modules.cloud.areas import BACKUPS, BY_KEY
+from app.modules.cloud.models import (
+    AccountStatus,
+    AreaMode,
+    BackupMode,
+    CloudAccount,
+    CloudObject,
+    CloudSettings,
+    ObjectStatus,
+)
+from app.modules.cloud.provider import (
+    AuthError,
+    CloudProvider,
+    NotFoundError,
+    Pending,
+    ProviderError,
+    QuotaExceeded,
+    TransientError,
+    UploadMeta,
+)
+from app.modules.cloud.service import (
+    MODULE,
+    ROOT_FOLDER,
+    area_config,
+    aware,
+    cloud_env,
+    club_name,
+    files_key,
+    get_settings_row,
+    launch,
+    make_provider,
+    read_tokens,
+    spool_dir,
+    store_tokens,
+    utcnow,
+)
+from app.modules.cloud.settings import CloudEnv
+
+log = logging.getLogger("scm.cloud")
+
+BACKOFF_MINUTES = (1, 5, 30, 120, 720)
+QUOTA_REFRESH = timedelta(hours=1)
+SYNC_TIME_BUDGET_SECONDS = 150
+_MIME = {
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+    "pdf": "application/pdf",
+    "zip": "application/zip",
+}
+
+
+def backoff(attempts: int) -> timedelta:
+    return timedelta(minutes=BACKOFF_MINUTES[min(max(attempts, 1), len(BACKOFF_MINUTES)) - 1])
+
+
+# ---- spool -------------------------------------------------------------------------------
+
+
+def _spool(op: str, value: str) -> None:
+    folder = spool_dir(storage_settings())
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{new_id()}.tmp"
+    tmp.write_text(f"{op}\n{value}\n", encoding="utf-8")
+    os.replace(tmp, folder / f"{new_id()}.{op}")
+
+
+def on_storage_event(event: StorageEvent) -> None:
+    """``storage.listener``: remember the change for the next ``cloud.sync`` run."""
+    _spool(event.op, event.key)
+
+
+def on_backup_created(settings: Settings, info: Any) -> None:
+    """``backup.created``: queue the new backup zip for clubs that upload backups."""
+    _spool("backup", str(info.name))
+
+
+def ingest_spool(session: Session, settings: Settings) -> int:
+    folder = spool_dir(settings)
+    if not folder.is_dir():
+        return 0
+    entries = sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith("."))
+    n = 0
+    access: dict[str, bool] = {}
+    for path in entries:
+        try:
+            op, value = [*path.read_text(encoding="utf-8").splitlines(), "", ""][:2]
+        except OSError:
+            continue
+        if op == "backup":
+            n += _ingest_backup(session, value)
+        elif op in ("put", "delete"):
+            n += _ingest_file(session, op, value, access)
+        session.commit()
+        with contextlib.suppress(OSError):
+            path.unlink()
+    return n
+
+
+def _enabled(session: Session, club_id: str, cache: dict[str, bool]) -> bool:
+    if club_id not in cache:
+        cache[club_id] = ModuleAccess(session, club_id).is_enabled(MODULE)
+    return cache[club_id]
+
+
+def _object(session: Session, club_id: str, key: str) -> CloudObject | None:
+    return session.scalar(
+        select(CloudObject).where(CloudObject.club_id == club_id, CloudObject.storage_key == key)
+    )
+
+
+def _ingest_file(session: Session, op: str, key: str, access: dict[str, bool]) -> int:
+    parts = key.split("/")
+    if len(parts) < 3:
+        return 0
+    club_id, area = parts[0], key_area(key)
+    if not _enabled(session, club_id, access):
+        return 0
+    obj = _object(session, club_id, key)
+    row = session.scalar(select(CloudSettings).where(CloudSettings.club_id == club_id))
+    if op == "put":
+        mode, _enc = area_config(row, area)
+        if mode != AreaMode.AUTO or area not in BY_KEY:
+            return 0
+        acc = session.scalar(select(CloudAccount).where(CloudAccount.club_id == club_id))
+        if acc is None or acc.status != AccountStatus.CONNECTED:
+            return 0
+        if obj is None:
+            session.add(
+                CloudObject(
+                    club_id=club_id, storage_key=key, area=area, status="queued", attempts=0
+                )
+            )
+            return 1
+        if obj.status in (ObjectStatus.DELETED, ObjectStatus.ERROR, ObjectStatus.DELETE_PENDING):
+            obj.status, obj.attempts, obj.next_attempt_at = ObjectStatus.QUEUED.value, 0, None
+            obj.local_deleted = False
+            return 1
+        return 0
+    # delete: the local file was removed on purpose (purge / replaced file)
+    if obj is None:
+        return 0
+    obj.local_deleted = True
+    if obj.status in (ObjectStatus.QUEUED, ObjectStatus.ERROR):
+        obj.status = ObjectStatus.DELETED.value  # nothing to upload any more
+    elif obj.status == ObjectStatus.UPLOADED and row is not None and row.mirror_deletions:
+        obj.status = ObjectStatus.DELETE_PENDING.value
+        obj.attempts, obj.next_attempt_at = 0, None
+    return 1
+
+
+def _ingest_backup(session: Session, name: str) -> int:
+    n = 0
+    for row in session.scalars(
+        select(CloudSettings).where(CloudSettings.backups_mode != BackupMode.OFF.value)
+    ):
+        acc = session.scalar(select(CloudAccount).where(CloudAccount.club_id == row.club_id))
+        if acc is None or acc.status != AccountStatus.CONNECTED:
+            continue
+        if not ModuleAccess(session, row.club_id).is_enabled(MODULE):
+            continue
+        key = f"backups/{name}"
+        if _object(session, row.club_id, key) is None:
+            session.add(
+                CloudObject(
+                    club_id=row.club_id, storage_key=key, area=BACKUPS, status="queued", attempts=0
+                )
+            )
+            n += 1
+    return n
+
+
+# ---- provider per account ----------------------------------------------------------------
+
+
+@dataclass
+class SyncStats:
+    uploaded: int = 0
+    failed: int = 0
+    deleted: int = 0
+    restored: int = 0
+    queued: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+def _provider(account: CloudAccount, env: CloudEnv, settings: Settings) -> CloudProvider | None:
+    tokens = read_tokens(account, settings)
+    if tokens is None:
+        account.status = AccountStatus.REAUTH.value
+        account.last_error = "token_unreadable"
+        return None
+    provider = make_provider(env, account)
+    provider.connect(tokens)
+    return provider
+
+
+def _save_provider_state(
+    account: CloudAccount, provider: CloudProvider, settings: Settings
+) -> None:
+    if provider.tokens_changed and provider.tokens is not None:
+        store_tokens(account, provider.tokens, settings)
+        provider.tokens_changed = False
+    cache = getattr(provider, "folder_cache", None)
+    if getattr(provider, "folders_changed", False) and cache is not None:
+        account.folder_ids = dict(cache)
+        provider.folders_changed = False  # type: ignore[attr-defined]
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _fail(obj: CloudObject, err: ProviderError | str, env: CloudEnv, now: datetime) -> None:
+    code = err if isinstance(err, str) else err.code
+    obj.last_error = code[:64]
+    if isinstance(err, TransientError):
+        obj.attempts += 1
+        if obj.attempts >= env.max_attempts:
+            obj.status = ObjectStatus.ERROR.value
+            obj.next_attempt_at = None
+        else:
+            obj.status = (
+                ObjectStatus.DELETE_PENDING.value
+                if obj.status == ObjectStatus.DELETE_PENDING
+                else ObjectStatus.QUEUED.value
+            )
+            wait = backoff(obj.attempts)
+            if err.retry_after:
+                wait = max(wait, timedelta(seconds=err.retry_after))
+            obj.next_attempt_at = now + wait
+    else:
+        obj.attempts += 1
+        obj.status = ObjectStatus.ERROR.value
+        obj.next_attempt_at = None
+
+
+def _upload_one(
+    session: Session,
+    obj: CloudObject,
+    provider: CloudProvider,
+    settings: Settings,
+    env: CloudEnv,
+    row: CloudSettings,
+    folder_club: str,
+) -> None:
+    """Upload one object. Commits before and after the network call."""
+    now = utcnow()
+    obj.status = ObjectStatus.UPLOADING.value
+    session.commit()
+    _mode, encrypt = area_config(row, obj.area)
+    key = files_key(settings, env)
+    name = obj.storage_key.rsplit("/", 1)[-1]
+    ext = name.rsplit(".", 1)[-1].lower()
+    if obj.area == BACKUPS:
+        folder: tuple[str, ...] = (ROOT_FOLDER, "backups")
+        source = settings.backups_dir / name
+        if not source.is_file():
+            _fail(obj, "local_missing", env, now)
+            session.commit()
+            return
+        with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
+            enc_path = Path(tmp) / (name + ".enc")
+            sha = _sha256_file(source)
+            crypto.encrypt_file(source, enc_path, key)
+            meta = UploadMeta(folder, name + ".enc", "application/octet-stream")
+            remote_id = provider.upload(obj.storage_key, enc_path, meta)
+            size = source.stat().st_size
+        encrypted = True
+    else:
+        data = current_storage().get(obj.storage_key)
+        if data is None:
+            _fail(obj, "local_missing", env, now)
+            session.commit()
+            return
+        sha = _sha256(data)
+        folder = (ROOT_FOLDER, folder_club, obj.area)
+        if encrypt:
+            payload = crypto.encrypt_bytes(data, key)
+            meta = UploadMeta(folder, name + ".enc", "application/octet-stream")
+        else:
+            payload = data
+            meta = UploadMeta(folder, name, _MIME.get(ext, "application/octet-stream"))
+        remote_id = provider.upload(obj.storage_key, payload, meta)
+        size = len(data)
+        encrypted = encrypt
+    obj.remote_id = remote_id
+    obj.size = size
+    obj.sha256 = sha
+    obj.encrypted = encrypted
+    obj.status = ObjectStatus.UPLOADED.value
+    obj.attempts = 0
+    obj.next_attempt_at = None
+    obj.last_error = None
+    obj.uploaded_at = utcnow()
+    obj.verified_at = obj.uploaded_at
+
+
+def _due(
+    session: Session, club_id: str, statuses: tuple[str, ...], now: datetime, limit: int
+) -> list[CloudObject]:
+    stmt = (
+        select(CloudObject)
+        .where(
+            CloudObject.club_id == club_id,
+            CloudObject.status.in_(statuses),
+            (CloudObject.next_attempt_at.is_(None)) | (CloudObject.next_attempt_at <= now),
+        )
+        .order_by(CloudObject.created_at)
+        .limit(limit)
+    )
+    return list(session.scalars(stmt))
+
+
+def restore_object(
+    session: Session, obj: CloudObject, provider: CloudProvider, settings: Settings, env: CloudEnv
+) -> str | None:
+    """Download, decrypt, verify sha256 and write through ``Storage.put``. Returns an error
+    code or None."""
+    if not obj.remote_id:
+        return "not_in_cloud"
+    data = provider.download(obj.remote_id)
+    assert data is not None
+    if obj.encrypted:
+        try:
+            data = crypto.decrypt_bytes(data, files_key(settings, env))
+        except crypto.WrongKey:
+            return "wrong_key"
+        except crypto.CryptoError:
+            return "corrupted"
+    if obj.sha256 and _sha256(data) != obj.sha256:
+        return "checksum_mismatch"
+    current_storage().put(obj.storage_key, data)
+    return None
+
+
+def _sync_account(
+    session: Session,
+    account: CloudAccount,
+    settings: Settings,
+    env: CloudEnv,
+    stats: SyncStats,
+    deadline: float,
+) -> None:
+    club_id = account.club_id
+    provider = _provider(account, env, settings)
+    if provider is None:
+        session.commit()
+        return
+    row = get_settings_row(session, club_id)
+    folder_club = club_name(session, club_id)
+    now = utcnow()
+    try:
+        # 1. restores requested by an admin
+        for obj in session.scalars(
+            select(CloudObject).where(
+                CloudObject.club_id == club_id, CloudObject.restore_requested.is_(True)
+            )
+        ).all():
+            session.commit()
+            try:
+                error = restore_object(session, obj, provider, settings, env)
+            except NotFoundError:
+                error = "remote_missing"
+            except (TransientError, QuotaExceeded):
+                continue
+            obj.restore_requested = False
+            obj.last_error = error
+            if error is None:
+                stats.restored += 1
+                record(
+                    session, "cloud_restored", "cloud", club_id, summary=obj.area, club_id=club_id
+                )
+            session.commit()
+        # 2. mirrored deletions and backup retention
+        _apply_backup_retention(session, club_id, row)
+        for obj in _due(
+            session, club_id, (ObjectStatus.DELETE_PENDING.value,), now, env.sync_batch
+        ):
+            session.commit()
+            try:
+                if obj.remote_id:
+                    provider.delete(obj.remote_id)
+                obj.status = ObjectStatus.DELETED.value
+                obj.last_error = None
+                stats.deleted += 1
+            except (TransientError, ProviderError) as e:
+                if isinstance(e, AuthError):
+                    raise
+                _fail(obj, e, env, utcnow())
+            session.commit()
+        # 3. uploads
+        for obj in _due(session, club_id, (ObjectStatus.QUEUED.value,), now, env.sync_batch):
+            if time.monotonic() > deadline:
+                break
+            try:
+                _upload_one(session, obj, provider, settings, env, row, folder_club)
+                stats.uploaded += 1
+            except QuotaExceeded as e:
+                _fail(obj, e, env, utcnow())
+                account.last_error = "quota"
+                stats.failed += 1
+                session.commit()
+                break
+            except AuthError:
+                obj.status = ObjectStatus.QUEUED.value
+                raise
+            except ProviderError as e:
+                _fail(obj, e, env, utcnow())
+                stats.failed += 1
+            except crypto.CryptoError:
+                _fail(obj, "encryption_key", env, utcnow())
+                stats.failed += 1
+            _save_provider_state(account, provider, settings)
+            session.commit()
+        # 4. quota
+        checked = aware(account.quota_checked_at)
+        if checked is None or utcnow() - checked > QUOTA_REFRESH:
+            with contextlib.suppress(TransientError):
+                q = provider.quota()
+                account.quota_used, account.quota_total = q.used, q.total
+                account.quota_checked_at = utcnow()
+        account.last_sync_at = utcnow()
+        if account.last_error not in ("quota",):
+            account.last_error = None
+    except AuthError as e:
+        account.status = AccountStatus.REAUTH.value
+        account.last_error = e.code[:64]
+        log.warning("Cloud account of a club needs to be connected again (%s)", e.code)
+    except TransientError as e:
+        account.last_error = e.code[:64]
+    finally:
+        _save_provider_state(account, provider, settings)
+        session.commit()
+        close = getattr(provider, "close", None)
+        if close:
+            close()
+
+
+def _apply_backup_retention(session: Session, club_id: str, row: CloudSettings) -> None:
+    keep = 1 if row.backups_mode == BackupMode.LATEST else row.backups_keep
+    if row.backups_mode == BackupMode.OFF:
+        return
+    uploaded = list(
+        session.scalars(
+            select(CloudObject)
+            .where(
+                CloudObject.club_id == club_id,
+                CloudObject.area == BACKUPS,
+                CloudObject.status == ObjectStatus.UPLOADED.value,
+            )
+            .order_by(CloudObject.storage_key.desc())  # names sort by time
+        )
+    )
+    for obj in uploaded[keep:]:
+        obj.status = ObjectStatus.DELETE_PENDING.value
+        obj.attempts, obj.next_attempt_at = 0, None
+
+
+def run_sync(
+    session: Session, settings: Settings | None = None, env: CloudEnv | None = None
+) -> SyncStats:
+    settings = settings or storage_settings()
+    env = env or cloud_env()
+    stats = SyncStats()
+    stats.queued = ingest_spool(session, settings)
+    deadline = time.monotonic() + SYNC_TIME_BUDGET_SECONDS
+    for account in session.scalars(select(CloudAccount)).all():
+        if not ModuleAccess(session, account.club_id).is_enabled(MODULE):
+            continue
+        if account.status == AccountStatus.CONNECTING:
+            _connect_step(session, account, settings, env)
+            continue
+        if account.status != AccountStatus.CONNECTED or not env.google_configured:
+            continue
+        _sync_account(session, account, settings, env, stats, deadline)
+    return stats
+
+
+# ---- verify ------------------------------------------------------------------------------
+
+
+def run_verify(
+    session: Session, settings: Settings | None = None, env: CloudEnv | None = None
+) -> int:
+    """Re-queue uploaded copies that disappeared from the cloud and local files of automatic
+    areas without a copy. Returns the number of re-queued objects."""
+    settings = settings or storage_settings()
+    env = env or cloud_env()
+    n = 0
+    for account in session.scalars(select(CloudAccount)).all():
+        if account.status != AccountStatus.CONNECTED or not env.google_configured:
+            continue
+        if not ModuleAccess(session, account.club_id).is_enabled(MODULE):
+            continue
+        provider = _provider(account, env, settings)
+        if provider is None:
+            session.commit()
+            continue
+        try:
+            objects = session.scalars(
+                select(CloudObject).where(
+                    CloudObject.club_id == account.club_id,
+                    CloudObject.status == ObjectStatus.UPLOADED.value,
+                )
+            ).all()
+            for obj in objects:
+                session.commit()
+                if obj.remote_id and provider.exists(obj.remote_id):
+                    obj.verified_at = utcnow()
+                    continue
+                local = (
+                    (settings.backups_dir / obj.storage_key.rsplit("/", 1)[-1]).is_file()
+                    if obj.area == BACKUPS
+                    else current_storage().exists(obj.storage_key)
+                )
+                if local:
+                    obj.status, obj.attempts, obj.next_attempt_at = (
+                        ObjectStatus.QUEUED.value,
+                        0,
+                        None,
+                    )
+                    obj.remote_id = None
+                    n += 1
+                else:
+                    obj.status, obj.last_error = ObjectStatus.ERROR.value, "remote_missing"
+            n += _reconcile_auto(session, account.club_id, settings)
+        except AuthError as e:
+            account.status, account.last_error = AccountStatus.REAUTH.value, e.code[:64]
+        except TransientError as e:
+            account.last_error = e.code[:64]
+        finally:
+            _save_provider_state(account, provider, settings)
+            session.commit()
+    return n
+
+
+def _reconcile_auto(session: Session, club_id: str, settings: Settings) -> int:
+    row = get_settings_row(session, club_id)
+    n = 0
+    for area in BY_KEY:
+        mode, _enc = area_config(row, area)
+        if mode != AreaMode.AUTO:
+            continue
+        folder = settings.uploads_dir / club_id / area
+        if not folder.is_dir():
+            continue
+        known = set(
+            session.scalars(
+                select(CloudObject.storage_key).where(
+                    CloudObject.club_id == club_id, CloudObject.area == area
+                )
+            )
+        )
+        for path in folder.iterdir():
+            key = f"{club_id}/{area}/{path.name}"
+            if path.is_file() and path.suffix != ".tmp" and key not in known:
+                session.add(
+                    CloudObject(
+                        club_id=club_id, storage_key=key, area=area, status="queued", attempts=0
+                    )
+                )
+                n += 1
+    return n
+
+
+# ---- device flow ---------------------------------------------------------------------------
+
+
+def _connect_step(
+    session: Session, account: CloudAccount, settings: Settings, env: CloudEnv
+) -> bool:
+    """One step of the device flow. Returns True when finished (connected or failed)."""
+    provider = make_provider(env)
+    secret = settings.resolved_secret_key()
+    try:
+        if not account.device_code_blob:
+            code = provider.start_device_flow()
+            account.device_code_blob = crypto.seal_token(code.device_code, secret)
+            account.user_code = code.user_code
+            account.verification_url = code.verification_url
+            account.device_expires_at = utcnow() + timedelta(seconds=code.expires_in)
+            account.poll_interval = max(1, code.interval)
+            session.commit()
+            return False
+        expires = aware(account.device_expires_at)
+        if expires is not None and utcnow() > expires:
+            account.status, account.last_error = AccountStatus.ERROR.value, "expired_token"
+            account.device_code_blob = None
+            session.commit()
+            return True
+        try:
+            tokens = provider.poll_device_flow(crypto.open_token(account.device_code_blob, secret))
+        except Pending as p:
+            if p.slow_down:
+                account.poll_interval = min(60, account.poll_interval + 5)
+                session.commit()
+            return False
+        store_tokens(account, tokens, settings)
+        account.device_code_blob = None
+        account.user_code = None
+        account.verification_url = None
+        account.status = AccountStatus.CONNECTED.value
+        account.connected_at = utcnow()
+        account.last_error = None
+        with contextlib.suppress(ProviderError):
+            account.account_email = provider.account_email()
+            q = provider.quota()
+            account.quota_used, account.quota_total = q.used, q.total
+            account.quota_checked_at = utcnow()
+        _save_provider_state(account, provider, settings)
+        record(
+            session,
+            "cloud_connected",
+            "cloud",
+            account.club_id,
+            summary=account.provider,
+            club_id=account.club_id,
+        )
+        session.commit()
+        return True
+    except AuthError as e:
+        account.status, account.last_error = AccountStatus.ERROR.value, e.code[:64]
+        account.device_code_blob = None
+        session.commit()
+        return True
+    except TransientError:
+        return False
+    except ProviderError as e:
+        account.status, account.last_error = AccountStatus.ERROR.value, e.code[:64]
+        account.device_code_blob = None
+        session.commit()
+        return True
+    except crypto.CryptoError:
+        account.status, account.last_error = AccountStatus.ERROR.value, "token_unreadable"
+        session.commit()
+        return True
+    finally:
+        close = getattr(provider, "close", None)
+        if close:
+            close()
+
+
+def connect_worker(club_id: str, settings: Settings, *, max_seconds: float = 1900) -> None:
+    """Thread body: run the device flow until connected, denied or expired."""
+    env = cloud_env()
+    started = time.monotonic()
+    while time.monotonic() - started < max_seconds:
+        session = get_db().session()
+        try:
+            account = session.scalar(select(CloudAccount).where(CloudAccount.club_id == club_id))
+            if account is None or account.status != AccountStatus.CONNECTING:
+                return
+            if _connect_step(session, account, settings, env):
+                return
+            interval = account.poll_interval or 5
+        except Exception as e:
+            log.error("Cloud connect worker failed: %s", type(e).__name__)
+            return
+        finally:
+            session.close()
+        time.sleep(interval)
+
+
+def start_connect_worker(club_id: str, settings: Settings) -> None:
+    launch(lambda: connect_worker(club_id, settings))
+
+
+def revoke_in_background(tokens: Any) -> None:
+    if tokens is None:
+        return
+
+    def run() -> None:
+        provider = make_provider(cloud_env())
+        try:
+            provider.connect(tokens)
+            provider.disconnect()
+        except Exception as e:
+            log.warning("Cloud token revoke failed: %s", type(e).__name__)
+        finally:
+            close = getattr(provider, "close", None)
+            if close:
+                close()
+
+    launch(run)
+
+
+# ---- disaster recovery (CLI) -----------------------------------------------------------------
+
+
+def restore_missing(
+    session: Session, settings: Settings, env: CloudEnv | None = None
+) -> dict[str, int]:
+    """Download every uploaded copy whose local file is missing (all clubs)."""
+    env = env or cloud_env()
+    counts = {"restored": 0, "failed": 0, "present": 0}
+    for account in session.scalars(select(CloudAccount)).all():
+        if account.status != AccountStatus.CONNECTED:
+            continue
+        provider = _provider(account, env, settings)
+        if provider is None:
+            counts["failed"] += 1
+            continue
+        try:
+            for obj in session.scalars(
+                select(CloudObject).where(
+                    CloudObject.club_id == account.club_id,
+                    CloudObject.area != BACKUPS,
+                    CloudObject.status == ObjectStatus.UPLOADED.value,
+                    CloudObject.local_deleted.is_(False),
+                )
+            ).all():
+                if current_storage().exists(obj.storage_key):
+                    counts["present"] += 1
+                    continue
+                try:
+                    error = restore_object(session, obj, provider, settings, env)
+                except ProviderError as e:
+                    error = e.code
+                if error:
+                    obj.last_error = error[:64]
+                    counts["failed"] += 1
+                else:
+                    counts["restored"] += 1
+                session.commit()
+            record(
+                session,
+                "cloud_restore_missing",
+                "cloud",
+                account.club_id,
+                summary=f"restored={counts['restored']}",
+                club_id=account.club_id,
+            )
+        finally:
+            _save_provider_state(account, provider, settings)
+            session.commit()
+    return counts
+
+
+def fetch_backup(
+    session: Session, settings: Settings, name: str | None = None, env: CloudEnv | None = None
+) -> str:
+    """Download (and decrypt) a backup zip from the cloud into ``data/backups``."""
+    env = env or cloud_env()
+    stmt = select(CloudObject).where(
+        CloudObject.area == BACKUPS, CloudObject.status == ObjectStatus.UPLOADED.value
+    )
+    if name:
+        stmt = stmt.where(CloudObject.storage_key == f"backups/{name}")
+    obj = session.scalars(stmt.order_by(CloudObject.storage_key.desc())).first()
+    if obj is None or not obj.remote_id:
+        raise SystemExit("No uploaded backup found in the cloud records.")
+    account = session.scalar(select(CloudAccount).where(CloudAccount.club_id == obj.club_id))
+    if account is None:
+        raise SystemExit("The club's cloud account is not connected.")
+    provider = _provider(account, env, settings)
+    if provider is None:
+        raise SystemExit("Cloud tokens unreadable: connect the cloud again.")
+    target_name = obj.storage_key.rsplit("/", 1)[-1]
+    settings.backups_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
+        enc = Path(tmp) / "download.enc"
+        provider.download(obj.remote_id, enc)
+        plain = Path(tmp) / target_name
+        crypto.decrypt_file(enc, plain, files_key(settings, env))
+        if obj.sha256 and _sha256_file(plain) != obj.sha256:
+            raise SystemExit("Checksum mismatch: the downloaded backup is damaged.")
+        os.replace(plain, settings.backups_dir / target_name)
+    _save_provider_state(account, provider, settings)
+    session.commit()
+    return target_name

@@ -7,32 +7,57 @@ backend can implement the same :class:`Storage` protocol later without touching 
 
 Uploads are never served statically: modules expose authorized endpoints that call
 :func:`file_response` after checking permissions.
+
+The configured backend is wrapped in :class:`ObservedStorage`, which
+
+* refuses a write when the disk of ``data/`` would drop below ``SCM_STORAGE_MIN_FREE_MB``
+  (:class:`StorageFull`, a :class:`~app.core.errors.ValidationFailed` with a Ukrainian
+  message key), and
+* tells the listeners of the ``storage.listener`` extension point about every successful
+  ``put`` / ``delete`` (e.g. the cloud module queues copies). Listeners must be fast and must
+  not do network I/O or open database write transactions; their exceptions are logged and
+  swallowed, so a listener can never break an upload.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends
 from fastapi.responses import Response
 
 from app.core.auth.deps import SettingsDep
 from app.core.config import Settings
+from app.core.errors import ValidationFailed
 from app.core.ids import new_id
+from app.core.storage.space import free_bytes, min_free_bytes
+
+log = logging.getLogger("scm.storage")
+
+STORAGE_LISTENER_EXTENSION_POINT = "storage.listener"
 
 __all__ = [
+    "STORAGE_LISTENER_EXTENSION_POINT",
     "LocalStorage",
+    "ObservedStorage",
     "Storage",
     "StorageDep",
+    "StorageEvent",
+    "StorageFull",
     "configure_storage",
     "current_storage",
     "file_response",
     "get_storage",
+    "key_area",
     "new_key",
+    "storage_settings",
 ]
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.[a-z0-9]{1,5}$")
@@ -40,6 +65,12 @@ _KEY_RE = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.[a-z0-9]{1,5}$")
 
 def new_key(club_id: str, area: str, ext: str) -> str:
     return f"{club_id}/{area}/{new_id()}.{ext.lstrip('.').lower()}"
+
+
+def key_area(key: str) -> str:
+    """The area of a key (``<club_id>/<area>/<file>`` -> ``area``); "" when unknown."""
+    parts = key.split("/")
+    return parts[1] if len(parts) >= 3 else ""
 
 
 def _check_key(key: str) -> str:
@@ -87,18 +118,95 @@ class LocalStorage(Storage):
         return self._path(key).is_file()
 
 
+# Field names modules use for uploads: the "disk full" message shows next to any of them.
+_UPLOAD_FIELDS = ("_", "file", "photo", "scan", "consent_doc", "attachment")
+
+
+class StorageFull(ValidationFailed):
+    """Not enough free disk space for a new upload."""
+
+    def __init__(self) -> None:
+        super().__init__(dict.fromkeys(_UPLOAD_FIELDS, "storage.error.disk_full"))
+
+
+@dataclass(frozen=True)
+class StorageEvent:
+    op: Literal["put", "delete"]
+    key: str
+    size: int = 0
+
+
+StorageListener = Callable[[StorageEvent], None]
+
+
+def _listeners() -> list[StorageListener]:
+    # Imported here: the registry is loaded after the storage is configured.
+    from app.core.modules.registry import registry
+
+    return [item for _module, item in registry.extensions(STORAGE_LISTENER_EXTENSION_POINT)]
+
+
+class ObservedStorage(Storage):
+    """Wraps a backend with the free-space guard and the ``storage.listener`` hook."""
+
+    def __init__(self, inner: Storage, settings: Settings) -> None:
+        self.inner = inner
+        self.settings = settings
+
+    def _emit(self, event: StorageEvent) -> None:
+        for listener in _listeners():
+            try:
+                listener(event)
+            except Exception as e:  # a listener must never break an upload
+                log.error("Storage listener failed: %s", type(e).__name__)
+
+    def put(self, key: str, data: bytes) -> None:
+        _check_key(key)
+        minimum = min_free_bytes(self.settings)
+        if minimum > 0:
+            free = free_bytes(self.settings)
+            if free is not None and free - len(data) < minimum:
+                log.warning("Upload refused: free disk space is below the minimum")
+                raise StorageFull()
+        self.inner.put(key, data)
+        self._emit(StorageEvent("put", key, len(data)))
+
+    def get(self, key: str) -> bytes | None:
+        return self.inner.get(key)
+
+    def delete(self, key: str) -> None:
+        existed = self.inner.exists(key)
+        self.inner.delete(key)
+        if existed:
+            self._emit(StorageEvent("delete", key))
+
+    def exists(self, key: str) -> bool:
+        return self.inner.exists(key)
+
+
 def get_storage(settings: Settings) -> Storage:
-    return LocalStorage(settings.uploads_dir)
+    return ObservedStorage(LocalStorage(settings.uploads_dir), settings)
 
 
 _current: Storage | None = None
+_settings: Settings | None = None
 
 
 def configure_storage(settings: Settings) -> Storage:
     """Install the process-wide storage backend (called by the app factory and CLI)."""
-    global _current
+    global _current, _settings
     _current = get_storage(settings)
+    _settings = settings
     return _current
+
+
+def storage_settings() -> Settings:
+    """Settings the storage was configured with (for jobs and widgets outside DI)."""
+    if _settings is None:
+        from app.core.config import get_settings
+
+        return get_settings()
+    return _settings
 
 
 def current_storage() -> Storage:

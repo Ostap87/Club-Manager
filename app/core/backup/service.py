@@ -73,6 +73,24 @@ class BackupHealth:
     last_attempt_at: datetime | None = None
 
 
+# ---- post-backup hook ---------------------------------------------------------------------
+
+# Extension point: callables ``fn(settings, info)`` run after a backup was created
+# (scheduled, web or CLI), e.g. to queue a cloud copy. They must be quick (no network I/O);
+# their exceptions are logged and never fail the backup.
+BACKUP_CREATED_EXTENSION_POINT = "backup.created"
+
+
+def _after_backup(settings: Settings, info: BackupInfo) -> None:
+    from app.core.modules.registry import registry
+
+    for _module, hook in registry.extensions(BACKUP_CREATED_EXTENSION_POINT):
+        try:
+            hook(settings, info)
+        except Exception as e:
+            log.error("Post-backup hook failed: %s", type(e).__name__)
+
+
 # ---- helpers ----------------------------------------------------------------------------
 
 
@@ -352,6 +370,7 @@ def create_backup(settings: Settings) -> BackupInfo:
                 error=None,
             )
             log.info("Backup created: %s (%d bytes)", name, info.size)
+            _after_backup(settings, info)
             return info
         except BaseException as exc:
             if part is not None:

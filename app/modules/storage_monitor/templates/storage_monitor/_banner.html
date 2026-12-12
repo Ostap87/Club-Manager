@@ -1,0 +1,17 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="alert {% if state.status.level == 'critical' %}alert-error{% else %}alert-warning{% endif %} mb-6" role="status" data-storage-banner>
+  {{ icon("server") }}
+  <div class="min-w-0 flex-1 text-sm">
+    {% if state.status.level == "critical" %}
+    <p class="font-semibold">{{ _("storage_monitor.banner.critical_title") }}</p>
+    <p>{{ _("storage_monitor.banner.critical", free=free) }}</p>
+    {% elif state.status.low %}
+    <p class="font-semibold">{{ _("storage_monitor.banner.warn_title") }}</p>
+    <p>{{ _("storage_monitor.banner.warn", free=free, percent=state.status.free_percent) }}</p>
+    {% endif %}
+    {% for provider, qfree in quota_free %}
+    <p>{{ _("storage_monitor.banner.cloud", provider=provider, free=qfree) }}</p>
+    {% endfor %}
+    <a href="/admin/storage" class="mt-1 inline-flex font-medium underline">{{ _("storage_monitor.banner.details") }}</a>
+  </div>
+</div>

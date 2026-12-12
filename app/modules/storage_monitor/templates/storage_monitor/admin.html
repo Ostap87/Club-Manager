@@ -1,0 +1,79 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("storage_monitor.tab") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% macro bar(percent, level) %}
+<div class="h-2.5 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
+  <div class="h-full {% if level == 'critical' %}bg-rose-500{% elif level == 'warn' %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ [percent, 100]|min }}%"></div>
+</div>
+{% endmacro %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+{% set s = o.status %}
+<section class="card mb-6 p-5" aria-labelledby="st-disk" data-storage-disk>
+  <h2 id="st-disk" class="card-title mb-3">{{ icon("server", "size-5") }}{{ _("storage_monitor.disk.title") }}</h2>
+  {% if s.level == "unknown" %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.unknown") }}</p>
+  {% else %}
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <p><span class="text-2xl font-semibold tabular-nums" data-free>{{ size(s.free) }}</span> {{ _("storage_monitor.widget.free_of", total=size(s.total)) }}</p>
+    <span class="badge {% if s.level == 'critical' %}badge-danger{% elif s.level == 'warn' %}badge-warning{% else %}badge-success{% endif %}" data-storage-level="{{ s.level }}">{{ _("storage_monitor.level." ~ s.level) }}</span>
+  </div>
+  <div class="mt-3" role="img" aria-label="{{ _('storage_monitor.used_percent', percent=s.used_percent) }}">{{ bar(s.used_percent, s.level) }}</div>
+  <p class="mt-2 text-sm text-ink-500 dark:text-ink-400 tabular-nums">{{ _("storage_monitor.disk.summary", used=size(s.used), percent=s.used_percent, free_percent=s.free_percent) }}</p>
+  {% endif %}
+  <p class="field-hint mt-3">{{ _("storage_monitor.thresholds", percent=o.warn_percent, min=o.min_free_mb) }}</p>
+</section>
+
+<div class="grid gap-6 lg:grid-cols-2">
+<section class="card p-5" aria-labelledby="st-parts">
+  <h2 id="st-parts" class="card-title mb-3">{{ icon("grid", "size-5") }}{{ _("storage_monitor.parts.title") }}</h2>
+  {% set b = o.breakdown %}
+  {% set total = b.total or 1 %}
+  <dl class="space-y-3 text-sm">
+    {% for key, value, extra in [("database", b.database, None), ("uploads", b.uploads, b.uploads_files), ("backups", b.backups, b.backups_files), ("other", b.other, None)] %}
+    <div data-part="{{ key }}">
+      <div class="flex justify-between gap-2"><dt>{{ _("storage_monitor.parts." ~ key) }}{% if extra is not none %} <span class="text-ink-500 dark:text-ink-400">· {{ ngettext("storage_monitor.files", extra) }}</span>{% endif %}</dt><dd class="tabular-nums font-medium">{{ size(value) }}</dd></div>
+      <div class="mt-1">{{ bar(100 * value / total, "ok") }}</div>
+    </div>
+    {% endfor %}
+  </dl>
+  {% if show_backups %}
+  <p class="mt-4 text-sm"><a href="/admin/backups" class="font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("storage_monitor.backups_link") }}</a></p>
+  {% endif %}
+  <p class="field-hint mt-2">{{ _("storage_monitor.free_hint") }}</p>
+</section>
+
+<section class="card overflow-hidden" aria-labelledby="st-areas">
+  <h2 id="st-areas" class="card-title px-5 pt-5">{{ icon("folder", "size-5") }}{{ _("storage_monitor.areas.title") }}</h2>
+  {% if o.largest_areas %}
+  <div class="overflow-x-auto">
+  <table class="table mt-3">
+    <thead><tr><th>{{ _("storage_monitor.areas.area") }}</th><th class="text-right">{{ _("storage_monitor.areas.files") }}</th><th class="text-right">{{ _("storage_monitor.areas.size") }}</th></tr></thead>
+    <tbody>
+    {% for area, bytes, files in o.largest_areas %}
+    <tr data-area="{{ area }}"><td>{{ _("storage.area." ~ area) if has_t("storage.area." ~ area) else area }}</td><td class="text-right tabular-nums">{{ files }}</td><td class="text-right tabular-nums">{{ size(bytes) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="px-5 pt-2 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.areas.empty") }}</p>
+  {% endif %}
+</section>
+</div>
+
+<section class="card mt-6 p-5" aria-labelledby="st-cloud" data-storage-cloud>
+  <h2 id="st-cloud" class="card-title mb-3">{{ icon("upload", "size-5") }}{{ _("storage_monitor.cloud.title") }}</h2>
+  {% for q in o.quotas %}
+  <div class="mb-3">
+    <div class="flex flex-wrap justify-between gap-2 text-sm"><span class="font-medium">{{ _(q.provider_label_key) }}{% if q.account %} · {{ q.account }}{% endif %}</span>
+    <span class="tabular-nums">{% if q.total %}{{ _("storage_monitor.cloud.usage", used=size(q.used), total=size(q.total)) }}{% else %}{{ _("storage_monitor.cloud.unlimited", used=size(q.used)) }}{% endif %}</span></div>
+    {% if q.total %}<div class="mt-1">{{ bar(q.used_percent, "warn" if q.low else "ok") }}</div>{% endif %}
+    {% if q.low %}<p class="mt-1 text-sm text-amber-700 dark:text-amber-300">{{ _("storage_monitor.cloud.low") }}</p>{% endif %}
+  </div>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.cloud.none") }}</p>
+  {% endfor %}
+</section>
+{% endblock %}
