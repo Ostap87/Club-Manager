@@ -16,6 +16,7 @@
 </div>
 {% endblock %}
 {% block actions %}
+{% if h.email and not h.deleted_at and mail_compose_link is defined %}{{ mail_compose_link(h.email, h.id) }}{% endif %}
 {% if can_edit %}
 {% if h.deleted_at %}
 <form method="post" action="/helpers/{{ h.id }}/restore">{{ csrf() }}

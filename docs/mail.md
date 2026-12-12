@@ -1,0 +1,249 @@
+# Mail (`app.modules.mail`)
+
+The mail module ("Пошта") connects a work mailbox — Gmail, Outlook / Microsoft 365,
+ukr.net, i.ua or any IMAP/SMTP server — to the application. Messages are synced in the
+background and shown in a three-pane page (mailboxes and folders, message list, reading
+pane). Users reply, forward and write new messages with attachments, including documents
+of an athlete they may read. Messages are linked to athletes and helpers by e-mail
+address, so the athlete profile shows the correspondence ("Листування").
+
+The module talks to the mail server with the Python standard library (`imaplib`,
+`smtplib`); no third-party mail service is involved.
+
+## Connecting a mailbox
+
+"Пошта" → "Підключити скриньку" (`/mail/mailboxes/new`). Choose the provider; the server
+names, ports and security are filled in from the preset. Enter the address and the
+password, save. The application checks the connection in the background (the result is
+shown on the settings page; "Перевірити з'єднання" runs it again) and starts the first
+sync at once.
+
+### Gmail: an app password, step by step
+
+Gmail does not accept the normal account password from mail programs. Use an **app
+password**:
+
+1. Open your Google Account → **Security**.
+2. Turn on **2-Step Verification** if it is off (app passwords exist only with it).
+3. Open **App passwords** (Security → 2-Step Verification → App passwords, or search
+   "App passwords" in the account settings).
+4. Enter a name, for example "Sport Club Manager", and create the password.
+5. Google shows a 16-character password once. Copy it into the "Пароль застосунку"
+   field (spaces do not matter) and save.
+
+Notes:
+
+- If your Gmail settings still show an IMAP switch (Settings → "Forwarding and
+  POP/IMAP"), make sure IMAP is enabled.
+- Google Workspace accounts: the administrator of the domain can forbid app passwords
+  or IMAP. Then the connection fails with "Невірний логін або пароль".
+- Revoking the app password in the Google Account disconnects the application at once
+  (status "Невірний логін або пароль"); create a new one and enter it in the mailbox
+  settings.
+- Gmail saves sent messages in "Sent" itself, so the option "Зберігати копію
+  надісланого" is off for this preset.
+
+### Presets
+
+| Preset | IMAP | SMTP | Copy to "Sent" |
+|---|---|---|---|
+| Gmail | `imap.gmail.com:993` SSL | `smtp.gmail.com:465` SSL | by Gmail |
+| Outlook / Microsoft 365 | `outlook.office365.com:993` SSL | `smtp.office365.com:587` STARTTLS | by Outlook |
+| ukr.net | `imap.ukr.net:993` SSL | `smtp.ukr.net:465` SSL | by the application |
+| i.ua | `imap.i.ua:993` SSL | `smtp.i.ua:465` SSL | by the application |
+| Інший сервер | as entered | as entered | by the application |
+
+The values are pre-filled and can be changed under "Сервери". Provider settings change
+over time: if a preset stops working, check the provider's help pages for the current
+IMAP/SMTP servers.
+
+- **Outlook / Microsoft 365**: Microsoft disables password ("basic") authentication for
+  IMAP and SMTP in favour of OAuth. This module supports only login with a password, so
+  it works with a Microsoft account only where password login is still allowed (for
+  example, an organisation whose administrator allows it). OAuth is not implemented.
+- **ukr.net, i.ua**: the mailbox settings of these services have an option for access
+  by mail programs (IMAP) and, on ukr.net, a separate password for external programs.
+  Enable access and use that password; see the provider's help for the current steps.
+
+## Privacy
+
+A mailbox belongs to the user who connected it.
+
+- Only the owner sees the mailbox, its messages and attachments. Other coaches, other
+  admins and the super-admin do **not** see it — not in the UI, not in the API, not on
+  the dashboard. Admin rights do not bypass this.
+- The owner shares a mailbox with chosen users of the same club ("Доступ",
+  `/mail/mailboxes/{id}/access`):
+  - `read` ("лише читання"): read messages and download attachments;
+  - `write` ("читання та надсилання"): also reply, forward, write, mark as read or
+    flagged, archive and delete.
+- Only the owner changes the settings, the password, the shares, or disconnects the
+  mailbox. Grantees cannot reshare. Revoking takes effect at once.
+- Anything the actor may not see answers **404** (no existence leak); a change by a
+  read grantee answers **403**.
+- Permission resource `mail` (levels `read` / `write`, no `propose`). Coaches start at
+  `none`: the menu item is hidden and every page and API route answers 403. `read`
+  lets a user see their own and shared mailboxes; `write` is needed to connect a
+  mailbox and to send. Admins have `write`. With the module disabled for the club,
+  every route answers 404.
+
+### Passwords
+
+- The password is encrypted with Fernet under a key derived (HKDF) from the
+  application secret key, like the 2FA secrets. It is never shown again, never returned
+  by the API, never written to the log or to the audit log.
+- The secret key is `data/.secret_key` (or `SCM_SECRET_KEY`). After restoring a backup
+  **without** that key the stored passwords cannot be decrypted: the mailbox shows
+  "Потрібно ввести пароль" and syncs again after the owner enters the password.
+- Disconnecting a mailbox deletes its local copy (messages, attachments, links), clears
+  the password and revokes the shares. Nothing changes on the mail server.
+
+## Sync
+
+The `mail.sync` job runs every `SCM_MAIL_SYNC_MINUTES` minutes (default 3, 2–30). A
+request that needs the server (opening a message, sending, a test, a new mailbox) also
+starts the work in the background at once.
+
+Per mailbox and run:
+
+1. Local changes (read, flagged, moved, answered) are written back to the server.
+2. Folders are mapped to roles: IMAP SPECIAL-USE flags first, then well-known names
+   (English and Ukrainian: "Sent", "Надіслані", "Кошик", ...). One folder per role.
+3. Each folder is synced incrementally by UID. A changed `UIDVALIDITY` drops the
+   folder's local copy and syncs it again. The first sync takes only the last
+   `SCM_MAIL_INITIAL_DAYS` days (90) and at most `SCM_MAIL_INITIAL_MAX` messages (500)
+   per folder. Flags of recent messages are refreshed; messages deleted on the server
+   disappear.
+4. Only headers are downloaded at first. A body is downloaded when the message is
+   opened; the newest `SCM_MAIL_PREFETCH_BODIES` (20) inbox messages are prefetched.
+   Attachments are downloaded only when requested. Messages larger than
+   `SCM_MAIL_MAX_MESSAGE_MB` (25) are not downloaded.
+5. Queued messages are sent (see below).
+
+Errors: network timeouts (`SCM_MAIL_TIMEOUT_SECONDS`, 30) and server errors are retried
+with backoff (2, 5, 15, 30, 60, 120, 240 minutes). A failing mailbox never blocks the
+others. A rejected login stops the mailbox until the owner enters the password again.
+The mailbox list and the settings page show the status; only an error code is stored,
+never the server's reply.
+
+## Sending
+
+Compose ("Написати"), reply, reply to all and forward. Attachments: uploaded files (up
+to 10 per message) and, when writing from an athlete profile, the athlete's documents
+that the user may read (consent document, medical certificate, insurance policy, each
+through its own permission and module). The mailbox signature is added. The whole
+message is limited to `SCM_MAIL_MAX_SEND_MB` (20) MB, at most 100 recipients.
+
+Messages are queued ("у черзі") and sent by the background worker over SMTP. A
+temporary error retries with backoff (up to `SCM_MAIL_MAX_ATTEMPTS`); a permanent one
+shows "помилка" with a "Повторити" button. After sending, a copy is saved in "Sent"
+unless the provider does it itself (Gmail, Outlook), and "Sent" is refreshed.
+
+"Написати" from an athlete profile fills in the athlete's e-mail (when the user may read
+contacts) and links the sent message to the athlete. The helper page has a "Написати"
+button for helpers with an e-mail (a Jinja global `mail_compose_link`, installed at
+startup and checked with `is defined`, so the helpers module works without mail).
+
+## HTML security
+
+Incoming HTML is untrusted.
+
+- Sanitized with `nh3` (an allow-list): no scripts, event handlers, forms, frames,
+  `<style>`/`<link>`, SVG, `javascript:` / `vbscript:` / non-image `data:` URLs, CSS
+  `url()` / `expression()` / `@import`. Only absolute `http(s)`, `mailto:` and `tel:`
+  links; they open in a new tab with `rel="noopener noreferrer"`.
+- Remote images are blocked by default (tracking pixels): a placeholder is shown with
+  "Показати зображення". Inline `data:` raster images are shown.
+- The message is rendered in a sandboxed `<iframe>` (no `allow-scripts`, no
+  `allow-same-origin`) from its own URL `/mail/messages/{id}/body` with a strict CSP:
+  `default-src 'none'; img-src data:` (plus `https: http:` only after "Показати
+  зображення"), `style-src 'unsafe-inline'`, `frame-ancestors 'self'`, `sandbox`.
+- Attachments are served with `Content-Disposition: attachment`, type
+  `application/octet-stream`, `X-Content-Type-Options: nosniff` and a sandbox CSP.
+- Plain-text messages are escaped; links become clickable.
+- Headers in RFC 2047 encodings (UTF-8, KOI8-U, Windows-1251, ...) are decoded; broken
+  encodings and malformed MIME do not stop the sync.
+
+Images embedded with `cid:` (inline attachments) are not displayed.
+
+## Links to people
+
+A synced message is linked automatically to athletes and helpers of the club whose
+e-mail appears in From / To / Cc. A user with write access can link a message to an
+athlete by hand. A link is shown only when the viewer may see that person: the athlete
+through the athlete visibility and the `athlete.contacts` permission, the helper through
+the helpers privacy rules. A grantee of the mailbox who may not see the athlete sees the
+message without the link.
+
+The athlete profile section "Листування" (extension point `athlete.profile_section`,
+resource `mail`) lists linked messages from the mailboxes the viewer may read.
+
+## Search and actions
+
+Local search over subject, sender, recipients and text of the current mailbox, safe for
+Cyrillic (case-insensitive with `casefold`, done in Python because SQLite `lower()` is
+ASCII-only). Filters: unread, flagged. Actions: mark unread, flag, archive, move to trash,
+back to inbox; they are applied locally at once and written to the server by the worker.
+
+## Cache and retention
+
+`mail.cleanup` (daily, 03:40) drops cached bodies and downloaded attachments of messages
+older than `SCM_MAIL_CACHE_DAYS` (365; 0 keeps everything). They are downloaded again
+when opened. Attachments live in the storage area `mail`.
+
+## Audit
+
+Recorded: mailbox connected, disconnected, settings changed (names of the changed
+fields; "password" when it was changed), access shared and revoked, a message queued
+(number of recipients, size, number of attachments), a message moved to trash. Never
+recorded: subjects, addresses, message text, attachments, passwords.
+
+## Settings (`SCM_MAIL_*`)
+
+See `.env.example`: `SYNC_MINUTES`, `INITIAL_DAYS`, `INITIAL_MAX`, `BATCH`,
+`PREFETCH_BODIES`, `MAX_MESSAGE_MB`, `MAX_SEND_MB`, `CACHE_DAYS`, `TIMEOUT_SECONDS`,
+`MAX_ATTEMPTS`, `FAKE_SERVER`.
+
+`SCM_MAIL_FAKE_SERVER=true` (only with `SCM_ENV=dev` or `test`) replaces IMAP/SMTP with
+an in-memory server with a few sample messages; any login is accepted. It is used by the
+end-to-end test and for trying the module without a mailbox. It is ignored in
+production.
+
+## API
+
+`/api/v1/mail/...` — never returns passwords; server settings only to the owner.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/presets` | provider presets |
+| GET, POST | `/mailboxes` | visible mailboxes; connect |
+| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect |
+| POST | `/mailboxes/{id}/test` | queue a connection test (202) |
+| GET | `/mailboxes/{id}/folders` | folders with counters |
+| GET | `/mailboxes/{id}/messages?folder=&q=&unread=&offset=&limit=` | message list |
+| GET, PATCH | `/messages/{id}` | message with text, attachments, links; `seen`, `flagged` |
+| POST | `/messages/{id}/move` | `inbox` / `archive` / `trash` |
+| GET | `/attachments/{id}` | the file, or 202 while it is downloaded |
+| POST | `/mailboxes/{id}/send` | queue a message (202) |
+| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry` | send queue |
+| GET, POST | `/mailboxes/{id}/shares`; DELETE `/shares/{id}` | owner: access |
+| POST | `/messages/{id}/links`; DELETE `/links/{id}` | manual links |
+| GET | `/unread` | unread count in visible inboxes |
+
+The sanitized HTML is served only to the frame (`/mail/messages/{id}/body`).
+
+## Demo data
+
+`seed-demo` adds a mailbox "Клуб (демо)" owned by the admin with about 20 messages in
+Inbox, Sent and Archive (one HTML message with a remote image), one linked to the first
+demo athlete. It never connects anywhere (sync is off, no password).
+
+## Limitations
+
+- Password login only: no OAuth (Gmail with an app password works; Microsoft accounts
+  mostly need OAuth).
+- No drafts saved on the server, no rich-text editor (messages are sent as plain text),
+  no IMAP IDLE (new mail arrives with the next sync run).
+- `cid:` inline images are not shown.
+- Search is local: it covers only messages already synced (the initial window).
+- Tested against the in-memory fake server only; not yet against a real Gmail mailbox.

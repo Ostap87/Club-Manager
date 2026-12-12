@@ -1,0 +1,956 @@
+"""Mail: privacy rules, mailboxes, messages, compose queue, shares and links.
+
+Privacy model (applies to everyone, club admins and the super-admin included), the same
+as the ``helpers`` module:
+
+* a mailbox belongs to the user who connected it (``owner_user_id``);
+* it is visible only to its owner and to users the owner shared it with
+  (:class:`MailboxShare`, ``read`` or ``write``); grantees never reshare;
+* anything outside the actor's visible mailboxes is "not found" (404), so ids of other
+  people's mailboxes, messages and attachments cannot be probed; a visible mailbox the
+  actor may not change gives 403;
+* the RBAC resource ``mail`` is the ceiling: ``read`` lets a user read their own and
+  shared mailboxes, ``write`` (create/update) is needed to connect a mailbox, send,
+  reply and change flags. Coaches start at ``none``.
+
+Web requests never talk to a mail server: they change the local copy and queue work for
+:mod:`app.modules.mail.sync` (a background worker, and the ``mail.sync`` job).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import make_msgid
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.config import Settings
+from app.core.context import ClubContext
+from app.core.db import utcnow
+from app.core.errors import ValidationFailed
+from app.core.models import Role, User, UserClub
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.storage import Storage, new_key
+from app.core.tenancy import NotFound
+from app.modules.athletes.domain import normalize_email
+from app.modules.athletes.models import Athlete
+from app.modules.athletes.service import CONTACTS, CORE, AthleteRepository
+from app.modules.mail import crypto
+from app.modules.mail.models import (
+    BodyState,
+    FolderRole,
+    MailAttachment,
+    Mailbox,
+    MailboxShare,
+    MailboxStatus,
+    MailFolder,
+    MailLink,
+    MailMessage,
+    MailOutbox,
+    OutboxStatus,
+    ShareLevel,
+)
+from app.modules.mail.presets import PRESETS, SECURITY
+from app.modules.mail.settings import mail_env
+
+RESOURCE = "mail"
+MODULE = "mail"
+OWNER = "owner"
+LEVELS = tuple(lv.value for lv in ShareLevel)
+PAGE_SIZE = 50
+MAX_RECIPIENTS = 100
+HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+ROLE_ORDER = {r.value: i for i, r in enumerate(FolderRole)}
+MOVE_TARGETS = (FolderRole.INBOX.value, FolderRole.ARCHIVE.value, FolderRole.TRASH.value)
+
+
+def _text(raw: Any, limit: int) -> str:
+    return str(raw or "").strip()[:limit]
+
+
+def _bool(raw: Any) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    return str(raw or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def split_addresses(raw: Any) -> list[str]:
+    """``"a@x.ua, B <b@y.com>; c@z"`` or a list -> normalized addresses; ValueError."""
+    from email.utils import getaddresses
+
+    items = raw if isinstance(raw, list | tuple) else [str(raw or "")]
+    out: list[str] = []
+    for _name, addr in getaddresses([str(i).replace(";", ",") for i in items]):
+        addr = addr.strip()
+        if not addr:
+            continue
+        email = normalize_email(addr)  # raises ValueError
+        if email and email not in out:
+            out.append(email)
+    return out
+
+
+@dataclass(frozen=True)
+class VisibleLink:
+    id: str
+    entity_type: str
+    entity_id: str
+    label: str
+    href: str
+    source: str
+
+
+@dataclass(frozen=True)
+class Upload:
+    filename: str
+    content_type: str
+    data: bytes
+
+
+class MailService:
+    def __init__(self, session: Session, ctx: ClubContext, settings: Settings) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.settings = settings
+        self.perms = PermissionService(session, ctx.actor)
+        self._levels: dict[str, str] | None = None
+
+    # ---- access ------------------------------------------------------------------------
+
+    def require_module(self) -> None:
+        self.perms.require(f"{RESOURCE}.read")
+
+    @property
+    def me(self) -> str:
+        if not self.ctx.actor.user_id:
+            raise PermissionDenied(f"{RESOURCE}.read")
+        return self.ctx.actor.user_id
+
+    @property
+    def module_write(self) -> bool:
+        return self.perms.can(f"{RESOURCE}.update")
+
+    def levels(self) -> dict[str, str]:
+        """mailbox id -> the actor's access (``owner`` / ``write`` / ``read``)."""
+        if self._levels is None:
+            levels: dict[str, str] = {}
+            own = self.session.scalars(
+                select(Mailbox.id).where(
+                    Mailbox.club_id == self.ctx.club_id,
+                    Mailbox.owner_user_id == self.me,
+                    Mailbox.deleted_at.is_(None),
+                )
+            )
+            for mid in own:
+                levels[mid] = OWNER
+            shared = self.session.execute(
+                select(MailboxShare.mailbox_id, MailboxShare.level)
+                .join(Mailbox, Mailbox.id == MailboxShare.mailbox_id)
+                .where(
+                    MailboxShare.club_id == self.ctx.club_id,
+                    MailboxShare.grantee_user_id == self.me,
+                    MailboxShare.deleted_at.is_(None),
+                    Mailbox.deleted_at.is_(None),
+                    Mailbox.owner_user_id != self.me,
+                )
+            )
+            for mid, level in shared:
+                levels.setdefault(mid, level)
+            self._levels = levels
+        return self._levels
+
+    def access(self, mailbox_id: str) -> str | None:
+        return self.levels().get(mailbox_id)
+
+    def can_write(self, mailbox_id: str) -> bool:
+        return self.module_write and self.access(mailbox_id) in (OWNER, ShareLevel.WRITE.value)
+
+    def require_write(self, mailbox_id: str) -> None:
+        level = self.access(mailbox_id)
+        if level is None:
+            raise NotFound(f"Mailbox {mailbox_id}")
+        if not self.can_write(mailbox_id):
+            raise PermissionDenied(f"{RESOURCE}.update")
+
+    def require_owner(self, mailbox_id: str) -> None:
+        level = self.access(mailbox_id)
+        if level is None:
+            raise NotFound(f"Mailbox {mailbox_id}")
+        if level != OWNER:
+            raise PermissionDenied(f"{RESOURCE}.update")
+
+    # ---- mailboxes ----------------------------------------------------------------------
+
+    def mailboxes(self) -> list[Mailbox]:
+        ids = list(self.levels())
+        if not ids:
+            return []
+        rows = self.session.scalars(select(Mailbox).where(Mailbox.id.in_(ids)))
+        return sorted(rows, key=lambda m: (self.access(m.id) != OWNER, m.display_name.casefold()))
+
+    def mailbox(self, mailbox_id: str) -> Mailbox:
+        if self.access(mailbox_id) is None:
+            raise NotFound(f"Mailbox {mailbox_id}")
+        mb = self.session.get(Mailbox, mailbox_id)
+        if mb is None or mb.deleted_at is not None or mb.club_id != self.ctx.club_id:
+            raise NotFound(f"Mailbox {mailbox_id}")
+        return mb
+
+    def owner_names(self, boxes: Iterable[Mailbox]) -> dict[str, str]:
+        ids = {b.owner_user_id for b in boxes}
+        if not ids:
+            return {}
+        rows = self.session.execute(select(User.id, User.display_name).where(User.id.in_(ids)))
+        return {uid: name for uid, name in rows}
+
+    def clean_mailbox(
+        self, raw: Mapping[str, Any], *, current: Mailbox | None = None
+    ) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+        values: dict[str, Any] = {}
+        provider = _text(raw.get("provider"), 16) or (current.provider if current else "other")
+        if provider not in PRESETS:
+            errors["provider"] = "mail.error.provider"
+            provider = "other"
+        preset = PRESETS[provider]
+        values["provider"] = provider
+        try:
+            address = normalize_email(_text(raw.get("address"), 254))
+        except ValueError:
+            address = None
+            errors["address"] = "mail.error.address"
+        if not address and "address" not in errors:
+            errors["address"] = "mail.error.address"
+        values["address"] = address
+        values["display_name"] = _text(raw.get("display_name"), 200) or (address or "")
+        values["username"] = _text(raw.get("username"), 254) or (address or "")
+        for proto in ("imap", "smtp"):
+            host = _text(raw.get(f"{proto}_host"), 253) or getattr(preset, f"{proto}_host")
+            if not host or not HOST_RE.match(host):
+                errors[f"{proto}_host"] = "mail.error.host"
+            values[f"{proto}_host"] = host
+            try:
+                port = int(raw.get(f"{proto}_port") or getattr(preset, f"{proto}_port"))
+                if not 1 <= port <= 65535:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors[f"{proto}_port"] = "mail.error.port"
+                port = 0
+            values[f"{proto}_port"] = port
+            security = _text(raw.get(f"{proto}_security"), 16) or getattr(
+                preset, f"{proto}_security"
+            )
+            if security not in SECURITY:
+                errors[f"{proto}_security"] = "mail.error.security"
+            values[f"{proto}_security"] = security
+        values["signature"] = _text(raw.get("signature"), 2000) or None
+        if "append_sent" in raw:
+            values["append_sent"] = _bool(raw.get("append_sent"))
+        elif current is None:
+            values["append_sent"] = not preset.saves_sent
+        password = str(raw.get("password") or "")
+        if password:
+            if len(password) > 512:
+                errors["password"] = "mail.error.password"  # noqa: S105 - i18n key
+            values["password_blob"] = crypto.seal(password, self.settings.resolved_secret_key())
+        elif current is None or current.password_blob is None:
+            errors["password"] = "mail.error.password"  # noqa: S105 - i18n key
+        if errors:
+            raise ValidationFailed(errors)
+        return values
+
+    def connect(self, raw: Mapping[str, Any]) -> Mailbox:
+        self.perms.require(f"{RESOURCE}.create")
+        values = self.clean_mailbox(raw)
+        mb = Mailbox(club_id=self.ctx.club_id, owner_user_id=self.me, **values)
+        mb.status = MailboxStatus.NEW.value
+        mb.test_status = "requested"
+        mb.test_requested_at = utcnow()
+        self.session.add(mb)
+        self.session.flush()
+        self._levels = None
+        record(self.session, "mail_connected", "mailbox", mb.id, summary=mb.provider)
+        return mb
+
+    def update_mailbox(self, mb: Mailbox, raw: Mapping[str, Any]) -> Mailbox:
+        self.require_owner(mb.id)
+        if not self.module_write:
+            raise PermissionDenied(f"{RESOURCE}.update")
+        values = self.clean_mailbox(raw, current=mb)
+        server_changed = any(
+            values.get(k) != getattr(mb, k)
+            for k in ("imap_host", "imap_port", "imap_security", "username")
+        )
+        changed = sorted(
+            k for k, v in values.items() if k != "password_blob" and v != getattr(mb, k)
+        ) + (["password"] if "password_blob" in values else [])
+        for k, v in values.items():
+            setattr(mb, k, v)
+        if "password_blob" in values or server_changed:
+            mb.status = MailboxStatus.NEW.value if server_changed else MailboxStatus.OK.value
+            mb.last_error = None
+            mb.attempts = 0
+            mb.next_sync_at = None
+            mb.test_status = "requested"
+            mb.test_requested_at = utcnow()
+        if server_changed:
+            # Another account or server: the cached copy no longer matches.
+            self._drop_cache(mb)
+        self.session.flush()
+        if changed:
+            record(
+                self.session,
+                "mail_settings_changed",
+                "mailbox",
+                mb.id,
+                changes={"fields": changed},
+            )
+        return mb
+
+    def disconnect(self, mb: Mailbox) -> None:
+        self.require_owner(mb.id)
+        self._drop_cache(mb)
+        for s in self.session.scalars(select(MailboxShare).where(MailboxShare.mailbox_id == mb.id)):
+            s.deleted_at = s.deleted_at or utcnow()
+        mb.password_blob = None
+        mb.deleted_at = utcnow()
+        mb.deleted_by = self.me
+        self.session.flush()
+        self._levels = None
+        record(self.session, "mail_disconnected", "mailbox", mb.id)
+
+    def _drop_cache(self, mb: Mailbox) -> None:
+        storage_keys = self.session.scalars(
+            select(MailAttachment.storage_key)
+            .join(MailMessage, MailMessage.id == MailAttachment.message_id)
+            .where(MailMessage.mailbox_id == mb.id, MailAttachment.storage_key.is_not(None))
+        )
+        self._pending_deletes = [k for k in storage_keys if k]
+        for model in (MailMessage, MailFolder):
+            for row in self.session.scalars(select(model).where(model.mailbox_id == mb.id)):
+                self.session.delete(row)
+        for row in self.session.scalars(
+            select(MailOutbox).where(
+                MailOutbox.mailbox_id == mb.id,
+                MailOutbox.status.in_((OutboxStatus.QUEUED.value, OutboxStatus.ERROR.value)),
+            )
+        ):
+            self.session.delete(row)
+
+    def purge_files(self, storage: Storage) -> None:
+        """Delete cached attachment files of a dropped cache (after the commit)."""
+        for key in getattr(self, "_pending_deletes", []):
+            storage.delete(key)
+        self._pending_deletes = []
+
+    def request_test(self, mb: Mailbox) -> None:
+        self.require_owner(mb.id)
+        mb.test_status = "requested"
+        mb.test_result = None
+        mb.test_requested_at = utcnow()
+        self.session.flush()
+
+    def password_readable(self, mb: Mailbox) -> bool:
+        try:
+            crypto.unseal(mb.password_blob, self.settings.resolved_secret_key())
+        except crypto.PasswordUnreadable:
+            return False
+        return True
+
+    # ---- folders and messages -------------------------------------------------------------
+
+    def folders(self, mb: Mailbox) -> list[MailFolder]:
+        rows = self.session.scalars(select(MailFolder).where(MailFolder.mailbox_id == mb.id))
+        return sorted(rows, key=lambda f: (ROLE_ORDER.get(f.role, 99), f.name.casefold()))
+
+    def folder(self, mb: Mailbox, folder_id: str | None) -> MailFolder | None:
+        folders = self.folders(mb)
+        if folder_id:
+            for f in folders:
+                if f.id == folder_id:
+                    return f
+            raise NotFound(f"MailFolder {folder_id}")
+        return next((f for f in folders if f.role == FolderRole.INBOX.value), None) or (
+            folders[0] if folders else None
+        )
+
+    def _visible_messages(self) -> Select[MailMessage]:
+        return select(MailMessage).where(
+            MailMessage.club_id == self.ctx.club_id,
+            MailMessage.mailbox_id.in_(list(self.levels()) or [""]),
+            MailMessage.removed.is_(False),
+        )
+
+    def messages(
+        self,
+        mb: Mailbox,
+        folder: MailFolder | None,
+        *,
+        q: str = "",
+        unread: bool = False,
+        flagged: bool = False,
+        offset: int = 0,
+        limit: int = PAGE_SIZE,
+    ) -> tuple[list[MailMessage], bool]:
+        """A page of messages, newest first; ``q`` searches the whole mailbox."""
+        stmt = self._visible_messages().where(MailMessage.mailbox_id == mb.id)
+        if folder is not None and not q.strip():
+            stmt = stmt.where(MailMessage.folder_id == folder.id)
+        if unread:
+            stmt = stmt.where(MailMessage.seen.is_(False))
+        if flagged:
+            stmt = stmt.where(MailMessage.flagged.is_(True))
+        stmt = stmt.order_by(MailMessage.sent_at.desc().nulls_last(), MailMessage.uid.desc())
+        needle = " ".join(q.casefold().split())
+        if needle:
+            # SQLite lower() is ASCII-only: filter casefolded text in Python.
+            rows = [m for m in self.session.scalars(stmt) if needle in (m.search_text or "")]
+            page = rows[offset : offset + limit + 1]
+        else:
+            page = list(self.session.scalars(stmt.offset(offset).limit(limit + 1)))
+        return page[:limit], len(page) > limit
+
+    def message(self, message_id: str) -> MailMessage:
+        msg = self.session.scalar(self._visible_messages().where(MailMessage.id == message_id))
+        if msg is None:
+            raise NotFound(f"MailMessage {message_id}")
+        return msg
+
+    def thread(self, msg: MailMessage) -> list[MailMessage]:
+        if not msg.thread_key:
+            return [msg]
+        rows = self.session.scalars(
+            self._visible_messages()
+            .where(
+                MailMessage.mailbox_id == msg.mailbox_id, MailMessage.thread_key == msg.thread_key
+            )
+            .order_by(MailMessage.sent_at)
+        )
+        return list(rows) or [msg]
+
+    def attachments(self, msg: MailMessage) -> list[MailAttachment]:
+        return list(
+            self.session.scalars(
+                select(MailAttachment)
+                .where(MailAttachment.message_id == msg.id)
+                .order_by(MailAttachment.part_index)
+            )
+        )
+
+    def attachment(self, attachment_id: str) -> tuple[MailAttachment, MailMessage]:
+        att = self.session.get(MailAttachment, attachment_id)
+        if att is None:
+            raise NotFound(f"MailAttachment {attachment_id}")
+        return att, self.message(att.message_id)
+
+    def unread_total(self) -> int:
+        ids = list(self.levels())
+        if not ids:
+            return 0
+        return int(
+            self.session.scalar(
+                select(func.coalesce(func.sum(MailFolder.unread), 0)).where(
+                    MailFolder.mailbox_id.in_(ids), MailFolder.role == FolderRole.INBOX.value
+                )
+            )
+            or 0
+        )
+
+    def request_body(self, msg: MailMessage) -> bool:
+        """True when the body must be downloaded first (the caller kicks the worker)."""
+        if msg.body_state in (BodyState.NONE.value, BodyState.ERROR.value):
+            msg.body_state = BodyState.REQUESTED.value
+            self.session.flush()
+        return msg.body_state == BodyState.REQUESTED.value
+
+    def request_attachment(self, att: MailAttachment) -> None:
+        if att.storage_key is None and not att.requested:
+            att.requested = True
+            self.session.flush()
+
+    # ---- actions on messages ----------------------------------------------------------------
+
+    def _pending(self, msg: MailMessage, **changes: object) -> None:
+        pending = dict(msg.pending or {})
+        pending.update(changes)
+        msg.pending = pending
+
+    def mark(
+        self, msg: MailMessage, *, seen: bool | None = None, flagged: bool | None = None
+    ) -> None:
+        self.require_write(msg.mailbox_id)
+        delta = 0
+        if seen is not None and seen != msg.seen:
+            msg.seen = seen
+            self._pending(msg, seen=seen)
+            delta = -1 if seen else 1
+        if flagged is not None and flagged != msg.flagged:
+            msg.flagged = flagged
+            self._pending(msg, flagged=flagged)
+        if delta:
+            folder = self.session.get(MailFolder, msg.folder_id)
+            if folder is not None:
+                folder.unread = max(0, folder.unread + delta)
+        self.session.flush()
+
+    def mark_seen_on_open(self, msg: MailMessage) -> None:
+        """Opening a message marks it read for users who may change the mailbox."""
+        if not msg.seen and self.can_write(msg.mailbox_id):
+            self.mark(msg, seen=True)
+
+    def move(self, msg: MailMessage, target: str) -> MailMessage:
+        self.require_write(msg.mailbox_id)
+        if target not in MOVE_TARGETS:
+            raise ValidationFailed({"target": "mail.error.target"})
+        mb = self.mailbox(msg.mailbox_id)
+        dest = next((f for f in self.folders(mb) if f.role == target), None)
+        if dest is None:
+            raise ValidationFailed({"target": "mail.error.no_folder"})
+        if dest.id == msg.folder_id:
+            return msg
+        source = self.session.get(MailFolder, msg.folder_id)
+        if source is not None and not msg.seen:
+            source.unread = max(0, source.unread - 1)
+        if source is not None:
+            source.total = max(0, source.total - 1)
+        msg.removed = True
+        self._pending(msg, move=target)
+        self.session.flush()
+        if target == FolderRole.TRASH.value:
+            record(self.session, "mail_deleted", "mailbox", mb.id, changes={"count": 1})
+        return msg
+
+    # ---- compose --------------------------------------------------------------------------
+
+    def compose_defaults(
+        self, mb: Mailbox, *, source: MailMessage | None, mode: str, to: str = ""
+    ) -> dict[str, Any]:
+        """Prefilled fields for new / reply / reply_all / forward."""
+        out: dict[str, Any] = {"to": to, "cc": "", "subject": "", "body": "", "mode": mode}
+        signature = f"\n\n-- \n{mb.signature}" if mb.signature else ""
+        if source is None:
+            out["body"] = signature
+            out["mode"] = "new"
+            return out
+        subject = source.subject or ""
+        quoted = "\n".join(
+            f"> {ln}" for ln in (source.text_body or source.snippet or "").splitlines()
+        )
+        when = ""
+        if source.sent_at is not None:
+            sent_at = (
+                source.sent_at if source.sent_at.tzinfo else source.sent_at.replace(tzinfo=UTC)
+            )
+            when = sent_at.astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
+        sender = source.from_addr or ""
+        if mode == "forward":
+            out["subject"] = (
+                subject if subject.lower().startswith(("fwd:", "fw:")) else f"Fwd: {subject}"
+            )
+            out["body"] = (
+                f"{signature}\n\n---------- Forwarded message ----------\n"
+                f"From: {sender}\nDate: {when}\nSubject: {subject}\n\n{source.text_body or ''}"
+            )
+            return out
+        out["subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}"
+        out["to"] = source.reply_to or sender
+        if mode == "reply_all":
+            me = {mb.address.lower(), (out["to"] or "").lower()}
+            cc = [a for _n, a in (source.to_addrs or []) + (source.cc_addrs or []) if a not in me]
+            out["cc"] = ", ".join(dict.fromkeys(cc))
+        out["body"] = f"{signature}\n\n{when}, {sender}:\n{quoted}"
+        return out
+
+    def queue_send(
+        self,
+        mb: Mailbox,
+        raw: Mapping[str, Any],
+        uploads: Sequence[Upload],
+        storage: Storage,
+        *,
+        source: MailMessage | None = None,
+        athlete_files: Sequence[tuple[str, str, int]] = (),
+    ) -> MailOutbox:
+        """Validate and queue a message; the worker sends it."""
+        self.require_write(mb.id)
+        errors: dict[str, str] = {}
+        recipients: dict[str, list[str]] = {}
+        for field in ("to", "cc", "bcc"):
+            try:
+                recipients[field] = split_addresses(raw.get(field))
+            except ValueError:
+                errors[field] = "mail.error.recipients"
+                recipients[field] = []
+        total = sum(len(v) for v in recipients.values())
+        if not recipients["to"] and "to" not in errors:
+            errors["to"] = "mail.error.no_recipients"
+        if total > MAX_RECIPIENTS:
+            errors["to"] = "mail.error.too_many_recipients"
+        subject = _text(raw.get("subject"), 998)
+        body = str(raw.get("body") or "")
+        limit = mail_env().max_send_mb * 1024 * 1024
+        size = len(body.encode()) + sum(len(u.data) for u in uploads)
+        size += sum(int(sz) for _k, _n, sz in athlete_files)
+        if size > limit:
+            errors["attachments"] = "mail.error.too_large"
+        mode = _text(raw.get("mode"), 16) or "new"
+        if mode not in ("new", "reply", "reply_all", "forward"):
+            mode = "new"
+        if errors:
+            raise ValidationFailed(errors)
+        files: list[dict[str, object]] = []
+        for up in uploads:
+            ext = (up.filename.rsplit(".", 1)[-1] if "." in up.filename else "bin")[:10]
+            key = new_key(self.ctx.club_id, "mail", re.sub(r"[^A-Za-z0-9]", "", ext) or "bin")
+            storage.put(key, up.data)
+            files.append(
+                {
+                    "name": up.filename[:255],
+                    "key": key,
+                    "type": up.content_type[:127] or "application/octet-stream",
+                    "size": len(up.data),
+                    "own": True,
+                }
+            )
+        for key, name, sz in athlete_files:
+            files.append({"name": name, "key": key, "type": "", "size": int(sz), "own": False})
+        refs = None
+        in_reply_to = None
+        if source is not None and mode in ("reply", "reply_all"):
+            in_reply_to = source.message_id
+            refs = " ".join(
+                p for p in ((source.refs or ""), (source.message_id or "")) if p
+            ).strip()
+        domain = mb.address.split("@", 1)[-1] or "localhost"
+        out = MailOutbox(
+            club_id=self.ctx.club_id,
+            mailbox_id=mb.id,
+            created_by=self.me,
+            kind=mode,
+            source_message_id=source.id if source is not None else None,
+            to_addrs=recipients["to"],
+            cc_addrs=recipients["cc"],
+            bcc_addrs=recipients["bcc"],
+            subject=subject,
+            body=body,
+            in_reply_to=in_reply_to,
+            refs=refs or None,
+            attachments=files,
+            size=size,
+            message_id_header=make_msgid(domain=domain),
+            status=OutboxStatus.QUEUED.value,
+        )
+        link_to = [[str(t), str(i)] for t, i in raw.get("link_to") or [] if t and i]
+        out.link_to = link_to or None
+        self.session.add(out)
+        self.session.flush()
+        record(
+            self.session,
+            "mail_send",
+            "mailbox",
+            mb.id,
+            changes={"recipients": total, "size": size, "attachments": len(files)},
+        )
+        return out
+
+    def outbox(self, mb: Mailbox, *, limit: int = 20) -> list[MailOutbox]:
+        return list(
+            self.session.scalars(
+                select(MailOutbox)
+                .where(MailOutbox.mailbox_id == mb.id, MailOutbox.status != OutboxStatus.SENT.value)
+                .order_by(MailOutbox.created_at.desc())
+                .limit(limit)
+            )
+        )
+
+    def outbox_item(self, outbox_id: str) -> MailOutbox:
+        item = self.session.get(MailOutbox, outbox_id)
+        if item is None or self.access(item.mailbox_id) is None:
+            raise NotFound(f"MailOutbox {outbox_id}")
+        return item
+
+    def retry(self, item: MailOutbox) -> None:
+        self.require_write(item.mailbox_id)
+        if item.status == OutboxStatus.ERROR.value:
+            item.status = OutboxStatus.QUEUED.value
+            item.attempts = 0
+            item.next_attempt_at = None
+            item.last_error = None
+            self.session.flush()
+
+    # ---- attachments from athlete documents -------------------------------------------------
+
+    def athlete_documents(self, athlete_id: str) -> list[dict[str, Any]]:
+        """Stored files of an athlete the actor may read: consent document, medical and
+        insurance scans (each through its own permission and the athlete visibility)."""
+        athlete = self.visible_athlete(athlete_id)
+        if athlete is None:
+            return []
+        from app.core.modules.registry import ModuleAccess
+
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        role = self.ctx.actor.role
+        docs: list[dict[str, Any]] = []
+
+        def add(key: str | None, label: str) -> None:
+            if key and current_size(key) is not None:
+                docs.append({"key": key, "label": label, "name": key.rsplit("/", 1)[-1]})
+
+        if self.perms.can_read("athlete.documents"):
+            add(athlete.consent_doc_key, "mail.doc.consent")
+        if access.is_enabled("medical", role) and self.perms.can_read("medical"):
+            for cert in self._rows("app.modules.medical.models", "MedicalCertificate", athlete.id):
+                add(getattr(cert, "file_key", None), "mail.doc.medical")
+        if access.is_enabled("insurance", role) and self.perms.can_read("athlete.insurance"):
+            for policy in self._rows("app.modules.insurance.models", "InsurancePolicy", athlete.id):
+                add(getattr(policy, "scan_key", None), "mail.doc.insurance")
+        return docs
+
+    def _rows(self, module_path: str, name: str, athlete_id: str) -> list[Any]:
+        import importlib
+
+        try:
+            model = getattr(importlib.import_module(module_path), name)
+        except (ImportError, AttributeError):
+            return []
+        stmt = select(model).where(
+            model.athlete_id == athlete_id, model.club_id == self.ctx.club_id
+        )
+        if hasattr(model, "deleted_at"):
+            stmt = stmt.where(model.deleted_at.is_(None))
+        return list(self.session.scalars(stmt))
+
+    # ---- shares -----------------------------------------------------------------------------
+
+    def shares_of(self, mb: Mailbox) -> list[MailboxShare]:
+        self.require_owner(mb.id)
+        return list(
+            self.session.scalars(
+                select(MailboxShare)
+                .where(MailboxShare.mailbox_id == mb.id, MailboxShare.deleted_at.is_(None))
+                .order_by(MailboxShare.created_at)
+            )
+        )
+
+    def share_candidates(self) -> list[User]:
+        return list(
+            self.session.scalars(
+                select(User)
+                .join(UserClub, UserClub.user_id == User.id)
+                .where(
+                    UserClub.club_id == self.ctx.club_id,
+                    UserClub.role.in_((Role.ADMIN.value, Role.COACH.value)),
+                    User.id != self.me,
+                    User.deleted_at.is_(None),
+                    User.is_active.is_(True),
+                )
+                .order_by(User.display_name)
+            )
+        )
+
+    def share(self, mb: Mailbox, grantee_user_id: str, level: str) -> MailboxShare:
+        self.require_owner(mb.id)
+        level = str(level or "").strip()
+        if level not in LEVELS:
+            raise ValidationFailed({"level": "mail.error.level"})
+        grantee = str(grantee_user_id or "").strip()
+        if not grantee or grantee not in {u.id for u in self.share_candidates()}:
+            raise ValidationFailed({"grantee_user_id": "mail.error.grantee"})
+        row = self.session.scalar(
+            select(MailboxShare).where(
+                MailboxShare.mailbox_id == mb.id, MailboxShare.grantee_user_id == grantee
+            )
+        )
+        if row is None:
+            row = MailboxShare(
+                club_id=self.ctx.club_id,
+                mailbox_id=mb.id,
+                owner_user_id=self.me,
+                grantee_user_id=grantee,
+                level=level,
+            )
+            self.session.add(row)
+        else:
+            row.level = level
+            row.deleted_at = None
+            row.deleted_by = None
+        self.session.flush()
+        record(self.session, "mail_shared", "mailbox", mb.id, changes={"level": level})
+        return row
+
+    def get_share(self, share_id: str) -> MailboxShare:
+        row = self.session.get(MailboxShare, share_id)
+        if (
+            row is None
+            or row.deleted_at is not None
+            or row.club_id != self.ctx.club_id
+            or row.owner_user_id != self.me
+            or self.access(row.mailbox_id) != OWNER
+        ):
+            raise NotFound(f"MailboxShare {share_id}")
+        return row
+
+    def revoke(self, row: MailboxShare) -> None:
+        if row.owner_user_id != self.me:
+            raise NotFound(f"MailboxShare {row.id}")
+        row.deleted_at = utcnow()
+        row.deleted_by = self.me
+        self.session.flush()
+        record(self.session, "mail_share_revoked", "mailbox", row.mailbox_id)
+
+    # ---- people and links -------------------------------------------------------------------
+
+    def visible_athlete(self, athlete_id: str | None) -> Athlete | None:
+        if not athlete_id or not self.perms.can_read(CORE):
+            return None
+        try:
+            return AthleteRepository(self.session, self.ctx).get(athlete_id)
+        except NotFound:
+            return None
+
+    def _helper_label(self, helper_id: str) -> str | None:
+        try:
+            from app.modules.helpers.service import HelperService
+        except ImportError:
+            return None
+        try:
+            svc = HelperService(self.session, self.ctx)
+            if not self.perms.can_read("helper"):
+                return None
+            return svc.get(helper_id).full_name
+        except (NotFound, PermissionDenied):
+            return None
+
+    def _team_label(self, team_id: str) -> str | None:
+        if not self.perms.can_read("team"):
+            return None
+        try:
+            from app.core.i18n import get_translator
+            from app.modules.teams.service import TeamService
+
+            svc = TeamService(self.session, self.ctx, self.perms, get_translator("uk"))
+            return str(svc.get(team_id).name)
+        except (ImportError, NotFound):
+            return None
+
+    def links(self, msg: MailMessage) -> list[VisibleLink]:
+        """Links the viewer may see: hidden athletes / helpers are left out entirely."""
+        out: list[VisibleLink] = []
+        rows = self.session.scalars(select(MailLink).where(MailLink.message_id == msg.id))
+        can_contacts = self.perms.can_read(CONTACTS)
+        for link in rows:
+            label: str | None = None
+            href = ""
+            if link.entity_type == "athlete":
+                if link.source == "auto" and not can_contacts:
+                    continue
+                athlete = self.visible_athlete(link.entity_id)
+                if athlete is not None:
+                    label, href = athlete.full_name, f"/athletes/{athlete.id}"
+            elif link.entity_type == "helper":
+                label = self._helper_label(link.entity_id)
+                href = f"/helpers/{link.entity_id}"
+            elif link.entity_type == "team":
+                label = self._team_label(link.entity_id)
+                href = f"/teams/{link.entity_id}"
+            if label:
+                out.append(
+                    VisibleLink(link.id, link.entity_type, link.entity_id, label, href, link.source)
+                )
+        return out
+
+    def add_link(self, msg: MailMessage, entity_type: str, entity_id: str) -> MailLink:
+        self.require_write(msg.mailbox_id)
+        label = None
+        if entity_type == "athlete":
+            athlete = self.visible_athlete(entity_id)
+            label = athlete.full_name if athlete else None
+        elif entity_type == "helper":
+            label = self._helper_label(entity_id)
+        elif entity_type == "team":
+            label = self._team_label(entity_id)
+        if not label:
+            raise ValidationFailed({"entity_id": "mail.error.link"})
+        row = self.session.scalar(
+            select(MailLink).where(
+                MailLink.message_id == msg.id,
+                MailLink.entity_type == entity_type,
+                MailLink.entity_id == entity_id,
+            )
+        )
+        if row is None:
+            row = MailLink(
+                club_id=self.ctx.club_id,
+                message_id=msg.id,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                source="manual",
+                created_by=self.me,
+            )
+            self.session.add(row)
+            self.session.flush()
+        return row
+
+    def remove_link(self, link_id: str) -> None:
+        row = self.session.get(MailLink, link_id)
+        if row is None:
+            raise NotFound(f"MailLink {link_id}")
+        msg = self.message(row.message_id)
+        self.require_write(msg.mailbox_id)
+        if not any(v.id == row.id for v in self.links(msg)):
+            raise NotFound(f"MailLink {link_id}")
+        self.session.delete(row)
+        self.session.flush()
+
+    def messages_for(
+        self, entity_type: str, entity_id: str, *, limit: int = 20
+    ) -> list[MailMessage]:
+        """Messages of the viewer's own or shared mailboxes linked to a person."""
+        ids = list(self.levels())
+        if not ids:
+            return []
+        return list(
+            self.session.scalars(
+                self._visible_messages()
+                .join(MailLink, MailLink.message_id == MailMessage.id)
+                .where(MailLink.entity_type == entity_type, MailLink.entity_id == entity_id)
+                .order_by(MailMessage.sent_at.desc().nulls_last())
+                .limit(limit)
+            )
+        )
+
+
+def current_size(key: str) -> int | None:
+    """Size of a stored file, or None when it is missing."""
+    from app.core.storage import current_storage
+
+    data = current_storage().get(key)
+    return None if data is None else len(data)
+
+
+def addresses_label(pairs: Sequence[Sequence[str]] | None) -> str:
+    return ", ".join((p[0] or p[1]) for p in pairs or [] if len(p) == 2)
+
+
+def mailbox_status_key(mb: Mailbox) -> str:
+    return f"mail.status.{mb.status}"
+
+
+def is_due(mb: Mailbox, now: datetime) -> bool:
+    if not mb.sync_enabled or mb.deleted_at is not None:
+        return False
+    if mb.status in (MailboxStatus.AUTH.value, MailboxStatus.PASSWORD.value):
+        return False
+    nxt = mb.next_sync_at
+    if nxt is not None and nxt.tzinfo is None:
+        from datetime import UTC
+
+        nxt = nxt.replace(tzinfo=UTC)
+    return nxt is None or nxt <= now

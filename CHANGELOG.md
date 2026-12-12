@@ -41,6 +41,11 @@ Planned for v1.0.0:
   team staff and travel legs.
 - Helpers: private per-user lists of people who help the club, shared by the
   owner with chosen users; not visible to other administrators.
+- Mail ("Пошта"): connect a work mailbox over IMAP/SMTP (presets for Gmail,
+  Outlook, ukr.net, i.ua), background sync, three-pane reader with sanitized HTML
+  in a sandboxed frame, reply / forward / compose with attachments, links to
+  athletes and helpers, athlete profile section "Листування", dashboard widget
+  "Нові листи". Mailboxes are private to their owner and shared explicitly.
 
 - First-run setup at `/setup`: a fresh installation asks for a one-time setup
   code (server log / `data/setup-code`), the club name and the club manager.

@@ -241,6 +241,20 @@ at `none`; an admin grants `read`/`write` in the matrix). CSV export of your own
 API: `/api/v1/helpers`, `/api/v1/helpers/shares`. Details:
 [docs/helpers.md](docs/helpers.md).
 
+## Mail
+
+`/mail` ("Пошта") connects a work mailbox (Gmail with an app password, Outlook /
+Microsoft 365 where password login is allowed, ukr.net, i.ua or any IMAP/SMTP server).
+Messages are synced in the background and read in a three-pane page; HTML is sanitized
+and shown in a sandboxed frame with remote images blocked until asked. Reply, forward
+and write with attachments (uploads or the athlete's documents); messages are linked to
+athletes and helpers by address ("Листування" on the athlete profile). A mailbox is
+private to the user who connected it — also from admins and the super-admin — until the
+owner shares it (read, or read and send). Passwords are stored encrypted with a key
+derived from the secret key. Permission resource: `mail` (coaches start at `none`).
+API: `/api/v1/mail/...`. Details, including the Gmail app password steps:
+[docs/mail.md](docs/mail.md).
+
 ## Development
 
 ```bash
