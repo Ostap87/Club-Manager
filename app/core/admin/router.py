@@ -9,6 +9,7 @@ from fastapi import APIRouter, Form, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from app.core.admin import backups
 from app.core.admin.service import (
     AuditFilter,
     AuditQueryService,
@@ -522,3 +523,9 @@ def api_audit(
         AuditFilter(entity_type, entity_id, action, None, date_from, date_to), page
     )
     return [AuditOut.model_validate(r, from_attributes=True) for r in rows]
+
+
+# ---- backups (routes live in app/core/admin/backups.py) ---------------------------------
+
+web.include_router(backups.web)
+api.include_router(backups.api)

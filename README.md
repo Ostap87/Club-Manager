@@ -48,6 +48,25 @@ GARDA_ENV=dev uv run uvicorn app.main:create_app --factory --reload
 
 Open http://127.0.0.1:8000. API docs: `/api/docs` (after login). JSON API: `/api/v1`.
 
+## Deployment
+
+Runs on a PC (with or without Docker), a Synology NAS (Container Manager) or a cloud VPS
+behind Caddy with HTTPS. Multi-arch images (amd64, arm64) are published to
+`ghcr.io/ostap87/club-manager`. See [docs/deployment.md](docs/deployment.md).
+
+```bash
+cp .env.example .env && mkdir data
+docker compose up -d
+docker compose exec app python -m app.cli create-admin
+```
+
+## Backups
+
+Daily automatic backup of `data/` (SQLite snapshot + uploads) into `data/backups/`,
+manual backups from Administration -> Backups or `python -m app.cli backup create`,
+and restore with `python -m app.cli backup restore <zip> --yes`. See
+[docs/backup-restore.md](docs/backup-restore.md).
+
 ## Development
 
 ```bash

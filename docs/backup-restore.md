@@ -1,0 +1,162 @@
+# Backup and restore
+
+Garda keeps all of its state in one directory, `GARDA_DATA_DIR` (`data/` by default,
+`/data` in Docker). The built-in backup turns the important part of it into a single zip
+file that can be restored on any installation: Docker or not, Windows, Linux, macOS,
+amd64 or arm64.
+
+## What is in a backup
+
+`data/backups/garda-backup-YYYYMMDD-HHMMSS.zip` (time in UTC) contains:
+
+| Entry           | Content                                                                    |
+|-----------------|----------------------------------------------------------------------------|
+| `garda.db`      | A consistent snapshot of the SQLite database, taken with the SQLite online backup API. Safe while the app is running and writing. |
+| `uploads/...`   | The whole `uploads/` tree (photos, scans of documents).                    |
+| `manifest.json` | Format version, app version, creation time (UTC), Alembic revisions of the database, number of uploaded files, database size. |
+
+Not included, on purpose:
+
+- `backups/` itself (no backups inside backups).
+- `.secret_key`. It only signs short-lived login/CSRF tokens. A restored instance works
+  with its own key; users just sign in again.
+- `restore-previous-*` folders (see below).
+
+> A backup contains **all personal data** of the club, including documents. Store copies
+> only on encrypted media you control (see "Encrypting data at rest" in
+> [deployment.md](deployment.md)) and delete copies you no longer need.
+
+## Schedule and retention
+
+| Variable                       | Default | Meaning                                              |
+|--------------------------------|---------|------------------------------------------------------|
+| `GARDA_BACKUP_ENABLED`         | `true`  | Run the daily backup inside the app.                 |
+| `GARDA_BACKUP_CRON_HOUR`       | `3`     | Hour of the day (0-23) in `GARDA_TIMEZONE`.          |
+| `GARDA_BACKUP_RETENTION_COUNT` | `14`    | Keep this many newest zips; older ones are deleted.  |
+
+- The scheduler runs inside the web process. The app must be running at that hour; if it
+  is not (PC switched off, container stopped), that day's backup is skipped and the
+  dashboard turns amber after 48 hours. Make a manual backup in that case.
+- The scheduler is not started when `GARDA_ENV=test` or when the database is not SQLite.
+- With several uvicorn workers each worker schedules the job. A lock file
+  (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
+  newer than 12 hours already exists, so you get one backup per day.
+- Retention applies to every backup, manual ones included. Only files named
+  `garda-backup-YYYYMMDD-HHMMSS.zip` are ever deleted.
+- The result of the last attempt is written to `data/backups/status.json`
+  (time, ok or error, file, size, duration, a short error text). The Backups page and
+  the dashboard widget read this file: green = ok, amber = last success older than
+  48 hours, red = error or no backup yet.
+
+### Keep a copy somewhere else
+
+`data/backups/` is on the same disk as the data. It protects against mistakes, not
+against a lost disk, NAS or server. Copy the zips (or the whole `data/` directory) to a
+second place regularly: Synology Hyper Backup, `rsync`/`restic` to another machine, an
+encrypted USB disk. See [deployment.md](deployment.md).
+
+## Who can see backups
+
+A backup contains the whole instance: every club and all personal documents. The
+Backups tab, the API, downloads and the dashboard widget are therefore available to the
+**super-admin only** (the first administrator created with `create-admin`). Club admins
+and coaches get 403 and do not see the tab. The CLI is available to whoever has shell
+access to the host.
+
+## Manual backup
+
+- **Web:** Administration -> Backups -> "Create backup now". The same page lists all
+  backups with a download link.
+- **API:** `POST /api/v1/admin/backups` (super-admin session + CSRF header);
+  `GET /api/v1/admin/backups` returns the status and the list;
+  `GET /api/v1/admin/backups/<file>/download` downloads a file.
+- **CLI:**
+
+  ```bash
+  uv run python -m app.cli backup create
+  uv run python -m app.cli backup list
+  # Docker:
+  docker compose exec app python -m app.cli backup create
+  ```
+
+Creating, restoring and downloading backups is recorded in the audit log
+(action "backup").
+
+## Restore, step by step
+
+Restore replaces the live database and `uploads/` with the content of a backup. The
+current data is **not deleted**: it is moved to `data/restore-previous-<timestamp>/`.
+
+1. **Pick the backup.** `python -m app.cli backup list`, or copy a zip from elsewhere
+   into the machine (any path works; a zip inside `data/backups/` can be given by its
+   file name only).
+2. **Stop the server.** The database must not be in use.
+   - No Docker: stop uvicorn (Ctrl+C or your service manager).
+   - Docker: `docker compose stop app`.
+3. **Restore.**
+
+   ```bash
+   # No Docker
+   uv run python -m app.cli backup restore data/backups/garda-backup-20261212-030000.zip --yes
+
+   # Docker (one-off container with the same volume; the server stays stopped)
+   docker compose run --rm app python -m app.cli backup restore garda-backup-20261212-030000.zip --yes
+   ```
+
+   Without `--yes` the command refuses and reminds you to stop the server. Before
+   touching anything it checks the zip: `manifest.json` present, supported format,
+   archive CRC, `PRAGMA integrity_check` on the database, no unsafe paths. If any check
+   fails, nothing is changed.
+4. **Migrate and start.** A backup from an older version is brought up to date by the
+   normal migration step.
+   - No Docker: `uv run python -m app.cli db upgrade`, then start uvicorn.
+   - Docker: `docker compose up -d` (the container runs `db upgrade` on start).
+5. **Check** that you can sign in and that athletes and photos are there. When you are
+   sure, delete `data/restore-previous-*` (it contains personal data too).
+
+To undo a restore, stop the server, move the files from `restore-previous-<timestamp>/`
+back into `data/` and start again.
+
+Restoring a backup made by a **newer** app version into an older one is not supported:
+update the app first.
+
+## Moving between Docker and non-Docker installs
+
+The zip has no host paths in it, so it can be restored anywhere:
+
+- Docker -> PC: download the zip from the Backups page (or copy it from `./data/backups/`),
+  then follow the restore steps on the PC.
+- PC -> Docker: copy the zip into `./data/backups/` next to `docker-compose.yml` (make
+  sure the container user can read it: `PUID`/`PGID`), then follow the Docker steps.
+
+Alternatively stop the app and copy the whole `data/` directory; see
+[deployment.md](deployment.md#moving-to-another-host).
+
+## Verifying a backup
+
+A backup you have never restored is a hope, not a backup. Every few months:
+
+1. Take a recent zip to a scratch location (another PC or a temporary folder).
+2. Open it as a zip: `manifest.json`, `garda.db` and `uploads/` must be present.
+3. Check the database:
+
+   ```bash
+   sqlite3 garda.db "PRAGMA integrity_check;"   # prints: ok
+   ```
+
+4. Best: do a full test restore into a throw-away install
+   (`GARDA_DATA_DIR=/tmp/garda-test`), run `db upgrade`, start it on another port and
+   look at a few athlete profiles. Delete the test copy afterwards.
+
+## PostgreSQL (later)
+
+The built-in backup supports SQLite only. With `GARDA_DATABASE_URL` pointing to
+PostgreSQL, `backup create` fails with a clear message and the scheduler is not
+started. Use the database's own tools instead, for example:
+
+```bash
+pg_dump --format=custom --file=garda-$(date +%Y%m%d).dump "$DATABASE_URL"
+pg_restore --clean --if-exists --dbname="$DATABASE_URL" garda-20261212.dump
+```
+
+and back up `data/uploads/` separately.

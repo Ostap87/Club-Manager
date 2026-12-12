@@ -1,0 +1,11 @@
+{% set h = ctx.health %}
+{% set level = h.level if h else "never" %}
+{% set badge = {"ok": "badge-success", "warn": "badge-warning", "error": "badge-danger", "never": "badge-danger"}[level] %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ _("dashboard.last_backup") }}</h2>
+  <a href="/admin/backups" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.manage") }}</a>
+</div>
+<div class="flex flex-wrap items-center gap-3">
+  <span class="badge {{ badge }}">{{ _("backup.level." ~ level) }}</span>
+  <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(h.last_success_at) if h and h.last_success_at else _("backup.status.never") }}</span>
+</div>

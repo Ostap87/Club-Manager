@@ -6,27 +6,31 @@ Commands
   create-club --name NAME [--slug S]  add a club (multi-club is data, not code)
   create-admin                        create an admin user (interactive; no defaults)
   seed-demo                           generate fake demo data (never real data)
+  backup create | list                back up data/ now, or list existing backups
+  backup restore ZIP --yes            restore a backup (stop the server first)
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import re
 import secrets
 import sys
 import unicodedata
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import migrate
-from app.core.audit.service import bind_actor, install_audit_hooks
+from app.core import backup, migrate
+from app.core.audit.service import bind_actor, install_audit_hooks, record
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, ClubContext
-from app.core.db import init_db
+from app.core.db import get_db, init_db
 from app.core.models import Club, Role, User, UserClub
 from app.core.modules.registry import registry
 from app.core.storage import configure_storage
@@ -164,6 +168,60 @@ def cmd_seed_demo(settings: Settings, args: argparse.Namespace) -> None:
         print("Demo data generated.")
 
 
+def _audit_backup(settings: Settings, event: str, name: str) -> None:
+    """Best effort: an audit entry must never turn a good backup/restore into a failure."""
+    try:
+        with _session(settings) as db:
+            record(db, "backup", "backup", name, summary=event)
+            db.commit()
+    except Exception as e:  # e.g. a restored database from an older schema
+        print(f"Note: audit entry not written ({type(e).__name__}).", file=sys.stderr)
+    finally:
+        # Release the SQLite file (Windows cannot move a file that is still open).
+        with contextlib.suppress(RuntimeError):
+            get_db().dispose()
+
+
+def _size(n: int) -> str:
+    value = float(n)
+    for unit in ("B", "KB", "MB"):
+        if value < 1024:
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"
+
+
+def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
+    try:
+        if args.backup_cmd == "create":
+            info = backup.create_backup(settings)
+            _audit_backup(settings, "created", info.name)
+            print(f"Created {info.path} ({_size(info.size)}, {info.duration_seconds} s)")
+        elif args.backup_cmd == "list":
+            items = backup.list_backups(settings)
+            if not items:
+                print(f"No backups in {settings.backups_dir}")
+            for b in items:
+                print(f"{b.created_at:%Y-%m-%d %H:%M:%S} UTC  {_size(b.size):>10}  {b.name}")
+        elif args.backup_cmd == "restore":
+            if not args.yes:
+                raise SystemExit(
+                    "Restore replaces the live database and uploads.\n"
+                    "1. Stop the server first (e.g. `docker compose stop app`).\n"
+                    "2. Run again with --yes to confirm.\n"
+                    "The current data is kept in data/restore-previous-<timestamp>/."
+                )
+            zip_path = Path(args.zip)
+            if not zip_path.exists() and backup.get_backup(settings, args.zip):
+                zip_path = settings.backups_dir / args.zip  # bare file name from `backup list`
+            previous = backup.restore_backup(settings, zip_path)
+            _audit_backup(settings, "restored", zip_path.name)
+            print(f"Restored {zip_path.name}. Previous data kept in {previous}.")
+            print("Next: run `python -m app.cli db upgrade`, then start the server.")
+    except backup.BackupError as e:
+        raise SystemExit(f"Error: {e}") from e
+
+
 def main(argv: list[str] | None = None) -> None:
     settings = get_settings()
     parser = argparse.ArgumentParser(prog="python -m app.cli")
@@ -190,6 +248,13 @@ def main(argv: list[str] | None = None) -> None:
     sd = sub.add_parser("seed-demo")
     sd.add_argument("--count", type=int, default=40)
 
+    bk = sub.add_parser("backup").add_subparsers(dest="backup_cmd", required=True)
+    bk.add_parser("create", help="back up the database and uploads now")
+    bk.add_parser("list", help="list backups, newest first")
+    br = bk.add_parser("restore", help="restore a backup zip (the server must be stopped)")
+    br.add_argument("zip", help="path to the backup zip, or a file name from `backup list`")
+    br.add_argument("--yes", action="store_true", help="confirm: the server is stopped")
+
     args = parser.parse_args(argv)
     if args.cmd == "db":
         if args.db_cmd == "upgrade":
@@ -202,6 +267,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_create_admin(settings, args)
     elif args.cmd == "seed-demo":
         cmd_seed_demo(settings, args)
+    elif args.cmd == "backup":
+        cmd_backup(settings, args)
 
 
 if __name__ == "__main__":
