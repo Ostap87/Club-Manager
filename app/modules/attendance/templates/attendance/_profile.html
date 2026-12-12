@@ -1,0 +1,33 @@
+{% set st = ctx.stats %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+  <div class="grid content-start gap-4">
+    <div class="grid grid-cols-3 gap-3">
+      <div class="stat"><span class="stat-label">{{ _("attendance.profile.present") }}</span><span class="stat-value">{{ st.present }}</span></div>
+      <div class="stat"><span class="stat-label">{{ _("attendance.profile.rate") }}</span><span class="stat-value">{% if st.pct is not none %}{{ st.pct }}%{% else %}—{% endif %}</span></div>
+      <div class="stat"><span class="stat-label">{{ _("attendance.profile.last_visit") }}</span><span class="text-lg font-semibold tabular-nums">{{ fmt_date(st.last_visit) or "—" }}</span></div>
+    </div>
+    <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("attendance.profile.period_hint", total=st.total, excused=st.excused) }}</p>
+    {% if ctx.recent %}
+    <ul class="flex flex-wrap gap-1.5" aria-label="{{ _('attendance.profile.recent') }}">
+      {% for day, status in ctx.recent %}
+      <li class="badge {{ 'badge-success' if status == 'present' else ('badge-warning' if status == 'excused' else 'badge-danger') }} tabular-nums" title="{{ _('attendance.status.' ~ status) }}">{{ day.strftime("%d.%m") }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% if ctx.chart and st.total %}
+  <svg viewBox="0 0 {{ ctx.chart.width }} {{ ctx.chart.height }}" class="h-auto w-full text-emerald-500" role="img" aria-label="{{ _('attendance.profile.chart_label') }}">
+    <line x1="0" x2="{{ ctx.chart.width }}" y1="{{ ctx.chart.baseline }}" y2="{{ ctx.chart.baseline }}" class="stroke-black/10 dark:stroke-white/15" stroke-width="1"/>
+    {% for b in ctx.chart.bars %}
+    <g>
+      <title>{{ b.label }}: {{ b.value }} / {{ b.total }}</title>
+      <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}" rx="6" fill="currentColor" opacity=".85"/>
+      <text x="{{ b.x + b.width / 2 }}" y="{{ b.y - 6 }}" text-anchor="middle" class="fill-ink-700 text-[11px] font-semibold dark:fill-ink-200">{{ b.value }}</text>
+      <text x="{{ b.x + b.width / 2 }}" y="{{ ctx.chart.height - 4 }}" text-anchor="middle" class="fill-ink-500 text-[10px] dark:fill-ink-400">{{ b.label }}</text>
+    </g>
+    {% endfor %}
+  </svg>
+  {% else %}
+  <div class="empty-state">{{ _("attendance.profile.empty") }}</div>
+  {% endif %}
+</div>

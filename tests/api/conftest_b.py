@@ -1,0 +1,57 @@
+"""Shared helpers for the attendance / membership / medical API tests (Task B).
+
+Plain helpers (not fixtures), imported explicitly by the test modules, so the existing
+fixtures in ``tests/conftest.py`` stay untouched.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi.testclient import TestClient
+
+from tests.api.test_admin import set_level
+from tests.api.test_member_clubs import _club
+
+__all__ = ["athlete", "club", "discipline", "disable_module", "nav_hrefs", "set_level"]
+
+
+def club(client: TestClient, name: str, coaches: list[str] | None = None) -> str:
+    return _club(client, name, coaches or [])
+
+
+def discipline(client: TestClient, index: int = 0) -> str:
+    items = client.get("/api/v1/disciplines").json()
+    return str(items[index]["id"])
+
+
+def athlete(
+    client: TestClient,
+    last: str,
+    member_club: str | None,
+    disciplines: list[str] | None = None,
+    *,
+    first: str = "Тест",
+) -> str:
+    body = {
+        "last_name": last,
+        "first_name": first,
+        "birth_date": date(1995, 5, 5).isoformat(),
+        "member_club": member_club,
+        "disciplines": disciplines or [],
+    }
+    r = client.post("/api/v1/athletes", json=body)
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+def disable_module(client: TestClient, module: str, role: str = "*") -> None:
+    r = client.put("/api/v1/admin/modules", json={"module": module, "role": role, "enabled": False})
+    assert r.status_code == 204, r.text
+
+
+def nav_hrefs(client: TestClient) -> str:
+    """HTML of the dashboard: navigation and widgets of the current user."""
+    r = client.get("/")
+    assert r.status_code == 200, r.text
+    return r.text
