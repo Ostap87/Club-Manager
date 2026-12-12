@@ -49,7 +49,7 @@
   <h2 id="scale-{{ scale }}" class="card-title px-5 pt-4 pb-2">{{ icon("star", "size-5") }}{{ _("sport.scale." ~ scale) if has_t("sport.scale." ~ scale) else scale }}</h2>
   <div class="divide-y divide-black/5 dark:divide-white/8">
   {% for r in items %}
-  <form method="post" action="/admin/ranks/{{ r.id }}" class="grid items-center gap-3 px-5 py-2.5 md:grid-cols-[7rem_minmax(0,2fr)_8rem_10rem_4.5rem_4.5rem_4rem_auto]{% if not r.is_active %} opacity-60{% endif %}">
+  <form method="post" action="/admin/ranks/{{ r.id }}" class="grid items-center gap-3 px-5 py-2.5 xl:grid-cols-[7rem_minmax(0,2fr)_8rem_10rem_4.5rem_4.5rem_4rem_auto]{% if not r.is_active %} opacity-60{% endif %}">
     {{ csrf() }}
     <span>{% if scale in ("bjj", "bjj_kids") %}{{ belt(r.color, r.max_stripes) }}{% else %}<span class="chip chip-{{ r.color }}">{{ r.label }}</span>{% endif %}</span>
     {{ rank_fields(r, "r-" ~ r.id) }}
@@ -67,7 +67,7 @@
 
 <section class="card mt-6 p-5" aria-labelledby="new-r">
   <h2 id="new-r" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("sport.ranks.add") }}</h2>
-  <form method="post" action="/admin/ranks" class="grid items-end gap-3 md:grid-cols-[9rem_minmax(0,2fr)_8rem_10rem_6rem_6rem_auto]">
+  <form method="post" action="/admin/ranks" class="grid items-end gap-3 xl:grid-cols-[9rem_minmax(0,2fr)_8rem_10rem_6rem_6rem_auto]">
     {{ csrf() }}
     {{ rank_fields(none, "new", true) }}
     <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>

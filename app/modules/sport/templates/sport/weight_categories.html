@@ -43,7 +43,7 @@
     <form method="post" action="/admin/weight-categories/import" enctype="multipart/form-data" class="flex items-center gap-2" x-data="{ name: '' }">
       {{ csrf() }}
       <label class="btn btn-secondary cursor-pointer">
-        {{ icon("upload", "size-4") }}<span x-text="name || {{ _('sport.weights.choose_csv')|tojson }}">{{ _("sport.weights.choose_csv") }}</span>
+        {{ icon("upload", "size-4") }}<span x-text="name || {{ _('sport.weights.choose_csv')|tojson|forceescape }}">{{ _("sport.weights.choose_csv") }}</span>
         <input type="file" name="file" accept=".csv,text/csv" class="sr-only" required @change="name = $event.target.files[0]?.name || ''">
       </label>
       <button class="btn btn-primary" type="submit" :disabled="!name">{{ _("sport.weights.import") }}</button>

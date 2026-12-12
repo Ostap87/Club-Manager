@@ -19,9 +19,9 @@
 <div class="alert alert-error mb-5" role="status">{{ icon("trash") }}<p>{{ _("athletes.profile.deleted_notice", when=fmt_dt(a.deleted_at)) }}</p></div>
 {% endif %}
 
-<div class="grid gap-6 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,4fr)] print:grid-cols-[1fr_3fr]">
+<div class="grid gap-6 xl:grid-cols-[minmax(15rem,1fr)_minmax(0,4fr)] print:grid-cols-[1fr_3fr]">
   {# ---------------- Left column: photo + quick facts ---------------- #}
-  <aside class="space-y-4 lg:sticky lg:top-6 lg:self-start">
+  <aside class="space-y-4 max-xl:max-w-xs xl:sticky xl:top-6 xl:self-start print:max-w-none">
     <div class="card overflow-hidden p-0">
       <div class="relative aspect-square bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500">
         {% if v.photo_url %}
@@ -167,7 +167,7 @@
       {% if v.can_identity %}
       <section class="card p-5 xl:col-span-2" aria-labelledby="identity-h">
         <h2 id="identity-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}</h2>
-        <div class="grid gap-6 lg:grid-cols-3">
+        <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
           <div>
             <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
             <dl class="grid grid-cols-2 gap-x-6 gap-y-4">

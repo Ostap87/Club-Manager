@@ -95,7 +95,7 @@
       {% set opts = options.get(f.key, []) if f.kind == "choice" else [("yes", _("common.yes")), ("no", _("common.no"))] %}
       <fieldset>
         <legend class="label">{{ _(f.label_key) }}</legend>
-        <div class="segmented w-full">
+        <div class="segmented w-full flex-wrap">
           {% for v, label in [("", _("reports.any"))] + opts %}
           <label class="segmented-item flex-1 cursor-pointer justify-center">
             <input type="radio" class="sr-only" name="{{ name }}" value="{{ v }}"{% if (val or "") == v %} checked{% endif %}>{{ label }}

@@ -370,6 +370,9 @@
   .switch input:checked + .switch-track::after { @apply translate-x-5; }
 
   /* ---- Navigation (floating glass sidebar) ---- */
+  /* Grid items default to min-width:auto and push the page wider than the window. */
+  main .grid > * { min-width: 0; }
+  fieldset { min-width: 0; }
   .sidebar {
     @apply fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-white/70 bg-white/85
       shadow-[var(--shadow-soft)] backdrop-blur-2xl backdrop-saturate-150 transition-transform duration-200

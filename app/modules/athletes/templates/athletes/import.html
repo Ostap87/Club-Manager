@@ -31,7 +31,7 @@
       <label class="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-ink-200 px-4 py-6 text-sm text-ink-500 transition hover:border-accent-400 hover:text-ink-700 dark:border-ink-700 dark:hover:text-ink-200"
              @dragover.prevent @drop.prevent="$refs.file.files = $event.dataTransfer.files; name = $event.dataTransfer.files[0]?.name || ''">
         {{ icon("upload", "size-6") }}
-        <span x-text="name || {{ _('athletes.import.drop')|tojson }}">{{ _("athletes.import.drop") }}</span>
+        <span x-text="name || {{ _('athletes.import.drop')|tojson|forceescape }}">{{ _("athletes.import.drop") }}</span>
         <input x-ref="file" type="file" name="file" id="import-file" accept=".csv,text/csv" class="sr-only" required @change="name = $event.target.files[0]?.name || ''">
       </label>
       <p class="field-hint">{{ _("athletes.import.hint", kb=max_kb) }}</p>
