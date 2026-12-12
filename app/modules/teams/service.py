@@ -785,6 +785,18 @@ class TeamService:
     def update_leg(self, team: Team, leg: TeamLeg, raw: Mapping[str, Any]) -> TeamLeg:
         self._require_team_write(team)
         values, members, staff = self.clean_leg(team, raw)
+        # The form only lists athletes the editor can see; keep the others on the leg.
+        rows = {m.id: m.athlete_id for m in self.member_rows(team)}
+        linked = set(
+            self.session.scalars(
+                select(TeamLegPerson.member_id).where(
+                    TeamLegPerson.leg_id == leg.id, TeamLegPerson.member_id.is_not(None)
+                )
+            )
+        )
+        access = self.access(rows[m] for m in linked if m in rows)
+        kept = [m for m in linked if m in rows and not access[rows[m]].visible]
+        members = list(dict.fromkeys([*members, *kept]))
         self.legs.update(leg, values)
         self._bind(leg, members, staff)
         self.session.flush()

@@ -176,6 +176,30 @@ def test_hidden_athletes_counted_not_shown(
     assert "Південний" not in printed and 'data-hidden-count="1"' in printed
 
 
+def test_coach_leg_edit_keeps_hidden_athletes(
+    admin_client: TestClient, coach_client: TestClient, world: dict[str, str], db: Session
+) -> None:
+    from app.modules.teams.models import TeamLegPerson
+
+    t = _team(admin_client, world["north"])
+    members = _add(admin_client, t["id"], world["a1"], world["b1"])["roster"]["members"]
+    mids = {m["athlete_id"]: m["id"] for m in members}
+    leg = admin_client.post(
+        f"/api/v1/teams/{t['id']}/legs",
+        json={"title": "Виїзд", "kind": "departure", "member_ids": list(mids.values())},
+    ).json()
+    r = coach_client.post(
+        f"/teams/{t['id']}/legs/{leg['id']}",
+        data={"title": "Виїзд о 7:00", "kind": "departure", "member_ids": mids[world["a1"]]},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    linked = set(
+        db.scalars(select(TeamLegPerson.member_id).where(TeamLegPerson.leg_id == leg["id"]))
+    )
+    assert linked == set(mids.values())
+
+
 def test_shared_athlete_shows_only_shared_fields(
     admin_client: TestClient,
     coach_client: TestClient,
