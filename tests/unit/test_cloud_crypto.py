@@ -18,7 +18,8 @@ def test_round_trip(size: int, monkeypatch: pytest.MonkeyPatch) -> None:
     data = bytes(range(256)) * (size // 256) + b"x" * (size % 256)
     sealed = crypto.encrypt_bytes(data, KEY)
     assert crypto.is_encrypted(sealed)
-    assert data not in sealed or not data
+    if len(data) >= 16:  # a tiny plaintext can occur in random ciphertext by chance
+        assert data not in sealed
     assert crypto.decrypt_bytes(sealed, KEY) == data
 
 
