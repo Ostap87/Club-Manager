@@ -14,7 +14,7 @@ TEMPLATE_DIRS = [
     ROOT / "app" / "core" / "templates",
     *(ROOT / "app" / "modules").glob("*/templates"),
 ]
-LOCALE_DIRS = [p.parent for p in (ROOT / "app" / "modules").glob("*/locale/uk.json")]
+LOCALE_DIRS = [p.parent for p in (ROOT / "app").glob("*/*/locale/uk.json")]
 
 KEY_CALL = re.compile(r"""\b(?:_|ngettext|has_t)\(\s*["']([a-z0-9_.]+)["']""")
 LABEL_KEY = re.compile(r"""["']([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)["']""")

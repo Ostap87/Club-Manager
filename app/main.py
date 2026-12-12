@@ -38,6 +38,8 @@ from app.core.events.bus import bus, install_event_hooks
 from app.core.jobs import start_job_scheduler, stop_job_scheduler
 from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
+from app.core.setup import router as setup_router
+from app.core.setup import service as setup_service
 from app.core.storage import configure_storage
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, init_templates, login_redirect
@@ -69,6 +71,9 @@ def _is_api(request: Request) -> bool:
     return request.url.path.startswith("/api/")
 
 
+SETUP_EXEMPT = ("/setup", "/static/", "/healthz", "/api/")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.ensure_dirs()
@@ -81,7 +86,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_event_hooks()
     bus.clear()
     registry.load(settings.modules)
-    i18n.setup([settings.default_locale], [m.locale_dir for m in registry.all() if m.locale_dir])
+    i18n.setup(
+        [settings.default_locale],
+        [setup_service.LOCALE_DIR, *(m.locale_dir for m in registry.all() if m.locale_dir)],
+    )
     init_templates()
 
     @asynccontextmanager
@@ -89,6 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for spec in registry.all():
             if spec.on_startup:
                 spec.on_startup()
+        if setup_service.needs_setup_now():
+            setup_service.ensure_code(settings)
         backup_scheduler = start_backup_scheduler(settings)
         job_scheduler = start_job_scheduler(settings, registry)
         yield
@@ -124,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_router.api)
     app.include_router(changes_router.web)
     app.include_router(changes_router.api)
+    app.include_router(setup_router.web)
 
     for spec in registry.all():
         guard = [Depends(module_guard(spec.name))]
@@ -150,6 +161,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def _install_middleware(app: FastAPI, settings: Settings) -> None:
+    @app.middleware("http")
+    async def first_run_setup(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        path = request.url.path
+        if (
+            request.method == "GET"
+            and not path.startswith(SETUP_EXEMPT)
+            and setup_service.needs_setup_now()
+        ):
+            return RedirectResponse("/setup", status_code=303)
+        return await call_next(request)
+
     @app.middleware("http")
     async def security_headers(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]

@@ -53,12 +53,21 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 uv sync                                   # install dependencies
 python scripts/tailwind.py build          # build CSS (downloads the standalone Tailwind CLI)
 uv run python -m app.cli db upgrade       # create / migrate data/garda.db
-uv run python -m app.cli create-admin     # first super-admin; on first run also asks for the club name
-uv run python -m app.cli seed-demo        # optional: fake demo athletes
+uv run python -m app.cli seed-demo        # optional, after setup: fake demo athletes
 GARDA_ENV=dev uv run uvicorn app.main:create_app --factory --reload
 ```
 
 Open http://127.0.0.1:8000. API docs: `/api/docs` (after login). JSON API: `/api/v1`.
+
+### First run: register the club and its manager
+
+On a fresh installation (no users yet) every page redirects to `/setup`. Enter the
+one-time setup code, printed in the server log and stored in `data/setup-code`, then
+the club name and the club manager (head coach / administrator). The manager becomes
+the installation's super-admin; afterwards `/setup` is gone and the code file is
+deleted. A "Перші кроки" checklist on the dashboard then leads to adding coaches,
+disciplines and athletes. The CLI path still works for scripted installs:
+`python -m app.cli create-admin` (asks for the club name on first run).
 
 ## Deployment
 
@@ -69,7 +78,7 @@ behind Caddy with HTTPS. Multi-arch images (amd64, arm64) are published to
 ```bash
 cp .env.example .env && mkdir data
 docker compose up -d
-docker compose exec app python -m app.cli create-admin
+docker compose logs app | grep "setup code"   # then open /setup in the browser
 ```
 
 ## Backups
