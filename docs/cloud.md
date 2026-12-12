@@ -243,14 +243,28 @@ returned by the API and never written to the audit log.
   2. Restore the latest backup:
      - **Local copy (preferred).** If you still have the zip, run `python -m app.cli
        backup restore <zip> --yes`.
-     - **Only in the cloud.** If the backup exists only in Drive, start the app, connect
-       Google Drive (same Google account) and run:
+     - **Only in the cloud.** If the backup exists only in Drive, start the app, go
+       through the first-run setup, connect Google Drive (same Google account, same
+       OAuth client) and run:
 
        ```powershell
        uv run python -m app.modules.cloud fetch-backup
        uv run python -m app.cli backup restore scm-backup-YYYYMMDD-HHMMSS.zip --yes
        ```
 
+       A fresh installation has no list of uploaded copies, so `fetch-backup` looks in
+       the Drive folder `Sport Club Manager/backups` and takes the newest
+       `scm-backup-*.zip.enc` (or the one named with `--name`). This path was tested
+       with a simulated Drive only.
+     - **Downloaded by hand.** You can also download the `.zip.enc` file from the Drive
+       web site and decrypt it:
+
+       ```powershell
+       uv run python -m app.modules.cloud decrypt scm-backup-YYYYMMDD-HHMMSS.zip.enc
+       ```
+
+       It needs the same key (step 1) and refuses to overwrite an existing file. The
+       same command decrypts any other `.enc` copy.
      The restored database brings back the cloud account and the list of copies.
   3. Download every uploaded file that is missing locally:
 
@@ -285,6 +299,11 @@ Older copies beyond the retention are moved to the Drive trash.
 | `python -m app.modules.cloud key-export`        | print the cloud encryption key                  |
 | `python -m app.modules.cloud fetch-backup`      | download the latest backup from Drive           |
 | `python -m app.modules.cloud restore-missing`   | download files missing locally                  |
+| `python -m app.modules.cloud decrypt FILE.enc`  | decrypt a copy downloaded from Drive by hand    |
+
+An upload interrupted by a restart goes back to the queue on the next `cloud.sync` run.
+A file that fails for an unexpected reason is marked with an error and can be retried
+from the cloud tab; it does not stop the other files or the other clubs.
 
 ## Privacy notes
 

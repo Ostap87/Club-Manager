@@ -8,9 +8,9 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- Cloud copies (Google Drive) and storage space monitoring, a mail client and a
-  Telegram hub (in progress).
-- Verification on real hardware (Synology DS925+).
+- A mail client and a Telegram hub (in progress).
+- Verification on real hardware (Synology DS925+) and of the cloud copies against a
+  real Google Drive (so far tested with a simulated Drive only).
 
 ### Changed
 
@@ -54,6 +54,9 @@ Planned for v1.0.0:
     encrypted before upload.
   - Background sync with retries, daily verification, restore from the cloud and
     `python -m app.modules.cloud restore-missing` for disaster recovery.
+  - `fetch-backup` finds the newest backup in the Drive folder when the local database
+    has no record of it (fresh installation); `decrypt FILE.enc` decrypts a copy
+    downloaded by hand.
   - Extension points: `storage.listener` (core storage), `backup.created` (core backups),
     `storage.quota`.
 

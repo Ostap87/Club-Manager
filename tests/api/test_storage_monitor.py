@@ -107,6 +107,11 @@ def test_upload_refused_below_hard_minimum(admin_client: TestClient, disk: FakeD
     assert r.json()["errors"]["file"] == "storage.error.disk_full"
     page = admin_client.get("/").text
     assert "Місце на диску майже закінчилося" in page
+    # a web form that does not render field errors still explains the refusal
+    r = admin_client.post(
+        "/me", data={"display_name": "Boss"}, files={"photo": ("p.png", _png(), "image/png")}
+    )
+    assert r.status_code in (422, 507) and "На диску закінчується місце" in r.text
     # without a file the app keeps working
     r = admin_client.post("/api/v1/medical/certificates", data=data)
     assert r.status_code == 201

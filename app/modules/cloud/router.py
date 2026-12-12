@@ -29,7 +29,7 @@ from app.modules.cloud.service import (
     area_config,
     cloud_env,
     connected_account,
-    get_settings_row,
+    find_settings_row,
     quota_info,
 )
 from app.modules.cloud.sync import revoke_in_background, start_connect_worker
@@ -203,7 +203,7 @@ def badge_html(session: Session, ctx: ClubContext, key: str, gettext: Any, csrf:
     if len(parts) < 3 or parts[0] != ctx.club_id:
         return ""
     area = parts[1]
-    mode, encrypt = area_config(get_settings_row(session, ctx.club_id), area)
+    mode, encrypt = area_config(find_settings_row(session, ctx.club_id), area)
     obj = session.query(CloudObject).filter_by(club_id=ctx.club_id, storage_key=key).one_or_none()
     connected = connected_account(session, ctx.club_id) is not None
     if obj is None and (mode == "off" or not connected):

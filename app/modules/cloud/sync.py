@@ -26,12 +26,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.config import Settings
 from app.core.db import get_db
+from app.core.errors import ValidationFailed
 from app.core.ids import new_id
 from app.core.modules.registry import ModuleAccess
 from app.core.storage import StorageEvent, current_storage, key_area, storage_settings
@@ -51,6 +52,7 @@ from app.modules.cloud.provider import (
     CloudProvider,
     NotFoundError,
     Pending,
+    PermanentError,
     ProviderError,
     QuotaExceeded,
     TransientError,
@@ -399,19 +401,27 @@ def _sync_account(
     try:
         # 1. restores requested by an admin
         for obj in session.scalars(
-            select(CloudObject).where(
-                CloudObject.club_id == club_id, CloudObject.restore_requested.is_(True)
-            )
+            select(CloudObject)
+            .where(CloudObject.club_id == club_id, CloudObject.restore_requested.is_(True))
+            .execution_options(populate_existing=True)
         ).all():
             session.commit()
             try:
                 error = restore_object(session, obj, provider, settings, env)
             except NotFoundError:
                 error = "remote_missing"
-            except (TransientError, QuotaExceeded):
-                continue
+            except (AuthError, TransientError):
+                raise  # the account-level handlers below; the request stays for the next run
+            except ProviderError as e:
+                error = e.code
+            except ValidationFailed:
+                error = "disk_full"  # StorageFull: the upload guard refused the write
+            except Exception as e:
+                session.rollback()
+                log.error("Cloud restore failed: %s", type(e).__name__)
+                error = "internal"
             obj.restore_requested = False
-            obj.last_error = error
+            obj.last_error = error[:64] if error else None
             if error is None:
                 stats.restored += 1
                 record(
@@ -457,12 +467,17 @@ def _sync_account(
             except crypto.CryptoError:
                 _fail(obj, "encryption_key", env, utcnow())
                 stats.failed += 1
+            except Exception as e:  # never leave the row in "uploading"
+                session.rollback()
+                log.error("Cloud upload failed: %s", type(e).__name__)
+                _fail(obj, "internal", env, utcnow())
+                stats.failed += 1
             _save_provider_state(account, provider, settings)
             session.commit()
         # 4. quota
         checked = aware(account.quota_checked_at)
         if checked is None or utcnow() - checked > QUOTA_REFRESH:
-            with contextlib.suppress(TransientError):
+            with contextlib.suppress(TransientError, PermanentError):
                 q = provider.quota()
                 account.quota_used, account.quota_total = q.used, q.total
                 account.quota_checked_at = utcnow()
@@ -510,16 +525,32 @@ def run_sync(
     env = env or cloud_env()
     stats = SyncStats()
     stats.queued = ingest_spool(session, settings)
+    # The job never runs twice at once, so "uploading" here is left over from a run that
+    # was interrupted (restart, crash): give those rows back to the queue.
+    session.execute(
+        update(CloudObject)
+        .where(CloudObject.status == ObjectStatus.UPLOADING.value)
+        .values(status=ObjectStatus.QUEUED.value)
+    )
+    session.commit()
     deadline = time.monotonic() + SYNC_TIME_BUDGET_SECONDS
-    for account in session.scalars(select(CloudAccount)).all():
-        if not ModuleAccess(session, account.club_id).is_enabled(MODULE):
-            continue
-        if account.status == AccountStatus.CONNECTING:
-            _connect_step(session, account, settings, env)
-            continue
-        if account.status != AccountStatus.CONNECTED or not env.google_configured:
-            continue
-        _sync_account(session, account, settings, env, stats, deadline)
+    for account_id in session.scalars(select(CloudAccount.id)).all():
+        try:
+            # Load fresh: a connect thread or an admin may have changed it meanwhile.
+            account = session.get(CloudAccount, account_id, populate_existing=True)
+            if account is None:
+                continue
+            if not ModuleAccess(session, account.club_id).is_enabled(MODULE):
+                continue
+            if account.status == AccountStatus.CONNECTING:
+                _connect_step(session, account, settings, env)
+                continue
+            if account.status != AccountStatus.CONNECTED or not env.google_configured:
+                continue
+            _sync_account(session, account, settings, env, stats, deadline)
+        except Exception as e:  # one club must not stop the others
+            session.rollback()
+            log.error("Cloud sync of a club failed: %s", type(e).__name__)
     return stats
 
 
@@ -534,7 +565,10 @@ def run_verify(
     settings = settings or storage_settings()
     env = env or cloud_env()
     n = 0
-    for account in session.scalars(select(CloudAccount)).all():
+    for account_id in session.scalars(select(CloudAccount.id)).all():
+        account = session.get(CloudAccount, account_id, populate_existing=True)
+        if account is None:
+            continue
         if account.status != AccountStatus.CONNECTED or not env.google_configured:
             continue
         if not ModuleAccess(session, account.club_id).is_enabled(MODULE):
@@ -575,6 +609,9 @@ def run_verify(
             account.status, account.last_error = AccountStatus.REAUTH.value, e.code[:64]
         except TransientError as e:
             account.last_error = e.code[:64]
+        except Exception as e:  # one club must not stop the others
+            session.rollback()
+            log.error("Cloud verify of a club failed: %s", type(e).__name__)
         finally:
             _save_provider_state(account, provider, settings)
             session.commit()
@@ -795,7 +832,8 @@ def fetch_backup(
         stmt = stmt.where(CloudObject.storage_key == f"backups/{name}")
     obj = session.scalars(stmt.order_by(CloudObject.storage_key.desc())).first()
     if obj is None or not obj.remote_id:
-        raise SystemExit("No uploaded backup found in the cloud records.")
+        # A fresh installation after a disk loss has no records: look in the cloud itself.
+        return _fetch_backup_by_listing(session, settings, name, env)
     account = session.scalar(select(CloudAccount).where(CloudAccount.club_id == obj.club_id))
     if account is None:
         raise SystemExit("The club's cloud account is not connected.")
@@ -815,3 +853,50 @@ def fetch_backup(
     _save_provider_state(account, provider, settings)
     session.commit()
     return target_name
+
+
+def _fetch_backup_by_listing(
+    session: Session, settings: Settings, name: str | None, env: CloudEnv
+) -> str:
+    accounts = [
+        a
+        for a in session.scalars(select(CloudAccount).order_by(CloudAccount.connected_at)).all()
+        if a.status == AccountStatus.CONNECTED
+    ]
+    if not accounts:
+        raise SystemExit("No cloud account is connected: connect it in Administration first.")
+    settings.backups_dir.mkdir(parents=True, exist_ok=True)
+    for account in accounts:
+        provider = _provider(account, env, settings)
+        if provider is None:
+            continue
+        try:
+            found = [
+                f
+                for f in provider.list_files((ROOT_FOLDER, "backups"))
+                if f.name.endswith(".zip.enc") and (name is None or f.name == name + ".enc")
+            ]
+            if not found:
+                continue
+            remote = max(found, key=lambda f: f.name)  # names sort by time
+            # Only the base name: the name comes from the cloud.
+            target_name = Path(remote.name.removesuffix(".enc")).name
+            with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
+                enc = Path(tmp) / "download.enc"
+                provider.download(remote.id, enc)
+                plain = Path(tmp) / "backup.zip"
+                try:
+                    crypto.decrypt_file(enc, plain, files_key(settings, env))
+                except crypto.WrongKey:
+                    raise SystemExit(
+                        "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the exported key."
+                    ) from None
+                os.replace(plain, settings.backups_dir / target_name)
+            return target_name
+        finally:
+            _save_provider_state(account, provider, settings)
+            session.commit()
+            close = getattr(provider, "close", None)
+            if close:
+                close()
+    raise SystemExit("No backup found in the cloud.")

@@ -467,6 +467,129 @@ def test_transient_and_permanent_errors_from_a_custom_provider(
     assert o.status == "error" and o.last_error == "http_400" and o.attempts == 1
 
 
+def test_interrupted_and_crashing_uploads_do_not_get_stuck(
+    admin_client: TestClient, db: Session, fake: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _connect(admin_client, db, fake)
+    _settings(admin_client, medical={"mode": "auto", "encrypt": True})
+    home = club(admin_client, "Дім")
+    _cert(admin_client, athlete(admin_client, "Один", home))
+    sync.ingest_spool(db, storage_settings())
+    o = _objects(db)[0]
+    o.status = "uploading"  # the process was killed in the middle of an upload
+    db.commit()
+    sync.run_sync(db)
+    assert _objects(db)[0].status == "uploaded"
+
+    # An unexpected exception inside one upload marks that row and the run goes on.
+    _cert(admin_client, athlete(admin_client, "Два", home))
+    original = sync.make_provider
+
+    def failing(env: Any, account: Any = None) -> Any:
+        p = original(env, account)
+
+        def boom(*_a: Any, **_k: Any) -> str:
+            raise KeyError("id")
+
+        p.upload = boom  # type: ignore[method-assign]
+        return p
+
+    monkeypatch.setattr(sync, "make_provider", failing)
+    sync.run_sync(db)
+    second = _objects(db)[1]
+    assert (second.status, second.last_error) == ("error", "internal")
+    monkeypatch.setattr(sync, "make_provider", original)
+    assert admin_client.post("/api/v1/cloud/retry").status_code in (200, 202, 204)
+    sync.run_sync(db)
+    assert _objects(db)[1].status == "uploaded"
+
+
+def test_failed_restore_does_not_block_the_queue(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    _connect(admin_client, db, fake)
+    _settings(admin_client, medical={"mode": "auto", "encrypt": True})
+    home = club(admin_client, "Дім")
+    key = _key_of(db, _cert(admin_client, athlete(admin_client, "Один", home)))
+    sync.run_sync(db)
+    (storage_settings().uploads_dir / key).unlink()
+    lost = _objects(db)[0]
+    assert admin_client.post(f"/api/v1/cloud/objects/{lost.id}/restore").status_code == 202
+    _cert(admin_client, athlete(admin_client, "Два", home))
+    # Drive refuses the download with a permanent error (e.g. 403).
+    fake.fail_next.append((403, {"error": {"errors": [{"reason": "forbidden"}]}}, {}))
+    sync.run_sync(db)
+    by_key = {o.storage_key: o for o in _objects(db)}
+    first = by_key.pop(key)
+    (second,) = by_key.values()
+    assert first.restore_requested is False and first.last_error == "forbidden_forbidden"
+    assert second.status == "uploaded"  # uploads still ran in the same pass
+    acc = db.scalar(select(CloudAccount))
+    assert acc is not None
+    db.refresh(acc)
+    assert acc.status == "connected"
+
+
+def test_second_connect_does_not_replace_the_pending_code(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    assert admin_client.post("/api/v1/cloud/connect").status_code == 202
+    acc = db.scalar(select(CloudAccount))
+    assert acc is not None
+    sync._connect_step(db, acc, storage_settings(), service.cloud_env())
+    r = admin_client.post("/api/v1/cloud/connect")
+    assert r.status_code == 422, r.text
+    db.refresh(acc)
+    assert acc.user_code == "ABCD-EFGH"
+
+
+def test_badge_rendering_does_not_write(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    from app.modules.cloud.models import CloudSettings
+
+    a = athlete(admin_client, "Бейдж", club(admin_client, "Дім"))
+    _cert(admin_client, a)
+    assert admin_client.get(f"/athletes/{a}").status_code == 200
+    db.expire_all()
+    assert db.scalar(select(CloudSettings)) is None
+
+
+def test_fetch_backup_on_a_fresh_installation_lists_the_cloud(
+    admin_client: TestClient,
+    db: Session,
+    fake: FakeGoogle,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _connect(admin_client, db, fake)
+    admin_client.put("/api/v1/cloud/settings", json={"backups_mode": "all", "backups_keep": 3})
+    backup = create_backup(storage_settings())
+    sync.run_sync(db)
+    # Disk loss: the new database knows nothing about the uploaded copies.
+    for o in _objects(db):
+        db.delete(o)
+    db.commit()
+    (storage_settings().backups_dir / backup.name).unlink()
+    assert sync.fetch_backup(db, storage_settings()) == backup.name
+    restored = storage_settings().backups_dir / backup.name
+    assert restored.is_file() and restored.read_bytes()[:2] == b"PK"
+    with pytest.raises(SystemExit):
+        sync.fetch_backup(db, storage_settings(), "scm-backup-19990101-000000.zip")
+
+    # A copy downloaded by hand can be decrypted with the CLI.
+    from app.modules.cloud import __main__ as cli
+
+    monkeypatch.setattr(cli, "Settings", storage_settings)
+    enc = tmp_path / (backup.name + ".enc")
+    remote = next(f for f in fake.files.values() if f["name"] == enc.name)
+    enc.write_bytes(remote["data"])
+    cli.main(["decrypt", str(enc)])
+    assert (tmp_path / backup.name).read_bytes() == restored.read_bytes()
+    with pytest.raises(SystemExit):
+        cli.main(["decrypt", str(enc)])  # refuses to overwrite
+
+
 # ---- module toggle ---------------------------------------------------------------------------
 
 

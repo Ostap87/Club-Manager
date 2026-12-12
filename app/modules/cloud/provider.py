@@ -105,6 +105,13 @@ class Quota:
     total: int | None
 
 
+@dataclass(frozen=True)
+class RemoteFile:
+    id: str
+    name: str
+    size: int | None = None
+
+
 class CloudProvider(ABC):
     """One connected account. ``tokens`` may be refreshed during calls; read
     :attr:`tokens` afterwards and store them if :attr:`tokens_changed`."""
@@ -144,6 +151,10 @@ class CloudProvider(ABC):
 
     @abstractmethod
     def exists(self, remote_id: str) -> bool: ...
+
+    @abstractmethod
+    def list_files(self, folder: tuple[str, ...]) -> list[RemoteFile]:
+        """Files (not folders) in a folder; empty when the folder does not exist."""
 
     @abstractmethod
     def quota(self) -> Quota: ...

@@ -106,8 +106,13 @@ def connected_account(session: Session, club_id: str) -> CloudAccount | None:
     return acc if acc is not None and acc.status == AccountStatus.CONNECTED else None
 
 
+def find_settings_row(session: Session, club_id: str) -> CloudSettings | None:
+    """Read only (page rendering): no row means defaults."""
+    return session.scalar(select(CloudSettings).where(CloudSettings.club_id == club_id))
+
+
 def get_settings_row(session: Session, club_id: str) -> CloudSettings:
-    row = session.scalar(select(CloudSettings).where(CloudSettings.club_id == club_id))
+    row = find_settings_row(session, club_id)
     if row is None:
         row = CloudSettings(
             club_id=club_id,
@@ -341,6 +346,11 @@ class CloudService:
         acc = self.account()
         if acc is not None and acc.status == AccountStatus.CONNECTED:
             raise ValidationFailed({"_": "cloud.error.already_connected"})
+        if acc is not None and acc.status == AccountStatus.CONNECTING and acc.device_code_blob:
+            expires = aware(acc.device_expires_at)
+            if expires is not None and utcnow() < expires:
+                # A code is already waiting for approval: a second flow would replace it.
+                raise ValidationFailed({"_": "cloud.error.already_connecting"})
         if acc is None:
             acc = CloudAccount(club_id=self.ctx.club_id, provider=PROVIDER_GOOGLE, folder_ids={})
             self.session.add(acc)

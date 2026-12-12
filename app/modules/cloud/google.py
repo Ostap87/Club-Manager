@@ -29,6 +29,7 @@ from app.modules.cloud.provider import (
     ProviderError,
     Quota,
     QuotaExceeded,
+    RemoteFile,
     Tokens,
     TransientError,
     UploadMeta,
@@ -303,6 +304,46 @@ class GoogleDriveProvider(CloudProvider):
             self.folders_changed = True
             parent = folder_id
         return parent
+
+    def _find_folder(self, path: tuple[str, ...]) -> str | None:
+        """Like :meth:`_folder` but never creates anything."""
+        parent = "root"
+        for name in path:
+            query = (
+                f"name = '{self._q(name)}' and mimeType = '{FOLDER_MIME}' "
+                f"and '{parent}' in parents and trashed = false"
+            )
+            resp = self._api(
+                "GET", f"{API}/files", params={"q": query, "fields": "files(id)", "spaces": "drive"}
+            )
+            files = resp.json().get("files") or []
+            if not files:
+                return None
+            parent = str(files[0]["id"])
+        return parent
+
+    def list_files(self, folder: tuple[str, ...]) -> list[RemoteFile]:
+        parent = self._find_folder(folder)
+        if parent is None:
+            return []
+        out: list[RemoteFile] = []
+        page: str | None = None
+        while True:
+            params = {
+                "q": f"'{parent}' in parents and mimeType != '{FOLDER_MIME}' and trashed = false",
+                "fields": "nextPageToken, files(id, name, size)",
+                "spaces": "drive",
+                "pageSize": "200",
+            }
+            if page:
+                params["pageToken"] = page
+            body = self._api("GET", f"{API}/files", params=params).json()
+            for f in body.get("files") or []:
+                size = f.get("size")
+                out.append(RemoteFile(str(f["id"]), str(f["name"]), int(size) if size else None))
+            page = body.get("nextPageToken")
+            if not page:
+                return out
 
     def forget_folders(self) -> None:
         self.folder_cache.clear()

@@ -77,6 +77,7 @@
   "cloud.flash.queued": "Файл поставлено в чергу на надсилання.",
   "cloud.error.not_configured": "Google Диск не налаштовано на сервері.",
   "cloud.error.already_connected": "Хмару вже підключено.",
+  "cloud.error.already_connecting": "Підключення вже триває: введіть показаний код на сторінці Google або скасуйте підключення.",
   "cloud.error.not_connected": "Хмару не підключено.",
   "cloud.error.area_off": "Для цього розділу надсилання в хмару вимкнено.",
   "cloud.error.mode": "Невідомий режим.",

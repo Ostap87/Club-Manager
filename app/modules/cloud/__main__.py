@@ -3,6 +3,7 @@
     python -m app.modules.cloud key-export        # print the cloud encryption key
     python -m app.modules.cloud fetch-backup [--name scm-backup-....zip]
     python -m app.modules.cloud restore-missing   # download files missing locally
+    python -m app.modules.cloud decrypt FILE.enc [--out FILE]   # a copy downloaded by hand
 
 Run with the server stopped for ``restore-missing`` after a restore, as described in
 ``docs/cloud.md``.
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from app.core.config import Settings
 from app.core.db import get_db, init_db
@@ -26,9 +28,35 @@ def main(argv: list[str] | None = None) -> None:
     fb = sub.add_parser("fetch-backup", help="download a backup zip from the cloud")
     fb.add_argument("--name")
     sub.add_parser("restore-missing", help="download cloud copies of files missing locally")
+    dc = sub.add_parser("decrypt", help="decrypt a .enc file downloaded from the cloud by hand")
+    dc.add_argument("file")
+    dc.add_argument("--out", help="default: the same name without .enc")
     args = parser.parse_args(argv)
 
     settings = Settings()
+    if args.cmd == "decrypt":
+        from app.modules.cloud import crypto
+        from app.modules.cloud.service import files_key
+
+        configure_storage(settings)
+        source = Path(args.file)
+        target = Path(args.out) if args.out else source.with_name(source.name.removesuffix(".enc"))
+        if not source.is_file():
+            raise SystemExit(f"No such file: {source}")
+        if target == source or target.exists():
+            raise SystemExit(f"Refusing to overwrite {target}: choose another name with --out.")
+        try:
+            crypto.decrypt_file(source, target, files_key(settings))
+        except crypto.WrongKey:
+            target.unlink(missing_ok=True)
+            raise SystemExit(
+                "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the exported key."
+            ) from None
+        except crypto.CryptoError:
+            target.unlink(missing_ok=True)
+            raise SystemExit("The file is damaged or is not an encrypted cloud copy.") from None
+        print(f"Decrypted to {target}.")
+        return
     if args.cmd == "key-export":
         from app.modules.cloud.crypto import export_key
         from app.modules.cloud.service import files_key

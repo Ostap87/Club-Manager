@@ -60,6 +60,15 @@ class FakeGoogle:
             )
         if path == "/drive/v3/files" and request.method == "GET":
             query = url.params.get("q", "")
+            if "mimeType != " in query:  # list the files of a folder
+                listed = [
+                    {"id": fid, "name": f["name"], "size": str(len(f["data"]))}
+                    for fid, f in self.files.items()
+                    if not f.get("folder")
+                    and f"'{f['parent']}' in parents" in query
+                    and not f.get("trashed")
+                ]
+                return httpx.Response(200, json={"files": listed})
             found = [
                 {"id": fid}
                 for fid, f in self.files.items()
