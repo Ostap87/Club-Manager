@@ -54,9 +54,30 @@ def _prompt(label: str, value: str | None) -> str:
     return value
 
 
+def _read_stdin_line() -> str:
+    """One line from stdin for ``--password-stdin``.
+
+    Read as bytes and decoded as UTF-8 so the console code page (e.g. cp1251) does not
+    matter, dropping a UTF-8 byte order mark: Windows PowerShell adds one when piping
+    with a UTF-8 ``$OutputEncoding``, and ``Out-File`` writes one in PowerShell 5.1.
+    The line ending (LF or CRLF) is removed; any other character is kept, so the
+    password policy still rejects leading or trailing spaces.
+    """
+    buffer = getattr(sys.stdin, "buffer", None)
+    line: str
+    if buffer is not None:
+        try:
+            line = buffer.readline().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise SystemExit("Password rejected: stdin is not valid UTF-8") from None
+    else:  # already-decoded text stream (e.g. in tests)
+        line = sys.stdin.readline().removeprefix("\ufeff")
+    return line.removesuffix("\n").removesuffix("\r")
+
+
 def _read_password(settings: Settings, username: str, from_stdin: bool) -> str:
     if from_stdin:
-        pw = sys.stdin.readline().rstrip("\n")
+        pw = _read_stdin_line()
         errors = password_policy_errors(
             pw, min_length=settings.password_min_length, username=username
         )
