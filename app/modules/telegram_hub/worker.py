@@ -19,12 +19,19 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db, utcnow
 from app.core.storage import current_storage, new_key
-from app.modules.telegram_hub.bot import BotApi, BotError, NotConfigured, limiter, make_bot
+from app.modules.telegram_hub.bot import (
+    BotApi,
+    BotError,
+    NotConfigured,
+    limiter,
+    make_bot,
+    storage_ext,
+)
 from app.modules.telegram_hub.models import (
     BroadcastStatus,
     ChatStatus,
@@ -50,6 +57,12 @@ BACKOFF_MINUTES = (1, 2, 5, 15, 30, 60, 120)
 STATUS_KEY = "bot_status"
 STATUS_REQUEST_KEY = "bot_status_requested"
 MEDIA_PER_RUN = 20
+SENDING = "sending"
+# A row left in "sending" this long was interrupted (restart, crash).
+STALE_SENDING = timedelta(minutes=10)
+UNCONFIRMED = "telegram_hub.error.unconfirmed"
+INTERNAL = "telegram_hub.error.internal"
+
 
 # Tests replace the launcher (run inline or collect) instead of starting threads.
 launcher: Callable[[Callable[[], None]], None] | None = None
@@ -75,12 +88,19 @@ def _short(e: BotError) -> str:
 class _Fail:
     """How an item reacts to a failed call: status, next attempt, error text."""
 
-    def __init__(self, e: BotError, attempts: int, now: datetime) -> None:
+    def __init__(
+        self, e: BotError, attempts: int, now: datetime, *, idempotent: bool = False
+    ) -> None:
         max_attempts = hub_settings().max_attempts
         self.error = _short(e)
-        if e.retry_after is not None:
+        if e.unconfirmed and not idempotent:
+            # It may have been delivered: a person decides whether to send it again.
+            self.permanent = True
+            self.next: datetime | None = None
+            self.error = UNCONFIRMED
+        elif e.retry_after is not None:
             self.permanent = False
-            self.next: datetime | None = now + timedelta(seconds=e.retry_after + 1)
+            self.next = now + timedelta(seconds=e.retry_after + 1)
         elif e.permanent or attempts >= max_attempts:
             self.permanent = True
             self.next = None
@@ -138,6 +158,7 @@ def process(
             clubs[club_id] = module_on(session, club_id)
         return clubs[club_id]
 
+    _recover(session, now)
     _bot_status(session, bot, now)
     _chat_checks(session, bot, now, on)
     _posts(session, bot, now, on, stats)
@@ -145,6 +166,31 @@ def process(
     _broadcasts(session, bot, now, on, stats)
     _media(session, bot, on, stats)
     return stats
+
+
+def _claim(session: Session, model: Any, row_id: str, now: datetime) -> bool:
+    """Take a queued / failed row for sending, atomically: another worker process (the
+    scheduled job and a kicked thread in a different process) may want the same row."""
+    taken = session.execute(
+        update(model)
+        .where(model.id == row_id, model.status.in_(("queued", "failed")))
+        .values(status=SENDING, next_attempt_at=now)
+    ).rowcount  # type: ignore[attr-defined]
+    session.commit()
+    return bool(taken)
+
+
+def _recover(session: Session, now: datetime) -> None:
+    """Rows left in "sending" by an interrupted run may or may not have gone out: show
+    them as an error with "retry" instead of sending them twice."""
+    limit = now - STALE_SENDING
+    for model in (TgPost, TgMessage, TgBroadcastRecipient):
+        session.execute(
+            update(model)
+            .where(model.status == SENDING, model.next_attempt_at < limit)
+            .values(status="error", last_error=UNCONFIRMED, next_attempt_at=None)
+        )
+    session.commit()
 
 
 # ---- bot and chat checks --------------------------------------------------------------
@@ -208,28 +254,78 @@ def _chat_checks(session: Session, bot: BotApi, now: datetime, on: Callable[[str
         return
     bot_id = None if bot.dry_run else _bot_id(bot)
     for chat in chats:
-        if chat.check_requested:
-            _check_chat(chat, bot, bot_id, now)
-            chat.check_requested = False
-        if chat.invite_requested:
-            try:
-                chat.invite_link = bot.invite_link(chat.chat_id, chat.title or "SCM")
-                chat.last_error = None
-            except BotError as e:
-                chat.last_error = _short(e)
-            chat.invite_requested = False
-        session.commit()
+        chat_id = chat.id
+        try:
+            if chat.check_requested:
+                chat = _check_chat(session, chat, bot, bot_id, now)
+                chat.check_requested = False
+            if chat.invite_requested:
+                try:
+                    chat.invite_link = bot.invite_link(chat.chat_id, chat.title or "SCM")
+                    chat.last_error = None
+                except BotError as e:
+                    chat.last_error = _short(e)
+                chat.invite_requested = False
+            session.commit()
+        except Exception as e:  # one chat must never stop all sending
+            session.rollback()
+            log.error("Telegram chat check failed: %s", type(e).__name__)
+            session.execute(
+                update(TgChat)
+                .where(TgChat.id == chat_id)
+                .values(check_requested=False, invite_requested=False, last_error=INTERNAL)
+            )
+            session.commit()
 
 
-def _check_chat(chat: TgChat, bot: BotApi, bot_id: int | None, now: datetime) -> None:
+def _check_chat(
+    session: Session, chat: TgChat, bot: BotApi, bot_id: int | None, now: datetime
+) -> TgChat:
+    """Refresh a chat from Telegram. Returns the row to keep: a chat registered by
+    ``@name`` may turn out to be one the club already has under its numeric id."""
     chat.checked_at = now
     if bot.dry_run:
         chat.can_post = True
         chat.last_error = None
-        return
+        return chat
     try:
         info = bot.get_chat(chat.chat_id)
-        chat.chat_id = str(info.get("id") or chat.chat_id)  # @username -> numeric id
+        real_id = str(info.get("id") or chat.chat_id)  # @username -> numeric id
+        if real_id != chat.chat_id:
+            others = list(
+                session.scalars(
+                    select(TgChat).where(TgChat.chat_id == real_id, TgChat.id != chat.id)
+                )
+            )
+            foreign = [
+                o
+                for o in others
+                if o.club_id != chat.club_id
+                and o.deleted_at is None
+                and o.status != ChatStatus.REMOVED.value
+            ]
+            if foreign:
+                # One bot serves the whole installation: a chat belongs to the club that
+                # registered it first.
+                chat.status = ChatStatus.REMOVED.value
+                chat.can_post = False
+                chat.last_error = "telegram_hub.error.chat_taken"
+                return chat
+            same = next((o for o in others if o.club_id == chat.club_id), None)
+            if same is not None:
+                # The club already has this chat (pending, active or removed earlier):
+                # keep that row and drop the duplicate.
+                session.execute(
+                    update(TgPost).where(TgPost.chat_ref_id == chat.id).values(chat_ref_id=same.id)
+                )
+                same.deleted_at = None
+                same.status = ChatStatus.ACTIVE.value
+                same.created_by = same.created_by or chat.created_by
+                same.checked_at = now
+                session.delete(chat)
+                session.flush()
+                chat = same
+            chat.chat_id = real_id
         chat.title = str(info.get("title") or chat.title)[:255]
         chat.username = info.get("username") or chat.username
         if info.get("type") in ("channel", "group", "supergroup"):
@@ -245,6 +341,7 @@ def _check_chat(chat: TgChat, bot: BotApi, bot_id: int | None, now: datetime) ->
         chat.last_error = _short(e)
         if e.permanent:
             chat.can_post = False
+    return chat
 
 
 # ---- posts ------------------------------------------------------------------------------
@@ -281,6 +378,14 @@ def _posts(
         .limit(hub_settings().batch)
     ).all()
     for post in rows:
+        # Fresh state: the post may have been cancelled, edited or taken by another worker
+        # since the list was loaded.
+        session.refresh(post)
+        if (
+            post.status not in (PostStatus.QUEUED.value, PostStatus.FAILED.value)
+            and post.pending_action == PendingAction.NONE.value
+        ):
+            continue
         if not _due(post.next_attempt_at, now) or not on(post.club_id):
             continue
         chat = session.get(TgChat, post.chat_ref_id)
@@ -307,7 +412,9 @@ def _posts(
                 post.pending_action = PendingAction.NONE.value
                 post.last_error = None
             else:
-                post.status = PostStatus.SENDING.value
+                if not _claim(session, TgPost, post.id, now):
+                    continue
+                session.refresh(post)
                 post.attempts += 1
                 session.commit()
                 post.message_id = _send_post(bot, chat, post)
@@ -323,7 +430,12 @@ def _posts(
                         post.last_error = _short(e)
         except BotError as e:
             stats["errors"] += 1
-            fail = _Fail(e, max(post.attempts, 1), now)
+            fail = _Fail(
+                e,
+                max(post.attempts, 1),
+                now,
+                idempotent=post.pending_action != PendingAction.NONE.value,
+            )
             post.last_error = fail.error
             if post.pending_action != PendingAction.NONE.value:
                 post.next_attempt_at = fail.next
@@ -333,6 +445,14 @@ def _posts(
                 post.status = (PostStatus.ERROR if fail.permanent else PostStatus.FAILED).value
                 post.next_attempt_at = fail.next
             log.warning("Telegram post %s failed (attempt %d)", post.id, post.attempts)
+        except Exception as e:  # never leave the post in "sending"
+            session.rollback()
+            stats["errors"] += 1
+            log.error("Telegram post failed: %s", type(e).__name__)
+            post.status = PostStatus.ERROR.value
+            post.pending_action = PendingAction.NONE.value
+            post.last_error = INTERNAL
+            post.next_attempt_at = None
         session.commit()
 
 
@@ -377,8 +497,13 @@ def _replies(
         conv = session.get(TgConversation, msg.conversation_id) if msg.conversation_id else None
         if conv is None:
             msg.status = PostStatus.CANCELLED.value
+            session.commit()
             continue
+        if not _claim(session, TgMessage, msg.id, now):
+            continue
+        session.refresh(msg)
         msg.attempts += 1
+        session.commit()
         try:
             msg.tg_message_id = bot.send_text(conv.chat_id, msg.text)
             msg.status = PostStatus.SENT.value
@@ -393,6 +518,13 @@ def _replies(
             msg.next_attempt_at = fail.next
             if e.permanent and "blocked" in e.message:
                 conv.blocked = True
+        except Exception as e:  # never leave the reply in "sending"
+            session.rollback()
+            stats["errors"] += 1
+            log.error("Telegram reply failed: %s", type(e).__name__)
+            msg.status = PostStatus.ERROR.value
+            msg.last_error = INTERNAL
+            msg.next_attempt_at = None
         session.commit()
 
 
@@ -416,6 +548,7 @@ def _broadcasts(
         if not on(b.club_id):
             continue
         b.status = BroadcastStatus.SENDING.value
+        session.commit()  # no write lock while Telegram is being called
         rows = session.scalars(
             select(TgBroadcastRecipient)
             .where(
@@ -429,13 +562,22 @@ def _broadcasts(
         for r in rows:
             if budget <= 0:
                 break
+            session.refresh(b)
+            if b.status == BroadcastStatus.CANCELLED.value:
+                break  # cancelled while this run was sending
             if not _due(r.next_attempt_at, now):
                 continue
+            if not _claim(session, TgBroadcastRecipient, r.id, now):
+                continue  # cancelled, or taken by another worker
+            session.refresh(r)
             if _opted_out(session, r):
                 r.status = RecipientStatus.SKIPPED.value
+                r.next_attempt_at = None
+                session.commit()
                 continue
             budget -= 1
             r.attempts += 1
+            session.commit()
             try:
                 bot.send_text(r.chat_id, b.text)
                 r.status = RecipientStatus.SENT.value
@@ -450,7 +592,15 @@ def _broadcasts(
                 ).value
                 r.last_error = fail.error
                 r.next_attempt_at = fail.next
+            except Exception as e:  # never leave the recipient in "sending"
+                session.rollback()
+                stats["errors"] += 1
+                log.error("Telegram broadcast send failed: %s", type(e).__name__)
+                r.status = RecipientStatus.ERROR.value
+                r.last_error = INTERNAL
+                r.next_attempt_at = None
             session.commit()
+        session.refresh(b)
         _progress(session, b, now)
         session.commit()
 
@@ -481,8 +631,10 @@ def _progress(session: Session, b: TgBroadcast, now: datetime) -> None:
     b.failed = counts.get(RecipientStatus.ERROR.value, 0) + counts.get(
         RecipientStatus.FAILED.value, 0
     )
-    open_ = counts.get(RecipientStatus.QUEUED.value, 0) + counts.get(
-        RecipientStatus.FAILED.value, 0
+    open_ = (
+        counts.get(RecipientStatus.QUEUED.value, 0)
+        + counts.get(RecipientStatus.FAILED.value, 0)
+        + counts.get(SENDING, 0)
     )
     if open_ == 0 and b.status != BroadcastStatus.CANCELLED.value:
         b.status = BroadcastStatus.DONE.value
@@ -503,7 +655,11 @@ def _media(session: Session, bot: BotApi, on: Callable[[str], bool], stats: dict
     ).all()
     max_bytes = hub_settings().max_media_mb * 1024 * 1024
     for msg in rows:
-        if not on(msg.club_id) or not msg.media_file_id:
+        if not msg.media_file_id:
+            msg.media_state = MediaState.ERROR.value  # nothing to download: do not ask again
+            session.commit()
+            continue
+        if not on(msg.club_id):
             continue
         try:
             data = bot.download(msg.media_file_id, max_bytes)
@@ -514,9 +670,14 @@ def _media(session: Session, bot: BotApi, on: Callable[[str], bool], stats: dict
                 ).value
             session.commit()
             continue
-        ext = "." + (msg.media_name or "file").rsplit(".", 1)[-1].lower()[:8]
-        key = new_key(msg.club_id, "telegram", ext if len(ext) > 1 else ".bin")
-        current_storage().put(key, data)
+        key = new_key(msg.club_id, "telegram", storage_ext(msg.media_name))
+        try:
+            current_storage().put(key, data)
+        except Exception as e:  # e.g. the disk is full: one file must not block the rest
+            log.warning("Could not store a Telegram file: %s", type(e).__name__)
+            msg.media_state = MediaState.ERROR.value
+            session.commit()
+            continue
         msg.media_key = key
         msg.media_size = len(data)
         msg.media_state = MediaState.STORED.value

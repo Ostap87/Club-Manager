@@ -69,11 +69,20 @@ class BotError(Exception):
         self.message = message[:200]
         self.permanent = permanent
         self.retry_after = retry_after
+        # The request left this machine but no answer came back: Telegram may have
+        # carried it out. Sends are then never repeated automatically.
+        self.unconfirmed = False
 
 
 class NotConfigured(BotError):
     def __init__(self) -> None:
         super().__init__("telegram_hub.error.no_token")
+
+
+def storage_ext(name: str | None) -> str:
+    """Extension for a storage key (``[a-z0-9]{1,5}``) from any file name."""
+    ext = (name or "").rsplit(".", 1)[-1] if "." in (name or "") else ""
+    return re.sub(r"[^a-z0-9]", "", ext.lower())[:5] or "bin"
 
 
 # ---- formatting ------------------------------------------------------------------------
@@ -98,11 +107,30 @@ def clean_html(text: str) -> str:
     out: list[str] = []
     pos = 0
     for m in _ALLOWED_TAGS.finditer(text):
+        out.append(_escape_text(text[pos : m.start()]))
+        tag = m.group(0)
+        # Tag names in lower case (the balancer and Telegram expect that); a link keeps
+        # its address as typed.
+        out.append('<a href="' + tag[9:] if tag[:9].lower() == '<a href="' else tag.lower())
+        pos = m.end()
+    out.append(_escape_text(text[pos:]))
+    return _balance("".join(out))
+
+
+_ENTITY = re.compile(r"&(?:amp|lt|gt|quot|#\d{1,7}|#x[0-9a-fA-F]{1,6});")
+
+
+def _escape_text(text: str) -> str:
+    """Escape ``<``, ``>`` and ``&`` but keep entities that are already there: filled
+    templates come back from the composer escaped once (``O&#x27;Brien``)."""
+    out: list[str] = []
+    pos = 0
+    for m in _ENTITY.finditer(text):
         out.append(html.escape(text[pos : m.start()], quote=False))
         out.append(m.group(0))
         pos = m.end()
     out.append(html.escape(text[pos:], quote=False))
-    return _balance("".join(out))
+    return "".join(out)
 
 
 def _balance(text: str) -> str:
@@ -252,9 +280,14 @@ class BotApi:
                     resp = c.post(url, data=data, files=files)
                 else:
                     resp = c.post(url, json=payload or {})
-        except httpx.HTTPError as e:
-            # The exception text may contain the URL with the token: never use it.
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
+            # Nothing was sent. The exception text may contain the URL with the token:
+            # never use it.
             raise BotError(f"telegram_hub.error.network:{type(e).__name__}") from None
+        except httpx.HTTPError as e:
+            err = BotError(f"telegram_hub.error.network:{type(e).__name__}")
+            err.unconfirmed = True
+            raise err from None
         try:
             data = resp.json()
         except ValueError:

@@ -60,6 +60,14 @@ A chat the bot is added to, or an unknown person writing to the bot, belongs to:
 In an installation with several clubs, an unknown person gets a message asking for a link
 code from their club.
 
+One bot serves the whole installation, so a chat can be registered by one club only: the
+club that registered it first (a chat waiting for confirmation counts). Another club
+gets "Цей чат уже зареєстровано іншим клубом". A chat registered by `@name` that the
+club already has under its numeric id is merged into the existing row.
+
+A person linked in several clubs: an ordinary message goes to one inbox only, the club
+the person talked to last. `/stop` and `/start` apply in every club.
+
 ## Linking conversations
 
 A conversation is linked to a person in one of these ways:
@@ -134,6 +142,14 @@ Limits and retries:
   `SCM_TELEGRAM_MAX_ATTEMPTS`.
 - **Permanent errors** (400, 403, 404, for example the bot was blocked) are not retried.
   The post shows the error and a "Повторити" button.
+- **Never sent twice automatically.** If the connection breaks after the request left
+  the server, or the app is restarted in the middle of a send, the post, reply or
+  broadcast recipient shows "повідомлення могло бути надіслане": check the chat, then
+  press "Повторити" if needed. Each item is taken by one worker only, also with
+  several server processes.
+- **Cancelling a broadcast** stops it at the next recipient, also while it is being sent.
+- A broadcast to a helpers list shows its recipients to the author only; administrators
+  see the counts.
 
 Received files:
 

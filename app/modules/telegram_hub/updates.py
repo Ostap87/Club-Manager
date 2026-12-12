@@ -232,6 +232,10 @@ def _private(upd: TelegramUpdate, msg: dict[str, Any]) -> None:
                 upd.telegram.send_plain(chat_id, upd.t.gettext("telegram_hub.bot.unknown"))
             return
         convs = [_conversation(session, club_id, chat_id, sender, [])]
+    if cmd is None and len(convs) > 1:
+        # The person is known in several clubs. A message goes to one inbox only, the
+        # club they talked to last; commands (/stop, /start) apply everywhere.
+        convs = [max(convs, key=lambda c: (_aware(c.updated_at) or upd.now, c.id))]
     for conv in convs:
         _receive(upd, conv, msg, sender, cmd)
     session.commit()
@@ -271,11 +275,14 @@ def _receive(
             conv.entity_type, conv.entity_id = EntityType.USER.value, pref.user_id
             conv.link_source = LinkSource.NOTIFICATIONS.value
     if cmd is not None:
+        # Save first: no database lock while Telegram is being called.
         if cmd[0] == "/stop":
             conv.opted_out = True
+            session.commit()
             upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.stopped"))
         elif cmd[0] == "/start":
             conv.opted_out = False
+            session.commit()
             upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.welcome"))
         return
     contact = msg.get("contact")

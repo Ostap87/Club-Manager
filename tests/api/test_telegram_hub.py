@@ -711,3 +711,241 @@ def test_registry_without_notifications_still_loads() -> None:
     reg = ModuleRegistry()
     reg.load([m for m in DEFAULT_MODULES if m != "app.modules.notifications"])
     assert "telegram_hub" in reg and "notifications" not in reg
+
+
+# ---- robustness (review fixes) ---------------------------------------------------------------
+
+
+def test_username_chat_merges_into_the_row_the_club_already_has(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    pending = make_chat(db, seed, status="pending", can_post=False)  # the bot was added earlier
+    r = admin_client.post("/api/v1/telegram/chats", json={"chat": "@club_channel"})
+    assert r.status_code == 201, r.text
+    tg.reply(
+        "getChat",
+        200,
+        {"ok": True, "result": {"id": int(CHANNEL_ID), "type": "channel", "title": "Club"}},
+    )
+    other = make_chat(db, seed, chat_id="-100777", title="Other")
+    post_id = admin_client.post(
+        "/api/v1/telegram/posts", json={"chat_id": other.id, "text": "still goes out"}
+    ).json()["id"]
+    run(db)
+    rows = db.scalars(select(TgChat).where(TgChat.chat_id == CHANNEL_ID)).all()
+    assert [(c.id, c.status) for c in rows] == [(pending.id, "active")]
+    assert db.scalar(select(TgChat).where(TgChat.chat_id == "@club_channel")) is None
+    # Sending is not blocked by the chat check.
+    assert admin_client.get(f"/api/v1/telegram/posts/{post_id}").json()["status"] == "sent"
+
+
+def test_chat_of_another_club_cannot_be_registered(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    from app.core.models import Club
+
+    foreign = Club(name="Other club", slug="other-club")
+    db.add(foreign)
+    db.commit()
+    db.add(
+        TgChat(
+            club_id=foreign.id,
+            chat_id=CHANNEL_ID,
+            kind="channel",
+            title="Theirs",
+            status="active",
+            can_post=True,
+        )
+    )
+    db.commit()
+    r = admin_client.post("/api/v1/telegram/chats", json={"chat": CHANNEL_ID})
+    assert r.status_code == 422 and r.json()["errors"]["chat"] == "telegram_hub.error.chat_taken"
+    # By @name the job finds out and refuses.
+    r = admin_client.post("/api/v1/telegram/chats", json={"chat": "@their_channel"})
+    assert r.status_code == 201
+    tg.reply(
+        "getChat",
+        200,
+        {"ok": True, "result": {"id": int(CHANNEL_ID), "type": "channel", "title": "Theirs"}},
+    )
+    run(db)
+    mine = db.get(TgChat, r.json()["id"])
+    assert mine is not None
+    assert (mine.status, mine.can_post, mine.last_error) == (
+        "removed",
+        False,
+        "telegram_hub.error.chat_taken",
+    )
+
+
+def test_lost_answer_is_not_resent_and_stale_sending_is_recovered(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    chat = make_chat(db, seed)
+    real = tg.handler
+
+    def timeout_on_send(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendMessage"):
+            raise httpx.ReadTimeout("no answer")
+        return real(request)
+
+    bot_mod.transport = httpx.MockTransport(timeout_on_send)
+    first = admin_client.post(
+        "/api/v1/telegram/posts", json={"chat_id": chat.id, "text": "one"}
+    ).json()["id"]
+    run(db)
+    post = db.get(TgPost, first)
+    assert post is not None
+    assert (post.status, post.last_error) == ("error", "telegram_hub.error.unconfirmed")
+    run(db, utcnow() + timedelta(days=1))
+    bot_mod.transport = httpx.MockTransport(tg.handler)
+    run(db, utcnow() + timedelta(days=1))
+    assert tg.sent() == []  # never repeated by itself
+
+    second = admin_client.post(
+        "/api/v1/telegram/posts", json={"chat_id": chat.id, "text": "two"}
+    ).json()["id"]
+    row = db.get(TgPost, second)
+    assert row is not None
+    row.status = "sending"  # the process died in the middle of a send
+    row.next_attempt_at = utcnow() - timedelta(hours=1)
+    db.commit()
+    run(db)
+    db.refresh(row)
+    assert (row.status, row.last_error) == ("error", "telegram_hub.error.unconfirmed")
+    assert tg.sent() == []
+    admin_client.post(f"/api/v1/telegram/posts/{second}/retry")
+    run(db)
+    assert [b["text"] for b in tg.sent()] == ["two"]
+
+
+def test_unexpected_error_marks_the_post_and_the_rest_goes_out(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    chat = make_chat(db, seed)
+    ids = [
+        admin_client.post("/api/v1/telegram/posts", json={"chat_id": chat.id, "text": t}).json()[
+            "id"
+        ]
+        for t in ("bad", "good")
+    ]
+    tg.reply("sendMessage", 200, {"ok": True, "result": {"no_message_id": True}})
+    run(db)
+    statuses = [admin_client.get(f"/api/v1/telegram/posts/{i}").json()["status"] for i in ids]
+    assert statuses == ["error", "sent"]
+
+
+def test_post_taken_by_another_worker_is_not_sent_twice(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    chat = make_chat(db, seed)
+    post_id = admin_client.post(
+        "/api/v1/telegram/posts", json={"chat_id": chat.id, "text": "once"}
+    ).json()["id"]
+    assert worker._claim(db, TgPost, post_id, utcnow()) is True  # another process took it
+    assert worker._claim(db, TgPost, post_id, utcnow()) is False
+    run(db)
+    assert tg.sent() == []
+
+
+def test_broadcast_cancelled_during_a_run_stops_at_once(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    club_id = club(admin_client, "\u041a\u043b\u0443\u0431")
+    for n, name in enumerate(("A", "B", "C")):
+        _linked(db, seed, athlete(admin_client, f"Athlete{name}", club_id), str(201 + n))
+    b_id = admin_client.post(
+        "/api/v1/telegram/broadcasts", json={"kind": "member_club", "ref": club_id, "text": "x"}
+    ).json()["id"]
+    real = tg.handler
+
+    def cancel_after_first(request: httpx.Request) -> httpx.Response:
+        resp = real(request)
+        if request.url.path.endswith("/sendMessage") and len(tg.sent()) == 1:
+            assert (
+                admin_client.post(f"/api/v1/telegram/broadcasts/{b_id}/cancel").status_code == 200
+            )
+        return resp
+
+    bot_mod.transport = httpx.MockTransport(cancel_after_first)
+    run(db)
+    assert len(tg.sent()) == 1
+    data = admin_client.get(f"/api/v1/telegram/broadcasts/{b_id}").json()
+    assert data["broadcast"]["status"] == "cancelled"
+    assert sorted(r["status"] for r in data["recipients"]) == ["cancelled", "cancelled", "sent"]
+
+
+def test_incoming_file_with_odd_name_does_not_block_downloads(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    conv = TgConversation(club_id=seed.club.id, chat_id="301", name="X")
+    db.add(conv)
+    db.flush()
+    for n, name in enumerate(("document", "backup.sqlite3", None)):
+        tg.files[f"f{n}"] = b"data-%d" % n
+        db.add(
+            TgMessage(
+                club_id=seed.club.id,
+                conversation_id=conv.id,
+                direction="in",
+                created_at=utcnow(),
+                text="",
+                media_kind="document",
+                media_file_id=f"f{n}",
+                media_name=name,
+                media_state="pending",
+            )
+        )
+    db.add(
+        TgMessage(
+            club_id=seed.club.id,
+            conversation_id=conv.id,
+            direction="in",
+            created_at=utcnow(),
+            text="",
+            media_kind="document",
+            media_file_id=None,
+            media_state="pending",
+        )
+    )
+    db.commit()
+    assert run(db)["media"] == 3
+    states = sorted(m.media_state for m in db.scalars(select(TgMessage)))
+    assert states == ["error", "stored", "stored", "stored"]
+
+
+def test_template_text_is_escaped_once_and_tags_are_normalised() -> None:
+    from app.modules.telegram_hub.bot import clean_html, esc
+
+    filled = f"<b>{esc(chr(1052) + chr(1072) + chr(1088) + chr(39) + 'x Kids & Co')}</b>"
+    assert clean_html(filled) == filled  # the composer round trip does not escape again
+    assert clean_html("1 < 2 & <B>bold") == "1 &lt; 2 &amp; <b>bold</b>"
+
+
+def test_person_known_in_two_clubs_writes_to_one_inbox(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    from app.core.models import Club
+
+    other = Club(name="Other club", slug="other-club")
+    db.add(other)
+    db.commit()
+    old = TgConversation(club_id=seed.club.id, chat_id="401", name="P")
+    recent = TgConversation(club_id=other.id, chat_id="401", name="P")
+    db.add_all([old, recent])
+    db.commit()
+    db.execute(
+        TgConversation.__table__.update()
+        .where(TgConversation.id == old.id)
+        .values(updated_at=utcnow() - timedelta(days=3))
+    )
+    db.commit()
+    tg.updates.append(private(1, 401, "private words"))
+    poll(db, tg)
+    rows = db.scalars(select(TgMessage).where(TgMessage.direction == "in")).all()
+    assert [(m.club_id, m.text) for m in rows] == [(other.id, "private words")]
+    # /stop still applies everywhere.
+    tg.updates.append(private(2, 401, "/stop"))
+    poll(db, tg)
+    db.expire_all()
+    assert {c.opted_out for c in db.scalars(select(TgConversation))} == {True}

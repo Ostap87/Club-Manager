@@ -47,7 +47,7 @@ from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
 from app.modules.athletes.service import CONTACTS, AthleteRepository
 from app.modules.notifications.models import Channel, NotificationPref
-from app.modules.telegram_hub.bot import clean_html, esc, plain
+from app.modules.telegram_hub.bot import clean_html, esc, plain, storage_ext
 from app.modules.telegram_hub.models import (
     BroadcastStatus,
     ChatKind,
@@ -316,6 +316,18 @@ class HubService:
         )
         if existing is not None and existing.deleted_at is None:
             raise ValidationFailed({"chat": "telegram_hub.error.chat_exists"})
+        # One bot serves the whole installation: a chat belongs to the club that
+        # registered it first (a pending chat counts). An @name is checked by the job.
+        taken = self.session.scalar(
+            select(TgChat.id).where(
+                TgChat.chat_id == ref,
+                TgChat.club_id != self.club_id,
+                TgChat.deleted_at.is_(None),
+                TgChat.status != ChatStatus.REMOVED.value,
+            )
+        )
+        if taken is not None:
+            raise ValidationFailed({"chat": "telegram_hub.error.chat_taken"})
         chat = existing or TgChat(club_id=self.club_id, chat_id=ref, kind=ChatKind.CHANNEL.value)
         chat.deleted_at = None
         chat.title = _text(raw.get("title"), 255) or ref
@@ -689,9 +701,7 @@ class HubService:
             return
         name = re.sub(r"[\\/\x00-\x1f<>:\"|?*]+", "_", upload.filename or "file")[-120:] or "file"
         is_photo = upload.content_type in PHOTO_TYPES and len(upload.data) <= 10 * 1024 * 1024
-        ext = PHOTO_TYPES.get(upload.content_type) or (
-            "." + name.rsplit(".", 1)[-1].lower()[:8] if "." in name else ".bin"
-        )
+        ext = PHOTO_TYPES.get(upload.content_type) or storage_ext(name)
         post.media_kind = "photo" if is_photo else "document"
         post.media_name = name
         post.media_key = new_key(self.club_id, "telegram", ext)
@@ -1230,6 +1240,10 @@ class HubService:
         return b
 
     def recipients(self, b: TgBroadcast) -> list[TgBroadcastRecipient]:
+        """Per-recipient rows. A helpers list is private to its owner: for a broadcast to
+        helpers only the author sees who received it; others (admins) see the counts."""
+        if (b.selection or {}).get("kind") == "helpers" and b.author_user_id != self.me:
+            return []
         return list(
             self.session.scalars(
                 select(TgBroadcastRecipient)
