@@ -1,0 +1,95 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "profiles/_coach_macros.html" import coach_avatar, discipline_chips %}
+{% macro assignment_row(a) -%}
+<li class="flex flex-wrap items-start justify-between gap-3 py-3">
+  <div class="min-w-0 space-y-1.5">
+    <p class="flex flex-wrap items-center gap-2 font-medium"><span class="chip chip-{{ a.member_club.color }}">{{ icon("shield", "size-3.5") }}{{ a.member_club.label }}</span>{{ discipline_chips(a.disciplines) }}</p>
+    {% if a.groups %}<p class="text-sm text-ink-600 dark:text-ink-300">{{ a.groups|join(", ") }}</p>{% endif %}
+    {% if a.note %}<p class="text-xs text-ink-500 dark:text-ink-400">{{ a.note }}</p>{% endif %}
+  </div>
+  <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(a.since) }} — {{ fmt_date(a.until) if a.until else _("profiles.now") }}</span>
+</li>
+{%- endmacro %}
+{% block title %}{{ card.user.display_name }}{% endblock %}
+{% block breadcrumbs %}
+<nav class="breadcrumb" aria-label="{{ _('common.breadcrumbs') }}"><a href="/coaches">{{ _("profiles.coaches.title") }}</a>{{ icon("chevron-right") }}</nav>
+{% endblock %}
+{% block heading %}{{ card.user.display_name }}{% endblock %}
+{% block actions %}
+{% if actor.is_admin %}<a class="btn btn-secondary" href="/admin/coaches">{{ icon("pencil", "size-4") }}{{ _("profiles.coaches.manage") }}</a>{% endif %}
+{% if actor.user_id == card.user.id %}<a class="btn btn-secondary" href="/me">{{ icon("user", "size-4") }}{{ _("profiles.me.edit") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% set p = card.profile %}
+<div class="grid gap-6 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2.5fr)]">
+  <aside class="space-y-4">
+    <div class="card p-5 text-center">
+      <div class="mx-auto w-fit">{{ coach_avatar(card, photo, "size-40 text-5xl") }}</div>
+      <p class="mt-4 text-lg font-semibold">{{ card.user.display_name }}</p>
+      <div class="mt-2 flex justify-center">
+        {% if card.is_current %}<span class="badge badge-accent">{{ _("profiles.badge.coach") }}</span>{% else %}<span class="badge badge-muted">{{ _("profiles.badge.former") }}</span>{% endif %}
+      </div>
+      {% if card.disciplines %}<div class="mt-3 flex flex-wrap justify-center gap-1.5">{{ discipline_chips(card.disciplines) }}</div>{% endif %}
+    </div>
+    {% if contacts and p and (p.phone or p.public_email or p.telegram_username) %}
+    <section class="card p-5" aria-labelledby="contacts-h">
+      <h2 id="contacts-h" class="card-title mb-3">{{ icon("phone", "size-5") }}{{ _("profiles.section.contacts") }}</h2>
+      <dl class="space-y-2 text-sm">
+        {% if p.phone %}<div><dt class="stat-label">{{ _("profiles.field.phone") }}</dt><dd><a class="hover:underline" href="tel:{{ p.phone }}">{{ phone }}</a></dd></div>{% endif %}
+        {% if p.public_email %}<div><dt class="stat-label">{{ _("profiles.field.public_email") }}</dt><dd><a class="hover:underline" href="mailto:{{ p.public_email }}">{{ p.public_email }}</a></dd></div>{% endif %}
+        {% if p.telegram_username %}<div><dt class="stat-label">Telegram</dt><dd>@{{ p.telegram_username }}</dd></div>{% endif %}
+        {% if p.preferred_channel %}<div><dt class="stat-label">{{ _("profiles.field.preferred_channel") }}</dt><dd>{{ _("profiles.channel." ~ p.preferred_channel) }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% endif %}
+  </aside>
+
+  <div class="space-y-6">
+    <section class="card p-5" aria-labelledby="about-h">
+      <h2 id="about-h" class="card-title mb-3">{{ icon("user", "size-5") }}{{ _("profiles.section.about") }}</h2>
+      {% if p and (p.bio or p.hobbies) %}
+      {% if p.bio %}<p class="whitespace-pre-line text-sm leading-relaxed">{{ p.bio }}</p>{% endif %}
+      {% if p.hobbies %}<p class="mt-3 text-sm"><span class="stat-label">{{ _("profiles.field.hobbies") }}:</span> {{ p.hobbies }}</p>{% endif %}
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.about.empty") }}</p>
+      {% endif %}
+    </section>
+
+    {% if clubs %}
+    <section class="card p-5" aria-labelledby="clubs-h">
+      <h2 id="clubs-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("profiles.coach.clubs") }}</h2>
+      <div class="flex flex-wrap gap-6">
+        {% for m in clubs %}
+        <div class="stat">
+          <p class="stat-label">{{ m.label }}</p>
+          {% if m.id in counts %}
+          <p class="stat-value tabular-nums">{{ counts[m.id] }}</p>
+          <p class="text-xs text-ink-500 dark:text-ink-400">{{ ngettext("profiles.coach.athletes", counts[m.id]) }}</p>
+          {% else %}
+          <p class="stat-value text-ink-400">—</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="card p-5" aria-labelledby="current-h">
+      <h2 id="current-h" class="card-title mb-2">{{ icon("calendar", "size-5") }}{{ _("profiles.coach.current") }}</h2>
+      {% if card.current or upcoming %}
+      <ul class="divide-y divide-black/5 dark:divide-white/8">{% for a in card.current + upcoming %}{{ assignment_row(a) }}{% endfor %}</ul>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.coach.no_current") }}</p>
+      {% endif %}
+    </section>
+
+    {% if card.past %}
+    <section class="card p-5" aria-labelledby="past-h">
+      <h2 id="past-h" class="card-title mb-2">{{ icon("history", "size-5") }}{{ _("profiles.coach.past") }}</h2>
+      <ul class="divide-y divide-black/5 dark:divide-white/8">{% for a in card.past %}{{ assignment_row(a) }}{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

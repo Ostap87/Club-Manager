@@ -1,0 +1,122 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("profiles.me.title") }}{% endblock %}
+{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script>{% endblock %}
+{% block heading %}{{ _("profiles.me.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ user.display_name }} · {{ _("role." ~ actor.role.value) }}</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="/account/password">{{ icon("key", "size-4") }}{{ _("profiles.me.change_password") }}</a>
+{% endblock %}
+{% block content %}
+{% include "profiles/_me_tabs.html" %}
+{% if errors %}
+<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("profiles.form.has_errors") }}</p></div>
+{% endif %}
+<form method="post" action="/me" enctype="multipart/form-data" novalidate
+      class="grid gap-6 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]">
+  {{ csrf() }}
+  <aside class="space-y-3">
+    <div class="card p-4" x-data='photoCrop({{ photo|tojson }})' data-bad-type="{{ _('profiles.error.photo_type') }}">
+      <p class="label">{{ _("profiles.field.photo") }}</p>
+      <div x-ref="viewport" tabindex="0" role="img" aria-label="{{ _('profiles.form.photo_area') }}"
+           class="dropzone relative aspect-square cursor-pointer touch-none overflow-hidden p-0 select-none"
+           :class="{ 'dropzone-active': dragging, 'cursor-move': isNew }"
+           @click="if (!isNew) browse()" @keydown.enter.prevent="browse()" @keydown="key($event)"
+           @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="drop($event)"
+           @wheel="wheel($event)" @pointerdown="down($event)" @pointermove="move($event)" @pointerup="up()" @pointercancel="up()">
+        <template x-if="url">
+          <img :src="url" alt="" draggable="false" @load="if (isNew) loaded($event)"
+               class="pointer-events-none max-w-none"
+               :class="isNew ? 'absolute left-0 top-0 origin-top-left' : 'size-full object-cover'"
+               :style="isNew ? imgStyle() : {}">
+        </template>
+        <div x-show="!url" class="grid size-full place-items-center p-4 text-center text-sm text-ink-500 dark:text-ink-400">
+          <div class="space-y-2">
+            <span class="mx-auto grid size-12 place-items-center rounded-2xl bg-accent-500/10 text-accent-600 dark:text-accent-300">{{ icon("camera", "size-6") }}</span>
+            <p>{{ _("profiles.form.photo_drop") }}</p>
+            <p class="text-xs">{{ _("profiles.form.photo_limits", mb=settings.max_upload_mb) }}</p>
+          </div>
+        </div>
+        <div x-show="isNew" class="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-white/70"></div>
+      </div>
+      <input type="file" name="photo" x-ref="file" accept="image/jpeg,image/png,image/webp" class="sr-only" tabindex="-1" @change="pick($event.target.files)">
+      <input type="hidden" name="crop_x" :value="cropX">
+      <input type="hidden" name="crop_y" :value="cropY">
+      <input type="hidden" name="crop_size" :value="cropSize">
+      <input type="hidden" name="photo_remove" :value="removed ? '1' : ''">
+      <div x-show="isNew" x-cloak class="mt-3 flex items-center gap-2">
+        <button type="button" class="btn-icon" @click="setZoom(zoom / 1.2)" aria-label="{{ _('profiles.form.zoom_out') }}">{{ icon("zoom-out", "size-4") }}</button>
+        <input type="range" min="1" max="4" step="0.01" class="w-full accent-[var(--color-accent-500)]" :value="zoom" @input="setZoom(+$event.target.value)" aria-label="{{ _('profiles.form.zoom') }}">
+        <button type="button" class="btn-icon" @click="setZoom(zoom * 1.2)" aria-label="{{ _('profiles.form.zoom_in') }}">{{ icon("zoom-in", "size-4") }}</button>
+      </div>
+      <p x-show="isNew" x-cloak class="field-hint">{{ _("profiles.form.crop_hint") }}</p>
+      {{ field_error(errors, "photo") }}
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary btn-sm" @click="browse()">{{ icon("upload", "size-4") }}<span x-show="url">{{ _("profiles.form.photo_change") }}</span><span x-show="!url">{{ _("profiles.form.photo_choose") }}</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" x-show="isNew" x-cloak @click="clear()">{{ _("common.cancel") }}</button>
+        {% if photo %}
+        <button type="button" class="btn btn-ghost btn-sm text-rose-600" x-show="!isNew && url" @click="remove()">{{ icon("trash", "size-4") }}{{ _("profiles.form.photo_remove") }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" x-show="removed" x-cloak @click="clear()">{{ icon("restore", "size-4") }}{{ _("common.cancel") }}</button>
+        {% endif %}
+      </div>
+    </div>
+  </aside>
+
+  <div class="space-y-6">
+    <section class="card p-5" aria-labelledby="about-h">
+      <h2 id="about-h" class="card-title mb-4">{{ icon("user", "size-5") }}{{ _("profiles.section.about") }}</h2>
+      <div class="grid gap-4">
+        <div>
+          <label class="label" for="bio">{{ _("profiles.field.bio") }}</label>
+          <textarea class="input min-h-28" id="bio" name="bio" maxlength="2000" rows="5">{{ v.bio }}</textarea>
+          <p class="field-hint">{{ _("profiles.hint.bio") }}</p>
+        </div>
+        <div>
+          <label class="label" for="hobbies">{{ _("profiles.field.hobbies") }}</label>
+          <input class="input" id="hobbies" name="hobbies" maxlength="500" value="{{ v.hobbies }}">
+        </div>
+      </div>
+    </section>
+
+    <section class="card p-5" aria-labelledby="contacts-h">
+      <h2 id="contacts-h" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("profiles.section.contacts") }}</h2>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="phone">{{ _("profiles.field.phone") }}</label>
+          <input class="input{% if errors.phone %} input-invalid{% endif %}" id="phone" name="phone" type="tel" autocomplete="tel" value="{{ v.phone }}" placeholder="+380 50 123 4567">
+          {{ field_error(errors, "phone") }}
+        </div>
+        <div>
+          <label class="label" for="public_email">{{ _("profiles.field.public_email") }}</label>
+          <input class="input{% if errors.public_email %} input-invalid{% endif %}" id="public_email" name="public_email" type="email" autocomplete="email" value="{{ v.public_email }}">
+          {{ field_error(errors, "public_email") }}
+        </div>
+        <div>
+          <label class="label" for="telegram_username">{{ _("profiles.field.telegram_username") }}</label>
+          <input class="input{% if errors.telegram_username %} input-invalid{% endif %}" id="telegram_username" name="telegram_username" value="{{ v.telegram_username }}" placeholder="@username">
+          {{ field_error(errors, "telegram_username") }}
+        </div>
+        <div>
+          <label class="label" for="preferred_channel">{{ _("profiles.field.preferred_channel") }}</label>
+          <select class="input" id="preferred_channel" name="preferred_channel">
+            <option value="">{{ _("profiles.channel.none") }}</option>
+            {% for c in channels %}<option value="{{ c }}"{% if v.preferred_channel == c %} selected{% endif %}>{{ _("profiles.channel." ~ c) }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "preferred_channel") }}
+        </div>
+        <div>
+          <label class="label" for="birth_date">{{ _("profiles.field.birth_date") }}</label>
+          <input class="input{% if errors.birth_date %} input-invalid{% endif %}" id="birth_date" name="birth_date" type="date" value="{{ v.birth_date }}">
+          <p class="field-hint">{{ _("profiles.hint.birth_date") }}</p>
+          {{ field_error(errors, "birth_date") }}
+        </div>
+      </div>
+    </section>
+
+    <div class="flex justify-end">
+      <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,131 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("profiles.admin.tab") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.admin.hint") }}</p>
+
+{% for a in rows %}
+<form id="close-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/close" class="hidden" data-confirm="{{ _('profiles.admin.close_confirm', name=user_names.get(a.user_id, '')) }}">{{ csrf() }}</form>
+<form id="del-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/delete" class="hidden" data-confirm="{{ _('profiles.admin.delete_confirm') }}">{{ csrf() }}</form>
+<form id="restore-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/restore" class="hidden">{{ csrf() }}</form>
+{% endfor %}
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
+  <section class="card overflow-hidden" aria-labelledby="list-h">
+    <h2 id="list-h" class="card-title px-5 pt-5">{{ icon("id-badge", "size-5") }}{{ _("profiles.admin.list") }}</h2>
+    {% if rows %}
+    <div class="overflow-x-auto">
+      <table class="table mt-3">
+        <thead><tr>
+          <th>{{ _("profiles.field.coach") }}</th>
+          <th>{{ _("profiles.field.member_club") }}</th>
+          <th>{{ _("profiles.field.period") }}</th>
+          <th><span class="sr-only">{{ _("common.actions") }}</span></th>
+        </tr></thead>
+        <tbody>
+        {% for a in rows %}
+        {% set deleted = a.deleted_at is not none %}
+        <tr class="{{ 'opacity-60' if deleted }}">
+          <td>
+            <p class="font-medium">{{ user_names.get(a.user_id, "—") }}</p>
+            <div class="mt-1 flex flex-wrap gap-1">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</div>
+            {% if a.groups %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ a.groups|join(", ") }}</p>{% endif %}
+          </td>
+          <td><span class="chip chip-{{ a.member_club.color }}">{{ a.member_club.label }}</span></td>
+          <td class="whitespace-nowrap tabular-nums text-sm">
+            {{ fmt_date(a.since) }} — {{ fmt_date(a.until) if a.until else _("profiles.now") }}
+            <div class="mt-1">
+              {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
+              {% elif a.is_current(today) %}<span class="badge badge-success">{{ _("profiles.status.current") }}</span>
+              {% elif a.since > today %}<span class="badge badge-warning">{{ _("profiles.status.upcoming") }}</span>
+              {% else %}<span class="badge badge-muted">{{ _("profiles.status.former") }}</span>{% endif %}
+            </div>
+          </td>
+          <td class="whitespace-nowrap text-right">
+            {% if deleted %}
+            <button class="btn btn-ghost btn-sm" type="submit" form="restore-{{ a.id }}">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+            {% else %}
+            <a class="btn-icon" href="/admin/coaches/{{ a.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
+            {% if a.until is none or a.until > today %}
+            <button class="btn-icon" type="submit" form="close-{{ a.id }}" title="{{ _('profiles.admin.close') }}" aria-label="{{ _('profiles.admin.close') }}">{{ icon("logout", "size-4") }}</button>
+            {% endif %}
+            <button class="btn-icon text-red-600 dark:text-red-400" type="submit" form="del-{{ a.id }}" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">{{ icon("id-badge") }}<p>{{ _("profiles.admin.empty") }}</p></div>
+    {% endif %}
+  </section>
+
+  <section class="card p-5" aria-labelledby="form-h">
+    <h2 id="form-h" class="card-title mb-4">{{ icon("pencil" if edit else "plus", "size-5") }}{{ _("profiles.admin.edit") if edit else _("profiles.admin.add") }}</h2>
+    {% if errors %}<div class="alert alert-error mb-4" role="alert">{{ icon("alert") }}<p>{{ _("profiles.form.has_errors") }}</p></div>{% endif %}
+    <form method="post" action="{{ '/admin/coaches/' ~ edit.id if edit else '/admin/coaches' }}" class="grid gap-4">
+      {{ csrf() }}
+      <div>
+        <label class="label" for="user_id">{{ _("profiles.field.coach") }}</label>
+        <select class="input{% if errors.user_id %} input-invalid{% endif %}" id="user_id" name="user_id" required>
+          <option value="">—</option>
+          {% for u in users.values() %}<option value="{{ u.id }}"{% if v.get("user_id") == u.id %} selected{% endif %}>{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "user_id") }}
+      </div>
+      <div>
+        <label class="label" for="member_club_id">{{ _("profiles.field.member_club") }}</label>
+        <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="member_club_id" name="member_club_id" required>
+          <option value="">—</option>
+          {% for m in clubs %}<option value="{{ m.id }}"{% if v.get("member_club_id") == m.id %} selected{% endif %}>{{ m.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "member_club_id") }}
+      </div>
+      <fieldset>
+        <legend class="label">{{ _("profiles.field.disciplines") }}</legend>
+        <div class="flex flex-wrap gap-2">
+          {% for d in disciplines %}
+          <label class="flex items-center gap-2 rounded-xl border border-black/8 px-3 py-1.5 text-sm dark:border-white/10">
+            <input type="checkbox" class="checkbox" name="disciplines" value="{{ d.id }}"{% if d.id in (v.get("disciplines") or []) %} checked{% endif %}>{{ d.name }}
+          </label>
+          {% endfor %}
+        </div>
+        <p class="field-hint">{{ _("profiles.hint.disciplines") }}</p>
+        {{ field_error(errors, "disciplines") }}
+      </fieldset>
+      <div>
+        <label class="label" for="groups">{{ _("profiles.field.groups") }}</label>
+        <textarea class="input" id="groups" name="groups" rows="3" placeholder="{{ _('profiles.hint.groups_placeholder') }}">{{ v.get("groups") or "" }}</textarea>
+        <p class="field-hint">{{ _("profiles.hint.groups") }}</p>
+        {{ field_error(errors, "groups") }}
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="since">{{ _("profiles.field.since") }}</label>
+          <input class="input{% if errors.since %} input-invalid{% endif %}" id="since" name="since" type="date" required value="{{ v.get('since') or '' }}">
+          {{ field_error(errors, "since") }}
+        </div>
+        <div>
+          <label class="label" for="until">{{ _("profiles.field.until") }}</label>
+          <input class="input{% if errors.until %} input-invalid{% endif %}" id="until" name="until" type="date" value="{{ v.get('until') or '' }}">
+          {{ field_error(errors, "until") }}
+        </div>
+      </div>
+      <p class="field-hint -mt-2">{{ _("profiles.hint.until") }}</p>
+      <div>
+        <label class="label" for="note">{{ _("profiles.field.note") }}</label>
+        <input class="input" id="note" name="note" maxlength="500" value="{{ v.get('note') or '' }}">
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") if edit else _("common.create") }}</button>
+        {% if edit %}<a class="btn btn-ghost" href="/admin/coaches">{{ _("common.cancel") }}</a>{% endif %}
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "profiles/_coach_macros.html" import coach_avatar, discipline_chips %}
+{% block title %}{{ _("profiles.coaches.title") }}{% endblock %}
+{% block heading %}{{ _("profiles.coaches.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.coaches.subtitle") }}</p>{% endblock %}
+{% block actions %}
+<a href="{{ '/coaches' if former else '/coaches?former=1' }}" class="flex items-center gap-2 text-sm" role="switch" aria-checked="{{ 'true' if former else 'false' }}">
+  <span class="switch"><input type="checkbox" class="peer sr-only" tabindex="-1"{% if former %} checked{% endif %} disabled><span class="switch-track"></span></span>
+  {{ _("profiles.coaches.show_former") }}
+</a>
+{% if actor.is_admin %}<a class="btn btn-secondary" href="/admin/coaches">{{ icon("pencil", "size-4") }}{{ _("profiles.coaches.manage") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if cards %}
+<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+  {% for c in cards %}
+  <a href="/coaches/{{ c.user.id }}" class="card card-hover flex flex-col gap-4 p-5{% if not c.is_current %} opacity-75{% endif %}">
+    <div class="flex items-start gap-4">
+      {{ coach_avatar(c, thumb(c)) }}
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-base font-semibold">{{ c.user.display_name }}</p>
+        <div class="mt-1 flex flex-wrap items-center gap-1.5">
+          {% if c.is_current %}
+          <span class="badge badge-accent">{{ _("profiles.badge.coach") }}</span>
+          {% else %}
+          <span class="badge badge-muted">{{ _("profiles.badge.former") }}</span>
+          {% endif %}
+          {% if c.since %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("profiles.since", date=fmt_date(c.since)) }}{% if c.until %} — {{ fmt_date(c.until) }}{% endif %}</span>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% if c.disciplines %}<div class="flex flex-wrap gap-1.5">{{ discipline_chips(c.disciplines) }}</div>{% endif %}
+    {% if c.groups %}
+    <ul class="flex flex-wrap gap-1.5 text-xs" aria-label="{{ _('profiles.field.groups') }}">
+      {% for g in c.groups %}<li class="pill">{{ icon("users", "size-3.5") }}{{ g }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    <div class="mt-auto flex flex-wrap gap-1.5 border-t border-black/5 pt-3 dark:border-white/8">
+      {% for m in c.clubs %}<span class="chip chip-{{ m.color }}">{{ icon("shield", "size-3.5") }}{{ m.label }}</span>{% endfor %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("id-badge") }}<p>{{ _("profiles.coaches.empty") }}</p>
+  {% if actor.is_admin %}<a class="btn btn-primary btn-sm mt-3" href="/admin/coaches">{{ icon("plus", "size-4") }}{{ _("profiles.admin.add") }}</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

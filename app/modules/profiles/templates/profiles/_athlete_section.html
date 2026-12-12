@@ -1,0 +1,20 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "profiles/_coach_macros.html" import coach_avatar %}
+{% if ctx.cards %}
+<ul class="grid gap-3 sm:grid-cols-2">
+  {% for c in ctx.cards %}
+  <li>
+    <a href="/coaches/{{ c.user.id }}" class="card-hover flex items-center gap-3 rounded-2xl border border-black/5 p-3 dark:border-white/8">
+      {% set url = ("/profiles/" ~ c.user.id ~ "/photo?size=thumb") if c.profile and c.profile.photo_key else none %}
+      {{ coach_avatar(c, url, "size-11 text-base") }}
+      <div class="min-w-0">
+        <p class="truncate font-medium">{{ c.user.display_name }}</p>
+        <p class="truncate text-xs text-ink-500 dark:text-ink-400">{% for a in c.current %}{{ a.groups|join(", ") or a.member_club.label }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+      </div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.athlete_section.empty") }}</p>
+{% endif %}
