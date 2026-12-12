@@ -284,7 +284,8 @@ module = ModuleSpec(
   `athlete.profile_section`, `athlete.timeline`, `athlete.header_badges`,
   `athlete.sheet_section` (printable sheet), `report.dataset` / `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),
-  `change.handler`, `tournament.registration_check`, `scheduler.job` (background jobs on
+  `change.handler`, `tournament.registration_check`, `tournament.section` (a card on the
+  tournament page), `scheduler.job` (background jobs on
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar) and
   `profile.tab` (a tab in the user's own area). See the dataclasses in
   `app/modules/athletes/extensions.py`, `app/core/reports.py`,

@@ -1,0 +1,21 @@
+{% from "core/partials/_icons.html" import icon %}
+{% if ctx.cards %}
+<ul class="divide-y divide-black/5 dark:divide-white/8" data-tournament-teams>
+  {% for c in ctx.cards %}
+  <li>
+    <a href="/teams/{{ c.team.id }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ c.team.name }}</span>
+        <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("teams.status." ~ c.team.status) }}</span>
+      </span>
+      <span class="pill tabular-nums" title="{{ _('teams.count.confirmed') }}">{{ icon("check", "size-3.5") }}{{ c.confirmed }}/{{ c.total }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("teams.tournament.none") }}</p>
+{% endif %}
+{% if ctx.can_write %}
+<a class="btn btn-secondary btn-sm mt-4" href="/teams/new?tournament={{ ctx.tournament_id }}">{{ icon("plus", "size-4") }}{{ _("teams.tournament.create") }}</a>
+{% endif %}

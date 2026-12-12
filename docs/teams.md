@@ -104,9 +104,12 @@ GET    /teams/{id}/export.csv                 the CSV described above
   (`app/modules/teams/events.py`).
 - Uses: `athlete.profile_section` (section "Команди"), `change.handler` (team and
   roster row proposals), dashboard widget `upcoming_trips`.
-- The competitions module is not changed: the team page links to the tournament and the
-  tournament's own "Register" flow; a link from the tournament page to its teams can be
-  added later in the competitions module.
+- The tournament page shows the teams going to it and a "Створити команду" button through
+  the competitions extension point `tournament.section`; a coach sees only teams of their
+  member clubs.
+- Reminder kind `team_departure` (notifications module): N days before a team's start
+  date, skipping cancelled and finished teams. Coaches receive it only for teams of
+  their member clubs; teams without a member club go to administrators only.
 
 ## Demo data
 

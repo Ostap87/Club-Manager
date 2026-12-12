@@ -82,7 +82,7 @@ def _form(
     first: dict[str, int] = {}
     for c in shareable:
         first.setdefault(c.resource, c.order)
-    cols = sorted(shareable, key=lambda c: (first[c.resource], c.order))
+    cols = sorted(shareable, key=lambda c: (first[c.resource], c.resource, c.order))
     groups = [
         (label.get(res, res), list(items)) for res, items in groupby(cols, key=lambda c: c.resource)
     ]

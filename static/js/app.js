@@ -3,6 +3,12 @@
 (function () {
   "use strict";
 
+  // ---- Sidebar: keep the current page visible when the menu is taller than the window --
+  document.addEventListener("DOMContentLoaded", function () {
+    var active = document.querySelector(".sidebar nav .nav-link-active");
+    if (active) active.scrollIntoView({ block: "nearest" });
+  });
+
   // ---- Toasts (Alpine component "toasts") --------------------------------------------
   var toastSeq = 0;
   document.addEventListener("alpine:init", function () {

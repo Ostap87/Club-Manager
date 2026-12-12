@@ -403,3 +403,73 @@ def test_module_disabled(admin_client: TestClient, world: dict[str, str]) -> Non
     home = admin_client.get("/").text
     assert 'href="/teams"' not in home and "Найближчі виїзди" not in home
     assert "data-profile-teams" not in admin_client.get(f"/athletes/{world['a1']}").text
+
+
+# ---- tournament page section and departure reminder -------------------------------------
+
+
+def test_tournament_page_lists_its_teams(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, world: dict[str, str]
+) -> None:
+    set_level(admin_client, seed, "tournament", "read")
+    r = admin_client.post(
+        "/api/v1/tournaments", json={"name": "Кубок міста", "starts_on": SOON, "level": "regional"}
+    )
+    tid = r.json()["id"]
+    _team(admin_client, world["north"], name="Північна збірна", tournament_id=tid)
+    _team(admin_client, world["south"], name="Південна збірна", tournament_id=tid)
+    _team(admin_client, world["north"], name="Інший виїзд")
+
+    page = admin_client.get(f"/tournaments/{tid}").text
+    assert "Північна збірна" in page and "Південна збірна" in page
+    assert "Інший виїзд" not in page
+    assert f"/teams/new?tournament={tid}" in page
+
+    page = coach_client.get(f"/tournaments/{tid}").text  # coach of the north club only
+    assert "Північна збірна" in page and "Південна збірна" not in page
+
+    set_level(admin_client, seed, "team", "none")
+    page = coach_client.get(f"/tournaments/{tid}").text
+    assert "Північна збірна" not in page and "/teams/new" not in page
+
+
+def test_departure_reminder_respects_team_visibility(
+    admin_client: TestClient, seed: Seed, db: Session, world: dict[str, str]
+) -> None:
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from app.modules.notifications import delivery
+    from app.modules.notifications.models import Delivery, ReminderRule
+
+    day = date.today()
+    start = (day + timedelta(days=3)).isoformat()
+    north = _team(admin_client, world["north"], name="Північна збірна", starts_on=start)
+    _add(admin_client, north["id"], world["a1"], world["a2"])
+    _team(admin_client, world["south"], name="Південна збірна", starts_on=start)
+    _team(admin_client, None, name="Без клубу", starts_on=start)
+    _team(admin_client, world["north"], name="Скасована", starts_on=start, status="cancelled")
+    _team(admin_client, world["north"], name="Пізніше", starts_on=SOON)
+    db.add(
+        ReminderRule(
+            club_id=seed.club.id,
+            name="Виїзд",
+            kind="team_departure",
+            days_before=3,
+            send_time="09:00",
+            enabled=True,
+            destination_ids=[],
+            user_ids=[seed.admin.id, seed.coach.id],
+            emails=[],
+        )
+    )
+    db.commit()
+    now = datetime(day.year, day.month, day.day, 10, tzinfo=ZoneInfo("Europe/Kyiv")).astimezone(UTC)
+
+    assert delivery.daily_scan(db, "Europe/Kyiv", now) == 4
+    rows = list(db.scalars(select(Delivery)))
+    coach = [d for d in rows if d.recipient_user_id == seed.coach.id]
+    admin = sorted(d.title for d in rows if d.recipient_user_id == seed.admin.id)
+    assert len(coach) == 1 and "Північна збірна" in coach[0].title
+    assert "2 спортсмени" in coach[0].body
+    assert len(admin) == 3 and not any("Скасована" in x or "Пізніше" in x for x in admin)

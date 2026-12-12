@@ -19,7 +19,7 @@
   {# Sidebar #}
   <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" x-show="navOpen" x-transition.opacity @click="navOpen = false" x-cloak></div>
   <aside class="sidebar" :class="navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'">
-    <div class="flex items-center gap-3 px-5 pb-6 pt-5">
+    <div class="flex shrink-0 items-center gap-3 px-5 pb-6 pt-5">
       <span class="bg-brand grid size-10 place-items-center rounded-2xl text-white shadow-[var(--shadow-glow)]">
         {{ icon("shield", "size-5") }}
       </span>
@@ -30,7 +30,7 @@
       <button type="button" class="btn-icon ml-auto lg:hidden" @click="navOpen = false" aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
     </div>
 
-    <nav class="flex-1 space-y-0.5 px-3" aria-label="{{ _('nav.main') }}">
+    <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}">
       {% for item in nav %}
       <a href="{{ item.href }}" class="nav-link{% if item.active %} nav-link-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
         {{ icon(item.icon) }}<span>{{ item.label }}</span>{% if item.count %}<span class="nav-count">{{ item.count }}</span>{% endif %}
@@ -38,7 +38,7 @@
       {% endfor %}
     </nav>
 
-    <div class="m-3 rounded-2xl bg-black/4 p-2 dark:bg-white/4">
+    <div class="m-3 shrink-0 rounded-2xl bg-black/4 p-2 dark:bg-white/4">
       <div class="flex items-center gap-3 px-2 py-2">
         <span class="avatar">{{ (user.display_name or user.username)[:1]|upper }}</span>
         <div class="min-w-0 flex-1">
@@ -51,6 +51,7 @@
         </button>
       </div>
       <a href="/account/password" class="nav-link{% if path == '/account/password' %} nav-link-active{% endif %}">{{ icon("key") }}<span>{{ _("nav.change_password") }}</span></a>
+      <a href="/account/2fa" class="nav-link{% if path == '/account/2fa' %} nav-link-active{% endif %}">{{ icon("lock") }}<span>{{ _("nav.two_factor") }}</span></a>
       <form method="post" action="/logout">
         {{ csrf() }}
         <button type="submit" class="nav-link w-full">{{ icon("logout") }}<span>{{ _("nav.logout") }}</span></button>

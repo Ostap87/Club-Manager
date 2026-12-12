@@ -112,6 +112,7 @@ per club, and per role, in *Administration â†’ Modules* (`module_setting` t
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
+| `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
@@ -148,9 +149,9 @@ for example, notifications subscribes to `ResultAdded` to send medal congratulat
 
 `app/core/jobs.py` runs the `ScheduledJob` contributions of all installed modules
 (extension point `scheduler.job`) in one APScheduler background scheduler, using cron
-fields in `GARDA_TIMEZONE`. A job does not run twice at once: `max_instances=1` inside a
+fields in `SCM_TIMEZONE`. A job does not run twice at once: `max_instances=1` inside a
 process and a file lock in `data/jobs/` across workers. Errors are logged and do not stop
-the scheduler. The scheduler is not started when `GARDA_ENV=test`. Jobs can also be run
+the scheduler. The scheduler is not started when `SCM_ENV=test`. Jobs can also be run
 by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
 Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),

@@ -96,6 +96,17 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     return {"teams": svc.for_athlete(athlete), "today": date.today()}
 
 
+def tournament_context(session: Session, ctx: ClubContext, tournament: Any) -> dict[str, Any]:
+    perms = PermissionService(session, ctx.actor)
+    svc = _svc(session, ctx, perms, get_translator(get_settings().default_locale))
+    teams = [t for t in svc.find() if t.tournament_id == tournament.id]
+    return {
+        "cards": svc.cards(teams),
+        "can_write": svc.can_write(),
+        "tournament_id": tournament.id,
+    }
+
+
 # ---- list and forms -------------------------------------------------------------------
 
 

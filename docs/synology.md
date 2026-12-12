@@ -142,8 +142,10 @@ because DSM uses them): set `SCM_DOMAIN` in `.env`, then over SSH
    migrations run automatically on start; check the container log for
    `Running upgrade ...` lines and then sign in.
 5. If something is wrong: stop the project, set `SCM_IMAGE` back to the previous tag,
-   restore the backup from step 1 (`python -m app.cli backup restore <zip> --yes` inside
-   the container) and start again.
+   restore the backup from step 1 with a one-off container **before** starting (the old
+   image cannot start on an already upgraded database):
+   `sudo docker compose run --rm app python -m app.cli backup restore <zip> --yes`,
+   then start the project again.
 
 ## 9. Things to write down for support
 

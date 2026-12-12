@@ -303,7 +303,9 @@ def _manageable_users(db: Session, settings: Settings, actor: Actor) -> list[tup
 
 @web.get("/admin/2fa")
 def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
-    return page.render("core/admin_2fa.html", users=_manageable_users(db, settings, actor))
+    return page.render(
+        "core/admin_2fa.html", users=_manageable_users(db, settings, actor), tab="2fa"
+    )
 
 
 @web.post("/admin/2fa/{user_id}/reset")

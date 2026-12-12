@@ -8,8 +8,9 @@ from fastapi import APIRouter
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import ProfileSection
+from app.modules.competitions.extensions import TournamentSection
 from app.modules.teams.changes import TeamChangeHandler, TeamMemberChangeHandler
-from app.modules.teams.router import api, profile_context, upcoming_widget, web
+from app.modules.teams.router import api, profile_context, tournament_context, upcoming_widget, web
 from app.modules.teams.seed import seed
 from app.modules.teams.service import TEAM
 
@@ -47,6 +48,17 @@ module = ModuleSpec(
                 resource=TEAM,
                 icon="bus",
                 order=46,
+            )
+        ],
+        "tournament.section": [
+            TournamentSection(
+                key="teams",
+                label_key="teams.section.tournament",
+                template="teams/_tournament.html",
+                context=tournament_context,
+                resource=TEAM,
+                icon="bus",
+                order=10,
             )
         ],
     },

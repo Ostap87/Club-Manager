@@ -84,7 +84,11 @@ class Recipient:
     broadcast: bool = False
 
     def can_see(self, item: Item) -> bool:
-        if self.broadcast or (item.athlete_id is None and item.member_club_id is None):
+        if self.broadcast:
+            return True
+        if item.admins_only:
+            return self.role == Role.ADMIN
+        if item.athlete_id is None and item.member_club_id is None:
             return True
         if self.role == Role.ADMIN:
             return True

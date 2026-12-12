@@ -8,12 +8,16 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- Exchange packages between clubs and optional TOTP 2FA for administrators.
-- Competition teams (roster, staff, travel legs, CSV and printable list).
-- Verification on real hardware (Synology DS925+, Docker on a PC).
+- Cloud copies (Google Drive) and storage space monitoring, a mail client and a
+  Telegram hub (in progress).
+- Verification on real hardware (Synology DS925+).
 
 ### Changed
 
+- SQLite migrations run with foreign keys off and verify integrity afterwards
+  (`PRAGMA foreign_key_check`). Before this, upgrading a database with data
+  could delete athlete disciplines and weights (`athletes_0002`).
+- Admin tabs wrap onto several lines instead of scrolling out of view.
 - The application is now called **Sport Club Manager (SCM)**. Settings use the
   `SCM_` prefix, the database file is `data/scm.db`, backups are named
   `scm-backup-*.zip`, exchange packages `scm-exchange-*.gce`. Development
@@ -21,6 +25,20 @@ Planned for v1.0.0:
   the old database file in `data/` to `scm.db`, and set up 2FA again.
 
 ### Added
+
+- Exchange packages (`.gce`) between installations: export chosen athletes,
+  columns and files, optional passphrase encryption (mandatory for documents,
+  medical and insurance data), import with a preview and per-row decisions.
+- Two-factor sign-in (TOTP) with recovery codes; resets by administrators and
+  the `reset-2fa` CLI; `SCM_REQUIRE_2FA_FOR_ADMINS`. Menu links: "Двофакторний
+  вхід" in the sidebar and profile, tab "2FA" in Administration.
+- Competition teams: roster and reserves, staff, travel legs, CSV export and a
+  printable A4 sheet, dashboard widget, athlete profile section.
+- The tournament page lists its teams and has a "Створити команду" button
+  (new extension point `tournament.section`).
+- Reminder kind "Виїзд команди на змагання" (N days before a team's start).
+- Helpers: private per-user lists of people who help the club, shared by the
+  owner with chosen users; not visible to other administrators.
 
 - First-run setup at `/setup`: a fresh installation asks for a one-time setup
   code (server log / `data/setup-code`), the club name and the club manager.
@@ -33,6 +51,9 @@ Planned for v1.0.0:
 
 ### Fixed
 
+- The sidebar menu scrolls when it is taller than the window; before, the
+  lower items and "Вийти" were cut off on small screens.
+- Shared-column groups on the sharing form could split into repeated groups.
 - The "Мій профіль" menu item was highlighted on "Медицина" and "Абонементи"
   pages (prefix match on `/me`).
 - Weight-category filters and the federation external link did nothing because

@@ -97,6 +97,9 @@
   "teams.section.logistics": "Логістика",
   "teams.section.documents": "Документи",
   "teams.section.profile": "Команди",
+  "teams.section.tournament": "Команди на цей турнір",
+  "teams.tournament.none": "На цей турнір ще немає команди.",
+  "teams.tournament.create": "Створити команду",
 
   "teams.hidden.one": "{n} спортсмен прихований (немає доступу)",
   "teams.hidden.few": "{n} спортсмени приховані (немає доступу)",

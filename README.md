@@ -127,7 +127,7 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
 `MembershipExpiring` / `MedicalCertExpiring` once per item. Both run as scheduled jobs
-every day in `GARDA_TIMEZONE`: `membership.daily_check` at 06:10 and
+every day in `SCM_TIMEZONE`: `membership.daily_check` at 06:10 and
 `medical.daily_check` at 06:15. To run one by hand: `python -m app.cli jobs run
 membership.daily_check` (see `jobs list` for all jobs).
 

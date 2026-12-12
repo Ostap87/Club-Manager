@@ -1,8 +1,8 @@
 # Notifications: Telegram and e-mail setup
 
 The notifications module sends reminders (birthdays, tournaments, expiring medical
-certificates, insurance and memberships, membership debts, custom dates, medal
-congratulations) to:
+certificates, insurance and memberships, membership debts, team departures, custom dates,
+medal congratulations) to:
 
 - **in-app**: the `/notifications` page of each user. It always works and needs no setup.
 - **Telegram**: club groups and channels, and the personal chats of users who linked

@@ -170,6 +170,7 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
 
 CORE_ADMIN_TABS = [
     AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10),
+    AdminTab("2fa", "admin.tabs.2fa", "/admin/2fa", "lock", 15),
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40),
