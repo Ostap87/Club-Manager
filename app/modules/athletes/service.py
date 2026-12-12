@@ -424,8 +424,10 @@ class MemberClubService:
     def visible(self) -> Sequence[MemberClub]:
         """Active clubs the actor may see (coach scope applies)."""
         clubs = self.list(active_only=True)
-        allowed = self.coach_clubs(self.ctx.actor.user_id) if not self.ctx.actor.is_admin else set()
-        return [c for c in clubs if not allowed or c.id in allowed]
+        if self.ctx.actor.is_admin:
+            return clubs
+        allowed = self.coach_clubs(self.ctx.actor.user_id)
+        return [c for c in clubs if c.id in allowed]
 
     def find(self, id_: str) -> MemberClub | None:
         return self.session.scalar(self.repo.query().where(MemberClub.id == id_))
@@ -634,8 +636,9 @@ class AthleteService:
                     )
                     if v is not None and clubs.find(v) is None:
                         errors[f] = "athletes.error.choice"
-                    elif allowed and v not in allowed:
-                        # A club-scoped coach may only file athletes under own clubs.
+                    elif not self.ctx.actor.is_admin and v not in allowed:
+                        # Coaches may only file athletes under their own clubs; an
+                        # athlete without a club would be invisible to them.
                         errors[f] = "athletes.error.club_scope"
                     out[f] = v
                 elif f == "id_doc_type":
@@ -709,6 +712,8 @@ class AthleteService:
 
         merged = {**current, **changes}
         errors = validate_state(merged, self.today())
+        if create and not self.ctx.actor.is_admin and not merged.get("member_club"):
+            errors["member_club"] = "athletes.error.club_scope"
         if errors:
             raise ValidationFailed(errors)
 

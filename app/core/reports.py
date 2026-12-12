@@ -397,6 +397,21 @@ def format_value(value: Any, t: Translator) -> str:
     return str(value)
 
 
+def to_cell(value: Any, kind: str, t: Translator) -> dict[str, Any]:
+    """Template-friendly cell: kind (empty/link/chips/bool/number/text) and label."""
+    if value is None or value == [] or value == "":
+        return {"kind": "empty"}
+    if isinstance(value, Link):
+        return {"kind": "link", "label": value.label, "href": value.href}
+    if isinstance(value, Chip):
+        return {"kind": "chips", "chips": [value]}
+    if isinstance(value, list) and all(isinstance(v, Chip) for v in value):
+        return {"kind": "chips", "chips": value}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value, "label": format_value(value, t)}
+    return {"kind": "number" if kind == "number" else "text", "label": format_value(value, t)}
+
+
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 

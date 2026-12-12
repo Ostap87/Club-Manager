@@ -158,18 +158,19 @@ def in_clubs(ids: Sequence[str]) -> ColumnElement[bool]:
 
 
 def coach_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
-    """Coaches assigned to member clubs see only those clubs' athletes.
+    """Coaches see only the athletes of the member clubs they are assigned to.
 
-    Coaches without assignments (and admins) are not limited. Applied by every athlete
-    query entry point (repository, reports, dashboard widgets).
+    A coach without any assignment sees nobody; admins are not limited. Data shared by
+    other clubs is never mixed in here: it is only reachable through the read-only share
+    views (``sharing.py``), limited to the shared fields. Applied by every athlete query
+    entry point (repository, reports, dashboard widgets).
     """
-    if ctx.actor.is_admin or not ctx.actor.user_id:
+    if ctx.actor.is_admin:
         return None
+    if not ctx.actor.user_id:
+        return false()
     assigned = select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id)
-    return or_(
-        ~select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id).exists(),
-        Athlete.member_club_id.in_(assigned),
-    )
+    return Athlete.member_club_id.in_(assigned)
 
 
 def scoped(stmt: Select[Any], ctx: ClubContext) -> Select[Any]:

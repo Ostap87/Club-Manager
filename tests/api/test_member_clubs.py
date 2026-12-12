@@ -75,20 +75,26 @@ def test_club_filter_and_coach_scope(
     assert r.json()["errors"]["member_club"] == "athletes.error.club_scope"
 
 
-def test_unassigned_coach_sees_everyone(
+def test_unassigned_coach_sees_nobody(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     north = _club(admin_client, "Північ")
     _athlete(admin_client, "Північний", north)
     _athlete(admin_client, "Безклубний", None)
-    set_level(admin_client, seed, "athlete.core", "read")
-    assert _names(coach_client) == {"Північний", "Безклубний"}
+    set_level(admin_client, seed, "athlete.core", "write")
+    assert _names(coach_client) == set()
+    assert coach_client.get("/api/v1/member-clubs").json() == []
+    # ...and can't create athletes without a club of his own.
+    r = coach_client.post("/api/v1/athletes", json={**ADULT, "last_name": "Новий"})
+    assert r.status_code == 422
+    assert r.json()["errors"]["member_club"] == "athletes.error.club_scope"
 
 
 def test_identity_hidden_without_permission_and_validated(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
-    body = {**ADULT, "last_name": "Документ", "tax_number": "12345"}
+    club = _club(admin_client, "Home", [seed.coach.id])
+    body = {**ADULT, "last_name": "Документ", "tax_number": "12345", "member_club": club}
     r = admin_client.post("/api/v1/athletes", json=body)
     assert r.status_code == 422
     assert r.json()["errors"]["tax_number"] == "athletes.error.tax_number"

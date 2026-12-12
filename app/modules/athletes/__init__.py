@@ -12,11 +12,18 @@ from app.modules.athletes.reports import DATASET
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.seed import seed
 from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, IDENTITY, NOTES, WEIGHT
+from app.modules.athletes.sharing import SHARE
+from app.modules.athletes.sharing_router import api as api_sharing
+from app.modules.athletes.sharing_router import web as web_sharing
 
 api_router = APIRouter()
 api_router.include_router(api)
 api_router.include_router(api_disciplines)
 api_router.include_router(api_member_clubs)
+api_router.include_router(api_sharing)
+web_router = APIRouter()
+web_router.include_router(web_sharing)
+web_router.include_router(web)
 
 module = ModuleSpec(
     name="athletes",
@@ -29,8 +36,21 @@ module = ModuleSpec(
         Resource(NOTES, "perm.athlete.notes", "athletes"),
         Resource(DOCUMENTS, "perm.athlete.documents", "athletes"),
         Resource(IDENTITY, "perm.athlete.identity", "athletes"),
+        Resource(
+            SHARE,
+            "perm.athlete.share",
+            "athletes",
+            supports_propose=False,
+            level_labels=(
+                ("read", "athletes.sharing.level.read"),
+                ("write", "athletes.sharing.level.write"),
+            ),
+        ),
     ],
-    nav=[NavItem("nav.athletes", "/athletes", "users", permission=f"{CORE}.read", order=10)],
+    nav=[
+        NavItem("nav.athletes", "/athletes", "users", permission=f"{CORE}.read", order=10),
+        NavItem("nav.sharing", "/sharing", "share", permission=f"{SHARE}.read", order=15),
+    ],
     widgets=[
         DashboardWidget(
             key="athletes_roster",
@@ -52,7 +72,7 @@ module = ModuleSpec(
         AdminTab("disciplines", "athletes.disciplines.title", "/admin/disciplines", "tag", 50),
     ],
     api_router=api_router,
-    web_router=web,
+    web_router=web_router,
     models="app.modules.athletes.models",
     seed=seed,
     extensions={

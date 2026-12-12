@@ -206,3 +206,81 @@ class WeightEntry(BusinessModel, Base):
     measured_on: Mapped[date] = mapped_column(Date)
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(5, 1))
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+athlete_share_target = Table(
+    "athlete_share_target",
+    Base.metadata,
+    Column(
+        "share_id",
+        String(26),
+        ForeignKey("athlete_share.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "member_club_id",
+        String(26),
+        ForeignKey("member_club.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+athlete_share_athlete = Table(
+    "athlete_share_athlete",
+    Base.metadata,
+    Column(
+        "share_id",
+        String(26),
+        ForeignKey("athlete_share.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "athlete_id",
+        String(26),
+        ForeignKey("athlete.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+
+class AthleteShare(BusinessModel, Base):
+    """A coach of one member club lets other member clubs see some of its athletes.
+
+    Recipients get read-only access to exactly the listed ``fields`` (report column keys)
+    of either every athlete of the source club or the selected ones. Athletes who move to
+    another club drop out of the share automatically.
+    """
+
+    __tablename__ = "athlete_share"
+
+    title: Mapped[str] = mapped_column(String(120))
+    from_member_club_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="CASCADE"), index=True
+    )
+    all_athletes: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Comma-separated report column keys.
+    fields: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    from_club: Mapped[MemberClub] = relationship(lazy="selectin")
+    targets: Mapped[list[MemberClub]] = relationship(
+        secondary=athlete_share_target, lazy="selectin", order_by="MemberClub.sort_order"
+    )
+    athletes: Mapped[list[Athlete]] = relationship(
+        secondary=athlete_share_athlete, lazy="selectin", order_by="Athlete.sort_name"
+    )
+
+    @property
+    def field_keys(self) -> list[str]:
+        return [f for f in self.fields.split(",") if f]
+
+    def is_live(self, today: date) -> bool:
+        return (
+            self.is_active
+            and self.deleted_at is None
+            and (self.expires_on is None or self.expires_on >= today)
+        )

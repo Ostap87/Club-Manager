@@ -1,0 +1,47 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ share.title }}{% endblock %}
+{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:text-accent-700 dark:text-ink-400" href="/sharing">{{ icon("arrow-left", "size-4") }} {{ _("nav.sharing") }}</a>{% endblock %}
+{% block heading %}{{ share.title }}{% endblock %}
+{% block subheading %}
+<p class="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-ink-500 dark:text-ink-400">
+  {% if share.from_club %}<span class="chip chip-{{ share.from_club.color }}">{{ share.from_club.label }}</span>{% endif %}
+  {{ icon("chevron-right", "size-3.5") }}
+  {% for c in share.targets %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}
+  {% if share.expires_on %}<span class="ml-2">{{ _("athletes.sharing.expires_on") }}: <span class="tabular-nums">{{ share.expires_on.strftime("%d.%m.%Y") }}</span></span>{% endif %}
+  {% if not live %}<span class="badge badge-warning ml-2">{{ _("athletes.sharing.not_live") }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block actions %}
+{% if can_manage %}<a class="btn btn-ghost" href="/sharing/{{ share.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
+{% if rows %}<a class="btn btn-secondary" href="/sharing/{{ share.id }}/csv">{{ icon("download", "size-4") }}{{ _("athletes.sharing.download_csv") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if share.note %}<p class="mb-4 max-w-3xl text-sm text-ink-600 dark:text-ink-300">{{ share.note }}</p>{% endif %}
+<p class="mb-3 flex items-center gap-2 text-sm text-ink-500 dark:text-ink-400">{{ icon("shield", "size-4") }}{{ _("athletes.sharing.readonly_hint") }}</p>
+{% if not rows %}
+<div class="card empty-state">{{ icon("users") }}<p>{{ _("athletes.sharing.no_rows") }}</p></div>
+{% else %}
+<p class="mb-2 text-sm text-ink-600 dark:text-ink-300">{{ ngettext("reports.found", rows|length) }}</p>
+<div class="card overflow-x-auto p-0">
+  <table class="table">
+    <thead><tr>{% for c in columns %}<th scope="col" class="whitespace-nowrap{{ ' text-right' if c.kind == 'number' else '' }}">{{ _(c.label_key) }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for cell in row %}
+        <td class="{{ 'text-right tabular-nums whitespace-nowrap' if cell.kind == 'number' else '' }}{{ ' whitespace-nowrap' if columns[loop.index0].kind == 'date' else '' }}">
+          {% if cell.kind == "empty" %}<span class="text-ink-300 dark:text-ink-600">&mdash;</span>
+          {% elif cell.kind == "link" %}{{ cell.label }}
+          {% elif cell.kind == "chips" %}<div class="flex flex-wrap gap-1">{% for c in cell.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div>
+          {% elif cell.kind == "bool" %}<span class="badge {{ 'badge-success' if cell.value else 'badge-muted' }}">{{ cell.label }}</span>
+          {% else %}{{ cell.label }}{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

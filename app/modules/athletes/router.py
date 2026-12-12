@@ -248,6 +248,7 @@ def _form_context(
         "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
         "disciplines": _discipline_choices(db, ctx),
         "clubs": _club_choices(db, ctx, athlete),
+        "club_required": not ctx.actor.is_admin,
         "id_doc_types": [t.value for t in IdDocType],
         "statuses": [s.value for s in AthleteStatus],
         "sexes": [s.value for s in Sex],

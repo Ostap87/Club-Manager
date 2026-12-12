@@ -8,6 +8,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 
 from tests.api.test_admin import set_level
+from tests.api.test_member_clubs import _club
 from tests.conftest import Seed
 
 
@@ -47,7 +48,8 @@ def test_adult_without_emergency_contact_is_fine(admin_client: TestClient) -> No
 def test_coach_propose_then_admin_approves(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
-    athlete = admin_client.post("/api/v1/athletes", json=ADULT).json()
+    club = _club(admin_client, "Home", [seed.coach.id])
+    athlete = admin_client.post("/api/v1/athletes", json={**ADULT, "member_club": club}).json()
     set_level(admin_client, seed, "athlete.core", "propose")
 
     r = coach_client.patch(f"/api/v1/athletes/{athlete['id']}", json={"nickname": "Кобзар"})

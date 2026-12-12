@@ -18,13 +18,12 @@ from app.core.rbac.service import PermissionDenied
 from app.core.reports import (
     PAGE_SIZE,
     PREVIEW_ALL,
-    Chip,
-    Link,
     ReportEngine,
     ReportResult,
     ReportState,
     ResolvedDataset,
     format_value,
+    to_cell,
     to_csv,
 )
 from app.core.web.templating import PageDep, redirect
@@ -79,20 +78,6 @@ def _resolve_state(
     return ds, state, tpl
 
 
-def _cell(value: Any, kind: str, t: Translator) -> dict[str, Any]:
-    if value is None or value == [] or value == "":
-        return {"kind": "empty"}
-    if isinstance(value, Link):
-        return {"kind": "link", "label": value.label, "href": value.href}
-    if isinstance(value, Chip):
-        return {"kind": "chips", "chips": [value]}
-    if isinstance(value, list) and all(isinstance(v, Chip) for v in value):
-        return {"kind": "chips", "chips": value}
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": value, "label": format_value(value, t)}
-    return {"kind": "number" if kind == "number" else "text", "label": format_value(value, t)}
-
-
 def _state_query(state: ReportState, tpl: ReportTemplate | None = None, **override: Any) -> str:
     params = state.to_params(**override)
     if tpl is not None:
@@ -116,7 +101,7 @@ def _builder_context(request: Request, page: Any, db: Any, ctx: Any, perms: Any)
         "chosen_columns": chosen,
         "result": result,
         "rows": [
-            [_cell(v, c.kind, page.t) for c, v in zip(result.columns, values, strict=True)]
+            [to_cell(v, c.kind, page.t) for c, v in zip(result.columns, values, strict=True)]
             for _o, values in result.rows
         ],
         "templates": templates.list(ds.key),

@@ -135,9 +135,10 @@
         {% if clubs or v.get("member_club") %}
         <div>
           <label class="label" for="f-member_club">{{ _("athletes.field.member_club") }}</label>
-          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club">
-            <option value="">{{ _("athletes.clubs.none") }}</option>
-            {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+          {% set only = clubs[0].id if club_required and clubs|length == 1 else none %}
+          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}>
+            <option value="">{{ _("athletes.clubs.choose") if club_required else _("athletes.clubs.none") }}</option>
+            {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club") == c.id or (only == c.id and not v.get("member_club")) %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
           </select>
           {{ field_error(errors, "member_club") }}
         </div>

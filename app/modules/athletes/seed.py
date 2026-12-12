@@ -8,10 +8,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from PIL import Image, ImageDraw
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.models import UserClub
+from app.core.rbac.permissions import Role
 from app.core.storage import current_storage, new_key
 from app.core.storage.images import square_photo
 from app.modules.athletes.models import (
@@ -21,6 +23,7 @@ from app.modules.athletes.models import (
     MemberClub,
     Sex,
     WeightEntry,
+    member_club_coach,
 )
 from app.modules.athletes.service import DisciplineService, rebuild_search
 
@@ -109,6 +112,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         db.add(mc)
         clubs.append(mc)
     db.flush()
+    _assign_coaches(db, ctx, clubs)
     for _ in range(count):
         sex = rng.choice([Sex.MALE, Sex.MALE, Sex.FEMALE])
         male = sex == Sex.MALE
@@ -184,3 +188,27 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             )
             a.current_weight_kg = w
     db.flush()
+
+
+def _assign_coaches(db: Session, ctx: ClubContext, clubs: list[MemberClub]) -> None:
+    """Coaches see only athletes of their member clubs: give unassigned coaches one each."""
+    if not clubs:
+        return
+    assigned = set(db.scalars(select(member_club_coach.c.user_id)))
+    coaches = [
+        uid
+        for uid in db.scalars(
+            select(UserClub.user_id).where(
+                UserClub.club_id == ctx.club_id, UserClub.role == Role.COACH.value
+            )
+        )
+        if uid not in assigned
+    ]
+    if coaches:
+        db.execute(
+            insert(member_club_coach),
+            [
+                {"member_club_id": clubs[i % len(clubs)].id, "user_id": uid}
+                for i, uid in enumerate(coaches)
+            ],
+        )

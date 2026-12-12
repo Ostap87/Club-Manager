@@ -1,0 +1,70 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% macro share_card(item, outgoing) -%}
+{% set s = item.share %}
+{% set live = s.is_live(today) %}
+<article class="card grid gap-3 p-5{% if outgoing and not live %} opacity-70{% endif %}">
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h3 class="card-title min-w-0"><a class="truncate hover:text-accent-700 dark:hover:text-accent-300" href="/sharing/{{ s.id }}">{{ s.title }}</a></h3>
+      <p class="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-ink-500 dark:text-ink-400">
+        {% if s.from_club %}<span class="chip chip-{{ s.from_club.color }}">{{ s.from_club.label }}</span>{% endif %}
+        <span aria-hidden="true">{{ icon("chevron-right", "size-3.5") }}</span>
+        {% for c in s.targets %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}
+      </p>
+    </div>
+    {% if not s.is_active %}<span class="badge badge-muted">{{ _("athletes.sharing.paused") }}</span>
+    {% elif not live %}<span class="badge badge-warning">{{ _("athletes.sharing.expired") }}</span>
+    {% else %}<span class="badge badge-success">{{ _("athletes.sharing.active") }}</span>{% endif %}
+  </div>
+  <dl class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+    <div class="flex gap-1.5"><dt class="text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.athletes") }}:</dt><dd class="font-medium tabular-nums">{{ item.count }}{% if s.all_athletes %} · {{ _("athletes.sharing.whole_club") }}{% endif %}</dd></div>
+    <div class="flex gap-1.5"><dt class="text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.fields") }}:</dt><dd class="font-medium tabular-nums">{{ s.field_keys|length }}</dd></div>
+    {% if s.expires_on %}<div class="flex gap-1.5"><dt class="text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.expires_on") }}:</dt><dd class="font-medium tabular-nums">{{ s.expires_on.strftime("%d.%m.%Y") }}</dd></div>{% endif %}
+  </dl>
+  {% if s.note %}<p class="text-sm text-ink-600 dark:text-ink-300">{{ s.note }}</p>{% endif %}
+  <div class="flex flex-wrap gap-2 border-t border-black/5 pt-3 dark:border-white/8">
+    <a class="btn btn-secondary btn-sm" href="/sharing/{{ s.id }}">{{ icon("table", "size-4") }}{{ _("athletes.sharing.open") }}</a>
+    {% if outgoing %}
+    <a class="btn btn-ghost btn-sm" href="/sharing/{{ s.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
+    <form method="post" action="/sharing/{{ s.id }}/toggle">{{ csrf() }}
+      <button class="btn btn-ghost btn-sm" type="submit">{{ icon("toggle", "size-4") }}{{ _("athletes.sharing.pause") if s.is_active else _("athletes.sharing.resume") }}</button>
+    </form>
+    {% if actor.is_admin %}
+    <form method="post" action="/sharing/{{ s.id }}/delete" data-confirm="{{ _('athletes.sharing.delete_confirm', name=s.title) }}">{{ csrf() }}
+      <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </div>
+</article>
+{%- endmacro %}
+{% block title %}{{ _("nav.sharing") }}{% endblock %}
+{% block heading %}{{ _("nav.sharing") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.subtitle") }}</p>{% endblock %}
+{% block actions %}
+{% if can_manage %}<a class="btn btn-primary" href="/sharing/new">{{ icon("plus", "size-4") }}{{ _("athletes.sharing.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<section aria-labelledby="incoming" class="mb-8">
+  <h2 id="incoming" class="section-title mb-3">{{ icon("download", "size-4") }}{{ _("athletes.sharing.incoming") }}</h2>
+  <div class="grid gap-4 lg:grid-cols-2">
+    {% for item in incoming %}{{ share_card(item, false) }}
+    {% else %}
+    <div class="card empty-state lg:col-span-2">{{ icon("share") }}<p>{{ _("athletes.sharing.incoming_empty") }}</p></div>
+    {% endfor %}
+  </div>
+</section>
+{% if can_manage %}
+<section aria-labelledby="outgoing">
+  <h2 id="outgoing" class="section-title mb-3">{{ icon("share", "size-4") }}{{ _("athletes.sharing.outgoing") }}</h2>
+  <div class="grid gap-4 lg:grid-cols-2">
+    {% for item in outgoing %}{{ share_card(item, true) }}
+    {% else %}
+    <div class="card empty-state lg:col-span-2">{{ icon("share") }}<p>{{ _("athletes.sharing.outgoing_empty") }}</p></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}
