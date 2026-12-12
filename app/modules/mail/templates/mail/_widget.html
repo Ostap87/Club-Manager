@@ -1,0 +1,19 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("mail", "size-5") }}{{ _("mail.widget.title") }}</h2>
+  <a class="btn btn-ghost btn-sm" href="/mail">{{ _("mail.widget.open") }}{{ icon("chevron-right", "size-4") }}</a>
+</div>
+{% if ctx.mail_boxes %}
+<ul class="space-y-1" data-mail-widget>
+  {% for b, unread in ctx.mail_boxes %}
+  <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5" href="/mail?mb={{ b.id }}">
+    <span class="dot {{ 'dot-amber' if unread else 'dot-emerald' }}"></span>
+    <span class="min-w-0 flex-1 truncate">{{ b.display_name }}</span>
+    {% if b.status not in ("ok", "new") %}<span class="badge badge-danger">{{ _("mail.status." ~ b.status) }}</span>{% endif %}
+    <span class="badge {{ 'badge-accent' if unread else 'badge-muted' }} tabular-nums">{{ unread }}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.widget.empty") }}</p>
+{% endif %}

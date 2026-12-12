@@ -8,9 +8,9 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- A mail client (in progress).
-- Verification on real hardware (Synology DS925+) and of the cloud copies against a
-  real Google Drive (so far tested with a simulated Drive only).
+- Verification on real hardware (Synology DS925+) and against real services: Google
+  Drive, a real mailbox and a real Telegram bot (so far tested with simulated servers
+  only).
 
 ### Changed
 
@@ -53,6 +53,11 @@ Planned for v1.0.0:
   team staff and travel legs.
 - Helpers: private per-user lists of people who help the club, shared by the
   owner with chosen users; not visible to other administrators.
+- Mail ("Пошта"): connect a work mailbox over IMAP/SMTP (presets for Gmail,
+  Outlook, ukr.net, i.ua), background sync, three-pane reader with sanitized HTML
+  in a sandboxed frame, reply / forward / compose with attachments, links to
+  athletes and helpers, athlete profile section "Листування", dashboard widget
+  "Нові листи". Mailboxes are private to their owner and shared explicitly.
 - Storage monitor: *Administration → Сховище*.
   - Free disk space, what uses it (database, files by area, backups) and the cloud
     quota.

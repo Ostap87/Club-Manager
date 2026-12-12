@@ -1,0 +1,122 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% block title %}{{ _("mail.title") }}{% endblock %}
+{% block heading %}{{ _("mail.title") }}{% endblock %}
+{% block actions %}
+{% if current and can_write %}<a class="btn btn-primary" href="/mail/compose{{ qs(mb=current.id) }}" data-mail-compose>{{ icon("pencil", "size-4") }}{{ _("mail.compose") }}</a>{% endif %}
+{% if can_connect %}<a class="btn btn-secondary" href="/mail/mailboxes/new">{{ icon("plus", "size-4") }}{{ _("mail.connect") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if not boxes %}
+<div class="card empty-state" data-mail-empty>{{ icon("mail") }}
+  <p>{{ _("mail.empty.no_mailbox") }}</p>
+  <p class="mt-1 max-w-xl text-sm text-ink-500 dark:text-ink-400">{{ _("mail.empty.no_mailbox_hint") }}</p>
+  {% if can_connect %}<a class="btn btn-primary btn-sm mt-3" href="/mail/mailboxes/new">{{ icon("plus", "size-4") }}{{ _("mail.connect") }}</a>{% endif %}
+</div>
+{% else %}
+<div class="grid gap-4 lg:grid-cols-[14rem_minmax(0,22rem)_minmax(0,1fr)]">
+  {# ---- mailboxes and folders ---- #}
+  <nav class="card p-3 {% if message %}hidden lg:block{% endif %}" aria-label="{{ _('mail.folders') }}">
+    {% for b in boxes %}
+    {% set lvl = levels.get(b.id) %}
+    <div class="mb-3 last:mb-0">
+      <div class="flex items-start justify-between gap-2 px-2">
+        <a class="min-w-0 font-semibold {% if current and b.id == current.id %}text-accent-600 dark:text-accent-400{% endif %}" href="/mail{{ qs(mb=b.id) }}" data-mailbox="{{ b.id }}">
+          <span class="block truncate">{{ b.display_name }}</span>
+          <span class="block truncate text-xs font-normal text-ink-500 dark:text-ink-400">{{ b.address }}</span>
+        </a>
+        {% if lvl == "owner" %}
+        <a class="btn btn-ghost btn-sm shrink-0 px-1.5" href="/mail/mailboxes/{{ b.id }}" title="{{ _('mail.settings') }}">{{ icon("pencil", "size-4") }}<span class="sr-only">{{ _("mail.settings") }}</span></a>
+        {% endif %}
+      </div>
+      {% if lvl != "owner" %}<p class="px-2 text-xs text-ink-500 dark:text-ink-400">{{ _("mail.shared_by", name=names.get(b.owner_user_id, "")) }} · {{ _("mail.level." ~ lvl) }}</p>{% endif %}
+      {% if b.status not in ("ok", "new") %}<p class="mt-1 px-2 text-xs text-rose-600 dark:text-rose-400" data-mailbox-status="{{ b.status }}">{{ icon("alert", "size-3.5 inline") }} {{ _("mail.status." ~ b.status) }}</p>{% endif %}
+      {% if current and b.id == current.id %}
+      <ul class="mt-2 space-y-0.5">
+        {% for f in folders %}
+        <li><a class="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-ink-100 dark:hover:bg-white/5 {% if folder and f.id == folder.id and not q %}bg-ink-100 font-medium dark:bg-white/8{% endif %}" href="/mail{{ qs(mb=b.id, folder=f.id) }}" data-folder="{{ f.role }}">
+          <span class="truncate">{{ _("mail.folder." ~ f.role) if f.role != "other" else f.name }}</span>
+          {% if f.unread %}<span class="badge badge-accent" data-unread>{{ f.unread }}</span>{% endif %}
+        </a></li>
+        {% else %}
+        <li class="px-2 text-sm text-ink-500 dark:text-ink-400">{{ _("mail.no_folders") }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </nav>
+
+  {# ---- message list ---- #}
+  <section class="card min-w-0 p-0 {% if message %}hidden lg:block{% endif %}" aria-labelledby="list-h">
+    <h2 id="list-h" class="sr-only">{{ _("mail.list") }}</h2>
+    <form method="get" action="/mail" class="flex flex-wrap items-center gap-2 border-b border-ink-200 p-3 dark:border-white/8" role="search">
+      <input type="hidden" name="mb" value="{{ current.id if current else '' }}">
+      {% if folder %}<input type="hidden" name="folder" value="{{ folder.id }}">{% endif %}
+      <div class="flex w-full gap-2">
+        <label class="sr-only" for="f-q">{{ _("mail.search") }}</label>
+        <input class="input min-w-0 flex-1" id="f-q" name="q" type="search" value="{{ q }}" placeholder="{{ _('mail.search') }}">
+        <button class="btn btn-secondary btn-sm" type="submit">{{ icon("search", "size-4") }}<span class="sr-only">{{ _("mail.search") }}</span></button>
+      </div>
+      <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="unread" value="1"{% if unread %} checked{% endif %}>{{ _("mail.filter.unread") }}</label>
+      <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="flagged" value="1"{% if flagged %} checked{% endif %}>{{ _("mail.filter.flagged") }}</label>
+    </form>
+    {% if outbox %}
+    <ul class="border-b border-ink-200 p-3 text-sm dark:border-white/8" data-outbox>
+      {% for o in outbox %}
+      <li class="flex items-center justify-between gap-2 py-0.5">
+        <span class="min-w-0 truncate">{{ icon("send", "size-4 inline") }} {{ o.subject or _("mail.no_subject") }}</span>
+        <span class="flex shrink-0 items-center gap-2">
+          <span class="badge {{ 'badge-danger' if o.status == 'error' else 'badge-muted' }}" data-outbox-status="{{ o.status }}">{{ _("mail.outbox." ~ o.status) }}</span>
+          {% if o.status == "error" and can_write %}
+          <form method="post" action="/mail/outbox/{{ o.id }}/retry">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ _("mail.retry") }}</button></form>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if q %}<p class="px-3 pt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("mail.search_all") }}</p>{% endif %}
+    <ul class="divide-y divide-ink-100 dark:divide-white/8" data-messages>
+      {% for r in rows %}
+      <li>
+        <a class="block px-3 py-2.5 hover:bg-black/4 dark:hover:bg-white/5 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, m=r.id) }}" data-message="{{ r.id }}">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="min-w-0 truncate text-sm {% if not r.seen %}font-semibold{% endif %}">
+              {% if folder and folder.role in ("sent", "drafts") %}{{ addresses_label(r.to_addrs) or "—" }}{% else %}{{ r.from_name or r.from_addr or "—" }}{% endif %}
+            </span>
+            <span class="shrink-0 text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(r.sent_at) }}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            {% if not r.seen %}<span class="size-2 shrink-0 rounded-full bg-accent-500" aria-label="{{ _('mail.unread') }}"></span>{% endif %}
+            {% if r.flagged %}{{ icon("star", "size-3.5 text-amber-500") }}{% endif %}
+            {% if r.has_attachments %}{{ icon("paperclip", "size-3.5 text-ink-400") }}{% endif %}
+            <span class="min-w-0 truncate text-sm {% if not r.seen %}font-medium{% endif %}">{{ r.subject or _("mail.no_subject") }}</span>
+          </div>
+          {% if r.snippet %}<p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ r.snippet }}</p>{% endif %}
+        </a>
+      </li>
+      {% else %}
+      <li class="p-6 text-center text-sm text-ink-500 dark:text-ink-400" data-messages-empty>
+        {% if q or unread or flagged %}{{ _("mail.empty.filtered") }}{% elif current and current.status == "new" %}{{ _("mail.empty.syncing") }}{% else %}{{ _("mail.empty.folder") }}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if offset or more %}
+    <div class="flex justify-between border-t border-ink-200 p-3 dark:border-white/8">
+      {% if offset %}<a class="btn btn-ghost btn-sm" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, offset=[offset - 50, 0]|max) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.newer") }}</a>{% else %}<span></span>{% endif %}
+      {% if more %}<a class="btn btn-ghost btn-sm" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, offset=offset + 50) }}">{{ _("mail.older") }}{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {# ---- reading pane ---- #}
+  <section class="card min-w-0 p-0 {% if not message %}hidden lg:block{% endif %}" aria-labelledby="read-h">
+    {% if message %}{% include "mail/_message.html" %}{% else %}
+    <div class="empty-state py-16">{{ icon("mail") }}<p id="read-h">{{ _("mail.pick_message") }}</p></div>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error, input with context %}
+{% set title = _("mail.compose_mode." ~ (v.get("mode") or "new")) %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ '/mail?m=' ~ source.id if source else '/mail' ~ qs(mb=mb.id) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.title") }}</a>{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+{% if errors %}
+<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("mail.form.has_errors") }}</p></div>
+{% endif %}
+<form method="post" action="/mail/compose" enctype="multipart/form-data" novalidate class="max-w-3xl space-y-5" data-compose>
+  {{ csrf() }}
+  <input type="hidden" name="mode" value="{{ v.get('mode') or 'new' }}">
+  {% if source %}<input type="hidden" name="reply" value="{{ source.id }}"><input type="hidden" name="mailbox_id" value="{{ mb.id }}">{% endif %}
+  <input type="hidden" name="athlete_id" value="{{ v.get('athlete_id') or '' }}">
+  <section class="card space-y-4 p-5">
+    {% if not source %}
+    <div>
+      <label class="label" for="f-mailbox_id">{{ _("mail.field.from") }}</label>
+      <select class="input" id="f-mailbox_id" name="mailbox_id">
+        {% for b in writable %}<option value="{{ b.id }}"{% if b.id == mb.id %} selected{% endif %}>{{ b.display_name }} &lt;{{ b.address }}&gt;</option>{% endfor %}
+      </select>
+    </div>
+    {% else %}
+    <p class="text-sm"><span class="text-ink-500 dark:text-ink-400">{{ _("mail.field.from") }}:</span> {{ mb.display_name }} &lt;{{ mb.address }}&gt;</p>
+    {% endif %}
+    {{ input("to", _("mail.field.to"), v.get("to"), errors=errors, required=True, maxlength=4000, autocomplete="off", hint=_("mail.hint.addresses")) }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ input("cc", _("mail.field.cc"), v.get("cc"), errors=errors, maxlength=4000, autocomplete="off") }}
+      {{ input("bcc", _("mail.field.bcc"), v.get("bcc"), errors=errors, maxlength=4000, autocomplete="off") }}
+    </div>
+    {{ input("subject", _("mail.field.subject"), v.get("subject"), errors=errors, maxlength=998, autocomplete="off") }}
+    <div>
+      <label class="label" for="f-body">{{ _("mail.field.body") }}</label>
+      <textarea class="input min-h-72 font-mono text-sm" id="f-body" name="body" rows="14">{{ v.get("body") or "" }}</textarea>
+      {{ field_error(errors, "body") }}
+    </div>
+  </section>
+  <section class="card space-y-3 p-5" aria-labelledby="att-h">
+    <h2 id="att-h" class="card-title">{{ icon("paperclip", "size-5") }}{{ _("mail.attachments") }}</h2>
+    <div>
+      <label class="label" for="f-files">{{ _("mail.field.files") }}</label>
+      <input class="input" id="f-files" name="files" type="file" multiple>
+      <p class="field-hint">{{ _("mail.hint.files", mb=max_mb) }}</p>
+      {{ field_error(errors, "attachments") }}
+    </div>
+    {% if athlete %}
+    <fieldset>
+      <legend class="label">{{ _("mail.field.documents", name=athlete.full_name) }}</legend>
+      {% for d in documents %}
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="documents" value="{{ d.key }}"> {{ _(d.label) }} <span class="text-xs text-ink-500">{{ d.name }}</span></label>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.no_documents") }}</p>
+      {% endfor %}
+      {{ field_error(errors, "documents") }}
+    </fieldset>
+    {% endif %}
+  </section>
+  <div class="flex flex-wrap gap-2">
+    <button class="btn btn-primary" type="submit" data-send>{{ icon("send", "size-4") }}{{ _("mail.send") }}</button>
+    <a class="btn btn-ghost" href="{{ '/mail?m=' ~ source.id if source else '/mail' }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}
