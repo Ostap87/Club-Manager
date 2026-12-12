@@ -200,7 +200,7 @@ Certificate**. Then remove `GARDA_COOKIE_SECURE=false` and consider
 
 ### 4. Updating the image
 
-1. Administration -> Backups -> "Create backup now".
+1. Administration -> Backups -> "Create backup now" (as the super-admin).
 2. **Container Manager -> Project -> garda -> Action -> Stop**.
 3. Pull the newer image. The most reliable way is over SSH:
    `cd /volume1/garda && sudo docker compose pull`. In the UI you can instead add

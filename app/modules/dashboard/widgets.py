@@ -37,5 +37,8 @@ def team(db: Session, ctx: ClubContext) -> dict[str, Any]:
     return {"admins": counts.get(Role.ADMIN.value, 0), "coaches": counts.get(Role.COACH.value, 0)}
 
 
-def last_backup(_db: Session, _ctx: ClubContext) -> dict[str, Any]:
+def last_backup(_db: Session, ctx: ClubContext) -> dict[str, Any]:
+    # Backups cover every club, so only the super-admin sees them; {} hides the widget.
+    if not ctx.actor.is_superadmin:
+        return {}
     return {"health": current_health()}

@@ -44,7 +44,7 @@ Not included, on purpose:
 - Retention applies to every backup, manual ones included. Only files named
   `garda-backup-YYYYMMDD-HHMMSS.zip` are ever deleted.
 - The result of the last attempt is written to `data/backups/status.json`
-  (time, ok or error, file, size, duration, a short error text). The admin page and
+  (time, ok or error, file, size, duration, a short error text). The Backups page and
   the dashboard widget read this file: green = ok, amber = last success older than
   48 hours, red = error or no backup yet.
 
@@ -55,11 +55,19 @@ against a lost disk, NAS or server. Copy the zips (or the whole `data/` director
 second place regularly: Synology Hyper Backup, `rsync`/`restic` to another machine, an
 encrypted USB disk. See [deployment.md](deployment.md).
 
+## Who can see backups
+
+A backup contains the whole instance: every club and all personal documents. The
+Backups tab, the API, downloads and the dashboard widget are therefore available to the
+**super-admin only** (the first administrator created with `create-admin`). Club admins
+and coaches get 403 and do not see the tab. The CLI is available to whoever has shell
+access to the host.
+
 ## Manual backup
 
 - **Web:** Administration -> Backups -> "Create backup now". The same page lists all
-  backups with a download link (admins only).
-- **API:** `POST /api/v1/admin/backups` (admin session + CSRF header);
+  backups with a download link.
+- **API:** `POST /api/v1/admin/backups` (super-admin session + CSRF header);
   `GET /api/v1/admin/backups` returns the status and the list;
   `GET /api/v1/admin/backups/<file>/download` downloads a file.
 - **CLI:**
@@ -116,7 +124,7 @@ update the app first.
 
 The zip has no host paths in it, so it can be restored anywhere:
 
-- Docker -> PC: download the zip from the admin page (or copy it from `./data/backups/`),
+- Docker -> PC: download the zip from the Backups page (or copy it from `./data/backups/`),
   then follow the restore steps on the PC.
 - PC -> Docker: copy the zip into `./data/backups/` next to `docker-compose.yml` (make
   sure the container user can read it: `PUID`/`PGID`), then follow the Docker steps.

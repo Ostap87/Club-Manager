@@ -137,8 +137,11 @@ CORE_ADMIN_TABS = [
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40),
-    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90),
+]
+# Backups contain every club's data: shown to the super-admin only.
+SUPERADMIN_TABS = [
+    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80),
 ]
 
 
@@ -146,6 +149,8 @@ def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
     tabs = list(CORE_ADMIN_TABS)
+    if actor.is_superadmin:
+        tabs.extend(SUPERADMIN_TABS)
     for spec in registry.all():
         if access.is_enabled(spec.name, actor.role):
             tabs.extend(spec.admin_tabs)

@@ -1,10 +1,15 @@
-"""Admin "Backups" tab and JSON API: status, list, create now, authorized download."""
+"""Admin "Backups" tab and JSON API: status, list, create now, authorized download.
+
+A backup holds the whole instance (every club, all personal documents), so access is
+limited to the super-admin; club admins and coaches get 403.
+"""
 
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -13,11 +18,22 @@ from app.core import backup
 from app.core.audit.service import record
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.config import Settings
+from app.core.context import Actor
+from app.core.rbac.service import PermissionDenied
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers: /admin/backups and /api/v1/admin/backups.
 web = APIRouter(prefix="/backups", include_in_schema=False)
 api = APIRouter(prefix="/backups", tags=["admin"])
+
+
+def require_superadmin(actor: AdminActor) -> Actor:
+    if not actor.is_superadmin:
+        raise PermissionDenied("backup")
+    return actor
+
+
+SuperAdminActor = Annotated[Actor, Depends(require_superadmin)]
 
 
 class BackupOut(BaseModel):
@@ -76,7 +92,7 @@ def _download(db: Session, settings: Settings, name: str) -> Response:
 
 
 @web.get("")
-def backups_page(page: PageDep, settings: SettingsDep, actor: AdminActor) -> Response:
+def backups_page(page: PageDep, settings: SettingsDep, actor: SuperAdminActor) -> Response:
     health = backup.get_health(settings)
     return page.render(
         "core/admin/backups.html",
@@ -88,7 +104,7 @@ def backups_page(page: PageDep, settings: SettingsDep, actor: AdminActor) -> Res
 
 
 @web.post("")
-def backups_create(db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
+def backups_create(db: DbSession, settings: SettingsDep, actor: SuperAdminActor) -> Response:
     try:
         info = backup.create_backup(settings)
     except backup.BackupLocked:
@@ -101,7 +117,7 @@ def backups_create(db: DbSession, settings: SettingsDep, actor: AdminActor) -> R
 
 @web.get("/{name}/download")
 def backups_download(
-    name: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
 ) -> Response:
     return _download(db, settings, name)
 
@@ -110,7 +126,7 @@ def backups_download(
 
 
 @api.get("", response_model=BackupListOut)
-def api_backups(settings: SettingsDep, actor: AdminActor) -> BackupListOut:
+def api_backups(settings: SettingsDep, actor: SuperAdminActor) -> BackupListOut:
     return BackupListOut(
         status=_status_out(settings),
         backups=[
@@ -121,7 +137,7 @@ def api_backups(settings: SettingsDep, actor: AdminActor) -> BackupListOut:
 
 
 @api.post("", response_model=BackupOut, status_code=201)
-def api_backup_create(db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
+def api_backup_create(db: DbSession, settings: SettingsDep, actor: SuperAdminActor) -> Response:
     try:
         info = backup.create_backup(settings)
     except backup.BackupLocked:
@@ -137,6 +153,6 @@ def api_backup_create(db: DbSession, settings: SettingsDep, actor: AdminActor) -
 
 @api.get("/{name}/download")
 def api_backup_download(
-    name: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
 ) -> Response:
     return _download(db, settings, name)

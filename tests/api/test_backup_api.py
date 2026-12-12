@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import zipfile
+from collections.abc import Iterator
 from io import BytesIO
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.models import AuditLog
-from tests.conftest import page_csrf
+from app.core.models import AuditLog, Role
+from tests.conftest import Seed, add_user, page_csrf, web_login
+
+CLUB_ADMIN_PASSWORD = "Club-Admin-Pass-2026!"
+
+
+@pytest.fixture
+def club_admin_client(app: FastAPI, db: Session, seed: Seed) -> Iterator[TestClient]:
+    """An admin of the club who is not the super-admin."""
+    add_user(db, seed.club, "clubadmin", CLUB_ADMIN_PASSWORD, Role.ADMIN)
+    with TestClient(app) as c:
+        web_login(c, "clubadmin", CLUB_ADMIN_PASSWORD)
+        yield c
 
 
 def create(client: TestClient) -> str:
@@ -85,6 +98,29 @@ def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: Test
 def test_coach_is_forbidden(coach_client: TestClient, method: str, url: str) -> None:
     r = getattr(coach_client, method)(url)
     assert r.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("get", "/api/v1/admin/backups"),
+        ("post", "/api/v1/admin/backups"),
+        ("get", "/api/v1/admin/backups/garda-backup-20260101-030000.zip/download"),
+        ("get", "/admin/backups"),
+        ("get", "/admin/backups/garda-backup-20260101-030000.zip/download"),
+    ],
+)
+def test_club_admin_who_is_not_superadmin_is_forbidden(
+    club_admin_client: TestClient, method: str, url: str
+) -> None:
+    r = getattr(club_admin_client, method)(url)
+    assert r.status_code == 403
+
+
+def test_club_admin_sees_no_backup_tab_or_widget(club_admin_client: TestClient) -> None:
+    assert club_admin_client.get("/admin/users").status_code == 200
+    assert 'href="/admin/backups"' not in club_admin_client.get("/admin/users").text
+    assert 'href="/admin/backups"' not in club_admin_client.get("/").text
 
 
 def test_anonymous_is_rejected(client: TestClient) -> None:
