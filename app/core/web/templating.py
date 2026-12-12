@@ -32,7 +32,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.rbac.service import PermissionService
-from app.core.ui import hidden_ui
+from app.core.ui import hidden_ui, module_hidden
 
 log = logging.getLogger("scm.web")
 
@@ -159,7 +159,9 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
     items: list[TopbarItem] = [
         item
         for name, item in registry.extensions(TOPBAR_EXTENSION_POINT)
-        if isinstance(item, TopbarItem) and access.is_enabled(name, actor.role)
+        if isinstance(item, TopbarItem)
+        and access.is_enabled(name, actor.role)
+        and not module_hidden(db, actor, name)
     ]
     entries = []
     for i in sorted(items, key=lambda i: i.order):

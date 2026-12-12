@@ -59,6 +59,8 @@ class AgeGroupDef(BusinessModel, Base):
     """Per-club age group (Administration -> Age groups). Built-ins carry a code."""
 
     __tablename__ = "age_group"
+    # One row per built-in group and club (custom groups have no code).
+    __table_args__ = (Index("uq_age_group_club_code", "club_id", "code", unique=True),)
 
     code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     name: Mapped[str | None] = mapped_column(String(60), nullable=True)

@@ -16,7 +16,7 @@ from app.core.context import Actor, ClubContext
 from app.core.db import get_session
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.ui import blocked_path
+from app.core.ui import blocked_request
 
 SESSION_COOKIE = "scm_session"
 PRE_SESSION_COOKIE = "scm_pre"
@@ -155,7 +155,7 @@ def module_guard(module: str) -> Callable[..., None]:
         assert actor.club_id is not None
         if not ModuleAccess(db, actor.club_id).is_enabled(module, actor.role):
             raise HTTPException(status_code=404)
-        if blocked_path(db, actor, request.url.path):
+        if blocked_request(db, actor, module, request.url.path):
             raise HTTPException(status_code=404)
 
     return dep

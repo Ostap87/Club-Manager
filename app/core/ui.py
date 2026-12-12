@@ -12,6 +12,7 @@ options from queries themselves (``hidden_ui``).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -89,12 +90,38 @@ def _blocked(path: str, prefixes: Iterable[str]) -> bool:
     return any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
 
 
+def _exempt(path: str, elements: dict[str, UiElement]) -> bool:
+    return any(re.fullmatch(pattern, path) for el in elements.values() for pattern in el.allow)
+
+
 def blocked_path(session: Session, actor: Actor, path: str) -> bool:
     hidden = hidden_ui(session, actor)
     if not hidden:
         return False
     elements = _elements()
+    if _exempt(path, elements):
+        return False
     return any(_blocked(path, elements[k].paths) for k in hidden if k in elements)
+
+
+def module_hidden(session: Session, actor: Actor, module: str) -> bool:
+    """True when the administrator hid every menu entry of the module from the actor:
+    the module is then treated as switched off for that user, wherever its routes live
+    (e.g. insurance under ``/athletes/{id}/insurance``) and for what it adds to other
+    pages (profile sections, widgets, the top bar)."""
+    hidden = hidden_ui(session, actor)
+    if not hidden:
+        return False
+    spec = registry.get(module)
+    keys = spec.section_keys() if spec is not None else ()
+    return bool(keys) and all(k in hidden for k in keys)
+
+
+def blocked_request(session: Session, actor: Actor, module: str, path: str) -> bool:
+    """What ``module_guard`` asks: is this request of ``module`` hidden from the actor?"""
+    if blocked_path(session, actor, path):
+        return True
+    return module_hidden(session, actor, module) and not _exempt(path, _elements())
 
 
 # ---- settings (administrators) --------------------------------------------------------

@@ -25,7 +25,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import PREVIEW_ALL, Chip, ReportEngine, ReportState, to_csv
 from app.core.storage import Storage, StorageDep, file_response
 from app.core.storage.images import CropBox
-from app.core.ui import hidden_ui
+from app.core.ui import hidden_ui, module_hidden
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.charts import line_chart
@@ -451,7 +451,9 @@ def _visible(db: Any, ctx: ClubContext, perms: PermissionService, point: str) ->
     return [
         item
         for module, item in registry.extensions(point)
-        if access.is_enabled(module, ctx.actor.role) and perms.can_read(item.resource)
+        if access.is_enabled(module, ctx.actor.role)
+        and not module_hidden(db, ctx.actor, module)  # hidden by the administrator
+        and perms.can_read(item.resource)
     ]
 
 

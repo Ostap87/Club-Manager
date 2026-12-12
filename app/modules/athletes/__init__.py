@@ -56,8 +56,23 @@ module = ModuleSpec(
         ),
     ],
     nav=[
-        NavItem("nav.athletes", "/athletes", "users", permission=f"{CORE}.read", order=10),
-        NavItem("nav.sharing", "/sharing", "share", permission=f"{SHARE}.read", order=15),
+        NavItem(
+            "nav.athletes",
+            "/athletes",
+            "users",
+            permission=f"{CORE}.read",
+            order=10,
+            # Other sections show athlete photos (attendance, memberships, teams...).
+            allow=(r"/athletes/[^/]+/photo",),
+        ),
+        NavItem(
+            "nav.sharing",
+            "/sharing",
+            "share",
+            permission=f"{SHARE}.read",
+            order=15,
+            paths=("/api/v1/athlete-shares",),
+        ),
     ],
     widgets=[
         DashboardWidget(

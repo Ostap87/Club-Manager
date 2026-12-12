@@ -211,3 +211,89 @@ def test_switched_off_discipline_disappears(
     assert _names(coach_client, discipline=mma["id"]) == set()
     assert coach_client.get(f"/api/v1/athletes/{aid}").json()["disciplines"] == []
     assert mma["name"] not in coach_client.get("/athletes").text
+
+
+# ---- review fixes -----------------------------------------------------------------------
+
+
+def test_hidden_section_blocks_routes_outside_its_menu_prefix(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    for res in ("athlete.core", "athlete.share", "athlete.insurance", "coach"):
+        set_level(admin_client, seed, res, "read")
+    home = club(admin_client, "Home", [seed.coach.id])
+    a = athlete(admin_client, "Hidden", home)
+    assert coach_client.get("/api/v1/athlete-shares").status_code == 200
+    assert coach_client.get("/api/v1/coach-assignments").status_code != 404
+    profile = coach_client.get(f"/athletes/{a}").text
+    assert 'id="insurance"' in profile
+
+    ui_set(admin_client, "nav:/sharing", False)
+    ui_set(admin_client, "nav:/coaches", False)
+    ui_set(admin_client, "nav:/insurance", False)
+    assert coach_client.get("/api/v1/athlete-shares").status_code == 404
+    assert coach_client.get("/api/v1/coach-assignments").status_code == 404
+    # Insurance routes live under /athletes/{id}/insurance: the whole module is off.
+    r = coach_client.post(f"/athletes/{a}/insurance", data={}, follow_redirects=False)
+    assert r.status_code == 404
+    assert 'id="insurance"' not in coach_client.get(f"/athletes/{a}").text
+    # Own profile and the athletes section stay.
+    assert coach_client.get("/me").status_code == 200
+    assert coach_client.get(f"/api/v1/athletes/{a}").status_code == 200
+    # The administrator is not affected.
+    assert admin_client.get("/api/v1/athlete-shares").status_code == 200
+
+
+def test_athlete_photos_stay_reachable_when_the_section_is_hidden(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    set_level(admin_client, seed, "athlete.core", "read")
+    a = athlete(admin_client, "Photo", club(admin_client, "Home", [seed.coach.id]))
+    before = coach_client.get(f"/athletes/{a}/photo").status_code
+    ui_set(admin_client, "nav:/athletes", False)
+    assert coach_client.get(f"/athletes/{a}").status_code == 404
+    # Attendance, memberships and teams show athlete photos: same answer as before.
+    assert coach_client.get(f"/athletes/{a}/photo").status_code == before
+
+
+def test_age_groups_are_not_written_while_pages_are_read(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    set_level(admin_client, seed, "athlete.core", "read")
+    athlete(admin_client, "Reader", club(admin_client, "Home", [seed.coach.id]))
+    assert coach_client.get("/athletes").status_code == 200
+    assert coach_client.get("/api/v1/athletes", params={"age": "adults"}).status_code == 200
+    db.expire_all()
+    assert db.scalars(select(AgeGroupDef)).all() == []  # built-ins used from memory
+    assert admin_client.get("/admin/age-groups").status_code == 200
+    db.expire_all()
+    codes = sorted(g.code or "" for g in db.scalars(select(AgeGroupDef)))
+    assert len(codes) == 4 and len(set(codes)) == 4
+
+
+def test_switched_off_discipline_stays_linked_through_edits(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    from app.modules.athletes.models import Athlete
+
+    first, second = discipline(admin_client, 0), discipline(admin_client, 1)
+    a = athlete(admin_client, "Keeper", club(admin_client, "Home"), [first, second])
+    item = next(d for d in admin_client.get("/api/v1/disciplines").json() if d["id"] == first)
+    r = admin_client.post(  # no "is_active" in the form: switched off
+        f"/admin/disciplines/{first}",
+        data={
+            "name": item["name"],
+            "attire": item.get("attire") or "",
+            "color": item["color"],
+            "sort_order": str(item["sort_order"]),
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    # An ordinary edit sends back the active disciplines only.
+    r = admin_client.patch(f"/api/v1/athletes/{a}", json={"nickname": "K", "disciplines": [second]})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    row = db.get(Athlete, a)
+    assert row is not None
+    assert sorted(d.id for d in row.disciplines) == sorted([first, second])

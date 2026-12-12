@@ -36,6 +36,12 @@ class NavItem:
     admin_only: bool = False
     # False: the administrator cannot hide the entry (home page, own profile).
     hideable: bool = True
+    # More path prefixes of this section that are refused while the entry is hidden, for
+    # routes that do not live under ``href`` (e.g. "/api/v1/athlete-shares").
+    paths: tuple[str, ...] = ()
+    # Regular expressions of paths that stay reachable although the entry is hidden,
+    # because other sections show them (e.g. athlete photos in attendance lists).
+    allow: tuple[str, ...] = ()
 
     @property
     def ui_key(self) -> str:
@@ -55,6 +61,7 @@ class UiElement:
     label_key: str
     paths: tuple[str, ...] = ()
     parent: str | None = None
+    allow: tuple[str, ...] = ()  # regular expressions of paths exempt from ``paths``
 
 
 @dataclass(frozen=True)
@@ -128,12 +135,20 @@ class ModuleSpec:
     def all_ui_elements(self) -> list[UiElement]:
         """Hideable nav entries and widgets, then the module's own elements."""
         out = [
-            UiElement(n.ui_key, n.label_key, (n.href, f"/api/v1{n.href}"))
+            UiElement(n.ui_key, n.label_key, (n.href, f"/api/v1{n.href}", *n.paths), allow=n.allow)
             for n in self.nav
             if n.hideable and n.href != "/"
         ]
         out += [UiElement(w.ui_key, w.label_key) for w in self.widgets if w.label_key]
         return out + list(self.ui_elements)
+
+    def section_keys(self) -> tuple[str, ...]:
+        """Keys of the menu entries when the whole module is a hideable section: every
+        entry can be hidden. With all of them hidden the module behaves as switched off
+        for that user (all its routes, widgets and contributions to other pages)."""
+        if not self.nav or not all(n.hideable and n.href != "/" for n in self.nav):
+            return ()
+        return tuple(n.ui_key for n in self.nav)
 
     @property
     def templates_dir(self) -> Path | None:

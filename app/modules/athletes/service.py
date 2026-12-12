@@ -236,7 +236,8 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         "sex": a.sex,
         "status": a.status,
         "joined_date": _iso(a.joined_date),
-        "disciplines": sorted(d.id for d in a.disciplines),
+        # Switched-off disciplines stay linked but are not part of what forms edit.
+        "disciplines": sorted(d.id for d in a.disciplines if d.is_active),
         "weight_class_target": a.weight_class_target,
         "member_club": a.member_club_id,
         "photo": {"full": a.photo_key, "thumb": a.photo_thumb_key} if a.photo_key else None,
@@ -348,6 +349,7 @@ class AgeGroupService:
                 )
         if missing:
             self.session.flush()
+            self.session.info.pop(_AGE_CACHE, None)
 
     def list(self, *, active_only: bool = False) -> Sequence[AgeGroupDef]:
         self.ensure_defaults()
@@ -361,9 +363,20 @@ class AgeGroupService:
         request on the database session)."""
         cache: dict[str, tuple[AgeGroup, ...]] = self.session.info.setdefault(_AGE_CACHE, {})
         if self.ctx.club_id not in cache:
-            cache[self.ctx.club_id] = tuple(
-                AgeGroup(r.code or r.id, r.min_age, r.max_age, r.name)
-                for r in self.list(active_only=True)
+            # Read only: a club that has not opened Administration -> Age groups yet has
+            # no rows and uses the built-in groups. Rows are created on that admin page,
+            # never while an ordinary page is being rendered.
+            rows = self.repo.list(
+                self.repo.query().order_by(AgeGroupDef.sort_order, AgeGroupDef.min_age)
+            )
+            cache[self.ctx.club_id] = (
+                tuple(
+                    AgeGroup(r.code or r.id, r.min_age, r.max_age, r.name)
+                    for r in rows
+                    if r.is_active
+                )
+                if rows
+                else AGE_GROUPS
             )
         return cache[self.ctx.club_id]
 
@@ -928,8 +941,13 @@ class AthleteService:
             if f == "weight_kg":
                 continue
             if f == "disciplines":
-                old = sorted(d.id for d in a.disciplines)
-                a.disciplines = self.disciplines.by_ids(v or [])
+                old = sorted(d.id for d in a.disciplines if d.is_active)
+                chosen = list(self.disciplines.by_ids(v or []))
+                picked = {d.id for d in chosen}
+                # Forms offer only active disciplines: links to switched-off ones are
+                # kept, so switching a discipline on again restores them.
+                kept = [d for d in a.disciplines if not d.is_active and d.id not in picked]
+                a.disciplines = [*chosen, *kept]
                 if a.id and old != sorted(v or []):
                     record(
                         self.session,

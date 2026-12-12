@@ -14,6 +14,7 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.ui import module_hidden
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
@@ -186,6 +187,7 @@ def _sections(db: Session, ctx: ClubContext, perms: Any, t: Tournament) -> list[
         for module, item in registry.extensions(TOURNAMENT_SECTION)
         if isinstance(item, TournamentSection)
         and access.is_enabled(module, ctx.actor.role)
+        and not module_hidden(db, ctx.actor, module)  # hidden by the administrator
         and perms.can_read(item.resource)
     ]
     return sorted(out, key=lambda x: x[0].order)

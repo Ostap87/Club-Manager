@@ -40,6 +40,13 @@ coaches. If a coach needs more, the administrator turns it on for that coach.
 
 - **A hidden menu entry** answers 404 on its pages and on its API (`/api/v1/<section>`),
   including direct links and CSV export.
+- **A section with all its menu entries hidden** is switched off for that coach as a
+  whole: every route of the module wherever it lives (for example insurance records
+  under `/athletes/{id}/insurance`), its dashboard widgets, its part of the athlete
+  profile and printable sheet, and its icon in the top bar.
+- Athlete photos stay reachable when "Спортсмени" is hidden, because attendance,
+  memberships and teams show them. Links to an athlete's page from those sections
+  answer 404 for that coach.
 - **A hidden filter** disappears from the page and is ignored when its parameter is
   passed by hand: in the list, the CSV export and `GET /api/v1/athletes`.
 - **A hidden list tab** falls back to "Активні", in the web page and in
@@ -67,7 +74,8 @@ Both are for administrators only. Changes are recorded in the audit log (table
 ## Age groups
 
 **Administration → Вікові групи** lists the club's age groups. Each club starts with four
-built-in groups:
+built-in groups (they are saved for the club when an administrator first opens this page;
+until then the built-in ones are used as they are):
 
 - діти: 0–11;
 - юніори: 12–17;
@@ -102,9 +110,11 @@ everywhere:
 - forms and the report builder;
 - `GET /api/v1/disciplines`;
 - the `disciplines` field of `GET /api/v1/athletes/{id}`;
+- coach cards and data exchange packages;
 - filtering by it matches nobody.
 
-Athlete links and history are kept, so switching it on again restores everything.
+Athlete links and history are kept, also when the athlete is edited meanwhile, so
+switching it on again restores everything.
 Administrators still see switched-off disciplines in the admin tab and the API, so they
 can switch them back on.
 
@@ -123,4 +133,7 @@ Then enforce the element in the module:
 
 Menu entries become elements automatically, unless they set `NavItem(..., hideable=False)`.
 So do widgets that set a `label_key`. An element with `paths` is refused with 404 on
-those path prefixes.
+those path prefixes. A menu entry whose routes do not all live under its `href` lists
+the other prefixes in `NavItem(paths=...)`; `NavItem(allow=...)` takes regular
+expressions of paths that stay reachable. Use `app.core.ui.module_hidden(db, actor,
+module)` when showing another module's contribution on your page.
