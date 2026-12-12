@@ -1,0 +1,123 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "propose": "text-sky-600 dark:text-sky-400", "duplicate": "text-amber-600 dark:text-amber-400", "error": "text-rose-600 dark:text-rose-400"} %}
+{% set outcome_badges = {"create": "success", "propose": "accent", "duplicate": "warning", "error": "danger"} %}
+{% block title %}{{ _("athletes.import.title") }}{% endblock %}
+{% block heading %}{{ _("athletes.import.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.import.subtitle") }}</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-ghost" href="/athletes">{{ icon("users", "size-4") }}{{ _("nav.athletes") }}</a>
+<a class="btn btn-secondary" href="/athletes/import/template.csv" id="import-template">{{ icon("download", "size-4") }}{{ _("athletes.import.template") }}</a>
+{% endblock %}
+{% block content %}
+{% if report and report.committed %}
+<div class="card mb-6 p-5" role="status" id="import-done">
+  <p class="flex items-center gap-2 font-medium">{{ icon("check", "size-5 text-emerald-600") }}{{ _("athletes.import.done") }}</p>
+  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.import.done_summary", created=report.summary.create, proposed=report.summary.propose, skipped=report.summary.duplicate + report.summary.error) }}</p>
+  <div class="mt-4 flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="/athletes">{{ _("athletes.import.to_list") }}</a>
+    <a class="btn btn-secondary" href="/athletes/import">{{ _("athletes.import.again") }}</a>
+  </div>
+</div>
+{% endif %}
+
+{% if not report or report.committed %}
+<form class="card mb-6 p-5" method="post" action="/athletes/import" enctype="multipart/form-data" x-data="{ name: '' }">
+  {{ csrf() }}
+  <div class="grid gap-4 md:grid-cols-[1fr_auto_auto] md:items-end">
+    <div>
+      <span class="label">{{ _("athletes.import.file") }}</span>
+      <label class="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-ink-200 px-4 py-6 text-sm text-ink-500 transition hover:border-accent-400 hover:text-ink-700 dark:border-ink-700 dark:hover:text-ink-200"
+             @dragover.prevent @drop.prevent="$refs.file.files = $event.dataTransfer.files; name = $event.dataTransfer.files[0]?.name || ''">
+        {{ icon("upload", "size-6") }}
+        <span x-text="name || {{ _('athletes.import.drop')|tojson }}">{{ _("athletes.import.drop") }}</span>
+        <input x-ref="file" type="file" name="file" id="import-file" accept=".csv,text/csv" class="sr-only" required @change="name = $event.target.files[0]?.name || ''">
+      </label>
+      <p class="field-hint">{{ _("athletes.import.hint", kb=max_kb) }}</p>
+      {{ field_error(errors, "file") }}
+    </div>
+    {% if clubs %}
+    <div>
+      <label class="label" for="import-club">{{ _("athletes.import.default_club") }}</label>
+      <select class="input" id="import-club" name="default_club">
+        <option value="">{{ _("athletes.import.no_default_club") }}</option>
+        {% for c in clubs %}<option value="{{ c.id }}"{% if default_club == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <button class="btn btn-primary" type="submit" id="import-preview">{{ icon("search", "size-4") }}{{ _("athletes.import.preview") }}</button>
+  </div>
+  <details class="mt-4 text-sm">
+    <summary class="cursor-pointer text-ink-500 dark:text-ink-400">{{ _("athletes.import.columns_help") }}</summary>
+    <ul class="mt-2 flex flex-wrap gap-1.5">
+      {% for f in fields %}<li class="badge badge-muted">{{ _("athletes.field.current_weight" if f == "weight_kg" else "athletes.field." ~ f) }}</li>{% endfor %}
+    </ul>
+    <p class="mt-2 text-ink-500 dark:text-ink-400">{{ _("athletes.import.format_help") }}</p>
+  </details>
+</form>
+{% endif %}
+
+{% if report and not report.committed %}
+{% set s = report.summary %}
+<div class="mb-4 grid gap-3 sm:grid-cols-4" id="import-summary">
+  {% for k in ["create", "propose", "duplicate", "error"] %}
+  <div class="card p-4">
+    <p class="text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.import.outcome." ~ k) }}</p>
+    <p class="mt-1 text-2xl font-semibold {{ outcome_colors[k] }}" data-count="{{ k }}">{{ s[k] }}</p>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card mb-4 p-4">
+  <p class="mb-2 text-sm font-medium">{{ _("athletes.import.mapping") }}</p>
+  <ul class="flex flex-wrap gap-1.5 text-xs">
+    {% for c in report.columns %}
+    <li class="badge {% if c.field and c.allowed %}badge-success{% elif c.field %}badge-warning{% else %}badge-muted{% endif %}" title="{% if c.field and not c.allowed %}{{ _('athletes.import.column_denied') }}{% elif not c.field %}{{ _('athletes.import.column_ignored') }}{% endif %}">
+      {{ c.header or "?" }}{% if c.field %} → {{ _("athletes.field.current_weight" if c.field == "weight_kg" else "athletes.field." ~ c.field) }}{% else %} · {{ _("athletes.import.ignored") }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="card mb-4 overflow-x-auto">
+  <table class="table w-full" id="import-rows">
+    <thead><tr>
+      <th class="w-16">{{ _("athletes.import.line") }}</th>
+      <th>{{ _("athletes.field.full_name") }}</th>
+      <th>{{ _("athletes.field.birth_date") }}</th>
+      <th>{{ _("athletes.import.result") }}</th>
+    </tr></thead>
+    <tbody>
+    {% for r in report.rows %}
+    <tr data-outcome="{{ r.outcome }}">
+      <td class="tabular-nums text-ink-500">{{ r.line }}</td>
+      <td class="font-medium">{{ r.name or "—" }}</td>
+      <td class="tabular-nums">{{ r.birth_display or "—" }}</td>
+      <td>
+        <span class="badge badge-{{ outcome_badges[r.outcome] }}">{{ _("athletes.import.outcome." ~ r.outcome) }}</span>
+        {% if r.errors %}
+        <ul class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+          {% for f, key in r.errors.items() %}<li>{% if f != "file" and f != "__all__" %}{{ _("athletes.field.current_weight" if f == "weight_kg" else "athletes.field." ~ f) }}: {% endif %}{{ _(key) }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="py-8 text-center text-ink-500">{{ _("athletes.import.no_rows") }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form method="post" action="/athletes/import" class="flex flex-wrap items-center gap-3">
+  {{ csrf() }}
+  <input type="hidden" name="commit" value="1">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <input type="hidden" name="default_club" value="{{ default_club }}">
+  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s.propose) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("athletes.import.commit", n=s.create + s.propose) }}</button>
+  <a class="btn btn-ghost" href="/athletes/import">{{ _("common.cancel") }}</a>
+  {% if s.duplicate or s.error %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.import.skip_note") }}</p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

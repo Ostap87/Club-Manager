@@ -158,6 +158,7 @@
   "audit.action.approve": "Затвердження",
   "audit.action.reject": "Відхилення",
   "audit.action.export": "Експорт",
+  "audit.action.import": "Імпорт",
   "audit.action.backup": "Резервна копія",
   "entity.user": "Користувач",
   "entity.user_club": "Членство в клубі",
