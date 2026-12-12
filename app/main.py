@@ -12,6 +12,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core import i18n
@@ -27,6 +29,7 @@ from app.core.auth.deps import (
     require_auth,
     verify_csrf,
 )
+from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
 from app.core.changes import router as changes_router
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     init_db(settings.db_url)
     configure_storage(settings)
+    configure_backups(settings)
     install_audit_hooks()
     install_event_hooks()
     bus.clear()
@@ -84,7 +88,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for spec in registry.all():
             if spec.on_startup:
                 spec.on_startup()
+        backup_scheduler = start_backup_scheduler(settings)
         yield
+        stop_backup_scheduler(backup_scheduler)
 
     app = FastAPI(
         title="Garda Club Manager API",
@@ -98,6 +104,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/healthz", include_in_schema=False)
+    def healthz() -> JSONResponse:
+        """Liveness/readiness for Docker HEALTHCHECK: no auth, no data, one trivial query."""
+        try:
+            with get_db().session() as s:
+                s.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            return JSONResponse({"status": "error"}, status_code=503)
+        return JSONResponse({"status": "ok"})
 
     app.include_router(auth_router.web)
     app.include_router(auth_router.api)

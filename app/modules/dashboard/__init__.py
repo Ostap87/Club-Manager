@@ -29,5 +29,12 @@ module = ModuleSpec(
             admin_only=True,
             order=910,
         ),
+        DashboardWidget(
+            key="last_backup",
+            template="dashboard/_backup.html",
+            context=widgets.last_backup,
+            admin_only=True,
+            order=920,
+        ),
     ],
 )

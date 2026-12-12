@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.backup import current_health
 from app.core.context import ClubContext
 from app.core.models import AuditLog, Role, User, UserClub
 
@@ -34,3 +35,7 @@ def team(db: Session, ctx: ClubContext) -> dict[str, Any]:
         ).all()
     )
     return {"admins": counts.get(Role.ADMIN.value, 0), "coaches": counts.get(Role.COACH.value, 0)}
+
+
+def last_backup(_db: Session, _ctx: ClubContext) -> dict[str, Any]:
+    return {"health": current_health()}

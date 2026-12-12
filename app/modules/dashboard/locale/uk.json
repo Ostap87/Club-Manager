@@ -8,5 +8,6 @@
   "dashboard.no_changes": "Змін ще немає.",
   "dashboard.team": "Команда",
   "dashboard.admins": "Адміністратори",
-  "dashboard.coaches": "Тренери"
+  "dashboard.coaches": "Тренери",
+  "dashboard.last_backup": "Остання резервна копія"
 }

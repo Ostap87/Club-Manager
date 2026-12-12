@@ -1,0 +1,25 @@
+# Caddy reverse proxy with automatic HTTPS (Let's Encrypt). Used by the `https` compose
+# profile; see docs/deployment.md. Set GARDA_DOMAIN in .env (a DNS name pointing at
+# this server). To receive certificate expiry notices add a global block with `email`.
+
+{$GARDA_DOMAIN} {
+	encode zstd gzip
+
+	# Uploads are limited by the app (GARDA_MAX_UPLOAD_MB); keep a sane cap here too.
+	request_body {
+		max_size 25MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	reverse_proxy app:8000 {
+		health_uri /healthz
+	}
+}

@@ -1,0 +1,119 @@
+"""Backups admin API/UI (RBAC, download safety, audit) and the health endpoint."""
+
+from __future__ import annotations
+
+import zipfile
+from io import BytesIO
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.models import AuditLog
+from tests.conftest import page_csrf
+
+
+def create(client: TestClient) -> str:
+    r = client.post("/api/v1/admin/backups")
+    assert r.status_code == 201, r.text
+    name: str = r.json()["name"]
+    return name
+
+
+def test_healthz_without_auth(client: TestClient) -> None:
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_admin_lists_creates_and_downloads(admin_client: TestClient, db: Session) -> None:
+    r = admin_client.get("/api/v1/admin/backups")
+    assert r.status_code == 200
+    assert r.json()["status"]["level"] == "never"
+    assert r.json()["backups"] == []
+
+    name = create(admin_client)
+
+    body = admin_client.get("/api/v1/admin/backups").json()
+    assert body["status"]["level"] == "ok"
+    assert body["status"]["file"] == name
+    assert [b["name"] for b in body["backups"]] == [name]
+
+    for url in (f"/api/v1/admin/backups/{name}/download", f"/admin/backups/{name}/download"):
+        d = admin_client.get(url)
+        assert d.status_code == 200
+        assert d.headers["content-type"] == "application/zip"
+        assert name in d.headers["content-disposition"]
+        with zipfile.ZipFile(BytesIO(d.content)) as zf:
+            assert {"garda.db", "manifest.json"} <= set(zf.namelist())
+
+    events = db.scalars(select(AuditLog.summary).where(AuditLog.action == "backup")).all()
+    assert sorted(events) == ["created", "downloaded", "downloaded"]
+
+
+def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
+    page = admin_client.get("/admin/backups")
+    assert page.status_code == 200
+    assert 'action="/admin/backups"' in page.text
+    assert "/admin/backups" in admin_client.get("/admin/users").text  # tab is shown
+
+    token = page_csrf(admin_client, "/admin/backups")
+    r = admin_client.post("/admin/backups", data={"csrf_token": token}, follow_redirects=False)
+    assert r.status_code == 303
+    page = admin_client.get("/admin/backups")
+    assert "garda-backup-" in page.text
+    assert "/download" in page.text
+
+
+def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: TestClient) -> None:
+    assert 'href="/admin/backups"' in admin_client.get("/").text
+    assert 'href="/admin/backups"' not in coach_client.get("/").text
+
+
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("get", "/api/v1/admin/backups"),
+        ("post", "/api/v1/admin/backups"),
+        ("get", "/api/v1/admin/backups/garda-backup-20260101-030000.zip/download"),
+        ("get", "/admin/backups"),
+        ("get", "/admin/backups/garda-backup-20260101-030000.zip/download"),
+    ],
+)
+def test_coach_is_forbidden(coach_client: TestClient, method: str, url: str) -> None:
+    r = getattr(coach_client, method)(url)
+    assert r.status_code == 403
+
+
+def test_anonymous_is_rejected(client: TestClient) -> None:
+    assert client.get("/api/v1/admin/backups").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "..%2F..%2Fgarda.db",
+        "..%2Fgarda.db",
+        "garda.db",
+        ".secret_key",
+        "status.json",
+        "garda-backup-20260101-030000.zip.part",
+        "..%5C..%5Cgarda.db",
+        "garda-backup-29991399-999999.zip",
+    ],
+)
+def test_download_rejects_traversal_and_unknown_files(
+    admin_client: TestClient, settings: Settings, name: str
+) -> None:
+    create(admin_client)
+    (settings.backups_dir / "garda-backup-20260101-030000.zip.part").write_bytes(b"x")
+    for prefix in ("/api/v1/admin/backups", "/admin/backups"):
+        r = admin_client.get(f"{prefix}/{name}/download")
+        assert r.status_code == 404, (prefix, name)
+
+
+def test_download_of_missing_backup_is_404(admin_client: TestClient) -> None:
+    r = admin_client.get("/api/v1/admin/backups/garda-backup-20260101-030000.zip/download")
+    assert r.status_code == 404

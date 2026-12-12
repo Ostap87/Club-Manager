@@ -1,0 +1,47 @@
+# Garda Club Manager. See docs/deployment.md.
+#
+#   cp .env.example .env            # then edit it
+#   docker compose up -d            # app on http://<host>:8000 (published image)
+#   docker compose --profile https up -d   # + Caddy with automatic HTTPS (VPS)
+#
+# Build from a source checkout instead of pulling:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# Everything the app stores lives in ./data (mounted at /data): back up / move that folder.
+
+services:
+  app:
+    image: ${GARDA_IMAGE:-ghcr.io/ostap87/club-manager:latest}
+    # Run as the owner of ./data (Synology: the DSM user's UID/GID). No rebuild needed.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    env_file: .env
+    environment:
+      # Always the volume inside the container, whatever .env says for local runs.
+      GARDA_DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    ports:
+      # On a VPS behind Caddy set APP_PORT=127.0.0.1:8000 so the app is not public.
+      - "${APP_PORT:-8000}:8000"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    depends_on:
+      - app
+    environment:
+      GARDA_DOMAIN: ${GARDA_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

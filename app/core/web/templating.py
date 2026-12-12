@@ -137,6 +137,7 @@ CORE_ADMIN_TABS = [
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40),
+    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90),
 ]
 
