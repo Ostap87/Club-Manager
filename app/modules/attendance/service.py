@@ -358,6 +358,8 @@ class AttendanceService:
             s.note = data["note"]
         current = {m.athlete_id: m for m in s.marks}
         changes: dict[str, list[Any]] = {}
+        if existing is None and s.start_time is not None:
+            changes["start_time"] = [None, s.start_time.strftime("%H:%M")]
         for aid, status in dict(data.get("marks") or {}).items():
             mark = current.get(aid)
             if mark is None:

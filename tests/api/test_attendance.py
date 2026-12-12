@@ -39,6 +39,27 @@ def _session(
     return dict(r.json())
 
 
+def test_session_with_start_time_is_audited(admin_client: TestClient, db: Session) -> None:
+    """Regression: the core audit serialiser cannot encode ``time`` values."""
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Ранковий", home)
+    body = {
+        "member_club_id": home,
+        "held_on": TODAY.isoformat(),
+        "start_time": "18:30",
+        "marks": [{"athlete_id": a1, "status": "present"}],
+    }
+    r = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert r.status_code == 201, r.text
+    assert r.json()["start_time"] == "18:30:00"
+    changes = db.scalars(
+        select(AuditLog.changes).where(
+            AuditLog.entity_type == "attendance_session", AuditLog.entity_id == r.json()["id"]
+        )
+    ).all()
+    assert any(c and c.get("start_time") == [None, "18:30"] for c in changes)
+
+
 def test_record_and_reopen_session(admin_client: TestClient, db: Session) -> None:
     events: list[AttendanceRecorded] = []
     bus.subscribe(AttendanceRecorded, events.append)

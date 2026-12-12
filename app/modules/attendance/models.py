@@ -21,6 +21,9 @@ class AttendanceSession(BusinessModel, Base):
     """One training of a member club on a date (optionally per discipline and start time)."""
 
     __tablename__ = "attendance_session"
+    # The core audit serialiser handles date/datetime but not ``time``; the start time is
+    # recorded as "HH:MM" by AttendanceService.apply instead (it is set on creation only).
+    __audit_exclude__ = frozenset({"start_time"})
     __table_args__ = (
         Index("ix_attendance_session_club_date", "club_id", "held_on"),
         Index("ix_attendance_session_member_club_date", "member_club_id", "held_on"),
