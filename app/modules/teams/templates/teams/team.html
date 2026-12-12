@@ -13,6 +13,16 @@
   </table>
 </div>
 {%- endmacro %}
+{% macro staff_fields(s, prefix) -%}
+<div><label class="label" for="{{ prefix }}-role">{{ _("teams.field.role") }}</label>
+  <select class="input" id="{{ prefix }}-role" name="role">{% for r in staff_roles %}<option value="{{ r }}"{% if s and s.role == r %} selected{% endif %}>{{ _("teams.staff_role." ~ r) }}</option>{% endfor %}</select></div>
+<div><label class="label" for="{{ prefix }}-user">{{ _("teams.staff.user") }}</label>
+  <select class="input" id="{{ prefix }}-user" name="user_id"><option value="">—</option>{% for u in staff_users %}<option value="{{ u.id }}"{% if s and s.user_id == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}</select></div>
+<div><label class="label" for="{{ prefix }}-name">{{ _("teams.staff.or_name") }}</label><input class="input{% if not s and errors.name %} input-invalid{% endif %}" id="{{ prefix }}-name" name="name" maxlength="200" value="{{ s.name or '' if s else '' }}">{% if not s %}{{ field_error(errors, "name") }}{% endif %}</div>
+<div><label class="label" for="{{ prefix }}-phone">{{ _("teams.field.phone") }}</label><input class="input" type="tel" id="{{ prefix }}-phone" name="phone" maxlength="40" value="{{ s.phone or '' if s else '' }}"></div>
+<div><label class="label" for="{{ prefix }}-notes">{{ _("teams.field.notes") }}</label><input class="input" id="{{ prefix }}-notes" name="notes" maxlength="1000" value="{{ s.notes or '' if s else '' }}"></div>
+<label class="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" class="size-4" name="travels" value="1"{% if not s or s.travels %} checked{% endif %}>{{ _("teams.field.travels") }}</label>
+{%- endmacro %}
 
 {% macro leg_fields(x, prefix) -%}
 {% set leg = x.leg if x else none %}
@@ -136,6 +146,16 @@
       {% if not s.travels %}<span class="badge badge-muted">{{ _("teams.field.travels") }}: {{ _("common.no") }}</span>{% endif %}
       {% if s.notes %}<span class="text-sm text-ink-500">{{ s.notes }}</span>{% endif %}
       {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/staff/{{ s.id }}/delete" class="ml-auto" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost px-2 py-1" type="submit" aria-label="{{ _('teams.remove') }}: {{ staff_names[s.id] }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
+      {% if can_write and not team.deleted_at %}
+      <details class="w-full" data-staff-edit>
+        <summary class="btn btn-ghost btn-sm w-fit cursor-pointer">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</summary>
+        <form method="post" action="/teams/{{ team.id }}/staff/{{ s.id }}" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 sm:grid-cols-2 lg:grid-cols-3 dark:bg-white/[0.03]">
+          {{ csrf() }}
+          {{ staff_fields(s, "s-" ~ s.id) }}
+          <div><button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+        </form>
+      </details>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -145,14 +165,7 @@
     <summary class="btn btn-secondary w-fit cursor-pointer">{{ icon("plus", "size-4") }}{{ _("teams.staff.add") }}</summary>
     <form method="post" action="/teams/{{ team.id }}/staff" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {{ csrf() }}
-      <div><label class="label" for="s-role">{{ _("teams.field.role") }}</label>
-        <select class="input" id="s-role" name="role">{% for r in staff_roles %}<option value="{{ r }}">{{ _("teams.staff_role." ~ r) }}</option>{% endfor %}</select></div>
-      <div><label class="label" for="s-user">{{ _("teams.staff.user") }}</label>
-        <select class="input" id="s-user" name="user_id"><option value="">—</option>{% for u in staff_users %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></div>
-      <div><label class="label" for="s-name">{{ _("teams.staff.or_name") }}</label><input class="input{% if errors.name %} input-invalid{% endif %}" id="s-name" name="name" maxlength="200">{{ field_error(errors, "name") }}</div>
-      <div><label class="label" for="s-phone">{{ _("teams.field.phone") }}</label><input class="input" type="tel" id="s-phone" name="phone" maxlength="40"></div>
-      <div><label class="label" for="s-notes">{{ _("teams.field.notes") }}</label><input class="input" id="s-notes" name="notes" maxlength="1000"></div>
-      <label class="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" class="size-4" name="travels" value="1" checked>{{ _("teams.field.travels") }}</label>
+      {{ staff_fields(none, "s") }}
       <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("teams.staff.add") }}</button></div>
     </form>
   </details>

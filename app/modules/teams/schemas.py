@@ -75,6 +75,15 @@ class StaffIn(BaseModel):
     notes: str | None = None
 
 
+class StaffPatch(BaseModel):
+    user_id: str | None = None
+    name: str | None = None
+    role: str | None = None
+    travels: bool | None = None
+    phone: str | None = None
+    notes: str | None = None
+
+
 class StaffOut(BaseModel):
     id: str
     user_id: str | None
@@ -96,6 +105,21 @@ class LegIn(BaseModel):
     map_url: str | None = None
     member_ids: list[str] = Field(default_factory=list)
     staff_ids: list[str] = Field(default_factory=list)
+
+
+class LegPatch(BaseModel):
+    """Only the fields sent are changed; ``member_ids`` / ``staff_ids`` replace the list."""
+
+    kind: str | None = None
+    title: str | None = None
+    place: str | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    transport: str | None = None
+    details: str | None = None
+    map_url: str | None = None
+    member_ids: list[str] | None = None
+    staff_ids: list[str] | None = None
 
 
 class LegOut(BaseModel):
