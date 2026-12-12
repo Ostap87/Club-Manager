@@ -9,6 +9,7 @@ from app.core.modules.registry import ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import HeaderBadgeProvider, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
+from app.modules.regalia.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.regalia.reports import EXTENSION
 from app.modules.regalia.router import api, header_badges, profile_context, timeline, web
 from app.modules.regalia.seed import seed
@@ -56,6 +57,7 @@ module = ModuleSpec(
             ),
         ],
         "report.extension": [EXTENSION],
+        "exchange.field_handler": [EXCHANGE_HANDLER],
         "athlete.profile_section": [
             ProfileSection(
                 key="regalia",

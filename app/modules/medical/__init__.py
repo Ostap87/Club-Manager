@@ -8,6 +8,7 @@ from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, SHEET_SECTION, ProfileSection
 from app.modules.medical import widgets
 from app.modules.medical.events import MedicalCertExpiring
+from app.modules.medical.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.medical.handlers import MedicalChangeHandler
 from app.modules.medical.jobs import daily_check
 from app.modules.medical.reports import EXTENSION
@@ -50,6 +51,7 @@ module = ModuleSpec(
         ],
         "change.handler": [MedicalChangeHandler()],
         "report.extension": [EXTENSION],
+        "exchange.field_handler": [EXCHANGE_HANDLER],
         SHEET_SECTION: [SHEET],
         PROFILE_SECTION: [
             ProfileSection(

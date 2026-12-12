@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
+from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
@@ -84,5 +85,6 @@ module = ModuleSpec(
     extensions={
         "change.handler": [AthleteChangeHandler(), WeightChangeHandler()],
         "report.dataset": [DATASET],
+        "exchange.field_handler": EXCHANGE_HANDLERS,
     },
 )

@@ -24,6 +24,7 @@ DEFAULT_MODULES = [
     "app.modules.medical",
     "app.modules.profiles",
     "app.modules.notifications",
+    "app.modules.exchange",
 ]
 
 
