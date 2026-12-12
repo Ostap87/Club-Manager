@@ -1,0 +1,92 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "telegram_hub/_status.html" import post_status, error_text with context %}
+{% block title %}{{ chat.title or chat.chat_id }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/telegram/chats">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.section.chats") }}</a>{% endblock %}
+{% block heading %}{{ chat.title or chat.chat_id }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.kind." ~ chat.kind) }}{% if chat.username %} · @{{ chat.username }}{% endif %} · {{ _("telegram_hub.chat_status." ~ chat.status) }}</p>{% endblock %}
+{% block content %}
+<div class="mb-6 flex flex-wrap gap-2" data-chat-actions>
+  {% if can_post %}<a class="btn btn-primary" href="/telegram/posts/new?chat={{ chat.id }}" data-compose>{{ icon("pencil", "size-4") }}{{ _("telegram_hub.compose") }}</a>{% endif %}
+  {% if hub_admin and chat.status == "pending" %}
+  <form method="post" action="/telegram/chats/{{ chat.id }}/confirm">{{ csrf() }}<button class="btn btn-primary" type="submit" data-confirm-chat>{{ icon("check", "size-4") }}{{ _("telegram_hub.chat.confirm") }}</button></form>
+  {% endif %}
+  {% if hub_admin %}
+  <form method="post" action="/telegram/chats/{{ chat.id }}/check">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("telegram_hub.chat.check") }}</button></form>
+  {% endif %}
+  {% if can_post and chat.kind != "channel" or hub_admin %}
+  <form method="post" action="/telegram/chats/{{ chat.id }}/invite">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("user-plus", "size-4") }}{{ _("telegram_hub.chat.invite") }}</button></form>
+  {% endif %}
+  {% if team %}<a class="btn btn-secondary" href="/telegram/teams/{{ team.id }}">{{ icon("trophy", "size-4") }}{{ team.name }}</a>{% endif %}
+</div>
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+  <section class="card p-5" aria-labelledby="posts-h">
+    <h2 id="posts-h" class="card-title mb-4">{{ icon("send", "size-5") }}{{ _("telegram_hub.section.posts") }}</h2>
+    {% if posts %}
+    <ul class="divide-y divide-black/5 dark:divide-white/8">
+      {% for p in posts %}
+      <li class="py-3" data-post="{{ p.id }}">
+        <a class="flex flex-wrap items-center gap-2" href="/telegram/posts/{{ p.id }}">
+          {{ post_status(p) }}
+          <span class="text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }} · {{ authors.get(p.author_user_id, "") }}</span>
+        </a>
+        <p class="mt-1 line-clamp-2 text-sm">{{ plain(p.text) or (_("telegram_hub.media." ~ p.media_kind) if p.media_kind else "") }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.posts.empty") }}</p>
+    {% endif %}
+    {% if group_messages %}
+    <h3 class="mt-6 mb-2 font-semibold">{{ _("telegram_hub.chat.messages") }}</h3>
+    <ul class="grid gap-2 text-sm" data-group-messages>
+      {% for m in group_messages %}<li><span class="text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(m.created_at) }} · {{ m.sender_name }}</span><p class="whitespace-pre-wrap break-words">{{ m.text }}</p></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <aside class="grid content-start gap-6">
+    <section class="card p-5" aria-labelledby="info-h">
+      <h2 id="info-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("telegram_hub.chat.info") }}</h2>
+      <dl class="grid gap-2 text-sm">
+        <div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.bot_status") }}</dt><dd>{{ _("telegram_hub.bot_status." ~ chat.bot_status) if chat.bot_status else "—" }}</dd></div>
+        <div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.can_post") }}</dt><dd>{% if chat.checked_at %}{{ _("common.yes") if chat.can_post else _("common.no") }} · {{ fmt_dt(chat.checked_at) }}{% else %}{{ _("telegram_hub.chat.not_checked") }}{% endif %}</dd></div>
+        {% if chat.last_error %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.error") }}</dt><dd class="text-rose-600 dark:text-rose-400">{{ error_text(chat.last_error) }}</dd></div>{% endif %}
+        {% if chat.invite_link %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.invite_link") }}</dt><dd class="break-all" data-invite-link>{{ chat.invite_link }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% if hub_admin %}
+    <section class="card p-5" aria-labelledby="set-h">
+      <h2 id="set-h" class="card-title mb-3">{{ icon("key", "size-5") }}{{ _("telegram_hub.chat.settings") }}</h2>
+      <form method="post" action="/telegram/chats/{{ chat.id }}" class="grid gap-3" data-chat-settings>
+        {{ csrf() }}
+        <fieldset class="grid gap-1">
+          <legend class="label">{{ _("telegram_hub.chat.posters") }}</legend>
+          {% for r in roles %}<label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="post_roles" value="{{ r }}"{% if r in (chat.post_roles or []) %} checked{% endif %}>{{ _("telegram_hub.chat.all." ~ r) }}</label>{% endfor %}
+          {% for u in users %}<label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="post_user_ids" value="{{ u.id }}"{% if u.id in (chat.post_user_ids or []) %} checked{% endif %}>{{ u.display_name }}</label>{% endfor %}
+          <p class="field-hint">{{ _("telegram_hub.chat.posters_hint") }}</p>
+        </fieldset>
+        {% if teams %}
+        <div>
+          <label class="label" for="f-team">{{ _("telegram_hub.chat.team") }}</label>
+          <select class="input" id="f-team" name="team_id">
+            <option value="">—</option>
+            {% for t in teams %}<option value="{{ t.id }}"{% if t.id == chat.team_id %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors or {}, "team_id") }}
+        </div>
+        {% endif %}
+        {% if chat.kind != "channel" %}
+        <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="store_messages" value="1"{% if chat.store_messages %} checked{% endif %}>{{ _("telegram_hub.chat.store_messages") }}</label>
+        <p class="field-hint">{{ _("telegram_hub.chat.store_hint") }}</p>
+        {% endif %}
+        <div><button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+      </form>
+      <form method="post" action="/telegram/chats/{{ chat.id }}/remove" class="mt-4" data-confirm="{{ _('telegram_hub.chat.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("telegram_hub.chat.remove") }}</button></form>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

@@ -29,6 +29,7 @@ DEFAULT_MODULES = [
     "app.modules.helpers",
     "app.modules.storage_monitor",
     "app.modules.cloud",
+    "app.modules.telegram_hub",
 ]
 
 

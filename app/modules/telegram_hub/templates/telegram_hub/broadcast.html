@@ -1,0 +1,22 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% block title %}{{ _("telegram_hub.broadcast.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/telegram/broadcasts">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.section.broadcasts") }}</a>{% endblock %}
+{% block heading %}{{ _("telegram_hub.broadcast.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ fmt_dt(b.created_at) }} · {{ author or "—" }}{% if b.selection.get("kind") %} · {{ _("telegram_hub.selection." ~ b.selection.kind) }}{% endif %}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+  <section class="card p-5" aria-labelledby="rc-h">
+    <h2 id="rc-h" class="card-title mb-3">{{ icon("users", "size-5") }}{{ _("telegram_hub.broadcast.progress") }}</h2>
+    {% include "telegram_hub/_broadcast_progress.html" %}
+  </section>
+  <aside class="card content-start p-5" aria-labelledby="bt-h">
+    <h2 id="bt-h" class="card-title mb-3">{{ icon("document", "size-5") }}{{ _("telegram_hub.compose.text") }}</h2>
+    <p class="whitespace-pre-wrap break-words text-sm">{{ plain(b.text) }}</p>
+    {% if hub_write and b.status in ("queued", "sending") %}
+    <form method="post" action="/telegram/broadcasts/{{ b.id }}/cancel" class="mt-4" data-confirm="{{ _('telegram_hub.broadcast.cancel_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit" data-cancel-broadcast>{{ icon("x", "size-4") }}{{ _("telegram_hub.broadcast.cancel") }}</button></form>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

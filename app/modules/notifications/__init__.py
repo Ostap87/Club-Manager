@@ -14,10 +14,12 @@ from app.core.modules.registry import (
     TopbarItem,
 )
 from app.core.rbac.permissions import Resource
+from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER
 from app.modules.notifications.jobs import JOBS, on_startup
 from app.modules.notifications.router import ME_TAB, PROFILE_TAB, api, web
 from app.modules.notifications.seed import seed
 from app.modules.notifications.service import NOTIFICATION, unread_for
+from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
 from app.modules.notifications.widgets import upcoming
 
 module = ModuleSpec(
@@ -48,6 +50,8 @@ module = ModuleSpec(
     seed=seed,
     extensions={
         JOB_EXTENSION_POINT: JOBS,
+        # The single getUpdates consumer hands every bot update to these handlers.
+        TELEGRAM_UPDATE_HANDLER: [NOTIFICATIONS_HANDLER],
         PROFILE_TAB: [ME_TAB],
         # Bell with the unread in-app count next to the user card.
         TOPBAR_EXTENSION_POINT: [

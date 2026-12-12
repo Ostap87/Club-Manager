@@ -155,8 +155,13 @@ class TelegramChannel:
         ok, _, _ = self._call("sendMessage", {"chat_id": chat_id, "text": text})
         return ok
 
-    def get_updates(self, offset: int | None) -> tuple[list[dict[str, Any]], str | None]:
-        payload: dict[str, Any] = {"timeout": 0, "allowed_updates": ["message", "channel_post"]}
+    def get_updates(
+        self, offset: int | None, allowed: list[str] | None = None
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        payload: dict[str, Any] = {
+            "timeout": 0,
+            "allowed_updates": allowed or ["message", "channel_post"],
+        }
         if offset is not None:
             payload["offset"] = offset
         ok, result, error = self._call("getUpdates", payload)

@@ -1,0 +1,183 @@
+# Telegram: channels, conversations and broadcasts
+
+The **Telegram** module (`telegram_hub`, menu "Telegram") uses the bot of the
+notifications module. It covers three things:
+
+- **posts** to the club's channels and groups;
+- **private conversations** with the bot, linked to athletes, guardians, helpers or users;
+- **broadcasts** to people whose Telegram is linked to the club.
+
+It needs the bot token from [notifications.md](notifications.md) (`SCM_NOTIFY_TELEGRAM_BOT_TOKEN`).
+Without a token, everything is queued and sent once the bot is configured.
+
+## Sections
+
+| Section | What it does |
+|---|---|
+| Розмови (`/telegram`) | Inbox of private chats with the bot: unread counts, search, reply as the bot, link to a person, received photos and files. |
+| Канали та групи (`/telegram/chats`) | Chats the bot is in: pending ones to confirm, rights of the bot (can post, pin, invite), who may post, team, storing group messages, invite link. |
+| Публікації (`/telegram/posts`) | History of posts with their status; new post with templates, a photo or document, "silent", "pin" and a scheduled time; edit and delete. |
+| Розсилки (`/telegram/broadcasts`) | Personal messages from the bot to a selection of people, with a preview, per-recipient status and cancel. |
+| Administration → Telegram | Bot check (`getMe`, webhook), chats and posting rights, who sees unlinked conversations, editable templates, limits. |
+
+The dashboard widget "Нові повідомлення в Telegram" shows unread conversations and
+chats waiting for confirmation.
+
+A team page has a Telegram section (`/telegram/teams/<id>`):
+
+- send the roster and logistics to the team's group;
+- create an invite link (`createChatInviteLink`).
+
+## Adding a channel or group
+
+1. Add the bot to the chat. In a channel, make it an administrator with the right to post.
+   In a group, it can be a member, or an administrator to pin messages and create invite
+   links.
+2. Within a minute the chat appears in "Канали та групи" as **Чекає підтвердження**.
+   An administrator opens it and presses **Підтвердити чат**. Only confirmed chats get posts.
+3. Alternatively, an administrator can add a chat by `@username`, a `t.me` link or its
+   numeric id. The background job checks the bot's rights with `getChat` and
+   `getChatMember`.
+
+In a chat's settings, the administrator chooses:
+
+- **who may post:** administrators always; optionally all coaches and chosen users;
+- **the team** the group belongs to;
+- **store group messages:** off by default. Turn it on only if the members know the club
+  stores them.
+
+Removing the bot from the chat in Telegram marks the chat **Прибрано**. Adding it again
+puts the chat back to pending.
+
+## Which club a chat belongs to
+
+A chat the bot is added to, or an unknown person writing to the bot, belongs to:
+
+- the club of whoever added the bot or wrote, if their Telegram is linked in
+  notifications;
+- otherwise, the only club of the installation.
+
+In an installation with several clubs, an unknown person gets a message asking for a link
+code from their club.
+
+## Linking conversations
+
+A conversation is linked to a person in one of these ways:
+
+- **Automatically:** a user who linked Telegram in `/me/notifications` (their own
+  conversations are visible to administrators only).
+- **By code:** on the conversation page, "Пов'язати", or `POST /api/v1/telegram/link-codes`
+  gives a code `T…`. The person sends `/start T…` to the bot. A code works once, for 72 hours.
+- **By phone:** the person shares their own contact in the chat. It links only when the
+  number matches exactly one athlete, guardian (emergency phone) or helper.
+- **Manually:** a coach searches among the people they may see.
+
+`/stop` in the chat turns broadcasts off for that person; `/start` turns them on again.
+
+## Who sees what
+
+- Resource `telegram` in the permission matrix: `none`, `read` (view) or `write` (post,
+  reply, broadcast). There is no "propose" level. Deleting posts and the chat settings
+  are for administrators.
+- Conversations follow the existing visibility rules:
+  - athletes and guardians: only athletes the person may see, with `athlete.contacts` read;
+  - helpers: only the lists the person may see;
+  - users: administrators only.
+- Unlinked conversations are visible to administrators and to users chosen in
+  Administration → Telegram.
+- A coach sees only the chats they may post to, and only posts in those chats.
+
+## Consent
+
+Names, photos and results go into channels and groups only for athletes with **consent**
+(`consent_given` on the athlete; for a minor, the guardian's consent). This applies to:
+
+- the "Results" template;
+- the team roster and departure templates;
+- the choice of an athlete photo.
+
+Before posting, the composer names the athletes it left out.
+
+## Formatting and templates
+
+Posts use Telegram HTML: `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, `<pre>`, `<blockquote>` and
+`<a href="https://…">`. Any other tag is shown as text, and unbalanced tags are fixed.
+Values put into templates are escaped.
+
+There are five templates:
+
+- training cancelled;
+- training moved;
+- competition;
+- results;
+- team departure.
+
+Their texts are in `locale/uk.json` and can be changed in Administration → Telegram.
+In a template, `{field}` is replaced; a line whose fields are all empty is dropped.
+
+## Sending, limits and errors
+
+Web requests never call Telegram. The job `telegram_hub.send` runs every minute, and
+right after a post, reply or broadcast is saved. It:
+
+- sends scheduled posts at their time, queued posts, edits and deletes;
+- sends replies and broadcasts;
+- checks chats and creates invite links;
+- downloads received files.
+
+Limits and retries:
+
+- **Rate:** about 25 messages per second overall and 18 per minute to one group or
+  channel. A post over the group limit waits for the next run.
+- **429:** waits `retry_after`.
+- **Temporary errors:** retried after 1, 2, 5, 15, 30, 60 and 120 minutes, up to
+  `SCM_TELEGRAM_MAX_ATTEMPTS`.
+- **Permanent errors** (400, 403, 404, for example the bot was blocked) are not retried.
+  The post shows the error and a "Повторити" button.
+
+Received files:
+
+- They are stored in the storage area `telegram` and downloaded as attachments only, by
+  those who may see the conversation.
+- Files over `SCM_TELEGRAM_MAX_MEDIA_MB` (default 10 MB) are not downloaded.
+- Uploads to posts are limited by `SCM_TELEGRAM_MAX_UPLOAD_MB` (default 20 MB).
+
+Other behaviour:
+
+- **Dry run:** in `dev` and `test`, or with `SCM_NOTIFY_DRY_RUN=true`, nothing is sent and
+  messages are marked as sent.
+- **Disabled module:** when it is off for the club, the module does nothing: no pages, no
+  API, no sending, and incoming updates for the club are ignored.
+- **Token:** it is never written to logs or errors. Request URLs in `httpx` logs are
+  masked.
+- **Audit:** it records actions with counts and hashed chat ids only, never message texts
+  or chat ids.
+
+## Settings (`SCM_TELEGRAM_*`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCM_TELEGRAM_MAX_MEDIA_MB` | 10 | Largest received file that is stored |
+| `SCM_TELEGRAM_MAX_UPLOAD_MB` | 20 | Largest file attached to a post |
+| `SCM_TELEGRAM_PER_SECOND` | 25 | Messages per second overall |
+| `SCM_TELEGRAM_PER_GROUP_MINUTE` | 18 | Messages per minute to one group or channel |
+| `SCM_TELEGRAM_BATCH` | 200 | Rows handled per run |
+| `SCM_TELEGRAM_MAX_ATTEMPTS` | 6 | Attempts for temporary errors |
+| `SCM_TELEGRAM_LINK_CODE_HOURS` | 72 | Lifetime of a link code |
+| `SCM_TELEGRAM_TIMEOUT_SECONDS` | 20 | HTTP timeout of a Bot API call |
+
+## API
+
+Everything is under `/api/v1/telegram/`:
+
+- `chats`: GET, POST, PATCH, DELETE, plus `confirm`, `check` and `invite`;
+- `posts`: GET, POST, PATCH, DELETE and `retry`;
+- `templates/{key}/fill`;
+- `teams/{id}/roster`;
+- `conversations`: list, detail, `read`, `messages` and `link`;
+- `link-codes`;
+- `broadcasts`: `preview`, create, detail and `cancel`;
+- `status` and `status/check`;
+- `unread`.
+
+The same permissions apply as in the web pages.

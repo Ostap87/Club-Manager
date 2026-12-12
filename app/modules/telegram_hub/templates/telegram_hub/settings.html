@@ -1,0 +1,87 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf %}
+{% block title %}{{ _("telegram_hub.admin.tab") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<div class="grid gap-6">
+<section class="card p-5" aria-labelledby="bot-h" data-tg-admin-status>
+  <h2 id="bot-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("telegram_hub.admin.bot") }}</h2>
+  <ul class="grid gap-2 text-sm">
+    <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if bot_configured else 'badge-muted' }}">{{ icon("check" if bot_configured else "x", "size-3.5") }}</span>{{ _("telegram_hub.admin.token_ok") if bot_configured else _("telegram_hub.admin.token_off") }}</li>
+    {% if dry_run %}<li class="flex items-center gap-2"><span class="badge badge-muted">{{ icon("info", "size-3.5") }}</span>{{ _("telegram_hub.dry_run_note") }}</li>{% endif %}
+    {% if status %}
+    <li>{{ _("telegram_hub.admin.checked_at", when=status.get("checked_at", "")) }}</li>
+    {% if status.get("error") %}<li class="text-rose-600 dark:text-rose-400">{{ _(status.error) if status.error.startswith("telegram_hub.") else status.error }}</li>{% endif %}
+    {% if status.get("username") %}<li>{{ _("telegram_hub.admin.username") }}: @{{ status.username }}{% if bot_username and status.username != bot_username %} <span class="badge badge-warning">{{ _("telegram_hub.admin.username_mismatch") }}</span>{% endif %}</li>{% endif %}
+    {% if "webhook" in status %}<li>{{ _("telegram_hub.admin.webhook") }}: {% if status.webhook %}<span class="badge badge-danger">{{ _("telegram_hub.admin.webhook_set") }}</span>{% else %}<span class="badge badge-success">{{ _("telegram_hub.admin.webhook_none") }}</span>{% endif %}</li>{% endif %}
+    {% else %}
+    <li class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.admin.never_checked") }}</li>
+    {% endif %}
+  </ul>
+  <form method="post" action="/admin/telegram/status" class="mt-4">{{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("telegram_hub.admin.check") }}</button></form>
+  <p class="field-hint mt-2">{{ _("telegram_hub.admin.setup_hint") }}</p>
+</section>
+
+<section class="card p-5" aria-labelledby="ac-h">
+  <h2 id="ac-h" class="card-title mb-3">{{ icon("users", "size-5") }}{{ _("telegram_hub.section.chats") }}</h2>
+  {% if chats %}
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">{{ _("telegram_hub.chat.title") }}</th>
+        <th scope="col">{{ _("telegram_hub.chat.status") }}</th>
+        <th scope="col">{{ _("telegram_hub.chat.can_post") }}</th>
+        <th scope="col">{{ _("telegram_hub.chat.posters") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for c in chats %}
+        <tr>
+          <td><a class="text-accent-700 hover:underline dark:text-accent-300" href="/telegram/chats/{{ c.id }}">{{ c.title or c.chat_id }}</a></td>
+          <td>{{ _("telegram_hub.chat_status." ~ c.status) }}</td>
+          <td>{% if c.checked_at %}{{ _("common.yes") if c.can_post else _("common.no") }}{% else %}—{% endif %}</td>
+          <td>{{ _("telegram_hub.chat.admins") }}{% for r in (c.post_roles or []) %}, {{ _("telegram_hub.chat.all." ~ r) }}{% endfor %}{% for u in (c.post_user_ids or []) %}, {{ names.get(u, "—") }}{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chats.empty_admin") }}</p>
+  {% endif %}
+</section>
+
+<section class="card p-5" aria-labelledby="ul-h">
+  <h2 id="ul-h" class="card-title mb-2">{{ icon("eye-off", "size-5") }}{{ _("telegram_hub.admin.unlinked") }}</h2>
+  <p class="mb-3 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.admin.unlinked_intro") }}</p>
+  <form method="post" action="/admin/telegram/settings" class="grid gap-2">
+    {{ csrf() }}
+    {% for u in users %}<label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="unlinked_user_ids" value="{{ u.id }}"{% if u.id in unlinked %} checked{% endif %}>{{ u.display_name }}</label>{% endfor %}
+    <div><button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+  </form>
+</section>
+
+<section class="card p-5" aria-labelledby="tp-h">
+  <h2 id="tp-h" class="card-title mb-2">{{ icon("document", "size-5") }}{{ _("telegram_hub.compose.templates") }}</h2>
+  <p class="mb-3 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.admin.templates_intro") }}</p>
+  {% for key in templates %}
+  <details class="mb-2 rounded-xl border border-black/5 p-3 dark:border-white/10">
+    <summary class="cursor-pointer text-sm font-medium">{{ _("telegram_hub.tpl." ~ key ~ ".name") }}</summary>
+    <form method="post" action="/admin/telegram/templates/{{ key }}" class="mt-3 grid gap-2">
+      {{ csrf() }}
+      <label class="sr-only" for="tpl-{{ key }}">{{ _("telegram_hub.tpl." ~ key ~ ".name") }}</label>
+      <textarea class="input min-h-32 font-mono text-sm" id="tpl-{{ key }}" name="text" maxlength="4000">{{ template_texts[key] }}</textarea>
+      <p class="field-hint">{{ _("telegram_hub.tpl." ~ key ~ ".fields") }}</p>
+      <div><button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+    </form>
+  </details>
+  {% endfor %}
+</section>
+
+<section class="card p-5" aria-labelledby="lim-h">
+  <h2 id="lim-h" class="card-title mb-2">{{ icon("server", "size-5") }}{{ _("telegram_hub.admin.limits") }}</h2>
+  <p class="text-sm">{{ _("telegram_hub.admin.limits_text", media=hub.max_media_mb, upload=hub.max_upload_mb, rate=hub.per_second, group=hub.per_group_minute) }}</p>
+</section>
+</div>
+{% endblock %}
