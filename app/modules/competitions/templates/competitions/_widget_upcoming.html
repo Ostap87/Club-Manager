@@ -1,0 +1,24 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("calendar", "size-5") }}{{ _("competitions.widget.upcoming") }}</h2>
+  <a href="/tournaments" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+</div>
+{% if ctx.tournaments %}
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for row in ctx.tournaments %}
+  <li>
+    <a href="/tournaments/{{ row.t.id }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ row.t.name }}</span>
+        <span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(row.t.starts_on) }}{% if row.t.location %} · {{ row.t.location }}{% endif %}</span>
+      </span>
+      <span class="badge {% if row.days <= 7 %}badge-warning{% else %}badge-muted{% endif %} tabular-nums">{% if row.days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", row.days) }}{% endif %}</span>
+      <span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ row.n }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if ctx.more %}<p class="mt-2 text-xs text-ink-500">{{ _("competitions.widget.more", count=ctx.more) }}</p>{% endif %}
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("competitions.widget.none", days=ctx.days) }}</p>
+{% endif %}
