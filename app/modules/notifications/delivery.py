@@ -17,11 +17,13 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.context import Actor
 from app.core.db import utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
 from app.core.models import Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
+from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import member_club_coach
 from app.modules.notifications.channels import (
     EmailChannel,
@@ -44,7 +46,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
-from app.modules.notifications.rules import Item, due_items
+from app.modules.notifications.rules import KIND_RESOURCES, Item, due_items
 from app.modules.notifications.settings import NotifySettings
 
 log = logging.getLogger("garda.notifications")
@@ -134,6 +136,12 @@ def user_channels(pref: NotificationPref | None) -> list[tuple[str, str]]:
     return out
 
 
+def kind_readable(session: Session, club_id: str, user_id: str, role: Role, kind: str) -> bool:
+    """Whether the user's permission matrix lets them see what a ``kind`` reminder says."""
+    perms = PermissionService(session, Actor(user_id, None, club_id, role))
+    return all(perms.can_read(r) for r in KIND_RESOURCES.get(kind, ()))
+
+
 def user_recipients(session: Session, club_id: str, user_id: str, kind: str) -> list[Recipient]:
     role = member_role(session, club_id, user_id)
     if role is None:
@@ -141,7 +149,11 @@ def user_recipients(session: Session, club_id: str, user_id: str, kind: str) -> 
     pref = pref_of(session, user_id)
     if not wants(pref, kind):
         return []
-    clubs = coach_clubs(session, user_id) if role == Role.COACH else frozenset()
+    clubs: frozenset[str] = frozenset()
+    if role == Role.COACH:
+        if not kind_readable(session, club_id, user_id, role, kind):
+            return []
+        clubs = coach_clubs(session, user_id)
     return [
         Recipient(ch, addr or user_id, user_id=user_id, role=role, clubs=clubs)
         for ch, addr in user_channels(pref)

@@ -196,7 +196,7 @@ def _rule_form(
         rule=rule,
         v=values,
         errors=errors or {},
-        kinds=[k for k in KINDS],
+        kinds=svc.allowed_kinds(),
         clubs=svc.clubs(),
         disciplines=svc.disciplines(),
         destinations=svc.destinations(),

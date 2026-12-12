@@ -106,8 +106,8 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 `/api/v1/medical`.
 
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
-`MembershipExpiring` / `MedicalCertExpiring` once per item; it is not yet attached to a
-scheduler.
+`MembershipExpiring` / `MedicalCertExpiring` once per item. Both run daily through the core job scheduler
+(python -m app.cli jobs list, jobs run medical.daily_check).
 
 ## Printable athlete sheet
 

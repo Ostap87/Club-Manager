@@ -44,6 +44,20 @@ ATHLETE_KINDS = frozenset(
     }
 )
 
+# Kind -> RBAC resources a coach must be able to read to set up or receive it (the
+# permission matrix applies to reminders exactly as to the pages they summarize).
+_CORE = "athlete.core"
+KIND_RESOURCES: dict[str, tuple[str, ...]] = {
+    RuleKind.BIRTHDAY: (_CORE,),
+    RuleKind.TOURNAMENT_UPCOMING: ("tournament",),
+    RuleKind.MEDICAL_EXPIRING: (_CORE, "medical"),
+    RuleKind.INSURANCE_EXPIRING: (_CORE, "athlete.insurance"),
+    RuleKind.MEMBERSHIP_EXPIRING: (_CORE, "membership"),
+    RuleKind.MEMBERSHIP_DEBT: (_CORE, "membership", "membership.payment"),
+    RuleKind.RESULT_ADDED: (_CORE, "athlete.results"),
+    RuleKind.CUSTOM: (),
+}
+
 
 @dataclass
 class Item:

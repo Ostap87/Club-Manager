@@ -171,6 +171,7 @@
   "notifications.error.email_needed": "Вкажіть e-mail, щоб отримувати сповіщення поштою.",
   "notifications.error.chat_id": "Вкажіть числовий id чату або @назву каналу.",
   "notifications.error.coach_club": "Оберіть один зі своїх клубів.",
+  "notifications.error.kind_forbidden": "Ваші права доступу не дозволяють бачити дані цього типу нагадувань.",
   "notifications.error.no_recipients": "Оберіть хоча б одного адресата.",
   "notifications.error.too_many": "Забагато адресатів (до 50).",
   "notifications.error.telegram_not_linked": "Спершу підключіть Telegram.",

@@ -41,7 +41,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
-from app.modules.notifications.rules import KINDS
+from app.modules.notifications.rules import KIND_RESOURCES, KINDS
 
 NOTIFICATION = "notification"
 CHANNELS = tuple(c.value for c in Channel)
@@ -116,6 +116,10 @@ class RuleService:
     def can_write(self) -> bool:
         return self.perms.decision(f"{NOTIFICATION}.create") == Decision.ALLOW
 
+    def allowed_kinds(self) -> list[str]:
+        """Kinds whose data the actor may read under the permission matrix."""
+        return [k for k in KINDS if all(self.perms.can_read(r) for r in KIND_RESOURCES.get(k, ()))]
+
     # choices offered in the form (also the allowed values)
     def destinations(self) -> Sequence[NotificationDestination]:
         stmt = select(NotificationDestination).where(
@@ -164,6 +168,8 @@ class RuleService:
         kind = str(get("kind") or "")
         if kind not in KINDS:
             errors["kind"] = "notifications.error.choice"
+        elif kind not in self.allowed_kinds():
+            errors["kind"] = "notifications.error.kind_forbidden"
         v["kind"] = kind
         try:
             days = int(str(get("days_before", 0) or 0))

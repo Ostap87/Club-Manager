@@ -254,6 +254,7 @@ def test_custom_rule_and_disabled_rule(seed: Seed, db: Session) -> None:
 def test_recipients_respect_coach_visibility(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:
+    set_level(admin_client, seed, "athlete.core", "read")
     mine = club(admin_client, "Моя філія", [seed.coach.id])
     foreign = club(admin_client, "Чужа філія", [])
     day = date(2027, 5, 5)
@@ -282,6 +283,7 @@ def test_user_preferences_choose_kinds_and_channels(
     audit = db.scalars(select(AuditLog).where(AuditLog.entity_type == "notification_pref")).all()
     assert [a.action for a in audit] == ["create"]
 
+    set_level(admin_client, seed, "athlete.core", "read")
     mine = club(admin_client, "Філія", [seed.coach.id])
     day = date(2027, 7, 7)
     _set_birthday(db, athlete(admin_client, "Учень", mine), date(2015, 7, 7))
@@ -303,6 +305,7 @@ def test_user_preferences_choose_kinds_and_channels(
 def test_coach_rules_are_limited_to_own_clubs_and_recipients(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
+    set_level(admin_client, seed, "athlete.core", "read")
     mine = club(admin_client, "Моя", [seed.coach.id])
     foreign = club(admin_client, "Чужа", [])
     my_chat = admin_client.post(
@@ -342,6 +345,35 @@ def test_coach_rules_are_limited_to_own_clubs_and_recipients(
     assert admin_client.post(f"{RULES}/{rule_id}/restore").status_code == 200
     audit = db.scalars(select(AuditLog).where(AuditLog.entity_type == "reminder_rule")).all()
     assert {a.action for a in audit} >= {"create", "update", "delete", "restore"}
+
+
+def test_permission_matrix_limits_rule_kinds_and_recipients(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    from app.modules.medical.models import MedicalCertificate
+
+    set_level(admin_client, seed, "athlete.core", "read")
+    mine = club(admin_client, "Моя", [seed.coach.id])
+    set_level(admin_client, seed, "notification", "write")
+    set_level(admin_client, seed, "medical", "none")
+    body = {"name": "Довідки", "kind": "medical_expiring", "member_club_id": mine}
+    r = coach_client.post(RULES, json={**body, "user_ids": [seed.coach.id]})
+    assert r.status_code == 422 and "kind" in r.text
+
+    day = date(2027, 4, 1)
+    a = athlete(admin_client, "Лікар", mine)
+    db.add(
+        MedicalCertificate(
+            club_id=seed.club.id, athlete_id=a, issued_on=day, valid_until=day + timedelta(days=7)
+        )
+    )
+    db.commit()
+    _rule(db, seed, kind="medical_expiring", days_before=7, user_ids=[seed.admin.id, seed.coach.id])
+    assert delivery.daily_scan(db, "Europe/Kyiv", _now(day)) == 1
+    assert _deliveries(db, recipient_user_id=seed.coach.id) == []
+
+    set_level(admin_client, seed, "medical", "read")
+    assert coach_client.post(RULES, json={**body, "user_ids": [seed.coach.id]}).status_code == 201
 
 
 def test_rule_validation(admin_client: TestClient) -> None:
