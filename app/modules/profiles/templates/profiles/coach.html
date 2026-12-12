@@ -38,7 +38,7 @@
       <dl class="space-y-2 text-sm">
         {% if p.phone %}<div><dt class="stat-label">{{ _("profiles.field.phone") }}</dt><dd><a class="hover:underline" href="tel:{{ p.phone }}">{{ phone }}</a></dd></div>{% endif %}
         {% if p.public_email %}<div><dt class="stat-label">{{ _("profiles.field.public_email") }}</dt><dd><a class="hover:underline" href="mailto:{{ p.public_email }}">{{ p.public_email }}</a></dd></div>{% endif %}
-        {% if p.telegram_username %}<div><dt class="stat-label">Telegram</dt><dd>@{{ p.telegram_username }}</dd></div>{% endif %}
+        {% if p.telegram_username %}<div><dt class="stat-label">{{ _("profiles.channel.telegram") }}</dt><dd>@{{ p.telegram_username }}</dd></div>{% endif %}
         {% if p.preferred_channel %}<div><dt class="stat-label">{{ _("profiles.field.preferred_channel") }}</dt><dd>{{ _("profiles.channel." ~ p.preferred_channel) }}</dd></div>{% endif %}
       </dl>
     </section>

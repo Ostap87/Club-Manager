@@ -42,6 +42,7 @@
   "profiles.channel.none": "Не вказано",
   "profiles.channel.phone": "Телефон",
   "profiles.channel.telegram": "Telegram",
+  "profiles.hint.telegram_placeholder": "@username",
   "profiles.channel.email": "E-mail",
   "profiles.channel.in_app": "Сповіщення в застосунку",
 

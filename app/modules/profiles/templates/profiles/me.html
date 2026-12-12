@@ -94,7 +94,7 @@
         </div>
         <div>
           <label class="label" for="telegram_username">{{ _("profiles.field.telegram_username") }}</label>
-          <input class="input{% if errors.telegram_username %} input-invalid{% endif %}" id="telegram_username" name="telegram_username" value="{{ v.telegram_username }}" placeholder="@username">
+          <input class="input{% if errors.telegram_username %} input-invalid{% endif %}" id="telegram_username" name="telegram_username" value="{{ v.telegram_username }}" placeholder="{{ _('profiles.hint.telegram_placeholder') }}">
           {{ field_error(errors, "telegram_username") }}
         </div>
         <div>
