@@ -30,6 +30,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   MMA, federation memberships and annual fees, weight classes per discipline.
 - **Competitions:** tournaments, registrations (with an insurance warning), results with
   place, fights and wins by method; medals and weight charts on the profile.
+- **Competition teams:** who goes to a tournament (roster and reserves), coaches and
+  escorts, the travel plan, CSV export and a printable A4 list
+  ([docs/teams.md](docs/teams.md)).
 - **Attendance, memberships and payments, medical certificates, insurance** with expiry
   badges and dashboard widgets (details below).
 - **Report builder:** filter athletes by any field, choose the columns, preview the
@@ -117,6 +120,22 @@ insurance and recent results, ready for tournament registration. A tournament pa
 prints the sheets of all registered athletes at once (`/athletes/sheets?ids=...&tournament=<id>`,
 one per page), including the insurance for that event. Blocks follow the reader's permissions; modules add blocks through the
 `athlete.sheet_section` extension point.
+
+## Competition teams
+
+"Команди на змагання" (`/teams`) plans a trip to a tournament. Pick a tournament and the
+team gets its name, dates and place; add athletes with a search and filters (member
+club, discipline, weight, age group) and multi-select, and edit status, weight class and
+age category right in the table (entries from the tournament's registrations are
+prefilled). Add head coach, seconds, medic, driver (users or just a name and a phone) and
+an ordered travel plan: departure, transfers, accommodation, weigh-in, competition and
+return, each with time, place, transport, a map link and optionally only some people.
+The "Документи" block downloads one CSV (roster, staff, logistics; UTF-8 with BOM, `;`)
+and opens a printable A4 list with a signature line; "copy roster as text" is for
+messengers. Coaches work only with teams of their member clubs and see only athletes they
+may see: others are counted ("1 athlete hidden") in the page, the CSV and the print.
+Only admins delete (soft delete, restore). Next trips appear on the dashboard and on the
+athlete profile. Details: [docs/teams.md](docs/teams.md).
 
 ## CSV import
 

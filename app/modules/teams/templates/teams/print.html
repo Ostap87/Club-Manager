@@ -1,0 +1,93 @@
+{% extends "core/base.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{# Printable A4 team list. Same rows as the CSV (teams.output.build). The sheet itself is
+   always light, whatever the app theme. #}
+{% block title %}{{ team.name }} · {{ _("teams.print.title") }}{% endblock %}
+{% block head %}
+<style>
+  @page { size: A4; margin: 12mm 12mm 14mm; }
+  .tp-page { background: #fff; color: #0f172a; width: 210mm; min-height: 297mm; margin: 0 auto 1.5rem;
+    padding: 14mm; box-shadow: 0 10px 40px rgb(15 23 42 / .18); border-radius: 6px;
+    font-size: 10pt; line-height: 1.35; display: flex; flex-direction: column; color-scheme: light; }
+  .tp-head { border-bottom: 2px solid #4f46e5; padding-bottom: 4mm; }
+  .tp-club { font-size: 9pt; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #4f46e5; }
+  .tp-name { font-size: 19pt; font-weight: 700; line-height: 1.1; margin: 1mm 0 0; }
+  .tp-sub { color: #475569; margin-top: 1mm; }
+  .tp-section { margin-top: 5mm; }
+  .tp-section h2 { font-size: 9pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 1mm; margin-bottom: 2mm; }
+  .tp-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+  .tp-table th { text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #cbd5e1; padding: .8mm 1mm; vertical-align: bottom; hyphens: auto; }
+  .tp-table td { border-bottom: 1px solid #e2e8f0; padding: .8mm 1mm; vertical-align: top; overflow-wrap: anywhere; hyphens: auto; }
+  .tp-roster { font-size: 7.5pt; }
+  .tp-table td.tp-nowrap { white-space: nowrap; overflow-wrap: normal; }
+  .tp-table tr { break-inside: avoid; }
+  .tp-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tp-note { color: #64748b; font-size: 8.5pt; margin-top: 1.5mm; }
+  .tp-sign { margin-top: auto; padding-top: 12mm; display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; font-size: 9pt; color: #475569; }
+  .tp-sign div { border-top: 1px solid #94a3b8; padding-top: 1.5mm; }
+  .tp-foot { margin-top: 4mm; font-size: 8pt; color: #94a3b8; }
+  @media print {
+    html, body { background: #fff !important; }
+    .tp-toolbar { display: none !important; }
+    .tp-page { width: auto; min-height: calc(297mm - 26mm); margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
+  }
+</style>
+{% endblock %}
+{% block body %}
+<div class="tp-toolbar sticky top-0 z-20 mb-6 flex items-center gap-3 border-b border-black/5 bg-white/80 px-6 py-3 backdrop-blur-xl dark:border-white/8 dark:bg-surface-900/80">
+  <a class="btn btn-ghost" href="/teams/{{ team.id }}">{{ icon("chevron-left", "size-4") }}{{ team.name }}</a>
+  <button type="button" class="btn btn-primary ml-auto" data-print autofocus>{{ icon("printer", "size-4") }}{{ _("teams.docs.print") }}</button>
+</div>
+<main id="main">
+<article class="tp-page" aria-label="{{ team.name }}" data-print-sheet>
+  <header class="tp-head">
+    <p class="tp-club">{{ team.member_club.name if team.member_club else (club.name if club else "") }}</p>
+    <h1 class="tp-name">{{ team.name }}</h1>
+    <p class="tp-sub">{{ [team.tournament.name if team.tournament else none, sheet.period, team.destination]|select|join(" · ") }}</p>
+  </header>
+
+  {% if "roster" in sheet.sections %}
+  <section class="tp-section">
+    <h2>{{ _("teams.section.roster") }} ({{ sheet.roster.rows|length }})</h2>
+    <table class="tp-table tp-roster" lang="uk">
+      <thead><tr>{% for c in sheet.roster.columns %}<th scope="col"{% if c.kind == "number" %} class="tp-num"{% endif %}>{{ _(c.label_key) }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for r in sheet.roster.rows %}
+        <tr data-print-row>{% for c in sheet.roster.columns %}{% set v = r.cells.get(c.key) %}<td{% if c.kind == "number" %} class="tp-num"{% elif c.key in ("last_name", "first_name", "birth_date") %} class="tp-nowrap"{% endif %}>{% if v is none or v == "" %}{% elif v is sameas true %}{{ _("common.yes") }}{% elif v is sameas false %}{{ _("common.no") }}{% elif v is iterable and v is not string %}{{ v|join(", ") }}{% elif c.kind == "date" %}{{ fmt_date(v) }}{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if sheet.roster.hidden %}<p class="tp-note" data-hidden-count="{{ sheet.roster.hidden }}">{{ ngettext("teams.hidden", sheet.roster.hidden) }}</p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if "staff" in sheet.sections and sheet.staff %}
+  <section class="tp-section">
+    <h2>{{ _("teams.section.staff") }}</h2>
+    <table class="tp-table">
+      <thead><tr>{% for k, label in staff_columns %}<th scope="col">{{ _(label) }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for s in sheet.staff %}<tr>{% for k, label in staff_columns %}{% set v = s[k] %}<td>{% if v is sameas true %}{{ _("common.yes") }}{% elif v is sameas false %}{{ _("common.no") }}{% else %}{{ v or "" }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  {% if "logistics" in sheet.sections and sheet.legs %}
+  <section class="tp-section">
+    <h2>{{ _("teams.section.logistics") }}</h2>
+    <table class="tp-table">
+      <thead><tr><th scope="col">{{ _("teams.col.when") }}</th><th scope="col">{{ _("teams.col.kind") }}</th><th scope="col">{{ _("teams.col.title") }}</th><th scope="col">{{ _("teams.col.place") }}</th><th scope="col">{{ _("teams.col.transport") }}</th><th scope="col">{{ _("teams.col.who") }}</th></tr></thead>
+      <tbody>
+        {% for x in sheet.legs %}<tr><td>{{ x.when }}</td><td>{{ x.kind }}</td><td>{{ x.leg.title }}{% if x.leg.details %}<br><span class="tp-note">{{ x.leg.details }}</span>{% endif %}</td><td>{{ x.leg.place or "" }}</td><td>{{ x.transport }}</td><td>{{ who(x) }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  <div class="tp-sign"><div>{{ _("teams.print.sign") }} ____________________</div><div>{{ _("teams.print.date") }}</div></div>
+  <p class="tp-foot">{{ _("teams.print.generated", date=fmt_date(today)) }}</p>
+</article>
+</main>
+{% endblock %}
