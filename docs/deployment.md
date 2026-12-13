@@ -11,6 +11,7 @@ or back up an installation you only ever deal with that directory.
 | [PC with Docker](#pc-with-docker)                             | a PC or home server that runs Docker      |
 | [Synology DS925+](#synology-ds925-container-manager)          | the club NAS on the local network         |
 | [Cloud VPS with Caddy](#cloud-vps-with-caddy-https)           | access from anywhere over HTTPS           |
+| [Windows PC with Tailscale Funnel](#windows-pc-with-tailscale-funnel) | public HTTPS from a home PC, no VPS or domain |
 
 All settings are environment variables with the `SCM_` prefix; `.env.example` lists
 and explains every one of them. Copy it to `.env` and edit it.
@@ -306,6 +307,95 @@ Hardening checklist:
   safe only while port 8000 is not public; otherwise set it to the proxy's address.
 - Copy backups off the VPS (e.g. a nightly `rsync`/`restic` of `data/backups/` to
   another location).
+
+---
+
+## Windows PC with Tailscale Funnel
+
+An always-on Windows PC (a mini PC, for example) can serve the app on the internet
+without a VPS, an open router port or a domain of your own.
+[Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) publishes it at
+`https://<machine>.<tailnet>.ts.net` with a certificate managed by Tailscale. Check
+Tailscale's current plan terms for your use. The app runs natively (uv), not in Docker,
+because Docker Desktop on Windows starts only after a user signs in, while a scheduled
+task can start the app at boot.
+
+Requirements: Windows 10/11, [Git](https://git-scm.com/), Tailscale signed in to your
+tailnet with Funnel allowed, and the PC set never to sleep. Run the steps in PowerShell
+as the Windows user that will own the data (an administrator, for the task and Tailscale
+settings).
+
+1. Install [uv](https://docs.astral.sh/uv/) (the installer from the uv docs, `winget
+   install astral-sh.uv`, or the release zip from GitHub unpacked into
+   `%USERPROFILE%\.local\bin`), then get the code and build it:
+
+   ```powershell
+   git clone https://github.com/Ostap87/Club-Manager.git $env:USERPROFILE\club-manager
+   cd $env:USERPROFILE\club-manager
+   uv sync --no-dev
+   Copy-Item .env.example .env       # then edit it, see below
+   uv run --no-dev python scripts/tailwind.py build
+   uv run --no-dev python -m app.cli db upgrade
+   ```
+
+   In `.env` keep `SCM_ENV=prod` (secure cookies: Funnel serves HTTPS) and set
+   `SCM_NOTIFY_PUBLIC_URL=https://<machine>.<tailnet>.ts.net`. On a public address
+   consider `SCM_REQUIRE_2FA_FOR_ADMINS=true` and `SCM_API_DOCS_ENABLED=false`.
+
+2. Copy the scripts from [`deploy/windows/`](../deploy/windows/) to
+   `%USERPROFILE%\club-manager-ops` (outside the checkout, so `git pull` never replaces
+   a script while it runs). `run.cmd` applies migrations and serves on
+   `127.0.0.1:8100`; `stop.cmd` stops it; `update.cmd` updates. The paths and the port
+   can be changed with the `SCM_APP`, `SCM_OPS` and `SCM_PORT` variables in the scripts.
+
+   ```powershell
+   New-Item -ItemType Directory -Force $env:USERPROFILE\club-manager-ops | Out-Null
+   Copy-Item $env:USERPROFILE\club-manager\deploy\windows\*.cmd $env:USERPROFILE\club-manager-ops
+   ```
+
+3. Register a scheduled task that starts the app at boot. The `S4U` logon type runs it
+   without a signed-in user and without storing a password:
+
+   ```powershell
+   $ops = "$env:USERPROFILE\club-manager-ops"
+   $action    = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\cmd.exe" -Argument "/c `"$ops\run.cmd`""
+   $trigger   = New-ScheduledTaskTrigger -AtStartup
+   $principal = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType S4U -RunLevel Limited
+   $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+   Register-ScheduledTask -TaskName ClubManager -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+   Start-ScheduledTask ClubManager
+   ```
+
+   The log is `%USERPROFILE%\club-manager-ops\logs\server.log` (one previous file is
+   kept once it passes 20 MB).
+
+4. Publish it and keep Tailscale running when nobody is signed in:
+
+   ```powershell
+   tailscale set --unattended
+   tailscale funnel --bg 8100
+   tailscale funnel status
+   ```
+
+5. Open the `ts.net` address and finish the first-run setup with the code from
+   `data\setup-code`.
+
+**Updating:** run `%USERPROFILE%\club-manager-ops\update.cmd` on the PC, or over SSH
+(`ssh <pc> club-manager-ops\update.cmd`). It makes a backup, stops the app, runs
+`git pull --ff-only`, `uv sync`, the CSS build and migrations, starts the task again and
+waits for `/healthz`. If a step fails it starts the current version again. When
+`deploy/windows/` changes, copy the scripts again while the app is stopped
+(`stop.cmd` first): `cmd.exe` reads a running batch file as it goes.
+
+Notes:
+
+- The app listens on `127.0.0.1` only; Funnel is the only way in from outside.
+  `--forwarded-allow-ips=127.0.0.1` trusts `X-Forwarded-For` from the local Tailscale
+  proxy only.
+- For remote administration enable the Windows OpenSSH Server and allow port 22 only
+  from the tailnet (`New-NetFirewallRule ... -LocalPort 22 -RemoteAddress 100.64.0.0/10`).
+- Turn on BitLocker for the drive that holds `data\` (see
+  [Encrypting data at rest](#encrypting-data-at-rest)) and copy backups off the PC.
 
 ---
 
