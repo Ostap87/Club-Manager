@@ -8,6 +8,10 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Quick athlete search from any page: a search box in the top bar or Ctrl+K opens a
+  dialog; typing part of a name, nickname or phone lists the first eight matches with
+  photo, age and member club; arrows and Enter open the profile. It shows only athletes
+  the user may see and disappears with the athletes section.
 - Ready-made permission sets for coaches on the permission matrix page: "Без доступу",
   "Лише перегляд", "Помічник тренера", "Тренер", "Старший тренер". Applying one replaces
   all levels of the chosen coach; single levels can still be changed by hand afterwards.

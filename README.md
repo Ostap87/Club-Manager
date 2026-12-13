@@ -105,6 +105,8 @@ The sidebar is grouped ("Спортсмени", "Змагання", "Зв'язо
 group opens on click and the order of groups and entries depends on the role. The star
 next to an entry pins it to the top of the menu.
 
+"Пошук спортсмена" in the top bar (or Ctrl+K) finds an athlete from any page.
+
 The home page shows a handful of blocks; "Налаштувати головну" lets each user choose
 their own set.
 

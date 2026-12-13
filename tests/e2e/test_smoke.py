@@ -84,6 +84,20 @@ def test_add_athlete(page: Page) -> None:
     create_athlete(page, "Тестенко", "Остап", "1995-05-05")
     expect(page.locator("h1, h2").filter(has_text="Тестенко").first).to_be_visible()
 
+    # Quick search from another page: Ctrl+K, type, Enter opens the profile.
+    page.goto("/account/password")
+    page.keyboard.press("Control+k")
+    expect(page.locator("#quick-search")).to_be_visible()
+    # Enter right after typing waits for the answer instead of doing nothing.
+    page.fill("#quick-search-input", "тестен")
+    page.keyboard.press("Enter")
+    expect(page).to_have_url(re.compile(r"/athletes/[0-9A-Z]{26}$"))
+    # The box in the top bar opens the same dialog; Esc closes it.
+    page.click("[data-topbar-row] [data-quick-search-open]")
+    expect(page.locator("#quick-search")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#quick-search")).to_be_hidden()
+
 
 def test_add_result(page: Page) -> None:
     login(page)
