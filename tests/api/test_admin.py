@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
@@ -9,7 +11,7 @@ from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, User
-from tests.conftest import Seed
+from tests.conftest import Seed, page_csrf
 
 
 def set_level(client: TestClient, seed: Seed, resource: str, level: str) -> int:
@@ -246,3 +248,23 @@ def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestC
             assert set(re.findall(r'href="([^"]+)"', sub)) == {x.href for x in g.tabs}
             top = page.text.split("data-admin-groups", 1)[1].split("</nav>", 1)[0]
             assert f'class="tab tab-active" data-admin-group="{g.key}"' in top
+
+
+def test_permission_matrix_form_answers_with_an_ascii_toast_header(
+    admin_client: TestClient, seed: Seed
+) -> None:
+    """The toast text is Cyrillic; unescaped it cannot be an HTTP header (was a 500)."""
+    token = page_csrf(admin_client, "/admin/permissions")
+    r = admin_client.post(
+        "/admin/permissions",
+        data={
+            "user_id": seed.coach.id,
+            "resource": "sample.item",
+            "level": "read",
+            "csrf_token": token,
+        },
+    )
+    assert r.status_code == 200
+    header = r.headers["HX-Trigger"]
+    assert header.isascii()
+    assert not json.loads(header)["toast"]["message"].isascii()

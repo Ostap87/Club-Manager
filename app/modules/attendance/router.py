@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date
 from typing import Any
 
@@ -16,7 +15,7 @@ from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
-from app.core.web.templating import Page, PageDep, redirect
+from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
 from app.modules.attendance.models import AttendanceSession, MarkStatus
@@ -44,14 +43,6 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/attendance", tags=["attendance"])
 
 STATUS_BADGE = {"present": "badge-success", "absent": "badge-danger", "excused": "badge-warning"}
-
-
-def _toast(page: Page, response: Response, key: str, level: str = "success") -> Response:
-    """Like ``Page.toast`` but ASCII-safe: HTTP header values must be latin-1, and the
-    core helper dumps Cyrillic text unescaped (``ensure_ascii=False``)."""
-    payload = {"toast": {"level": level, "message": page.t.gettext(key)}}
-    response.headers["HX-Trigger"] = json.dumps(payload, ensure_ascii=True)
-    return response
 
 
 def _svc(db: Any, ctx: ClubContext, perms: PermissionService) -> AttendanceService:
@@ -143,7 +134,7 @@ async def mark_save(
         db.rollback()
         key = next(iter(exc.errors.values()))
         if page.is_htmx:
-            return _toast(page, Response(status_code=204), key, "error")
+            return page.toast(Response(status_code=204), key, "error")
         return redirect("/attendance", flash=("error", key))
     db.commit()
     key = "attendance.flash.proposed" if result.change else "attendance.flash.saved"
@@ -157,7 +148,7 @@ async def mark_save(
         if target
         else Response(status_code=204)
     )
-    return _toast(page, response, key, level)
+    return page.toast(response, key, level)
 
 
 # ---- web: history ---------------------------------------------------------------------
