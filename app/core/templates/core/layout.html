@@ -10,6 +10,26 @@
 {% if gear %}
 <a href="{{ gear.href }}" class="btn-icon{% if gear.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ gear.label }}" title="{{ gear.label }}" data-settings-gear{% if gear.active %} aria-current="page"{% endif %}>{{ icon(gear.icon) }}</a>
 {% endif %}
+{% endmacro %}
+{# One menu entry; inside a group (or pinned) it has a pin / unpin button. #}
+{% macro nav_entry(item, child=False) %}
+{% if item.pinnable %}
+<div class="nav-row">
+  <a href="{{ item.href }}" class="nav-link{% if child %} nav-link-child{% endif %}{% if item.active %} nav-link-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+    {{ icon(item.icon) }}<span class="min-w-0 truncate">{{ item.label }}</span>{% if item.count %}<span class="nav-count">{{ item.count }}</span>{% endif %}
+  </a>
+  <form method="post" action="/nav/pin">
+    {{ csrf() }}
+    <input type="hidden" name="href" value="{{ item.href }}"><input type="hidden" name="next" value="{{ path_qs }}">
+    {% set pin_label = _("nav.pin.remove" if item.pinned else "nav.pin.add") ~ ": " ~ item.label %}
+    <button type="submit" class="nav-pin{% if item.pinned %} nav-pin-on{% endif %}" title="{{ pin_label }}" aria-label="{{ pin_label }}" data-nav-pin="{{ item.href }}">{{ icon("star", "size-4") }}</button>
+  </form>
+</div>
+{% else %}
+<a href="{{ item.href }}" class="nav-link{% if item.active %} nav-link-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+  {{ icon(item.icon) }}<span>{{ item.label }}</span>{% if item.count %}<span class="nav-count">{{ item.count }}</span>{% endif %}
+</a>
+{% endif %}
 {% endmacro %}{% block body %}
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
@@ -35,9 +55,18 @@
 
     <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}">
       {% for item in nav %}
-      <a href="{{ item.href }}" class="nav-link{% if item.active %} nav-link-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
-        {{ icon(item.icon) }}<span>{{ item.label }}</span>{% if item.count %}<span class="nav-count">{{ item.count }}</span>{% endif %}
-      </a>
+      {% if item.children %}
+      <details class="nav-group" data-nav-group="{{ item.key }}"{% if item.open %} open{% endif %}{% if item.forced %} data-nav-forced{% endif %}>
+        <summary class="nav-link nav-group-head{% if item.active %} nav-group-active{% endif %}">
+          {{ icon(item.icon) }}<span>{{ item.label }}</span><span class="nav-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+        </summary>
+        <div class="nav-children">
+          {% for child in item.children %}{{ nav_entry(child, True) }}{% endfor %}
+        </div>
+      </details>
+      {% else %}
+      {{ nav_entry(item) }}
+      {% endif %}
       {% endfor %}
     </nav>
 

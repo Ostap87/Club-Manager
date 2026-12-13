@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -28,6 +28,7 @@ from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
     AdminTab,
     ModuleAccess,
+    NavItem,
     TopbarItem,
     registry,
 )
@@ -88,6 +89,52 @@ class NavEntry:
     icon: str
     active: bool
     count: int = 0
+    # A group has ``children`` and a ``key``; ``open`` says whether it is expanded.
+    key: str = ""
+    children: list[NavEntry] = field(default_factory=list)
+    open: bool = False
+    # Open only because the current page is inside, not because the user opened it.
+    forced: bool = False
+    # Entries inside groups can be pinned to the top of the menu by the user.
+    pinnable: bool = False
+    pinned: bool = False
+
+
+# Menu groups: key -> (label key, icon). Modules put their entries into a group with
+# ``NavItem.group``; an unknown group is treated as "no group".
+NAV_GROUPS: dict[str, tuple[str, str]] = {
+    "athletes": ("nav.group.athletes", "users"),
+    "competitions": ("nav.group.competitions", "trophy"),
+    "comms": ("nav.group.comms", "send"),
+    "data": ("nav.group.data", "table"),
+    "club": ("nav.group.club", "shield"),
+}
+# What a role opens most comes first. A coach works with people and competitions and
+# then talks to them; an administrator looks at reports before the messengers.
+NAV_GROUP_ORDER: dict[Role, tuple[str, ...]] = {
+    Role.ADMIN: ("athletes", "competitions", "data", "comms", "club"),
+    Role.COACH: ("athletes", "competitions", "comms", "data", "club"),
+    Role.ATHLETE: ("club", "competitions", "athletes", "comms", "data"),
+}
+NAV_OPEN_COOKIE = "scm_nav_open"  # expanded groups, written by static/js/app.js
+NAV_PINS_COOKIE = "scm_nav_pins"  # pinned entries, written by POST /nav/pin
+MAX_NAV_PINS = 6
+
+
+def nav_open_groups(request: Request) -> frozenset[str]:
+    raw = request.cookies.get(NAV_OPEN_COOKIE, "")
+    return frozenset(k for k in raw.split(".") if k in NAV_GROUPS)
+
+
+def nav_pins(request: Request) -> tuple[str, ...]:
+    """Pinned hrefs in the order they were pinned. Unknown ones are dropped later, when
+    they are matched against the entries the user may see."""
+    raw = request.cookies.get(NAV_PINS_COOKIE, "")
+    out: list[str] = []
+    for href in raw.split("|"):
+        if href.startswith("/") and len(href) <= 64 and href not in out:
+            out.append(href)
+    return tuple(out[:MAX_NAV_PINS])
 
 
 ADMIN_CHANGES = "/admin/changes"
@@ -110,9 +157,8 @@ def nav_active(path: str, href: str) -> bool:
     return href != "/" and path.startswith(href.rstrip("/") + "/")
 
 
-def build_nav(
-    db: Session, actor: Actor, perms: PermissionService, t: Translator, path: str
-) -> list[NavEntry]:
+def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> list[NavItem]:
+    """Menu entries of the enabled modules that this user may see, unordered."""
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
     hidden = hidden_ui(db, actor)
@@ -128,34 +174,104 @@ def build_nav(
             if item.permission and not perms.can(item.permission):
                 continue
             items.append(item)
-    entries = [
-        NavEntry(
-            t.gettext(i.label_key),
-            i.href,
-            i.icon,
-            nav_active(path, i.href),
-        )
-        for i in sorted(items, key=lambda i: i.order)
-    ]
+    return items
+
+
+def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavItem]]]:
+    """Split entries into top-level ones and real groups. A group with a single visible
+    entry is not a group: the entry goes to the top level."""
+    by_group: dict[str, list[NavItem]] = {}
+    top: list[NavItem] = []
+    for i in items:
+        if i.group in NAV_GROUPS:
+            by_group.setdefault(i.group, []).append(i)
+        else:
+            top.append(i)
+    return top, by_group
+
+
+def pinnable_hrefs(items: list[NavItem]) -> set[str]:
+    """Entries the user can pin: those shown inside a group."""
+    _top, by_group = _grouped(items)
+    return {i.href for members in by_group.values() if len(members) > 1 for i in members}
+
+
+def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEntry | None:
     pending = _pending_changes(db, actor)
     if actor.is_admin:
         # The administration itself is behind the gear (see ``settings_gear``); change
         # requests waiting for a decision still get a menu entry with the counter.
         on_page = path.startswith(ADMIN_CHANGES) or nav_active(path, "/changes")
         if pending or on_page:
-            entries.append(
-                NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, pending)
-            )
+            return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, pending)
     elif pending or path.startswith("/changes"):
-        entries.append(
-            NavEntry(
-                t.gettext("nav.my_changes"),
-                "/changes",
-                "inbox",
-                path.startswith("/changes"),
-                pending,
+        on_page = path.startswith("/changes")
+        return NavEntry(t.gettext("nav.my_changes"), "/changes", "inbox", on_page, pending)
+    return None
+
+
+def build_nav(
+    db: Session,
+    actor: Actor,
+    perms: PermissionService,
+    t: Translator,
+    path: str,
+    *,
+    open_groups: frozenset[str] = frozenset(),
+    pins: tuple[str, ...] = (),
+) -> list[NavEntry]:
+    """The sidebar: top-level entries, change requests, the user's pinned entries, then
+    the groups in the order of the user's role. A group with a single visible entry is
+    shown as that entry."""
+    role = actor.role or Role.COACH
+    items = sorted(
+        visible_nav_items(db, actor, perms), key=lambda i: (i.order_for(role.value), i.href)
+    )
+
+    def entry(i: NavItem, *, child: bool = False) -> NavEntry:
+        label_key = i.child_label_key if child and i.child_label_key else i.label_key
+        return NavEntry(t.gettext(label_key), i.href, i.icon, nav_active(path, i.href))
+
+    top, grouped = _grouped(items)
+    entries = [entry(i) for i in top]
+    changes = _changes_entry(db, actor, t, path)
+    if changes is not None:
+        entries.append(changes)
+
+    in_groups = {i.href: i for members in grouped.values() if len(members) > 1 for i in members}
+    pinned = [href for href in pins if href in in_groups]
+    for href in pinned:
+        e = entry(in_groups[href])
+        e.pinnable = e.pinned = True
+        entries.append(e)
+
+    order = NAV_GROUP_ORDER.get(role, ())
+    # A group missing from the role's order still shows, after the ordered ones.
+    for key in (*order, *(k for k in NAV_GROUPS if k not in order)):
+        members = grouped.get(key, [])
+        if len(members) == 1:
+            entries.append(entry(members[0]))
+        elif members:
+            label_key, icon = NAV_GROUPS[key]
+            children = [entry(i, child=True) for i in members]
+            for c in children:
+                c.pinnable = True
+                c.pinned = c.href in pinned
+                # The pinned copy at the top is the "current page" link: one per menu.
+                c.active = c.active and not c.pinned
+            active = any(c.active for c in children)
+            entries.append(
+                NavEntry(
+                    t.gettext(label_key),
+                    "",
+                    icon,
+                    active,
+                    key=key,
+                    children=children,
+                    open=active or key in open_groups,
+                    forced=active and key not in open_groups,
+                )
             )
-        )
     return entries
 
 
@@ -296,6 +412,9 @@ class Page:
             "csrf_token": csrf_token_for(self.request, self.auth, self.settings),
             "flash": self._flash(),
             "path": self.request.url.path,
+            # Where "pin" and similar small forms return to: the page with its filters.
+            "path_qs": self.request.url.path
+            + (f"?{self.request.url.query}" if self.request.url.query else ""),
             "is_htmx": self.is_htmx,
             "actor": actor,
             "user": self.auth.user if self.auth else None,
@@ -314,7 +433,15 @@ class Page:
             ctx["perms"] = perms
             ctx["ui_hidden"] = hidden_ui(self.db, actor)
             ctx["club"] = self.db.get(Club, self.auth.session.club_id)
-            ctx["nav"] = build_nav(self.db, actor, perms, self.t, self.request.url.path)
+            ctx["nav"] = build_nav(
+                self.db,
+                actor,
+                perms,
+                self.t,
+                self.request.url.path,
+                open_groups=nav_open_groups(self.request),
+                pins=nav_pins(self.request),
+            )
             ctx["gear"] = settings_gear(actor, self.t, self.request.url.path)
             ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
             if actor.is_admin and self.request.url.path.startswith("/admin"):

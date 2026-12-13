@@ -27,7 +27,16 @@ module = ModuleSpec(
             ),
         )
     ],
-    nav=[NavItem("nav.exchange", "/exchange", "package", permission=f"{RESOURCE}.read", order=90)],
+    nav=[
+        NavItem(
+            "nav.exchange",
+            "/exchange",
+            "package",
+            permission=f"{RESOURCE}.read",
+            order=90,
+            group="data",
+        )
+    ],
     admin_tabs=[
         AdminTab("exchange", "exchange.admin.title", "/admin/exchange", "package", 85, "system")
     ],

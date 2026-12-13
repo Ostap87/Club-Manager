@@ -28,7 +28,14 @@ module = ModuleSpec(
     ],
     nav=[
         NavItem(
-            "nav.membership", "/membership", "wallet", permission=f"{MEMBERSHIP}.read", order=50
+            "nav.membership",
+            "/membership",
+            "wallet",
+            permission=f"{MEMBERSHIP}.read",
+            order=50,
+            group="athletes",
+            # The administrator looks at payments before attendance.
+            role_order=(("admin", 20),),
         )
     ],
     widgets=[

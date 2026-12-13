@@ -39,7 +39,19 @@ def test_login(page: Page) -> None:
     expect(page).to_have_url(re.compile(r"/login"))
     login(page)
     expect(page).not_to_have_url(re.compile(r"/login"))
+    # The menu is grouped; a group opens on click and stays open on the next page.
+    athletes = page.locator("nav a[href='/athletes']").first
+    expect(athletes).to_be_hidden()
+    page.click("nav details[data-nav-group=athletes] > summary")
+    expect(athletes).to_be_visible()
+    page.wait_for_function("document.cookie.includes('scm_nav_open=athletes')")
+    page.goto("/account/password")
     expect(page.locator("nav a[href='/athletes']").first).to_be_visible()
+    # Pin an entry: it appears at the top of the menu, outside its group.
+    page.click("nav [data-nav-pin='/athletes']")
+    expect(page.locator("nav > .nav-row a[href='/athletes']")).to_be_visible()
+    page.locator("nav > .nav-row [data-nav-pin='/athletes']").click()
+    expect(page.locator("nav > .nav-row a[href='/athletes']")).to_have_count(0)
 
 
 def test_password_rules_checklist(page: Page) -> None:

@@ -32,7 +32,9 @@ module = ModuleSpec(
             level_labels=(("read", "helpers.level.read"), ("write", "helpers.level.write")),
         )
     ],
-    nav=[NavItem("nav.helpers", "/helpers", "user-plus", f"{HELPER}.read", order=75)],
+    nav=[
+        NavItem("nav.helpers", "/helpers", "user-plus", f"{HELPER}.read", order=75, group="comms")
+    ],
     api_router=api_router,
     web_router=web,
     models="app.modules.helpers.models",

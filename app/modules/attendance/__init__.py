@@ -23,7 +23,14 @@ module = ModuleSpec(
     resources=[Resource(ATTENDANCE, "perm.attendance", "attendance")],
     nav=[
         NavItem(
-            "nav.attendance", "/attendance", "calendar", permission=f"{ATTENDANCE}.read", order=30
+            "nav.attendance",
+            "/attendance",
+            "calendar",
+            permission=f"{ATTENDANCE}.read",
+            order=30,
+            group="athletes",
+            # A coach marks attendance far more often than anything else.
+            role_order=(("coach", 5),),
         )
     ],
     widgets=[

@@ -12,7 +12,7 @@ module = ModuleSpec(
     name="clubinfo",
     label_key="module.clubinfo",
     package_dir=Path(__file__).parent,
-    nav=[NavItem("nav.club", "/club", "info", order=95)],
+    nav=[NavItem("nav.club", "/club", "info", order=95, group="club")],
     api_router=api,
     web_router=web,
     models="app.modules.clubinfo.models",

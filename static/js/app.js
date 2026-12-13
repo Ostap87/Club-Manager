@@ -182,6 +182,22 @@
     try { localStorage.setItem(progressKey(d.dataset.progressBlock), d.open ? "1" : "0"); } catch (err) { /* ignore */ }
   }, true);
 
+  // ---- Menu groups: <details data-nav-group="key"> ----------------------------------------
+  // The open groups go into a cookie, so the server renders the menu already in the
+  // state the user left it (no jump after the page loads).
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.dataset || !d.dataset.navGroup) return;
+    // A group the server opened only because the current page is inside it is not the
+    // user's choice, until the user toggles that very group.
+    d.removeAttribute("data-nav-forced");
+    var open = [];
+    document.querySelectorAll("details[data-nav-group]").forEach(function (g) {
+      if (g.open && !g.hasAttribute("data-nav-forced")) open.push(g.dataset.navGroup);
+    });
+    document.cookie = "scm_nav_open=" + open.join(".") + "; path=/; max-age=31536000; samesite=lax";
+  }, true);
+
   // <a data-progress-open="/athletes/{id}/progress"> opens the history in #progress-dialog;
   // without the dialog, or when loading fails, the link opens the history page instead.
   document.addEventListener("click", function (e) {

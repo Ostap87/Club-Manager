@@ -40,7 +40,7 @@ module = ModuleSpec(
             ),
         )
     ],
-    nav=[NavItem("nav.telegram", "/telegram", "send", f"{RESOURCE}.read", order=74)],
+    nav=[NavItem("nav.telegram", "/telegram", "send", f"{RESOURCE}.read", order=74, group="comms")],
     widgets=[
         DashboardWidget(
             key="telegram_unread",

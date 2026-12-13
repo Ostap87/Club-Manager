@@ -51,7 +51,7 @@ module = ModuleSpec(
             level_labels=(("read", "mail.level_perm.read"), ("write", "mail.level_perm.write")),
         )
     ],
-    nav=[NavItem("nav.mail", "/mail", "mail", f"{RESOURCE}.read", order=73)],
+    nav=[NavItem("nav.mail", "/mail", "mail", f"{RESOURCE}.read", order=73, group="comms")],
     widgets=[
         DashboardWidget(
             key="mail_unread",

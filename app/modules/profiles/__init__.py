@@ -31,8 +31,9 @@ module = ModuleSpec(
             permission=f"{COACH}.read",
             order=70,
             paths=("/api/v1/coach-assignments",),
+            group="club",
         ),
-        NavItem("nav.me", "/me", "user", order=90, hideable=False),
+        NavItem("nav.me", "/me", "user", order=90, hideable=False, group="club"),
     ],
     admin_tabs=[
         AdminTab("coaches", "profiles.admin.tab", "/admin/coaches", "id-badge", 60, "people")
