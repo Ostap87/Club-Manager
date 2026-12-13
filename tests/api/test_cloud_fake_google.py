@@ -18,6 +18,7 @@ class FakeGoogle:
     approved: bool = False  # the user approved the device code
     denied: bool = False
     slow_down_once: bool = False
+    drop_ranges: int = 0  # answer this many chunks with 308 and no Range (nothing received)
     revoked: bool = False  # the user removed the app's access in the Google account
     quota_limit: int | None = 15 * 1024**3
     quota_usage: int = 1024**3
@@ -110,6 +111,11 @@ class FakeGoogle:
         if path.startswith("/upload/session/"):
             sid = path.rsplit("/", 1)[-1]
             sess = self._sessions[sid]
+            if self.drop_ranges:
+                self.drop_ranges -= 1
+                if not sess["data"]:
+                    return httpx.Response(308)
+                return httpx.Response(308, headers={"Range": f"bytes=0-{len(sess['data']) - 1}"})
             sess["data"] += request.content
             if len(sess["data"]) < sess["size"]:
                 return httpx.Response(308, headers={"Range": f"bytes=0-{len(sess['data']) - 1}"})

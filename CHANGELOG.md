@@ -125,6 +125,10 @@ Planned for v1.0.0:
   tab explains why. Before, it printed only "failed 1".
 - Cloud: reconnecting with a different Google account no longer reuses the folder ids of
   the previous account's Drive.
+- Cloud: `python -m app.cli backup create` now queues the backup for the cloud copy,
+  like the scheduled backup does.
+- Cloud: a resumable upload answered with `308` and no `Range` header sends the chunk
+  again instead of skipping it.
 - The sidebar menu scrolls when it is taller than the window; before, the
   lower items and "Вийти" were cut off on small screens.
 - Shared-column groups on the sharing form could split into repeated groups.

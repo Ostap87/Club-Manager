@@ -260,6 +260,9 @@ def test_cli_create_list_restore(
     monkeypatch.setattr(cli, "get_settings", lambda: data)
     cli.main(["backup", "create"])
     name = backup.list_backups(data)[0].name
+    # The modules' hooks ran: the cloud module queued the zip for its next sync.
+    spool = [p.read_text(encoding="utf-8") for p in (data.data_dir / "cloud" / "spool").iterdir()]
+    assert spool == [f"backup\n{name}\n"]
     cli.main(["backup", "list"])
     assert name in capsys.readouterr().out
     cli.main(["backup", "restore", name, "--yes"])
