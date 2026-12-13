@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.core.auth.passwords import (
+    generate_password,
     hash_password,
     password_policy_errors,
     verify_password,
@@ -24,6 +25,9 @@ def test_hash_roundtrip_and_unknown_user() -> None:
         ("ivan-the-coach-2026", "auth.password.contains_username"),
         (" leading-space-pass", "auth.password.whitespace"),
         ("aaaaaaaaaaaabbbb", "auth.password.too_simple"),
+        ("no-upper-case-2026", "auth.password.no_upper"),
+        ("NO-LOWER-CASE-2026", "auth.password.no_lower"),
+        ("No-Digit-In-This-One", "auth.password.no_digit"),
     ],
 )
 def test_policy_violations(password: str, expected: str) -> None:
@@ -32,3 +36,14 @@ def test_policy_violations(password: str, expected: str) -> None:
 
 def test_policy_accepts_good_password() -> None:
     assert password_policy_errors("Strong-Pass-2026", min_length=12, username="ivan") == []
+
+
+def test_policy_counts_cyrillic_letters() -> None:
+    assert password_policy_errors("Мій-пароль-2026", min_length=12) == []
+    assert "auth.password.no_upper" in password_policy_errors("мій-пароль-2026", min_length=12)
+
+
+def test_generated_passwords_pass_the_policy() -> None:
+    seen = {generate_password() for _ in range(50)}
+    assert len(seen) == 50
+    assert all(len(p) == 16 and not password_policy_errors(p, min_length=12) for p in seen)

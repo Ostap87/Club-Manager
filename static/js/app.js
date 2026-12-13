@@ -89,6 +89,40 @@
     });
   });
 
+  // ---- Password rules: live checklist and show / hide (core/partials/_password.html) ----
+  // The same classes as password_policy_errors() in app/core/auth/passwords.py.
+  function checkPasswordRules(box) {
+    var input = document.getElementById(box.dataset.pwRules);
+    if (!input) return;
+    var value = input.value;
+    var ok = {
+      length: Array.from(value).length >= (parseInt(box.dataset.min, 10) || 0),
+      upper: /\p{Lu}/u.test(value),
+      lower: /\p{Ll}/u.test(value),
+      digit: /\p{Nd}/u.test(value)
+    };
+    box.querySelectorAll("[data-rule]").forEach(function (li) {
+      li.classList.toggle("pw-rule-ok", !!ok[li.dataset.rule]);
+    });
+  }
+  document.addEventListener("input", function (e) {
+    if (!e.target.id) return;
+    document.querySelectorAll("[data-pw-rules]").forEach(function (box) {
+      if (box.dataset.pwRules === e.target.id) checkPasswordRules(box);
+    });
+  });
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-pw-toggle]");
+    if (!btn) return;
+    var show = btn.getAttribute("aria-pressed") !== "true";
+    btn.dataset.pwToggle.split(" ").forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.type = show ? "text" : "password";
+    });
+    btn.setAttribute("aria-pressed", show ? "true" : "false");
+    btn.textContent = show ? btn.dataset.hide : btn.dataset.show;
+  });
+
   // ---- "Select all / none" for a group of checkboxes: <button data-check-all="name" data-checked="1|0">
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-check-all]");

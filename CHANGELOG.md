@@ -6,6 +6,14 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Password rules: a new password needs at least 12 characters with an upper-case letter,
+  a lower-case letter and a digit (Cyrillic letters count). The password fields (first-run
+  setup, change password, temporary passwords set by an administrator) show the rules as
+  a checklist that ticks while typing, and a "Показати пароль" switch. Existing passwords
+  keep working; the rules apply when a password is set.
+
 ## [1.0.0] - 2026-12-13
 
 First release. Everything below was built before it; the "Changed" and "Fixed" entries

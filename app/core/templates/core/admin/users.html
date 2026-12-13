@@ -82,7 +82,7 @@
         </select>
         {% if errors.role %}<p class="field-error">{{ _(errors.role) }}</p>{% endif %}
       </div>
-      {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", hint=_("admin.users.temp_password_hint", min=settings.password_min_length), maxlength=1024) }}
+      {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", hint=_("admin.users.temp_password_hint"), maxlength=1024, rules=True) }}
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" class="btn btn-ghost" @click="open = false">{{ _("common.cancel") }}</button>
         <button type="submit" class="btn btn-primary">{{ _("common.create") }}</button>

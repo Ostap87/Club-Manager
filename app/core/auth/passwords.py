@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import secrets
+import unicodedata
+
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
@@ -37,4 +40,29 @@ def password_policy_errors(password: str, *, min_length: int, username: str = ""
         errors.append("auth.password.whitespace")
     if len(set(password)) < 5:
         errors.append("auth.password.too_simple")
+    # The same three classes as the live checklist in static/js/app.js (\p{Lu}, \p{Ll}, \p{Nd}).
+    categories = {unicodedata.category(c) for c in password}
+    if "Lu" not in categories:
+        errors.append("auth.password.no_upper")
+    if "Ll" not in categories:
+        errors.append("auth.password.no_lower")
+    if "Nd" not in categories:
+        errors.append("auth.password.no_digit")
     return errors
+
+
+# No look-alikes (0/O, 1/l/I): generated passwords are read aloud or retyped.
+_GEN_LOWER = "abcdefghijkmnpqrstuvwxyz"
+_GEN_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+_GEN_DIGITS = "23456789"
+
+
+def generate_password(length: int = 16) -> str:
+    """A random password that satisfies :func:`password_policy_errors`."""
+    if length < 12:
+        raise ValueError("length must be at least 12")
+    alphabet = _GEN_LOWER + _GEN_UPPER + _GEN_DIGITS
+    while True:
+        password = "".join(secrets.choice(alphabet) for _ in range(length))
+        if not password_policy_errors(password, min_length=length):
+            return password

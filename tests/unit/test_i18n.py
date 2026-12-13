@@ -113,3 +113,17 @@ def test_csrf_macro_is_imported_with_context() -> None:
         if "with context" not in m.group(0)
     ]
     assert not offenders, offenders
+
+
+def test_input_macro_keeps_attributes_apart() -> None:
+    """With trim_blocks, attributes on separate ``{% if %}`` lines ran together
+    (``requiredmaxlength="..."``) and the browser dropped both."""
+    from app.core.web.templating import templates
+
+    env = templates().env
+    tpl = env.from_string(
+        '{% from "core/partials/_form.html" import input with context %}'
+        '{{ input("x", "L", required=True, maxlength=5, autocomplete="off") }}'
+    )
+    html = tpl.render(_=lambda k, **kw: k, settings=None, errors={})
+    assert ' required maxlength="5" autocomplete="off">' in html

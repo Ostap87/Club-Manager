@@ -1,6 +1,7 @@
 {# Form helpers. Import WITH CONTEXT so `_` and `csrf_token` are available:
    {% from "core/partials/_form.html" import csrf, input, field_error with context %}
    Errors are dicts of field -> i18n key. #}
+{% from "core/partials/_password.html" import password_rules with context %}
 {% macro csrf() -%}
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 {%- endmacro %}
@@ -11,18 +12,16 @@
 {% endif %}
 {%- endmacro %}
 
-{% macro input(name, label, value="", type="text", errors=None, required=False, autocomplete=None, hint=None, maxlength=None) -%}
+{% macro input(name, label, value="", type="text", errors=None, required=False, autocomplete=None, hint=None, maxlength=None, rules=False) -%}
 {% set invalid = errors and errors.get(name) %}
 <div>
   <label class="label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
-  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}"
-         {% if type != "password" %}value="{{ value or '' }}"{% endif %}
-         {% if required %}required{% endif %}
-         {% if maxlength %}maxlength="{{ maxlength }}"{% endif %}
-         {% if autocomplete %}autocomplete="{{ autocomplete }}"{% endif %}
-         {% if invalid %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+  {# One line, each attribute with its own leading space: with trim_blocks the line breaks
+     between {% if %} blocks vanish and the attributes would run together. #}
+  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}"{% if type != "password" %} value="{{ value or '' }}"{% endif %}{% if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif rules %} aria-describedby="f-{{ name }}-rules"{% endif %}>
   {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
   {{ field_error(errors, name) }}
+  {% if rules %}{{ password_rules("f-" ~ name) }}{% endif %}
 </div>
 {%- endmacro %}
 

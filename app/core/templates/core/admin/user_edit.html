@@ -44,7 +44,7 @@
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.reset_password") }}</h2>
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.reset_password_hint") }}</p>
-      {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024) }}
+      {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024, rules=True) }}
       <div class="flex justify-end">
         <button type="submit" class="btn btn-secondary">{{ _("admin.users.reset_password") }}</button>
       </div>
