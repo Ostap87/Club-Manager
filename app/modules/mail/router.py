@@ -420,6 +420,8 @@ async def compose_send(
     svc = _svc(db, ctx, settings)
     form = await request.form()
     mailbox = svc.mailbox(str(form.get("mailbox_id") or ""))
+    # Before any validation: a read-only user must get 403, not the form with its errors.
+    svc.require_write(mailbox.id)
     reply = str(form.get("reply") or "")
     source = svc.message(reply) if reply else None
     athlete_id = str(form.get("athlete_id") or "")

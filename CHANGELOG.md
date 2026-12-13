@@ -130,6 +130,9 @@ Planned for v1.0.0:
 
 ### Fixed
 
+- Mail: a user with read-only access to a mailbox who submitted the compose form with
+  too many attachments or a wrong document got the form back with an empty "from" list
+  instead of a refusal. Sending was already refused.
 - Permission matrix and the cloud "sync now" button answered 500 although the change
   was saved: the Ukrainian toast text was written unescaped into a response header.
 - Athlete profile: text in the membership card overlapped (status badge and price over
