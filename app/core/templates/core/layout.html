@@ -7,6 +7,9 @@
   {{ icon(item.icon) }}{% if item.count %}<span class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white tabular-nums" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
 </a>
 {% endfor %}
+{% if gear %}
+<a href="{{ gear.href }}" class="btn-icon{% if gear.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ gear.label }}" title="{{ gear.label }}" data-settings-gear{% if gear.active %} aria-current="page"{% endif %}>{{ icon(gear.icon) }}</a>
+{% endif %}
 {% endmacro %}{% block body %}
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
@@ -45,13 +48,11 @@
           <p class="truncate text-sm font-medium">{{ user.display_name }}</p>
           <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ _("role." ~ actor.role.value) }}</p>
         </div>
-        {{ topbar_items() }}
         <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
           <span class="dark:hidden">{{ icon("moon") }}</span><span class="hidden dark:inline">{{ icon("sun") }}</span>
         </button>
       </div>
-      <a href="/account/password" class="nav-link{% if path == '/account/password' %} nav-link-active{% endif %}">{{ icon("key") }}<span>{{ _("nav.change_password") }}</span></a>
-      <a href="/account/2fa" class="nav-link{% if path == '/account/2fa' %} nav-link-active{% endif %}">{{ icon("lock") }}<span>{{ _("nav.two_factor") }}</span></a>
+      <a href="/account/password" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
       <form method="post" action="/logout">
         {{ csrf() }}
         <button type="submit" class="nav-link w-full">{{ icon("logout") }}<span>{{ _("nav.logout") }}</span></button>
@@ -61,6 +62,10 @@
 
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      {# Desktop: notifications and the settings gear in the top right corner. #}
+      {% if topbar or gear %}
+      <div class="-mt-2 mb-1 hidden items-center justify-end gap-1 lg:flex" data-topbar-row data-no-print>{{ topbar_items() }}</div>
+      {% endif %}
       {% block header %}
       <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>

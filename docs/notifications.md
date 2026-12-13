@@ -43,7 +43,7 @@ A `/start CODE` that no handler recognises gets the "code is invalid" answer.
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
   removed) and an e-mail address the server refuses.
-- **"Retry" button.** The delivery log in Administration -> Notifications has it to try
+- **"Retry" button.** The delivery log in Settings -> Notifications has it to try
   again after you fix the cause.
 - **Run a job by hand:** `python -m app.cli jobs run notifications.dispatch`.
 - **Access is re-checked when sending.** A rule saved by a coach keeps working only while
@@ -55,7 +55,7 @@ A `/start CODE` that no handler recognises gets the "code is invalid" answer.
   a rule is disabled or deleted after queueing, or a user recipient left the club or lost
   access. A rule saved by an admin is not affected; an admin who edits a coach's rule
   becomes its author.
-- **Bell.** The bell next to the user card (and in the header on narrow screens) shows the
+- **Bell.** The bell in the top right corner (in the header on narrow screens) shows the
   number of unread in-app notifications and opens the inbox. It disappears when the
   module is turned off.
 
@@ -81,7 +81,7 @@ SCM_NOTIFY_TELEGRAM_BOT_TOKEN=123456789:AA...
 SCM_NOTIFY_TELEGRAM_BOT_USERNAME=scm_club_bot
 ```
 
-Administration -> Notifications should now show "Telegram bot is configured".
+Settings -> Notifications should now show "Telegram bot is configured".
 
 The app reads bot messages with `getUpdates` (polling). It needs only outgoing HTTPS to
 `api.telegram.org`, with no public address and no webhook. Do **not** set a webhook for
@@ -94,7 +94,7 @@ installation per bot token, otherwise the installations take each other's update
 1. Add the bot to the group.
 2. Send `/chatid` in the group. The bot answers with the chat id, for example
    `-1001234567890`. This works within a minute, when the polling job runs.
-3. In Administration -> Notifications, add an entry: channel "Telegram group or
+3. In Settings -> Notifications, add an entry: channel "Telegram group or
    channel", address = that id.
 
 **Channel.**
@@ -195,7 +195,7 @@ link inside the app.
 
 ## Troubleshooting
 
-All problems show up in **Administration -> Notifications -> Delivery log**, in the
+All problems show up in **Settings -> Notifications -> Delivery log**, in the
 "Error" column. The texts never contain the token or the password.
 
 | Error / symptom | Cause and fix |

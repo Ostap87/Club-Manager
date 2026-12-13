@@ -59,7 +59,7 @@ def _caps(perms: PermissionService) -> dict[str, Any]:
     }
 
 
-# ---- interface elements the administrator can hide (Administration -> Interface) -----
+# ---- interface elements the administrator can hide (Settings -> Interface) -----
 
 UI_TAB = "ui:membership.tab."  # + tab name; "active" always stays
 UI_FILTER_CLUB = "ui:membership.filter.club"

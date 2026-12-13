@@ -216,7 +216,7 @@ Certificate**. Then remove `SCM_COOKIE_SECURE=false` and consider
 
 ### 4. Updating the image
 
-1. Administration -> Backups -> "Create backup now" (as the super-admin).
+1. Settings -> Backups -> "Create backup now" (as the super-admin).
 2. **Container Manager -> Project -> scm -> Action -> Stop**.
 3. Pull the newer image. The most reliable way is over SSH:
    `cd /volume1/scm && sudo docker compose pull`. In the UI you can instead add
@@ -422,7 +422,7 @@ new host; see [backup-restore.md](backup-restore.md#moving-between-docker-and-no
 
 ## Storage and cloud copies
 
-- **Watch the disk.** *Administration → Сховище* shows the free space of the disk that
+- **Watch the disk.** *Settings → Сховище* shows the free space of the disk that
   holds `data/` and what uses it.
 - **Warnings.** Admins are warned below `SCM_STORAGE_WARN_PERCENT` (default 15%) of free
   space. New uploads are refused below `SCM_STORAGE_MIN_FREE_MB` (default 1024 MB), so a

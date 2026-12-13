@@ -268,3 +268,23 @@ def test_permission_matrix_form_answers_with_an_ascii_toast_header(
     header = r.headers["HX-Trigger"]
     assert header.isascii()
     assert not json.loads(header)["toast"]["message"].isascii()
+
+
+def test_settings_gear_replaces_the_admin_menu_item(
+    admin_client: TestClient, coach_client: TestClient
+) -> None:
+    home = admin_client.get("/").text
+    assert 'href="/admin" class="btn-icon" aria-label=' in home and "data-settings-gear" in home
+    assert 'href="/admin" class="nav-link' not in home
+    # 2FA is reached from "password and security", not from its own menu item.
+    assert 'href="/account/2fa" class="nav-link' not in home
+    assert 'href="/account/password" class="nav-link' in home
+    # No pending change requests: no menu entry; on the page itself it is there and active.
+    assert 'href="/admin/changes" class="nav-link' not in home
+    changes = admin_client.get("/admin/changes").text
+    assert 'href="/admin/changes" class="nav-link nav-link-active"' in changes
+    assert 'aria-current="page"' not in changes.split("data-settings-gear")[0].rsplit("<a ", 1)[1]
+    users = admin_client.get("/admin/users").text
+    assert "data-settings-gear" in users
+    assert 'aria-current="page"' in users.split("data-settings-gear", 1)[1].split(">", 1)[0]
+    assert "data-settings-gear" not in coach_client.get("/").text

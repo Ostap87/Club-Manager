@@ -1,4 +1,4 @@
-"""Administration -> Interface: the administrator hides parts of the interface from
+"""Settings -> Interface: the administrator hides parts of the interface from
 coaches, for everyone (club default) or for one coach; hidden pages answer 404."""
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ def test_hidden_membership_tab_and_plan_filter(
     assert "tab=expiring" in admin_client.get("/membership").text
 
 
-# ---- age groups (Administration -> Age groups) ----------------------------------------
+# ---- age groups (Settings -> Age groups) ----------------------------------------
 
 
 def test_age_groups_are_configurable(

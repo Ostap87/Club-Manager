@@ -18,7 +18,7 @@ Without a token, everything is queued and sent once the bot is configured.
 | Канали та групи (`/telegram/chats`) | Chats the bot is in: pending ones to confirm, rights of the bot (can post, pin, invite), who may post, team, storing group messages, invite link. |
 | Публікації (`/telegram/posts`) | History of posts with their status; new post with templates, a photo or document, "silent", "pin" and a scheduled time; edit and delete. |
 | Розсилки (`/telegram/broadcasts`) | Personal messages from the bot to a selection of people, with a preview, per-recipient status and cancel. |
-| Administration → Telegram | Bot check (`getMe`, webhook), chats and posting rights, who sees unlinked conversations, editable templates, limits. |
+| Settings → Telegram | Bot check (`getMe`, webhook), chats and posting rights, who sees unlinked conversations, editable templates, limits. |
 
 The dashboard widget "Нові повідомлення в Telegram" shows unread conversations and
 chats waiting for confirmation.
@@ -132,7 +132,7 @@ so itself. E-mail is written from the "Пошта" section of the profile.
   - helpers: only the lists the person may see;
   - users: administrators only.
 - Unlinked conversations are visible to administrators and to users chosen in
-  Administration → Telegram.
+  Settings → Telegram.
 - A coach sees only the chats they may post to, and only posts, stored group messages
   and requests of those chats. Administrators see every chat.
 
@@ -165,7 +165,7 @@ There are five templates:
 - results;
 - team departure.
 
-Their texts are in `locale/uk.json` and can be changed in Administration → Telegram.
+Their texts are in `locale/uk.json` and can be changed in Settings → Telegram.
 In a template, `{field}` is replaced; a line whose fields are all empty is dropped.
 
 ## Sending, limits and errors

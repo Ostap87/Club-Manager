@@ -277,7 +277,7 @@ module = ModuleSpec(
 )
 ```
 
-* `resources` adds a row to the permission matrix (*Administration → Permissions*); coaches
+* `resources` adds a row to the permission matrix (*Settings → Permissions*); coaches
   start at **none**.
 * `nav` shows "Травми" in the sidebar only to users who can read the resource.
 * `extensions` contributes to named extension points. Available points:

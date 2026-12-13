@@ -52,7 +52,7 @@ inside a list depends on ownership and the share level, not on `read` vs `write`
 
 Admins always have the module (admin level is `write` for every resource). The RBAC
 core has no per-resource defaults for coaches, so **coaches start at `none`**; an admin
-grants `helper: read` or `write` in Administration -> Permissions. The demo seed grants
+grants `helper: read` or `write` in Settings -> Permissions. The demo seed grants
 the demo coaches `write`.
 
 ### Archive instead of delete

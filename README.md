@@ -90,6 +90,10 @@ deleted. A "Перші кроки" checklist on the dashboard then leads to addi
 disciplines and athletes. The CLI path still works for scripted installs:
 `python -m app.cli create-admin` (asks for the club name on first run).
 
+Administration lives behind the **gear in the top right corner** ("Налаштування"), shown
+to administrators only; this guide calls it *Settings*. Each user's password and
+two-factor sign-in are under "Пароль і безпека" in the sidebar and on the profile page.
+
 ## Deployment
 
 Runs on a PC (with or without Docker), a Synology NAS (Container Manager) or a cloud VPS
@@ -105,7 +109,7 @@ docker compose logs app | grep "setup code"   # then open /setup in the browser
 ## Backups
 
 Daily automatic backup of `data/` (SQLite snapshot + uploads) into `data/backups/`,
-manual backups from Administration -> Backups or `python -m app.cli backup create`,
+manual backups from Settings -> Backups or `python -m app.cli backup create`,
 and restore with `python -m app.cli backup restore <zip> --yes`. See
 [docs/backup-restore.md](docs/backup-restore.md).
 
@@ -122,7 +126,7 @@ while edits of past sessions go to the admin as change requests. API:
 
 ## Memberships
 
-Plans (price, months or number of sessions) are managed in Administration -> Plans.
+Plans (price, months or number of sessions) are managed in Settings -> Plans.
 `/membership` lists current memberships by tab (active, expiring within 7 days, expired,
 debtors) with club and plan filters, a payment dialog and "renew", which pre-fills the
 next period. Debt = price − sum of payments (cash, card, transfer, other; no payment
@@ -187,14 +191,14 @@ contacts (phone, e-mail, Telegram, preferred channel, date of birth); the passwo
 changed at `/account/password`. `/coaches` shows coach cards (toggle "show former
 coaches"); a card lists current and past assignments and athlete counts per club, only
 for clubs the viewer may see. Assignments (member club, disciplines, free-text groups,
-since / until) are kept as history and managed by an admin in Administration ->
+since / until) are kept as history and managed by an admin in Settings ->
 Coaches; a coach edits only their own profile. Athlete profiles get a "Coaches"
 section. Permissions: `coach` (cards), `profile` (other users' contacts). API:
 `/api/v1/profiles/me`, `/api/v1/coaches`, `/api/v1/coach-assignments`.
 
 ## Interface settings
 
-The administrator decides what coaches see in **Administration → Інтерфейс**:
+The administrator decides what coaches see in **Settings → Інтерфейс**:
 
 - any menu section and dashboard widget;
 - the athletes filter panel or single filters, and the member-club tabs;
@@ -253,7 +257,7 @@ Reminder rules (`/notifications/rules`) send, at a chosen time, reminders about
 tournaments, birthdays, expiring medical certificates, insurance and memberships,
 membership debts and custom dates, N days ahead, filtered by member club and discipline,
 plus congratulations on medals. Recipients: club Telegram groups / channels and e-mail
-addresses (set up in Administration -> Notifications, with a "send test message"
+addresses (set up in Settings -> Notifications, with a "send test message"
 button and the delivery log), chosen users and extra e-mail addresses. Admins manage
 all rules; a coach with `notification: write` manages rules of their own clubs and gets
 data only about athletes they may see. Each user chooses kinds and channels and links
@@ -321,14 +325,14 @@ API: `/api/v1/mail/...`. Details, including the Gmail app password steps:
 
 ## Storage and cloud copies
 
-*Administration → Сховище* shows the free space of the disk with `data/`, what uses it
+*Settings → Сховище* shows the free space of the disk with `data/`, what uses it
 (database, files by area, backups) and the cloud quota.
 
 - **Warnings.** Below `SCM_STORAGE_WARN_PERCENT` (15%) admins see a banner, a dashboard
   widget and a daily "Мало місця" notification.
 - **Upload guard.** Below `SCM_STORAGE_MIN_FREE_MB` (1024) new uploads are refused.
 
-*Administration → Хмара* connects **Google Drive** (OAuth device flow, `drive.file` scope
+*Settings → Хмара* connects **Google Drive** (OAuth device flow, `drive.file` scope
 only) to keep an **additional** copy of files and backups. The local copy stays the
 source of truth.
 

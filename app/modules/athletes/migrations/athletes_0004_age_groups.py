@@ -1,4 +1,4 @@
-"""per-club age groups (Administration -> Age groups)
+"""per-club age groups (Settings -> Age groups)
 
 Revision ID: athletes_0004
 Revises: athletes_0003

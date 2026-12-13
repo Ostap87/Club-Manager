@@ -8,6 +8,12 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Administration moved behind a gear in the top right corner ("Налаштування"), shown to
+  administrators only; the "Адміністрування" menu item is gone. Change requests waiting
+  for a decision appear in the menu as "Запити на зміни" with a counter. Notifications
+  moved from the sidebar to the same corner.
+- Two-factor sign-in is no longer a separate menu item: the sidebar has one link "Пароль
+  і безпека" (password and the optional 2FA), also reachable from the profile.
 - Password rules: a new password needs at least 12 characters with an upper-case letter,
   a lower-case letter and a digit (Cyrillic letters count). The password fields (first-run
   setup, change password, temporary passwords set by an administrator) show the rules as

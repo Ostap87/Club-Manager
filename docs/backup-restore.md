@@ -71,7 +71,7 @@ access to the host.
 
 ## Manual backup
 
-- **Web:** Administration -> Backups -> "Create backup now". The same page lists all
+- **Web:** Settings -> Backups -> "Create backup now". The same page lists all
   backups with a download link.
 - **API:** `POST /api/v1/admin/backups` (super-admin session + CSRF header);
   `GET /api/v1/admin/backups` returns the status and the list;

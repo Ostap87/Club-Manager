@@ -32,7 +32,7 @@ def years_ago(today: date, years: int) -> date:
 @dataclass(frozen=True)
 class AgeGroup:
     """An age group. Built-in groups (``AGE_GROUPS``) are the defaults of every club; the
-    administrator edits them in Administration -> Age groups (``AgeGroupService``)."""
+    administrator edits them in Settings -> Age groups (``AgeGroupService``)."""
 
     key: str  # built-in code (kids, juniors...) or the id of a group the admin added
     min_age: int

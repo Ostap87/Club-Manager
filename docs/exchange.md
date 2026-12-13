@@ -8,7 +8,7 @@ row by row what to take.
 Typical use: a federation coach sends the national-team candidates to the team doctor's
 installation, or a club that is merging into another hands over its athletes.
 
-Menu: **Обмін даними** (`/exchange`, nav order 90). Admin tab: **Адміністрування →
+Menu: **Обмін даними** (`/exchange`, nav order 90). Admin tab: **Налаштування →
 Обмін даними** (`/admin/exchange`: installation id and import history).
 
 ## Permissions

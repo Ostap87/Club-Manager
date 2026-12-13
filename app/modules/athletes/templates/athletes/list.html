@@ -24,7 +24,7 @@
   {% if f.deleted %}<input type="hidden" name="deleted" value="1">{% endif %}
   <input type="hidden" name="view" value="{{ view }}" id="view-input">
 
-  {# ---- Filters (the administrator may hide the panel: Administration -> Interface) ---- #}
+  {# ---- Filters (the administrator may hide the panel: Settings -> Interface) ---- #}
   {% if "ui:athletes.filters" not in ui_hidden %}
   <aside class="glass h-fit space-y-5 rounded-[var(--radius-card)] p-5 xl:sticky xl:top-6" aria-label="{{ _('athletes.filter.title') }}">
     <div class="flex items-center justify-between">

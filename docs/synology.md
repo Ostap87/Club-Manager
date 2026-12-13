@@ -104,7 +104,7 @@ Back that file up separately (step 6): two-factor authentication depends on it.
 ## 6. Backups: built-in + Hyper Backup
 
 - The app writes a consistent zip every day into `data/backups/` (hour:
-  `SCM_BACKUP_CRON_HOUR`, default 3). Check Administration -> Backups the next day.
+  `SCM_BACKUP_CRON_HOUR`, default 3). Check Settings -> Backups the next day.
 - **Hyper Backup -> + -> Data backup task**: destination USB disk, another Synology or
   a cloud target; source folder `docker/scm/data`; enable client-side encryption and
   keep the password outside the NAS; schedule it after the app's backup hour (e.g.
@@ -134,7 +134,7 @@ because DSM uses them): set `SCM_DOMAIN` in `.env`, then over SSH
 
 ## 8. Updating to a new image
 
-1. Administration -> Backups -> **Create backup now**.
+1. Settings -> Backups -> **Create backup now**.
 2. **Project -> scm -> Action -> Stop**.
 3. Over SSH: `cd /volume1/docker/scm && sudo docker compose pull` (or change
    `SCM_IMAGE` to the new version tag first).
