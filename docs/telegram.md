@@ -109,6 +109,19 @@ A conversation is linked to a person in one of these ways:
 
 `/stop` in the chat turns broadcasts off for that person; `/start` turns them on again.
 
+## Writing to one athlete or guardian
+
+The athlete profile has a **Telegram** section with the athlete and the guardian:
+
+- **linked:** "Написати" opens the conversation, where a reply is sent by the bot;
+- **not linked:** "Код прив'язки" gives a code for the person to send to the bot.
+
+A bot cannot find a person by a phone number and cannot write first: Telegram allows a
+bot to write only to people who started it. For that case the phone numbers on the
+profile have a **Telegram** link (`https://t.me/+380…`) that opens a chat in the
+user's own Telegram, and a **Viber** link. If no account has that number, Telegram says
+so itself. E-mail is written from the "Пошта" section of the profile.
+
 ## Who sees what
 
 - Resource `telegram` in the permission matrix: `none`, `read` (view) or `write` (post,

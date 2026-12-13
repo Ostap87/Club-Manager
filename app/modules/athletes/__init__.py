@@ -7,6 +7,8 @@ from fastapi import APIRouter
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem, UiElement
 from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
+from app.modules.athletes.basket import api as api_basket
+from app.modules.athletes.basket import web as web_basket
 from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.import_router import api as api_import
@@ -23,6 +25,7 @@ from app.modules.athletes.sheet import web as web_sheet
 
 api_router = APIRouter()
 api_router.include_router(api_import)  # before /athletes/{id}
+api_router.include_router(api_basket)  # before /athletes/{id}: owns /athletes/selection
 api_router.include_router(api)
 api_router.include_router(api_disciplines)
 api_router.include_router(api_member_clubs)
@@ -31,6 +34,7 @@ web_router = APIRouter()
 web_router.include_router(web_sharing)
 web_router.include_router(web_import)  # before /athletes/{id}: owns /athletes/import
 web_router.include_router(web_sheet)  # before /athletes/{id}: owns /athletes/sheets
+web_router.include_router(web_basket)  # before /athletes/{id}: owns /athletes/csv
 web_router.include_router(web)
 
 module = ModuleSpec(

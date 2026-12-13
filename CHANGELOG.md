@@ -39,6 +39,14 @@ Planned for v1.0.0:
 
 ### Added
 
+- Athlete profile: a "copy" button next to every value (phone, e-mail, document numbers,
+  the whole name at once); links that open a chat with the phone number in the user's
+  own Telegram or Viber; a Telegram section that shows whether the athlete or the
+  guardian is linked to the club's bot, with "Написати" or a link code.
+- CSV of hand-picked athletes: "Сформувати CSV" on a profile, or add athletes to a
+  personal selection from their profiles and download one file. The user chooses the
+  fields (all report columns, each with its own permission); the choice is remembered.
+  API: `/api/v1/athletes/selection`.
 - Telegram groups: members can ask the bot for the club's coming competitions
   (`/events`) and send a request to the club (`/ask`). Requests appear on the chat's page
   and in the dashboard widget for the people who may post to that chat; the answer is

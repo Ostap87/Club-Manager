@@ -160,6 +160,13 @@
   select.input { @apply pr-8; }
   .input-invalid { @apply border-rose-400 focus:border-rose-500 focus:ring-rose-500/15 dark:border-rose-500; }
   .field-error { @apply mt-1.5 text-sm text-rose-600 dark:text-rose-400; }
+  .copy-btn {
+    @apply ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md align-middle text-ink-400 transition hover:bg-black/5 hover:text-ink-700 focus-visible:outline-2 focus-visible:outline-accent-500 dark:text-ink-500 dark:hover:bg-white/8 dark:hover:text-ink-200;
+  }
+  .copy-btn-done { @apply text-emerald-600 dark:text-emerald-400; }
+  .contact-link {
+    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-black/10 transition hover:bg-black/5 dark:text-ink-300 dark:ring-white/10 dark:hover:bg-white/8;
+  }
   .field-hint { @apply mt-1.5 text-xs text-ink-500 dark:text-ink-400; }
   .checkbox {
     @apply size-4 rounded border-surface-300 text-accent-600 accent-accent-600 focus:ring-accent-500 dark:border-surface-600;

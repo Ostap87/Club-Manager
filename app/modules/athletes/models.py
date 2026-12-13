@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Date,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -20,7 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.db import Base, BusinessModel
+from app.core.db import Base, BusinessModel, IdMixin, TenantMixin, utcnow
 
 
 class AthleteStatus(StrEnum):
@@ -299,3 +300,19 @@ class AthleteShare(BusinessModel, Base):
             and self.deleted_at is None
             and (self.expires_on is None or self.expires_on >= today)
         )
+
+
+class AthleteBasketItem(IdMixin, TenantMixin, Base):
+    """An athlete a user picked for their next CSV ("the selection"). Personal: nobody
+    else sees it, and it holds no data of its own."""
+
+    __tablename__ = "athlete_basket_item"
+    __table_args__ = (
+        Index("uq_athlete_basket_item", "user_id", "club_id", "athlete_id", unique=True),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

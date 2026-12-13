@@ -1,0 +1,56 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("athletes.csv.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ '/athletes/' ~ single.id if single else '/athletes' }}">{{ icon("chevron-left", "size-4") }}{{ single.short_name if single else _("nav.athletes") }}</a>{% endblock %}
+{% block heading %}{{ _("athletes.csv.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.csv.subtitle_one") if single else _("athletes.csv.subtitle") }}</p>{% endblock %}
+{% block content %}
+{% if errors.get("form") %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _(errors.form) }}</p></div>{% endif %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+  <section class="card p-5" aria-labelledby="sel-h">
+    <h2 id="sel-h" class="card-title mb-4">{{ icon("users", "size-5") }}{{ _("athletes.csv.athletes") }}<span class="badge badge-muted ml-auto tabular-nums" data-csv-count>{{ athletes|length }}</span></h2>
+    {% if athletes %}
+    <ul class="divide-y divide-black/5 dark:divide-white/8" data-csv-athletes>
+      {% for a in athletes %}
+      <li class="flex items-center justify-between gap-2 py-2 text-sm">
+        <a class="min-w-0 truncate hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>
+        {% if not single %}
+        <form method="post" action="/athletes/{{ a.id }}/csv-selection/remove">{{ csrf() }}<input type="hidden" name="next" value="csv"><button class="btn btn-ghost btn-sm" type="submit" title="{{ _('athletes.csv.remove') }}" aria-label="{{ _('athletes.csv.remove') }}: {{ a.full_name }}">{{ icon("x", "size-4") }}</button></form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if not single %}
+    <form method="post" action="/athletes/csv/clear" class="mt-4" data-confirm="{{ _('athletes.csv.clear_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("trash", "size-4") }}{{ _("athletes.csv.clear") }}</button></form>
+    {% endif %}
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400" data-csv-empty>{{ _("athletes.csv.empty") }}</p>
+    {% endif %}
+    {% if single %}
+    <p class="field-hint mt-4">{{ _("athletes.csv.one_hint") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card p-5" aria-labelledby="cols-h">
+    <h2 id="cols-h" class="card-title mb-1">{{ icon("columns", "size-5") }}{{ _("athletes.csv.columns") }}</h2>
+    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.csv.columns_hint") }}</p>
+    <form method="post" action="/athletes/csv" data-csv-form>
+      {{ csrf() }}
+      {% if single %}<input type="hidden" name="a" value="{{ single.id }}">{% endif %}
+      <div class="mb-3 flex flex-wrap gap-2">
+        <button class="btn btn-ghost btn-sm" type="button" data-check-all="columns" data-checked="1">{{ _("athletes.csv.all") }}</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-check-all="columns" data-checked="0">{{ _("athletes.csv.none") }}</button>
+      </div>
+      <fieldset class="grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
+        <legend class="sr-only">{{ _("athletes.csv.columns") }}</legend>
+        {% for c in columns %}
+        <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="columns" value="{{ c.key }}"{% if c.key in chosen %} checked{% endif %}>{{ _(c.label_key) }}</label>
+        {% endfor %}
+      </fieldset>
+      {{ field_error(errors, "columns") }}
+      <div class="mt-5"><button class="btn btn-primary" type="submit"{% if not athletes %} disabled{% endif %} data-csv-download>{{ icon("download", "size-4") }}{{ _("athletes.csv.download") }}</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

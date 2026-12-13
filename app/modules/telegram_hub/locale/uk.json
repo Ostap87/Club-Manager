@@ -329,5 +329,17 @@
   "telegram_hub.bot.events_link": "Розклад доступний після прив'язки до клубу. Попросіть у клубу код і надішліть /start КОД.",
   "telegram_hub.bot.ask_saved": "Запит передано клубу. Відповідь з'явиться в цій групі.",
   "telegram_hub.bot.ask_empty": "Напишіть питання після команди, наприклад: /ask Коли виїзд на турнір?",
-  "telegram_hub.bot.ask_many": "У цій групі вже багато запитів без відповіді. Спробуйте пізніше."
+  "telegram_hub.bot.ask_many": "У цій групі вже багато запитів без відповіді. Спробуйте пізніше.",
+
+  "telegram_hub.profile.title": "Telegram",
+  "telegram_hub.profile.athlete": "Спортсмен",
+  "telegram_hub.profile.guardian": "Батьки / контактна особа",
+  "telegram_hub.profile.linked": "Telegram прив'язано",
+  "telegram_hub.profile.not_linked": "Telegram не прив'язано до бота клубу",
+  "telegram_hub.profile.blocked": "Людина заблокувала бота: повідомлення не дійдуть.",
+  "telegram_hub.profile.write": "Написати",
+  "telegram_hub.profile.code": "Код прив'язки",
+  "telegram_hub.profile.hint": "Бот клубу може писати лише тим, хто сам його запустив: знайти людину за номером телефону Telegram ботам не дозволяє. Дайте людині код прив'язки, або напишіть зі свого Telegram кнопкою біля номера телефону, або зателефонуйте.",
+  "telegram_hub.profile.off": "Telegram працює лише разом із модулем сповіщень. Зараз він вимкнений.",
+  "telegram_hub.profile.no_contacts": "Щоб бачити Telegram спортсмена, потрібен доступ до його контактів."
 }

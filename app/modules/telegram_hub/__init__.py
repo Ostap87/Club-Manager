@@ -11,9 +11,10 @@ from fastapi import APIRouter
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
 from app.modules.telegram_hub.jobs import JOBS
-from app.modules.telegram_hub.router import api, web, widget_context
+from app.modules.telegram_hub.router import api, profile_section, web, widget_context
 from app.modules.telegram_hub.seed import seed
 from app.modules.telegram_hub.service import RESOURCE
 from app.modules.telegram_hub.updates import HANDLER
@@ -60,5 +61,16 @@ module = ModuleSpec(
     extensions={
         JOB_EXTENSION_POINT: JOBS,
         TELEGRAM_UPDATE_HANDLER: [HANDLER],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="telegram",
+                label_key="telegram_hub.profile.title",
+                template="telegram_hub/_profile.html",
+                context=profile_section,
+                resource=RESOURCE,
+                icon="send",
+                order=86,
+            )
+        ],
     },
 )
