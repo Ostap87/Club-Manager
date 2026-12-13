@@ -55,7 +55,7 @@ A `/start CODE` that no handler recognises gets the "code is invalid" answer.
   a rule is disabled or deleted after queueing, or a user recipient left the club or lost
   access. A rule saved by an admin is not affected; an admin who edits a coach's rule
   becomes its author.
-- **Bell.** The bell next to the user card (and in the header on narrow screens) shows the
+- **Bell.** The bell in the top right corner (in the header on narrow screens) shows the
   number of unread in-app notifications and opens the inbox. It disappears when the
   module is turned off.
 

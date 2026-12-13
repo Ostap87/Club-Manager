@@ -64,7 +64,7 @@
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {# Desktop: notifications and the settings gear in the top right corner. #}
       {% if topbar or gear %}
-      <div class="-mt-2 mb-1 hidden items-center justify-end gap-1 lg:flex" data-topbar-row>{{ topbar_items() }}</div>
+      <div class="-mt-2 mb-1 hidden items-center justify-end gap-1 lg:flex" data-topbar-row data-no-print>{{ topbar_items() }}</div>
       {% endif %}
       {% block header %}
       <div class="mb-6 flex flex-wrap items-end justify-between gap-4">

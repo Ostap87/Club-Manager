@@ -532,7 +532,7 @@ web.include_router(backups.web)
 api.include_router(backups.api)
 
 
-# ---- interface visibility (Administration -> Interface) -------------------------------
+# ---- interface visibility (Settings -> Interface) -------------------------------
 
 
 def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:

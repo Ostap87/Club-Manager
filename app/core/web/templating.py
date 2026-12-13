@@ -141,7 +141,7 @@ def build_nav(
     if actor.is_admin:
         # The administration itself is behind the gear (see ``settings_gear``); change
         # requests waiting for a decision still get a menu entry with the counter.
-        on_page = path.startswith(ADMIN_CHANGES)
+        on_page = path.startswith(ADMIN_CHANGES) or nav_active(path, "/changes")
         if pending or on_page:
             entries.append(
                 NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, pending)

@@ -57,7 +57,7 @@ athlete_discipline = Table(
 
 
 class AgeGroupDef(BusinessModel, Base):
-    """Per-club age group (Administration -> Age groups). Built-ins carry a code."""
+    """Per-club age group (Settings -> Age groups). Built-ins carry a code."""
 
     __tablename__ = "age_group"
     # One row per built-in group and club (custom groups have no code).

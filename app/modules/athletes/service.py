@@ -363,7 +363,7 @@ class AgeGroupService:
         request on the database session)."""
         cache: dict[str, tuple[AgeGroup, ...]] = self.session.info.setdefault(_AGE_CACHE, {})
         if self.ctx.club_id not in cache:
-            # Read only: a club that has not opened Administration -> Age groups yet has
+            # Read only: a club that has not opened Settings -> Age groups yet has
             # no rows and uses the built-in groups. Rows are created on that admin page,
             # never while an ordinary page is being rendered.
             rows = self.repo.list(

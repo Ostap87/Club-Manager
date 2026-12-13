@@ -109,7 +109,7 @@ class AthleteFilter:
         return out
 
 
-# ---- interface elements the administrator can hide (Administration -> Interface) -----
+# ---- interface elements the administrator can hide (Settings -> Interface) -----
 
 UI_FILTERS = "ui:athletes.filters"  # the whole filter panel
 UI_CLUB_TABS = "ui:athletes.club_tabs"

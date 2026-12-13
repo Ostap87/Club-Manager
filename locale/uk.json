@@ -303,7 +303,7 @@
   "auth.2fa.reset_done": "2FA скинуто.",
   "auth.2fa.no_users": "Користувачів немає.",
   "auth.2fa.account_link": "Двофакторна автентифікація",
-  "auth.2fa.account_link_hint": "Додатковий захист входу кодом із телефону. Вмикається за бажанням.",
+  "auth.2fa.account_link_hint": "Додатковий захист входу кодом із телефону.",
   "auth.2fa.admin_tip": "Адміністратору радимо ввімкнути: він має доступ до всіх даних клубу.",
   "audit.action.login_2fa_pending": "Пароль прийнято, очікується код 2FA",
   "audit.action.2fa_failed": "Невірний код 2FA",

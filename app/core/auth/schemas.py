@@ -23,7 +23,7 @@ class MeOut(BaseModel):
     csrf_token: str
     permissions: dict[str, str]
     modules: list[str]
-    # Interface elements the administrator hid from this user (Administration -> Interface).
+    # Interface elements the administrator hid from this user (Settings -> Interface).
     hidden_ui: list[str] = []
 
 

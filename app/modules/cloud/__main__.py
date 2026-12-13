@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> None:
             if counts["reconnect"]:
                 print(
                     f"{counts['reconnect']} cloud account(s) must be connected again first "
-                    "(Administration -> Хмара -> Підключити знову): the stored Google "
+                    "(Settings -> Хмара -> Підключити знову): the stored Google "
                     "permission was revoked, or it was sealed with another app secret key "
                     "(a restore on a new disk). Then run restore-missing again.",
                     file=sys.stderr,

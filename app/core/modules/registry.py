@@ -73,7 +73,7 @@ class DashboardWidget:
     order: int = 100
     admin_only: bool = False
     width: int = 1  # grid columns spanned (1-3)
-    label_key: str | None = None  # name in Administration -> Interface (None: not hideable)
+    label_key: str | None = None  # name in Settings -> Interface (None: not hideable)
 
     @property
     def ui_key(self) -> str:
@@ -132,7 +132,7 @@ class ModuleSpec:
     # Named extension points: other modules (or core) collect contributions by name,
     # e.g. "report.dataset", "athlete.profile_section". See ModuleRegistry.extensions().
     extensions: dict[str, list[Any]] = field(default_factory=dict)
-    # Parts of the module's pages the administrator can hide (Administration -> Interface).
+    # Parts of the module's pages the administrator can hide (Settings -> Interface).
     ui_elements: list[UiElement] = field(default_factory=list)
 
     def all_ui_elements(self) -> list[UiElement]:

@@ -91,7 +91,7 @@ disciplines and athletes. The CLI path still works for scripted installs:
 `python -m app.cli create-admin` (asks for the club name on first run).
 
 Administration lives behind the **gear in the top right corner** ("Налаштування"), shown
-to administrators only; this guide calls it *Settings*. Each user's password and optional
+to administrators only; this guide calls it *Settings*. Each user's password and
 two-factor sign-in are under "Пароль і безпека" in the sidebar and on the profile page.
 
 ## Deployment
