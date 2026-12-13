@@ -54,6 +54,10 @@ Planned for v1.0.0:
 
 ### Added
 
+- Deployment on a Windows PC with Tailscale Funnel: scripts in `deploy/windows/`
+  (`run.cmd`, `stop.cmd`, one-command `update.cmd`) and a guide in
+  [docs/deployment.md](docs/deployment.md#windows-pc-with-tailscale-funnel): a
+  scheduled task starts the app at boot without a signed-in user.
 - Athlete progress history ("Історія прогресу"): weight over time (chart, first and last
   weigh-in, change, range), the belt and rank ladder with months between promotions and
   titles, and achievements (medals, medals by year, results), plus the timeline. Every
