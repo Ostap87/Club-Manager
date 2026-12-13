@@ -43,6 +43,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="telegram_unread",
+            label_key="telegram_hub.widget.title",
             template="telegram_hub/_widget.html",
             context=widget_context,
             permission=f"{RESOURCE}.read",
