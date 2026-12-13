@@ -1,4 +1,6 @@
 {% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("admin.permissions.title") }}{% endblock %}
 {% block heading %}{{ _("nav.admin") }}{% endblock %}
 {% block content %}
@@ -22,6 +24,35 @@
 {% elif not rows %}
 <div class="card empty-state">{{ _("admin.permissions.no_resources") }}</div>
 {% else %}
+<form method="post" action="/admin/permissions/preset" class="card mb-4 p-4" data-presets
+      data-confirm="{{ _('admin.presets.confirm') }}">
+  {{ csrf() }}
+  <h2 class="card-title">{{ icon("sparkles", "size-5") }}{{ _("admin.presets.title") }}</h2>
+  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.presets.hint") }}</p>
+  <div class="mt-3 flex flex-wrap items-end gap-3">
+    <div>
+      <label class="label" for="f-preset-user">{{ _("admin.presets.for_coach") }}</label>
+      <select class="input" id="f-preset-user" name="user_id" required>
+        {% for c in coaches %}<option value="{{ c.id }}">{{ c.display_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="f-preset">{{ _("admin.presets.preset") }}</label>
+      <select class="input" id="f-preset" name="preset" required>
+        {% for p in presets %}<option value="{{ p.key }}"{% if p.key == "coach" %} selected{% endif %}>{{ _(p.label_key) }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-secondary">{{ _("admin.presets.apply") }}</button>
+  </div>
+  <details class="mt-3 text-sm">
+    <summary class="cursor-pointer text-accent-600 dark:text-accent-300">{{ _("admin.presets.what") }}</summary>
+    <dl class="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+      {% for p in presets %}
+      <div><dt class="font-medium">{{ _(p.label_key) }}</dt><dd class="text-ink-500 dark:text-ink-400">{{ _(p.hint_key) }}</dd></div>
+      {% endfor %}
+    </dl>
+  </details>
+</form>
 <div class="card overflow-x-auto">
   <table class="table matrix">
     <thead>

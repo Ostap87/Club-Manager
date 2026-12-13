@@ -21,30 +21,31 @@ from app.core.auth.deps import (
     safe_next,
     set_session_cookie,
 )
-from app.core.auth.schemas import ClubOut, LoginIn, MeOut, PasswordChangeIn
-from app.core.auth.service import AuthError, AuthService
+from app.core.auth.schemas import ClubOut, LoginIn, MeOut, PasswordChangeIn, SessionOut
+from app.core.auth.service import AuthError, AuthService, ResolvedSession, describe_user_agent
 from app.core.auth.twofactor_router import AnyAuth, pending_target
 from app.core.auth.twofactor_router import api as twofactor_api
 from app.core.auth.twofactor_router import web as twofactor_web
 from app.core.config import Settings
 from app.core.i18n import get_translator
-from app.core.models import Club, User
+from app.core.models import Club, User, UserSession
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import resources
 from app.core.ui import hidden_ui
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-def _login(db: Session, settings: Settings, username: str, password: str, ip: str) -> str:
+def _login(db: Session, settings: Settings, username: str, password: str, request: Request) -> str:
     svc = AuthService(db, settings)
+    ip = client_ip(request)
     user = svc.authenticate(username, password, ip)
     # Phase 1: the first membership is the active club. A club switcher comes with
     # multi-club onboarding (Phase 2); sessions are already club-scoped.
     club_id = user.memberships[0].club_id
-    return svc.create_session(user, club_id, ip)
+    return svc.create_session(user, club_id, ip, user_agent=request.headers.get("user-agent", ""))
 
 
 # ---- web --------------------------------------------------------------------------------
@@ -84,7 +85,7 @@ def login_submit(
     next: Annotated[str, Form()] = "/",
 ) -> Response:
     try:
-        token = _login(db, settings, username, password, client_ip(request))
+        token = _login(db, settings, username, password, request)
     except AuthError as e:
         return page.render(
             "core/login.html",
@@ -106,9 +107,24 @@ def logout(request: Request, db: DbSession, settings: SettingsDep, actor: ActorD
     return response
 
 
+def _password_page(
+    page: Page, db: Session, settings: Settings, auth: ResolvedSession, errors: list[str]
+) -> Response:
+    return page.render(
+        "core/password.html",
+        status_code=400 if errors else 200,
+        errors=errors,
+        sessions=AuthService(db, settings).sessions(auth.user.id),
+        current_session=auth.session.id,
+        device=describe_user_agent,
+    )
+
+
 @web.get("/account/password")
-def password_page(page: PageDep, actor: ActorDep) -> Response:
-    return page.render("core/password.html", errors=[])
+def password_page(
+    page: PageDep, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+) -> Response:
+    return _password_page(page, db, settings, auth, [])
 
 
 @web.post("/account/password")
@@ -130,8 +146,25 @@ def password_submit(
             auth.user, current_password, new_password, keep_session=auth.session.id
         )
     if errors:
-        return page.render("core/password.html", status_code=400, errors=errors)
+        return _password_page(page, db, settings, auth, errors)
     return redirect("/", flash=("success", "auth.password.changed"))
+
+
+@web.post("/account/sessions/revoke-others")
+def sessions_revoke_others(
+    db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+) -> Response:
+    AuthService(db, settings).revoke_others(auth.user, current=auth.session.id)
+    return redirect("/account/password", flash=("success", "auth.sessions.revoked_others"))
+
+
+@web.post("/account/sessions/{public_id}/revoke")
+def session_revoke(
+    public_id: str, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+) -> Response:
+    done = AuthService(db, settings).revoke_session(auth.user, public_id, current=auth.session.id)
+    flash = ("success", "auth.sessions.revoked") if done else ("error", "auth.sessions.not_found")
+    return redirect("/account/password", flash=flash)
 
 
 # ---- api --------------------------------------------------------------------------------
@@ -159,7 +192,7 @@ def _me(db: Session, auth: Auth, actor: ActorDep, perms: Perms) -> MeOut:
 @api.post("/login", response_model=MeOut, responses={400: {}})
 def api_login(request: Request, body: LoginIn, db: DbSession, settings: SettingsDep) -> Response:
     try:
-        token = _login(db, settings, body.username, body.password, client_ip(request))
+        token = _login(db, settings, body.username, body.password, request)
     except AuthError as e:
         t = get_translator(settings.default_locale)
         return JSONResponse({"detail": t.gettext(e.key), "code": e.key}, status_code=400)
@@ -200,6 +233,43 @@ def api_password(
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
+    return Response(status_code=204)
+
+
+def _session_out(sess: UserSession, current: str) -> SessionOut:
+    return SessionOut(
+        id=sess.public_id,
+        device=describe_user_agent(sess.user_agent),
+        ip=sess.ip,
+        created_at=sess.created_at,
+        last_seen_at=sess.last_seen_at,
+        current=sess.id == current,
+    )
+
+
+@api.get("/sessions", response_model=list[SessionOut])
+def api_sessions(
+    db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+) -> list[SessionOut]:
+    """The devices this user is signed in on (the current one is marked)."""
+    rows = AuthService(db, settings).sessions(auth.user.id)
+    return [_session_out(s, auth.session.id) for s in rows]
+
+
+@api.post("/sessions/revoke-others")
+def api_sessions_revoke_others(
+    db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+) -> dict[str, int]:
+    count = AuthService(db, settings).revoke_others(auth.user, current=auth.session.id)
+    return {"revoked": count}
+
+
+@api.delete("/sessions/{public_id}", status_code=204, responses={404: {}})
+def api_session_revoke(
+    public_id: str, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+) -> Response:
+    if not AuthService(db, settings).revoke_session(auth.user, public_id, current=auth.session.id):
+        return JSONResponse({"detail": "not found"}, status_code=404)
     return Response(status_code=204)
 
 

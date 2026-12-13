@@ -8,6 +8,16 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Ready-made permission sets for coaches on the permission matrix page: "Без доступу",
+  "Лише перегляд", "Помічник тренера", "Тренер", "Старший тренер". Applying one replaces
+  all levels of the chosen coach; single levels can still be changed by hand afterwards.
+  API: `GET /api/v1/admin/permissions/presets`, `POST /api/v1/admin/permissions/preset`.
+- "Де ви увійшли" on the "Пароль і безпека" page: the devices the user is signed in on
+  (browser, system, IP address, last activity), ending one session or all other ones. An
+  administrator can sign a user out everywhere from the user's page. API:
+  `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}`,
+  `POST /api/v1/auth/sessions/revoke-others`,
+  `POST /api/v1/admin/users/{id}/revoke-sessions`.
 - Club page "Про клуб" (`/club`, module `clubinfo`): description, history, address,
   phones, e-mail, site, Telegram, Viber, Instagram, Facebook, YouTube and the people to
   contact. Every user of the club reads it; an administrator edits it and can rename the

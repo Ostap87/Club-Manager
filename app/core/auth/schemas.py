@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -35,3 +37,14 @@ class PasswordChangeIn(BaseModel):
 class ErrorOut(BaseModel):
     detail: str
     errors: list[str] = []
+
+
+class SessionOut(BaseModel):
+    """One device the user is signed in on."""
+
+    id: str
+    device: str
+    ip: str | None
+    created_at: datetime
+    last_seen_at: datetime
+    current: bool

@@ -55,6 +55,31 @@ class ResolvedSession:
     athlete_id: str | None
 
 
+_BROWSERS = (  # first match wins: Edge and Opera also say "Chrome", Chrome says "Safari"
+    ("Edg", "Edge"),
+    ("OPR", "Opera"),
+    ("Firefox", "Firefox"),
+    ("Chrome", "Chrome"),
+    ("Safari", "Safari"),
+)
+_SYSTEMS = (
+    ("iPhone", "iPhone"),
+    ("iPad", "iPad"),
+    ("Android", "Android"),
+    ("Windows", "Windows"),
+    ("Mac OS X", "macOS"),
+    ("Linux", "Linux"),
+)
+
+
+def describe_user_agent(user_agent: str | None) -> str:
+    """ "Chrome, Windows" from a User-Agent header; empty when nothing is recognised."""
+    ua = user_agent or ""
+    browser = next((name for mark, name in _BROWSERS if mark in ua), "")
+    system = next((name for mark, name in _SYSTEMS if mark in ua), "")
+    return ", ".join(x for x in (browser, system) if x)
+
+
 class AuthService:
     def __init__(self, db: Session, settings: Settings) -> None:
         self.db = db
@@ -119,7 +144,13 @@ class AuthService:
         return not user.totp_enabled and self.must_use_2fa(user, club_id)
 
     def create_session(
-        self, user: User, club_id: str, ip: str, *, pending: bool | None = None
+        self,
+        user: User,
+        club_id: str,
+        ip: str,
+        *,
+        pending: bool | None = None,
+        user_agent: str = "",
     ) -> str:
         """Create a session. A pending session (``pending_2fa``) counts as anonymous
         everywhere except the second login step / forced 2FA setup and expires soon."""
@@ -142,6 +173,8 @@ class AuthService:
                 expires_at=expires,
                 last_seen_at=now,
                 pending_2fa=pending,
+                ip=ip[:64] or None,
+                user_agent=user_agent[:300] or None,
             )
         )
         role = user.role_in(club_id)
@@ -204,6 +237,44 @@ class AuthService:
         if except_session:
             stmt = stmt.where(UserSession.id != except_session)
         self.db.execute(stmt)
+
+    # ---- the user's own sessions ("signed in on these devices") -------------------------
+    def sessions(self, user_id: str) -> list[UserSession]:
+        """Full (not pending) sessions that have not expired, most recently used first."""
+        return list(
+            self.db.scalars(
+                select(UserSession)
+                .where(
+                    UserSession.user_id == user_id,
+                    UserSession.pending_2fa.is_(False),
+                    UserSession.expires_at > utcnow(),
+                )
+                .order_by(UserSession.last_seen_at.desc())
+            )
+        )
+
+    def revoke_session(self, user: User, public_id: str, *, current: str) -> bool:
+        """End one other session of the user, found by its public id. False: no such
+        session (or it is the current one, which ends through logout)."""
+        target = next(
+            (s for s in self.sessions(user.id) if s.public_id == public_id and s.id != current),
+            None,
+        )
+        if target is None:
+            return False
+        self.db.delete(target)
+        record(self.db, "session_revoked", "user", user.id, summary="one")
+        self.db.commit()
+        return True
+
+    def revoke_others(self, user: User, *, current: str) -> int:
+        """End every session of the user except the current one; returns how many."""
+        count = sum(1 for s in self.sessions(user.id) if s.id != current)
+        self.revoke_all(user.id, except_session=current)
+        if count:
+            record(self.db, "session_revoked", "user", user.id, summary=f"others={count}")
+        self.db.commit()
+        return count
 
     # ---- passwords --------------------------------------------------------------------
     def check_policy(self, password: str, username: str) -> list[str]:

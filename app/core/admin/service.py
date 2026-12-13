@@ -18,6 +18,7 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import AuditLog, PermissionGrant, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac import presets
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied
 
@@ -155,6 +156,24 @@ class UserAdminService:
         record(self.db, "password_reset", "user", row.user.id)
         self.db.commit()
 
+    def session_count(self, user_id: str) -> int:
+        return len(AuthService(self.db, self.settings).sessions(user_id))
+
+    def revoke_sessions(self, user_id: str) -> int:
+        """Sign the user out everywhere (lost phone, shared computer). The administrator's
+        own sessions end from "password and security", where the current one is kept."""
+        row = self.get(user_id)
+        if row.user.id == self.actor.user_id:
+            raise ValidationFailed({"_": "admin.users.error.self"})
+        if row.user.is_superadmin and not self.actor.is_superadmin:
+            raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        auth = AuthService(self.db, self.settings)
+        count = len(auth.sessions(row.user.id))
+        auth.revoke_all(row.user.id)
+        record(self.db, "session_revoked", "user", row.user.id, summary=f"all={count}")
+        self.db.commit()
+        return count
+
     def soft_delete(self, user_id: str) -> None:
         row = self.get(user_id)
         self._guard_admin_removal(row)
@@ -244,6 +263,59 @@ class PermissionMatrixService:
         grant.updated_by = self.actor.user_id
         self.db.commit()
         return lvl
+
+    def apply_preset(self, user_id: str, preset_key: str) -> dict[str, Level]:
+        """Replace all levels of one coach with a ready-made set (see ``rbac.presets``).
+        Each changed grant is audited as usual, plus one entry naming the preset."""
+        preset = presets.get(preset_key)
+        if preset is None:
+            raise ValidationFailed({"preset": "validation.invalid_choice"})
+        membership = self.db.get(UserClub, (user_id, self.club_id))
+        if membership is None or membership.role != Role.COACH.value:
+            raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        existing = {
+            g.resource: g
+            for g in self.db.scalars(
+                select(PermissionGrant).where(
+                    PermissionGrant.club_id == self.club_id, PermissionGrant.user_id == user_id
+                )
+            )
+        }
+        out: dict[str, Level] = {}
+        for row in self.rows():
+            level = presets.level_for(preset, row.resource)
+            out[row.resource.key] = level
+            grant = existing.get(row.resource.key)
+            if grant is None:
+                if level == Level.NONE:
+                    continue  # no grant already means "none"
+                grant = PermissionGrant(
+                    club_id=self.club_id,
+                    user_id=user_id,
+                    resource=row.resource.key,
+                    level=level.value,
+                )
+                self.db.add(grant)
+            elif grant.level != level.value:
+                grant.level = level.value
+            else:
+                continue
+            grant.updated_by = self.actor.user_id
+        # Grants for resources that are not in the matrix right now (a module switched
+        # off for the club): the preset replaces them too, or they would silently come
+        # back when the module is enabled again.
+        for key, grant in existing.items():
+            if key in out:
+                continue
+            res = resources.get(key)
+            known = res is not None and not res.admin_only
+            level = presets.level_for(preset, res) if known and res else Level.NONE
+            if grant.level != level.value:
+                grant.level = level.value
+                grant.updated_by = self.actor.user_id
+        record(self.db, "permission_preset", "user", user_id, summary=preset.key)
+        self.db.commit()
+        return out
 
 
 class ModuleToggleService:
