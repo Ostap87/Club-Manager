@@ -165,7 +165,14 @@ def test_apply_preset_replaces_all_levels(
     assert set(expected["none"].values()) == {"none"}
     # No preset hands out the things an administrator should grant on purpose.
     for key in ("viewer", "assistant", "coach"):
-        for resource in ("athlete.identity", "membership.payment", "mail", "cloud", "exchange"):
+        for resource in (
+            "athlete.identity",
+            "membership.payment",
+            "mail",
+            "cloud",
+            "exchange",
+            "athlete.share",
+        ):
             assert expected[key].get(resource, "none") == "none", (key, resource)
     assert expected["coach"]["attendance"] == "write"
     assert expected["coach"]["athlete.core"] == "propose"
@@ -221,3 +228,77 @@ def test_preset_form_on_the_matrix_page(admin_client: TestClient, seed: Seed) ->
     assert "write" not in set(_levels(admin_client, seed).values())
     assert ADMIN_PASSWORD  # the admin stays signed in
     assert admin_client.get("/api/v1/auth/me").status_code == 200
+
+
+def test_preset_also_replaces_grants_that_are_not_in_the_matrix(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """A grant for a module that is switched off (or gone) must not survive a preset and
+    come back when the module returns."""
+    from app.core.models import PermissionGrant
+
+    def grant(resource: str) -> None:
+        db.add(
+            PermissionGrant(
+                club_id=seed.club.id, user_id=seed.coach.id, resource=resource, level="write"
+            )
+        )
+
+    grant("ghost.resource")
+    grant("medical")
+    db.commit()
+    from tests.api.conftest_b import disable_module
+
+    disable_module(admin_client, "medical")
+    body = {"user_id": seed.coach.id, "preset": "assistant"}
+    assert admin_client.post("/api/v1/admin/permissions/preset", json=body).status_code == 200
+    db.expire_all()
+    levels = {
+        g.resource: g.level
+        for g in db.scalars(select(PermissionGrant).where(PermissionGrant.user_id == seed.coach.id))
+    }
+    assert levels["ghost.resource"] == "none" and levels["medical"] == "none"
+    assert levels["attendance"] == "write"
+
+
+def test_pending_sessions_are_not_listed(laptop: TestClient, db: Session, seed: Seed) -> None:
+    from datetime import timedelta
+
+    from app.core.db import utcnow
+
+    now = utcnow()
+    db.add(
+        UserSession(
+            id="f" * 64,
+            user_id=seed.coach.id,
+            club_id=seed.club.id,
+            csrf_token="x",
+            created_at=now,
+            expires_at=now + timedelta(minutes=5),
+            last_seen_at=now,
+            pending_2fa=True,
+        )
+    )
+    db.commit()
+    assert len(laptop.get("/api/v1/auth/sessions").json()) == 1
+    assert laptop.get("/account/password").text.count("data-session=") == 1
+
+
+def test_plain_admin_cannot_sign_the_super_admin_out(
+    app: FastAPI, db: Session, seed: Seed, admin_client: TestClient
+) -> None:
+    from app.core.models import Role
+    from tests.conftest import add_user
+
+    add_user(db, seed.club, "admin2", "Second-Admin-2026", Role.ADMIN)
+    with TestClient(app) as second:
+        web_login(second, "admin2", "Second-Admin-2026")
+        r = second.post(f"/api/v1/admin/users/{seed.admin.id}/revoke-sessions")
+        assert r.status_code == 422
+        assert admin_client.get("/api/v1/auth/me").status_code == 200
+        # The other way round is allowed.
+        admin2 = second.get("/api/v1/auth/me").json()["id"]
+        assert admin_client.post(f"/api/v1/admin/users/{admin2}/revoke-sessions").json() == {
+            "revoked": 1
+        }
+        assert second.get("/api/v1/auth/me").status_code == 401

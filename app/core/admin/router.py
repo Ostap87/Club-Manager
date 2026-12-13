@@ -130,6 +130,7 @@ def user_update(
             roles=ROLE_CHOICES,
             errors=e.errors,
             tab="users",
+            session_count=svc.session_count(user_id),
         )
     return redirect("/admin/users", flash=("success", "common.saved"))
 
@@ -157,6 +158,7 @@ def user_reset_password(
             roles=ROLE_CHOICES,
             errors=e.errors,
             tab="users",
+            session_count=svc.session_count(user_id),
         )
     return redirect(f"/admin/users/{user_id}", flash=("success", "admin.users.password_reset"))
 
@@ -344,6 +346,8 @@ def audit_page(
             "logout",
             "password_change",
             "password_reset",
+            "session_revoked",
+            "permission_preset",
             "approve",
             "reject",
             "propose",

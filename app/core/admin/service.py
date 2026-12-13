@@ -301,6 +301,18 @@ class PermissionMatrixService:
             else:
                 continue
             grant.updated_by = self.actor.user_id
+        # Grants for resources that are not in the matrix right now (a module switched
+        # off for the club): the preset replaces them too, or they would silently come
+        # back when the module is enabled again.
+        for key, grant in existing.items():
+            if key in out:
+                continue
+            res = resources.get(key)
+            known = res is not None and not res.admin_only
+            level = presets.level_for(preset, res) if known and res else Level.NONE
+            if grant.level != level.value:
+                grant.level = level.value
+                grant.updated_by = self.actor.user_id
         record(self.db, "permission_preset", "user", user_id, summary=preset.key)
         self.db.commit()
         return out
