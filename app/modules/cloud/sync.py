@@ -98,8 +98,8 @@ def backoff(attempts: int) -> timedelta:
 # ---- spool -------------------------------------------------------------------------------
 
 
-def _spool(op: str, value: str) -> None:
-    folder = spool_dir(storage_settings())
+def _spool(op: str, value: str, settings: Settings | None = None) -> None:
+    folder = spool_dir(settings or storage_settings())
     folder.mkdir(parents=True, exist_ok=True)
     tmp = folder / f".{new_id()}.tmp"
     tmp.write_text(f"{op}\n{value}\n", encoding="utf-8")
@@ -113,7 +113,7 @@ def on_storage_event(event: StorageEvent) -> None:
 
 def on_backup_created(settings: Settings, info: Any) -> None:
     """``backup.created``: queue the new backup zip for clubs that upload backups."""
-    _spool("backup", str(info.name))
+    _spool("backup", str(info.name), settings)  # also from the CLI, without a storage
 
 
 def ingest_spool(session: Session, settings: Settings) -> int:

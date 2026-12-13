@@ -218,6 +218,8 @@ def _size(n: int) -> str:
 def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
     try:
         if args.backup_cmd == "create":
+            # The modules' "backup.created" hooks (e.g. the cloud copy) must run here too.
+            registry.load(settings.modules)
             info = backup.create_backup(settings)
             _audit_backup(settings, "created", info.name)
             print(f"Created {info.path} ({_size(info.size)}, {info.duration_seconds} s)")

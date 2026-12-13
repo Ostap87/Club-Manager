@@ -126,6 +126,22 @@ def test_resumable_upload_and_streamed_download(
     assert p.download(rid, dest) is None and dest.read_bytes() == b"z" * 50
 
 
+def test_resumable_308_without_range_means_nothing_was_received(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Google: a 308 with no Range header means no bytes arrived. The chunk is sent again
+    instead of being skipped; without any progress the upload fails as transient."""
+    monkeypatch.setattr(google, "SIMPLE_LIMIT", 10)
+    monkeypatch.setattr(google, "RESUMABLE_CHUNK", 16)
+    fake = FakeGoogle(drop_ranges=2)
+    rid = _connected(fake).upload("backups/x.zip", b"abcdefghijklmnopqrstuvwxyz" * 2, META)
+    assert fake.files[rid]["data"] == b"abcdefghijklmnopqrstuvwxyz" * 2
+    stuck = FakeGoogle(drop_ranges=10)
+    with pytest.raises(TransientError):
+        _connected(stuck).upload("backups/x.zip", b"z" * 50, META)
+    assert not [f for f in stuck.files.values() if not f.get("folder")]
+
+
 def test_quota_and_unlimited() -> None:
     fake = FakeGoogle()
     q = _connected(fake).quota()

@@ -329,9 +329,8 @@ The next `cloud.sync` run encrypts it and uploads it in 8 MiB chunks (resumable 
 Older copies beyond the retention are moved to the Drive trash by the **next**
 `cloud.sync` run (retention runs before the uploads of a run).
 
-Backups made with `python -m app.cli backup create` are **not** queued at the moment
-(the command does not load the modules, so the cloud hook does not run). Use "Create
-backup now" or the scheduled backup.
+Backups made with `python -m app.cli backup create` are queued too; the running server
+uploads them at its next `cloud.sync` run.
 
 ## Jobs and commands
 

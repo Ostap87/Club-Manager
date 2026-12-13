@@ -398,6 +398,7 @@ class GoogleDriveProvider(CloudProvider):
         offset = 0
         source = data if isinstance(data, Path) else None
         fh = source.open("rb") if source else None
+        stalled = 0
         try:
             while offset < size:
                 if fh is not None:
@@ -416,8 +417,14 @@ class GoogleDriveProvider(CloudProvider):
                 )
                 if resp.status_code in (200, 201):
                     return str(resp.json()["id"])
-                rng = resp.headers.get("Range")  # e.g. "bytes=0-8388607"
-                offset = int(rng.rsplit("-", 1)[1]) + 1 if rng else end + 1
+                # "Range: bytes=0-8388607" tells what Google has. Without the header it
+                # has received nothing yet: send again from the start.
+                rng = resp.headers.get("Range")
+                received = int(rng.rsplit("-", 1)[1]) + 1 if rng else 0
+                stalled = stalled + 1 if received <= offset else 0
+                if stalled >= 3:
+                    break  # no progress: a transient error, the upload is retried later
+                offset = received
         finally:
             if fh is not None:
                 fh.close()
