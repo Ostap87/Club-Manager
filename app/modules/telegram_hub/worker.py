@@ -468,8 +468,11 @@ def _send_post(bot: BotApi, chat: TgChat, post: TgPost) -> int:
             post.media_name or "file",
             post.text,
             silent=post.silent,
+            reply_to=post.reply_to_message_id,
         )
-    return bot.send_text(chat.chat_id, post.text, silent=post.silent)
+    return bot.send_text(
+        chat.chat_id, post.text, silent=post.silent, reply_to=post.reply_to_message_id
+    )
 
 
 # ---- replies ----------------------------------------------------------------------------

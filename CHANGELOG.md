@@ -35,6 +35,11 @@ Planned for v1.0.0:
 
 ### Added
 
+- Telegram groups: members can ask the bot for the club's coming competitions
+  (`/events`) and send a request to the club (`/ask`). Requests appear on the chat's page
+  and in the dashboard widget for the people who may post to that chat; the answer is
+  sent to the group as a reply. Both are off until an administrator switches them on for
+  a group. Names of athletes are shown only with a consent.
 - Administration → Інтерфейс: hide menu sections, dashboard widgets, athlete filters
   and member-club tabs, and membership tabs and filters. Each can be set for all coaches
   or for one coach. Hidden parts answer 404, or are ignored, on the server too.

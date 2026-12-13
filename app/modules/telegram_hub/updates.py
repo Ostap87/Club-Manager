@@ -11,7 +11,9 @@ every update. Here:
   files are downloaded later by the job, within the size limit); ``/start CODE`` with a
   hub link code links the chat to an athlete, guardian or helper; a shared contact whose
   phone matches exactly one person links the chat too; ``/stop`` opts out of broadcasts.
-* group messages: stored only when an admin enabled it for that group.
+* group messages: stored only when an admin enabled it for that group. ``/events``
+  answers with the club's coming competitions and ``/ask TEXT`` stores a request for the
+  people who may post to the chat; both only when an admin enabled them for that group.
 
 Nothing is sent here except one-line service replies.
 """
@@ -19,7 +21,7 @@ Nothing is sent here except one-line service replies.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -37,15 +39,22 @@ from app.modules.telegram_hub.models import (
     LinkSource,
     MediaKind,
     MediaState,
+    RequestStatus,
+    ScheduleMode,
     TgChat,
     TgConversation,
     TgLinkCode,
     TgMessage,
+    TgRequest,
 )
+from app.modules.telegram_hub.schedule import events_text, local_today, months_arg
 from app.modules.telegram_hub.service import MODULE, digits
 from app.modules.telegram_hub.settings import hub_settings
 
 NOTIFICATIONS = "notifications"
+GROUP_COMMANDS = ("/events", "/ask")
+REQUEST_MAX = 2000
+REQUESTS_PER_DAY = 30  # per group: more are refused until the club answers
 
 log = logging.getLogger("scm.telegram_hub")
 
@@ -170,6 +179,10 @@ def _group(upd: TelegramUpdate, msg: dict[str, Any]) -> None:
             row.kind = "supergroup"
         session.commit()
         return
+    cmd = upd.command()
+    if cmd is not None and cmd[0] in GROUP_COMMANDS:
+        _group_command(upd, msg, rows, cmd)
+        return
     stored = False
     for row in rows:
         if row.status != ChatStatus.ACTIVE.value or not row.store_messages:
@@ -180,6 +193,70 @@ def _group(upd: TelegramUpdate, msg: dict[str, Any]) -> None:
         stored = True
     if stored:
         session.commit()
+
+
+def _group_command(
+    upd: TelegramUpdate, msg: dict[str, Any], rows: list[TgChat], cmd: tuple[str, str]
+) -> None:
+    """``/events`` and ``/ask`` in a confirmed group. A group where the admin did not
+    switch the feature on gets no answer at all."""
+    session = upd.session
+    row = next(
+        (
+            r
+            for r in rows
+            if r.status == ChatStatus.ACTIVE.value
+            and r.kind != "channel"
+            and module_on(session, r.club_id)
+        ),
+        None,
+    )
+    if row is None:
+        return
+    chat_id = str(upd.chat_id)
+    t = upd.t
+    if cmd[0] == "/events":
+        if row.schedule_mode == ScheduleMode.OFF.value:
+            return
+        upd.handled = True
+        text = events_text(
+            session, row.club_id, row.schedule_mode, t, local_today(upd.now), months_arg(cmd[1])
+        )
+        session.commit()  # no open transaction while Telegram is being called
+        upd.telegram.send_plain(chat_id, text)
+        return
+    if not row.allow_requests:
+        return
+    upd.handled = True
+    text = cmd[1].strip()[:REQUEST_MAX]
+    if not text:
+        session.commit()
+        upd.telegram.send_plain(chat_id, t.gettext("telegram_hub.bot.ask_empty"))
+        return
+    recent = session.scalar(
+        select(func.count())
+        .select_from(TgRequest)
+        .where(
+            TgRequest.chat_ref_id == row.id,
+            TgRequest.status == RequestStatus.OPEN.value,
+            TgRequest.created_at >= upd.now - timedelta(days=1),
+        )
+    )
+    if (recent or 0) >= REQUESTS_PER_DAY:
+        session.commit()
+        upd.telegram.send_plain(chat_id, t.gettext("telegram_hub.bot.ask_many"))
+        return
+    session.add(
+        TgRequest(
+            club_id=row.club_id,
+            chat_ref_id=row.id,
+            tg_message_id=msg.get("message_id"),
+            sender_name=_name(msg.get("from")),
+            text=text,
+        )
+    )
+    session.commit()
+    upd.telegram.send_plain(chat_id, t.gettext("telegram_hub.bot.ask_saved"))
 
 
 # ---- private chats ----------------------------------------------------------------------
@@ -284,6 +361,21 @@ def _receive(
             conv.opted_out = False
             session.commit()
             upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.welcome"))
+        elif cmd[0] == "/events":
+            # A person the club knows gets the list of competitions, never the names.
+            if conv.entity_type is None:
+                text = upd.t.gettext("telegram_hub.bot.events_link")
+            else:
+                text = events_text(
+                    session,
+                    conv.club_id,
+                    ScheduleMode.EVENTS.value,
+                    upd.t,
+                    local_today(upd.now),
+                    months_arg(cmd[1]),
+                )
+            session.commit()
+            upd.telegram.send_plain(conv.chat_id, text)
         return
     contact = msg.get("contact")
     if isinstance(contact, dict) and contact.get("user_id") == sender.get("id"):

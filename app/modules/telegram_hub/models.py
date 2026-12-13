@@ -10,7 +10,17 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel, IdMixin, TenantMixin, TimestampMixin
@@ -94,6 +104,20 @@ class RecipientStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class ScheduleMode(StrEnum):
+    """What the bot answers to ``/events`` in a group."""
+
+    OFF = "off"
+    EVENTS = "events"  # competitions: name, dates, place
+    PEOPLE = "people"  # also who is going (athletes with consent only)
+
+
+class RequestStatus(StrEnum):
+    OPEN = "open"
+    ANSWERED = "answered"
+    CLOSED = "closed"
+
+
 class TgChat(BusinessModel, Base):
     """A channel or group the bot is an administrator of."""
 
@@ -121,6 +145,11 @@ class TgChat(BusinessModel, Base):
     last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
     invite_link: Mapped[str | None] = mapped_column(String(255), nullable=True)
     invite_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Groups: what ``/events`` answers, and whether members may send ``/ask`` requests.
+    schedule_mode: Mapped[str] = mapped_column(
+        String(16), default=ScheduleMode.OFF.value, server_default=ScheduleMode.OFF.value
+    )
+    allow_requests: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class TgPost(IdMixin, TimestampMixin, TenantMixin, Base):
@@ -151,6 +180,8 @@ class TgPost(IdMixin, TimestampMixin, TenantMixin, Base):
     pending_action: Mapped[str] = mapped_column(String(8), default=PendingAction.NONE.value)
     # People left out of the text for missing consent (count only, shown in history).
     excluded: Mapped[int] = mapped_column(Integer, default=0)
+    # An answer to a group member's request is sent as a reply to their message.
+    reply_to_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class TgConversation(IdMixin, TimestampMixin, TenantMixin, Base):
@@ -212,6 +243,25 @@ class TgMessage(IdMixin, TenantMixin, Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class TgRequest(IdMixin, TimestampMixin, TenantMixin, Base):
+    """A question a group member asked the club with ``/ask`` in a group. Seen by the
+    people who may post to that chat; the answer is a post replying to the message."""
+
+    __tablename__ = "tg_request"
+    __table_args__ = (Index("ix_tg_request_chat_status", "chat_ref_id", "status"),)
+
+    chat_ref_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("tg_chat.id", ondelete="CASCADE")
+    )
+    tg_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sender_name: Mapped[str] = mapped_column(String(200), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default=RequestStatus.OPEN.value)
+    answered_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    post_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
 
 class TgBroadcast(IdMixin, TimestampMixin, TenantMixin, Base):

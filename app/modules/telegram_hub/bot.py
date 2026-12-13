@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import itertools
+import json
 import logging
 import re
 import threading
@@ -236,6 +237,11 @@ def reset_limiter() -> None:
 _fake_ids = itertools.count(1000)
 
 
+def _reply(message_id: int) -> dict[str, Any]:
+    # The answer is still sent when the member deleted their question meanwhile.
+    return {"message_id": message_id, "allow_sending_without_reply": True}
+
+
 class BotApi:
     def __init__(
         self,
@@ -308,21 +314,21 @@ class BotApi:
         log.info("Dry run: Telegram %s to a chat written to the log instead of sending", what)
         return next(_fake_ids)
 
-    def send_text(self, chat_id: str | int, text: str, *, silent: bool = False) -> int:
+    def send_text(
+        self, chat_id: str | int, text: str, *, silent: bool = False, reply_to: int | None = None
+    ) -> int:
         if self.dry_run:
             return self._fake(chat_id, "message")
-        result = self.call(
-            "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": text[:TEXT_LIMIT],
-                "parse_mode": "HTML",
-                "disable_notification": silent,
-                "link_preview_options": {"is_disabled": True},
-            },
-            chat_id=chat_id,
-            limited=True,
-        )
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text[:TEXT_LIMIT],
+            "parse_mode": "HTML",
+            "disable_notification": silent,
+            "link_preview_options": {"is_disabled": True},
+        }
+        if reply_to is not None:
+            payload["reply_parameters"] = _reply(reply_to)
+        result = self.call("sendMessage", payload, chat_id=chat_id, limited=True)
         return int(result["message_id"])
 
     def send_file(
@@ -334,6 +340,7 @@ class BotApi:
         caption: str = "",
         *,
         silent: bool = False,
+        reply_to: int | None = None,
     ) -> int:
         if self.dry_run:
             return self._fake(chat_id, kind)
@@ -345,6 +352,8 @@ class BotApi:
                 "caption": caption[:CAPTION_LIMIT] or None,
                 "parse_mode": "HTML" if caption else None,
                 "disable_notification": "true" if silent else "false",
+                # Multipart fields are strings: the object goes as JSON text.
+                "reply_parameters": json.dumps(_reply(reply_to)) if reply_to is not None else None,
             },
             files={field: (filename, data)},
             chat_id=chat_id,

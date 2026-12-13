@@ -30,11 +30,13 @@ from app.modules.telegram_hub.bot import plain
 from app.modules.telegram_hub.models import (
     MediaState,
     PostStatus,
+    ScheduleMode,
     TgBroadcast,
     TgChat,
     TgConversation,
     TgMessage,
     TgPost,
+    TgRequest,
 )
 from app.modules.telegram_hub.service import (
     POST_ROLES,
@@ -282,6 +284,7 @@ def chats_page(page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
         section="chats",
         chats=chats,
         pending=[c for c in chats if c.status == "pending"],
+        open_requests=svc.open_requests(),
         values={},
         errors={},
     )
@@ -306,6 +309,7 @@ async def chat_add(
             section="chats",
             chats=chats,
             pending=[c for c in chats if c.status == "pending"],
+            open_requests=svc.open_requests(),
             values=raw,
             errors=e.errors,
         )
@@ -335,6 +339,9 @@ def _chat_page(
         roles=POST_ROLES,
         can_post=svc.may_post(chat),
         group_messages=_group_messages(svc, chat),
+        requests=svc.requests(chat),
+        schedule_modes=[m.value for m in ScheduleMode],
+        bot_username=get_notify_settings().telegram_bot_username,
         **extra,
     )
 
@@ -406,6 +413,17 @@ def chat_action(
     return redirect(f"/telegram/chats/{chat.id}", flash=("success", f"telegram_hub.flash.{action}"))
 
 
+@web.post("/telegram/requests/{request_id}/close")
+def request_close(request_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> Response:
+    svc = _svc(db, ctx, settings)
+    req = svc.request(request_id)
+    svc.close_request(req)
+    db.commit()
+    return redirect(
+        f"/telegram/chats/{req.chat_ref_id}", flash=("success", "telegram_hub.flash.request_closed")
+    )
+
+
 # ---- posts ---------------------------------------------------------------------------
 
 
@@ -435,6 +453,10 @@ def _compose(
     excluded: list[str] | None = None,
     status: int = 200,
 ) -> HTMLResponse:
+    req = None
+    if chat is not None and values.get("request_id"):
+        found = svc.request(str(values["request_id"]))
+        req = found if found.chat_ref_id == chat.id else None
     return _render(
         page,
         svc,
@@ -442,6 +464,7 @@ def _compose(
         status,
         section="posts",
         chat=chat,
+        req=req,
         chats=[c for c in svc.chats() if svc.may_post(c)],
         values=values,
         errors=errors or {},
@@ -772,6 +795,7 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
     svc = HubService(session, ctx, settings, get_translator(settings.default_locale))
     convs = [c for c in svc.conversations() if c.unread][:5]
     return {
+        "tg_requests": sum(svc.open_requests().values()),
         "tg_unread": svc.unread_total(),
         "tg_convs": convs,
         "tg_labels": svc.labels(convs),
@@ -792,6 +816,8 @@ class ChatOut(BaseModel):
     may_post: bool
     team_id: str | None
     store_messages: bool
+    schedule_mode: str = "off"
+    allow_requests: bool = False
     post_user_ids: list[str] = Field(default_factory=list)
     post_roles: list[str] = Field(default_factory=list)
     checked_at: datetime | None
@@ -811,6 +837,8 @@ def _chat_out(svc: HubService, c: TgChat) -> ChatOut:
         may_post=svc.may_post(c),
         team_id=c.team_id,
         store_messages=c.store_messages,
+        schedule_mode=c.schedule_mode,
+        allow_requests=c.allow_requests,
         post_user_ids=list(c.post_user_ids or []) if admin else [],
         post_roles=list(c.post_roles or []) if admin else [],
         checked_at=c.checked_at,
@@ -829,6 +857,34 @@ class ChatPatch(BaseModel):
     post_user_ids: list[str] = Field(default_factory=list)
     post_roles: list[str] = Field(default_factory=list)
     store_messages: bool = False
+    schedule_mode: str = "off"
+    allow_requests: bool = False
+
+
+class RequestOut(BaseModel):
+    id: str
+    chat_id: str
+    sender_name: str
+    text: str
+    status: str
+    created_at: datetime
+    answered_by: str | None
+    answered_at: datetime | None
+    post_id: str | None
+
+
+def _request_out(r: TgRequest) -> RequestOut:
+    return RequestOut(
+        id=r.id,
+        chat_id=r.chat_ref_id,
+        sender_name=r.sender_name,
+        text=r.text,
+        status=r.status,
+        created_at=r.created_at,
+        answered_by=r.answered_by,
+        answered_at=r.answered_at,
+        post_id=r.post_id,
+    )
 
 
 @api.get("/telegram/status")
@@ -885,6 +941,25 @@ def api_chat_patch(
     return _chat_out(svc, chat)
 
 
+@api.get("/telegram/chats/{chat_id}/requests", response_model=list[RequestOut])
+def api_requests(
+    chat_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> list[RequestOut]:
+    svc = _svc(db, ctx, settings)
+    return [_request_out(r) for r in svc.requests(svc.chat(chat_id))]
+
+
+@api.post("/telegram/requests/{request_id}/close", response_model=RequestOut)
+def api_request_close(
+    request_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> RequestOut:
+    svc = _svc(db, ctx, settings)
+    req = svc.request(request_id)
+    svc.close_request(req)
+    db.commit()
+    return _request_out(req)
+
+
 @api.delete("/telegram/chats/{chat_id}", status_code=204)
 def api_chat_delete(chat_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> Response:
     svc = _svc(db, ctx, settings)
@@ -921,6 +996,7 @@ class PostIn(BaseModel):
     template: str | None = None
     athlete_photo: str | None = None
     excluded: int = 0
+    request_id: str | None = None  # answer a group member's request (sent as a reply)
 
 
 class PostOut(BaseModel):
