@@ -88,8 +88,8 @@ def test_add_athlete(page: Page) -> None:
     page.goto("/account/password")
     page.keyboard.press("Control+k")
     expect(page.locator("#quick-search")).to_be_visible()
+    # Enter right after typing waits for the answer instead of doing nothing.
     page.fill("#quick-search-input", "тестен")
-    expect(page.locator("#quick-search [data-quick-item]")).to_have_count(1)
     page.keyboard.press("Enter")
     expect(page).to_have_url(re.compile(r"/athletes/[0-9A-Z]{26}$"))
     # The box in the top bar opens the same dialog; Esc closes it.

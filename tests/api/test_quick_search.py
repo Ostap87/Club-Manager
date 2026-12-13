@@ -6,7 +6,7 @@ import re
 
 from fastapi.testclient import TestClient
 
-from tests.api.conftest_b import athlete, club
+from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
 from tests.conftest import Seed
 
@@ -89,3 +89,17 @@ def test_hidden_section_or_disabled_module_removes_the_box(
     assert "data-quick-search-open" not in coach_client.get("/").text
     assert coach_client.get("/athletes/quick", params={"q": "аб"}).status_code == 404
     assert "data-quick-search-open" in admin_client.get("/").text  # admins see everything
+
+
+def test_disabled_module_removes_the_box(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    disable_module(admin_client, "athletes", "coach")
+    assert "data-quick-search-open" not in coach_client.get("/").text
+    assert coach_client.get("/athletes/quick", params={"q": "аб"}).status_code == 404
+    assert "data-quick-search-open" in admin_client.get("/").text
+    disable_module(admin_client, "athletes")
+    html = admin_client.get("/").text
+    assert "data-quick-search-open" not in html and 'id="quick-search"' not in html
+    assert admin_client.get("/athletes/quick", params={"q": "аб"}).status_code == 404

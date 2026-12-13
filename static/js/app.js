@@ -250,7 +250,28 @@
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-quick-search-open]")) { openQuickSearch(); return; }
     var dlg = quickSearch();
-    if (dlg && e.target === dlg) dlg.close();  // a click on the backdrop
+    if (!dlg || !dlg.open || e.target !== dlg) return;
+    // A click on the backdrop targets the dialog too, and so does one on its padding.
+    var box = dlg.getBoundingClientRect();
+    var inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+    if (!inside) dlg.close();
+  });
+  // While the user types, the list on screen belongs to the previous text: Enter must
+  // not open one of those. It waits for the answer to what is typed now.
+  var quickStale = false;
+  var quickEnter = false;
+  document.addEventListener("input", function (e) {
+    if (e.target.id !== "quick-search-input") return;
+    quickStale = true;
+    quickEnter = false;
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (e.target.id !== "quick-search-results") return;
+    quickStale = false;
+    if (!quickEnter) return;
+    quickEnter = false;
+    var first = e.target.querySelector("[data-quick-item]");
+    if (first) first.click();
   });
   document.addEventListener("keydown", function (e) {
     var dlg = quickSearch();
@@ -261,6 +282,10 @@
       return;
     }
     if (!dlg.open) return;
+    if (quickStale) {
+      if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); quickEnter = true; }
+      return;
+    }
     var items = Array.prototype.slice.call(dlg.querySelectorAll("[data-quick-item]"));
     if (!items.length) return;
     var at = items.findIndex(function (el) { return el.classList.contains("quick-item-active"); });
