@@ -22,10 +22,10 @@
   {% call block("weight", _("athletes.section.weight"), "scale") %}
   {% if w.count %}
   <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4" data-progress-weight>
-    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_first", date=fmt_date(w.first.measured_on)) }}</dt><dd class="stat-value tabular-nums">{{ _("athletes.kg", value=w.first.weight_kg) }}</dd></div>
-    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_last", date=fmt_date(w.last.measured_on)) }}</dt><dd class="stat-value tabular-nums">{{ _("athletes.kg", value=w.last.weight_kg) }}</dd></div>
-    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_change") }}</dt><dd class="stat-value tabular-nums">{% if w.delta is not none %}{{ _("athletes.kg", value=("+" if w.delta > 0 else "") ~ w.delta) }}{% else %}—{% endif %}</dd></div>
-    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_range") }}</dt><dd class="stat-value tabular-nums">{{ _("athletes.progress.weight_range_value", low=w.lowest, high=w.highest) }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_first", date=fmt_date(w.first.measured_on)) }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.kg", value=w.first.weight_kg) }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_last", date=fmt_date(w.last.measured_on)) }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.kg", value=w.last.weight_kg) }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_change") }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{% if w.delta is not none %}{{ _("athletes.kg", value=("+" if w.delta > 0 else "") ~ w.delta) }}{% else %}—{% endif %}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_range") }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.progress.weight_range_value", low=w.lowest, high=w.highest) }}</dd></div>
   </dl>
   <div class="mt-4 min-w-0">{{ weight_chart(w.chart, scope ~ "-wfill") }}</div>
   <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("athletes.progress.weighins", w.count) }}</p>
