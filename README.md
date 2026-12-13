@@ -61,6 +61,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   and broadcasts; a mail client for work mailboxes (below).
 - **Storage and cloud copies:** disk space monitor and an additional encrypted copy of
   files and backups in Google Drive (below).
+- **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
+  site, Telegram, Viber, Instagram and the people to contact; every user reads it, an
+  administrator edits it (and renames the club there).
 - **Interface settings:** the administrator hides menu sections, widgets, filters and
   tabs for all coaches or for one coach (below).
 
@@ -308,6 +311,17 @@ edit); access can be revoked at any time. Permission resource: `helper` (coaches
 at `none`; an admin grants `read`/`write` in the matrix). CSV export of your own list;
 API: `/api/v1/helpers`, `/api/v1/helpers/shares`. Details:
 [docs/helpers.md](docs/helpers.md).
+
+## Club page
+
+`/club` ("Про клуб") tells every signed-in user what the club is and how to reach it: a
+short description, the history, address, phones, e-mail, site, Telegram, Viber,
+Instagram, Facebook, YouTube and a list of people to contact ("З ким зв'язатися").
+Phones, e-mail and links are clickable and have copy buttons; empty fields are not
+shown. An administrator edits the page with "Редагувати сторінку" and can rename the
+club there. Links are stored as `https://` addresses (a bare `@name` becomes a Telegram
+or Instagram profile); other schemes and addresses with a user name are refused. Module
+`clubinfo`; API: `GET` / `PUT /api/v1/club`.
 
 ## Mail
 

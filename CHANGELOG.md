@@ -6,6 +6,13 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Club page "Про клуб" (`/club`, module `clubinfo`): description, history, address,
+  phones, e-mail, site, Telegram, Viber, Instagram, Facebook, YouTube and the people to
+  contact. Every user of the club reads it; an administrator edits it and can rename the
+  club there. API: `GET` / `PUT /api/v1/club`.
+
 ### Changed
 
 - Administration moved behind a gear in the top right corner ("Налаштування"), shown to

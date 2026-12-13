@@ -1,0 +1,82 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error, input with context %}
+{% block title %}{{ _("clubinfo.edit_title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/club">{{ icon("chevron-left", "size-4") }}{{ _("clubinfo.title") }}</a>{% endblock %}
+{% block heading %}{{ _("clubinfo.edit_title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("clubinfo.edit_hint") }}</p>{% endblock %}
+{% block content %}
+{% if errors %}
+<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("clubinfo.form.has_errors") }}</p></div>
+{% endif %}
+<form method="post" action="/club/edit" novalidate class="max-w-4xl space-y-6" data-club-form>
+  {{ csrf() }}
+  <section class="card space-y-4 p-6" aria-labelledby="cf-main">
+    <h2 id="cf-main" class="card-title">{{ icon("info", "size-5") }}{{ _("clubinfo.section.main") }}</h2>
+    {{ input("name", _("clubinfo.field.name"), v.get("name"), errors=errors, required=True, maxlength=200, autocomplete="organization") }}
+    <div>
+      <label class="label" for="f-about">{{ _("clubinfo.field.about") }}</label>
+      <textarea class="input min-h-28{% if errors.get('about') %} input-invalid{% endif %}" id="f-about" name="about" rows="4" maxlength="2000">{{ v.get("about") or "" }}</textarea>
+      <p class="field-hint">{{ _("clubinfo.hint.about") }}</p>
+      {{ field_error(errors, "about") }}
+    </div>
+    <div>
+      <label class="label" for="f-history">{{ _("clubinfo.field.history") }}</label>
+      <textarea class="input min-h-48{% if errors.get('history') %} input-invalid{% endif %}" id="f-history" name="history" rows="8" maxlength="20000">{{ v.get("history") or "" }}</textarea>
+      <p class="field-hint">{{ _("clubinfo.hint.history") }}</p>
+      {{ field_error(errors, "history") }}
+    </div>
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="cf-contacts">
+    <h2 id="cf-contacts" class="card-title">{{ icon("phone", "size-5") }}{{ _("clubinfo.section.contacts") }}</h2>
+    {{ input("address", _("clubinfo.field.address"), v.get("address"), errors=errors, maxlength=300, autocomplete="street-address") }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ input("phone", _("clubinfo.field.phone"), v.get("phone"), type="tel", errors=errors, maxlength=40, autocomplete="tel") }}
+      {{ input("phone2", _("clubinfo.field.phone2"), v.get("phone2"), type="tel", errors=errors, maxlength=40, autocomplete="off") }}
+      {{ input("email", _("clubinfo.field.email"), v.get("email"), type="email", errors=errors, maxlength=254, autocomplete="email") }}
+      {{ input("viber", _("clubinfo.field.viber"), v.get("viber"), type="tel", errors=errors, maxlength=40, autocomplete="off", hint=_("clubinfo.hint.viber")) }}
+    </div>
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="cf-links">
+    <h2 id="cf-links" class="card-title">{{ icon("external", "size-5") }}{{ _("clubinfo.section.links") }}</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ input("website", _("clubinfo.field.website"), v.get("website"), errors=errors, maxlength=300, autocomplete="url", hint=_("clubinfo.hint.link")) }}
+      {{ input("telegram", _("clubinfo.field.telegram"), v.get("telegram"), errors=errors, maxlength=300, autocomplete="off", hint=_("clubinfo.hint.telegram")) }}
+      {{ input("instagram", _("clubinfo.field.instagram"), v.get("instagram"), errors=errors, maxlength=300, autocomplete="off", hint=_("clubinfo.hint.instagram")) }}
+      {{ input("facebook", _("clubinfo.field.facebook"), v.get("facebook"), errors=errors, maxlength=300, autocomplete="off") }}
+      {{ input("youtube", _("clubinfo.field.youtube"), v.get("youtube"), errors=errors, maxlength=300, autocomplete="off") }}
+    </div>
+  </section>
+
+  <section class="card space-y-4 p-6" aria-labelledby="cf-people">
+    <h2 id="cf-people" class="card-title">{{ icon("users", "size-5") }}{{ _("clubinfo.section.people") }}</h2>
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("clubinfo.hint.people", n=max_contacts) }}</p>
+    {{ field_error(errors, "contacts") }}
+    <div class="space-y-3">
+      {% for c in rows %}
+      <div class="grid gap-3 sm:grid-cols-3" data-club-contact-row>
+        <div>
+          <label class="label{% if not loop.first %} sm:sr-only{% endif %}" for="f-contact-name-{{ loop.index }}">{{ _("clubinfo.field.contact_name") }}</label>
+          <input class="input" id="f-contact-name-{{ loop.index }}" name="contact_name" value="{{ c.name }}" maxlength="150" autocomplete="off">
+        </div>
+        <div>
+          <label class="label{% if not loop.first %} sm:sr-only{% endif %}" for="f-contact-role-{{ loop.index }}">{{ _("clubinfo.field.contact_role") }}</label>
+          <input class="input" id="f-contact-role-{{ loop.index }}" name="contact_role" value="{{ c.role }}" maxlength="150" autocomplete="off">
+        </div>
+        <div>
+          <label class="label{% if not loop.first %} sm:sr-only{% endif %}" for="f-contact-phone-{{ loop.index }}">{{ _("clubinfo.field.contact_phone") }}</label>
+          <input class="input" id="f-contact-phone-{{ loop.index }}" name="contact_phone" type="tel" value="{{ c.phone }}" maxlength="40" autocomplete="off">
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="flex flex-wrap gap-2">
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="/club">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}
