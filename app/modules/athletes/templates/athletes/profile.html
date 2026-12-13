@@ -110,6 +110,15 @@
       {% endif %}
     </header>
 
+    {% if tabs|length > 1 %}
+    <div class="tabs print:hidden" role="tablist" aria-label="{{ _('athletes.tabs') }}" data-tabs="athlete:{{ a.id }}">
+      {% for key, label_key, ic in tabs %}
+      <button type="button" class="tab{% if key == active_tab %} tab-active{% endif %}" role="tab" id="tabbtn-{{ key }}" data-tab="{{ key }}" aria-controls="tab-{{ key }}" aria-selected="{{ 'true' if key == active_tab else 'false' }}">{{ icon(ic, "size-4") }}{{ _(label_key) }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="tab-panel space-y-6{% if active_tab != "overview" %} tab-panel-off{% endif %}" data-tab-panel="overview"{% if tabs|length > 1 %} role="tabpanel" id="tab-overview" aria-labelledby="tabbtn-overview"{% endif %}>
     {% if pending %}
     <section class="card border-amber-300/60 p-5 dark:border-amber-500/30" aria-labelledby="pending-h">
       <h2 id="pending-h" class="card-title mb-3">{{ icon("inbox", "size-5") }}{{ _("athletes.profile.pending") }}</h2>
@@ -170,59 +179,48 @@
         </dl>
       </section>
       {% endif %}
-
-      {% if v.can_documents %}
-      <section class="card p-5" aria-labelledby="consent-h">
-        <h2 id="consent-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}
-          <span class="badge {{ 'badge-success' if a.consent_given else ('badge-warning' if v.minor else 'badge-muted') }} ml-auto">{{ _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing") }}</span>
-        </h2>
-        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-          {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
-          <div class="min-w-0">
-            <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
-            <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
-            {% if a.consent_doc_key %}<dd class="mt-1">{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
-          </div>
-        </dl>
-        {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
-      </section>
-      {% endif %}
-
-      {% if v.can_identity %}
-      <section class="card p-5 xl:col-span-2" aria-labelledby="identity-h">
-        <h2 id="identity-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}</h2>
-        <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          <div>
-            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
-            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-              {{ kv(_("athletes.field.id_doc_number"), ((a.id_doc_series or "") ~ " " ~ (a.id_doc_number or "")).strip(), True) }}
-              {{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no, True) }}
-              {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on), True) }}
-              {{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until), True) }}
-              <div class="col-span-2">{{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by) }}</div>
-              {{ kv(_("athletes.field.tax_number"), a.tax_number, True) }}
-            </dl>
-          </div>
-          <div>
-            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
-            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-              {{ kv(_("athletes.field.birth_cert_number"), ((a.birth_cert_series or "") ~ " " ~ (a.birth_cert_number or "")).strip(), True) }}
-              {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on), True) }}
-              <div class="col-span-2">{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by) }}</div>
-            </dl>
-          </div>
-          <div>
-            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
-            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-              {{ kv(_("athletes.field.sport_passport_number"), a.sport_passport_number, True) }}
-              {{ kv(_("athletes.field.sport_passport_issued_on"), fmt_date(a.sport_passport_issued_on), True) }}
-            </dl>
-          </div>
-        </div>
-      </section>
-      {% endif %}
     </div>
 
+    {% if v.can_notes and a.notes %}
+    <section class="card p-5" aria-labelledby="notes-h">
+      <h2 id="notes-h" class="card-title mb-3">{{ icon("clipboard", "size-5") }}{{ _("athletes.field.notes") }}</h2>
+      <p class="whitespace-pre-line text-[0.95rem] leading-relaxed">{{ a.notes }}</p>
+    </section>
+    {% endif %}
+
+    {% with items = sections_by_tab.get("overview", []) %}{% include "athletes/_profile_sections.html" %}{% endwith %}
+
+    {% if actor.is_admin %}
+    <section class="card border-rose-200/70 p-5 print:hidden dark:border-rose-500/25" aria-labelledby="danger-h">
+      <h2 id="danger-h" class="card-title mb-3 text-rose-700 dark:text-rose-400">{{ icon("alert", "size-5") }}{{ _("athletes.section.danger") }}</h2>
+      {% if not a.deleted_at %}
+      <form method="post" action="/athletes/{{ a.id }}/delete" data-confirm="{{ _('athletes.delete_confirm', name=a.full_name) }}" class="flex flex-wrap items-center justify-between gap-3">
+        {{ csrf() }}
+        <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.delete_hint") }}</p>
+        <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+      </form>
+      {% else %}
+      <div class="flex flex-wrap items-start justify-between gap-6">
+        <form method="post" action="/athletes/{{ a.id }}/restore">
+          {{ csrf() }}
+          <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+        </form>
+        <form method="post" action="/athletes/{{ a.id }}/purge" data-confirm="{{ _('athletes.purge_confirm') }}" class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+          {{ csrf() }}
+          <div>
+            <label class="label" for="confirm-name">{{ _("athletes.purge_label", name=a.last_name) }}</label>
+            <input class="input" id="confirm-name" name="confirm_name" autocomplete="off" required>
+          </div>
+          <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("athletes.purge") }}</button>
+        </form>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+    </div>
+
+    {% if "sport" in tab_keys %}
+    <div class="tab-panel space-y-6{% if active_tab != "sport" %} tab-panel-off{% endif %}" data-tab-panel="sport"{% if tabs|length > 1 %} role="tabpanel" id="tab-sport" aria-labelledby="tabbtn-sport"{% endif %}>
     {% if v.can_weight %}
     <section id="weight" class="card p-5" aria-labelledby="weight-h">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -280,30 +278,90 @@
     </section>
     {% endif %}
 
-    {% if v.can_notes and a.notes %}
-    <section class="card p-5" aria-labelledby="notes-h">
-      <h2 id="notes-h" class="card-title mb-3">{{ icon("clipboard", "size-5") }}{{ _("athletes.field.notes") }}</h2>
-      <p class="whitespace-pre-line text-[0.95rem] leading-relaxed">{{ a.notes }}</p>
-    </section>
-    {% endif %}
-
-    {% if sections %}
-    <div class="grid gap-6 xl:grid-cols-2">
-      {% for section, sctx in sections %}
-      <section id="{{ section.key }}" class="card scroll-mt-6 p-5{% if section.wide %} xl:col-span-2{% endif %}" aria-labelledby="sec-{{ section.key }}">
-        <h2 id="sec-{{ section.key }}" class="card-title mb-4">{{ icon(section.icon, "size-5") }}{{ _(section.label_key) }}</h2>
-        {% with ctx = sctx %}{% include section.template %}{% endwith %}
-      </section>
-      {% endfor %}
+    {% with items = sections_by_tab.get("sport", []) %}{% include "athletes/_profile_sections.html" %}{% endwith %}
     </div>
     {% endif %}
 
+    {% if "health" in tab_keys %}
+    <div class="tab-panel space-y-6{% if active_tab != "health" %} tab-panel-off{% endif %}" data-tab-panel="health"{% if tabs|length > 1 %} role="tabpanel" id="tab-health" aria-labelledby="tabbtn-health"{% endif %}>
+    {% if v.can_documents or v.can_identity %}
+    <div class="grid gap-6 xl:grid-cols-2">
+      {% if v.can_documents %}
+      <section class="card p-5" aria-labelledby="consent-h">
+        <h2 id="consent-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}
+          <span class="badge {{ 'badge-success' if a.consent_given else ('badge-warning' if v.minor else 'badge-muted') }} ml-auto">{{ _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing") }}</span>
+        </h2>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+          {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
+          <div class="min-w-0">
+            <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
+            <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            {% if a.consent_doc_key %}<dd class="mt-1">{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
+          </div>
+        </dl>
+        {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
+      </section>
+      {% endif %}
+
+      {% if v.can_identity %}
+      <section class="card p-5 xl:col-span-2" aria-labelledby="identity-h">
+        <h2 id="identity-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}</h2>
+        <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.id_doc_number"), ((a.id_doc_series or "") ~ " " ~ (a.id_doc_number or "")).strip(), True) }}
+              {{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no, True) }}
+              {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on), True) }}
+              {{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until), True) }}
+              <div class="col-span-2">{{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by) }}</div>
+              {{ kv(_("athletes.field.tax_number"), a.tax_number, True) }}
+            </dl>
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.birth_cert_number"), ((a.birth_cert_series or "") ~ " " ~ (a.birth_cert_number or "")).strip(), True) }}
+              {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on), True) }}
+              <div class="col-span-2">{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by) }}</div>
+            </dl>
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.sport_passport_number"), a.sport_passport_number, True) }}
+              {{ kv(_("athletes.field.sport_passport_issued_on"), fmt_date(a.sport_passport_issued_on), True) }}
+            </dl>
+          </div>
+        </div>
+      </section>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% with items = sections_by_tab.get("health", []) %}{% include "athletes/_profile_sections.html" %}{% endwith %}
+    </div>
+    {% endif %}
+
+    {% if "payments" in tab_keys %}
+    <div class="tab-panel space-y-6{% if active_tab != "payments" %} tab-panel-off{% endif %}" data-tab-panel="payments"{% if tabs|length > 1 %} role="tabpanel" id="tab-payments" aria-labelledby="tabbtn-payments"{% endif %}>
+    {% with items = sections_by_tab.get("payments", []) %}{% include "athletes/_profile_sections.html" %}{% endwith %}
+    </div>
+    {% endif %}
+
+    {% if "contact" in tab_keys %}
+    <div class="tab-panel space-y-6{% if active_tab != "contact" %} tab-panel-off{% endif %}" data-tab-panel="contact"{% if tabs|length > 1 %} role="tabpanel" id="tab-contact" aria-labelledby="tabbtn-contact"{% endif %}>
+    {% with items = sections_by_tab.get("contact", []) %}{% include "athletes/_profile_sections.html" %}{% endwith %}
+    </div>
+    {% endif %}
+
+    {% if "history" in tab_keys %}
+    <div class="tab-panel space-y-6{% if active_tab != "history" %} tab-panel-off{% endif %}" data-tab-panel="history"{% if tabs|length > 1 %} role="tabpanel" id="tab-history" aria-labelledby="tabbtn-history"{% endif %}>
     {% if progress.weight is not none or progress.blocks or progress.timeline %}
     <section id="progress" class="card scroll-mt-6 p-5 print:hidden" aria-labelledby="progress-h">
       <h2 id="progress-h" class="card-title mb-4">{{ icon("chart", "size-5") }}{{ _("athletes.progress.title") }}</h2>
       {% with scope = "prof" %}{% include "athletes/_progress.html" %}{% endwith %}
     </section>
-    {% include "athletes/_progress_shell.html" %}
     {% endif %}
 
     {% if actor.is_admin %}
@@ -331,32 +389,12 @@
         {% endif %}
       </div>
     </section>
-
-    <section class="card border-rose-200/70 p-5 print:hidden dark:border-rose-500/25" aria-labelledby="danger-h">
-      <h2 id="danger-h" class="card-title mb-3 text-rose-700 dark:text-rose-400">{{ icon("alert", "size-5") }}{{ _("athletes.section.danger") }}</h2>
-      {% if not a.deleted_at %}
-      <form method="post" action="/athletes/{{ a.id }}/delete" data-confirm="{{ _('athletes.delete_confirm', name=a.full_name) }}" class="flex flex-wrap items-center justify-between gap-3">
-        {{ csrf() }}
-        <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.delete_hint") }}</p>
-        <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
-      </form>
-      {% else %}
-      <div class="flex flex-wrap items-start justify-between gap-6">
-        <form method="post" action="/athletes/{{ a.id }}/restore">
-          {{ csrf() }}
-          <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
-        </form>
-        <form method="post" action="/athletes/{{ a.id }}/purge" data-confirm="{{ _('athletes.purge_confirm') }}" class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-          {{ csrf() }}
-          <div>
-            <label class="label" for="confirm-name">{{ _("athletes.purge_label", name=a.last_name) }}</label>
-            <input class="input" id="confirm-name" name="confirm_name" autocomplete="off" required>
-          </div>
-          <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("athletes.purge") }}</button>
-        </form>
-      </div>
-      {% endif %}
-    </section>
+    {% endif %}
+    </div>
+    {% endif %}
+    {# Outside the panels: a dialog inside a hidden panel opens invisibly and blocks the page. #}
+    {% if progress.weight is not none or progress.blocks or progress.timeline %}
+    {% include "athletes/_progress_shell.html" %}
     {% endif %}
   </div>
 </div>

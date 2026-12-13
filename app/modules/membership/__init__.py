@@ -80,6 +80,7 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="membership",
+                tab="payments",
                 label_key="membership.profile.title",
                 template="membership/_profile.html",
                 context=widgets.profile,

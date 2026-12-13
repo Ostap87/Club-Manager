@@ -350,3 +350,14 @@ order=62, group="athletes")`. The groups are `athletes`, `competitions`, `comms`
 and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `child_label_key` is a shorter
 label used inside the group, and `role_order=(("coach", 5),)` moves the entry for one
 role.
+
+## Profile tab and dashboard default
+
+`ProfileSection(..., tab="health")` puts the section on one of the tabs of the athlete
+profile: `overview` (default), `sport`, `health`, `payments`, `contact`, `history`.
+
+`DashboardWidget(..., default_on=False)` keeps a widget off a new user's home page until
+the user switches it on in "Налаштувати головну". A widget with a `label_key` (or a
+`pick_label_key`, for admin-only widgets) appears in that list; one with neither is
+always shown. A widget may also return `{}` from its context to stay away when it has
+nothing to report.

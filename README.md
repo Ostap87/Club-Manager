@@ -31,7 +31,7 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   a coach in one step.
 - **Sessions:** every user sees the devices they are signed in on and can sign out
   everywhere else; an administrator can sign another user out on every device.
-- **Athletes:** one-page profile with a large photo (drag-and-drop upload, square
+- **Athletes:** profile with tabs and a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
   minors, consent with a printable form, card and table views, fast search, filters,
@@ -104,6 +104,9 @@ two-factor sign-in are under "Пароль і безпека" in the sidebar and
 The sidebar is grouped ("Спортсмени", "Змагання", "Зв'язок", "Звіти й обмін", "Клуб"); a
 group opens on click and the order of groups and entries depends on the role. The star
 next to an entry pins it to the top of the menu.
+
+The home page shows a handful of blocks; "Налаштувати головну" lets each user choose
+their own set.
 
 ## Deployment
 

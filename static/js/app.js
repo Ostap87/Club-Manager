@@ -182,6 +182,61 @@
     try { localStorage.setItem(progressKey(d.dataset.progressBlock), d.open ? "1" : "0"); } catch (err) { /* ignore */ }
   }, true);
 
+  // ---- Tabs: <div data-tabs="name"> with <button data-tab="key">, and panels
+  // <div data-tab-panel="key">. The server renders one tab active; here the choice
+  // follows the address (#section inside a panel, or #tab-key), then what the user
+  // picked last in this browser tab for the same name.
+  function showTab(bar, key, remember) {
+    var found = false;
+    bar.querySelectorAll("[data-tab]").forEach(function (btn) {
+      var on = btn.dataset.tab === key;
+      found = found || on;
+    });
+    if (!found) return false;
+    bar.querySelectorAll("[data-tab]").forEach(function (btn) {
+      var on = btn.dataset.tab === key;
+      btn.classList.toggle("tab-active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-tab-panel]").forEach(function (panel) {
+      panel.classList.toggle("tab-panel-off", panel.dataset.tabPanel !== key);
+    });
+    if (remember) {
+      try { sessionStorage.setItem("scm-tab:" + bar.dataset.tabs, key); } catch (err) { /* ignore */ }
+    }
+    return true;
+  }
+  function tabFromHash() {
+    var id = decodeURIComponent(location.hash.slice(1));
+    if (!id) return null;
+    var target = document.getElementById(id);
+    var panel = target && target.closest("[data-tab-panel]");
+    return panel ? { key: panel.dataset.tabPanel, target: target } : null;
+  }
+  function initTabs(fromHashOnly) {
+    var bar = document.querySelector("[data-tabs]");
+    if (!bar) return;
+    var hash = tabFromHash();
+    if (hash) {
+      if (showTab(bar, hash.key, true) && hash.target.dataset.tabPanel === undefined) {
+        hash.target.scrollIntoView();
+      }
+      return;
+    }
+    if (fromHashOnly || /[?&]tab=/.test(location.search)) return;
+    var saved = null;
+    try { saved = sessionStorage.getItem("scm-tab:" + bar.dataset.tabs); } catch (err) { /* ignore */ }
+    if (saved) showTab(bar, saved, false);
+  }
+  document.addEventListener("DOMContentLoaded", function () { initTabs(false); });
+  window.addEventListener("hashchange", function () { initTabs(true); });
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-tab]");
+    if (!btn) return;
+    var bar = btn.closest("[data-tabs]");
+    if (bar) showTab(bar, btn.dataset.tab, true);
+  });
+
   // ---- Menu groups: <details data-nav-group="key"> ----------------------------------------
   // The open groups go into a cookie, so the server renders the menu already in the
   // state the user left it (no jump after the page loads).

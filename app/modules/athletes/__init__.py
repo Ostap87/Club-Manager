@@ -84,6 +84,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="athletes_roster",
+            default_on=False,
             label_key="athletes.widget.roster",
             template="athletes/_widget_roster.html",
             context=widgets.roster,

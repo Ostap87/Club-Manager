@@ -84,10 +84,19 @@ class DashboardWidget:
     admin_only: bool = False
     width: int = 1  # grid columns spanned (1-3)
     label_key: str | None = None  # name in Settings -> Interface (None: not hideable)
+    # Shown on a new user's dashboard; False: the user switches it on in "customise".
+    default_on: bool = True
+    # Name in the user's own widget list when ``label_key`` is not set (admin-only
+    # widgets are not in Settings -> Interface). Neither label: always shown.
+    pick_label_key: str | None = None
 
     @property
     def ui_key(self) -> str:
         return f"widget:{self.key}"
+
+    @property
+    def choice_label_key(self) -> str | None:
+        return self.label_key or self.pick_label_key
 
 
 TOPBAR_EXTENSION_POINT = "topbar.item"

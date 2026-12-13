@@ -193,6 +193,23 @@ class UiSetting(IdMixin, Base):
     visible: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class UserPref(IdMixin, Base):
+    """A small preference of one user in one club (see ``app.core.prefs``), for example
+    which dashboard widgets are switched on. Not audited: it changes only the user's own
+    view."""
+
+    __tablename__ = "user_pref"
+    __table_args__ = (UniqueConstraint("user_id", "club_id", "key"),)
+
+    user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(String(64))
+    value: Mapped[Any] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class ChangeStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"

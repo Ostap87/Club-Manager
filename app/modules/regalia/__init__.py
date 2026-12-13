@@ -62,6 +62,7 @@ module = ModuleSpec(
         "athlete.profile_section": [
             ProfileSection(
                 key="regalia",
+                tab="sport",
                 label_key="regalia.section",
                 template="regalia/_section.html",
                 context=profile_context,

@@ -38,6 +38,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="medical_overview",
+            default_on=False,
             label_key="medical.widget.title",
             template="medical/_widget.html",
             context=widgets.overview,
@@ -66,6 +67,7 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="medical",
+                tab="health",
                 label_key="medical.profile.title",
                 template="medical/_profile.html",
                 context=widgets.profile,

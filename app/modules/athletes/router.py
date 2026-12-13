@@ -592,6 +592,27 @@ def athlete_progress(
     return page.render(template, a=a, progress=progress)
 
 
+# Tabs of the athlete profile: key, label, icon. Modules place their sections with
+# ``ProfileSection.tab``; a tab without anything to show for this viewer is left out.
+PROFILE_TABS = (
+    ("overview", "athletes.tab.overview", "user"),
+    ("sport", "athletes.tab.sport", "trophy"),
+    ("health", "athletes.tab.health", "heart"),
+    ("payments", "athletes.tab.payments", "wallet"),
+    ("contact", "athletes.tab.contact", "send"),
+    ("history", "athletes.tab.history", "history"),
+)
+_TAB_KEYS = frozenset(key for key, _label, _icon in PROFILE_TABS)
+
+
+def _sections_by_tab(sections: list[Any]) -> dict[str, list[Any]]:
+    out: dict[str, list[Any]] = {}
+    for section, sctx in sections:
+        tab = section.tab if section.tab in _TAB_KEYS else "overview"
+        out.setdefault(tab, []).append((section, sctx))
+    return out
+
+
 @web.get("/athletes/{athlete_id}")
 def athlete_profile(
     athlete_id: str,
@@ -601,6 +622,7 @@ def athlete_profile(
     perms: Perms,
     storage: StorageDep,
     settings: SettingsDep,
+    tab: Annotated[str, Query(max_length=16)] = "",
 ) -> Response:
     perms.require(f"{CORE}.read")
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
@@ -625,10 +647,27 @@ def athlete_profile(
                 .limit(15)
             )
         )
+    by_tab = _sections_by_tab(_sections(db, ctx, perms, a))
+    progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
+    has_progress = progress["weight"] is not None or progress["blocks"] or progress["timeline"]
+    shown = {
+        "overview": True,
+        "sport": view.can_weight or bool(by_tab.get("sport")),
+        "health": view.can_documents or view.can_identity or bool(by_tab.get("health")),
+        "payments": bool(by_tab.get("payments")),
+        "contact": bool(by_tab.get("contact")),
+        "history": bool(has_progress) or ctx.actor.is_admin,
+    }
+    tabs = [t for t in PROFILE_TABS if shown[t[0]]]
+    tab_keys = [t[0] for t in tabs]
     return page.render(
         "athletes/profile.html",
         v=view,
         a=a,
+        tabs=tabs,
+        tab_keys=tab_keys,
+        active_tab=tab if tab in tab_keys else "overview",
+        sections_by_tab=by_tab,
         weights=list(reversed(weights))[:8],
         weight_count=len(weights),
         weight_delta=(weights[-1].weight_kg - weights[0].weight_kg) if len(weights) > 1 else None,
@@ -637,9 +676,8 @@ def athlete_profile(
         can_edit=svc.can_edit(),
         pending=[changes.view(cr, page.t) for cr in pending],
         history=history,
-        sections=_sections(db, ctx, perms, a),
         header_badges=_header_badges(db, ctx, perms, a),
-        progress=_progress(db, ctx, perms, a, page.t, weights if view.can_weight else None),
+        progress=progress,
         today=today.isoformat(),
         **basket_state(db, ctx, perms, a.id),
     )

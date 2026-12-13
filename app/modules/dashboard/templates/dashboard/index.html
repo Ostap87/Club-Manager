@@ -1,7 +1,11 @@
 {% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("nav.dashboard") }}{% endblock %}
 {% block heading %}{{ _("dashboard.greeting", name=user.display_name) }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.subtitle") }}</p>{% endblock %}
+{% block actions %}
+{% if can_customize %}<a class="btn btn-ghost btn-sm" href="/dashboard/customize" data-dashboard-customize>{{ icon("grid", "size-4") }}{{ _("dashboard.customize") }}</a>{% endif %}
+{% endblock %}
 {% block content %}
 {% if widgets %}
 <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

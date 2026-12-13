@@ -1,0 +1,26 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("dashboard.customize.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/">{{ icon("chevron-left", "size-4") }}{{ _("nav.dashboard") }}</a>{% endblock %}
+{% block heading %}{{ _("dashboard.customize.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.customize.hint") }}</p>{% endblock %}
+{% block content %}
+<form method="post" action="/dashboard/customize" class="card max-w-xl space-y-4 p-6" data-dashboard-widgets>
+  {{ csrf() }}
+  <fieldset class="space-y-2">
+    <legend class="label">{{ _("dashboard.customize.widgets") }}</legend>
+    {% for r in rows %}
+    <label class="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-black/4 dark:hover:bg-white/5">
+      <input type="checkbox" class="checkbox" name="widgets" value="{{ r.key }}"{% if r.on %} checked{% endif %}>
+      <span class="text-sm">{{ _(r.label_key) }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="submit" class="btn btn-primary">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="/">{{ _("common.cancel") }}</a>
+    <button type="submit" name="reset" value="1" class="btn btn-ghost ml-auto">{{ icon("restore", "size-4") }}{{ _("dashboard.customize.reset") }}</button>
+  </div>
+</form>
+{% endblock %}

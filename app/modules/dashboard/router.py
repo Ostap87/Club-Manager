@@ -3,18 +3,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
-from app.core.auth.deps import ClubCtx, DbSession, Perms
+from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
+from app.core.context import ClubContext
+from app.core.i18n import Translator, get_translator
 from app.core.models import Club
-from app.core.modules.registry import ModuleAccess, registry
-from app.core.rbac.service import PermissionDenied
+from app.core.modules.registry import DashboardWidget, ModuleAccess, registry
+from app.core.prefs import get_pref, set_pref
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.ui import hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.dashboard.widgets import ONBOARDING_DISMISSED
 
 web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["dashboard"])
 
 
 @dataclass
@@ -36,11 +42,16 @@ def dismiss_first_steps(db: DbSession, ctx: ClubCtx) -> Response:
     return redirect("/")
 
 
-@web.get("/")
-def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+PREF_KEY = "dashboard.widgets"
+
+
+def permitted_widgets(
+    db: Session, ctx: ClubContext, perms: PermissionService
+) -> list[DashboardWidget]:
+    """Widgets of the enabled modules this user is allowed to have, in display order."""
     access = ModuleAccess(db, ctx.club_id)
     hidden = hidden_ui(db, ctx.actor)
-    widgets: list[tuple[int, RenderedWidget]] = []
+    out: list[DashboardWidget] = []
     for spec in registry.all():
         if not access.is_enabled(spec.name, ctx.actor.role):
             continue
@@ -54,9 +65,121 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
                 continue
             if w.ui_key in hidden:  # hidden by the administrator (Interface)
                 continue
-            context = w.context(db, ctx)
-            if not context:  # a widget may opt out for this user by returning {}
-                continue
-            widgets.append((w.order, RenderedWidget(w.key, w.template, w.width, context)))
-    widgets.sort(key=lambda x: x[0])
-    return page.render("dashboard/index.html", widgets=[w for _, w in widgets])
+            out.append(w)
+    return sorted(out, key=lambda w: w.order)
+
+
+def _choices(db: Session, ctx: ClubContext) -> dict[str, bool]:
+    """The user's own switches: widget key -> on / off. Missing: the widget's default."""
+    if ctx.actor.user_id is None:
+        return {}
+    raw = get_pref(db, ctx.actor.user_id, ctx.club_id, PREF_KEY, {})
+    return {str(k): bool(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+
+
+def is_on(widget: DashboardWidget, choices: dict[str, bool]) -> bool:
+    if widget.choice_label_key is None:  # not a matter of choice (first steps, warnings)
+        return True
+    return choices.get(widget.key, widget.default_on)
+
+
+def save_choices(
+    db: Session, ctx: ClubContext, perms: PermissionService, enabled: set[str]
+) -> None:
+    """Remember which of the user's selectable widgets are on. Only differences from the
+    defaults are stored, so a widget added later follows its own default."""
+    if ctx.actor.user_id is None:
+        return
+    diff = {
+        w.key: (w.key in enabled)
+        for w in permitted_widgets(db, ctx, perms)
+        if w.choice_label_key is not None and (w.key in enabled) != w.default_on
+    }
+    # Choices about widgets the user cannot have right now are kept as they were.
+    current = {w.key for w in permitted_widgets(db, ctx, perms)}
+    kept = {k: v for k, v in _choices(db, ctx).items() if k not in current}
+    set_pref(db, ctx.actor.user_id, ctx.club_id, PREF_KEY, {**kept, **diff} or None)
+
+
+@web.get("/")
+def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    choices = _choices(db, ctx)
+    widgets: list[RenderedWidget] = []
+    selectable = 0
+    for w in permitted_widgets(db, ctx, perms):
+        selectable += w.choice_label_key is not None
+        if not is_on(w, choices):
+            continue  # switched off: its queries do not run either
+        context = w.context(db, ctx)
+        if not context:  # a widget may opt out for this user by returning {}
+            continue
+        widgets.append(RenderedWidget(w.key, w.template, w.width, context))
+    return page.render("dashboard/index.html", widgets=widgets, can_customize=selectable > 0)
+
+
+@web.get("/dashboard/customize")
+def customize_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    choices = _choices(db, ctx)
+    rows = [
+        {"key": w.key, "label_key": w.choice_label_key, "on": is_on(w, choices)}
+        for w in permitted_widgets(db, ctx, perms)
+        if w.choice_label_key is not None
+    ]
+    return page.render("dashboard/customize.html", rows=rows)
+
+
+@web.post("/dashboard/customize")
+async def customize_save(request: Request, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    form = await request.form()
+    if form.get("reset"):
+        if ctx.actor.user_id is not None:
+            set_pref(db, ctx.actor.user_id, ctx.club_id, PREF_KEY, None)
+    else:
+        save_choices(db, ctx, perms, {str(v) for v in form.getlist("widgets")})
+    db.commit()
+    return redirect("/", flash=("success", "common.saved"))
+
+
+class WidgetOut(BaseModel):
+    key: str
+    label: str
+    enabled: bool
+    default: bool
+
+
+class WidgetsIn(BaseModel):
+    enabled: list[str] = Field(max_length=200)
+
+
+def _widgets_out(
+    db: Session, ctx: ClubContext, perms: PermissionService, t: Translator
+) -> list[WidgetOut]:
+    choices = _choices(db, ctx)
+    return [
+        WidgetOut(
+            key=w.key,
+            label=t.gettext(w.choice_label_key),
+            enabled=is_on(w, choices),
+            default=w.default_on,
+        )
+        for w in permitted_widgets(db, ctx, perms)
+        if w.choice_label_key is not None
+    ]
+
+
+@api.get("/dashboard/widgets", response_model=list[WidgetOut])
+def api_widgets(
+    db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> list[WidgetOut]:
+    """The dashboard widgets this user can switch on or off."""
+    return _widgets_out(db, ctx, perms, get_translator(settings.default_locale))
+
+
+@api.put("/dashboard/widgets", response_model=list[WidgetOut])
+def api_widgets_save(
+    body: WidgetsIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> list[WidgetOut]:
+    """Switch on exactly the listed widgets (unknown keys are ignored)."""
+    save_choices(db, ctx, perms, set(body.enabled))
+    db.commit()
+    return _widgets_out(db, ctx, perms, get_translator(settings.default_locale))

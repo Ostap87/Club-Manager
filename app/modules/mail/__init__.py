@@ -73,6 +73,7 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="mail",
+                tab="contact",
                 label_key="mail.profile.title",
                 template="mail/_profile.html",
                 context=profile_section,

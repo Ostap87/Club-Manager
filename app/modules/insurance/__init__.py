@@ -39,6 +39,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="insurance_expiry",
+            default_on=False,
             label_key="insurance.widget.title",
             template="insurance/_widget.html",
             context=expiry_widget,
@@ -68,6 +69,7 @@ module = ModuleSpec(
         "athlete.profile_section": [
             ProfileSection(
                 key="insurance",
+                tab="health",
                 label_key="insurance.section",
                 template="insurance/_section.html",
                 context=profile_context,

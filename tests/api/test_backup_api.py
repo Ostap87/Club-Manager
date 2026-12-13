@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.models import AuditLog, Role
+from tests.api.conftest_b import enable_widgets
 from tests.conftest import Seed, add_user, page_csrf, web_login
 
 CLUB_ADMIN_PASSWORD = "Club-Admin-Pass-2026!"
@@ -82,6 +83,8 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
 
 
 def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: TestClient) -> None:
+    assert 'href="/admin/backups"' not in admin_client.get("/").text  # off by default
+    enable_widgets(admin_client, "last_backup")
     assert 'href="/admin/backups"' in admin_client.get("/").text
     assert 'href="/admin/backups"' not in coach_client.get("/").text
 

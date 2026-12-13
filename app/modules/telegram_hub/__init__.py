@@ -64,6 +64,7 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="telegram",
+                tab="contact",
                 label_key="telegram_hub.profile.title",
                 template="telegram_hub/_profile.html",
                 context=profile_section,

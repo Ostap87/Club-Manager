@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.api.conftest_b import enable_widgets
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_competitions import _tournament
@@ -201,6 +202,7 @@ def test_pages_render(admin_client: TestClient) -> None:
     a = _athlete(admin_client)
     _athlete(admin_client, first_name="Другий", phone="+380671112244")
     _policy(admin_client, a["id"], valid_until=_d(5))
+    enable_widgets(admin_client, "insurance_expiry")
     for path in (
         "/insurance",
         "/insurance?status=expiring",

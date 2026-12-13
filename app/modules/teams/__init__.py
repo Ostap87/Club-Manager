@@ -36,6 +36,7 @@ module = ModuleSpec(
     widgets=[
         DashboardWidget(
             key="upcoming_trips",
+            default_on=False,
             label_key="teams.widget.title",
             template="teams/_widget.html",
             context=upcoming_widget,
@@ -53,6 +54,7 @@ module = ModuleSpec(
         "athlete.profile_section": [
             ProfileSection(
                 key="teams",
+                tab="sport",
                 label_key="teams.section.profile",
                 template="teams/_profile.html",
                 context=profile_context,
