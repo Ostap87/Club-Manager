@@ -342,7 +342,6 @@
   "athletes.sheet.sign_athlete": "Підпис спортсмена (батьків / опікуна)",
   "athletes.sheet.printed": "Надруковано {date}",
   "athletes.sheet.open": "Аркуш для друку (A4)",
-  "athletes.sheet.print_selected": "Друк аркушів",
   "athletes.import.button": "Імпорт",
   "athletes.import.title": "Імпорт спортсменів з CSV",
   "athletes.import.subtitle": "Завантажте CSV, перегляньте результат перевірки й лише потім збережіть.",

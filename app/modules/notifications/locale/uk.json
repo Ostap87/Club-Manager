@@ -87,7 +87,6 @@
   "notifications.field.attempts": "Спроби",
   "notifications.field.error": "Помилка",
   "notifications.field.created": "Створено",
-  "notifications.field.sent_at": "Надіслано",
   "notifications.field.active": "Активний",
   "notifications.field.email": "E-mail для сповіщень",
 

@@ -88,10 +88,6 @@ def current_ranks(awards: Iterable[RankAward]) -> list[CurrentRank]:
     return out
 
 
-def stripes_label(n: int) -> str:
-    return "▮" * n
-
-
 class RankAwardService(RecordService[RankAward]):
     model = RankAward
     resource = REGALIA

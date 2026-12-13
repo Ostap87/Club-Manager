@@ -249,7 +249,7 @@ this directory. See [deployment.md](deployment.md) and
 | Feature | What already exists |
 | --- | --- |
 | Athlete self-service | `Role.athlete`, `Actor.athlete_id`, and the `decide` rule that denies athletes on the coach matrix. Self-service routes will check ownership of the record and send edits through the same change-request flow. |
-| Telegram bot (two-way) | the notifications module already sends reminders to Telegram, e-mail and the in-app inbox, and links users' Telegram by `/start CODE` (see [notifications.md](notifications.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
+| Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `SCM_DATABASE_URL`. Backups then use `pg_dump`. |
 | S3-compatible storage | implement the `Storage` protocol and select it in `configure_storage`. |

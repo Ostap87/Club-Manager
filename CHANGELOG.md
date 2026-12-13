@@ -6,33 +6,39 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
-Planned for v1.0.0:
+## [1.0.0] - 2026-12-13
 
-- Verification on real hardware (Synology DS925+).
-- The rest of the Telegram checklist against a real bot: attachments and voice messages,
-  linking by code, broadcasts, reminders, the coach role, `/events` and `/ask`, failure
-  cases (so far tested with a simulated Bot API only).
-- Telegram was partly tested against a real bot on 2026-12-13: an incoming private
-  message, a reply from the application (delivered once), `/chatid`, and in a channel
-  and a group: send, edit, pin, delete and invite links; the token is not in the
-  database and is masked in the HTTP log. See [docs/telegram.md](docs/telegram.md).
-- Mail and e-mail notifications were tested against a real Gmail mailbox on 2026-12-13:
-  connect, folders, sync, reading, flags and moves both ways, sending, reply and forward,
-  revoked app password, unreachable server, sharing and a secrets check. See
-  [docs/mail.md](docs/mail.md).
+First release. Everything below was built before it; the "Changed" and "Fixed" entries
+describe changes made during development.
+
+### Verification
+
+- PC with Docker and without it, backup and restore in both directions, and the upgrade
+  path with data: checked on 2026-12-12 ([docs/release-checklist.md](docs/release-checklist.md)).
 - Google Drive was tested against a real Google account on 2026-12-13: device-flow
   connect, encrypted and plain uploads, resumable backup uploads with retention, verify,
   restore, offline queueing, revoked access and reconnect, disaster recovery
   (`fetch-backup`, hand-downloaded `decrypt`, `restore-missing`), disconnect and a secrets
   check. See [docs/cloud.md](docs/cloud.md).
+- Mail and e-mail notifications were tested against a real Gmail mailbox on 2026-12-13:
+  connect, folders, sync, reading, flags and moves both ways, sending, reply and forward,
+  revoked app password, unreachable server, sharing and a secrets check. See
+  [docs/mail.md](docs/mail.md).
+- Telegram was partly tested against a real bot on 2026-12-13: an incoming private
+  message, a reply from the application (delivered once), `/chatid`, and in a channel
+  and a group: send, edit, pin, delete and invite links; the token is not in the
+  database and is masked in the HTTP log. See [docs/telegram.md](docs/telegram.md).
+
+Not verified yet, planned after the release:
+
+- Real hardware: Synology DS925+ ([docs/synology.md](docs/synology.md) is written from
+  the repository files).
+- The rest of the Telegram checklist against a real bot: attachments and voice messages,
+  linking by code, broadcasts, reminders, the coach role, `/events` and `/ask`, failure
+  cases (tested with a simulated Bot API only).
 
 ### Changed
 
-- "Помічники" is now "Контакти": the private list also holds people outside the club
-  (the IT administrator, security or manager of a venue). New fields: organization,
-  position, address; new areas: venue, IT, security, medicine. The list is grouped by
-  organization and the search covers the new fields. URLs, API paths and permissions are
-  unchanged.
 - Administration is split into four sections: "Користувачі й права", "Довідники",
   "Зв'язок" and "Система". Each shows only its own tabs, instead of one list of 21. The
   current tab is now marked on every admin page (Тренери, Хмара and Telegram were not).
@@ -107,8 +113,11 @@ Planned for v1.0.0:
 - Reminder kind "Виїзд команди на змагання" (N days before a team's start).
 - Team staff can be edited on the team page; the API has PATCH and DELETE for
   team staff and travel legs.
-- Helpers: private per-user lists of people who help the club, shared by the
-  owner with chosen users; not visible to other administrators.
+- Contacts ("Контакти", module `helpers`): private per-user lists of useful people,
+  shared by the owner with chosen users and not visible to other administrators. They
+  hold helpers of the club and people outside it (the IT administrator, security or
+  manager of a venue), with organization, position and address; the list is grouped by
+  organization.
 - Mail ("Пошта"): connect a work mailbox over IMAP/SMTP (presets for Gmail,
   Outlook, ukr.net, i.ua), background sync, three-pane reader with sanitized HTML
   in a sandboxed frame, reply / forward / compose with attachments, links to
@@ -132,7 +141,6 @@ Planned for v1.0.0:
     downloaded by hand.
   - Extension points: `storage.listener` (core storage), `backup.created` (core backups),
     `storage.quota`.
-
 - First-run setup at `/setup`: a fresh installation asks for a one-time setup
   code (server log / `data/setup-code`), the club name and the club manager.
 - "Перші кроки" checklist on the dashboard for new clubs (coaches,
@@ -183,7 +191,7 @@ Planned for v1.0.0:
   the Content Security Policy blocked their inline handlers.
 - The backup status showed a bare "с" for duration when no backup existed.
 
-## Milestones delivered so far
+## Development milestones before 1.0.0
 
 ### M1 — Core and athletes
 

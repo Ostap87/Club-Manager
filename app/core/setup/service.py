@@ -59,10 +59,6 @@ def needs_setup_now() -> bool:
         db.close()
 
 
-def reset_cache() -> None:
-    _done.clear()
-
-
 def _code_path(settings: Settings) -> Path:
     return settings.data_dir / CODE_FILE
 

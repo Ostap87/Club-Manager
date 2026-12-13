@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC
 from email.utils import make_msgid
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -357,13 +357,6 @@ class MailService:
         mb.test_result = None
         mb.test_requested_at = utcnow()
         self.session.flush()
-
-    def password_readable(self, mb: Mailbox) -> bool:
-        try:
-            crypto.unseal(mb.password_blob, self.settings.resolved_secret_key())
-        except crypto.PasswordUnreadable:
-            return False
-        return True
 
     # ---- folders and messages -------------------------------------------------------------
 
@@ -956,20 +949,3 @@ def current_size(key: str) -> int | None:
 
 def addresses_label(pairs: Sequence[Sequence[str]] | None) -> str:
     return ", ".join((p[0] or p[1]) for p in pairs or [] if len(p) == 2)
-
-
-def mailbox_status_key(mb: Mailbox) -> str:
-    return f"mail.status.{mb.status}"
-
-
-def is_due(mb: Mailbox, now: datetime) -> bool:
-    if not mb.sync_enabled or mb.deleted_at is not None:
-        return False
-    if mb.status in (MailboxStatus.AUTH.value, MailboxStatus.PASSWORD.value):
-        return False
-    nxt = mb.next_sync_at
-    if nxt is not None and nxt.tzinfo is None:
-        from datetime import UTC
-
-        nxt = nxt.replace(tzinfo=UTC)
-    return nxt is None or nxt <= now

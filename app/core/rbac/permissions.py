@@ -75,9 +75,6 @@ class Resource:
     # Optional per-level label overrides for the matrix, as (level, i18n key) pairs.
     level_labels: tuple[tuple[str, str], ...] = ()
 
-    def level_label(self, level: str) -> str:
-        return dict(self.level_labels).get(level, f"level.{level}")
-
 
 def parse_permission(perm: str) -> tuple[str, Action]:
     resource, _, action = perm.rpartition(".")

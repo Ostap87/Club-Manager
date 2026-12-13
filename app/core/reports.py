@@ -248,9 +248,6 @@ class ResolvedDataset:
     def key(self) -> str:
         return self.spec.key
 
-    def default_columns(self) -> list[str]:
-        return [c.key for c in self.columns if c.default]
-
     def filter_groups(self) -> list[tuple[str, list[ReportFilter]]]:
         groups: dict[str, list[ReportFilter]] = {}
         for f in self.filters:

@@ -18,7 +18,7 @@ import socket
 import ssl
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Protocol
 
@@ -66,11 +66,6 @@ class RemoteHeader:
     flags: frozenset[str]
     size: int
     header: bytes
-
-
-@dataclass
-class SentInfo:
-    accepted: list[str] = field(default_factory=list)
 
 
 class ImapSession(Protocol):

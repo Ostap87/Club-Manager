@@ -123,9 +123,6 @@ class Access:
     def visible(self) -> bool:
         return self.full or bool(self.shared & set(NAME_KEYS))
 
-    def allows(self, column_key: str) -> bool:
-        return self.full or column_key in self.shared
-
 
 @dataclass
 class RosterColumn:

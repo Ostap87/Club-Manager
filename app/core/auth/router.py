@@ -18,6 +18,8 @@ from app.core.auth.deps import (
     Perms,
     SettingsDep,
     client_ip,
+    safe_next,
+    set_session_cookie,
 )
 from app.core.auth.schemas import ClubOut, LoginIn, MeOut, PasswordChangeIn
 from app.core.auth.service import AuthError, AuthService
@@ -34,24 +36,6 @@ from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1/auth", tags=["auth"])
-
-
-def _safe_next(value: str | None) -> str:
-    if value and value.startswith("/") and not value.startswith("//") and "\\" not in value:
-        return value
-    return "/"
-
-
-def _set_session_cookie(response: Response, token: str, settings: Settings) -> None:
-    response.set_cookie(
-        SESSION_COOKIE,
-        token,
-        httponly=True,
-        secure=settings.secure_cookies,
-        samesite="lax",
-        max_age=settings.session_ttl_hours * 3600,
-        path="/",
-    )
 
 
 def _login(db: Session, settings: Settings, username: str, password: str, ip: str) -> str:
@@ -80,13 +64,13 @@ def login_page(
     page: PageDep, auth: OptionalAuth, any_auth: AnyAuth, next: str | None = None
 ) -> Response:
     if auth is not None:
-        return RedirectResponse(_safe_next(next), status_code=303)
+        return RedirectResponse(safe_next(next), status_code=303)
     target = pending_target(any_auth)
     if target == "/login/2fa":
-        return RedirectResponse(f"/login/2fa?next={quote(_safe_next(next))}", status_code=303)
+        return RedirectResponse(f"/login/2fa?next={quote(safe_next(next))}", status_code=303)
     if target is not None:
         return RedirectResponse(target, status_code=303)
-    return page.render("core/login.html", next=_safe_next(next), error=None)
+    return page.render("core/login.html", next=safe_next(next), error=None)
 
 
 @web.post("/login")
@@ -105,12 +89,12 @@ def login_submit(
         return page.render(
             "core/login.html",
             status_code=400,
-            next=_safe_next(next),
+            next=safe_next(next),
             error=e.key,
             username=username,
         )
-    response = redirect(_after_password(_safe_next(next), db, token, settings), htmx=page.is_htmx)
-    _set_session_cookie(response, token, settings)
+    response = redirect(_after_password(safe_next(next), db, token, settings), htmx=page.is_htmx)
+    set_session_cookie(response, token, settings)
     return response
 
 
@@ -189,7 +173,7 @@ def api_login(request: Request, body: LoginIn, db: DbSession, settings: Settings
             "two_factor_setup_required": pending_target(resolved) == "/account/2fa",
         }
     )
-    _set_session_cookie(response, token, settings)
+    set_session_cookie(response, token, settings)
     return response
 
 

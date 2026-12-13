@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import bind_actor
@@ -199,3 +200,22 @@ async def verify_csrf(request: Request, auth: OptionalAuth, settings: SettingsDe
         expected = sign(settings.resolved_secret_key(), f"pre:{nonce}") if nonce else None
     if not tokens_equal(sent, expected):
         raise CsrfError()
+
+
+def safe_next(value: str | None) -> str:
+    """A local path to return to after signing in; anything else becomes ``/``."""
+    if value and value.startswith("/") and not value.startswith("//") and "\\" not in value:
+        return value
+    return "/"
+
+
+def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+        max_age=settings.session_ttl_hours * 3600,
+        path="/",
+    )
