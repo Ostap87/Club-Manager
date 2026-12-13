@@ -1,0 +1,20 @@
+"""Club page ("About the club"): what the club is, its history and how to reach it
+(address, phones, e-mail, site, Telegram, Viber, Instagram...) plus the people to contact.
+Every signed-in user of the club reads it; administrators edit it."""
+
+from pathlib import Path
+
+from app.core.modules.registry import ModuleSpec, NavItem
+from app.modules.clubinfo.router import api, web
+from app.modules.clubinfo.seed import seed
+
+module = ModuleSpec(
+    name="clubinfo",
+    label_key="module.clubinfo",
+    package_dir=Path(__file__).parent,
+    nav=[NavItem("nav.club", "/club", "info", order=95)],
+    api_router=api,
+    web_router=web,
+    models="app.modules.clubinfo.models",
+    seed=seed,
+)

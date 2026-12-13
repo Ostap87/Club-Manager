@@ -1,0 +1,81 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
+{% macro row(ic, label, text, href="", external=False, copy="") -%}
+<div class="flex items-start gap-3" data-club-row>
+  <span class="mt-0.5 text-ink-400 dark:text-ink-500">{{ icon(ic, "size-4") }}</span>
+  <div class="min-w-0 flex-1">
+    <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ label }}</dt>
+    <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]">
+      {% if href %}<a class="truncate text-accent-600 hover:underline dark:text-accent-300" href="{{ href }}"{% if external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ text }}</a>{% else %}<span class="min-w-0 break-words">{{ text }}</span>{% endif %}
+      {{ copy_btn(copy or text, label) }}
+    </dd>
+  </div>
+</div>
+{%- endmacro %}
+{% block title %}{{ _("clubinfo.title") }}{% endblock %}
+{% block heading %}{{ info.name }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("clubinfo.title") }}</p>{% endblock %}
+{% block actions %}
+{% if can_edit %}<a class="btn btn-secondary" href="/club/edit" data-club-edit>{{ icon("pencil", "size-4") }}{{ _("clubinfo.edit") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if info.is_empty %}
+<div class="card empty-state">
+  {{ icon("info") }}
+  <p class="font-medium">{{ _("clubinfo.empty") }}</p>
+  <p class="text-sm">{{ _("clubinfo.empty_admin") if can_edit else _("clubinfo.empty_other") }}</p>
+  {% if can_edit %}<a class="btn btn-primary mt-2" href="/club/edit">{{ icon("pencil", "size-4") }}{{ _("clubinfo.fill") }}</a>{% endif %}
+</div>
+{% else %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+  <div class="space-y-6">
+    {% if info.about %}
+    <section class="card p-6" aria-labelledby="club-about">
+      <h2 id="club-about" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("clubinfo.section.about") }}</h2>
+      <p class="whitespace-pre-line text-[0.95rem] leading-relaxed">{{ info.about }}</p>
+    </section>
+    {% endif %}
+    {% if info.history %}
+    <section class="card p-6" aria-labelledby="club-history">
+      <h2 id="club-history" class="card-title mb-3">{{ icon("history", "size-5") }}{{ _("clubinfo.section.history") }}</h2>
+      <p class="whitespace-pre-line text-[0.95rem] leading-relaxed">{{ info.history }}</p>
+    </section>
+    {% endif %}
+  </div>
+  {% if info.has_contacts %}
+  <aside class="space-y-6">
+    <section class="card p-6" aria-labelledby="club-contacts">
+      <h2 id="club-contacts" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("clubinfo.section.contacts") }}</h2>
+      <dl class="space-y-4">
+        {% if info.address %}{{ row("map-pin", _("clubinfo.field.address"), info.address) }}{% endif %}
+        {% if info.phone %}{{ row("phone", _("clubinfo.field.phone"), info.phone, "tel:" ~ dial(info.phone)) }}{% endif %}
+        {% if info.phone2 %}{{ row("phone", _("clubinfo.field.phone2"), info.phone2, "tel:" ~ dial(info.phone2)) }}{% endif %}
+        {% if info.email %}{{ row("mail", _("clubinfo.field.email"), info.email, "mailto:" ~ info.email) }}{% endif %}
+        {% if info.website %}{{ row("external", _("clubinfo.field.website"), link_text(info.website), info.website, True, info.website) }}{% endif %}
+        {% if info.telegram %}{{ row("send", _("clubinfo.field.telegram"), link_text(info.telegram), info.telegram, True, info.telegram) }}{% endif %}
+        {% if info.viber %}{{ row("phone", _("clubinfo.field.viber"), info.viber, "viber://chat?number=" ~ (dial(info.viber)|urlencode)) }}{% endif %}
+        {% if info.instagram %}{{ row("camera", _("clubinfo.field.instagram"), link_text(info.instagram), info.instagram, True, info.instagram) }}{% endif %}
+        {% if info.facebook %}{{ row("share", _("clubinfo.field.facebook"), link_text(info.facebook), info.facebook, True, info.facebook) }}{% endif %}
+        {% if info.youtube %}{{ row("external", _("clubinfo.field.youtube"), link_text(info.youtube), info.youtube, True, info.youtube) }}{% endif %}
+      </dl>
+    </section>
+    {% if info.contacts %}
+    <section class="card p-6" aria-labelledby="club-people">
+      <h2 id="club-people" class="card-title mb-4">{{ icon("users", "size-5") }}{{ _("clubinfo.section.people") }}</h2>
+      <ul class="divide-y divide-black/5 dark:divide-white/8">
+        {% for c in info.contacts %}
+        <li class="py-3 first:pt-0 last:pb-0" data-club-person>
+          <p class="font-medium">{{ c.name }}</p>
+          {% if c.role %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ c.role }}</p>{% endif %}
+          {% if c.phone %}<p class="mt-1 flex items-center text-[0.95rem] tabular-nums"><a class="text-accent-600 hover:underline dark:text-accent-300" href="tel:{{ dial(c.phone) }}">{{ c.phone }}</a>{{ copy_btn(c.phone, _("clubinfo.field.contact_phone")) }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </aside>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
