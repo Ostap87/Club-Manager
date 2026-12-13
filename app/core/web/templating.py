@@ -90,6 +90,9 @@ class NavEntry:
     count: int = 0
 
 
+ADMIN_CHANGES = "/admin/changes"
+
+
 def _pending_changes(db: Session, actor: Actor) -> int:
     stmt = select(func.count(ChangeRequest.id)).where(
         ChangeRequest.club_id == actor.club_id,
@@ -136,9 +139,13 @@ def build_nav(
     ]
     pending = _pending_changes(db, actor)
     if actor.is_admin:
-        entries.append(
-            NavEntry(t.gettext("nav.admin"), "/admin", "shield", path.startswith("/admin"), pending)
-        )
+        # The administration itself is behind the gear (see ``settings_gear``); change
+        # requests waiting for a decision still get a menu entry with the counter.
+        on_page = path.startswith(ADMIN_CHANGES)
+        if pending or on_page:
+            entries.append(
+                NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, pending)
+            )
     elif pending or path.startswith("/changes"):
         entries.append(
             NavEntry(
@@ -150,6 +157,14 @@ def build_nav(
             )
         )
     return entries
+
+
+def settings_gear(actor: Actor, t: Translator, path: str) -> NavEntry | None:
+    """The gear in the top right corner: the administration, for administrators only."""
+    if not actor.is_admin:
+        return None
+    active = path.startswith("/admin") and not path.startswith(ADMIN_CHANGES)
+    return NavEntry(t.gettext("nav.admin"), "/admin", "settings", active)
 
 
 def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[NavEntry]:
@@ -286,6 +301,7 @@ class Page:
             "user": self.auth.user if self.auth else None,
             "nav": [],
             "topbar": [],
+            "gear": None,
             "club": None,
             "Role": Role,
             "has_t": self.t.has,
@@ -299,6 +315,7 @@ class Page:
             ctx["ui_hidden"] = hidden_ui(self.db, actor)
             ctx["club"] = self.db.get(Club, self.auth.session.club_id)
             ctx["nav"] = build_nav(self.db, actor, perms, self.t, self.request.url.path)
+            ctx["gear"] = settings_gear(actor, self.t, self.request.url.path)
             ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)

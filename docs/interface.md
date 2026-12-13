@@ -1,13 +1,13 @@
 # Interface settings: what coaches see
 
 The administrator decides which parts of the interface coaches see. The settings are on
-two admin tabs: **Administration → Інтерфейс** and **Administration → Вікові групи**.
-Disciplines are switched on and off in **Administration → Дисципліни**.
+two admin tabs: **Settings → Інтерфейс** and **Settings → Вікові групи**.
+Disciplines are switched on and off in **Settings → Дисципліни**.
 
 Administrators always see everything. The settings apply to every other user of the
 club.
 
-## Administration → Інтерфейс
+## Settings → Інтерфейс
 
 The page lists every part that can be hidden, grouped by module:
 
@@ -73,7 +73,7 @@ Both are for administrators only. Changes are recorded in the audit log (table
 
 ## Age groups
 
-**Administration → Вікові групи** lists the club's age groups. Each club starts with four
+**Settings → Вікові групи** lists the club's age groups. Each club starts with four
 built-in groups (they are saved for the club when an administrator first opens this page;
 until then the built-in ones are used as they are):
 
@@ -103,7 +103,7 @@ tournament registrations, results and weight categories stay free text.
 
 ## Disciplines
 
-A discipline switched off in **Administration → Дисципліни** disappears for coaches
+A discipline switched off in **Settings → Дисципліни** disappears for coaches
 everywhere:
 
 - filters and athlete cards;

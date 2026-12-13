@@ -47,7 +47,7 @@ Clean folder, Windows PowerShell, Docker Desktop running.
 - [ ] `http://localhost:8000` → login works.
 - [ ] `docker compose exec app python -m app.cli seed-demo --count 40` → 40 athletes listed.
 - [ ] Upload a photo to an athlete; it shows on the profile and in the list.
-- [ ] Administration → Backups → **Create backup now**; the zip appears in `data\backups`.
+- [ ] Settings → Backups → **Create backup now**; the zip appears in `data\backups`.
 - [ ] Turn on 2FA for the admin, sign out, sign in with the app code.
 - [ ] Exchange: export two athletes with a passphrase, download the `.gce`.
 
@@ -116,7 +116,7 @@ committed. SMTP: a Gmail app password or ukr.net (`SCM_NOTIFY_SMTP_*`), `SCM_NOT
 
 - [ ] `/me/notifications` → link Telegram → the bot receives `/start CODE` and the account
       shows as linked.
-- [ ] Administration → Notifications → add the group → **send test message** arrives.
+- [ ] Settings → Notifications → add the group → **send test message** arrives.
 - [ ] A reminder rule (e.g. birthdays, 0 days ahead) delivers to the group at the set time
       (or run `python -m app.cli jobs run notifications.daily_scan` and
       `... jobs run notifications.dispatch`).
