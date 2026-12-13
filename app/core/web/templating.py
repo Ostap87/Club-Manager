@@ -321,8 +321,9 @@ class Page:
         return response
 
     def toast(self, response: Response, key: str, level: str = "success", **kw: Any) -> Response:
+        # Header values must be latin-1: keep the JSON ASCII (htmx decodes the escapes).
         response.headers["HX-Trigger"] = json.dumps(
-            {"toast": {"level": level, "message": self.t.gettext(key, **kw)}}, ensure_ascii=False
+            {"toast": {"level": level, "message": self.t.gettext(key, **kw)}}, ensure_ascii=True
         )
         return response
 
