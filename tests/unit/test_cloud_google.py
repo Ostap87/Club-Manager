@@ -42,7 +42,7 @@ def test_device_flow_pending_slow_down_authorized_then_denied() -> None:
     fake = FakeGoogle(slow_down_once=True)
     p = _provider(fake)
     code = p.start_device_flow()
-    assert code.user_code == "ABCD-EFGH" and code.verification_url.endswith("/device")
+    assert code.user_code == "ABC-DEF-GHIJ" and code.verification_url.endswith("/device")
     with pytest.raises(Pending) as slow:
         p.poll_device_flow(code.device_code)
     assert slow.value.slow_down

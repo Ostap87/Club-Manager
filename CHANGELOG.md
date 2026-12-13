@@ -8,9 +8,13 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- Verification on real hardware (Synology DS925+) and against real services: Google
-  Drive, a real mailbox and a real Telegram bot (so far tested with simulated servers
-  only).
+- Verification on real hardware (Synology DS925+) and against real services: a real
+  mailbox and a real Telegram bot (so far tested with simulated servers only).
+- Google Drive was tested against a real Google account on 2026-12-13: device-flow
+  connect, encrypted and plain uploads, resumable backup uploads with retention, verify,
+  restore, offline queueing, revoked access and reconnect, disaster recovery
+  (`fetch-backup`, hand-downloaded `decrypt`, `restore-missing`), disconnect and a secrets
+  check. See [docs/cloud.md](docs/cloud.md).
 
 ### Changed
 
@@ -113,6 +117,14 @@ Planned for v1.0.0:
 
 ### Fixed
 
+- Cloud: "Підключити знову" (shown when Google no longer accepts the stored permission)
+  now starts a new device flow on the same account. Before, it disconnected the account
+  and dropped the cached Drive folders. Found on a real Drive.
+- Cloud: `restore-missing` on a restored installation whose tokens were sealed with
+  another app secret key now says that the cloud must be connected again, and the cloud
+  tab explains why. Before, it printed only "failed 1".
+- Cloud: reconnecting with a different Google account no longer reuses the folder ids of
+  the previous account's Drive.
 - The sidebar menu scrolls when it is taller than the window; before, the
   lower items and "Вийти" were cut off on small screens.
 - Shared-column groups on the sharing form could split into repeated groups.

@@ -88,6 +88,15 @@ def main(argv: list[str] | None = None) -> None:
                 f"Restored {counts['restored']}, failed {counts['failed']}, "
                 f"already present {counts['present']}."
             )
+            if counts["reconnect"]:
+                print(
+                    f"{counts['reconnect']} cloud account(s) must be connected again first "
+                    "(Administration -> Хмара -> Підключити знову): the stored Google "
+                    "permission was revoked, or it was sealed with another app secret key "
+                    "(a restore on a new disk). Then run restore-missing again.",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1)
     finally:
         session.close()
 

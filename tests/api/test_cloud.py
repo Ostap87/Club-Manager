@@ -58,7 +58,7 @@ def _connect(client: TestClient, db: Session, fake: FakeGoogle) -> CloudAccount:
     env = service.cloud_env()
     assert sync._connect_step(db, acc, storage_settings(), env) is False  # device code
     db.refresh(acc)
-    assert acc.user_code == "ABCD-EFGH"
+    assert acc.user_code == "ABC-DEF-GHIJ"
     assert sync._connect_step(db, acc, storage_settings(), env) is False  # still pending
     fake.approved = True
     assert sync._connect_step(db, acc, storage_settings(), env) is True
@@ -540,7 +540,7 @@ def test_second_connect_does_not_replace_the_pending_code(
     r = admin_client.post("/api/v1/cloud/connect")
     assert r.status_code == 422, r.text
     db.refresh(acc)
-    assert acc.user_code == "ABCD-EFGH"
+    assert acc.user_code == "ABC-DEF-GHIJ"
 
 
 def test_badge_rendering_does_not_write(
@@ -613,3 +613,82 @@ def test_jobs_only_when_installed() -> None:
     assert not [j for j in collect_jobs(reg) if j.id.startswith("cloud.")]
     reg.load(DEFAULT_MODULES)
     assert {"cloud.sync", "cloud.verify"} <= {j.id for j in collect_jobs(reg)}
+
+
+def _folders(fake: FakeGoogle) -> list[str]:
+    return sorted(f["name"] for f in fake.files.values() if f.get("folder"))
+
+
+def test_reconnect_after_revoke_keeps_the_account_queue_and_drive_folders(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    """Real Drive, 2026-12-13: after the user removed the app in the Google account the
+    "Підключити знову" button disconnected the account instead of starting a new device
+    flow. It must reconnect in place and reuse the existing Drive folders."""
+    _connect(admin_client, db, fake)
+    _settings(admin_client, medical={"mode": "auto", "encrypt": True})
+    home = club(admin_client, "Дім")
+    _cert(admin_client, athlete(admin_client, "Перший", home))
+    sync.run_sync(db)
+    folders = _folders(fake)
+    fake.revoked = True  # the access token dies at once, the refresh gets invalid_grant
+    _cert(admin_client, athlete(admin_client, "Другий", home))
+    sync.run_sync(db)
+    acc = db.scalar(select(CloudAccount))
+    assert acc is not None and acc.status == "reauth"
+    page = admin_client.get("/admin/cloud").text
+    assert 'action="/admin/cloud/connect" data-cloud-reconnect' in page
+    r = admin_client.post("/admin/cloud/connect", follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    acc = db.scalar(select(CloudAccount))
+    assert acc is not None and acc.status == "connecting" and acc.folder_ids  # kept
+    assert fake.revokes == 0  # nothing was disconnected
+    fake.revoked = False
+    fake.approved = True
+    env = service.cloud_env()
+    assert sync._connect_step(db, acc, storage_settings(), env) is False  # device code
+    assert sync._connect_step(db, acc, storage_settings(), env) is True
+    sync.run_sync(db)
+    assert {o.status for o in _objects(db)} == {"uploaded"}  # the queue went out
+    assert _folders(fake) == folders  # no second "Sport Club Manager"
+
+
+def test_restore_missing_with_unreadable_tokens_asks_to_reconnect(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    """Real Drive, 2026-12-13: a backup restored on a new disk with only
+    SCM_CLOUD_ENCRYPTION_KEY set has tokens sealed with the old app secret.
+    restore-missing said "failed 1" with no reason and the state was not saved."""
+    acc = _connect(admin_client, db, fake)
+    acc.token_blob = crypto.seal_token("{}", "another-installation-secret")
+    db.commit()
+    counts = sync.restore_missing(db, storage_settings())
+    assert counts["reconnect"] == 1 and counts["failed"] == 0
+    db.expire_all()
+    acc = db.scalar(select(CloudAccount))
+    assert acc is not None and (acc.status, acc.last_error) == ("reauth", "token_unreadable")
+    assert "секретним ключем іншої установки" in admin_client.get("/admin/cloud").text
+
+
+def test_reconnect_with_another_google_account_forgets_the_cached_folders(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    acc = _connect(admin_client, db, fake)
+    _settings(admin_client, medical={"mode": "auto", "encrypt": True})
+    _cert(admin_client, athlete(admin_client, "Папки", club(admin_client, "Дім")))
+    sync.run_sync(db)
+    db.refresh(acc)
+    assert acc.folder_ids
+    acc.account_email, acc.status = "previous@example.org", "reauth"
+    db.commit()
+    assert admin_client.post("/admin/cloud/connect", follow_redirects=False).status_code == 303
+    db.expire_all()
+    acc = db.scalar(select(CloudAccount))
+    assert acc is not None
+    env = service.cloud_env()
+    fake.approved = True
+    sync._connect_step(db, acc, storage_settings(), env)
+    assert sync._connect_step(db, acc, storage_settings(), env) is True
+    db.refresh(acc)
+    assert acc.account_email == "club@example.org" and acc.folder_ids == {}
