@@ -18,7 +18,7 @@ from app.core.web.templating import PageDep
 from app.modules.athletes.extensions import SHEET_SECTION, SheetRow, SheetSection
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.router import AthleteView, _service, _visible
-from app.modules.athletes.service import CORE, AgeGroupService
+from app.modules.athletes.service import CORE, DOCUMENTS, AgeGroupService
 
 web = APIRouter(include_in_schema=False)
 
@@ -101,6 +101,31 @@ def athlete_sheets(
             "athletes/sheet.html", sheets=[], printed_on=date.today(), back="/athletes"
         )
     return _render(page, db, ctx, perms, athletes, tournament, print_)
+
+
+@web.get("/athletes/{athlete_id}/consent-form")
+def athlete_consent_form(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    """A printable consent form with the athlete filled in: one consent for the club's
+    records and for publications; for a minor, signed by the guardian."""
+    perms.require(f"{DOCUMENTS}.read")
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    a = svc.repo.get(athlete_id)
+    view = AthleteView(a, date.today(), perms, AgeGroupService(db, ctx).groups())
+    return page.render(
+        "athletes/consent_form.html",
+        a=a,
+        v=view,
+        guardian=(a.emergency_name or "") if view.can_contacts else "",
+        relationship=(a.emergency_relationship or "") if view.can_contacts else "",
+    )
 
 
 @web.get("/athletes/{athlete_id}/sheet")

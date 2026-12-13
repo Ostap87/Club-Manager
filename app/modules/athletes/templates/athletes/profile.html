@@ -167,10 +167,10 @@
       </section>
       {% endif %}
 
-      {% if v.can_documents and v.minor %}
+      {% if v.can_documents %}
       <section class="card p-5" aria-labelledby="consent-h">
         <h2 id="consent-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}
-          <span class="badge {{ 'badge-success' if a.consent_given else 'badge-warning' }} ml-auto">{{ _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing") }}</span>
+          <span class="badge {{ 'badge-success' if a.consent_given else ('badge-warning' if v.minor else 'badge-muted') }} ml-auto">{{ _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing") }}</span>
         </h2>
         <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
           {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
@@ -180,6 +180,7 @@
             {% if a.consent_doc_key %}<dd class="mt-1">{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
           </div>
         </dl>
+        {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
       </section>
       {% endif %}
 
