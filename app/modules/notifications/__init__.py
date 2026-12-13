@@ -42,7 +42,9 @@ module = ModuleSpec(
         )
     ],
     admin_tabs=[
-        AdminTab("notifications", "notifications.admin.tab", "/admin/notifications", "bell", 65)
+        AdminTab(
+            "notifications", "notifications.admin.tab", "/admin/notifications", "bell", 65, "comms"
+        )
     ],
     api_router=api,
     web_router=web,

@@ -175,18 +175,50 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
 
 
 CORE_ADMIN_TABS = [
-    AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10),
-    AdminTab("2fa", "admin.tabs.2fa", "/admin/2fa", "lock", 15),
-    AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20),
-    AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30),
-    AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40),
-    AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45),
-    AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90),
+    AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10, "people"),
+    AdminTab("2fa", "admin.tabs.2fa", "/admin/2fa", "lock", 15, "people"),
+    AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20, "people"),
+    AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30, "people"),
+    AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40, "system"),
+    AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45, "people"),
+    AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
 ]
 # Backups contain every club's data: shown to the super-admin only.
 SUPERADMIN_TABS = [
-    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80),
+    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80, "system"),
 ]
+
+# Sections of the admin area, in display order: (key, label key, icon).
+ADMIN_GROUPS = (
+    ("people", "admin.group.people", "users"),
+    ("reference", "admin.group.reference", "tag"),
+    ("comms", "admin.group.comms", "send"),
+    ("system", "admin.group.system", "server"),
+)
+
+
+@dataclass(frozen=True)
+class AdminTabGroup:
+    key: str
+    label_key: str
+    icon: str
+    tabs: tuple[AdminTab, ...]
+
+    @property
+    def href(self) -> str:
+        return self.tabs[0].href
+
+
+def group_admin_tabs(tabs: list[AdminTab]) -> list[AdminTabGroup]:
+    """Tabs by section; a tab with an unknown group goes to "reference"; empty sections
+    are left out."""
+    known = {key for key, _label, _icon in ADMIN_GROUPS}
+    out = []
+    for key, label_key, icon in ADMIN_GROUPS:
+        members = tuple(t for t in tabs if (t.group if t.group in known else "reference") == key)
+        if members:
+            out.append(AdminTabGroup(key, label_key, icon, members))
+    return out
 
 
 def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
@@ -270,6 +302,7 @@ class Page:
             ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
+                ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])
         ctx.update(extra)
         return ctx
 

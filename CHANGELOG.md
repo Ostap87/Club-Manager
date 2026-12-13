@@ -14,6 +14,9 @@ Planned for v1.0.0:
 
 ### Changed
 
+- Administration is split into four sections: "Користувачі й права", "Довідники",
+  "Зв'язок" and "Система". Each shows only its own tabs, instead of one list of 21. The
+  current tab is now marked on every admin page (Тренери, Хмара and Telegram were not).
 - A discipline switched off in Administration → Дисципліни now disappears for coaches
   everywhere: cards, filters, reports, `GET /api/v1/disciplines` and athlete API output.
   Before, it was hidden only from forms and the filter panel.

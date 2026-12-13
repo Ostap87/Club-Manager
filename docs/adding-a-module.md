@@ -295,7 +295,9 @@ module = ModuleSpec(
   `{JOB_EXTENSION_POINT: [ScheduledJob("injuries.daily_check", session_job(daily_check),
   {"hour": 6, "minute": 20}, "Remind about open injuries")]}`. Check it with
   `python -m app.cli jobs list` and `python -m app.cli jobs run injuries.daily_check`.
-* Optional: `widgets` (dashboard), `admin_tabs`, `seed` (demo data for `seed-demo`),
+* Optional: `widgets` (dashboard), `admin_tabs` (`AdminTab(..., group=...)` puts the tab
+  into a section of the admin area: `people`, `reference` (default), `comms` or
+  `system`), `seed` (demo data for `seed-demo`),
   `on_startup` (e.g. `bus.subscribe(InjuryRecorded, notify)`).
 
 ## 6. Enable it and create the migration
