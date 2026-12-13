@@ -1,5 +1,5 @@
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf %}
+{% from "core/partials/_form.html" import csrf with context %}
 <article data-reading="{{ message.id }}"{% if waiting %} hx-get="/mail/messages/{{ message.id }}/state" hx-trigger="every 2s" hx-swap="none"{% endif %}>
   <header class="space-y-2 border-b border-ink-200 p-4 dark:border-white/8">
     <a class="btn btn-ghost btn-sm -ml-2 lg:hidden" href="/mail{{ qs(mb=message.mailbox_id, folder=message.folder_id) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.back") }}</a>

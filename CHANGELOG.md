@@ -8,8 +8,12 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- Verification on real hardware (Synology DS925+) and against real services: a real
-  mailbox and a real Telegram bot (so far tested with simulated servers only).
+- Verification on real hardware (Synology DS925+) and against a real Telegram bot (so
+  far tested with simulated servers only).
+- Mail and e-mail notifications were tested against a real Gmail mailbox on 2026-12-13:
+  connect, folders, sync, reading, flags and moves both ways, sending, reply and forward,
+  revoked app password, unreachable server, sharing and a secrets check. See
+  [docs/mail.md](docs/mail.md).
 - Google Drive was tested against a real Google account on 2026-12-13: device-flow
   connect, encrypted and plain uploads, resumable backup uploads with retention, verify,
   restore, offline queueing, revoked access and reconnect, disaster recovery
@@ -126,6 +130,12 @@ Planned for v1.0.0:
 
 ### Fixed
 
+- Mail: the buttons on an open message ("Позначити", "Позначити непрочитаним",
+  "В архів", "У кошик") and "Перевірити з'єднання" answered "Сесія застаріла" (403):
+  their forms were rendered without the CSRF token.
+- Mail: after a read, flag or move was written back to the server, the message no
+  longer took flag changes from the server (for example "unread" set in Gmail web), and
+  the mailbox was processed on every run. Existing installations heal on the next sync.
 - Cloud: "Підключити знову" (shown when Google no longer accepts the stored permission)
   now starts a new device flow on the same account. Before, it disconnected the account
   and dropped the cached Drive folders. Found on a real Drive.

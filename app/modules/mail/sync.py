@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import format_datetime, formataddr
 
-from sqlalchemy import select, update
+from sqlalchemy import String, cast, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -482,6 +482,13 @@ def search_text(msg: MailMessage) -> str:
 
 
 def apply_pending(session: Session, mb: Mailbox, imap: ImapSession) -> None:
+    # Older versions stored "no pending change" as JSON null: make those rows SQL NULL so
+    # they take server flags again (one cheap UPDATE, a no-op once healed).
+    session.execute(
+        update(MailMessage)
+        .where(MailMessage.mailbox_id == mb.id, cast(MailMessage.pending, String) == "null")
+        .values(pending=None)
+    )
     rows = list(
         session.scalars(
             select(MailMessage).where(

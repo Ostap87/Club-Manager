@@ -25,8 +25,13 @@ password**:
 
 1. Open your Google Account → **Security**.
 2. Turn on **2-Step Verification** if it is off (app passwords exist only with it).
+   Without it the App passwords page says "Це налаштування недоступне для вашого
+   облікового запису" ("The setting you are looking for is not available for your
+   account").
 3. Open **App passwords** (Security → 2-Step Verification → App passwords, or search
-   "App passwords" in the account settings).
+   "App passwords" in the account settings, or open
+   `https://myaccount.google.com/apppasswords`). Google asks you to confirm it is you
+   (a prompt on your phone or a passkey) before it shows the page.
 4. Enter a name, for example "Sport Club Manager", and create the password.
 5. Google shows a 16-character password once. Copy it into the "Пароль застосунку"
    field (spaces do not matter) and save.
@@ -42,6 +47,23 @@ Notes:
   settings.
 - Gmail saves sent messages in "Sent" itself, so the option "Зберігати копію
   надісланого" is off for this preset.
+
+#### How Gmail looks in the application
+
+Gmail is not a classic IMAP server: a message has labels, and every label is a folder.
+
+- Folders are recognized by their IMAP flags, so they work in any account language
+  (tested with Ukrainian names: "[Gmail]/Надіслані", "[Gmail]/Уся пошта", ...).
+  "[Gmail]/Важливо" and "[Gmail]/Із зірочкою" are shown as ordinary folders with the
+  "[Gmail]/" prefix.
+- The same message is listed in every folder whose label it has: a message you send to
+  yourself appears in "Вхідні", "Надіслані" and "Архів" (= "All Mail"), and a starred
+  one also in "Із зірочкою". These are not duplicates on the server.
+- "В архів" removes the Inbox label (the message stays in "Архів"); "У кошик" moves it
+  to Gmail's Bin, which also removes it from "Архів". Archiving or marking in Gmail web
+  shows up in the application with the next sync, and the other way round.
+- Gmail counts in the web interface are larger than in the application after the first
+  sync: only the last 90 days are taken (`SCM_MAIL_INITIAL_DAYS`).
 
 ### Presets
 
@@ -260,4 +282,26 @@ demo athlete. It never connects anywhere (sync is off, no password).
   no IMAP IDLE (new mail arrives with the next sync run).
 - `cid:` inline images are not shown.
 - Search is local: it covers only messages already synced (the initial window).
-- Tested against the in-memory fake server only; not yet against a real Gmail mailbox.
+- Forwarding sends the original text only; the original's attachments are not attached
+  again (add them by hand).
+- An attachment that was not downloaded yet: the first click shows "готується" and the
+  file is downloaded by the next background run; click again a moment later.
+
+## Tested against a real Gmail mailbox (2026-12-13)
+
+Gmail account with 2-Step Verification and an app password, preset "Gmail", Ukrainian
+account language. Checked: connect (wrong password → "сервер не прийняв логін або
+пароль" in about 3 s, then "З'єднання працює."; first sync about a minute after
+connecting); folder roles with Ukrainian names; initial and incremental sync (plain,
+HTML with a remote image, Cyrillic subject, Cyrillic attachment name, a 6 MB attachment,
+a `Date:` ten years ahead) with counts equal to Gmail's for the 90-day window; reading
+(remote image blocked until "Показати зображення", attachment bytes and Cyrillic file
+name correct); flags and moves both ways; sending, reply and forward (one copy in
+"Надіслані", reply threaded in Gmail, original marked answered, clean headers and MIME);
+revoked app password ("Невірний логін або пароль" within a minute, sync stops, a new
+password resumes it); server unreachable (status "Помилка зв'язку", the rest of the
+application works, a message queued meanwhile is sent once about 3 minutes after the
+connection is back); sharing with a coach (404 without access, read-only cannot send or
+mark, read and send can); no password in logs, database (sealed `m1:`), API or audit.
+Two bugs found there are fixed (see the changelog). The app password works with or
+without the spaces Google shows.
