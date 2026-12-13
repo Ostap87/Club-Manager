@@ -57,6 +57,46 @@
     try { localStorage.setItem("scm-theme", dark ? "dark" : "light"); } catch (err) { /* ignore */ }
   });
 
+  // ---- Copy to clipboard: <button data-copy="text"> -----------------------------------
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    // Plain HTTP on a local network: the clipboard API is not available there.
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+      document.body.removeChild(area);
+      if (ok) resolve(); else reject(new Error("copy"));
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    e.preventDefault();
+    var root = document.documentElement.dataset;
+    copyText(btn.dataset.copy).then(function () {
+      btn.classList.add("copy-btn-done");
+      setTimeout(function () { btn.classList.remove("copy-btn-done"); }, 1500);
+      window.dispatchEvent(new CustomEvent("app:toast", { detail: { level: "success", message: root.copiedMessage || "Copied" } }));
+    }, function () {
+      window.dispatchEvent(new CustomEvent("app:toast", { detail: { level: "error", message: root.copyFailedMessage || "Copy failed" } }));
+    });
+  });
+
+  // ---- "Select all / none" for a group of checkboxes: <button data-check-all="name" data-checked="1|0">
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-check-all]");
+    if (!btn || !btn.form) return;
+    var on = btn.dataset.checked === "1";
+    btn.form.querySelectorAll('input[type=checkbox][name="' + btn.dataset.checkAll + '"]').forEach(function (c) { c.checked = on; });
+  });
+
   // ---- Confirm dialogs ---------------------------------------------------------------
   function confirmDialog(message) {
     var dlg = document.getElementById("confirm-dialog");

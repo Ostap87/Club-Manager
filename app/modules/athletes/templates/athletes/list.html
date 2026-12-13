@@ -9,6 +9,7 @@
 {% endif %}
 {% if can_export and not f.deleted %}
 <a class="btn btn-secondary" id="export-link" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
+<a class="btn btn-ghost" href="/athletes/csv" title="{{ _('athletes.csv.subtitle') }}">{{ icon("table", "size-4") }}{{ _("athletes.csv.selection") }}</a>
 {% endif %}
 {% if can_create and not f.deleted %}
 <a class="btn btn-secondary" href="/athletes/import">{{ icon("upload", "size-4") }}{{ _("athletes.import.button") }}</a>

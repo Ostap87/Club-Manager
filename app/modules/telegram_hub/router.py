@@ -785,6 +785,33 @@ async def admin_template(
     return redirect("/admin/telegram", flash=("success", "telegram_hub.flash.saved"))
 
 
+# ---- athlete profile section ---------------------------------------------------------
+
+
+def profile_section(session: Session, ctx: ClubContext, athlete: Any) -> dict[str, Any]:
+    """Is the Telegram of the athlete and of their guardian linked to the bot? A bot can
+    write only to people who started it, so a phone number alone is not enough."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    svc = HubService(session, ctx, settings, get_translator(settings.default_locale))
+    if not svc._module_on("notifications"):
+        return {"tg_note": "telegram_hub.profile.off", "tg_rows": []}
+    if not svc.can_see_contacts():
+        return {"tg_note": "telegram_hub.profile.no_contacts", "tg_rows": []}
+    convs = {c.entity_type: c for c in svc.conversations_for_athlete(athlete.id)}
+    rows = [{"kind": "athlete", "name": "", "conv": convs.get("athlete")}]
+    if athlete.emergency_name or athlete.emergency_phone or convs.get("guardian"):
+        rows.append(
+            {
+                "kind": "guardian",
+                "name": athlete.emergency_name or "",
+                "conv": convs.get("guardian"),
+            }
+        )
+    return {"tg_rows": rows, "tg_can_write": svc.can_write, "tg_athlete": athlete}
+
+
 # ---- widget --------------------------------------------------------------------------
 
 

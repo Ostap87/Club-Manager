@@ -1,0 +1,5 @@
+{% from "core/partials/_icons.html" import icon %}
+{# A small "copy to clipboard" button next to a value (static/js/app.js handles the click). #}
+{% macro copy_btn(value, what="") -%}
+{% if value %}<button type="button" class="copy-btn print:hidden" data-copy="{{ value }}" title="{{ _('common.copy') }}{% if what %}: {{ what }}{% endif %}" aria-label="{{ _('common.copy') }}{% if what %}: {{ what }}{% endif %}">{{ icon("clipboard", "size-3.5") }}</button>{% endif %}
+{%- endmacro %}
