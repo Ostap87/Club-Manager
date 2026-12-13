@@ -36,6 +36,7 @@
         {% if can_weight %}<th scope="col" class="text-right">{{ _("athletes.field.current_weight") }}</th>{% endif %}
         {% if can_contacts %}<th scope="col" class="hidden 2xl:table-cell">{{ _("athletes.field.phone") }}</th>{% endif %}
         <th scope="col">{{ _("athletes.field.status") }}</th>
+        <th scope="col"><span class="sr-only">{{ _("athletes.progress.title") }}</span></th>
       </tr>
     </thead>
     <tbody>
@@ -61,6 +62,7 @@
         {% if can_weight %}<td class="whitespace-nowrap text-right tabular-nums">{{ _("athletes.kg", value=v.a.current_weight_kg) if v.a.current_weight_kg is not none else "—" }}</td>{% endif %}
         {% if can_contacts %}<td class="hidden whitespace-nowrap tabular-nums 2xl:table-cell">{% if v.phone %}<a href="tel:{{ v.a.phone }}" class="hover:underline">{{ v.phone }}</a>{% else %}—{% endif %}</td>{% endif %}
         <td>{{ status_badge(v.a.status) }}{% if v.a.deleted_at %} <span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}</td>
+        <td class="w-0 text-right"><a class="btn-icon" href="/athletes/{{ v.id }}/progress" data-progress-open="/athletes/{{ v.id }}/progress" title="{{ _('athletes.progress.open_for', name=v.a.short_name) }}" aria-label="{{ _('athletes.progress.open_for', name=v.a.short_name) }}">{{ icon("chart", "size-4") }}</a></td>
       </tr>
       {% endfor %}
     </tbody>

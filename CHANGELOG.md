@@ -44,6 +44,14 @@ Planned for v1.0.0:
 
 ### Added
 
+- Athlete progress history ("Історія прогресу"): weight over time (chart, first and last
+  weigh-in, change, range), the belt and rank ladder with months between promotions and
+  titles, and achievements (medals, medals by year, results), plus the timeline. Every
+  block collapses and the browser remembers its state. It replaces the timeline card on
+  the profile and also opens in a dialog from the profile and from the roster table
+  (`GET /athletes/{id}/progress`). Blocks follow the permissions of their source
+  (`athlete.weight`, `athlete.regalia`, `athlete.results`) and hide when their module is
+  off. Modules add blocks through the new extension point `athlete.progress`.
 - Consent: one consent covers the club's records and publications. It can now be
   recorded for adult athletes too (before, the fields appeared for minors only, so adults
   never appeared in Telegram posts). The profile prints a consent form with the athlete

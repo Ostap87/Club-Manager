@@ -1,0 +1,15 @@
+{# Body of the progress dialog, loaded with HTMX into #progress-dialog-body. #}
+{% from "core/partials/_icons.html" import icon %}
+<div class="flex items-start justify-between gap-3">
+  <div class="min-w-0">
+    <p class="text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("athletes.progress.title") }}</p>
+    <h2 id="progress-dialog-h" class="truncate text-xl font-semibold">{{ a.full_name }}</h2>
+  </div>
+  <div class="flex shrink-0 items-center gap-1">
+    <a class="btn-icon" href="/athletes/{{ a.id }}#progress" title="{{ _('athletes.progress.open_profile') }}" aria-label="{{ _('athletes.progress.open_profile') }}">{{ icon("user", "size-5") }}</a>
+    <button class="btn-icon" type="button" data-progress-close aria-label="{{ _('common.close') }}">{{ icon("x", "size-5") }}</button>
+  </div>
+</div>
+<div class="mt-5">
+{% with scope = "dlg" %}{% include "athletes/_progress.html" %}{% endwith %}
+</div>

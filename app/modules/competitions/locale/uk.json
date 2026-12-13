@@ -9,6 +9,7 @@
   "competitions.entity.competition_result": "Результат змагань",
   "competitions.entity.tournament_registration": "Реєстрація на турнір",
   "competitions.empty": "Результатів змагань ще немає",
+  "competitions.progress.title": "Досягнення",
   "competitions.history": "Історія виступів",
   "competitions.upcoming": "Найближчі змагання",
   "competitions.add_result": "Додати результат",

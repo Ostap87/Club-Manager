@@ -9,6 +9,7 @@ from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
+from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
 from app.modules.competitions.router import (
     api,
@@ -103,6 +104,7 @@ module = ModuleSpec(
                 wide=True,
             )
         ],
+        "athlete.progress": [PROGRESS_BLOCK],
         "athlete.timeline": [TimelineProvider(RESULTS, timeline)],
     },
 )

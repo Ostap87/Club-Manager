@@ -282,6 +282,7 @@ module = ModuleSpec(
 * `nav` shows "Травми" in the sidebar only to users who can read the resource.
 * `extensions` contributes to named extension points. Available points:
   `athlete.profile_section`, `athlete.timeline`, `athlete.header_badges`,
+  `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `report.dataset` / `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),
   `change.handler`, `tournament.registration_check`, `tournament.section` (a card on the

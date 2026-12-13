@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -29,7 +31,7 @@ from app.core.ui import hidden_ui, module_hidden
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.basket import basket_state
-from app.modules.athletes.charts import line_chart
+from app.modules.athletes.charts import LineChart, line_chart
 from app.modules.athletes.domain import (
     AGE_GROUPS,
     AgeGroup,
@@ -41,10 +43,12 @@ from app.modules.athletes.domain import (
 from app.modules.athletes.extensions import (
     HEADER_BADGES,
     PROFILE_SECTION,
+    PROGRESS,
     TIMELINE,
     HeaderBadge,
     HeaderBadgeProvider,
     ProfileSection,
+    ProgressBlock,
     TimelineEntry,
     TimelineProvider,
 )
@@ -518,6 +522,76 @@ def _timeline(
     return entries[:TIMELINE_LIMIT]
 
 
+@dataclass(frozen=True)
+class WeightProgress:
+    """The weight block of the progress history: chart and summary over all weigh-ins."""
+
+    chart: LineChart | None
+    count: int
+    first: Any = None  # WeightEntry
+    last: Any = None
+    lowest: Decimal | None = None
+    highest: Decimal | None = None
+
+    @property
+    def delta(self) -> Decimal | None:
+        if self.count < 2:
+            return None
+        return Decimal(self.last.weight_kg) - Decimal(self.first.weight_kg)
+
+
+def weight_progress(weights: Sequence[Any]) -> WeightProgress:
+    """Summarise weigh-ins ordered oldest first."""
+    if not weights:
+        return WeightProgress(None, 0)
+    values = [w.weight_kg for w in weights]
+    chart = line_chart([(w.measured_on, w.weight_kg) for w in weights])
+    return WeightProgress(chart, len(weights), weights[0], weights[-1], min(values), max(values))
+
+
+def _progress(
+    db: Any,
+    ctx: ClubContext,
+    perms: PermissionService,
+    a: Athlete,
+    t: Any,
+    weights: list[Any] | None,
+) -> dict[str, Any]:
+    """Context of the progress history; ``weights`` is None without weight permission."""
+    blocks = sorted(
+        (
+            (item, item.context(db, ctx, a))
+            for item in _visible(db, ctx, perms, PROGRESS)
+            if isinstance(item, ProgressBlock)
+        ),
+        key=lambda x: x[0].order,
+    )
+    return {
+        "weight": weight_progress(weights) if weights is not None else None,
+        "blocks": blocks,
+        "timeline": _timeline(db, ctx, perms, a, t, weights or []),
+    }
+
+
+@web.get("/athletes/{athlete_id}/progress")
+def athlete_progress(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    """Progress history: a fragment for the dialog (HTMX) or a page of its own."""
+    perms.require(f"{CORE}.read")
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
+    weights = list(svc.weight_history(a)) if perms.can_read(WEIGHT) else None
+    progress = _progress(db, ctx, perms, a, page.t, weights)
+    template = "athletes/_progress_dialog.html" if page.is_htmx else "athletes/progress.html"
+    return page.render(template, a=a, progress=progress)
+
+
 @web.get("/athletes/{athlete_id}")
 def athlete_profile(
     athlete_id: str,
@@ -565,7 +639,7 @@ def athlete_profile(
         history=history,
         sections=_sections(db, ctx, perms, a),
         header_badges=_header_badges(db, ctx, perms, a),
-        timeline=_timeline(db, ctx, perms, a, page.t, weights),
+        progress=_progress(db, ctx, perms, a, page.t, weights if view.can_weight else None),
         today=today.isoformat(),
         **basket_state(db, ctx, perms, a.id),
     )

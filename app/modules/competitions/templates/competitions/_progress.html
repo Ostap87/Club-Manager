@@ -1,0 +1,20 @@
+{# Progress history block: medals and results over time. ctx: see progress.progress_context. #}
+{% from "competitions/_macros.html" import medal, record, year_chart, summary_stats with context %}
+<div class="grid gap-6 lg:grid-cols-[3fr_2fr]" data-progress-achievements>
+  <div>{{ summary_stats(ctx.summary) }}</div>
+  {% if ctx.years|length > 1 %}<div>{{ year_chart(ctx.years) }}</div>{% endif %}
+</div>
+<ul class="mt-4 divide-y divide-black/5 dark:divide-white/8">
+  {% for r in ctx.results %}
+  <li class="flex items-center gap-3 py-2">
+    <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.event_date.isoformat() }}">{{ fmt_date(r.event_date) }}</time>
+    {{ medal(r.place) }}
+    <span class="min-w-0 flex-1 truncate text-sm">
+      <span class="font-medium">{% if r.tournament_id and ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</span>
+      {% if r.discipline %}<span class="text-ink-500 dark:text-ink-400"> · {{ r.discipline.name }}</span>{% endif %}
+      {% if r.weight_class %}<span class="text-ink-500 dark:text-ink-400"> · {{ r.weight_class }}</span>{% endif %}
+    </span>
+    <span class="hidden text-xs text-ink-500 dark:text-ink-400 sm:inline">{{ record(r) }}</span>
+  </li>
+  {% endfor %}
+</ul>
