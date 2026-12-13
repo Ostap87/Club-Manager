@@ -244,3 +244,17 @@ Everything is under `/api/v1/telegram/`:
 - `unread`.
 
 The same permissions apply as in the web pages.
+
+## Tested against a real bot (2026-12-13)
+
+Partly, with a throwaway bot, a test channel and a test group. Checked: an incoming
+private message arrives through `getUpdates` and shows under "Розмови"; a reply sent
+from the application is stored as sent with its message id and appears in Telegram
+exactly once; `/chatid` answers; in the channel and in the group: send, edit, pin,
+delete and temporary invite links; the secret part of the bot token is not in the
+database files and is masked in the HTTP log. No defects were found.
+
+Not yet checked with a real bot (simulated Bot API only): attachments and voice
+messages, linking a conversation by code, broadcasts, reminders through Telegram, what a
+coach sees, `/events` and `/ask` in groups, and failure cases (bot removed or blocked,
+network loss during a send).
