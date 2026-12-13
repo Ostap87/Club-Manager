@@ -123,6 +123,14 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Set after password check when TOTP is still required (milestone 5 hook).
     pending_2fa: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Where the session was opened from, for the user's own "active sessions" list.
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+    @property
+    def public_id(self) -> str:
+        """What the UI and the API show instead of the full hash."""
+        return self.id[:16]
 
 
 class LoginAttempt(IdMixin, Base):

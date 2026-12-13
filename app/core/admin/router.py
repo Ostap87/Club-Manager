@@ -22,6 +22,7 @@ from app.core.admin.service import (
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.models import Role
 from app.core.rbac.permissions import Level, resources
+from app.core.rbac.presets import PRESETS, level_for
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(prefix="/admin", include_in_schema=False)
@@ -90,11 +91,17 @@ def user_edit_page(
     user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
     try:
-        row = UserAdminService(db, actor, settings).get(user_id)
+        svc = UserAdminService(db, actor, settings)
+        row = svc.get(user_id)
     except LookupError as e:
         raise HTTPException(404) from e
     return page.render(
-        "core/admin/user_edit.html", row=row, roles=ROLE_CHOICES, errors={}, tab="users"
+        "core/admin/user_edit.html",
+        row=row,
+        roles=ROLE_CHOICES,
+        errors={},
+        tab="users",
+        session_count=svc.session_count(user_id),
     )
 
 
@@ -154,6 +161,22 @@ def user_reset_password(
     return redirect(f"/admin/users/{user_id}", flash=("success", "admin.users.password_reset"))
 
 
+@web.post("/users/{user_id}/sessions/revoke")
+def user_revoke_sessions(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        UserAdminService(db, actor, settings).revoke_sessions(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return redirect(
+            f"/admin/users/{user_id}", flash=("error", e.errors.get("_", "common.error"))
+        )
+    return redirect(f"/admin/users/{user_id}", flash=("success", "admin.users.sessions_revoked"))
+
+
 @web.post("/users/{user_id}/delete")
 def user_delete(
     user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
@@ -190,8 +213,24 @@ def permissions_page(page: PageDep, db: DbSession, actor: AdminActor) -> Respons
         grants=svc.grants(),
         levels=LEVELS,
         Level=Level,
+        presets=PRESETS,
         tab="permissions",
     )
+
+
+@web.post("/permissions/preset")
+def permissions_preset(
+    db: DbSession,
+    actor: AdminActor,
+    user_id: Annotated[str, Form()] = "",
+    preset: Annotated[str, Form()] = "",
+) -> Response:
+    try:
+        PermissionMatrixService(db, actor).apply_preset(user_id, preset)
+    except ValidationFailed as e:
+        db.rollback()
+        return redirect("/admin/permissions", flash=("error", next(iter(e.errors.values()))))
+    return redirect("/admin/permissions", flash=("success", "admin.presets.applied"))
 
 
 @web.post("/permissions")
@@ -493,6 +532,50 @@ def api_permission_set(body: GrantIn, db: DbSession, actor: AdminActor) -> Respo
         db.rollback()
         raise _unprocessable(e) from e
     return Response(status_code=204)
+
+
+class PresetIn(BaseModel):
+    user_id: str
+    preset: str = Field(max_length=32)
+
+
+@api.get("/permissions/presets")
+def api_permission_presets(db: DbSession, actor: AdminActor) -> list[dict[str, Any]]:
+    """Ready-made sets and the level each gives for every resource of the matrix."""
+    rows = PermissionMatrixService(db, actor).rows()
+    return [
+        {
+            "key": p.key,
+            "levels": {r.resource.key: level_for(p, r.resource).value for r in rows},
+        }
+        for p in PRESETS
+    ]
+
+
+@api.post("/permissions/preset")
+def api_permission_preset(body: PresetIn, db: DbSession, actor: AdminActor) -> dict[str, str]:
+    """Replace all levels of one coach with a ready-made set; returns the new levels."""
+    try:
+        levels = PermissionMatrixService(db, actor).apply_preset(body.user_id, body.preset)
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {key: level.value for key, level in levels.items()}
+
+
+@api.post("/users/{user_id}/revoke-sessions")
+def api_user_revoke_sessions(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> dict[str, int]:
+    """Sign the user out on every device."""
+    try:
+        count = UserAdminService(db, actor, settings).revoke_sessions(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {"revoked": count}
 
 
 @api.get("/modules")

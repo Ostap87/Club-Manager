@@ -191,16 +191,16 @@ class TwoFactorService:
             self.db.commit()  # keeps a consumed TOTP step, if any
             auth.record_failure(user, ip, "2fa_failed")
             raise AuthError("auth.2fa.code_invalid")
-        club_id = pending.club_id
+        club_id, agent = pending.club_id, pending.user_agent or ""
         auth.drop_session(pending.id)
-        return auth.create_session(user, club_id, ip, pending=False)
+        return auth.create_session(user, club_id, ip, pending=False, user_agent=agent)
 
     def finish_forced_setup(self, pending: UserSession, user: User, ip: str) -> str:
         """After an admin set up 2FA from a pending session: issue a full session."""
         auth = AuthService(self.db, self.settings)
-        club_id = pending.club_id
+        club_id, agent = pending.club_id, pending.user_agent or ""
         auth.drop_session(pending.id)
-        return auth.create_session(user, club_id, ip, pending=False)
+        return auth.create_session(user, club_id, ip, pending=False, user_agent=agent)
 
     # ---- administration ---------------------------------------------------------------
     def can_reset(self, actor: Actor, target: User) -> bool:

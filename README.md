@@ -27,6 +27,10 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Permissions:** admin-controlled matrix per coach and resource with four levels:
   none / read / propose / write. "Propose" creates a change request with a before/after
   diff for admin approval. Only admins can delete (soft delete, restore, purge).
+  Ready-made sets ("Помічник тренера", "Тренер", "Старший тренер"...) fill the matrix for
+  a coach in one step.
+- **Sessions:** every user sees the devices they are signed in on and can sign out
+  everywhere else; an administrator can sign any user out.
 - **Athletes:** one-page profile with a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
