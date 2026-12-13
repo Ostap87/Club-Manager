@@ -18,7 +18,7 @@ class FakeGoogle:
     approved: bool = False  # the user approved the device code
     denied: bool = False
     slow_down_once: bool = False
-    revoked: bool = False  # the refresh token was revoked
+    revoked: bool = False  # the user removed the app's access in the Google account
     quota_limit: int | None = 15 * 1024**3
     quota_usage: int = 1024**3
     files: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -49,7 +49,8 @@ class FakeGoogle:
         if self.fail_next:
             status, body, headers = self.fail_next.pop(0)
             return httpx.Response(status, json=body, headers=headers)
-        if request.headers.get("Authorization") != f"Bearer {self.access_token}":
+        # Removing the app in the Google account kills the access token at once (seen live).
+        if self.revoked or request.headers.get("Authorization") != f"Bearer {self.access_token}":
             return httpx.Response(401, json={"error": {"status": "UNAUTHENTICATED"}})
         if path == "/drive/v3/about":
             q: dict[str, Any] = {"usage": str(self.quota_usage)}
@@ -138,7 +139,7 @@ class FakeGoogle:
                 200,
                 json={
                     "device_code": "DEVICE-CODE-SECRET",
-                    "user_code": "ABCD-EFGH",
+                    "user_code": "ABC-DEF-GHIJ",  # Google's real format: XXX-XXX-XXXX
                     "verification_url": "https://www.google.com/device",
                     "expires_in": 1800,
                     "interval": 5,
@@ -146,7 +147,8 @@ class FakeGoogle:
             )
         if path == "/revoke":
             self.revokes += 1
-            return httpx.Response(200)
+            # Real Google answers 400 when the user already removed the app's access.
+            return httpx.Response(400 if self.revoked else 200)
         grant = form.get("grant_type", "")
         if grant.endswith("device_code"):
             if self.denied:
