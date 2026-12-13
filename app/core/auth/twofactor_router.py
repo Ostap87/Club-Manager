@@ -21,6 +21,8 @@ from app.core.auth.deps import (
     SettingsDep,
     client_ip,
     get_actor,
+    safe_next,
+    set_session_cookie,
 )
 from app.core.auth.service import AuthError, AuthService, ResolvedSession
 from app.core.auth.twofactor import TwoFactorError, TwoFactorService
@@ -72,24 +74,6 @@ def pending_target(auth: ResolvedSession | None) -> str | None:
     return None
 
 
-def _set_cookie(response: Response, token: str, settings: Settings) -> None:
-    response.set_cookie(
-        SESSION_COOKIE,
-        token,
-        httponly=True,
-        secure=settings.secure_cookies,
-        samesite="lax",
-        max_age=settings.session_ttl_hours * 3600,
-        path="/",
-    )
-
-
-def _safe_next(value: str | None) -> str:
-    if value and value.startswith("/") and not value.startswith("//") and "\\" not in value:
-        return value
-    return "/"
-
-
 def _account_actor(request: Request, auth: ResolvedSession, db: Session) -> Actor:
     """Actor for own-account actions: the normal one for a full session, a minimal one
     (for audit only) while an admin is in forced setup."""
@@ -122,7 +106,7 @@ OwnAuth = Annotated[ResolvedSession, Depends(_own_auth)]
 def login_2fa_page(page: PageDep, auth: AnyAuth, next: str | None = None) -> Response:
     if _pending_code(auth) is None:
         return RedirectResponse("/login", status_code=303)
-    return page.render("core/login_2fa.html", next=_safe_next(next), error=None)
+    return page.render("core/login_2fa.html", next=safe_next(next), error=None)
 
 
 @web.post("/login/2fa")
@@ -144,10 +128,10 @@ def login_2fa_submit(
         )
     except AuthError as e:
         return page.render(
-            "core/login_2fa.html", status_code=400, next=_safe_next(next), error=e.key
+            "core/login_2fa.html", status_code=400, next=safe_next(next), error=e.key
         )
-    response = redirect(_safe_next(next), htmx=page.is_htmx)
-    _set_cookie(response, token, settings)
+    response = redirect(safe_next(next), htmx=page.is_htmx)
+    set_session_cookie(response, token, settings)
     return response
 
 
@@ -240,7 +224,7 @@ def account_2fa_confirm(
             codes=codes,
             continue_url="/",
         )
-        _set_cookie(response, token, settings)
+        set_session_cookie(response, token, settings)
         return response
     return _render_account(page, db, settings, auth, codes=codes)
 
@@ -398,7 +382,7 @@ def api_confirm(
         return _error(settings, e.key)
     response = JSONResponse(CodesOut(recovery_codes=codes).model_dump())
     if forced:
-        _set_cookie(
+        set_session_cookie(
             response, svc.finish_forced_setup(auth.session, auth.user, client_ip(request)), settings
         )
     return response
@@ -443,7 +427,7 @@ def api_verify(
     except AuthError as e:
         return _error(settings, e.key)
     response = Response(status_code=204)
-    _set_cookie(response, token, settings)
+    set_session_cookie(response, token, settings)
     return response
 
 

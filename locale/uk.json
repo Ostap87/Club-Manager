@@ -200,7 +200,6 @@
   "changes.reject": "Відхилити",
   "changes.approved": "Зміну схвалено та застосовано",
   "changes.rejected": "Зміну відхилено",
-  "changes.proposed": "Зміну надіслано адміністратору на схвалення",
   "changes.waiting": "Очікує рішення адміністратора.",
   "common.breadcrumbs": "Навігація",
   "error.upload.empty": "Файл порожній",

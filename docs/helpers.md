@@ -89,14 +89,14 @@ exports are audited as `export` (`helpers.csv rows=N`).
 ## UI
 
 - `/helpers`: my list (cards with `tel:`, `https://t.me/<username>` and `mailto:` links,
-  area chips), search by name, filter by area, archive toggle, "Додати помічника",
+  area chips), search, filter by area, archive toggle, "Додати контакт",
   "Доступ", "Експорт CSV"; below — lists shared with me.
 - `/helpers/new` (`?owner=<user id>` adds to a list shared with you at `write`),
   `/helpers/{id}`, `/helpers/{id}/edit`.
 - `/helpers/access`: grant (user + level), change level, revoke.
 - `/helpers/export.csv`: your own active entries, UTF-8 with BOM, `;`, CRLF, cells passed
   through `csv_safe` (formula injection).
-- Athlete profile: a "Помічник" chip under the name (`athlete.header_badges` extension
+- Athlete profile: a "У контактах" chip under the name (`athlete.header_badges` extension
   point) shown only when the viewer can see a helper entry linked to that athlete. The
   `athlete.profile_section` point was not used because it always renders a section
   card; the athletes module is not modified.

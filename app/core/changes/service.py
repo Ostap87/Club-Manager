@@ -130,10 +130,6 @@ class ChangeRequestService:
         ).all()
         return rows, total
 
-    def pending_count(self) -> int:
-        stmt = self._base().where(ChangeRequest.status == ChangeStatus.PENDING.value)
-        return int(self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-
     def get(self, change_id: str) -> ChangeRequest:
         cr = self.session.scalar(self._base().where(ChangeRequest.id == change_id))
         if cr is None:

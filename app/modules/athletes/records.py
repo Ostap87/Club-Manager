@@ -236,9 +236,6 @@ class RecordService[M: BusinessModel]:
     def decision(self, action: str = "create") -> Decision:
         return self.perms.decision(f"{self.resource}.{action}")
 
-    def can_add(self) -> bool:
-        return self.decision("create") in (Decision.ALLOW, Decision.PROPOSE)
-
     def can_edit(self) -> bool:
         return self.decision("update") in (Decision.ALLOW, Decision.PROPOSE)
 

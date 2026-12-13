@@ -1,8 +1,8 @@
 # Release checklist (real hardware)
 
 Run before tagging a release. Every check needs the repository owner's hardware
-(Windows PC with Docker Desktop, Synology DS925+, a test Telegram bot, a real SMTP
-account). Record the result, the date, the image tag / commit and who ran it. Do not
+(Windows PC with Docker Desktop, Synology DS925+, a test Telegram bot, a real mailbox, a
+Google account). Record the result, the date, the image tag / commit and who ran it. Do not
 paste tokens, passwords or personal data into this file.
 
 Legend: **pass** · **fail** (link the issue / fix) · **not run** (say why).
@@ -13,20 +13,25 @@ Legend: **pass** · **fail** (link the issue / fix) · **not run** (say why).
 |---|-------|--------|------|------------------------------|--------|
 | 1 | PC, Docker: clean start, admin, demo data, photo, backup | pass (athlete photo: see notes) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`scm-d3:new`) | Claude Code (owner's PC) |
 | 2 | PC, Docker ⇄ non-Docker backup restore, files open | pass (scans not checked) | 2026-12-12 | local build of `feature/exchange-2fa` 2f14fb4 (`scm-d3:new`) | Claude Code (owner's PC) |
-| 3 | Synology DS925+ from scratch with [synology.md](synology.md) | not run | — | — | — |
-| 4 | Real Telegram and e-mail delivery | not run | — | — | — |
+| 3 | Synology DS925+ from scratch with [synology.md](synology.md) | not run (postponed by the owner) | — | — | — |
+| 4 | Real Telegram and e-mail delivery | e-mail: pass; Telegram: partly | 2026-12-13 | `main` 5c39086 (mail), c02547e (Telegram) | Claude Code (owner's PCs) |
 | 5 | Upgrade from the previous image with data | pass after the `core_0003` fix | 2026-12-12 | local builds: `main` 99dc55c (`scm-d3:old`) → 2f14fb4 (`scm-d3:new`) | Claude Code (owner's PC) |
 
 **State on 2026-12-12 (branch `feature/exchange-2fa`, 2f14fb4):** checks 1, 2 and 5 were
 run on the owner's Windows PC with Docker Desktop 4.102.0 (engine 29.x, WSL2), using images
 **built locally** from the branch and from `main` 99dc55c (not the CI-published images).
-Checks 3 and 4 have not been run: they need the DS925+, a real Telegram bot and a real
-mailbox. Check 5 first found a data-loss bug in `core_0003` (fixed before the Docker runs,
-see check 5).
+Check 5 first found a data-loss bug in `core_0003` (fixed before the Docker runs, see
+check 5).
 
-Known risk to check first: the compose file defaults to `:latest`, which the image
-workflow publishes only for version tags (`v*`). Before the first tag, set
-`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge` (built from `main`).
+**State at v1.0.0 (2026-12-13):** check 3 has not been run (the owner postponed the
+DS925+). Check 4: mail and e-mail notifications passed against a real Gmail mailbox;
+Telegram was checked partly against a real bot (see check 4). Also on 2026-12-13 the
+Google Drive copy was tested against a real Google account
+([cloud.md](cloud.md)).
+
+The compose file defaults to `:latest`, which the image workflow publishes for version
+tags (`v*`). To test `main` between releases set
+`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`.
 
 ---
 
@@ -117,10 +122,16 @@ committed. SMTP: a Gmail app password or ukr.net (`SCM_NOTIFY_SMTP_*`), `SCM_NOT
       `... jobs run notifications.dispatch`).
 - [ ] Test e-mail to a real mailbox arrives, sender and Ukrainian text are correct.
 
-Only `app/modules/notifications/channels.py` may be changed for bugs found here; other
-notification issues are reported to the lead.
-
-Result / notes: _not run_
+Result / notes: **e-mail pass, Telegram partly, 2026-12-13.**
+- E-mail (Gmail SMTP, STARTTLS): the test message and a custom reminder arrived once
+  each, sender and Ukrainian text correct. The mail client was tested against the same
+  mailbox ([mail.md](mail.md#tested-against-a-real-gmail-mailbox-2026-12-13)).
+- Telegram (real test bot, channel and group): incoming private message, reply from the
+  application (delivered once), `/chatid`, send / edit / pin / delete and invite links in
+  the channel and the group, token not in the database and masked in the log.
+- Not run with a real bot: linking by `/start CODE`, a reminder rule delivered to the
+  group, attachments, broadcasts, the group commands, failure cases
+  ([telegram.md](telegram.md#tested-against-a-real-bot-2026-12-13)).
 
 ## 5. Upgrade path
 

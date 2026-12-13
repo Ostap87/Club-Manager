@@ -11,8 +11,12 @@ in one `data/` directory. UI in Ukrainian (all strings go through i18n catalogs)
 Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, RBAC) ·
 [how to add a module](docs/adding-a-module.md) · [deployment](docs/deployment.md)
 (PC, Synology, VPS + Caddy) · [Synology step by step](docs/synology.md) ·
-[backup and restore](docs/backup-restore.md) · [data exchange](docs/exchange.md) ·
-[release checklist](docs/release-checklist.md).
+[backup and restore](docs/backup-restore.md) · [cloud copies](docs/cloud.md) ·
+[data exchange](docs/exchange.md) · [competition teams](docs/teams.md) ·
+[notifications](docs/notifications.md) · [Telegram](docs/telegram.md) ·
+[mail](docs/mail.md) · [contacts](docs/helpers.md) ·
+[interface settings](docs/interface.md) · [release checklist](docs/release-checklist.md) ·
+[changelog](CHANGELOG.md).
 
 ## Features
 
@@ -26,8 +30,10 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Athletes:** one-page profile with a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
-  minors, guardian consent, card and table views, fast search, filters, sorting,
-  pagination, development timeline.
+  minors, consent with a printable form, card and table views, fast search, filters,
+  sorting, pagination, copy buttons next to values, CSV of hand-picked athletes with a
+  choice of fields, and a progress history (weight, belts and ranks, achievements,
+  timeline).
 - **Sport:** BJJ belts and stripes with dates, sport ranks for grappling, pankration and
   MMA, federation memberships and annual fees, weight classes per discipline.
 - **Competitions:** tournaments, registrations (with an insurance warning), results with
@@ -47,9 +53,16 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   optionally required for admins (below).
 - **Printable A4 athlete sheet** and **CSV import** (below), **backups**, Docker images
   for amd64 / arm64.
-- **Helpers:** each coach or admin keeps a private list of helpers (competition
-  organisation, transport, purchases, media...) and shares it with chosen colleagues
-  (view or edit); see [Helpers](#helpers).
+- **Contacts:** each coach or admin keeps a private list of useful people (helpers of
+  the club and outside contacts such as a venue's IT administrator or security) and
+  shares it with chosen colleagues (view or edit); see [Contacts](#contacts).
+- **Notifications, Telegram and mail:** reminder rules with delivery to Telegram, e-mail
+  and the in-app inbox; a Telegram section for conversations, channels, groups, posts
+  and broadcasts; a mail client for work mailboxes (below).
+- **Storage and cloud copies:** disk space monitor and an additional encrypted copy of
+  files and backups in Google Drive (below).
+- **Interface settings:** the administrator hides menu sections, widgets, filters and
+  tabs for all coaches or for one coach (below).
 
 Planned: Phase 2 (see [Phase 2](#phase-2-extension-points)).
 
@@ -271,15 +284,20 @@ parts:
   users, with a recipient preview and per-recipient status.
 
 The team page can send the roster to the team's group and create an invite link.
-Athletes appear in public posts only with consent.
+Athletes appear in public posts only with consent. In a group, when an administrator
+switches it on, members ask the bot for the coming competitions (`/events`) and send a
+request to the club (`/ask`). The athlete profile shows whether the athlete or the
+guardian is linked to the bot, with "Написати" or a link code.
 
 Permission resource: `telegram` (none / read / write). API: `/api/v1/telegram`. Details:
 [docs/telegram.md](docs/telegram.md).
 
-## Helpers
+## Contacts
 
-`/helpers` is a private list of people who help a coach: contacts (phone, Telegram,
-e-mail), areas of help, notes and an optional link to an athlete of the club. Every
+`/helpers` ("Контакти") is a private list of useful people: those who help the club and
+outside contacts (a venue's IT administrator, security, a medic). An entry has contacts
+(phone, Telegram, e-mail), organization, position, place, areas, notes and an optional
+link to an athlete of the club; the list is grouped by organization. Every
 list is visible only to its owner — not to other coaches, admins or the super-admin —
 until the owner shares it at `/helpers/access` with chosen users (view, or view and
 edit); access can be revoked at any time. Permission resource: `helper` (coaches start
@@ -300,6 +318,7 @@ owner shares it (read, or read and send). Passwords are stored encrypted with a 
 derived from the secret key. Permission resource: `mail` (coaches start at `none`).
 API: `/api/v1/mail/...`. Details, including the Gmail app password steps:
 [docs/mail.md](docs/mail.md).
+
 ## Storage and cloud copies
 
 *Administration → Сховище* shows the free space of the disk with `data/`, what uses it
@@ -342,9 +361,9 @@ Designed for, not built yet (details in [architecture.md](docs/architecture.md#p
 - **Athlete self-service:** the `athlete` role and `Actor.athlete_id` already exist and
   are denied by the coach matrix; self-service routes will check ownership and send edits
   through the same change-request flow.
-- **Two-way Telegram bot:** reminders to Telegram, e-mail and the in-app inbox already
-  work (see [Notifications](#notifications)); a bot that collects answers (surveys) can
-  use `/api/v1` and send edits through the change-request flow.
+- **Telegram surveys:** reminders, conversations, posts and group commands already work
+  (see [Telegram](#telegram)); a bot that collects answers (surveys, attendance
+  confirmations) can use `/api/v1` and send edits through the change-request flow.
 - **More clubs:** every table has `club_id` and module toggles are per club, so a new
   club is data; an onboarding UI only creates the club and its first admin.
 - **PostgreSQL / S3:** set `SCM_DATABASE_URL`; implement the `Storage` interface for S3.

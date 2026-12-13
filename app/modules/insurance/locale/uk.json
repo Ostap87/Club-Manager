@@ -9,7 +9,6 @@
   "insurance.delete_confirm": "Видалити цей поліс? Адміністратор зможе його відновити.",
   "insurance.current": "Чинний поліс",
   "insurance.history": "Усі поліси",
-  "insurance.for_tournament": "Для турніру",
   "insurance.general": "Загальний",
   "insurance.until": "до {date}",
   "insurance.period": "{start} – {end}",

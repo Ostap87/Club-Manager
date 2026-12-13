@@ -9,7 +9,6 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email import policy
-from email.headerregistry import Address
 from email.message import EmailMessage, Message
 from email.parser import BytesHeaderParser, BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
@@ -209,10 +208,3 @@ def snippet_of(text: str | None) -> str | None:
         return None
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith(">")]
     return _WS.sub(" ", " ".join(lines)).strip()[:SNIPPET] or None
-
-
-def format_address(name: str | None, addr: str) -> str:
-    try:
-        return str(Address(display_name=name or "", addr_spec=addr))
-    except (ValueError, IndexError):
-        return addr
