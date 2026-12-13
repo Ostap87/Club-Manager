@@ -5,12 +5,13 @@ in "Sent", errors with backoff, authentication errors, and passwords never logge
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -693,3 +694,74 @@ def test_orphaned_mail_files_are_swept(
     assert not current_storage().exists(old)
     assert current_storage().exists(fresh) and current_storage().exists(kept)
     assert mb["id"]
+
+
+def test_server_flags_still_refresh_after_a_local_change_was_written_back(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    """Found with a real Gmail account: after a local change was written back, ``pending``
+    was stored as JSON ``null`` instead of SQL NULL, so the message never took flags from
+    the server again and the mailbox looked busy on every run."""
+    server.add("INBOX", inbox_raw(1))
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    one = messages(admin_client, mb["id"])[0]["id"]
+    r = admin_client.patch(f"/api/v1/mail/messages/{one}", json={"seen": True})
+    assert r.status_code == 200
+    run_jobs(jobs)
+    assert server.folders["INBOX"].messages[1].flags == {"\\Seen"}
+    db.expire_all()
+    assert db.get(MailMessage, one).pending is None  # type: ignore[union-attr]
+    assert not sync._has_work(db, db.get(Mailbox, mb["id"]))  # type: ignore[arg-type]
+    # Marked unread elsewhere (Gmail web): the next sync shows it.
+    server.folders["INBOX"].messages[1].flags.discard("\\Seen")
+    full_sync(db, settings, mb["id"])
+    assert messages(admin_client, mb["id"])[0]["seen"] is False
+
+
+def test_rows_left_with_json_null_pending_heal_on_the_next_run(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    """Installations that ran the old code have rows with JSON ``null``: they are cleaned."""
+    server.add("INBOX", inbox_raw(1))
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    one = messages(admin_client, mb["id"])[0]["id"]
+    db.execute(text("update mail_message set pending = 'null' where id = :i"), {"i": one})
+    db.commit()
+    server.folders["INBOX"].messages[1].flags.add("\\Flagged")
+    full_sync(db, settings, mb["id"])
+    full_sync(db, settings, mb["id"])
+    raw = db.execute(text("select pending from mail_message where id = :i"), {"i": one})
+    assert raw.scalar() is None
+    assert messages(admin_client, mb["id"])[0]["flagged"] is True
+
+
+def test_message_page_forms_carry_the_csrf_token(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    """Found in a browser: the message partial imported ``csrf`` without context, so the
+    flag / move forms had an empty token and every click answered 403."""
+    server.add("INBOX", inbox_raw(1))
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    one = messages(admin_client, mb["id"])[0]["id"]
+    page = admin_client.get(f"/mail?m={one}")
+    assert page.status_code == 200
+    tokens = re.findall(
+        r'action="/mail/messages/[^"]+/(?:flags|move)">\s*<input type="hidden" '
+        r'name="csrf_token" value="([^"]*)"',
+        page.text,
+    )
+    assert len(tokens) >= 3 and all(tokens)
+    r = admin_client.post(
+        f"/mail/messages/{one}/flags",
+        data={"csrf_token": tokens[0], "flagged": "1", "back": "/mail"},
+        headers={"X-CSRF-Token": ""},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    test_page = admin_client.get(f"/mail/mailboxes/{mb['id']}")
+    assert 'name="csrf_token" value=""' not in test_page.text

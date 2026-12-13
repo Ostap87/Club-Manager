@@ -100,3 +100,16 @@ def test_python_label_keys_exist() -> None:
                     continue
                 missing.add(f"{f.relative_to(ROOT)}: {key}")
     assert not missing, sorted(missing)
+
+
+def test_csrf_macro_is_imported_with_context() -> None:
+    """Without ``with context`` the macro cannot see the request's token and renders an
+    empty field: every form in that template is then refused with 403."""
+    pattern = re.compile(r"{%\s*from\s[^%]*\bimport\b[^%]*\bcsrf\b[^%]*%}")
+    offenders = [
+        str(p.relative_to(ROOT))
+        for p in _templates()
+        for m in pattern.finditer(p.read_text(encoding="utf-8"))
+        if "with context" not in m.group(0)
+    ]
+    assert not offenders, offenders

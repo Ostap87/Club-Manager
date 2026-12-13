@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf %}
+{% from "core/partials/_form.html" import csrf with context %}
 {% macro share_card(item, outgoing) -%}
 {% set s = item.share %}
 {% set live = s.is_live(today) %}

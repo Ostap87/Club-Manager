@@ -1,5 +1,5 @@
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf %}
+{% from "core/partials/_form.html" import csrf with context %}
 <div data-test-status="{{ mb.test_status or 'none' }}"{% if mb.test_status in ("requested", "running") %} hx-get="/mail/mailboxes/{{ mb.id }}/test" hx-trigger="every 2s" hx-target="#mail-test" hx-swap="innerHTML"{% endif %}>
   {% if mb.test_status in ("requested", "running") %}
   <p class="text-sm text-ink-600 dark:text-ink-300" role="status">{{ icon("refresh", "size-4 inline animate-spin") }} {{ _("mail.test.running") }}</p>

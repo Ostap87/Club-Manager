@@ -151,6 +151,9 @@ SCM_NOTIFY_SMTP_FROM=Sport Club <yourclub@gmail.com>
   Account -> Security) and use it as `SMTP_PASSWORD`.
 - **From address.** `SMTP_FROM` must be the account address or an alias configured in
   Gmail.
+- **Tested** with a Gmail account and an app password on 2026-12-13 (port 587,
+  STARTTLS): the test message and a custom reminder arrived once each, with the
+  configured From and readable Cyrillic; running the scan again sent nothing more.
 - **Sending limits.** Gmail limits how many messages a consumer account can send per day.
   For larger clubs, use Google Workspace or a transactional mail service. Check Google's
   current limits.

@@ -201,8 +201,11 @@ class MailMessage(IdMixin, TimestampMixin, Base):
     # Casefolded subject + addresses + text for the local search (Cyrillic-safe).
     search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Local changes not yet written back to the server: {"seen": bool, "flagged": bool,
-    # "move": role}.
-    pending: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    # "move": role}. ``none_as_null``: None must be SQL NULL (the queries test IS NULL); a
+    # JSON ``null`` made a message skip server flags forever.
+    pending: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
     removed: Mapped[bool] = mapped_column(Boolean, default=False)  # moved away / expunged
 
 
