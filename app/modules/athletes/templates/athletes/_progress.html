@@ -1,0 +1,67 @@
+{# Athlete progress history: collapsible blocks (weight, contributed blocks, timeline).
+   Expects `a`, `progress` (see router._progress) and `scope` (unique id prefix). #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "athletes/_weight_chart.html" import weight_chart with context %}
+{% macro block(key, label, icn) -%}
+<details class="group rounded-2xl ring-1 ring-black/5 open:bg-black/[0.015] dark:ring-white/8 dark:open:bg-white/[0.025]" data-progress-block="{{ key }}" open>
+  <summary class="flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
+    <span class="text-accent-600 dark:text-accent-400">{{ icon(icn, "size-5") }}</span>
+    <h3 class="flex-1 text-sm font-semibold">{{ label }}</h3>
+    <span class="sr-only">{{ _("athletes.progress.toggle") }}</span>
+    <span class="text-ink-400 transition-transform group-open:rotate-90" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+  </summary>
+  <div class="px-4 pb-4 pt-1">{{ caller() }}</div>
+</details>
+{%- endmacro %}
+{% if progress.weight is none and not progress.blocks and not progress.timeline %}
+<div class="empty-state py-10" data-progress-empty>{{ icon("history") }}<p>{{ _("athletes.progress.empty") }}</p></div>
+{% else %}
+<div class="space-y-3" data-progress>
+  {% if progress.weight is not none %}
+  {% set w = progress.weight %}
+  {% call block("weight", _("athletes.section.weight"), "scale") %}
+  {% if w.count %}
+  <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4" data-progress-weight>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_first", date=fmt_date(w.first.measured_on)) }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.kg", value=w.first.weight_kg) }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_last", date=fmt_date(w.last.measured_on)) }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.kg", value=w.last.weight_kg) }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_change") }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{% if w.delta is not none %}{{ _("athletes.kg", value=("+" if w.delta > 0 else "") ~ w.delta) }}{% else %}—{% endif %}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_range") }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.progress.weight_range_value", low=w.lowest, high=w.highest) }}</dd></div>
+  </dl>
+  <div class="mt-4 min-w-0">{{ weight_chart(w.chart, scope ~ "-wfill") }}</div>
+  <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("athletes.progress.weighins", w.count) }}</p>
+  {% else %}
+  <div class="empty-state py-6">{{ icon("scale") }}<p>{{ _("athletes.weight.empty") }}</p></div>
+  {% endif %}
+  {% endcall %}
+  {% endif %}
+
+  {% for b, bctx in progress.blocks %}
+  {% call block(b.key, _(b.label_key), b.icon) %}
+  {% if bctx.empty %}
+  <div class="empty-state py-6">{{ icon(b.icon) }}<p>{{ _(b.empty_key) }}</p></div>
+  {% else %}
+  {% with ctx = bctx %}{% include b.template %}{% endwith %}
+  {% endif %}
+  {% endcall %}
+  {% endfor %}
+
+  {% if progress.timeline %}
+  {% call block("timeline", _("athletes.section.timeline"), "history") %}
+  <ol class="relative space-y-4 border-l border-black/8 pl-6 dark:border-white/10" data-progress-timeline>
+    {% for e in progress.timeline %}
+    <li class="relative">
+      <span class="absolute -left-[2.05rem] top-0 grid size-7 place-items-center rounded-full bg-white ring-1 ring-black/8 dark:bg-surface-900 dark:ring-white/10">
+        <span class="dot dot-{{ e.color }} size-2.5"></span>
+      </span>
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ e.on.isoformat() }}">{{ fmt_date(e.on) }}</time>
+        <span class="text-sm font-medium">{% if e.href %}<a class="hover:underline" href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}</span>
+        {% if e.subtitle %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ e.subtitle }}</span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endcall %}
+  {% endif %}
+</div>
+{% endif %}

@@ -1,0 +1,13 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("athletes.progress.title") }} · {{ a.full_name }}{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<nav class="breadcrumb mb-4" aria-label="{{ _('common.breadcrumbs') }}">
+  <a href="/athletes">{{ _("nav.athletes") }}</a>{{ icon("chevron-right") }}<a href="/athletes/{{ a.id }}">{{ a.short_name }}</a>{{ icon("chevron-right") }}<span aria-current="page">{{ _("athletes.progress.title") }}</span>
+</nav>
+<section class="card p-5" aria-labelledby="progress-h">
+  <h1 id="progress-h" class="card-title mb-4">{{ icon("chart", "size-5") }}{{ _("athletes.progress.title") }} · {{ a.full_name }}</h1>
+  {% with scope = "page" %}{% include "athletes/_progress.html" %}{% endwith %}
+</section>
+{% endblock %}

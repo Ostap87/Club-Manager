@@ -10,6 +10,10 @@ the development timeline on the profile. A provider receives the athlete and ret
 
 ``athlete.header_badges``: belts, ranks etc. shown under the name in the profile header.
 
+``athlete.progress``: blocks of the athlete progress history (ranks, achievements...) shown
+on the profile and in the progress dialog. The athletes module adds the weight block and
+the timeline itself.
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 """
@@ -32,6 +36,7 @@ PROFILE_SECTION = "athlete.profile_section"
 TIMELINE = "athlete.timeline"
 HEADER_BADGES = "athlete.header_badges"
 SHEET_SECTION = "athlete.sheet_section"
+PROGRESS = "athlete.progress"
 
 
 @dataclass(frozen=True)
@@ -97,4 +102,22 @@ class SheetSection:
     resource: str  # read permission needed to print the block
     # (session, ctx, athlete, translator, tournament_id or None) -> rows; [] hides the block
     rows: Callable[[Session, ClubContext, Athlete, Any, str | None], list[SheetRow]]
+    order: int = 100
+
+
+@dataclass(frozen=True)
+class ProgressBlock:
+    """A collapsible block of the athlete progress history.
+
+    ``context`` returns the template context; ``empty: True`` in it makes the block show
+    its ``empty_key`` message instead of the template.
+    """
+
+    key: str
+    label_key: str
+    template: str
+    empty_key: str
+    resource: str  # read permission needed to see the block
+    context: Callable[[Session, ClubContext, Athlete], dict[str, Any]]
+    icon: str = "info"
     order: int = 100

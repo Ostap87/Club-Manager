@@ -107,6 +107,7 @@ non-admin users in *Administration → Інтерфейс* (`ui_setting` table, 
 | `athlete.profile_section` | athletes | `ProfileSection` (template + context) | belts, results, insurance blocks on the profile |
 | `athlete.timeline` | athletes | `TimelineProvider` | belt awarded, result, weigh-in on the timeline |
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
+| `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |

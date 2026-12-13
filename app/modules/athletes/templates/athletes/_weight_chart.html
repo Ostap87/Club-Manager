@@ -1,0 +1,23 @@
+{# Weight line chart. Usage: {% from "athletes/_weight_chart.html" import weight_chart with context %}
+   {{ weight_chart(chart, "wfill") }} — `gid` must be unique on the page. #}
+{% macro weight_chart(chart, gid) -%}
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" class="h-auto w-full overflow-visible text-accent-500" role="img" aria-label="{{ _('athletes.weight.chart_label', first=chart.first, last=chart.last) }}">
+  <defs>
+    <linearGradient id="{{ gid }}" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0%" stop-color="currentColor" stop-opacity=".28"/>
+      <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  {% for y, label in chart.ticks %}
+  <line x1="28" x2="{{ chart.width - 28 }}" y1="{{ y }}" y2="{{ y }}" class="stroke-black/6 dark:stroke-white/8" stroke-dasharray="3 4"/>
+  <text x="22" y="{{ y + 4 }}" text-anchor="end" class="fill-ink-400 text-[10px] tabular-nums">{{ label }}</text>
+  {% endfor %}
+  <path d="{{ chart.area }}" fill="url(#{{ gid }})"/>
+  <path d="{{ chart.line }}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  {% for p in chart.points %}
+  <circle cx="{{ p.x }}" cy="{{ p.y }}" r="3.5" class="fill-white stroke-current dark:fill-surface-900" stroke-width="2"><title>{{ p.label }}: {{ p.value }} {{ _("athletes.unit.kg") }}</title></circle>
+  {% endfor %}
+  <text x="28" y="{{ chart.height - 6 }}" class="fill-ink-400 text-[10px]">{{ chart.first }}</text>
+  <text x="{{ chart.width - 28 }}" y="{{ chart.height - 6 }}" text-anchor="end" class="fill-ink-400 text-[10px]">{{ chart.last }}</text>
+</svg>
+{%- endmacro %}

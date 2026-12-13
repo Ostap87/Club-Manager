@@ -130,6 +130,53 @@
     confirmDialog(e.detail.question).then(function (ok) { if (ok) e.detail.issueRequest(true); });
   });
 
+  // ---- Athlete progress history: collapsible blocks and the progress dialog ----------
+  // <details data-progress-block="key"> remembers its open/closed state in this browser.
+  function progressKey(key) { return "scm-progress:" + key; }
+  function restoreProgress(root) {
+    root.querySelectorAll("details[data-progress-block]").forEach(function (d) {
+      var saved = null;
+      try { saved = localStorage.getItem(progressKey(d.dataset.progressBlock)); } catch (err) { /* ignore */ }
+      if (saved === "0") d.removeAttribute("open");
+      else if (saved === "1") d.setAttribute("open", "");
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () { restoreProgress(document); });
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.dataset || !d.dataset.progressBlock) return;
+    try { localStorage.setItem(progressKey(d.dataset.progressBlock), d.open ? "1" : "0"); } catch (err) { /* ignore */ }
+  }, true);
+
+  // <a data-progress-open="/athletes/{id}/progress"> opens the history in #progress-dialog;
+  // without the dialog, or when loading fails, the link opens the history page instead.
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest("[data-progress-open]");
+    if (link) {
+      var dlg = document.getElementById("progress-dialog");
+      var url = link.dataset.progressOpen;
+      if (!dlg || typeof dlg.showModal !== "function" || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      fetch(url, { headers: { "HX-Request": "true" }, credentials: "same-origin" })
+        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.text(); })
+        .then(function (html) {
+          var body = document.getElementById("progress-dialog-body");
+          body.innerHTML = html;
+          restoreProgress(body);
+          if (!dlg.open) dlg.showModal();
+        })
+        .catch(function () { window.location.href = url; });
+      return;
+    }
+    var dialog = document.getElementById("progress-dialog");
+    if (!dialog || !dialog.open) return;
+    if (e.target.closest("[data-progress-close]")) { dialog.close(); return; }
+    if (e.target !== dialog) return;
+    var box = dialog.getBoundingClientRect();  // a click on the backdrop targets the dialog too
+    var inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+    if (!inside) dialog.close();
+  });
+
   // ---- HTMX glue ---------------------------------------------------------------------
   // Show server validation errors (422/400) returned as HTML fragments.
   document.addEventListener("htmx:beforeSwap", function (e) {
