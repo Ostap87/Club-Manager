@@ -20,7 +20,7 @@
   </a>
   <form method="post" action="/nav/pin">
     {{ csrf() }}
-    <input type="hidden" name="href" value="{{ item.href }}"><input type="hidden" name="next" value="{{ path }}">
+    <input type="hidden" name="href" value="{{ item.href }}"><input type="hidden" name="next" value="{{ path_qs }}">
     {% set pin_label = _("nav.pin.remove" if item.pinned else "nav.pin.add") ~ ": " ~ item.label %}
     <button type="submit" class="nav-pin{% if item.pinned %} nav-pin-on{% endif %}" title="{{ pin_label }}" aria-label="{{ pin_label }}" data-nav-pin="{{ item.href }}">{{ icon("star", "size-4") }}</button>
   </form>
@@ -56,7 +56,7 @@
     <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}">
       {% for item in nav %}
       {% if item.children %}
-      <details class="nav-group" data-nav-group="{{ item.key }}"{% if item.open %} open{% endif %}>
+      <details class="nav-group" data-nav-group="{{ item.key }}"{% if item.open %} open{% endif %}{% if item.forced %} data-nav-forced{% endif %}>
         <summary class="nav-link nav-group-head{% if item.active %} nav-group-active{% endif %}">
           {{ icon(item.icon) }}<span>{{ item.label }}</span><span class="nav-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
         </summary>

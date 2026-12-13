@@ -93,6 +93,8 @@ class NavEntry:
     key: str = ""
     children: list[NavEntry] = field(default_factory=list)
     open: bool = False
+    # Open only because the current page is inside, not because the user opened it.
+    forced: bool = False
     # Entries inside groups can be pinned to the top of the menu by the user.
     pinnable: bool = False
     pinned: bool = False
@@ -175,6 +177,25 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
     return items
 
 
+def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavItem]]]:
+    """Split entries into top-level ones and real groups. A group with a single visible
+    entry is not a group: the entry goes to the top level."""
+    by_group: dict[str, list[NavItem]] = {}
+    top: list[NavItem] = []
+    for i in items:
+        if i.group in NAV_GROUPS:
+            by_group.setdefault(i.group, []).append(i)
+        else:
+            top.append(i)
+    return top, by_group
+
+
+def pinnable_hrefs(items: list[NavItem]) -> set[str]:
+    """Entries the user can pin: those shown inside a group."""
+    _top, by_group = _grouped(items)
+    return {i.href for members in by_group.values() if len(members) > 1 for i in members}
+
+
 def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEntry | None:
     pending = _pending_changes(db, actor)
     if actor.is_admin:
@@ -211,14 +232,7 @@ def build_nav(
         label_key = i.child_label_key if child and i.child_label_key else i.label_key
         return NavEntry(t.gettext(label_key), i.href, i.icon, nav_active(path, i.href))
 
-    grouped: dict[str, list[NavItem]] = {}
-    top: list[NavItem] = []
-    for i in items:
-        if i.group in NAV_GROUPS:
-            grouped.setdefault(i.group, []).append(i)
-        else:
-            top.append(i)
-
+    top, grouped = _grouped(items)
     entries = [entry(i) for i in top]
     changes = _changes_entry(db, actor, t, path)
     if changes is not None:
@@ -231,7 +245,9 @@ def build_nav(
         e.pinnable = e.pinned = True
         entries.append(e)
 
-    for key in NAV_GROUP_ORDER.get(role, tuple(NAV_GROUPS)):
+    order = NAV_GROUP_ORDER.get(role, ())
+    # A group missing from the role's order still shows, after the ordered ones.
+    for key in (*order, *(k for k in NAV_GROUPS if k not in order)):
         members = grouped.get(key, [])
         if len(members) == 1:
             entries.append(entry(members[0]))
@@ -241,6 +257,8 @@ def build_nav(
             for c in children:
                 c.pinnable = True
                 c.pinned = c.href in pinned
+                # The pinned copy at the top is the "current page" link: one per menu.
+                c.active = c.active and not c.pinned
             active = any(c.active for c in children)
             entries.append(
                 NavEntry(
@@ -251,6 +269,7 @@ def build_nav(
                     key=key,
                     children=children,
                     open=active or key in open_groups,
+                    forced=active and key not in open_groups,
                 )
             )
     return entries
@@ -393,6 +412,9 @@ class Page:
             "csrf_token": csrf_token_for(self.request, self.auth, self.settings),
             "flash": self._flash(),
             "path": self.request.url.path,
+            # Where "pin" and similar small forms return to: the page with its filters.
+            "path_qs": self.request.url.path
+            + (f"?{self.request.url.query}" if self.request.url.query else ""),
             "is_htmx": self.is_htmx,
             "actor": actor,
             "user": self.auth.user if self.auth else None,

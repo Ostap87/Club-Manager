@@ -86,7 +86,7 @@ def test_pin_and_unpin(admin_client: TestClient) -> None:
         return re.findall(r'<div class="nav-row">\s*<a href="([^"]+)"', top)
 
     assert pinned() == []
-    pin("/attendance", "/athletes")
+    pin("/attendance", "/athletes?q=abc&page=2")
     pin("/teams")
     assert pinned() == ["/attendance", "/teams"]
     # Pinned entries keep their place in the group too, marked as pinned.
@@ -113,7 +113,38 @@ def test_pins_of_entries_the_user_cannot_see_are_dropped(
     token = page_csrf(coach_client, "/")
     for href in ("/medical", "/attendance"):
         coach_client.post("/nav/pin", data={"href": href, "csrf_token": token})
-    assert 'data-nav-pin="/medical"' in _nav(coach_client)
+    assert _nav(coach_client).count('data-nav-pin="/medical"') == 2  # pinned copy + group
     assert set_level(admin_client, seed, "medical", "none") == 204
     nav = _nav(coach_client)
     assert 'href="/medical"' not in nav and nav.count('data-nav-pin="/attendance"') == 2
+
+
+def test_pinned_page_is_current_once_and_does_not_force_its_group(
+    admin_client: TestClient,
+) -> None:
+    token = page_csrf(admin_client, "/")
+    admin_client.post("/nav/pin", data={"href": "/tournaments", "csrf_token": token})
+    nav = _nav(admin_client, "/tournaments")
+    assert nav.count('aria-current="page"') == 1
+    assert _open(admin_client, "/tournaments") == []
+    # Without the pin the group opens for the current page, marked as not the user's choice.
+    admin_client.post("/nav/pin", data={"href": "/tournaments", "csrf_token": token})
+    nav = _nav(admin_client, "/tournaments")
+    assert 'data-nav-group="competitions" open data-nav-forced' in nav
+    admin_client.cookies.set("scm_nav_open", "competitions")
+    assert "data-nav-forced" not in _nav(admin_client, "/tournaments")
+
+
+def test_pin_form_returns_to_the_page_with_its_filters(admin_client: TestClient) -> None:
+    nav = _nav(admin_client, "/athletes?q=abc")
+    assert 'name="next" value="/athletes?q=abc"' in nav
+
+
+def test_single_entry_of_a_group_cannot_be_pinned(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    _preset(admin_client, seed, "none")
+    assert set_level(admin_client, seed, "attendance", "read") == 204
+    token = page_csrf(coach_client, "/")
+    coach_client.post("/nav/pin", data={"href": "/attendance", "csrf_token": token})
+    assert coach_client.cookies.get("scm_nav_pins", "").strip('"') == ""

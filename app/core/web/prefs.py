@@ -11,9 +11,9 @@ from fastapi.responses import Response
 from app.core.auth.deps import ActorDep, DbSession, Perms, SettingsDep, safe_next
 from app.core.web.templating import (
     MAX_NAV_PINS,
-    NAV_GROUPS,
     NAV_PINS_COOKIE,
     nav_pins,
+    pinnable_hrefs,
     redirect,
     visible_nav_items,
 )
@@ -31,10 +31,10 @@ def nav_pin(
     perms: Perms,
     settings: SettingsDep,
     href: Annotated[str, Form(max_length=64)] = "",
-    next: Annotated[str, Form(max_length=300)] = "/",
+    next: Annotated[str, Form(max_length=2000)] = "/",
 ) -> Response:
     """Pin a menu entry to the top of the sidebar, or unpin it when it is pinned."""
-    allowed = {i.href for i in visible_nav_items(db, actor, perms) if i.group in NAV_GROUPS}
+    allowed = pinnable_hrefs(visible_nav_items(db, actor, perms))
     pins = [p for p in nav_pins(request) if p in allowed]
     flash = None
     if href in pins:

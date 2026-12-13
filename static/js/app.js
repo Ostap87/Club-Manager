@@ -188,9 +188,12 @@
   document.addEventListener("toggle", function (e) {
     var d = e.target;
     if (!d.dataset || !d.dataset.navGroup) return;
+    // A group the server opened only because the current page is inside it is not the
+    // user's choice, until the user toggles that very group.
+    d.removeAttribute("data-nav-forced");
     var open = [];
     document.querySelectorAll("details[data-nav-group]").forEach(function (g) {
-      if (g.open) open.push(g.dataset.navGroup);
+      if (g.open && !g.hasAttribute("data-nav-forced")) open.push(g.dataset.navGroup);
     });
     document.cookie = "scm_nav_open=" + open.join(".") + "; path=/; max-age=31536000; samesite=lax";
   }, true);
