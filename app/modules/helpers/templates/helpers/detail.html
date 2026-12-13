@@ -9,6 +9,7 @@
   {% if h.deleted_at %}<span class="badge badge-danger">{{ _("helpers.archived") }}</span>
   {% elif h.is_active %}<span class="badge badge-success">{{ _("helpers.active") }}</span>
   {% else %}<span class="badge badge-muted">{{ _("helpers.inactive") }}</span>{% endif %}
+  {% if h.position or h.organization %}<span data-work>{{ [h.position, h.organization]|select|join(" · ") }}</span>{% endif %}
   {% if not own_list %}
   <span>{{ _("helpers.shared.owner", name=owner_name) }}</span>
   <span class="badge {{ 'badge-success' if level == 'write' else 'badge-muted' }}">{{ _("helpers.level." ~ level) }}</span>
@@ -44,6 +45,7 @@
       {% else %}
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_contacts") }}</p>
       {% endif %}
+      {% if h.place %}<p class="mt-4 flex items-start gap-1.5 text-sm">{{ icon("map-pin", "size-4 mt-0.5 shrink-0") }}<span class="min-w-0 break-words">{{ h.place }}</span></p>{% endif %}
     </section>
     <section class="card p-5" aria-labelledby="notes-h">
       <h2 id="notes-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("helpers.field.notes") }}</h2>

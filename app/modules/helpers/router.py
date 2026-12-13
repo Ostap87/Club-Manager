@@ -55,7 +55,7 @@ def _form_values(form: FormData) -> dict[str, Any]:
 
 
 def header_badges(session: Session, ctx: ClubContext, athlete: Athlete) -> list[HeaderBadge]:
-    """ "Помічник" under the athlete's name, only for viewers who can see a linked entry."""
+    """A badge under the athlete's name, only for viewers who can see a linked entry."""
     if not ctx.actor.user_id:
         return []
     if not HelperService(session, ctx).linked_to(athlete.id):
@@ -88,6 +88,7 @@ def helpers_page(
     return page.render(
         "helpers/list.html",
         helpers=mine,
+        groups=svc.grouped(mine),
         shared=shared,
         q=q,
         area=area,
@@ -131,6 +132,9 @@ def _helper_values(h: Helper) -> dict[str, Any]:
         "email": h.email or "",
         "areas": list(h.areas or []),
         "notes": h.notes or "",
+        "organization": h.organization or "",
+        "position": h.position or "",
+        "place": h.place or "",
         "is_active": h.is_active,
         "athlete_id": h.athlete_id or "",
     }
@@ -344,6 +348,9 @@ def _out(svc: HelperService, h: Helper) -> HelperOut:
         email=h.email,
         areas=list(h.areas or []),
         notes=h.notes,
+        organization=h.organization,
+        position=h.position,
+        place=h.place,
         is_active=h.is_active,
         athlete_id=h.athlete_id,
         archived=h.deleted_at is not None,

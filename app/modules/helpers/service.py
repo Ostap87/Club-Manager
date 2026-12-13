@@ -55,6 +55,9 @@ PRIVATE_FIELDS = (
     "telegram",
     "email",
     "notes",
+    "organization",
+    "position",
+    "place",
 )
 FIELDS = ("is_active", *PRIVATE_FIELDS)
 REDACTED = "***"
@@ -196,11 +199,28 @@ class HelperService:
         # Filtered in Python: SQLite lower() is ASCII-only, Cyrillic names need casefold().
         needle = q.strip().casefold()
         if needle:
-            rows = [h for h in rows if needle in h.full_name.casefold()]
+            rows = [
+                h
+                for h in rows
+                if needle
+                in " ".join(
+                    (h.full_name, h.organization or "", h.position or "", h.place or "")
+                ).casefold()
+            ]
         if area in AREAS:
             rows = [h for h in rows if area in (h.areas or [])]
         # Python sort for the same reason.
         return sorted(rows, key=lambda h: (h.full_name.casefold(), h.id))
+
+    @staticmethod
+    def grouped(rows: Sequence[Helper]) -> list[tuple[str, list[Helper]]]:
+        """Entries by organization (a venue, a company), in name order; people without one
+        come first under an empty name. One group only when nobody has an organization."""
+        groups: dict[str, tuple[str, list[Helper]]] = {}
+        for h in rows:
+            name = (h.organization or "").strip()
+            groups.setdefault(name.casefold(), (name, []))[1].append(h)
+        return [groups[k] for k in sorted(groups)]
 
     def shared_with_me(self) -> list[SharedList]:
         shares = self._incoming_shares()
@@ -289,6 +309,9 @@ class HelperService:
             values["areas"] = [a for a in AREAS if a in areas]
         if given("notes"):
             values["notes"] = _text(raw.get("notes"), 4000)
+        for key, limit in (("organization", 200), ("position", 150), ("place", 300)):
+            if given(key):
+                values[key] = _text(raw.get(key), limit)
         if given("is_active"):
             values["is_active"] = _bool(raw.get("is_active"))
         if given("athlete_id"):
@@ -435,6 +458,9 @@ class HelperService:
         header = [
             "helpers.field.last_name",
             "helpers.field.first_name",
+            "helpers.field.organization",
+            "helpers.field.position",
+            "helpers.field.place",
             "helpers.field.phone",
             "helpers.field.telegram",
             "helpers.field.email",
@@ -452,6 +478,9 @@ class HelperService:
                     for v in (
                         h.last_name or "",
                         h.first_name,
+                        h.organization or "",
+                        h.position or "",
+                        h.place or "",
                         format_phone(h.phone),
                         f"@{h.telegram}" if h.telegram else "",
                         h.email or "",

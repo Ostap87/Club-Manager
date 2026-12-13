@@ -1,5 +1,7 @@
-"""Helpers ("Помічники"): a private, per-user list of people who help a coach or the club
-(competition organisation, transport, purchases, media...), and the shares through which
+"""Contacts ("Контакти", internal name ``helpers``): a private, per-user list of useful
+people. Some help the club (competition organisation, transport, purchases, media...);
+others have nothing to do with the club but are the ones to call about a venue: its IT
+administrator, the head of security, the manager of a hall. Plus the shares through which
 the owner of a list lets other users of the club see (or also edit) it.
 
 Every row belongs to the user who created the list (``owner_user_id``) within a club.
@@ -26,6 +28,10 @@ class HelperArea(StrEnum):
     ORDERS = "orders"
     MEDIA = "media"
     FINANCE = "finance"
+    VENUE = "venue"
+    IT = "it"
+    SECURITY = "security"
+    MEDICAL = "medical"
     OTHER = "other"
 
 
@@ -40,7 +46,19 @@ class Helper(BusinessModel, Base):
     # The whole entry is private to the list: the generic audit trail (visible to the
     # club admins) records only that these fields changed, never their values.
     __audit_exclude__ = frozenset(
-        {"first_name", "last_name", "athlete_id", "areas", "phone", "telegram", "email", "notes"}
+        {
+            "first_name",
+            "last_name",
+            "athlete_id",
+            "areas",
+            "phone",
+            "telegram",
+            "email",
+            "notes",
+            "organization",
+            "position",
+            "place",
+        }
     )
 
     owner_user_id: Mapped[str] = mapped_column(
@@ -51,6 +69,11 @@ class Helper(BusinessModel, Base):
     phone: Mapped[str | None] = mapped_column(String(32))
     telegram: Mapped[str | None] = mapped_column(String(32))
     email: Mapped[str | None] = mapped_column(String(254))
+    # Where the person works, what they are responsible for (e.g. the IT administrator
+    # of a sports hall) and the address. The list groups entries by the organization.
+    organization: Mapped[str | None] = mapped_column(String(200))
+    position: Mapped[str | None] = mapped_column(String(150))
+    place: Mapped[str | None] = mapped_column(String(300))
     areas: Mapped[list[str]] = mapped_column(JSON, default=list)
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

@@ -1,9 +1,18 @@
-# Helpers (`app.modules.helpers`)
+# Contacts (`app.modules.helpers`)
 
-Helpers ("Помічники") are people who help a coach or the club: they organise
-competitions, drive athletes, buy or order things, take photos, find sponsors. Some of
-them are athletes of the club as well. The module gives every coach and admin a
-**private** list of such people.
+"Контакти" (internal name `helpers`, routes `/helpers`) is every coach's and admin's
+**private** list of useful people:
+
+- people who help the club: they organise competitions, drive athletes, buy or order
+  things, take photos, find sponsors (some are athletes of the club as well);
+- people who have nothing to do with the club but are the ones to call: the IT
+  administrator or the head of security of a hall where a competition takes place, a
+  medic, a venue manager.
+
+An entry can name the **organization** (a venue or company), the **position** (what the
+person is responsible for) and the **place** (address or room). The list groups entries
+by organization, and the search looks in the name, organization, position and place.
+The module was called "Помічники" before; the data and the URLs are the same.
 
 ## Privacy model
 
@@ -55,10 +64,10 @@ list has an "Архів" toggle.
 
 ## Data
 
-`helper`: first name (required), last name, phone (normalised to E.164 with the club's
-default region), Telegram username (`^@?[A-Za-z0-9_]{5,32}$`, stored without `@`),
+`helper`: first name (required), last name, organization, position, place, phone
+(normalised to E.164 with the club's default region), Telegram username (`^@?[A-Za-z0-9_]{5,32}$`, stored without `@`),
 e-mail (validated), `areas` (JSON list of stable codes: `competitions`, `transport`,
-`purchases`, `orders`, `media`, `finance`, `other`; labels come from i18n
+`purchases`, `orders`, `media`, `finance`, `venue`, `it`, `security`, `medical`, `other`; labels come from i18n
 `helpers.area.<code>`), notes, `is_active`, optional `athlete_id` (same club; only
 athletes the actor can read can be linked; `SET NULL` when the athlete is purged).
 

@@ -18,6 +18,11 @@ Planned for v1.0.0:
 
 ### Changed
 
+- "Помічники" is now "Контакти": the private list also holds people outside the club
+  (the IT administrator, security or manager of a venue). New fields: organization,
+  position, address; new areas: venue, IT, security, medicine. The list is grouped by
+  organization and the search covers the new fields. URLs, API paths and permissions are
+  unchanged.
 - Administration is split into four sections: "Користувачі й права", "Довідники",
   "Зв'язок" and "Система". Each shows only its own tabs, instead of one list of 21. The
   current tab is now marked on every admin page (Тренери, Хмара and Telegram were not).
