@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf %}
+{% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("notifications.rules.title") }}{% endblock %}
 {% block heading %}{{ _("notifications.rules.title") }}{% endblock %}
 {% block actions %}

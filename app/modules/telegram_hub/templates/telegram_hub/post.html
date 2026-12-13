@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf %}
+{% from "core/partials/_form.html" import csrf with context %}
 {% from "telegram_hub/_status.html" import post_status, error_text with context %}
 {% block title %}{{ _("telegram_hub.post.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/telegram/posts">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.section.posts") }}</a>{% endblock %}
