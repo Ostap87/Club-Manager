@@ -30,8 +30,12 @@ PHONES = ("phone", "phone2", "viber")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE = re.compile(r"^\+?[0-9()\-\s]{5,40}$")
 _HANDLE = re.compile(r"^@?[A-Za-z0-9_.]{2,64}$")
+# Labels of letters, digits and hyphens, then a top-level domain of letters (any script).
+_HOST = re.compile(r"^(?:[\w-]+\.)+[^\W\d_]{2,}$")
 # A bare handle typed into a social field becomes a profile link on that site.
 _HANDLE_SITES = {"telegram": "https://t.me/", "instagram": "https://www.instagram.com/"}
+# ... unless it is the site itself, which is not a profile.
+_SITE_HOSTS = frozenset({"t.me", "telegram.me", "instagram.com", "www.instagram.com"})
 
 
 @dataclass
@@ -54,9 +58,17 @@ class ClubPage:
     contacts: list[dict[str, str]] = field(default_factory=list)
 
     @property
+    def has_direct(self) -> bool:
+        """Address, phones, e-mail or links (the "contacts" card)."""
+        return any((self.address, self.email, *(getattr(self, k) for k in LINKS + PHONES)))
+
+    @property
     def has_contacts(self) -> bool:
-        simple = (self.address, self.email, *(getattr(self, k) for k in LINKS + PHONES))
-        return any(simple) or bool(self.contacts)
+        return self.has_direct or bool(self.contacts)
+
+    @property
+    def has_text(self) -> bool:
+        return bool(self.about or self.history)
 
     @property
     def is_empty(self) -> bool:
@@ -74,17 +86,31 @@ def link_text(url: str) -> str:
     return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
 
 
+def _valid_phone(value: str) -> bool:
+    return bool(_PHONE.match(value)) and sum(c.isdigit() for c in value) >= 5
+
+
 def _link(key: str, raw: str) -> str:
     value = raw.strip()
     if not value:
         return ""
-    # "@garda.club" is a handle; "garda.club" without the "@" is taken as a site address.
-    if key in _HANDLE_SITES and _HANDLE.match(value) and (value[0] == "@" or "." not in value):
-        value = _HANDLE_SITES[key] + value.lstrip("@")
-    elif "://" not in value:
+    # In a social field anything that looks like a handle is one, dots included
+    # ("garda.club" on Instagram is a profile, not a site).
+    if key in _HANDLE_SITES and _HANDLE.match(value):
+        if value.lower() in _SITE_HOSTS:
+            raise ValueError(key)
+        return _HANDLE_SITES[key] + value.lstrip("@")
+    if "://" not in value:
         value = "https://" + value
+    if any(c.isspace() for c in value):
+        raise ValueError(key)
     parts = urlsplit(value)
-    if parts.scheme not in ("http", "https") or "." not in parts.netloc or " " in value:
+    # ``port`` raises ValueError for "javascript:alert(1)" typed without a scheme
+    # ("https://javascript:alert(1)"); a user name would hide the real host.
+    _ = parts.port
+    if parts.scheme not in ("http", "https") or parts.username is not None:
+        raise ValueError(key)
+    if not _HOST.match(parts.hostname or ""):
         raise ValueError(key)
     return value
 
@@ -112,7 +138,7 @@ def normalize(raw: Mapping[str, Any]) -> dict[str, Any]:
 
     for key in PHONES:
         value = str(raw.get(key) or "").strip()
-        if value and not _PHONE.match(value):
+        if value and not _valid_phone(value):
             errors[key] = "clubinfo.error.phone"
         out[key] = value
 
@@ -142,7 +168,7 @@ def normalize(raw: Mapping[str, Any]) -> dict[str, Any]:
             continue
         if not item["name"] or len(item["name"]) > 150 or len(item["role"]) > 150:
             errors["contacts"] = "clubinfo.error.contact"
-        if item["phone"] and not _PHONE.match(item["phone"]):
+        if item["phone"] and not _valid_phone(item["phone"]):
             errors["contacts"] = "clubinfo.error.contact"
         contacts.append(item)
     if len(contacts) > MAX_CONTACTS:
@@ -169,16 +195,13 @@ class ClubInfoService:
         return club
 
     def _row(self) -> ClubInfo | None:
-        return self.session.scalar(
-            select(ClubInfo).where(
-                ClubInfo.club_id == self.ctx.club_id, ClubInfo.deleted_at.is_(None)
-            )
-        )
+        # One row per club (unique ``club_id``), so a soft-deleted row is still "the" row.
+        return self.session.scalar(select(ClubInfo).where(ClubInfo.club_id == self.ctx.club_id))
 
     def page(self) -> ClubPage:
         club, row = self._club(), self._row()
         page = ClubPage(name=club.name)
-        if row is not None:
+        if row is not None and row.deleted_at is None:
             for key in ("about", "history", "address", "email", *LINKS, *PHONES):
                 setattr(page, key, getattr(row, key) or "")
             page.contacts = [
@@ -206,6 +229,8 @@ class ClubInfoService:
         if row is None:
             row = ClubInfo(club_id=self.ctx.club_id, contacts=[])
             self.session.add(row)
+        elif row.deleted_at is not None:
+            row.deleted_at = row.deleted_by = None
         for key, value in data.items():
             if key == "contacts":
                 if (row.contacts or []) != value:

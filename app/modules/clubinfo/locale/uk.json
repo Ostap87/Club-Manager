@@ -1,6 +1,7 @@
 {
   "module.clubinfo": "Про клуб",
   "nav.club": "Про клуб",
+  "entity.club_info": "Сторінка клубу",
 
   "clubinfo.title": "Про клуб",
   "clubinfo.edit": "Редагувати сторінку",

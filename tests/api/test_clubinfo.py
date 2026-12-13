@@ -53,6 +53,9 @@ def test_admin_saves_and_everyone_reads(
     assert out["website"] == "https://garda.example.org"
     assert out["telegram"] == "https://t.me/garda_club"
     assert out["instagram"] == "https://www.instagram.com/garda.club"
+    # A dotted handle without "@" is still a profile, not somebody else's site.
+    dotted = admin_client.put("/api/v1/club", json={**FULL, "instagram": "garda.club"}).json()
+    assert dotted["instagram"] == "https://www.instagram.com/garda.club"
     assert out["contacts"] == [{"name": "Олег", "role": "Запис у клуб", "phone": "+380501112233"}]
     assert out["name"] == "Гарда" and out["can_edit"] is True
     db.expire_all()
@@ -76,6 +79,8 @@ def test_admin_saves_and_everyone_reads(
     db.expire_all()
     again = db.scalars(select(AuditLog).where(AuditLog.entity_type == "club")).all()
     assert len(again) == 1
+    page_rows = db.scalars(select(AuditLog).where(AuditLog.entity_type == "club_info")).all()
+    assert [a.action for a in page_rows] == ["create"]
 
 
 def test_only_admins_edit(coach_client: TestClient) -> None:
@@ -97,8 +102,21 @@ def test_validation(admin_client: TestClient) -> None:
     assert errors(email="not-an-email") == {"email": "clubinfo.error.email"}
     assert errors(phone="call me") == {"phone": "clubinfo.error.phone"}
     # Only http(s) links are stored: nothing that could run as a script.
-    for bad in ("javascript:alert(1)", "ftp://example.org/x", "data:text/html,x", "no dots"):
+    for bad in (
+        "javascript:alert(1)",
+        "javascript:alert(document.domain)",
+        "JaVaScRiPt://a.b/%0aalert(1)",
+        "vbscript:msgbox(1).x",
+        "mailto:club@example.org",
+        "data:text/html,x",
+        "ftp://example.org/x",
+        "https://garda.example.org@evil.example/x",
+        "https://exa mple.org",
+        "no dots",
+    ):
         assert errors(website=bad) == {"website": "clubinfo.error.link"}, bad
+    assert errors(instagram="instagram.com") == {"instagram": "clubinfo.error.link"}
+    assert errors(viber="(((((") == {"viber": "clubinfo.error.phone"}
     assert errors(contacts=[{"name": "", "role": "Запис", "phone": ""}]) == {
         "contacts": "clubinfo.error.contact"
     }
@@ -140,3 +158,23 @@ def test_module_can_be_switched_off(admin_client: TestClient, coach_client: Test
     assert "/club" not in nav_hrefs(coach_client)
     assert coach_client.get("/club").status_code == 404
     assert coach_client.get("/api/v1/club").status_code == 404
+
+
+def test_only_people_to_contact_and_a_revived_row(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.core.db import utcnow
+    from app.modules.clubinfo.models import ClubInfo
+
+    only_people = {"name": "Garda", "contacts": [{"name": "Олег", "role": "", "phone": ""}]}
+    assert admin_client.put("/api/v1/club", json=only_people).status_code == 200
+    html = admin_client.get("/club").text
+    assert "data-club-person" in html and "club-contacts" not in html
+    # A soft-deleted row is hidden, and saving revives it instead of inserting a second one.
+    row = db.scalar(select(ClubInfo).where(ClubInfo.club_id == seed.club.id))
+    assert row is not None
+    row.deleted_at = utcnow()
+    db.commit()
+    assert admin_client.get("/api/v1/club").json()["contacts"] == []
+    assert admin_client.put("/api/v1/club", json=only_people).status_code == 200
+    assert len(admin_client.get("/api/v1/club").json()["contacts"]) == 1

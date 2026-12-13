@@ -320,7 +320,7 @@ Instagram, Facebook, YouTube and a list of people to contact ("З ким зв'я
 Phones, e-mail and links are clickable and have copy buttons; empty fields are not
 shown. An administrator edits the page with "Редагувати сторінку" and can rename the
 club there. Links are stored as `https://` addresses (a bare `@name` becomes a Telegram
-or Instagram link); anything that is not `http` / `https` is refused. Module
+or Instagram profile); other schemes and addresses with a user name are refused. Module
 `clubinfo`; API: `GET` / `PUT /api/v1/club`.
 
 ## Mail
