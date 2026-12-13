@@ -410,6 +410,28 @@
     @apply absolute top-2 bottom-2 -left-3 w-1 rounded-r-full bg-brand content-[''];
   }
   .nav-link-active svg { @apply text-accent-600 dark:text-accent-300; }
+  /* Menu groups: <details> with the entries inside; the chevron turns when open. */
+  .nav-group > summary { @apply cursor-pointer list-none select-none; }
+  .nav-group > summary::-webkit-details-marker { display: none; }
+  .nav-group-active { @apply text-ink-900 dark:text-ink-100; }
+  .nav-chevron { @apply ml-auto text-ink-400 transition-transform duration-150; }
+  .nav-chevron svg { @apply size-4; }
+  .nav-group[open] > summary .nav-chevron { @apply rotate-90; }
+  .nav-children { @apply mt-0.5 mb-1 ml-5 space-y-0.5 border-l border-black/8 pl-2 dark:border-white/10; }
+  .nav-link-child { @apply py-1.5 font-normal; }
+  .nav-link-child svg { @apply size-4; }
+  .nav-row { @apply relative; }
+  .nav-row > a { @apply pr-9; }
+  .nav-row > form { @apply absolute top-1/2 right-1 -translate-y-1/2; }
+  .nav-pin {
+    @apply grid size-7 place-items-center rounded-lg text-ink-400 opacity-0 transition
+      hover:bg-black/5 hover:text-amber-500 focus-visible:opacity-100 focus-visible:outline-2
+      focus-visible:outline-accent-500 dark:hover:bg-white/8;
+  }
+  .nav-row:hover .nav-pin, .nav-pin-on { @apply opacity-100; }
+  .nav-pin-on { @apply text-amber-500; }
+  .nav-pin-on svg { fill: currentColor; }
+  @media (hover: none) { .nav-pin { @apply opacity-100; } }
   .tabs {
     @apply mb-6 flex flex-wrap gap-1 rounded-2xl bg-black/4 p-1 dark:bg-white/5;
   }

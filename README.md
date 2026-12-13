@@ -101,6 +101,10 @@ Administration lives behind the **gear in the top right corner** ("Налашт�
 to administrators only; this guide calls it *Settings*. Each user's password and
 two-factor sign-in are under "Пароль і безпека" in the sidebar and on the profile page.
 
+The sidebar is grouped ("Спортсмени", "Змагання", "Зв'язок", "Звіти й обмін", "Клуб"); a
+group opens on click and the order of groups and entries depends on the role. The star
+next to an entry pins it to the top of the menu.
+
 ## Deployment
 
 Runs on a PC (with or without Docker), a Synology NAS (Container Manager) or a cloud VPS

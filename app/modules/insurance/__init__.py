@@ -31,7 +31,11 @@ module = ModuleSpec(
     label_key="module.insurance",
     package_dir=Path(__file__).parent,
     resources=[Resource(INSURANCE, "perm.athlete.insurance", "insurance", exportable=True)],
-    nav=[NavItem("nav.insurance", "/insurance", "shield", f"{INSURANCE}.read", order=65)],
+    nav=[
+        NavItem(
+            "nav.insurance", "/insurance", "shield", f"{INSURANCE}.read", order=65, group="athletes"
+        )
+    ],
     widgets=[
         DashboardWidget(
             key="insurance_expiry",

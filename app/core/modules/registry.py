@@ -42,10 +42,20 @@ class NavItem:
     # Regular expressions of paths that stay reachable although the entry is hidden,
     # because other sections show them (e.g. athlete photos in attendance lists).
     allow: tuple[str, ...] = ()
+    # Menu group the entry belongs to (see ``NAV_GROUPS`` in app.core.web.nav); empty:
+    # a top-level entry.
+    group: str = ""
+    # Shorter label used inside the group, where the group's name gives the context.
+    child_label_key: str | None = None
+    # Position for one role when it differs from ``order``: (("coach", 5),).
+    role_order: tuple[tuple[str, int], ...] = ()
 
     @property
     def ui_key(self) -> str:
         return f"nav:{self.href}"
+
+    def order_for(self, role: str) -> int:
+        return dict(self.role_order).get(role, self.order)
 
 
 @dataclass(frozen=True)

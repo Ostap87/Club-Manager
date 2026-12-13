@@ -25,6 +25,12 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The sidebar menu is grouped: "Спортсмени", "Змагання", "Зв'язок", "Звіти й обмін" and
+  "Клуб", each opening on click; the browser remembers which groups are open. The order
+  depends on the role: a coach gets attendance first and the messengers before the
+  reports, an administrator the list, the memberships and the reports first. A group
+  with a single visible entry is shown as that entry. Any entry can be pinned to the top
+  of the menu with the star next to it (up to six).
 - Administration moved behind a gear in the top right corner ("Налаштування"), shown to
   administrators only; the "Адміністрування" menu item is gone. Change requests waiting
   for a decision appear in the menu as "Запити на зміни" with a counter. Notifications

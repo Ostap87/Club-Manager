@@ -1,6 +1,7 @@
 {
   "module.athletes": "Спортсмени",
   "nav.athletes": "Спортсмени",
+  "nav.athletes.list": "Список",
   "perm.athlete.core": "Спортсмени: основні дані",
   "perm.athlete.contacts": "Спортсмени: контакти",
   "perm.athlete.weight": "Спортсмени: вага",

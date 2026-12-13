@@ -66,6 +66,8 @@ module = ModuleSpec(
             "users",
             permission=f"{CORE}.read",
             order=10,
+            group="athletes",
+            child_label_key="nav.athletes.list",
             # Other sections show athlete photos (attendance, memberships, teams...).
             allow=(r"/athletes/[^/]+/photo",),
         ),
@@ -74,7 +76,8 @@ module = ModuleSpec(
             "/sharing",
             "share",
             permission=f"{SHARE}.read",
-            order=15,
+            order=85,
+            group="data",
             paths=("/api/v1/athlete-shares",),
         ),
     ],

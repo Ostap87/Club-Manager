@@ -22,7 +22,17 @@ module = ModuleSpec(
     label_key="module.teams",
     package_dir=Path(__file__).parent,
     resources=[Resource(TEAM, "perm.team", "teams", exportable=True)],
-    nav=[NavItem("nav.teams", "/teams", "bus", f"{TEAM}.read", order=42)],
+    nav=[
+        NavItem(
+            "nav.teams",
+            "/teams",
+            "bus",
+            f"{TEAM}.read",
+            order=42,
+            group="competitions",
+            child_label_key="nav.teams.short",
+        )
+    ],
     widgets=[
         DashboardWidget(
             key="upcoming_trips",

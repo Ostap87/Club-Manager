@@ -44,8 +44,17 @@ module = ModuleSpec(
         Resource(RESULTS, "perm.athlete.results", "competitions", exportable=True),
     ],
     nav=[
-        NavItem("nav.tournaments", "/tournaments", "calendar", f"{TOURNAMENT}.read", order=40),
-        NavItem("nav.results", "/results", "trophy", f"{RESULTS}.read", order=45),
+        NavItem(
+            "nav.tournaments",
+            "/tournaments",
+            "calendar",
+            f"{TOURNAMENT}.read",
+            order=40,
+            group="competitions",
+        ),
+        NavItem(
+            "nav.results", "/results", "trophy", f"{RESULTS}.read", order=45, group="competitions"
+        ),
     ],
     widgets=[
         DashboardWidget(

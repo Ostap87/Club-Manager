@@ -25,7 +25,16 @@ module = ModuleSpec(
     package_dir=Path(__file__).parent,
     depends_on=["athletes"],
     resources=[Resource(MEDICAL, "perm.medical", "medical")],
-    nav=[NavItem("nav.medical", "/medical", "heart", permission=f"{MEDICAL}.read", order=60)],
+    nav=[
+        NavItem(
+            "nav.medical",
+            "/medical",
+            "heart",
+            permission=f"{MEDICAL}.read",
+            order=60,
+            group="athletes",
+        )
+    ],
     widgets=[
         DashboardWidget(
             key="medical_overview",

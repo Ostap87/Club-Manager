@@ -341,3 +341,12 @@ switched off the routes return 404.
 - [ ] events for things other modules may care about
 - [ ] migration branch with correct `depends_on`; works from scratch
 - [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
+
+## Menu group
+
+Give the menu entry a group so it appears inside one of the sidebar groups instead of at
+the top level: `NavItem("nav.injuries", "/injuries", "heart", "athlete.injury.read",
+order=62, group="athletes")`. The groups are `athletes`, `competitions`, `comms`, `data`
+and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `child_label_key` is a shorter
+label used inside the group, and `role_order=(("coach", 5),)` moves the entry for one
+role.

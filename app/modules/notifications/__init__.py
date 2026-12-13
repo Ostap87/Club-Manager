@@ -31,7 +31,7 @@ module = ModuleSpec(
         # Reminder rules. Every user always sees their own inbox and settings.
         Resource(NOTIFICATION, "perm.notification", "notifications", supports_propose=False),
     ],
-    nav=[NavItem("nav.notifications", "/notifications", "bell", order=80)],
+    nav=[NavItem("nav.notifications", "/notifications", "bell", order=80, group="comms")],
     widgets=[
         DashboardWidget(
             key="notifications_upcoming",

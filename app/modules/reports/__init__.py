@@ -20,7 +20,16 @@ module = ModuleSpec(
             level_labels=(("read", "reports.level.read"), ("write", "reports.level.write")),
         )
     ],
-    nav=[NavItem("nav.reports", "/reports", "table", permission=f"{RESOURCE}.read", order=80)],
+    nav=[
+        NavItem(
+            "nav.reports",
+            "/reports",
+            "table",
+            permission=f"{RESOURCE}.read",
+            order=80,
+            group="data",
+        )
+    ],
     api_router=api,
     web_router=web,
     models="app.modules.reports.models",

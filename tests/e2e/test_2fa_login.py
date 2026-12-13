@@ -50,7 +50,7 @@ def test_enable_login_with_code_and_disable(page: Page) -> None:
         page.fill("#f-code", totp.at(time.time() + 30))
         page.click("form[action='/login/2fa'] button[type=submit]")
         expect(page).not_to_have_url(re.compile(r"/login"))
-        expect(page.locator("nav a[href='/athletes']").first).to_be_visible()
+        expect(page.locator("nav details[data-nav-group=athletes]")).to_be_visible()
     finally:
         page.goto("/account/2fa")
         if page.locator("#f-dis-pw").count():
