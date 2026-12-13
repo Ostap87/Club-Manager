@@ -88,12 +88,18 @@ def test_add_athlete(page: Page) -> None:
 def test_add_result(page: Page) -> None:
     login(page)
     create_athlete(page, "Результатенко", "Марко", "1998-08-08")
-    page.locator("details:has(form[action$='/results']) > summary").click()
+    # The profile has tabs: results live under "sport", hidden until the tab is opened.
+    summary = page.locator("details:has(form[action$='/results']) > summary")
+    expect(summary).to_be_hidden()
+    page.click("[data-tabs] [data-tab=sport]")
+    summary.click()
     page.fill("#rs-new-name", "Кубок E2E")
     page.fill("#rs-new-date", date.today().isoformat())
     page.select_option("#rs-new-place", "1")
     page.locator("form[action$='/results'] button[type=submit]").click()
     page.wait_for_load_state("networkidle")
+    # Back on the profile the same tab is open again.
+    expect(page.locator("[data-tabs] [data-tab=sport]")).to_have_attribute("aria-selected", "true")
     expect(page.get_by_text("Кубок E2E").first).to_be_visible()
     page.goto("/results")
     expect(page.get_by_text("Результатенко").first).to_be_visible()

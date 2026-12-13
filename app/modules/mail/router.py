@@ -697,6 +697,8 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
 
     svc = MailService(session, ctx, get_settings())
     boxes = svc.mailboxes()
+    if not boxes:  # nobody connected a mailbox: no block on the dashboard
+        return {}
     from app.modules.mail.models import FolderRole, MailFolder
 
     inboxes = {

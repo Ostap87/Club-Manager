@@ -168,6 +168,10 @@
     @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-black/10 transition hover:bg-black/5 dark:text-ink-300 dark:ring-white/10 dark:hover:bg-white/8;
   }
   .field-hint { @apply mt-1.5 text-xs text-ink-500 dark:text-ink-400; }
+  /* Tab panels (static/js/app.js switches them); on paper every panel is printed. */
+  .tab-panel-off { display: none; }
+  @media print { .tab-panel-off { display: block; } }
+  button.tab { @apply cursor-pointer; }
   .pw-rules ul { @apply mt-1 space-y-0.5 text-xs text-ink-500 dark:text-ink-400; }
   .pw-rule { @apply flex items-center gap-1.5; }
   .pw-rule::before { content: "\25CB"; @apply inline-block w-3 text-center; }

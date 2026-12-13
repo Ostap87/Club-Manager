@@ -104,6 +104,7 @@ module = ModuleSpec(
         "athlete.profile_section": [
             ProfileSection(
                 key="results",
+                tab="sport",
                 label_key="competitions.section",
                 template="competitions/_section.html",
                 context=profile_context,

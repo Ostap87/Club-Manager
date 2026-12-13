@@ -53,6 +53,7 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="attendance",
+                tab="sport",
                 label_key="attendance.profile.title",
                 template="attendance/_profile.html",
                 context=widgets.profile,

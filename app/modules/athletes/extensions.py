@@ -49,6 +49,9 @@ class ProfileSection:
     icon: str = "info"
     order: int = 100
     wide: bool = False  # span the full content width
+    # Profile tab the section belongs to: overview, sport, health, payments, contact,
+    # history (see PROFILE_TABS in the athletes router); unknown: overview.
+    tab: str = "overview"
 
 
 @dataclass(frozen=True)

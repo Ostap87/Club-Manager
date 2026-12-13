@@ -1,0 +1,13 @@
+{# Sections that modules add to one tab of the athlete profile. Context: items =
+   [(ProfileSection, its context)]. #}
+{% from "core/partials/_icons.html" import icon %}
+{% if items %}
+<div class="grid gap-6 xl:grid-cols-2">
+  {% for section, sctx in items %}
+  <section id="{{ section.key }}" class="card scroll-mt-6 p-5{% if section.wide %} xl:col-span-2{% endif %}" aria-labelledby="sec-{{ section.key }}">
+    <h2 id="sec-{{ section.key }}" class="card-title mb-4">{{ icon(section.icon, "size-5") }}{{ _(section.label_key) }}</h2>
+    {% with ctx = sctx %}{% include section.template %}{% endwith %}
+  </section>
+  {% endfor %}
+</div>
+{% endif %}

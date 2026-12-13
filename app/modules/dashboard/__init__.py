@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.modules.dashboard import widgets
-from app.modules.dashboard.router import web
+from app.modules.dashboard.router import api, web
 
 module = ModuleSpec(
     name="dashboard",
@@ -12,6 +12,7 @@ module = ModuleSpec(
     package_dir=Path(__file__).parent,
     nav=[NavItem("nav.dashboard", "/", "home", order=0)],
     web_router=web,
+    api_router=api,
     toggleable=False,
     widgets=[
         DashboardWidget(
@@ -24,6 +25,8 @@ module = ModuleSpec(
         ),
         DashboardWidget(
             key="recent_changes",
+            pick_label_key="dashboard.recent_changes",
+            default_on=False,
             template="dashboard/_recent_changes.html",
             context=widgets.recent_changes,
             admin_only=True,
@@ -32,6 +35,8 @@ module = ModuleSpec(
         ),
         DashboardWidget(
             key="team",
+            pick_label_key="dashboard.team",
+            default_on=False,
             template="dashboard/_team.html",
             context=widgets.team,
             admin_only=True,
@@ -39,6 +44,8 @@ module = ModuleSpec(
         ),
         DashboardWidget(
             key="last_backup",
+            pick_label_key="dashboard.last_backup",
+            default_on=False,
             template="dashboard/_backup.html",
             context=widgets.last_backup,
             admin_only=True,

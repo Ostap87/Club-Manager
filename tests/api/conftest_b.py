@@ -55,3 +55,10 @@ def nav_hrefs(client: TestClient) -> str:
     r = client.get("/")
     assert r.status_code == 200, r.text
     return r.text
+
+
+def enable_widgets(client: TestClient, *keys: str) -> None:
+    """Switch dashboard widgets on for the client's user, keeping the ones already on."""
+    current = [w["key"] for w in client.get("/api/v1/dashboard/widgets").json() if w["enabled"]]
+    r = client.put("/api/v1/dashboard/widgets", json={"enabled": [*current, *keys]})
+    assert r.status_code == 200, r.text

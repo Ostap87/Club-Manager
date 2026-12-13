@@ -821,13 +821,17 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
     settings = get_settings()
     svc = HubService(session, ctx, settings, get_translator(settings.default_locale))
     convs = [c for c in svc.conversations() if c.unread][:5]
-    return {
+    out = {
         "tg_requests": sum(svc.open_requests().values()),
         "tg_unread": svc.unread_total(),
         "tg_convs": convs,
         "tg_labels": svc.labels(convs),
         "tg_pending": pending_chats(session, ctx.club_id) if svc.is_admin else 0,
     }
+    # Nothing waiting for an answer: no block on the dashboard at all.
+    if not (out["tg_requests"] or out["tg_unread"] or out["tg_pending"]):
+        return {}
+    return out
 
 
 # ---- API -----------------------------------------------------------------------------

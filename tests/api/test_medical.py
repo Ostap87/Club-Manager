@@ -20,7 +20,7 @@ from app.modules.medical.domain import Status, status_of
 from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.jobs import daily_check
 from app.modules.medical.models import MedicalCertificate
-from tests.api.conftest_b import athlete, club, disable_module, nav_hrefs, set_level
+from tests.api.conftest_b import athlete, club, disable_module, enable_widgets, nav_hrefs, set_level
 from tests.conftest import Seed
 
 TODAY = date.today()
@@ -280,6 +280,7 @@ def test_module_disabled(admin_client: TestClient) -> None:
     home = club(admin_client, "Дім")
     a1 = athlete(admin_client, "Пн", home)
     c = _cert(admin_client, a1, TODAY + timedelta(days=3), file=("s.png", _png(), "image/png"))
+    enable_widgets(admin_client, "medical_overview")
     html = nav_hrefs(admin_client)
     assert 'href="/medical"' in html and "w-medical_overview" in html
 

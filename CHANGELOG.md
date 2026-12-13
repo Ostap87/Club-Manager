@@ -25,6 +25,18 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The athlete profile has tabs instead of one long page: "Огляд", "Спорт", "Здоров'я й
+  документи", "Оплата", "Зв'язок", "Історія". A tab with nothing to show for the viewer
+  is left out; a link to a section (`#weight`, `#membership`...) opens its tab; the
+  browser tab remembers the last tab of each athlete; on paper everything is printed.
+  `?tab=health` opens a tab directly. Modules place their sections with
+  `ProfileSection.tab`.
+- The dashboard shows fewer blocks to start with: "Потребує уваги", "Відвідуваність",
+  "Найближчі 7 днів", "Найближчі турніри" and "Абонементи", plus mail and Telegram when
+  there is something waiting. Every user switches the other blocks on (or these off) with
+  "Налаштувати головну"; a block that is off does not run its queries. API:
+  `GET` / `PUT /api/v1/dashboard/widgets`. The mail block is not shown to a user without a
+  mailbox, the Telegram block when nothing waits for an answer.
 - The sidebar menu is grouped: "Спортсмени", "Змагання", "Зв'язок", "Звіти й обмін" and
   "Клуб", each opening on click; the browser remembers which groups are open. The order
   depends on the role: a coach gets attendance first and the messengers before the

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, ChangeRequest
 from app.core.rbac.permissions import Role
+from tests.api.conftest_b import enable_widgets
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _athlete, _club
@@ -386,6 +387,7 @@ def test_dashboard_widget_and_profile_section(
 ) -> None:
     t = _team(admin_client, world["north"], name="Виїзд на кубок", status="confirmed")
     _add(admin_client, t["id"], world["a1"])
+    enable_widgets(admin_client, "upcoming_trips")
     assert "Найближчі виїзди" in admin_client.get("/").text
     assert "Виїзд на кубок" in admin_client.get("/").text
     profile = admin_client.get(f"/athletes/{world['a1']}").text
