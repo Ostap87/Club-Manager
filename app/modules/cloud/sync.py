@@ -687,7 +687,12 @@ def _connect_step(
         account.connected_at = utcnow()
         account.last_error = None
         with contextlib.suppress(ProviderError):
+            previous_email = account.account_email
             account.account_email = provider.account_email()
+            if previous_email and previous_email != account.account_email:
+                # Reconnected with another Google account: its Drive has none of the cached
+                # folders, so look them up (or create them) again.
+                account.folder_ids = {}
             q = provider.quota()
             account.quota_used, account.quota_total = q.used, q.total
             account.quota_checked_at = utcnow()
@@ -776,13 +781,19 @@ def restore_missing(
 ) -> dict[str, int]:
     """Download every uploaded copy whose local file is missing (all clubs)."""
     env = env or cloud_env()
-    counts = {"restored": 0, "failed": 0, "present": 0}
+    counts = {"restored": 0, "failed": 0, "present": 0, "reconnect": 0}
     for account in session.scalars(select(CloudAccount)).all():
+        if account.status == AccountStatus.REAUTH:
+            counts["reconnect"] += 1
+            continue
         if account.status != AccountStatus.CONNECTED:
             continue
         provider = _provider(account, env, settings)
         if provider is None:
-            counts["failed"] += 1
+            # Typical after a restore on a new disk with only SCM_CLOUD_ENCRYPTION_KEY set:
+            # the tokens were sealed with the old app secret. Keep the "reauth" state.
+            session.commit()
+            counts["reconnect"] += 1
             continue
         try:
             for obj in session.scalars(

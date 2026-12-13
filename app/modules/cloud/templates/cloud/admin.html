@@ -24,7 +24,7 @@
     {% if acc.account_email %}<span class="text-sm font-medium">{{ acc.account_email }}</span>{% endif %}
     {% if acc.last_sync_at %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.last_sync", when=fmt_dt(acc.last_sync_at)) }}</span>{% endif %}
   </div>
-  {% if acc.status == "reauth" %}<p class="mt-2 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.reauth") }}</p>{% endif %}
+  {% if acc.status == "reauth" %}<p class="mt-2 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.reauth_unreadable") if acc.last_error == "token_unreadable" else _("cloud.reauth") }}</p>{% endif %}
   {% if acc.last_error and acc.status == "connected" %}<p class="mt-2 text-sm text-amber-700 dark:text-amber-300">{{ _("cloud.error_code." ~ acc.last_error) if has_t("cloud.error_code." ~ acc.last_error) else _("cloud.error_code.other", code=acc.last_error) }}</p>{% endif %}
   {% if quota %}
   <div class="mt-4" data-cloud-quota>
@@ -35,10 +35,10 @@
   {% endif %}
   <div class="mt-4 flex flex-wrap gap-2">
     {% if acc.status == "reauth" %}
-    <form method="post" action="/admin/cloud/disconnect">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ _("cloud.reconnect") }}</button></form>
-    {% else %}
-    <form method="post" action="/admin/cloud/disconnect" data-confirm="{{ _('cloud.disconnect.confirm') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
+    {# A new device flow on the same account row: the queue, the e-mail and the Drive folder ids stay. #}
+    <form method="post" action="/admin/cloud/connect" data-cloud-reconnect>{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.reconnect") }}</button></form>
     {% endif %}
+    <form method="post" action="/admin/cloud/disconnect" data-confirm="{{ _('cloud.disconnect.confirm') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
   </div>
   {% endif %}
   <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
