@@ -213,3 +213,36 @@ def test_user_update_audit_has_field_diff(
     assert row is not None and row.changes is not None
     assert row.changes["display_name"] == ["Coach", "Coach Renamed"]
     assert db.get(User, seed.coach.id) is not None
+
+
+def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestClient) -> None:
+    """Every admin tab opens, shows its own section and marks itself as the current tab."""
+    import re
+
+    from app.core.modules.registry import registry
+    from app.core.web.templating import (
+        ADMIN_GROUPS,
+        CORE_ADMIN_TABS,
+        SUPERADMIN_TABS,
+        group_admin_tabs,
+    )
+
+    tabs = [*CORE_ADMIN_TABS, *SUPERADMIN_TABS]
+    for spec in registry.all():
+        tabs.extend(spec.admin_tabs)
+    known = {key for key, _label, _icon in ADMIN_GROUPS}
+    assert all(t.group in known for t in tabs), [t.key for t in tabs if t.group not in known]
+    groups = group_admin_tabs(tabs)
+    assert [g.key for g in groups] == [key for key, _l, _i in ADMIN_GROUPS]
+    assert max(len(g.tabs) for g in groups) <= 9  # a section fits in one or two rows
+    for g in groups:
+        for tab in g.tabs:
+            page = admin_client.get(tab.href)
+            assert page.status_code == 200, tab.href
+            sub = page.text.split("data-admin-tabs", 1)[1].split("</nav>", 1)[0]
+            current = re.findall(r'href="([^"]+)" class="subtab subtab-active"', sub)
+            assert current == [tab.href], (tab.href, current)
+            # Only the tabs of this section are listed under it.
+            assert set(re.findall(r'href="([^"]+)"', sub)) == {x.href for x in g.tabs}
+            top = page.text.split("data-admin-groups", 1)[1].split("</nav>", 1)[0]
+            assert f'class="tab tab-active" data-admin-group="{g.key}"' in top

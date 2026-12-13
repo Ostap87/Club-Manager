@@ -23,7 +23,9 @@ module = ModuleSpec(
     name="storage_monitor",
     label_key="module.storage_monitor",
     package_dir=Path(__file__).parent,
-    admin_tabs=[AdminTab("storage", "storage_monitor.tab", "/admin/storage", "server", 82)],
+    admin_tabs=[
+        AdminTab("storage", "storage_monitor.tab", "/admin/storage", "server", 82, "system")
+    ],
     widgets=[
         DashboardWidget(
             key="storage_space",

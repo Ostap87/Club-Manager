@@ -108,6 +108,9 @@ class AdminTab:
     href: str
     icon: str
     order: int = 100
+    # Section of the admin area the tab is shown in: "people" (users and rights),
+    # "reference" (reference data), "comms" (communication) or "system".
+    group: str = "reference"
 
 
 @dataclass

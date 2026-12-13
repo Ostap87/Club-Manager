@@ -70,7 +70,8 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
     page = admin_client.get("/admin/backups")
     assert page.status_code == 200
     assert 'action="/admin/backups"' in page.text
-    assert "/admin/backups" in admin_client.get("/admin/users").text  # tab is shown
+    # The tab is shown in the "Система" section of the admin area.
+    assert 'href="/admin/backups"' in admin_client.get("/admin/modules").text
 
     token = page_csrf(admin_client, "/admin/backups")
     r = admin_client.post("/admin/backups", data={"csrf_token": token}, follow_redirects=False)

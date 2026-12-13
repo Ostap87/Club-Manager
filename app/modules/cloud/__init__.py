@@ -36,7 +36,7 @@ module = ModuleSpec(
             ),
         )
     ],
-    admin_tabs=[AdminTab("cloud", "cloud.tab", "/admin/cloud", "cloud", 83)],
+    admin_tabs=[AdminTab("cloud", "cloud.tab", "/admin/cloud", "cloud", 83, "system")],
     api_router=api,
     web_router=web,
     models="app.modules.cloud.models",

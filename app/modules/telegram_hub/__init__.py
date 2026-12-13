@@ -50,7 +50,9 @@ module = ModuleSpec(
             order=45,
         )
     ],
-    admin_tabs=[AdminTab("telegram", "telegram_hub.admin.tab", "/admin/telegram", "send", 66)],
+    admin_tabs=[
+        AdminTab("telegram", "telegram_hub.admin.tab", "/admin/telegram", "send", 66, "comms")
+    ],
     api_router=api_router,
     web_router=web,
     models="app.modules.telegram_hub.models",
