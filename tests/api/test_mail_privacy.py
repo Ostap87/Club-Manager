@@ -18,6 +18,7 @@ from app.core.models import AuditLog, PermissionGrant, Role, User
 from app.modules.mail import sync
 from app.modules.mail.fake import FakeServer
 from app.modules.mail.models import MailMessage
+from app.modules.mail.router import MAX_UPLOADS
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_athletes import ADULT
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
@@ -213,6 +214,17 @@ def test_read_share_cannot_change_or_send_and_cannot_reshare(
     assert grantee.delete(f"/api/v1/mail/shares/{share_id}").status_code in (403, 404)
     page = grantee.get(f"/mail?m={msg}").text
     assert "data-reply" not in page and "data-move" not in page
+    # No compose form for a read-only user: a message on the mail page, and a form posted
+    # anyway is refused before validation (it used to come back with an empty "from" list).
+    r = grantee.get("/mail/compose", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/mail"
+    many = [("files", (f"{i}.txt", b"x", "text/plain")) for i in range(MAX_UPLOADS + 1)]
+    r = grantee.post(
+        "/mail/compose",
+        data={"mailbox_id": mb, "to": "a@example.org", "csrf_token": page_csrf(grantee, "/mail")},
+        files=many,
+    )
+    assert r.status_code == 403
     # Write level: may send and change flags, still may not reshare or edit settings.
     r = owner.post(
         f"/api/v1/mail/mailboxes/{mb}/shares",
