@@ -25,6 +25,7 @@ TABLES = {
     "tg_template",
     "tg_club_settings",
     "tg_state",
+    "tg_request",
 }
 
 

@@ -58,6 +58,8 @@ from app.modules.telegram_hub.models import (
     PendingAction,
     PostStatus,
     RecipientStatus,
+    RequestStatus,
+    ScheduleMode,
     TgBroadcast,
     TgBroadcastRecipient,
     TgChat,
@@ -66,6 +68,7 @@ from app.modules.telegram_hub.models import (
     TgLinkCode,
     TgMessage,
     TgPost,
+    TgRequest,
     TgTemplate,
 )
 from app.modules.telegram_hub.settings import hub_settings
@@ -370,8 +373,60 @@ class HubService:
         chat.team_id = team_id
         chat.post_user_ids = [u for u in _ids(raw.get("post_user_ids")) if u in users]
         chat.post_roles = [r for r in _ids(raw.get("post_roles")) if r in POST_ROLES]
-        chat.store_messages = _bool(raw.get("store_messages")) and chat.kind != "channel"
+        group = chat.kind != ChatKind.CHANNEL.value
+        chat.store_messages = _bool(raw.get("store_messages")) and group
+        mode = _text(raw.get("schedule_mode"), 16) or ScheduleMode.OFF.value
+        if mode not in {m.value for m in ScheduleMode}:
+            raise ValidationFailed({"schedule_mode": "telegram_hub.error.schedule_mode"})
+        chat.schedule_mode = mode if group else ScheduleMode.OFF.value
+        chat.allow_requests = _bool(raw.get("allow_requests")) and group
         return chat
+
+    # ---- requests of group members (/ask) ---------------------------------------------
+
+    def requests(self, chat: TgChat, limit: int = 50) -> list[TgRequest]:
+        """Open requests first, then the latest answered or closed ones."""
+        stmt = (
+            select(TgRequest)
+            .where(TgRequest.club_id == self.club_id, TgRequest.chat_ref_id == chat.id)
+            .order_by((TgRequest.status != RequestStatus.OPEN.value), TgRequest.created_at.desc())
+            .limit(limit)
+        )
+        return list(self.session.scalars(stmt))
+
+    def request(self, request_id: str) -> TgRequest:
+        req = self.session.scalar(
+            select(TgRequest).where(TgRequest.id == request_id, TgRequest.club_id == self.club_id)
+        )
+        if req is None:
+            raise NotFound(f"Telegram request {request_id}")
+        self.chat(req.chat_ref_id)  # only people who see the chat see its requests
+        return req
+
+    def close_request(self, req: TgRequest) -> None:
+        chat = self.chat(req.chat_ref_id)
+        if not self.may_post(chat):
+            raise PermissionDenied(f"{RESOURCE}.update")
+        if req.status == RequestStatus.OPEN.value:
+            req.status = RequestStatus.CLOSED.value
+            req.answered_by = self.me
+            req.answered_at = utcnow()
+
+    def open_requests(self) -> dict[str, int]:
+        """Open requests per chat, for the chats this user sees."""
+        ids = [c.id for c in self.chats()]
+        if not ids:
+            return {}
+        rows = self.session.execute(
+            select(TgRequest.chat_ref_id, func.count())
+            .where(
+                TgRequest.club_id == self.club_id,
+                TgRequest.chat_ref_id.in_(ids),
+                TgRequest.status == RequestStatus.OPEN.value,
+            )
+            .group_by(TgRequest.chat_ref_id)
+        )
+        return {r[0]: int(r[1]) for r in rows}
 
     def request_check(self, chat: TgChat) -> None:
         self.require_admin()
@@ -637,6 +692,12 @@ class HubService:
         elif len(text) > limit:
             errors["text"] = "telegram_hub.error.text_long"
         scheduled = self._schedule(raw.get("scheduled_at"), errors)
+        req: TgRequest | None = None
+        request_id = _text(raw.get("request_id"), 26)
+        if request_id:
+            req = self.request(request_id)
+            if req.chat_ref_id != chat.id:
+                raise NotFound(f"Telegram request {request_id}")
         post = TgPost(
             club_id=self.club_id,
             chat_ref_id=chat.id,
@@ -646,6 +707,7 @@ class HubService:
             silent=_bool(raw.get("silent")),
             pin=_bool(raw.get("pin")),
             excluded=min(max(int(str(raw.get("excluded") or 0) or 0), 0), 1000),
+            reply_to_message_id=req.tg_message_id if req is not None else None,
         )
         if upload is not None:
             self._attach_upload(post, upload, errors)
@@ -660,6 +722,11 @@ class HubService:
         post.next_attempt_at = scheduled or utcnow()
         self.session.add(post)
         self.session.flush()
+        if req is not None:
+            req.status = RequestStatus.ANSWERED.value
+            req.answered_by = self.me
+            req.answered_at = utcnow()
+            req.post_id = post.id
         record(
             self.session,
             "telegram_post_created",

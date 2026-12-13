@@ -19,6 +19,10 @@
       {{ csrf() }}
       <input type="hidden" name="template" value="{{ values.get('template', '') }}">
       <input type="hidden" name="excluded" value="{{ values.get('excluded', 0) }}">
+      {% if req %}
+      <input type="hidden" name="request_id" value="{{ req.id }}">
+      <div class="alert alert-info" role="note" data-answering>{{ icon("inbox", "size-5") }}<div><p class="font-medium">{{ _("telegram_hub.requests.answering", name=req.sender_name) }}</p><p class="whitespace-pre-wrap break-words">{{ req.text }}</p></div></div>
+      {% endif %}
       <div>
         <label class="label" for="f-chat">{{ _("telegram_hub.compose.chat") }}</label>
         <select class="input" id="f-chat" name="chat_id" required>

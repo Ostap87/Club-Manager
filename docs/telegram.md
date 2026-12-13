@@ -44,7 +44,34 @@ In a chat's settings, the administrator chooses:
 - **who may post:** administrators always; optionally all coaches and chosen users;
 - **the team** the group belongs to;
 - **store group messages:** off by default. Turn it on only if the members know the club
-  stores them.
+  stores them;
+- **schedule on request (`/events`):** off, competitions only, or competitions and who is
+  going;
+- **requests of members (`/ask`):** off by default.
+
+## Groups: schedule and requests
+
+A group can hold many people: the club's members, parents, or coaches of several clubs.
+The people of the club who may post to it publish announcements. The members can also ask
+the bot themselves:
+
+- **`/events`** — the bot answers with the club's competitions of the next 3 months
+  (name, dates, place). `/events 1` shows one month, up to `/events 6`. With the setting
+  "competitions and who is going" the answer also names the athletes who are registered
+  or in a team of that competition, but only athletes with a consent; the others are
+  counted ("та ще 2"). Without the setting the bot does not answer at all.
+- **`/ask text`** — a request to the club ("tell us about the trip to …"). The bot
+  confirms it in the group. It appears on the chat's page under "Запити учасників" and
+  in the dashboard widget, for administrators and the people who may post to that chat.
+  "Відповісти" opens a new post that is sent to the group as a reply to the member's
+  message; "Закрити без відповіді" closes it. A group accepts up to 30 unanswered
+  requests a day.
+
+In a private chat, `/events` gives a person the club knows (a linked conversation) the
+list of competitions, never names.
+
+If the bot's privacy mode is on (the default in BotFather), it still receives commands
+in groups. In a group with several bots, write `/events@name_of_the_bot`.
 
 Removing the bot from the chat in Telegram marks the chat **Прибрано**. Adding it again
 puts the chat back to pending.
@@ -93,7 +120,8 @@ A conversation is linked to a person in one of these ways:
   - users: administrators only.
 - Unlinked conversations are visible to administrators and to users chosen in
   Administration → Telegram.
-- A coach sees only the chats they may post to, and only posts in those chats.
+- A coach sees only the chats they may post to, and only posts, stored group messages
+  and requests of those chats. Administrators see every chat.
 
 ## Consent
 
@@ -187,6 +215,8 @@ Other behaviour:
 Everything is under `/api/v1/telegram/`:
 
 - `chats`: GET, POST, PATCH, DELETE, plus `confirm`, `check` and `invite`;
+- `chats/{id}/requests` and `requests/{id}/close`; a post with `request_id` answers a
+  request;
 - `posts`: GET, POST, PATCH, DELETE and `retry`;
 - `templates/{key}/fill`;
 - `teams/{id}/roster`;

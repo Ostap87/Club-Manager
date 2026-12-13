@@ -6,6 +6,9 @@
 {% if ctx.tg_pending %}
 <p class="mb-2"><a class="badge badge-warning" href="/telegram/chats">{{ _("telegram_hub.widget.pending", count=ctx.tg_pending) }}</a></p>
 {% endif %}
+{% if ctx.tg_requests %}
+<p class="mb-2"><a class="badge badge-warning" href="/telegram/chats" data-tg-requests>{{ _("telegram_hub.requests.count", count=ctx.tg_requests) }}</a></p>
+{% endif %}
 {% if ctx.tg_convs %}
 <ul class="space-y-1" data-tg-widget>
   {% for c in ctx.tg_convs %}
