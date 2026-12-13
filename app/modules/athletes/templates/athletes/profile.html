@@ -362,7 +362,6 @@
       <h2 id="progress-h" class="card-title mb-4">{{ icon("chart", "size-5") }}{{ _("athletes.progress.title") }}</h2>
       {% with scope = "prof" %}{% include "athletes/_progress.html" %}{% endwith %}
     </section>
-    {% include "athletes/_progress_shell.html" %}
     {% endif %}
 
     {% if actor.is_admin %}
@@ -392,6 +391,10 @@
     </section>
     {% endif %}
     </div>
+    {% endif %}
+    {# Outside the panels: a dialog inside a hidden panel opens invisibly and blocks the page. #}
+    {% if progress.weight is not none or progress.blocks or progress.timeline %}
+    {% include "athletes/_progress_shell.html" %}
     {% endif %}
   </div>
 </div>

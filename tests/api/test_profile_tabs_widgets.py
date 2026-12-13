@@ -4,6 +4,7 @@ dashboard widgets."""
 from __future__ import annotations
 
 import re
+from html.parser import HTMLParser
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -16,6 +17,32 @@ from tests.conftest import Seed, page_csrf
 
 TAB = re.compile(r'data-tab="([a-z]+)"')
 PANEL = re.compile(r'class="tab-panel space-y-6( tab-panel-off)?" data-tab-panel="([a-z]+)"')
+
+
+def _panel_around(html: str, element_id: str) -> str | None:
+    """Key of the tab panel that contains the element with this id (None: outside)."""
+
+    class Finder(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.stack: list[str | None] = []
+            self.found: list[str | None] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            a = dict(attrs)
+            if a.get("id") == element_id:
+                self.found.append(next((p for p in reversed(self.stack) if p), None))
+            if tag == "div":
+                self.stack.append(a.get("data-tab-panel"))
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "div" and self.stack:
+                self.stack.pop()
+
+    finder = Finder()
+    finder.feed(html)
+    assert len(finder.found) == 1, (element_id, finder.found)
+    return finder.found[0]
 
 
 def _profile(client: TestClient, athlete_id: str, query: str = "") -> str:
@@ -51,6 +78,10 @@ def test_admin_sees_all_tabs_and_overview_first(admin_client: TestClient) -> Non
     assert 'id="medical"' in health and 'id="insurance"' in health and "identity-h" in health
     assert 'id="membership"' in payments
     assert 'id="membership"' not in sport and 'id="weight"' not in health
+    # The progress dialog is outside every panel: inside a hidden one it would open
+    # invisibly and block the page.
+    assert _panel_around(html, "progress-dialog") is None
+    assert _panel_around(html, "weight") == "sport"
 
 
 def test_tab_from_the_query_string(admin_client: TestClient) -> None:

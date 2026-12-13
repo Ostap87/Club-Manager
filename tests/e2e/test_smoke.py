@@ -101,6 +101,11 @@ def test_add_result(page: Page) -> None:
     # Back on the profile the same tab is open again.
     expect(page.locator("[data-tabs] [data-tab=sport]")).to_have_attribute("aria-selected", "true")
     expect(page.get_by_text("Кубок E2E").first).to_be_visible()
+    # The progress dialog opens from any tab (it must not live inside a hidden panel).
+    page.click("[data-tabs] [data-tab=overview]")
+    page.click("[data-progress-open]")
+    expect(page.locator("#progress-dialog")).to_be_visible()
+    page.keyboard.press("Escape")
     page.goto("/results")
     expect(page.get_by_text("Результатенко").first).to_be_visible()
 
