@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.core import backup, migrate
 from app.core.audit.service import bind_actor, install_audit_hooks, record
-from app.core.auth.passwords import hash_password, password_policy_errors
+from app.core.auth.passwords import generate_password, hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, ClubContext
@@ -98,7 +98,8 @@ def _read_password(settings: Settings, username: str, from_stdin: bool) -> str:
         )
         if errors:
             print(
-                f"Rejected ({', '.join(errors)}). Minimum length: {settings.password_min_length}.",
+                f"Rejected ({', '.join(errors)}). At least {settings.password_min_length} "
+                "characters with an upper-case letter, a lower-case letter and a digit.",
                 file=sys.stderr,
             )
             continue
@@ -173,7 +174,7 @@ def cmd_seed_demo(settings: Settings, args: argparse.Namespace) -> None:
             uname = f"demo.coach{i}"
             if db.scalar(select(User).where(User.username == uname)):
                 continue
-            pw = secrets.token_urlsafe(12)
+            pw = generate_password(max(16, settings.password_min_length))
             u = User(
                 username=uname,
                 display_name=f"Demo Coach {i}",

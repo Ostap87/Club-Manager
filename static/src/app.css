@@ -168,6 +168,14 @@
     @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-black/10 transition hover:bg-black/5 dark:text-ink-300 dark:ring-white/10 dark:hover:bg-white/8;
   }
   .field-hint { @apply mt-1.5 text-xs text-ink-500 dark:text-ink-400; }
+  .pw-rules ul { @apply mt-1 space-y-0.5 text-xs text-ink-500 dark:text-ink-400; }
+  .pw-rule { @apply flex items-center gap-1.5; }
+  .pw-rule::before { content: "\25CB"; @apply inline-block w-3 text-center; }
+  .pw-rule-ok { @apply text-emerald-600 dark:text-emerald-400; }
+  .pw-rule-ok::before { content: "\2713"; }
+  .pw-toggle {
+    @apply mt-1.5 text-xs font-medium text-accent-600 hover:underline focus-visible:outline-2 focus-visible:outline-accent-500 dark:text-accent-300;
+  }
   .checkbox {
     @apply size-4 rounded border-surface-300 text-accent-600 accent-accent-600 focus:ring-accent-500 dark:border-surface-600;
   }

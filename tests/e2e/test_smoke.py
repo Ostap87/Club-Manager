@@ -42,6 +42,23 @@ def test_login(page: Page) -> None:
     expect(page.locator("nav a[href='/athletes']").first).to_be_visible()
 
 
+def test_password_rules_checklist(page: Page) -> None:
+    login(page)
+    page.goto("/account/password")
+    rules = page.locator("#f-new-rules")
+    assert rules.locator(".pw-rule-ok").count() == 0
+    page.fill("#f-new", "пароль")  # lower-case Cyrillic only
+    expect(rules.locator("[data-rule=lower]")).to_have_class(re.compile("pw-rule-ok"))
+    expect(rules.locator("[data-rule=upper]")).not_to_have_class(re.compile("pw-rule-ok"))
+    page.fill("#f-new", "Мій-пароль-2026")
+    expect(rules.locator(".pw-rule-ok")).to_have_count(4)
+    page.click("[data-pw-toggle]")
+    expect(page.locator("#f-new")).to_have_attribute("type", "text")
+    expect(page.locator("#f-confirm")).to_have_attribute("type", "text")
+    page.click("[data-pw-toggle]")
+    expect(page.locator("#f-new")).to_have_attribute("type", "password")
+
+
 def test_add_athlete(page: Page) -> None:
     login(page)
     page.goto("/athletes/new")
