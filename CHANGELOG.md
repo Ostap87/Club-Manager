@@ -8,8 +8,14 @@ All notable changes to Sport Club Manager. The format follows
 
 Planned for v1.0.0:
 
-- Verification on real hardware (Synology DS925+) and against a real Telegram bot (so
-  far tested with simulated servers only).
+- Verification on real hardware (Synology DS925+).
+- The rest of the Telegram checklist against a real bot: attachments and voice messages,
+  linking by code, broadcasts, reminders, the coach role, `/events` and `/ask`, failure
+  cases (so far tested with a simulated Bot API only).
+- Telegram was partly tested against a real bot on 2026-12-13: an incoming private
+  message, a reply from the application (delivered once), `/chatid`, and in a channel
+  and a group: send, edit, pin, delete and invite links; the token is not in the
+  database and is masked in the HTTP log. See [docs/telegram.md](docs/telegram.md).
 - Mail and e-mail notifications were tested against a real Gmail mailbox on 2026-12-13:
   connect, folders, sync, reading, flags and moves both ways, sending, reply and forward,
   revoked app password, unreachable server, sharing and a secrets check. See
