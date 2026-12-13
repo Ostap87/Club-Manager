@@ -334,5 +334,9 @@
   "admin.interface.hide": "Приховати",
   "admin.interface.kind.nav": "меню",
   "admin.interface.kind.widget": "віджет",
-  "admin.interface.kind.ui": "частина сторінки"
+  "admin.interface.kind.ui": "частина сторінки",
+
+  "common.copy": "Копіювати",
+  "common.copied": "Скопійовано.",
+  "common.copy_failed": "Не вдалося скопіювати. Виділіть текст і скопіюйте вручну."
 }

@@ -330,10 +330,18 @@ class ReportEngine:
         }
 
     def run(
-        self, ds: ResolvedDataset, state: ReportState, page_size: int = PAGE_SIZE
+        self,
+        ds: ResolvedDataset,
+        state: ReportState,
+        page_size: int = PAGE_SIZE,
+        restrict: Callable[[Select[Any]], Select[Any]] | None = None,
     ) -> ReportResult:
+        """``restrict`` narrows the dataset's own (already tenant- and visibility-scoped)
+        query further, e.g. to a hand-picked selection of rows."""
         rc = RunContext(self.session, self.ctx, self.t, self.today)
         stmt = ds.spec.query(self.session, self.ctx)
+        if restrict is not None:
+            stmt = restrict(stmt)
         by_key = {f.key: f for f in ds.filters}
         for key, value in state.filters.items():
             f = by_key.get(key)

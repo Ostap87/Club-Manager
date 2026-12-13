@@ -1,0 +1,34 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+<div data-tg-profile>
+  {% if ctx.tg_note %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _(ctx.tg_note) }}</p>
+  {% else %}
+  <ul class="divide-y divide-black/5 dark:divide-white/8">
+    {% for row in ctx.tg_rows %}
+    <li class="py-3" data-tg-person="{{ row.kind }}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-sm font-medium">{{ _("telegram_hub.profile." ~ row.kind) }}{% if row.name %} <span class="font-normal text-ink-500 dark:text-ink-400">· {{ row.name }}</span>{% endif %}</p>
+          {% if row.conv %}
+          <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("telegram_hub.profile.linked") }}{% if row.conv.username %} · @{{ row.conv.username }}{% endif %}{% if row.conv.last_message_at %} · {{ fmt_dt(row.conv.last_message_at) }}{% endif %}</p>
+          {% if row.conv.blocked %}<p class="text-xs text-rose-600 dark:text-rose-400">{{ _("telegram_hub.profile.blocked") }}</p>{% endif %}
+          {% else %}
+          <p class="text-xs text-ink-500 dark:text-ink-400" data-tg-not-linked>{{ _("telegram_hub.profile.not_linked") }}</p>
+          {% endif %}
+        </div>
+        {% if row.conv %}
+        <a class="btn btn-secondary btn-sm" href="/telegram?c={{ row.conv.id }}" data-tg-write>{{ icon("send", "size-4") }}{{ _("telegram_hub.profile.write") }}</a>
+        {% elif ctx.tg_can_write %}
+        <form method="post" action="/telegram/link-codes">{{ csrf() }}
+          <input type="hidden" name="entity_type" value="{{ row.kind }}"><input type="hidden" name="entity_id" value="{{ ctx.tg_athlete.id }}">
+          <button class="btn btn-ghost btn-sm" type="submit" data-tg-code>{{ icon("key", "size-4") }}{{ _("telegram_hub.profile.code") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="field-hint">{{ _("telegram_hub.profile.hint") }}</p>
+  {% endif %}
+</div>

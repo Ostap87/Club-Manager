@@ -1,11 +1,18 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "athletes/_belt.html" import belt %}
+{% macro messengers(phone) -%}
+{% if phone %}<span class="mt-1 flex flex-wrap gap-1 print:hidden" data-messengers>
+  <a class="contact-link" href="https://t.me/{{ phone }}" target="_blank" rel="noopener noreferrer" title="{{ _('athletes.contact.telegram_hint') }}">{{ icon("send", "size-3.5") }}{{ _("athletes.contact.telegram") }}</a>
+  <a class="contact-link" href="viber://chat?number={{ phone|urlencode }}" title="{{ _('athletes.contact.viber_hint') }}">{{ icon("phone", "size-3.5") }}{{ _("athletes.contact.viber") }}</a>
+</span>{% endif %}
+{%- endmacro %}
 {% macro kv(label, value, mono=False) -%}
 <div class="min-w-0">
   <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ label }}</dt>
-  <dd class="mt-0.5 truncate text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}{{ value }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}</dd>
+  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}</dd>
 </div>
 {%- endmacro %}
 {% block title %}{{ a.full_name }}{% endblock %}
@@ -51,6 +58,17 @@
       <a class="btn btn-secondary w-full" href="tel:{{ a.phone }}">{{ icon("phone", "size-4") }}{{ _("athletes.call") }}</a>
       {% endif %}
       <a class="btn btn-ghost w-full" href="/athletes/{{ a.id }}/sheet" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</a>
+      {% if can_export and not a.deleted_at %}
+      <a class="btn btn-ghost w-full" href="/athletes/csv?a={{ a.id }}" data-csv-one>{{ icon("download", "size-4") }}{{ _("athletes.csv.one") }}</a>
+      {% if in_basket %}
+      <form method="post" action="/athletes/{{ a.id }}/csv-selection/remove">{{ csrf() }}<button class="btn btn-ghost w-full" type="submit" data-csv-remove>{{ icon("check", "size-4") }}{{ _("athletes.csv.in_selection") }}</button></form>
+      {% else %}
+      <form method="post" action="/athletes/{{ a.id }}/csv-selection">{{ csrf() }}<button class="btn btn-ghost w-full" type="submit" data-csv-add>{{ icon("plus", "size-4") }}{{ _("athletes.csv.add") }}</button></form>
+      {% endif %}
+      {% if basket_count %}
+      <a class="btn btn-secondary w-full" href="/athletes/csv" data-csv-selection>{{ icon("table", "size-4") }}{{ _("athletes.csv.selection_count", count=basket_count) }}</a>
+      {% endif %}
+      {% endif %}
     </div>
 
     {% if v.consent_missing or v.emergency_missing %}
@@ -66,7 +84,7 @@
     <header class="animate-rise">
       <p class="text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("athletes.entity") }}{% if a.joined_date %} · {{ _("athletes.profile.since", date=fmt_date(a.joined_date)) }}{% endif %}</p>
       <h1 class="mt-1 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-        <span class="text-gradient">{{ a.last_name }}</span> {{ a.first_name }}{% if a.patronymic %} <span class="text-ink-500 dark:text-ink-400">{{ a.patronymic }}</span>{% endif %}
+        <span class="text-gradient">{{ a.last_name }}</span> {{ a.first_name }}{% if a.patronymic %} <span class="text-ink-500 dark:text-ink-400">{{ a.patronymic }}</span>{% endif %}{{ copy_btn(a.full_name, _("athletes.copy.full_name")) }}
       </h1>
       {% if a.nickname %}<p class="mt-1 text-lg text-ink-500 dark:text-ink-400">«{{ a.nickname }}»</p>{% endif %}
       <div class="mt-3 flex flex-wrap gap-1.5">
@@ -124,11 +142,11 @@
         <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
           <div class="min-w-0">
             <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.phone") }}</dt>
-            <dd class="mt-0.5 tabular-nums">{% if a.phone %}<a class="text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ a.phone }}">{{ v.phone }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            <dd class="mt-0.5 tabular-nums">{% if a.phone %}<span class="flex items-center"><a class="text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ a.phone }}">{{ v.phone }}</a>{{ copy_btn(a.phone, _("athletes.field.phone")) }}</span>{{ messengers(a.phone) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
           </div>
           <div class="min-w-0">
             <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.email") }}</dt>
-            <dd class="mt-0.5 truncate">{% if a.email %}<a class="text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            <dd class="mt-0.5 flex min-w-0 items-center">{% if a.email %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{{ copy_btn(a.email, _("athletes.field.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
           </div>
           <div class="col-span-2">{{ kv(_("athletes.field.address"), a.address) }}</div>
         </dl>
@@ -143,7 +161,7 @@
           {{ kv(_("athletes.field.emergency_relationship"), a.emergency_relationship) }}
           <div class="min-w-0">
             <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.emergency_phone") }}</dt>
-            <dd class="mt-0.5 tabular-nums">{% if a.emergency_phone %}<a class="text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ a.emergency_phone }}">{{ v.emergency_phone }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            <dd class="mt-0.5 tabular-nums">{% if a.emergency_phone %}<span class="flex items-center"><a class="text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ a.emergency_phone }}">{{ v.emergency_phone }}</a>{{ copy_btn(a.emergency_phone, _("athletes.field.emergency_phone")) }}</span>{{ messengers(a.emergency_phone) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
           </div>
         </dl>
       </section>

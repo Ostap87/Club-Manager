@@ -28,6 +28,7 @@ from app.core.storage.images import CropBox
 from app.core.ui import hidden_ui, module_hidden
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
+from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import line_chart
 from app.modules.athletes.domain import (
     AGE_GROUPS,
@@ -566,6 +567,7 @@ def athlete_profile(
         header_badges=_header_badges(db, ctx, perms, a),
         timeline=_timeline(db, ctx, perms, a, page.t, weights),
         today=today.isoformat(),
+        **basket_state(db, ctx, perms, a.id),
     )
 
 
