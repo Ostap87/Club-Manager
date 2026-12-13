@@ -130,6 +130,10 @@ Planned for v1.0.0:
 
 ### Fixed
 
+- Permission matrix and the cloud "sync now" button answered 500 although the change
+  was saved: the Ukrainian toast text was written unescaped into a response header.
+- Athlete profile: text in the membership card overlapped (status badge and price over
+  the dates).
 - Mail: the buttons on an open message ("Позначити", "Позначити непрочитаним",
   "В архів", "У кошик") and "Перевірити з'єднання" answered "Сесія застаріла" (403):
   their forms were rendered without the CSRF token.
