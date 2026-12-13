@@ -31,12 +31,18 @@
 </a>
 {% endif %}
 {% endmacro %}{% block body %}
+{# A module may install the ``quick_search`` template global (the athletes module does):
+   a search box for the top bar and its dialog. #}
+{% set qs_button = quick_search("button") if quick_search is defined else "" %}
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
   <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-white/60 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden dark:border-white/8 dark:bg-surface-900/75">
     <button type="button" class="btn-icon" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}">{{ icon("menu") }}</button>
     <span class="font-semibold">{{ club.name if club else _("app.name") }}</span>
-    <div class="ml-auto flex items-center">{{ topbar_items() }}</div>
+    <div class="ml-auto flex items-center">
+      {% if qs_button %}<button type="button" class="btn-icon" data-quick-search-open aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>{% endif %}
+      {{ topbar_items() }}
+    </div>
   </header>
 
   {# Sidebar #}
@@ -92,8 +98,11 @@
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {# Desktop: notifications and the settings gear in the top right corner. #}
-      {% if topbar or gear %}
-      <div class="-mt-2 mb-1 hidden items-center justify-end gap-1 lg:flex" data-topbar-row data-no-print>{{ topbar_items() }}</div>
+      {% if topbar or gear or qs_button %}
+      <div class="-mt-2 mb-2 hidden items-center gap-1 lg:flex" data-topbar-row data-no-print>
+        {{ qs_button }}
+        <div class="ml-auto flex items-center gap-1">{{ topbar_items() }}</div>
+      </div>
       {% endif %}
       {% block header %}
       <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -111,4 +120,5 @@
     </div>
   </main>
 </div>
+{% if qs_button %}{{ quick_search("dialog") }}{% endif %}
 {% endblock %}

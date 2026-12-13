@@ -427,11 +427,17 @@ class Page:
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
             "ui_hidden": frozenset(),
+            "enabled_modules": frozenset(),
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
             ctx["perms"] = perms
             ctx["ui_hidden"] = hidden_ui(self.db, actor)
+            if actor.club_id is not None:
+                access = ModuleAccess(self.db, actor.club_id)
+                ctx["enabled_modules"] = frozenset(
+                    m.name for m in registry.all() if access.is_enabled(m.name, actor.role)
+                )
             ctx["club"] = self.db.get(Club, self.auth.session.club_id)
             ctx["nav"] = build_nav(
                 self.db,

@@ -237,6 +237,44 @@
     if (bar) showTab(bar, btn.dataset.tab, true);
   });
 
+  // ---- Quick search: <dialog id="quick-search">, opened by [data-quick-search-open] or
+  // Ctrl+K (Cmd+K). e.code, not e.key: the shortcut must work in a Cyrillic layout too.
+  function quickSearch() { return document.getElementById("quick-search"); }
+  function openQuickSearch() {
+    var dlg = quickSearch();
+    if (!dlg || dlg.open) return;
+    dlg.showModal();
+    var input = dlg.querySelector("input");
+    if (input) { input.focus(); input.select(); }
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-quick-search-open]")) { openQuickSearch(); return; }
+    var dlg = quickSearch();
+    if (dlg && e.target === dlg) dlg.close();  // a click on the backdrop
+  });
+  document.addEventListener("keydown", function (e) {
+    var dlg = quickSearch();
+    if (!dlg) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK") {
+      e.preventDefault();
+      openQuickSearch();
+      return;
+    }
+    if (!dlg.open) return;
+    var items = Array.prototype.slice.call(dlg.querySelectorAll("[data-quick-item]"));
+    if (!items.length) return;
+    var at = items.findIndex(function (el) { return el.classList.contains("quick-item-active"); });
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      var next = e.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+      items.forEach(function (el, i) { el.classList.toggle("quick-item-active", i === next); });
+      items[next].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && e.target.tagName === "INPUT") {
+      e.preventDefault();
+      items[at < 0 ? 0 : at].click();
+    }
+  });
+
   // ---- Menu groups: <details data-nav-group="key"> ----------------------------------------
   // The open groups go into a cookie, so the server renders the menu already in the
   // state the user left it (no jump after the page loads).
