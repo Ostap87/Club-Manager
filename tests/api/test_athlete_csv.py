@@ -145,3 +145,29 @@ def test_selection_collects_athletes_from_profiles(
     assert r.status_code == 422
     admin_client.put(f"/api/v1/athletes/selection/{first}")
     assert admin_client.delete("/api/v1/athletes/selection").json()["count"] == 0
+
+
+def test_consent_for_adults_and_the_printable_form(
+    admin_client: TestClient, coach_client: TestClient, db: Session
+) -> None:
+    """One consent for records and publications: adults can record it too, and the form
+    is printed with the athlete (and for a minor the guardian) filled in."""
+    adult = athlete(admin_client, "Дорослий", None, first="Андрій")
+    assert 'name="consent_given"' in admin_client.get(f"/athletes/{adult}/edit").text
+    r = admin_client.patch(f"/api/v1/athletes/{adult}", json={"consent_given": True})
+    assert r.status_code == 200 and r.json()["consent_given"] is True, r.text
+    page = admin_client.get(f"/athletes/{adult}").text
+    assert "data-consent-form" in page and "Згоду зафіксовано" in page
+    form = admin_client.get(f"/athletes/{adult}/consent-form")
+    assert form.status_code == 200 and "Дорослий Андрій" in form.text
+    assert "Я, спортсмен, зазначений вище," in form.text and "публікацію імені" in form.text
+
+    minor = athlete(admin_client, "Малий", None)
+    a = contact(db, minor)
+    a.birth_date = a.birth_date.replace(year=2015)
+    a.emergency_relationship = "мати"
+    db.commit()
+    form = admin_client.get(f"/athletes/{minor}/consent-form").text
+    assert "Я, Мама, законний представник (мати)" in form
+    # Documents are hidden from a coach by default: no form either.
+    assert coach_client.get(f"/athletes/{minor}/consent-form").status_code == 403

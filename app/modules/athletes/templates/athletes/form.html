@@ -199,9 +199,9 @@
     <div class="alert alert-warning" x-show="minor" x-cloak>{{ icon("alert") }}<p>{{ _("athletes.form.minor_needs_contacts") }}</p></div>
     {% endif %}
 
-    {# ---------------- Guardian consent (minors) ---------------- #}
+    {# ---------------- Consent (for a minor, the guardian's) ---------------- #}
     {% if g_docs != "deny" %}
-    <section class="card p-5" aria-labelledby="g-docs" x-show="minor || {{ 'true' if v.get('consent_given') else 'false' }}" x-cloak>
+    <section class="card p-5" aria-labelledby="g-docs">
       <h2 id="g-docs" class="card-title mb-1">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}{{ group_badge("athlete.documents") }}</h2>
       <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.form.consent_hint") }}</p>
       <div class="grid items-start gap-4 sm:grid-cols-3">

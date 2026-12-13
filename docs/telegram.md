@@ -139,7 +139,11 @@ so itself. E-mail is written from the "Пошта" section of the profile.
 ## Consent
 
 Names, photos and results go into channels and groups only for athletes with **consent**
-(`consent_given` on the athlete; for a minor, the guardian's consent). This applies to:
+(`consent_given` on the athlete). There is one consent for the club's records and for
+publications; for a minor the guardian signs it. It can be recorded for adults too
+(athlete card → "Згода"). The profile prints a form with the athlete filled in ("Бланк
+згоди", `/athletes/{id}/consent-form`); its text is a sample to check with a lawyer.
+This applies to:
 
 - the "Results" template;
 - the team roster and departure templates;

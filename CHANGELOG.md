@@ -39,6 +39,10 @@ Planned for v1.0.0:
 
 ### Added
 
+- Consent: one consent covers the club's records and publications. It can now be
+  recorded for adult athletes too (before, the fields appeared for minors only, so adults
+  never appeared in Telegram posts). The profile prints a consent form with the athlete
+  filled in ("Бланк згоди"); for a minor it names the guardian.
 - Athlete profile: a "copy" button next to every value (phone, e-mail, document numbers,
   the whole name at once); links that open a chat with the phone number in the user's
   own Telegram or Viber; a Telegram section that shows whether the athlete or the

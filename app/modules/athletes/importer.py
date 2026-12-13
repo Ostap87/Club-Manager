@@ -43,6 +43,7 @@ ALIASES: dict[str, str] = {
     "joined": "joined_date",
     "weight_class": "weight_class_target",
     "consent": "consent_given",
+    "Згода батьків": "consent_given",  # the label before the consent became one for all
     "name": FULL_NAME,
 }
 # Field whose label key differs from ``athletes.field.<field>``.
