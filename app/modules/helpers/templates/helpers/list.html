@@ -34,9 +34,14 @@
     </form>
   </div>
   {% if helpers %}
-  <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-    {% for h in helpers %}{{ helper_card(h, fmt_phone) }}{% endfor %}
+  {% for org, people in groups %}
+  <div class="space-y-3" data-org-group>
+    {% if groups|length > 1 or org %}<h3 class="flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("map-pin" if org else "users", "size-4") }}{{ org or _("helpers.group.none") }}<span class="badge badge-muted tabular-nums">{{ people|length }}</span></h3>{% endif %}
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {% for h in people %}{{ helper_card(h, fmt_phone) }}{% endfor %}
+    </div>
   </div>
+  {% endfor %}
   {% else %}
   <div class="card empty-state">{{ icon("user-plus") }}
     <p>{{ _("helpers.empty_archived" if archived else ("helpers.empty_filtered" if q or area else "helpers.empty")) }}</p>

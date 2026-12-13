@@ -21,6 +21,11 @@
       {{ input("first_name", _("helpers.field.first_name"), v.get("first_name"), errors=errors, required=True, maxlength=100, autocomplete="off") }}
       {{ input("last_name", _("helpers.field.last_name"), v.get("last_name"), errors=errors, maxlength=100, autocomplete="off") }}
     </div>
+    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+      {{ input("organization", _("helpers.field.organization"), v.get("organization"), errors=errors, maxlength=200, autocomplete="off", hint=_("helpers.hint.organization")) }}
+      {{ input("position", _("helpers.field.position"), v.get("position"), errors=errors, maxlength=150, autocomplete="off", hint=_("helpers.hint.position")) }}
+      <div class="sm:col-span-2">{{ input("place", _("helpers.field.place"), v.get("place"), errors=errors, maxlength=300, autocomplete="off") }}</div>
+    </div>
     <label class="mt-4 flex items-center gap-2 text-sm">
       <input type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
       {{ _("helpers.field.is_active") }}

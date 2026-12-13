@@ -1,7 +1,8 @@
-"""Helpers module ("Помічники"): each user's private list of people who help the coach or
-the club (competition organisation, transport, purchases, orders, media, finance...).
+"""Contacts module (internal name ``helpers``): each user's private list of people who
+help the coach or the club (competition organisation, transport, purchases, media...) and
+of outside contacts such as the IT administrator or the security of a venue.
 Only the owner sees their list; they may share it with chosen users of the club at the
-read or write level. A helper may be linked to an athlete, who then gets a "Помічник"
+read or write level. A helper may be linked to an athlete, who then gets a
 badge visible only to users who can see that entry."""
 
 from pathlib import Path

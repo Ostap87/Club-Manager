@@ -17,9 +17,15 @@ class HelperIn(BaseModel):
     email: str | None = None
     areas: list[str] | None = Field(
         default=None,
-        description="Codes: competitions, transport, purchases, orders, media, finance, other",
+        description=(
+            "Codes: competitions, transport, purchases, orders, media, finance, venue, it, "
+            "security, medical, other"
+        ),
     )
     notes: str | None = None
+    organization: str | None = Field(default=None, description="Venue or company")
+    position: str | None = Field(default=None, description="What the person is responsible for")
+    place: str | None = Field(default=None, description="Address or room")
     is_active: bool | None = None
     athlete_id: str | None = Field(default=None, description="Athlete of the same club")
 
@@ -41,6 +47,9 @@ class HelperOut(BaseModel):
     email: str | None
     areas: list[str]
     notes: str | None
+    organization: str | None = None
+    position: str | None = None
+    place: str | None = None
     is_active: bool
     athlete_id: str | None
     archived: bool

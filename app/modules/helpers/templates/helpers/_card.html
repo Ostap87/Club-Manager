@@ -6,6 +6,7 @@
     <span class="avatar">{{ h.initials or "?" }}</span>
     <div class="min-w-0 flex-1">
       <a href="/helpers/{{ h.id }}" class="block truncate text-base font-semibold hover:underline">{{ h.full_name }}</a>
+      {% if h.position %}<p class="truncate text-sm text-ink-600 dark:text-ink-300" data-position>{{ h.position }}</p>{% endif %}
       <div class="mt-1 flex flex-wrap items-center gap-1.5">
         {% if h.deleted_at %}<span class="badge badge-danger">{{ _("helpers.archived") }}</span>
         {% elif not h.is_active %}<span class="badge badge-muted">{{ _("helpers.inactive") }}</span>{% endif %}
@@ -13,6 +14,7 @@
       </div>
     </div>
   </div>
+  {% if h.place %}<p class="flex items-start gap-1.5 text-sm text-ink-500 dark:text-ink-400">{{ icon("map-pin", "size-4 mt-0.5 shrink-0") }}<span class="min-w-0 break-words">{{ h.place }}</span></p>{% endif %}
   {% if h.areas %}
   <ul class="flex flex-wrap gap-1.5" aria-label="{{ _('helpers.field.areas') }}">
     {% for a in h.areas %}<li class="chip chip-slate">{{ _("helpers.area." ~ a) }}</li>{% endfor %}

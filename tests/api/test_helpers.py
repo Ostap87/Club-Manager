@@ -253,8 +253,61 @@ def test_athlete_badge_only_for_viewers_with_access(clients: dict[str, TestClien
     assert r.status_code == 422 and r.json()["errors"]["athlete_id"] == "helpers.error.athlete"
 
     _helper(owner, athlete_id=athlete_id)
-    marker = 'title="Ця людина є у вашому списку помічників'
+    marker = 'title="Ця людина є у вашому списку контактів'
     assert marker in owner.get(f"/athletes/{athlete_id}").text
     assert marker not in other.get(f"/athletes/{athlete_id}").text
     _share(owner, _user_id(other), "read")
     assert marker in other.get(f"/athletes/{athlete_id}").text
+
+
+def test_outside_contacts_are_grouped_by_organization(
+    clients: dict[str, TestClient], db: Session
+) -> None:
+    """People who have nothing to do with the club, but are the ones to call about a
+    venue: organization, position and place; grouped and searchable; private in audit."""
+    c = clients["coach"]
+    people = [
+        {
+            "first_name": "Олег",
+            "organization": "СК Олімп",
+            "position": "ІТ-адміністратор",
+            "place": "вул. Спортивна, 1",
+            "areas": ["it", "venue"],
+        },
+        {
+            "first_name": "Ірина",
+            "organization": "СК Олімп",
+            "position": "Начальник охорони",
+            "areas": ["security"],
+        },
+        {"first_name": "Тарас", "areas": ["transport"]},
+    ]
+    for body in people:
+        r = c.post("/api/v1/helpers", json=body)
+        assert r.status_code == 201, r.text
+    first = c.get("/api/v1/helpers").json()
+    oleg = next(h for h in first if h["first_name"] == "Олег")
+    assert (oleg["organization"], oleg["position"], oleg["place"]) == (
+        "СК Олімп",
+        "ІТ-адміністратор",
+        "вул. Спортивна, 1",
+    )
+    assert oleg["areas"] == ["venue", "it"]
+    page = c.get("/helpers").text
+    assert page.count("data-org-group") == 2
+    assert "Без організації" in page and "СК Олімп" in page and "Начальник охорони" in page
+    assert page.index("Без організації") < page.index("СК Олімп")
+    found = c.get("/helpers?q=охорон").text
+    assert "Ірина" in found and "Олег" not in found and "Тарас" not in found
+    assert "Олег" in c.get("/helpers?q=олімп&area=it").text
+    assert "ІТ-адміністратор · СК Олімп" in c.get(f"/helpers/{oleg['id']}").text
+    csv = c.get("/helpers/export.csv").content.decode("utf-8-sig")
+    assert "Організація / заклад" in csv and "СК Олімп;ІТ-адміністратор;вул. Спортивна, 1" in csv
+    # Nobody else sees them, and the audit keeps no values.
+    assert clients["admin"].get(f"/api/v1/helpers/{oleg['id']}").status_code == 404
+    logged = " ".join(
+        str(x)
+        for row in db.scalars(select(AuditLog).where(AuditLog.entity_type == "helper"))
+        for x in (row.summary, row.changes)
+    )
+    assert "Олімп" not in logged and "охорони" not in logged
