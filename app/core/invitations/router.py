@@ -141,7 +141,7 @@ def _form(
         club_name=club.name if club else "",
         signed_in=signed_in,
         errors=errors or {},
-        form=values or {"display_name": inv.display_name or "", "username": ""},
+        form=values or {"display_name": inv.display_name or "", "username": "", "email": ""},
     )
     response.headers.update(PRIVATE)
     return response
@@ -169,6 +169,7 @@ def invite_accept(
     display_name: Annotated[str, Form(max_length=200)] = "",
     password: Annotated[str, Form(max_length=1024)] = "",
     password2: Annotated[str, Form(max_length=1024)] = "",
+    email: Annotated[str, Form(max_length=300)] = "",
 ) -> Response:
     svc = InvitationService(db, settings)
     inv, state = svc.lookup(token)
@@ -176,7 +177,7 @@ def invite_accept(
         return _gone(page, state)
     if auth is not None:  # somebody else's session in this browser: sign out first
         return _form(page, db, inv, token, signed_in=True)
-    values = {"display_name": display_name, "username": username}
+    values = {"display_name": display_name, "username": username, "email": email}
     if password != password2:
         return _form(
             page, db, inv, token, errors={"password2": "auth.password.mismatch"}, values=values
@@ -189,6 +190,7 @@ def invite_accept(
             password=password,
             ip=client_ip(request),
             user_agent=request.headers.get("user-agent", ""),
+            email=email,
         )
     except InvitationGone as e:
         return _gone(page, e.state)
@@ -247,6 +249,7 @@ class AcceptIn(BaseModel):
     username: str = Field(max_length=64)
     display_name: str = Field(max_length=200)
     password: str = Field(max_length=1024)
+    email: str | None = Field(default=None, max_length=300)
 
 
 class AcceptedOut(BaseModel):
@@ -365,6 +368,7 @@ def api_invitation_accept(
             password=body.password,
             ip=client_ip(request),
             user_agent=request.headers.get("user-agent", ""),
+            email=body.email,
         )
     except InvitationGone as e:
         raise HTTPException(404 if e.state == "missing" else 410, detail={"state": e.state}) from e

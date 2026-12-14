@@ -19,6 +19,7 @@ class MeOut(BaseModel):
     id: str
     username: str
     display_name: str
+    email: str | None = None
     role: str
     club: ClubOut
     must_change_password: bool

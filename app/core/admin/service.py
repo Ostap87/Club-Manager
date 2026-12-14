@@ -177,6 +177,26 @@ class UserAdminService:
         record(self.db, "password_reset", "user", row.user.id)
         self.db.commit()
 
+    def set_email(self, user_id: str, raw: str | None) -> str | None:
+        """Set the account's e-mail address. Returns the previous address when it changed
+        (the caller tells it), otherwise None. A super-admin's address is changed only by
+        a super-admin: the address is where a password reset link goes."""
+        from app.core.auth.email import InvalidEmail, normalize_email
+
+        row = self.get(user_id)
+        try:
+            email = normalize_email(raw)
+        except InvalidEmail as e:
+            raise ValidationFailed({"email": "auth.email.invalid"}) from e
+        if email == row.user.email:
+            return None
+        if row.user.is_superadmin and not self.actor.is_superadmin:
+            raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        old = row.user.email
+        row.user.email = email
+        self.db.commit()
+        return old
+
     def session_count(self, user_id: str) -> int:
         return len(AuthService(self.db, self.settings).sessions(user_id))
 
