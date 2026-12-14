@@ -29,10 +29,10 @@
   "teams.next_leg": "Наступний етап",
   "teams.deleted": "Видалено",
   "teams.delete": "Видалити команду",
-  "teams.delete_confirm": "Видалити команду? Адміністратор зможе її відновити.",
+  "teams.delete_confirm": "Видалити команду? Відновити її можна з кошика в адмініструванні.",
   "teams.restore": "Відновити",
   "teams.remove": "Прибрати",
-  "teams.remove_confirm": "Прибрати запис? Адміністратор зможе його відновити.",
+  "teams.remove_confirm": "Прибрати запис? Відновити його можна з кошика в адмініструванні.",
   "teams.save": "Зберегти",
   "teams.cancel": "Скасувати",
   "teams.back": "До списку команд",
@@ -197,5 +197,9 @@
   "teams.error.url": "Потрібне посилання, що починається з http:// або https://",
   "teams.error.no_athletes": "Оберіть хоча б одного спортсмена",
   "teams.error.staff_person": "Оберіть користувача або вкажіть ім'я",
-  "teams.error.invalid": "Перевірте введені дані"
+  "teams.error.invalid": "Перевірте введені дані",
+  "teams.trash.team": "Команда на змагання",
+  "teams.trash.member": "Учасник команди",
+  "teams.trash.staff": "Тренер або супровід команди",
+  "teams.trash.leg": "Етап поїздки"
 }

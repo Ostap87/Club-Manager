@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.sport.reports import EXTENSION
@@ -14,6 +15,7 @@ from app.modules.sport.router import api, profile_context, web
 from app.modules.sport.seed import seed
 from app.modules.sport.service import MEMBERSHIP, REFERENCE, federation_label, membership_service
 from app.modules.sport.sheet import SHEET
+from app.modules.sport.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -42,6 +44,7 @@ module = ModuleSpec(
     models="app.modules.sport.models",
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(

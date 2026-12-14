@@ -6,7 +6,7 @@
   "insurance.entity.insurance_policy": "Страховий поліс",
   "insurance.empty": "Страхових полісів ще немає",
   "insurance.add": "Додати поліс",
-  "insurance.delete_confirm": "Видалити цей поліс? Адміністратор зможе його відновити.",
+  "insurance.delete_confirm": "Видалити цей поліс? Відновити його можна з кошика в адмініструванні.",
   "insurance.current": "Чинний поліс",
   "insurance.history": "Усі поліси",
   "insurance.general": "Загальний",
@@ -71,5 +71,6 @@
   "insurance.sheet.for_tournament": "Страховка на турнір",
   "insurance.page.empty_hint": "Страховий поліс додається в профілі спортсмена, на вкладці «Здоров'я й документи».",
   "insurance.portal.title": "Страхування",
-  "insurance.portal.until": "до {date}"
+  "insurance.portal.until": "до {date}",
+  "insurance.trash.policy": "Страховий поліс"
 }

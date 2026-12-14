@@ -12,6 +12,7 @@ from app.core.modules.registry import (
     UiElement,
 )
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
 from app.modules.membership import widgets
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
@@ -22,6 +23,7 @@ from app.modules.membership.reports import EXTENSION
 from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
 from app.modules.membership.seed import seed
 from app.modules.membership.service import MEMBERSHIP, PAYMENT
+from app.modules.membership.trash import KINDS as TRASH_KINDS
 
 __all__ = ["MembershipExpiring", "PaymentRecorded", "daily_check", "module"]
 
@@ -79,6 +81,7 @@ module = ModuleSpec(
     models="app.modules.membership.models",
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         JOB_EXTENSION_POINT: [
             ScheduledJob(

@@ -45,7 +45,7 @@
   "attendance.session.no_marks": "Відміток немає.",
   "attendance.session.info": "Тренування",
   "attendance.session.danger": "Небезпечна зона",
-  "attendance.session.delete_confirm": "Видалити це тренування? Адміністратор зможе його відновити.",
+  "attendance.session.delete_confirm": "Видалити це тренування? Відновити його можна з кошика в адмініструванні.",
 
   "attendance.profile.title": "Відвідуваність",
   "attendance.profile.present": "Відвідав",
@@ -105,5 +105,6 @@
   "attendance.portal.title": "Відвідуваність",
   "attendance.portal.present": "Тренувань за {months} місяці",
   "attendance.portal.rate": "Відвідано",
-  "attendance.portal.last": "Останнє тренування"
+  "attendance.portal.last": "Останнє тренування",
+  "attendance.trash.session": "Тренування"
 }

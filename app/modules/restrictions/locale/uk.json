@@ -27,7 +27,7 @@
   "restrictions.close": "Повернувся до тренувань",
   "restrictions.close_confirm": "Зняти обмеження сьогоднішньою датою?",
   "restrictions.reopen": "Скасувати повернення",
-  "restrictions.delete_confirm": "Видалити цей запис?",
+  "restrictions.delete_confirm": "Видалити цей запис? Відновити його можна з кошика в адмініструванні.",
 
   "restrictions.flash.saved": "Збережено",
   "restrictions.flash.deleted": "Запис видалено",
@@ -42,5 +42,6 @@
   "restrictions.home.today": "Травми й обмеження",
   "restrictions.portal.title": "Травми та обмеження",
   "restrictions.portal.since": "з {date}",
-  "restrictions.portal.until": "до {date}"
+  "restrictions.portal.until": "до {date}",
+  "restrictions.trash.restriction": "Травма / обмеження"
 }

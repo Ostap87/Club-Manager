@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
     HEADER_BADGES,
@@ -34,6 +35,7 @@ from app.modules.restrictions.service import (
     list_flags,
     restriction_service,
 )
+from app.modules.restrictions.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -71,6 +73,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         "change.handler": [
             RecordChangeHandler(

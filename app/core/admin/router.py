@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core import ui
-from app.core.admin import backups
+from app.core.admin import backups, trash
 from app.core.admin.service import (
     AuditFilter,
     AuditQueryService,
@@ -703,6 +703,11 @@ def api_audit(
 
 web.include_router(backups.web)
 api.include_router(backups.api)
+
+# ---- trash (routes live in app/core/admin/trash.py) -------------------------------------
+
+web.include_router(trash.web)
+api.include_router(trash.api)
 
 
 # ---- interface visibility (Settings -> Interface) -------------------------------

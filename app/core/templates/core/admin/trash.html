@@ -1,0 +1,60 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("trash.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trash.hint") }}</p>
+
+{% if not total %}
+<div class="card empty-state" data-trash-empty>{{ _("trash.empty") }}</div>
+{% else %}
+<nav class="mb-4 flex flex-wrap gap-2" aria-label="{{ _('trash.kinds') }}" data-trash-kinds>
+  <a href="/admin/trash" class="pill{% if not current %} pill-active{% endif %}"{% if not current %} aria-current="page"{% endif %}>{{ _("trash.all") }} <span class="tabular-nums opacity-70">{{ total }}</span></a>
+  {% for k in kinds %}
+  <a href="/admin/trash?kind={{ k.key }}" class="pill{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
+  {% endfor %}
+</nav>
+
+<div class="card overflow-x-auto">
+  <table class="table" data-trash-list>
+    <thead>
+      <tr>
+        <th scope="col">{{ _("trash.col.kind") }}</th>
+        <th scope="col">{{ _("trash.col.title") }}</th>
+        <th scope="col">{{ _("trash.col.deleted_at") }}</th>
+        <th scope="col">{{ _("trash.col.deleted_by") }}</th>
+        <th scope="col"><span class="sr-only">{{ _("common.actions") }}</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr data-trash-item="{{ item.kind.key }}">
+        <td class="whitespace-nowrap text-ink-500 dark:text-ink-400">{{ _(item.kind.label_key) }}</td>
+        <th scope="row" class="font-medium">
+          {{ item.title }}
+          {% if item.blocked_by %}
+          <span class="mt-0.5 block text-xs font-normal text-amber-700 dark:text-amber-300">{{ _("trash.blocked", what=_(item.blocked_by)) }}</span>
+          {% endif %}
+        </th>
+        <td class="whitespace-nowrap tabular-nums">{{ fmt_dt(item.deleted_at) }}</td>
+        <td>{{ item.deleted_by or _("trash.nobody") }}</td>
+        <td class="text-right">
+          {% if not item.blocked_by %}
+          <form method="post" action="/admin/trash/{{ item.kind.key }}/{{ item.id }}/restore" class="inline">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if items|length >= page_size %}
+<p class="mt-3 text-sm text-ink-500 dark:text-ink-400">{{ _("trash.more") }}</p>
+{% endif %}
+{% endif %}
+{% endblock %}
