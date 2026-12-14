@@ -162,11 +162,16 @@ def user_update(
     role: Annotated[str, Form()] = "",
     is_active: Annotated[bool, Form()] = False,
     email: Annotated[str, Form(max_length=300)] = "",
+    email_field: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     svc = UserAdminService(db, actor, settings)
     try:
+        # The address is checked first and saved in the same commit as the rest: a
+        # mistyped address changes nothing. A form without the address field (the page
+        # marks it with "email_field") keeps the address; an empty field removes it.
+        old = svc.set_email(user_id, email, commit=False) if email_field else None
         svc.update(user_id, display_name=display_name, role=role, is_active=is_active)
-        _tell_old_address(db, settings, tasks, svc, user_id, svc.set_email(user_id, email))
+        _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
@@ -537,10 +542,11 @@ def api_user_update(
 ) -> UserOut:
     svc = UserAdminService(db, actor, settings)
     try:
-        svc.update(user_id, **body.model_dump(exclude={"email"}))
+        old = None
         if "email" in body.model_fields_set:
-            old = svc.set_email(user_id, body.email)
-            _tell_old_address(db, settings, tasks, svc, user_id, old)
+            old = svc.set_email(user_id, body.email, commit=False)
+        svc.update(user_id, **body.model_dump(exclude={"email"}))
+        _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:

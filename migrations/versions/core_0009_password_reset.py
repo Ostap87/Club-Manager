@@ -54,7 +54,6 @@ def downgrade() -> None:
     op.drop_index("ix_password_reset_user_created", table_name="password_reset")
     op.drop_table("password_reset")
     op.drop_index(op.f("ix_user_email"), table_name="user")
-    # Dropping a column of "user" needs a table rebuild on SQLite (and the cascade that
-    # comes with it): there the unused column stays.
-    if op.get_context().dialect.name != "sqlite":
-        op.drop_column("user", "email")
+    # A plain ALTER TABLE ... DROP COLUMN: SQLite 3.35+ does it in place, without the
+    # table rebuild (and its cascade) a batch operation on "user" would cause.
+    op.drop_column("user", "email")

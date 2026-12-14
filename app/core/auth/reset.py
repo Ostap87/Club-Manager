@@ -16,13 +16,14 @@ and the feature is hidden.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -34,7 +35,7 @@ from app.core.context import Actor, acting_as
 from app.core.db import utcnow
 from app.core.i18n import get_translator
 from app.core.mailer import mailer_for
-from app.core.models import Club, LoginAttempt, PasswordReset, User
+from app.core.models import Club, PasswordReset, User
 
 log = logging.getLogger("scm.auth")
 
@@ -78,6 +79,23 @@ class PasswordResetService:
         return any(
             mailer_for(self.db, self.settings, c) is not None
             for c in self.db.scalars(select(Club.id))
+        )
+
+    def _clubs(self, user: User) -> list[str]:
+        """The account's clubs in a stable order: the oldest club first."""
+        ids = [m.club_id for m in user.memberships]
+        return list(
+            self.db.scalars(
+                select(Club.id).where(Club.id.in_(ids)).order_by(Club.created_at, Club.id)
+            )
+        )
+
+    def _mail_club(self, user: User) -> str | None:
+        """The first of the account's clubs whose mail is set up: its letters go from
+        there and are audited there. None when none of them can send."""
+        return next(
+            (c for c in self._clubs(user) if mailer_for(self.db, self.settings, c) is not None),
+            None,
         )
 
     def link(self, token: str) -> str:
@@ -124,12 +142,12 @@ class PasswordResetService:
         letters: dict[tuple[str, str], _Letter] = {}
         made = False
         for user in users:
-            club_id = user.memberships[0].club_id
-            if not user.email or mailer_for(self.db, self.settings, club_id) is None:
+            club_id = self._mail_club(user)
+            if not user.email or club_id is None:
                 continue
             if self._count(user_id=user.id) >= self.settings.password_reset_per_account:
                 continue
-            self._cancel_open(user.id, now)
+            AuthService(self.db, self.settings).cancel_resets(user.id)
             token = secrets.token_urlsafe(32)
             self.db.add(
                 PasswordReset(
@@ -151,18 +169,14 @@ class PasswordResetService:
         self.db.commit()
         return [self._request_letter(letter, ip, now) for letter in letters.values()]
 
-    def _cancel_open(self, user_id: str, now: datetime) -> None:
-        self.db.execute(
-            update(PasswordReset)
-            .where(
-                PasswordReset.user_id == user_id,
-                PasswordReset.token_hash.is_not(None),
-                PasswordReset.used_at.is_(None),
-                PasswordReset.cancelled_at.is_(None),
-            )
-            .values(cancelled_at=now)
-            .execution_options(synchronize_session=False)
-        )
+    @staticmethod
+    def _shown_ip(ip: str) -> str:
+        """The address as written into a letter: only a real IP address, never text a
+        client could have put into a forwarded header."""
+        try:
+            return str(ipaddress.ip_address(ip))
+        except ValueError:
+            return "—"
 
     def _local_time(self, when: datetime) -> str:
         return _aware(when).astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
@@ -177,7 +191,9 @@ class PasswordResetService:
         lines = [
             t.gettext("auth.reset.mail.greeting"),
             "",
-            t.gettext("auth.reset.mail.asked", club=club, at=self._local_time(now), ip=ip),
+            t.gettext(
+                "auth.reset.mail.asked", club=club, at=self._local_time(now), ip=self._shown_ip(ip)
+            ),
             "",
         ]
         for username, token in letter.links:
@@ -252,18 +268,14 @@ class PasswordResetService:
         if claimed.rowcount != 1:  # type: ignore[attr-defined]
             self.db.rollback()
             return ["auth.reset.invalid"], None
-        club_id = user.memberships[0].club_id
+        club_id = self._mail_club(user) or self._clubs(user)[0]
         with acting_as(Actor(user.id, user.display_name, club_id, None, ip=ip)):
             user.password_hash = hash_password(new)
             user.must_change_password = False
-            AuthService(self.db, self.settings).revoke_all(user.id)
-            self._cancel_open(user.id, now)
-            # The lockout after wrong passwords ends for this login.
-            self.db.execute(
-                delete(LoginAttempt).where(
-                    LoginAttempt.username == user.username, LoginAttempt.success.is_(False)
-                )
-            )
+            auth = AuthService(self.db, self.settings)
+            auth.revoke_all(user.id)
+            auth.cancel_resets(user.id)
+            auth.clear_lockout(user.username)
             record(self.db, "password_reset_by_email", "user", user.id, club_id=club_id)
             self.db.commit()
         letter = None
@@ -279,7 +291,7 @@ class PasswordResetService:
                         club=club,
                         username=user.username,
                         at=self._local_time(now),
-                        ip=ip,
+                        ip=self._shown_ip(ip),
                     ),
                     "",
                     t.gettext("auth.reset.done_mail.not_you"),

@@ -342,7 +342,10 @@ def cmd_reset_password(settings: Settings, args: argparse.Namespace) -> None:
         password = generate_password()
         user.password_hash = hash_password(password)
         user.must_change_password = True
-        AuthService(db, settings).revoke_all(user.id)
+        auth = AuthService(db, settings)
+        auth.revoke_all(user.id)
+        auth.cancel_resets(user.id)
+        auth.clear_lockout(user.username)  # the locked-out administrator can sign in now
         club_id = user.memberships[0].club_id if user.memberships else None
         record(db, "password_reset", "user", user.id, summary="cli", club_id=club_id)
         db.commit()

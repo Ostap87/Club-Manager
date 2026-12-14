@@ -366,7 +366,13 @@ link to `/password/reset/<token>`: random, stored as a hash, valid for 30 minute
 (`SCM_PASSWORD_RESET_MINUTES`), usable once; a newer request cancels the older link. One
 letter per address lists every account with its own link. At most 3 requests per
 account and 10 per network address in an hour (`SCM_PASSWORD_RESET_PER_ACCOUNT`,
-`SCM_PASSWORD_RESET_PER_IP`); beyond that nothing is sent. A reset sets the new password
+`SCM_PASSWORD_RESET_PER_IP`); beyond that nothing is sent. Anybody who knows a login can
+ask for links to it: each request replaces the open link and three use up the hour, so
+an owner who gets several letters uses the newest one, or waits an hour. The only
+administrator who cannot wait uses `python -m app.cli reset-password` (below). A link
+stops working as soon as the password, the address or the account changes (also a
+temporary password set by an administrator, deactivation or deletion). A person in
+several clubs gets the letter from the oldest club whose mail is set up. A reset sets the new password
 (the usual rules), signs the account out on every device, clears the lockout after
 wrong passwords, is audited (`password_reset_by_email`) and is confirmed by a letter.
 Two-step sign-in stays on. The token is kept out of the access log and the `Referer`.
@@ -377,13 +383,17 @@ entered once by an administrator in Settings -> "Зв'язок" -> "Пошта �
 (`/admin/club-mail`): a provider preset (Gmail fills `smtp.gmail.com:587`, STARTTLS),
 the club's address, the app password and a sender name, plus "Надіслати пробний лист"
 to the administrator's own address. The password is write-only and stored encrypted
-with a key derived from the application secret. `SCM_NOTIFY_SMTP_*` on the server, when
+with a key derived from the application secret; a change of server, port, encryption or
+login needs it typed again, so it is never sent anywhere else. "Без шифрування (лише
+локальний сервер)" may be saved without a password: then the server is used without a
+login. `SCM_NOTIFY_SMTP_*` on the server, when
 set, wins and the page is read-only. Reminders by e-mail use the same settings
 ([docs/notifications.md](docs/notifications.md#e-mail-smtp)).
 
 Without mail, an administrator still sets a temporary password on the user's page, and
 `python -m app.cli reset-password --username NAME` gives a locked-out super-admin a
-temporary password (printed once, to be changed at the next sign-in; audited).
+temporary password (printed once, to be changed at the next sign-in; audited) and ends
+the lockout after wrong passwords.
 API: `POST /api/v1/auth/password/forgot`, `POST /api/v1/auth/password/reset`,
 `PUT /api/v1/auth/email`, `GET|PUT /api/v1/notifications/club-mail`.
 

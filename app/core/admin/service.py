@@ -144,6 +144,7 @@ class UserAdminService:
         membership.role = role
         if not is_active:
             AuthService(self.db, self.settings).revoke_all(row.user.id)
+            AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if demoting or not is_active:
             self._cancel_invitations(row.user.id)
         self.db.commit()
@@ -174,13 +175,16 @@ class UserAdminService:
         row.user.password_hash = hash_password(password)
         row.user.must_change_password = True
         AuthService(self.db, self.settings).revoke_all(row.user.id)
+        AuthService(self.db, self.settings).cancel_resets(row.user.id)
         record(self.db, "password_reset", "user", row.user.id)
         self.db.commit()
 
-    def set_email(self, user_id: str, raw: str | None) -> str | None:
+    def set_email(self, user_id: str, raw: str | None, *, commit: bool = True) -> str | None:
         """Set the account's e-mail address. Returns the previous address when it changed
         (the caller tells it), otherwise None. A super-admin's address is changed only by
-        a super-admin: the address is where a password reset link goes."""
+        a super-admin: the address is where a password reset link goes. With
+        ``commit=False`` the change waits for the caller's commit (the user form checks
+        the address before it saves anything else)."""
         from app.core.auth.email import InvalidEmail, normalize_email
 
         row = self.get(user_id)
@@ -194,7 +198,9 @@ class UserAdminService:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
         old = row.user.email
         row.user.email = email
-        self.db.commit()
+        AuthService(self.db, self.settings).cancel_resets(row.user.id)
+        if commit:
+            self.db.commit()
         return old
 
     def session_count(self, user_id: str) -> int:
@@ -221,6 +227,7 @@ class UserAdminService:
         row.user.deleted_at = utcnow()
         row.user.is_active = False
         AuthService(self.db, self.settings).revoke_all(row.user.id)
+        AuthService(self.db, self.settings).cancel_resets(row.user.id)
         self._cancel_invitations(row.user.id)
         self.db.commit()
 

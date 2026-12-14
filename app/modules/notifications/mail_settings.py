@@ -100,8 +100,22 @@ class ClubMailService:
         if len(password) > 256:
             errors["password"] = "validation.too_long"  # noqa: S105 - a message key
         row = self.row()
-        if not password and not (row and row.password_sealed):
-            errors["password"] = "notifications.mail.error.password"  # noqa: S105
+        # The stored password is kept only for the destination it was typed for: a new
+        # server, port, encryption or login needs it typed again, so it can never be sent
+        # somewhere else. A local server without encryption may need no password at all.
+        same_place = row is not None and (
+            row.host,
+            row.port,
+            row.security,
+            row.username or row.address,
+        ) == (host, port, security, username or address)
+        keep = not password and same_place and bool(row and row.password_sealed)
+        if not password and not keep and security != "none":
+            errors["password"] = (
+                "notifications.mail.error.password_again"
+                if row is not None and row.password_sealed
+                else "notifications.mail.error.password"
+            )
         if errors:
             raise ValidationFailed(errors)
         assert address is not None
@@ -116,6 +130,9 @@ class ClubMailService:
         row.username = username
         row.sender_name = sender
         row.is_active = True
+        if not password and not keep:
+            row.password_sealed = None
+            row.password_length = None
         if password:
             # App passwords are shown by Google in groups of four: spaces are not part of it.
             clean = password.replace(" ", "") if preset == "gmail" else password

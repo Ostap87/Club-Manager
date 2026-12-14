@@ -193,8 +193,8 @@ def send_mail(
     try:
         smtp = (factory or default_smtp)(c)
         try:
-            if c.username:
-                smtp.login(c.username, c.password or "")
+            if c.username and c.password:  # a local relay without a password: no AUTH
+                smtp.login(c.username, c.password)
             smtp.send_message(mail)
         finally:
             with contextlib.suppress(smtplib.SMTPException, OSError):

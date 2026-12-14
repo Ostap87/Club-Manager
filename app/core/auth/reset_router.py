@@ -27,6 +27,7 @@ from app.core.auth.reset import (
     email_changed_letter,
     send_letters,
 )
+from app.core.auth.service import AuthService
 from app.core.config import Settings
 from app.core.models import User
 from app.core.web.templating import Page, PageDep, redirect
@@ -130,6 +131,7 @@ def change_email(
     if email == old:
         return {}, None
     user.email = email
+    AuthService(db, settings).cancel_resets(user.id)
     db.commit()
     letter = None
     if old and PasswordResetService(db, settings).available():

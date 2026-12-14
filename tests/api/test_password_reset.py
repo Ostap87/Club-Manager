@@ -157,7 +157,7 @@ def test_link_works_once(app: FastAPI, admin_client: TestClient, db: Session, se
         to, subject, body = TEST_OUTBOX[0]
         assert to == "coach@example.com" and seed.club.name in subject
         (token,) = _links(body)
-        assert "testclient" in body  # who asked: the network address
+        assert "testclient" not in body  # not an IP address: never written into a letter
         page = guest.get(f"/password/reset/{token}")
         assert page.status_code == 200 and page.headers["referrer-policy"] == "no-referrer"
         assert "data-pw-rules" in page.text and "data-reset-invalid" not in page.text

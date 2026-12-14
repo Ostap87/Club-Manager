@@ -314,6 +314,9 @@ Hardening checklist:
 - SSH with keys only; automatic security updates for the OS.
 - Uvicorn trusts `X-Forwarded-For` from any peer (`FORWARDED_ALLOW_IPS=*`). That is
   safe only while port 8000 is not public; otherwise set it to the proxy's address.
+  The per-address limit of password reset requests relies on the proxy replacing
+  `X-Forwarded-For` with the real client address (Caddy does); a proxy that appends to
+  the header (some nginx and NAS set-ups) lets a client choose its own address there.
 - Copy backups off the VPS (e.g. a nightly `rsync`/`restic` of `data/backups/` to
   another location).
 
