@@ -59,7 +59,7 @@ RECORDS = {
     "team": "select id from team where deleted_at is null limit 1",
     "item": "select id from shop_item where deleted_at is null order by name limit 1",
     "membership": "select id from membership where deleted_at is null limit 1",
-    "change": "select id from change_request order by created_at desc limit 1",
+    "change": "select id from change_request order by rowid desc limit 1",
 }
 
 
@@ -91,7 +91,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("phone-home", "/", phone=True),
     Shot("admin-users", "/admin/users"),
     Shot("admin-permissions", "/admin/permissions"),
-    Shot("change-requests-detail", "/admin/changes/{change}"),
+    Shot("change-requests-detail", "/changes/{change}"),
     Shot("modules-interface-interface", "/admin/interface"),
     Shot("audit-list", "/admin/audit"),
     # ---- athletes ----
