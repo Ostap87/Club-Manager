@@ -56,6 +56,8 @@ ignore = ["B008", "S101", "RUF012"]
 # Ukrainian reference/demo data legitimately contains Cyrillic look-alikes.
 "app/modules/*/seed.py" = ["RUF001", "S311"]
 "app/modules/sport/service.py" = ["RUF001"]
+# Names of the made-up people in the pictures of the manual.
+"scripts/manual_shots.py" = ["RUF001"]
 # Ukrainian words that say "up to" / "over" in a weight class.
 "app/modules/competitions/weight.py" = ["RUF001"]
 

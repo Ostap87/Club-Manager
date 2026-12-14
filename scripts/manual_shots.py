@@ -1,0 +1,366 @@
+"""Take the pictures of the user manual, and optionally save the manual as a PDF.
+
+Starts a temporary copy of the application with demo data (nothing of a real club is
+touched), signs in and takes every picture of ``SHOTS`` into ``static/manual/uk/``.
+
+Usage:
+    python scripts/manual_shots.py                  # every picture
+    python scripts/manual_shots.py login home-admin # only these
+    python scripts/manual_shots.py --pdf manual.pdf # every picture, then the PDF
+    python scripts/manual_shots.py --only-pdf manual.pdf
+
+Needs the development dependencies (Playwright with Chromium) and the built style sheet
+(``python scripts/tailwind.py build``). See docs/manual.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "static" / "manual" / "uk"
+PASSWORD = "Manual-Shots-2026!"  # noqa: S105 - of a throw-away demo installation
+ADMIN = ("olena", "Олена Коваль")
+COACH = ("taras", "Тарас Мельник")
+CABINET = ("mama", "Ірина Шевченко")
+CLUB = "Garda"
+DESKTOP = {"width": 1280, "height": 800}
+PHONE = {"width": 390, "height": 844}
+
+# Addresses may name a record of the demo data: {athlete} is replaced by an id.
+RECORDS = {
+    "athlete": "select id from athlete where deleted_at is null order by sort_name limit 1",
+    # Somebody under 15: the cabinet of such an athlete belongs to a parent.
+    "child": "select id from athlete where deleted_at is null"
+    " and birth_date > date('now', '-13 years') order by sort_name limit 1",
+    "tournament": "select id from tournament where deleted_at is null order by starts_on desc limit 1",
+    "group": "select id from training_group where deleted_at is null order by name limit 1",
+    "team": "select id from team where deleted_at is null limit 1",
+    "item": "select id from shop_item where deleted_at is null order by name limit 1",
+    "membership": "select id from membership where deleted_at is null limit 1",
+    "change": "select id from change_request order by created_at desc limit 1",
+}
+
+
+@dataclass(frozen=True)
+class Shot:
+    """One picture: ``name``.webp of the page ``path`` as ``role`` sees it.
+
+    ``steps`` are done before the picture: ("click", selector), ("tap", selector),
+    ("fill", selector, text), ("wait", selector), ("hide", selector), ("scroll", selector).
+    ``clip`` cuts out one element (a CSS selector); ``full`` takes the whole page, not
+    only the window.
+    """
+
+    name: str
+    path: str
+    role: str = "admin"  # admin | coach | cabinet | guest
+    phone: bool = False
+    steps: tuple[tuple[str, ...], ...] = ()
+    clip: str = ""
+    full: bool = False
+    height: int = 0  # another window height, for a long page that is not taken whole
+
+
+SHOTS: tuple[Shot, ...] = (
+    # ---- core chapters ----
+    Shot("login", "/login", role="guest", height=640),
+    Shot("home-admin", "/"),
+    Shot("account", "/account/password", height=900),
+    Shot("phone-home", "/", phone=True),
+    Shot("admin-users", "/admin/users"),
+    Shot("admin-permissions", "/admin/permissions"),
+    Shot("change-requests-detail", "/admin/changes/{change}"),
+    Shot("modules-interface-interface", "/admin/interface"),
+    Shot("audit-list", "/admin/audit"),
+)
+
+
+# ---- a temporary installation with demo data ------------------------------------------------
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@contextmanager
+def demo_server(count: int) -> Iterator[tuple[str, Path]]:
+    with tempfile.TemporaryDirectory(prefix="scm-manual-", ignore_cleanup_errors=True) as tmp:
+        data = Path(tmp)
+        env = {
+            **os.environ,
+            "SCM_DATA_DIR": str(data),
+            "SCM_SECRET_KEY": "manual-" + "x" * 44,
+            "SCM_ENV": "dev",
+            "SCM_COOKIE_SECURE": "false",
+            "SCM_TOURS_AUTO": "false",
+            "SCM_BACKUP_ENABLED": "false",
+            "PYTHONIOENCODING": "utf-8",
+        }
+
+        def cli(*args: str, stdin: bytes | None = None) -> None:
+            subprocess.run(  # noqa: S603
+                [sys.executable, "-m", "app.cli", *args],
+                cwd=ROOT,
+                env=env,
+                input=stdin,
+                check=True,
+                capture_output=True,
+            )
+
+        cli("db", "upgrade")
+        cli(
+            "create-admin",
+            "--username",
+            ADMIN[0],
+            "--display-name",
+            ADMIN[1],
+            "--club-name",
+            CLUB,
+            "--password-stdin",
+            stdin=f"{PASSWORD}\n".encode(),
+        )
+        cli("seed-demo", "--count", str(count))
+        port = _free_port()
+        url = f"http://127.0.0.1:{port}"
+        proc = subprocess.Popen(  # noqa: S603
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "app.main:create_app",
+                "--factory",
+                "--port",
+                str(port),
+            ],
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            for _ in range(240):
+                try:
+                    with urllib.request.urlopen(f"{url}/healthz") as r:  # noqa: S310
+                        if r.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.25)
+            else:
+                raise RuntimeError("the demo server did not start")
+            yield url, data
+        finally:
+            proc.terminate()
+            proc.wait(timeout=15)
+
+
+def record_ids(data: Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    with sqlite3.connect(data / "scm.db") as db:
+        for key, query in RECORDS.items():
+            try:
+                row = db.execute(query).fetchone()
+            except sqlite3.Error:
+                row = None
+            if row:
+                found[key] = str(row[0])
+    return found
+
+
+# ---- people -----------------------------------------------------------------------------
+
+
+def sign_in(page: Any, username: str) -> None:
+    page.goto("/login")
+    page.fill("[name=username]", username)
+    page.fill("[name=password]", PASSWORD)
+    page.click("form button[type=submit]")
+    page.wait_for_load_state("networkidle")
+
+
+def api(page: Any, method: str, url: str, body: dict[str, Any] | None = None) -> Any:
+    token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    r = page.request.fetch(url, method=method, data=body, headers={"X-CSRF-Token": token})
+    if not r.ok:
+        raise RuntimeError(f"{method} {url}: {r.status} {r.text()[:300]}")
+    return r.json() if r.text() else None
+
+
+def join(browser: Any, base: str, link: str, username: str, name: str) -> None:
+    """Accept an invitation link in a browser of its own: the account exists after it."""
+    context = browser.new_context(base_url=base, locale="uk-UA")
+    page = context.new_page()
+    page.goto(link)
+    page.fill("[name=display_name]", name)
+    page.fill("[name=username]", username)
+    page.fill("[name=password]", PASSWORD)
+    page.fill("[name=password2]", PASSWORD)
+    page.click("form button[type=submit]")
+    page.wait_for_load_state("networkidle")
+    context.close()
+
+
+def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
+    """A coach with the usual rights, a parent's cabinet, and a change request from it,
+    so that the pictures of those pages have something to show."""
+    context = browser.new_context(base_url=base, locale="uk-UA")
+    admin = context.new_page()
+    sign_in(admin, ADMIN[0])
+    invitation = api(
+        admin,
+        "POST",
+        "/api/v1/admin/invitations",
+        {"role": "coach", "display_name": COACH[1], "preset": "coach"},
+    )
+    join(browser, base, invitation["url"], *COACH)
+    if "child" in ids:
+        invitation = api(
+            admin,
+            "POST",
+            f"/api/v1/athletes/{ids['child']}/account/invitations",
+            {"relation": "parent", "display_name": CABINET[1]},
+        )
+        join(browser, base, invitation["url"], *CABINET)
+    context.close()
+
+
+# ---- pictures ---------------------------------------------------------------------------
+
+
+def save_webp(png: bytes, path: Path) -> None:
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, "WEBP", quality=82, method=6)
+
+
+def take(page: Any, shot: Shot, ids: dict[str, str]) -> None:
+    try:
+        path = shot.path.format(**ids)
+    except KeyError as e:
+        raise RuntimeError(f"the demo data has no {e.args[0]}") from e
+    response = page.goto(path)
+    if response is None or response.status >= 400:
+        raise RuntimeError(f"{path} answered {response.status if response else 'nothing'}")
+    page.wait_for_load_state("networkidle")
+    for step in shot.steps:
+        kind, selector = step[0], step[1]
+        target = page.locator(selector).first
+        if kind == "click":
+            target.click()
+        elif kind == "tap":
+            target.tap()
+        elif kind == "fill":
+            target.fill(step[2])
+        elif kind == "wait":
+            target.wait_for()
+        elif kind == "scroll":
+            target.scroll_into_view_if_needed()
+        elif kind == "hide":
+            page.add_style_tag(content=f"{selector} {{ visibility: hidden !important; }}")
+        else:
+            raise RuntimeError(f"unknown step {kind}")
+        page.wait_for_timeout(250)
+    page.wait_for_timeout(350)  # fonts, pictures, the entrance animation
+    if shot.clip:
+        png = page.locator(shot.clip).first.screenshot()
+    else:
+        png = page.screenshot(full_page=shot.full)
+    save_webp(png, OUT / f"{shot.name}.webp")
+
+
+def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
+    from playwright.sync_api import sync_playwright
+
+    wanted = [s for s in SHOTS if not names or s.name in names]
+    unknown = set(names) - {s.name for s in SHOTS}
+    if unknown:
+        print(f"no such picture: {', '.join(sorted(unknown))}")
+        return 2
+    failed: list[str] = []
+    with demo_server(count) as (base, data), sync_playwright() as p:
+        browser = p.chromium.launch()
+        ids = record_ids(data)
+        make_people(browser, base, ids)
+        ids = record_ids(data)
+        users = {"admin": ADMIN[0], "coach": COACH[0], "cabinet": CABINET[0]}
+        pages: dict[tuple[str, bool, int], Any] = {}
+
+        def page_for(role: str, phone: bool, height: int) -> Any:
+            key = (role, phone, height)
+            if key not in pages:
+                size = dict(PHONE if phone else DESKTOP)
+                if height:
+                    size["height"] = height
+                context = browser.new_context(
+                    base_url=base,
+                    locale="uk-UA",
+                    viewport=size,  # type: ignore[arg-type]
+                    device_scale_factor=2 if phone else 1,
+                    is_mobile=phone,
+                    has_touch=phone,
+                    reduced_motion="reduce",
+                )
+                page = context.new_page()
+                if role != "guest":
+                    sign_in(page, users[role])
+                pages[key] = page
+            return pages[key]
+
+        if pictures:
+            for shot in wanted:
+                try:
+                    take(page_for(shot.role, shot.phone, shot.height), shot, ids)
+                    print(f"ok    {shot.name}")
+                except Exception as e:
+                    failed.append(shot.name)
+                    print(f"FAIL  {shot.name}: {str(e).splitlines()[0][:200]}")
+        if pdf is not None:
+            page = page_for("admin", False, 0)
+            page.goto("/help/print")
+            page.wait_for_load_state("networkidle")
+            # Pictures load lazily: bring every one in before the pages are laid out.
+            page.evaluate(
+                "Promise.all([...document.images].map((i) => { i.loading = 'eager';"
+                " return i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r }) }))"
+            )
+            page.emulate_media(media="print")
+            margin = {"top": "16mm", "bottom": "16mm", "left": "15mm", "right": "15mm"}
+            page.pdf(path=str(pdf), format="A4", print_background=True, margin=margin)
+            print(f"ok    {pdf}")
+        browser.close()
+    if failed:
+        print(f"{len(failed)} picture(s) failed: {', '.join(failed)}")
+    return 1 if failed else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("names", nargs="*", help="pictures to take (default: all)")
+    parser.add_argument("--pdf", type=Path, help="also save the manual as this PDF file")
+    parser.add_argument("--only-pdf", type=Path, help="save the PDF, take no pictures")
+    parser.add_argument("--count", type=int, default=40, help="athletes in the demo data")
+    args = parser.parse_args()
+    pdf = args.only_pdf or args.pdf
+    return run(args.names, pdf, pictures=args.only_pdf is None, count=args.count)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
