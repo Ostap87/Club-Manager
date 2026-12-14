@@ -8,6 +8,17 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Weight control before a tournament. The tournament page has a "Контроль ваги" card
+  until the tournament starts: each entered athlete's latest weigh-in against the limit
+  of their weight class, how much is above the limit (or left to it), the days left, and
+  a field to record today's weight on the spot. The limit is read from the class
+  ("-77", "до 77 кг", "70-77", "+94") or taken from the club's weight category table when
+  the class is one of its names ("Light"). Weigh-ins older than 14 days are marked. The
+  dashboard widget "Вага перед змаганнями" lists the athletes above their limit at
+  tournaments of the next 30 days, and the athlete's profile shows a badge next to such
+  an entry. Needs read access to weights (`athlete.weight`); recording follows the same
+  none / read / propose / write level. The weight class fields suggest the names of the
+  weight category table. API: `GET /api/v1/tournaments/{id}/weight-control`.
 - Monthly payments summary ("Оплати за місяць", `/membership/summary`): how much came in
   during the month (by payment method, member club and plan, compared with the month
   before), how much is owed today and who has not paid, and the list of the month's

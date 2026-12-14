@@ -83,7 +83,8 @@
             </div>
             <div>
               <label class="label" for="rg-wc">{{ _("competitions.field.weight_class") }}</label>
-              <input class="input" id="rg-wc" name="weight_class" maxlength="60">
+              <input class="input" id="rg-wc" name="weight_class" maxlength="60" list="weight-classes">
+              <datalist id="weight-classes">{% for name in weight_classes %}<option value="{{ name }}"></option>{% endfor %}</datalist>
             </div>
             <div>
               <label class="label" for="rg-age">{{ _("competitions.field.age_category") }}</label>
@@ -98,6 +99,8 @@
       </details>
       {% endif %}
     </section>
+
+    {% if weight %}{% include "competitions/_weight.html" %}{% endif %}
 
     {# ---- results ---- #}
     <section class="card p-5" id="results" aria-labelledby="res-h">

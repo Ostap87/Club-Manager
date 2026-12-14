@@ -3,6 +3,8 @@ coaches, for everyone (club default) or for one coach; hidden pages answer 404."
 
 from __future__ import annotations
 
+import re
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -210,7 +212,10 @@ def test_switched_off_discipline_disappears(
     assert mma["id"] in {d["id"] for d in admin_client.get("/api/v1/disciplines").json()}
     assert _names(coach_client, discipline=mma["id"]) == set()
     assert coach_client.get(f"/api/v1/athletes/{aid}").json()["disciplines"] == []
-    assert mma["name"] not in coach_client.get("/athletes").text
+    # As a word of its own: three letters like "MMA" also turn up inside ids and tokens.
+    page = coach_client.get("/athletes").text
+    assert not re.search(rf"(?<![\w-]){re.escape(mma['name'])}(?![\w-])", page)
+    assert mma["id"] not in page
 
 
 # ---- review fixes -----------------------------------------------------------------------

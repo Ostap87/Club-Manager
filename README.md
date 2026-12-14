@@ -41,7 +41,11 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Sport:** BJJ belts and stripes with dates, sport ranks for grappling, pankration and
   MMA, federation memberships and annual fees, weight classes per discipline.
 - **Competitions:** tournaments, registrations (with an insurance warning), results with
-  place, fights and wins by method; medals and weight charts on the profile.
+  place, fights and wins by method; medals and weight charts on the profile. Before a
+  tournament, "Контроль ваги" compares each entered athlete's latest weigh-in with the
+  limit of their weight class (from the class itself, such as "-77", or from the weight
+  category table) and takes today's weight on the spot; a dashboard widget lists who is
+  above the limit in the next 30 days.
 - **Competition teams:** who goes to a tournament (roster and reserves), coaches and
   escorts, the travel plan, CSV export and a printable A4 list
   ([docs/teams.md](docs/teams.md)).

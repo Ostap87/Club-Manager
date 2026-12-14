@@ -17,6 +17,7 @@ from app.modules.competitions.router import (
     timeline,
     upcoming_widget,
     web,
+    weight_widget,
 )
 from app.modules.competitions.seed import seed
 from app.modules.competitions.service import (
@@ -64,7 +65,15 @@ module = ModuleSpec(
             context=upcoming_widget,
             permission=f"{TOURNAMENT}.read",
             order=40,
-        )
+        ),
+        DashboardWidget(
+            key="weight_control",
+            label_key="competitions.widget.weight",
+            template="competitions/_widget_weight.html",
+            context=weight_widget,
+            permission=f"{RESULTS}.read",
+            order=41,
+        ),
     ],
     api_router=api_router,
     web_router=web,

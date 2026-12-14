@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -149,7 +149,26 @@ class TournamentService:
                 Registration.tournament_id == t.id,
                 Registration.athlete_id.in_(self._visible_ids()),
             )
+            .options(selectinload(Registration.athlete))
             .order_by(Athlete.sort_name)
+        )
+        return list(self.session.scalars(stmt))
+
+    def active_registrations(self, tournament_ids: Iterable[str]) -> list[Registration]:
+        """Registrations that still stand (not withdrawn) for several tournaments."""
+        ids = list(tournament_ids)
+        if not ids:
+            return []
+        stmt = (
+            select(Registration)
+            .where(
+                Registration.club_id == self.ctx.club_id,
+                Registration.deleted_at.is_(None),
+                Registration.status != RegistrationStatus.WITHDRAWN.value,
+                Registration.tournament_id.in_(ids),
+                Registration.athlete_id.in_(self._visible_ids()),
+            )
+            .options(selectinload(Registration.athlete))
         )
         return list(self.session.scalars(stmt))
 

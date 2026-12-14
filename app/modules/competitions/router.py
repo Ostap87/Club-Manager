@@ -14,13 +14,16 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.storage import StorageDep
+from app.core.tenancy import NotFound
 from app.core.ui import module_hidden
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
-from app.modules.athletes.service import DisciplineService
+from app.modules.athletes.service import WEIGHT, AthleteService, DisciplineService
+from app.modules.competitions import weight
 from app.modules.competitions.extensions import TOURNAMENT_SECTION, TournamentSection
 from app.modules.competitions.models import (
     Registration,
@@ -36,6 +39,7 @@ from app.modules.competitions.schemas import (
     ResultOut,
     TournamentIn,
     TournamentOut,
+    WeightCheckOut,
 )
 from app.modules.competitions.service import (
     MEDAL_COLORS,
@@ -51,13 +55,23 @@ from app.modules.competitions.service import (
     result_service,
     summarize,
 )
-from app.modules.sport.service import FederationService, RankService
+from app.modules.sport.service import FederationService, RankService, WeightCategoryService
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["competitions"])
 
 TOURNAMENT_FIELDS = TournamentService.fields
 UPCOMING_DAYS = 60
+WEIGHT_WIDGET_DAYS = 30
+WEIGHT_TONES = {
+    "far": "badge-danger",
+    "over": "badge-danger",
+    "no_weight": "badge-warning",
+    "no_limit": "badge-muted",
+    "no_class": "badge-muted",
+    "under": "badge-accent",
+    "ok": "badge-success",
+}
 
 
 def _form_common(db: Session, ctx: ClubContext) -> dict[str, Any]:
@@ -70,6 +84,7 @@ def _form_common(db: Session, ctx: ClubContext) -> dict[str, Any]:
         "places": PLACES,
         "medal_colors": MEDAL_COLORS,
         "ranks": ranks,
+        "weight_classes": WeightCategoryService(db, ctx).names(),
     }
 
 
@@ -85,7 +100,20 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     regs = [r for r in regs_svc.for_athlete(athlete) if r.tournament.last_day >= today]
     regs.sort(key=lambda r: r.tournament.starts_on)
     can_see_tournaments = results_svc.perms.can_read(TOURNAMENT)
+    standing = [
+        r
+        for r in regs
+        if r.status != RegistrationStatus.WITHDRAWN.value
+        and r.tournament.starts_on >= today
+        and r.tournament.deleted_at is None
+    ]
+    over = (
+        [c for c in weight.checks(session, ctx, standing, today) if c.over]
+        if standing and results_svc.perms.can_read(WEIGHT)
+        else []
+    )
     return {
+        "overweight": {c.registration.id: weight.fmt_kg(c.diff) for c in over},
         "results": results,
         "summary": summarize(results),
         "years": medals_by_year(results),
@@ -193,6 +221,27 @@ def _sections(db: Session, ctx: ClubContext, perms: Any, t: Tournament) -> list[
     return sorted(out, key=lambda x: x[0].order)
 
 
+def _weight_control(
+    db: Session, ctx: ClubContext, perms: Any, t: Tournament, regs: list[Registration], today: date
+) -> dict[str, Any] | None:
+    """The weight control card: shown until the tournament starts, to those who may see
+    athletes' weights."""
+    standing = [r for r in regs if r.status != RegistrationStatus.WITHDRAWN.value]
+    if t.starts_on < today or not standing or not perms.can_read(WEIGHT):
+        return None
+    rows = weight.by_urgency(weight.checks(db, ctx, standing, today))
+    return {
+        "rows": rows,
+        "days": (t.starts_on - today).days,
+        "over": sum(1 for c in rows if c.over),
+        "unweighed": len({c.athlete.id for c in rows if c.needs_weighing}),
+        "unknown": any(c.state == "no_limit" for c in rows),
+        "decision": perms.decision(f"{WEIGHT}.create").value,
+        "stale_days": weight.STALE_DAYS,
+        "tones": WEIGHT_TONES,
+    }
+
+
 def _detail_page(
     page: Any, db: Session, ctx: ClubContext, perms: Any, t: Tournament, errors: dict[str, str]
 ) -> Response:
@@ -217,12 +266,15 @@ def _detail_page(
     today = date.today()
     common = _form_common(db, ctx)
     sections = _sections(db, ctx, perms, t)
+    weight_control = _weight_control(db, ctx, perms, t, regs, today) if show_results else None
     db.commit()
     return page.render(
         "competitions/tournament.html",
         status_code=422 if errors else 200,
         t=t,
         sections=sections,
+        weight=weight_control,
+        kg=weight.fmt_kg,
         regs=regs if show_results else [],
         results=results if show_results else [],
         summary=summarize(results),
@@ -336,6 +388,48 @@ async def registration_status(
     return redirect(back, flash=("success", "competitions.flash.registered"))
 
 
+@web.post("/tournaments/{tournament_id}/weigh")
+async def tournament_weigh(
+    tournament_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    """Today's weigh-in of an entered athlete, straight from the weight control card."""
+    perms.require(f"{TOURNAMENT}.read")
+    perms.require(f"{RESULTS}.read")
+    svc = TournamentService(db, ctx, perms)
+    t = svc.get(tournament_id)
+    form = await request.form()
+    athlete_id = str(form.get("athlete_id") or "")
+    reg = next(
+        (
+            r
+            for r in svc.registrations(t)
+            if r.athlete_id == athlete_id and r.status != RegistrationStatus.WITHDRAWN.value
+        ),
+        None,
+    )
+    if reg is None:
+        raise NotFound(f"Registration of {athlete_id}")
+    back = f"/tournaments/{t.id}#weight"
+    try:
+        out = AthleteService(db, ctx, perms, storage).add_weight(
+            reg.athlete, None, form.get("weight_kg"), None
+        )
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
+    db.commit()
+    proposed = not hasattr(out, "weight_kg")
+    flash = (
+        ("info", "athletes.flash.proposed") if proposed else ("success", "athletes.flash.weight")
+    )
+    return redirect(back, flash=flash)
+
+
 @web.post("/tournaments/{tournament_id}/results")
 async def tournament_result(
     tournament_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
@@ -415,6 +509,40 @@ def upcoming_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
         ],
         "more": max(0, len(items) - 6),
         "days": UPCOMING_DAYS,
+    }
+
+
+def weight_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
+    """Athletes above the limit of their class at tournaments of the next weeks. Off the
+    dashboard when there is nothing to do or the user may not see weights."""
+    svc = TournamentService(db, ctx)
+    if not (svc.perms.can_read(RESULTS) and svc.perms.can_read(WEIGHT)):
+        return {}
+    today = date.today()
+    horizon = today + timedelta(days=WEIGHT_WIDGET_DAYS)
+    soon = [t for t in svc.list(upcoming=True, today=today) if today <= t.starts_on <= horizon]
+    regs = svc.active_registrations([t.id for t in soon])
+    regs.sort(key=lambda r: (r.tournament.starts_on, r.athlete.sort_name))
+    rows = weight.checks(db, ctx, regs, today)
+    over = sorted(
+        (c for c in rows if c.over),
+        key=lambda c: (c.registration.tournament.starts_on, -(c.diff or 0)),
+    )
+    unweighed = [c for c in rows if c.needs_weighing]
+    if not over and not unweighed:
+        return {}
+    links = svc.perms.can_read(TOURNAMENT)  # the tournament page needs its own access
+    return {
+        "links": links,
+        "rows": over[:6],
+        "more": max(0, len(over) - 6),
+        "left": {
+            c.registration.id: (c.registration.tournament.starts_on - today).days for c in over
+        },
+        "unweighed": len({c.athlete.id for c in unweighed}),
+        "weigh_at": unweighed[0].registration.tournament_id if unweighed and links else None,
+        "days": WEIGHT_WIDGET_DAYS,
+        "kg": weight.fmt_kg,
     }
 
 
@@ -506,6 +634,38 @@ def api_tournament_registrations(
             data["warnings"] = registration_warnings(db, ctx, perms, r.athlete, t)
         out.append(RegistrationOut(**data))
     return out
+
+
+@api.get("/tournaments/{tournament_id}/weight-control", response_model=list[WeightCheckOut])
+def api_weight_control(
+    tournament_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> list[WeightCheckOut]:
+    """Latest weigh-in of every entered athlete against the limit of their weight class,
+    the most urgent first."""
+    perms.require(f"{TOURNAMENT}.read")
+    perms.require(f"{RESULTS}.read")
+    perms.require(f"{WEIGHT}.read")
+    svc = TournamentService(db, ctx, perms)
+    t = svc.get(tournament_id)
+    today = date.today()
+    standing = [r for r in svc.registrations(t) if r.status != RegistrationStatus.WITHDRAWN.value]
+    return [
+        WeightCheckOut(
+            registration_id=c.registration.id,
+            athlete_id=c.athlete.id,
+            athlete_name=c.athlete.full_name,
+            weight_class=c.registration.weight_class,
+            limit_min_kg=c.limit.min_kg if c.limit else None,
+            limit_max_kg=c.limit.max_kg if c.limit else None,
+            weight_kg=c.weight_kg,
+            measured_on=c.measured_on,
+            diff_kg=c.diff,
+            state=c.state,
+            stale=c.stale,
+            days_left=(t.starts_on - today).days,
+        )
+        for c in weight.by_urgency(weight.checks(db, ctx, standing, today))
+    ]
 
 
 @api.get("/tournaments/{tournament_id}/results", response_model=list[ResultOut])
