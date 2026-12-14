@@ -135,7 +135,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("contacts-access", "/helpers/access", phone=True),
     # ---- messages, the cabinet, the system ----
     Shot("my-cabinet-cards", "/my", role="cabinet", height=1100),
-    Shot("my-data-form", "/my/edit", role="cabinet", phone=True),
+    Shot("my-data-form", "/my/edit?a={child}", role="cabinet", phone=True),
     Shot("my-messages-thread", "/my/messages", role="cabinet"),
     Shot("cabinet-accounts-access", "/athletes/{child}/account"),
     Shot("messages-thread", "/messages"),
@@ -294,6 +294,15 @@ def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
             {"relation": "parent", "display_name": CABINET[1]},
         )
         join(browser, base, invitation["url"], *CABINET)
+        # The parent corrects a phone number: a change request waits for the staff.
+        cabinet = browser.new_context(base_url=base, locale="uk-UA")
+        page = cabinet.new_page()
+        sign_in(page, CABINET[0])
+        page.goto(f"/my/edit?a={ids['child']}")
+        page.fill("[name=phone]", "+380501234567")
+        page.locator("main form button").last.click()
+        page.wait_for_load_state("networkidle")
+        cabinet.close()
     context.close()
 
 
