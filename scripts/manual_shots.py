@@ -293,7 +293,7 @@ def api(page: Any, method: str, url: str, body: dict[str, Any] | None = None) ->
 
 def join(browser: Any, base: str, link: str, username: str, name: str) -> None:
     """Accept an invitation link in a browser of its own: the account exists after it."""
-    context = browser.new_context(base_url=base, locale="uk-UA")
+    context = browser.new_context(base_url=base, locale="uk-UA", service_workers="block")
     page = context.new_page()
     page.goto(link)
     page.fill("[name=display_name]", name)
@@ -308,7 +308,7 @@ def join(browser: Any, base: str, link: str, username: str, name: str) -> None:
 def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
     """A coach with the usual rights, a parent's cabinet, and a change request from it,
     so that the pictures of those pages have something to show."""
-    context = browser.new_context(base_url=base, locale="uk-UA")
+    context = browser.new_context(base_url=base, locale="uk-UA", service_workers="block")
     admin = context.new_page()
     sign_in(admin, ADMIN[0])
     invitation = api(
@@ -327,7 +327,7 @@ def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
         )
         join(browser, base, invitation["url"], *CABINET)
         # The parent corrects a phone number: a change request waits for the staff.
-        cabinet = browser.new_context(base_url=base, locale="uk-UA")
+        cabinet = browser.new_context(base_url=base, locale="uk-UA", service_workers="block")
         page = cabinet.new_page()
         sign_in(page, CABINET[0])
         page.goto(f"/my/edit?a={ids['child']}")
@@ -439,6 +439,8 @@ def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
                     is_mobile=phone,
                     has_touch=phone,
                     reduced_motion="reduce",
+                    # Else the worker answers for the pictures, past ``as_jpeg``.
+                    service_workers="block",
                 )
                 page = context.new_page()
                 if role != "guest":
