@@ -11,6 +11,9 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
+from app.core.money import parse_money
+from app.core.storage import get_storage
 from app.modules.shop.models import ShopItem
 from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
@@ -103,12 +106,15 @@ def test_item_validation(admin_client: TestClient) -> None:
     bad("currency", currency="BTC")
     bad("sizes", sizes=["x" * 21])
     bad("sizes", sizes=[str(n) for n in range(21)])
+    bad("sizes", sizes=[f"{n:02d}" + "x" * 18 for n in range(20)])  # more than the column holds
+    bad("price", price="1e30")
+    bad("price", price="9" * 30)
     bad("availability", availability="soon")
     bad("sort_order", sort_order=-1)
     bad("description", description="x" * 2001)
 
 
-def test_item_photo(admin_client: TestClient, db: Session) -> None:
+def test_item_photo(admin_client: TestClient, db: Session, settings: Settings) -> None:
     item = _item(admin_client)
     url = f"/api/v1/shop/items/{item['id']}/photo"
     r = admin_client.put(url, files={"file": ("a.png", _png(), "image/png")})
@@ -126,12 +132,16 @@ def test_item_photo(admin_client: TestClient, db: Session) -> None:
     r = admin_client.put(url, files={"file": ("a.txt", b"hello", "text/plain")})
     assert r.status_code == 422 and "photo" in r.json()["errors"]
     # A new photo replaces the files of the old one; removing leaves none.
-    old = db.scalars(select(ShopItem.photo_key)).one()
+    storage = get_storage(settings)
+    old = db.execute(select(ShopItem.photo_key, ShopItem.photo_thumb_key)).one()
+    assert all(storage.exists(k) for k in old)
     admin_client.put(url, files={"file": ("b.png", _png((100, 100)), "image/png")})
-    assert admin_client.get(photo).status_code in (200, 404)  # the address has a version
     db.expire_all()
-    assert db.scalars(select(ShopItem.photo_key)).one() != old
+    new = db.execute(select(ShopItem.photo_key, ShopItem.photo_thumb_key)).one()
+    assert set(new).isdisjoint(old) and all(storage.exists(k) for k in new)
+    assert not any(storage.exists(k) for k in old)
     assert admin_client.delete(url).json()["photo_url"] is None
+    assert not any(storage.exists(k) for k in new)
     assert admin_client.get(f"/shop/items/{item['id']}/photo").status_code == 404
 
 
@@ -361,3 +371,89 @@ def test_home_fact_and_module_switch(admin_client: TestClient) -> None:
     assert admin_client.get("/shop").status_code == 404
     assert admin_client.get("/api/v1/shop/orders").status_code == 404
     assert fact() == "" and 'href="/shop"' not in admin_client.get("/").text
+
+
+def test_free_item_and_number_prices(admin_client: TestClient) -> None:
+    assert parse_money(0) == 0 and parse_money("-0") == 0 and str(parse_money("-0")) == "0.00"
+    assert parse_money("1e30") is None and parse_money(None) is None
+    free = _item(admin_client, "Наліпка", category="merch", price="0", sizes=[])
+    assert free["price"] == "0.00"
+    url = f"/api/v1/shop/items/{free['id']}"
+    # A free item stays editable: the stored price is not read as "no price".
+    renamed = admin_client.patch(url, json={"name": "Наліпка клубна"})
+    assert renamed.status_code == 200 and renamed.json()["price"] == "0.00", renamed.text
+    assert admin_client.patch(url, json={"is_active": False}).status_code == 200
+    # A JSON number is a price as well.
+    assert admin_client.patch(url, json={"price": 25.5}).json()["price"] == "25.50"
+    assert _item(admin_client, "Значок", category="merch", price=40, sizes=[])["price"] == "40.00"
+    # Unknown filter values are refused by the API.
+    assert admin_client.get("/api/v1/shop/items?category=cars").status_code == 422
+    assert admin_client.get("/api/v1/shop/orders?status=lost").status_code == 422
+    assert admin_client.get("/api/v1/shop/orders?limit=0").status_code == 422
+
+
+def test_orders_need_the_catalogue(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """Orders are a part of the catalogue: with ``shop.order`` alone nothing opens and
+    nothing about an item leaks through the order form."""
+    home = club(admin_client, "Північ", [seed.coach.id])
+    a = athlete(admin_client, "Свій", home)
+    item = _item(admin_client)
+    _order(admin_client, item["id"], athlete_id=a, size="M")
+    set_level(admin_client, seed, "shop.order", "write")
+    assert coach_client.get("/shop/orders").status_code == 403
+    assert coach_client.get("/api/v1/shop/orders").status_code == 403
+    _order(coach_client, item["id"], 403, athlete_id=a, size="M")
+    token = page_csrf(coach_client, "/")
+    r = coach_client.post(f"/shop/items/{item['id']}/order", data={"csrf_token": token})
+    assert r.status_code == 403 and "Рашгард" not in r.text
+    assert 'data-home-fact="shop_new_orders"' not in coach_client.get("/").text
+    set_level(admin_client, seed, "shop.item", "read")
+    assert coach_client.get("/shop/orders").status_code == 200
+    assert 'data-home-fact="shop_new_orders"' in coach_client.get("/").text
+
+
+def test_order_rows_follow_what_the_viewer_may_open(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    home, other = club(admin_client, "Північ", [seed.coach.id]), club(admin_client, "Південь")
+    a = athlete(admin_client, "Мандрівник", home)
+    item = _item(admin_client)
+    set_level(admin_client, seed, "shop.item", "read")
+    set_level(admin_client, seed, "shop.order", "write")
+    recorded = _order(coach_client, item["id"], athlete_id=a, size="M")
+    by_admin = _order(admin_client, item["id"], athlete_id=a, size="S")
+    assert {o["id"] for o in _orders(coach_client)} == {recorded["id"], by_admin["id"]}
+
+    # The item is taken off the catalogue: the coach's row no longer links to its page.
+    link = f'href="/shop/items/{item["id"]}"'
+    assert link in coach_client.get("/shop/orders").text
+    admin_client.patch(f"/api/v1/shop/items/{item['id']}", json={"is_active": False})
+    assert link not in coach_client.get("/shop/orders").text
+    assert link in admin_client.get("/shop/orders").text
+
+    # The athlete moves to a club the coach does not train: the coach keeps the order
+    # they recorded, without the name, and loses the other one.
+    moved = admin_client.patch(f"/api/v1/athletes/{a}", json={"member_club": other})
+    assert moved.status_code == 200, moved.text
+    left = _orders(coach_client)
+    assert [o["id"] for o in left] == [recorded["id"]] and left[0]["athlete_name"] is None
+    assert "Мандрівник" not in coach_client.get("/shop/orders").text
+
+    # In the recycle bin: the administrator still reads whose order it is.
+    assert admin_client.delete(f"/api/v1/athletes/{a}").status_code in (200, 204)
+    names = {o["athlete_name"] for o in _orders(admin_client)}
+    assert len(names) == 1 and next(iter(names)).startswith("Мандрівник")
+
+
+def test_sold_out_while_the_page_was_open(admin_client: TestClient) -> None:
+    item = _item(admin_client, sizes=[])
+    token = page_csrf(admin_client, f"/shop/items/{item['id']}")
+    admin_client.patch(f"/api/v1/shop/items/{item['id']}", json={"availability": "out"})
+    r = admin_client.post(
+        f"/shop/items/{item['id']}/order",
+        data={"csrf_token": token, "customer": "Гість", "quantity": "1"},
+    )
+    assert r.status_code == 200 and "зараз не можна замовити" in r.text
+    assert _orders(admin_client) == []

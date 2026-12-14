@@ -17,7 +17,9 @@ class ItemIn(BaseModel):
         description="kimono | belt | rashguard | shorts | gloves | protection | merch | other",
     )
     description: str | None = None
-    price: str | None = Field(default=None, description='"1200" or "1200,50"; "" clears it')
+    price: Decimal | str | None = Field(
+        default=None, description='1200, "1200" or "1200,50"; "" means "ask for the price"'
+    )
     currency: str | None = Field(default=None, description="UAH | EUR | USD")
     sizes: list[str] | None = Field(default=None, description="What can be chosen: S, M, L")
     availability: str | None = Field(default=None, description="in_stock | to_order | out")

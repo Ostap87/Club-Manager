@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
@@ -21,6 +21,7 @@ from app.modules.shop.service import (
     CATEGORIES,
     ITEM,
     ORDER,
+    PAGE,
     STATUSES,
     OrderRow,
     ShopService,
@@ -57,6 +58,12 @@ def _svc(db: Any, ctx: Any, perms: Any, storage: Any = None, settings: Any = Non
     )
 
 
+def _orders_access(perms: Any, action: str = "read") -> None:
+    """Orders are a part of the catalogue: its read level is needed as well."""
+    perms.require(f"{ITEM}.read")
+    perms.require(f"{ORDER}.{action}")
+
+
 async def _file(form: FormData, name: str) -> bytes | None:
     f = form.get(name)
     if isinstance(f, StarletteUpload) and f.filename:
@@ -80,6 +87,7 @@ def _common(svc: ShopService) -> dict[str, Any]:
         "can_manage": svc.can_manage(),
         "can_order": svc.can_order(),
         "can_see_orders": svc.perms.can(f"{ORDER}.read"),
+        "page_size": PAGE,
     }
 
 
@@ -93,7 +101,7 @@ def catalogue(
     perms.require(f"{ITEM}.read")
     svc = _svc(db, ctx, perms)
     show_all = show == "all" and svc.can_manage()
-    category = category if category in CATEGORIES else ""
+    category = category if category in CATEGORIES else ""  # the page forgives a bad link
     return page.render(
         "shop/catalogue.html",
         items=svc.items(category=category, include_inactive=show_all),
@@ -242,7 +250,7 @@ async def item_update(
 async def order_create(
     item_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
-    perms.require(f"{ORDER}.create")
+    _orders_access(perms, "create")
     svc = _svc(db, ctx, perms)
     item = svc.visible_item(item_id)
     form = await request.form()
@@ -251,6 +259,8 @@ async def order_create(
         svc.create_order(item, raw)
     except ValidationFailed as exc:
         db.rollback()
+        if "item_id" in exc.errors:  # taken off or sold out while the page was open
+            return redirect(f"/shop/items/{item.id}", flash=("error", exc.errors["item_id"]))
         return _item_page(page, svc, item, raw, exc.errors)
     db.commit()
     back = "/shop/orders" if perms.can(f"{ORDER}.read") else f"/shop/items/{item.id}"
@@ -261,13 +271,16 @@ async def order_create(
 def orders_page(
     page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, status: str = "open"
 ) -> Response:
-    perms.require(f"{ORDER}.read")
+    _orders_access(perms)
     svc = _svc(db, ctx, perms)
     status = status if status in ORDER_TABS else "open"
+    counts = svc.counts()
+    rows = svc.orders(status="" if status == "all" else status)
     return page.render(
         "shop/orders.html",
-        rows=svc.orders(status="" if status == "all" else status),
-        counts=svc.counts(),
+        rows=rows,
+        more=counts[status] - len(rows),
+        counts=counts,
         status=status,
         tabs=ORDER_TABS,
         statuses=STATUSES,
@@ -282,7 +295,7 @@ def orders_page(
 async def order_update(
     order_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
-    perms.require(f"{ORDER}.update")
+    _orders_access(perms, "update")
     svc = _svc(db, ctx, perms)
     order = svc.order(order_id)
     form = await request.form()
@@ -407,17 +420,26 @@ def api_item_photo_delete(
 
 
 @api.get("/shop/orders", response_model=list[OrderOut])
-def api_orders(db: DbSession, ctx: ClubCtx, perms: Perms, status: str = "") -> list[OrderOut]:
+def api_orders(
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    status: str = "",
+    limit: Annotated[int, Query(ge=1, le=500)] = PAGE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[OrderOut]:
     """Order requests the caller may see, the newest first. ``status``: one status, or
-    ``open`` for those still to be handled (new, ordered, ready)."""
-    perms.require(f"{ORDER}.read")
-    return [_order_out(r) for r in _svc(db, ctx, perms).orders(status=status)]
+    ``open`` for those still to be handled (new, ordered, ready). ``limit`` and
+    ``offset`` page through them."""
+    _orders_access(perms)
+    rows = _svc(db, ctx, perms).orders(status=status, limit=limit, offset=offset)
+    return [_order_out(r) for r in rows]
 
 
 @api.post("/shop/orders", response_model=OrderOut, status_code=201)
 def api_order_create(body: OrderIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> OrderOut:
     """Record a request to order an item for an athlete or for a named person."""
-    perms.require(f"{ORDER}.create")
+    _orders_access(perms, "create")
     svc = _svc(db, ctx, perms)
     item = svc.visible_item(body.item_id)
     order = svc.create_order(item, body.model_dump(exclude={"item_id"}))
@@ -429,7 +451,7 @@ def api_order_create(body: OrderIn, db: DbSession, ctx: ClubCtx, perms: Perms) -
 def api_order_update(
     order_id: str, body: OrderPatch, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> OrderOut:
-    perms.require(f"{ORDER}.update")
+    _orders_access(perms, "update")
     svc = _svc(db, ctx, perms)
     order = svc.update_order(svc.order(order_id), body.model_dump(exclude_unset=True))
     db.commit()

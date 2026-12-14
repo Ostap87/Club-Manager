@@ -48,7 +48,9 @@ AVAILABILITY = ("in_stock", "to_order", "out")
 STATUSES = ("new", "ordered", "ready", "issued", "cancelled")
 OPEN = ("new", "ordered", "ready")  # still to be handled
 NAME_MAX, DESCRIPTION_MAX, NOTE_MAX, SIZE_MAX, SIZES = 160, 2000, 500, 20, 20
+SIZES_TEXT_MAX = 200  # the column
 QUANTITY_MAX = 99
+PAGE = 300  # orders shown on the page and returned by the API at once
 PRICE_MAX = Decimal("9999999.99")
 
 
@@ -64,6 +66,7 @@ class _OrderRepo(TenantRepository[ShopOrder]):
 class OrderRow:
     order: ShopOrder
     athlete: Athlete | None  # None: not an athlete, or one the viewer may not see
+    item_open: bool = False  # the viewer can open the item's page
 
 
 def _flag(value: Any) -> bool:
@@ -101,7 +104,9 @@ class ShopService:
         stmt = self.items_repo.query()
         if not include_inactive:
             stmt = stmt.where(ShopItem.is_active.is_(True))
-        if category in CATEGORIES:
+        if category:
+            if category not in CATEGORIES:
+                raise ValidationFailed({"category": "shop.error.category"})
             stmt = stmt.where(ShopItem.category == category)
         return list(self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name)))
 
@@ -137,11 +142,11 @@ class ShopService:
         description = str(value("description") or "").replace("\r\n", "\n").strip()
         if len(description) > DESCRIPTION_MAX:
             errors["description"] = "shop.error.description_long"
-        raw_price = value("price")
+        raw_price = value("price")  # typed text, a number from the API or the stored price
         price = None
         if raw_price not in (None, ""):
             price = parse_money(raw_price)
-            if price is None or price < 0 or price > PRICE_MAX:
+            if price is None or not 0 <= price <= PRICE_MAX:
                 errors["price"] = "shop.error.price"
         currency = str(value("currency", "UAH") or "UAH")
         if currency not in CURRENCIES:
@@ -156,7 +161,11 @@ class ShopService:
                 if s.strip()
             )
         )
-        if len(sizes) > SIZES or any(len(s) > SIZE_MAX for s in sizes):
+        if (
+            len(sizes) > SIZES
+            or any(len(s) > SIZE_MAX for s in sizes)
+            or len(", ".join(sizes)) > SIZES_TEXT_MAX
+        ):
             errors["sizes"] = "shop.error.sizes"
         availability = str(value("availability", "to_order") or "to_order")
         if availability not in AVAILABILITY:
@@ -243,23 +252,41 @@ class ShopService:
             or_(ShopOrder.created_by == self.ctx.actor.user_id, ShopOrder.athlete_id.in_(mine))
         )
 
-    def orders(self, *, status: str = "", limit: int = 300) -> list[OrderRow]:
+    def _rows(self, found: Sequence[ShopOrder]) -> list[OrderRow]:
+        """Orders with the athlete's name (when the viewer may see the athlete; an
+        administrator also sees one who is in the recycle bin) and whether the item's
+        page can be opened."""
+        ids = {o.athlete_id for o in found if o.athlete_id}
+        people: dict[str, Athlete] = {}
+        if ids:
+            names = select(Athlete).where(Athlete.club_id == self.ctx.club_id, Athlete.id.in_(ids))
+            if not self.ctx.actor.is_admin:
+                names = scoped(names.where(Athlete.deleted_at.is_(None)), self.ctx)
+            people = {a.id: a for a in self.session.scalars(names)}
+        item_ids = {o.item_id for o in found if o.item_id}
+        open_items: set[str] = set()
+        if item_ids:
+            on_offer = self.items_repo.query().where(ShopItem.id.in_(item_ids))
+            if not self.can_manage():
+                on_offer = on_offer.where(ShopItem.is_active.is_(True))
+            open_items = {i.id for i in self.items_repo.list(on_offer)}
+        return [
+            OrderRow(o, people.get(o.athlete_id or ""), (o.item_id or "") in open_items)
+            for o in found
+        ]
+
+    def orders(self, *, status: str = "", limit: int = PAGE, offset: int = 0) -> list[OrderRow]:
+        """Visible orders, the newest first. ``status``: one status, ``open`` (still to
+        be handled) or empty for all."""
         stmt = self._visible_orders()
         if status == "open":
             stmt = stmt.where(ShopOrder.status.in_(OPEN))
-        elif status in STATUSES:
+        elif status:
+            if status not in STATUSES:
+                raise ValidationFailed({"status": "shop.error.status"})
             stmt = stmt.where(ShopOrder.status == status)
-        found = self.orders_repo.list(stmt.order_by(ShopOrder.created_at.desc()).limit(limit))
-        ids = [o.athlete_id for o in found if o.athlete_id]
-        people: dict[str, Athlete] = {}
-        if ids:
-            names = select(Athlete).where(
-                Athlete.club_id == self.ctx.club_id,
-                Athlete.deleted_at.is_(None),
-                Athlete.id.in_(ids),
-            )
-            people = {a.id: a for a in self.session.scalars(scoped(names, self.ctx))}
-        return [OrderRow(o, people.get(o.athlete_id or "")) for o in found]
+        stmt = stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
+        return self._rows(self.orders_repo.list(stmt.limit(limit).offset(offset)))
 
     def counts(self) -> dict[str, int]:
         """Visible orders by status (also ``open`` and ``all``)."""
@@ -281,15 +308,7 @@ class ShopService:
         return found
 
     def row(self, order: ShopOrder) -> OrderRow:
-        """The order with its athlete, when the viewer may see that athlete."""
-        if not order.athlete_id:
-            return OrderRow(order, None)
-        stmt = select(Athlete).where(
-            Athlete.club_id == self.ctx.club_id,
-            Athlete.deleted_at.is_(None),
-            Athlete.id == order.athlete_id,
-        )
-        return OrderRow(order, self.session.scalars(scoped(stmt, self.ctx)).first())
+        return self._rows([order])[0]
 
     def visible_item(self, item_id: str) -> ShopItem:
         """An item for somebody looking at the catalogue: one taken off it is not found,
@@ -380,13 +399,7 @@ def shop_service(session: Session, ctx: ClubContext) -> ShopService:
 
 
 def new_orders(session: Session, ctx: ClubContext) -> int:
-    """Home page: order requests nobody has taken up yet."""
-    return shop_service(session, ctx).counts()["new"]
-
-
-def order_rows(rows: Sequence[OrderRow]) -> list[tuple[OrderRow, str]]:
-    """Rows with the name to show: the athlete's, else the customer's, else a dash."""
-    return [
-        (r, r.athlete.full_name if r.athlete is not None else (r.order.customer or ""))
-        for r in rows
-    ]
+    """Home page: order requests nobody has taken up yet (for those who can open them:
+    the orders page belongs to the catalogue)."""
+    svc = shop_service(session, ctx)
+    return svc.counts()["new"] if svc.perms.can(f"{ITEM}.read") else 0

@@ -11,16 +11,19 @@ SYMBOLS = {"UAH": "₴", "EUR": "€", "USD": "$"}
 
 
 def parse_money(raw: object) -> Decimal | None:
-    text = str(raw or "").replace(" ", "").replace(NBSP, "").replace(",", ".")
+    """A typed amount as a Decimal with two places; None when it is empty or not a number
+    that can be an amount."""
+    text = "" if raw is None else str(raw)
+    text = text.replace(" ", "").replace(NBSP, "").replace(",", ".")
     if not text:
         return None
     try:
         value = Decimal(text)
-    except InvalidOperation:
+        if not value.is_finite():
+            return None
+        return value.quantize(CENT, rounding=ROUND_HALF_UP) + 0  # "+ 0": no negative zero
+    except InvalidOperation:  # not a number, or too large to round
         return None
-    if not value.is_finite():
-        return None
-    return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def fmt_money(value: Decimal | None, currency: str = "UAH") -> str:

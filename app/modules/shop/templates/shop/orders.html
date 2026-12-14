@@ -28,9 +28,9 @@
       {% for r in rows %}
       {% set o = r.order %}
       <tr data-shop-order="{{ o.id }}">
-        <td class="whitespace-nowrap tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(o.created_at) }}</td>
+        <td class="whitespace-nowrap tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(o.created_at) }}</td>
         <td>
-          {% if o.item_id %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}">{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}
+          {% if r.item_open %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}">{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}
           <span class="block text-xs text-ink-500 dark:text-ink-400">{{ [o.size, _("shop.orders.qty", n=o.quantity) if o.quantity > 1 else none]|select|join(" · ") }}</span>
           {% if o.note %}<span class="block text-xs">{{ o.note }}</span>{% endif %}
         </td>
@@ -62,6 +62,7 @@
     </tbody>
   </table>
 </div>
+{% if more > 0 %}<p class="mt-3 text-sm text-ink-500 dark:text-ink-400" data-orders-more>{{ _("shop.orders.more", shown=rows|length, total=counts[status]) }}</p>{% endif %}
 {% else %}
 <div class="card empty-state">
   {{ icon("clipboard") }}

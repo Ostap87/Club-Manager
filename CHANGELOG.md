@@ -175,6 +175,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- An amount too large to be money (for example `1e30`) typed into a price or payment
+  field is refused as a wrong amount instead of answering with an error page.
 - Signing in again while already signed in (a second `POST /api/v1/auth/login` with a
   live session cookie) answered 500 on SQLite.
 - Attendance sheet: unticking the checkbox of an athlete who was marked present did not

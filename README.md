@@ -439,8 +439,10 @@ till: there are no payments and no stock counting. The home page shows the numbe
 requests.
 
 Permission resources: `shop.item` (read: see the catalogue; write: manage it) and
-`shop.order` (read: see the orders; write: record and update them). A coach sees the
-orders of the athletes of their member clubs and those they recorded. Module `shop`;
+`shop.order` (read: see the orders; write: record and update them); orders are a part
+of the catalogue, so they also need its read level. A coach sees the orders of the
+athletes of their member clubs and those they recorded. The page shows the latest 300
+orders of a status; the API pages with `limit` and `offset`. Module `shop`;
 API: `/api/v1/shop/items`, `/api/v1/shop/items/{id}`, `/api/v1/shop/items/{id}/photo`,
 `/api/v1/shop/orders`, `/api/v1/shop/orders/{id}`.
 
