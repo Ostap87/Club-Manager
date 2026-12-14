@@ -3,11 +3,17 @@ history of coach assignments."""
 
 from pathlib import Path
 
-from app.core.modules.registry import AdminTab, ModuleSpec, NavItem
+from app.core.modules.registry import (
+    HOME_HEADER_EXTENSION_POINT,
+    AdminTab,
+    HomeHeader,
+    ModuleSpec,
+    NavItem,
+)
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.profiles.extensions import PROFILE_TAB, ProfileTab
-from app.modules.profiles.router import api, web
+from app.modules.profiles.router import api, home_header, web
 from app.modules.profiles.seed import seed
 from app.modules.profiles.service import COACH, PROFILE
 from app.modules.profiles.widgets import athlete_coaches
@@ -44,6 +50,7 @@ module = ModuleSpec(
     seed=seed,
     extensions={
         PROFILE_TAB: [ProfileTab("profile", "profiles.me.tab", "/me", "user", 10)],
+        HOME_HEADER_EXTENSION_POINT: [HomeHeader("profiles/_home_header.html", home_header)],
         PROFILE_SECTION: [
             ProfileSection(
                 key="coaches",

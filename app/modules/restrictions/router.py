@@ -71,6 +71,14 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
     return {"rows": rows[:WIDGET_LIMIT], "total": len(rows), "colors": LEVEL_COLOR}
 
 
+def home_restricted(session: Session, ctx: ClubContext) -> list[tuple[str, str]]:
+    """Athletes with an injury or a restriction today (home page)."""
+    return [
+        (a.short_name, f"/athletes/{a.id}?tab=health#restrictions")
+        for _r, a in restriction_service(session, ctx).active_now()
+    ]
+
+
 # ---- "back in training" ---------------------------------------------------------------
 
 

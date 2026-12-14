@@ -1,12 +1,46 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% set tones = {"accent": "text-accent-700 dark:text-accent-300", "warning": "text-amber-700 dark:text-amber-400", "danger": "text-rose-600 dark:text-rose-400", "success": "text-emerald-700 dark:text-emerald-400"} %}
 {% block title %}{{ _("nav.dashboard") }}{% endblock %}
-{% block heading %}{{ _("dashboard.greeting", name=user.display_name) }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.subtitle") }}</p>{% endblock %}
+{% block heading %}{{ _("dashboard.today") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400"><time datetime="{{ today.isoformat() }}">{{ _("dashboard.date", weekday=_("dashboard.weekday." ~ today.isoweekday()), day=today.day, month=_("dashboard.month." ~ today.month)) }}</time></p>{% endblock %}
 {% block actions %}
 {% if can_customize %}<a class="btn btn-ghost btn-sm" href="/dashboard/customize" data-dashboard-customize>{{ icon("grid", "size-4") }}{{ _("dashboard.customize") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
+<section class="card mb-4 flex flex-wrap items-center gap-4 p-5" aria-label="{{ _('dashboard.header') }}" data-home-header>
+  {% if header %}
+  {% with ctx=header[1] %}{% include header[0] %}{% endwith %}
+  {% else %}
+  <span class="avatar size-14 text-xl">{{ user.display_name[:1]|upper }}</span>
+  <div class="min-w-0 flex-1">
+    <p class="truncate text-lg font-semibold">{{ _("dashboard.greeting", name=user.display_name) }}</p>
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("role." ~ actor.role.value) }}</p>
+  </div>
+  {% endif %}
+  {% if actions %}
+  <div class="flex flex-wrap gap-2 print:hidden" data-home-actions>
+    {% for a in actions %}<a class="btn {{ 'btn-primary' if loop.first else 'btn-secondary' }} btn-sm" href="{{ a.href }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</a>{% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{% if facts %}
+<ul class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="{{ _('dashboard.facts') }}" data-home-facts>
+  {% for f in facts %}
+  <li class="card p-4" data-home-fact="{{ f.key }}">
+    <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ icon(f.icon, "size-4") }}{{ _(f.label_key) }}</p>
+    <p class="mt-1 text-2xl font-semibold tabular-nums {{ tones.get(f.tone, tones.accent) }}">{% if f.href %}<a class="hover:underline" href="{{ f.href }}">{{ f.count }}</a>{% else %}{{ f.count }}{% endif %}</p>
+    {% if f.items %}
+    <p class="mt-1 text-sm text-ink-600 dark:text-ink-300">
+      {% for text, link in f.items %}<a class="hover:text-accent-700 hover:underline dark:hover:text-accent-300" href="{{ link }}">{{ text }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.more %} {{ _("dashboard.facts.more", count=f.more) }}{% endif %}
+    </p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
 {% if widgets %}
 <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
   {% for w in widgets %}
@@ -15,7 +49,7 @@
   </section>
   {% endfor %}
 </div>
-{% else %}
+{% elif not facts %}
 <div class="card empty-state">{{ _("dashboard.empty") }}</div>
 {% endif %}
 {% endblock %}

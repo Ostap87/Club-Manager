@@ -8,6 +8,14 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- The home page is "Сьогодні": the date, a compact header with the user's photo, role,
+  member clubs and disciplines (from the profile), shortcuts ("Відмітити відвідуваність",
+  "Додати спортсмена", "Новий абонемент") and a row of what matters today: trainings
+  recorded, injuries and restrictions, birthdays, tournaments within 7 days, athletes
+  above their weight class, with names and links. A coach sees only what their levels
+  and member clubs allow; a fact that is zero is not shown. Modules contribute through
+  `ModuleSpec.home_actions`, `ModuleSpec.home_facts` and the extension point
+  `home.header`.
 - "Де зберігаються дані" (`/setup/storage`): the first-run wizard goes on to this page
   after the first sign-in, and it stays reachable from Settings → Сховище and the backups
   page (installation owner only). It shows the data folder with its free space, takes a

@@ -5,7 +5,15 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from app.core.invitations.service import INVITE_OPTION
-from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem, UiElement
+from app.core.modules.registry import (
+    AdminTab,
+    DashboardWidget,
+    HomeAction,
+    HomeFact,
+    ModuleSpec,
+    NavItem,
+    UiElement,
+)
 from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
 from app.modules.athletes.basket import api as api_basket
@@ -105,6 +113,20 @@ module = ModuleSpec(
             permission=f"{CORE}.read",
             order=20,
         ),
+    ],
+    home_actions=[
+        HomeAction("athletes.home.new", "/athletes/new", "user-plus", f"{CORE}.create", order=20)
+    ],
+    home_facts=[
+        HomeFact(
+            "birthdays",
+            "athletes.home.birthdays",
+            items=widgets.birthdays_today,
+            permission=f"{CORE}.read",
+            icon="cake",
+            tone="success",
+            order=30,
+        )
     ],
     admin_tabs=[
         AdminTab("member_clubs", "athletes.clubs.title", "/admin/member-clubs", "shield", 45),

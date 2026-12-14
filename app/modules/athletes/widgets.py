@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -55,3 +55,35 @@ def attention(db: Session, ctx: ClubContext) -> dict[str, Any]:
         or 0
     )
     return {"no_consent": no_consent, "no_emergency": no_emergency, "no_photo": no_photo}
+
+
+def birthdays_today(db: Session, ctx: ClubContext) -> list[tuple[str, str]]:
+    """Active athletes whose birthday is today, with the age they turn (home page).
+    Those born on 29 February celebrate on the 28th in a common year."""
+    today = date.today()
+    on_day = (extract("month", Athlete.birth_date) == today.month) & (
+        extract("day", Athlete.birth_date) == today.day
+    )
+    leap_year = today.year % 4 == 0 and (today.year % 100 != 0 or today.year % 400 == 0)
+    if (today.month, today.day) == (2, 28) and not leap_year:
+        on_day = or_(
+            on_day,
+            (extract("month", Athlete.birth_date) == 2)
+            & (extract("day", Athlete.birth_date) == 29),
+        )
+    stmt = scoped(
+        select(Athlete)
+        .where(
+            Athlete.club_id == ctx.club_id,
+            Athlete.deleted_at.is_(None),
+            Athlete.status == AthleteStatus.ACTIVE.value,
+            Athlete.birth_date.is_not(None),
+            on_day,
+        )
+        .order_by(Athlete.sort_name),
+        ctx,
+    )
+    return [
+        (f"{a.short_name} ({today.year - a.birth_date.year})", f"/athletes/{a.id}")
+        for a in db.scalars(stmt)
+    ]

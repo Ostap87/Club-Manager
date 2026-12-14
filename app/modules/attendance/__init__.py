@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.modules.registry import DashboardWidget, HomeAction, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
     PROFILE_SECTION,
@@ -46,6 +46,20 @@ module = ModuleSpec(
             context=widgets.overview,
             permission=f"{ATTENDANCE}.read",
             order=30,
+        )
+    ],
+    home_actions=[
+        HomeAction("attendance.home.mark", "/attendance", "check", f"{ATTENDANCE}.create", order=10)
+    ],
+    home_facts=[
+        HomeFact(
+            "trainings_today",
+            "attendance.home.today",
+            href="/attendance/sessions",
+            count=widgets.sessions_today,
+            permission=f"{ATTENDANCE}.read",
+            icon="calendar",
+            order=10,
         )
     ],
     api_router=api,

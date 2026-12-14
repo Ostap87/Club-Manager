@@ -3,7 +3,14 @@
 from pathlib import Path
 
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
-from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem, UiElement
+from app.core.modules.registry import (
+    AdminTab,
+    DashboardWidget,
+    HomeAction,
+    ModuleSpec,
+    NavItem,
+    UiElement,
+)
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.membership import widgets
@@ -46,6 +53,11 @@ module = ModuleSpec(
             context=widgets.overview,
             permission=f"{MEMBERSHIP}.read",
             order=50,
+        )
+    ],
+    home_actions=[
+        HomeAction(
+            "membership.home.new", "/membership/new", "wallet", f"{MEMBERSHIP}.create", order=30
         )
     ],
     admin_tabs=[

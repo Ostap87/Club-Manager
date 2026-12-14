@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from app.core.modules.registry import DashboardWidget, ModuleSpec
+from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
     FLAGS,
@@ -17,7 +17,13 @@ from app.modules.athletes.extensions import (
     ProfileSection,
 )
 from app.modules.athletes.records import RecordChangeHandler
-from app.modules.restrictions.router import api, profile_context, web, widget_context
+from app.modules.restrictions.router import (
+    api,
+    home_restricted,
+    profile_context,
+    web,
+    widget_context,
+)
 from app.modules.restrictions.seed import seed
 from app.modules.restrictions.service import (
     RESTRICTION,
@@ -43,6 +49,17 @@ module = ModuleSpec(
             context=widget_context,
             permission=f"{RESTRICTION}.read",
             order=25,
+        )
+    ],
+    home_facts=[
+        HomeFact(
+            "restricted",
+            "restrictions.home.today",
+            items=home_restricted,
+            permission=f"{RESTRICTION}.read",
+            icon="heart",
+            tone="warning",
+            order=20,
         )
     ],
     api_router=api_router,

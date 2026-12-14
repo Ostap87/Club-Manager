@@ -116,6 +116,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
+| `home.header` | core registry | `HomeHeader` (template + context) | the card with the user's photo and coach card at the top of the home page |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |

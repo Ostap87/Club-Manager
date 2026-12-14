@@ -534,6 +534,7 @@ def weight_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     links = svc.perms.can_read(TOURNAMENT)  # the tournament page needs its own access
     return {
         "links": links,
+        "over": over,
         "rows": over[:6],
         "more": max(0, len(over) - 6),
         "left": {
@@ -544,6 +545,36 @@ def weight_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
         "days": WEIGHT_WIDGET_DAYS,
         "kg": weight.fmt_kg,
     }
+
+
+HOME_DAYS = 7
+
+
+def home_tournaments(db: Session, ctx: ClubContext) -> list[tuple[str, str]]:
+    """Tournaments that start within a week (home page)."""
+    today = date.today()
+    return [
+        (t.name, f"/tournaments/{t.id}")
+        for t in TournamentService(db, ctx).list(upcoming=True, today=today)
+        if today <= t.starts_on <= today + timedelta(days=HOME_DAYS)
+    ]
+
+
+def home_overweight(db: Session, ctx: ClubContext) -> list[tuple[str, str]]:
+    """Entered athletes above the limit of their class, the nearest tournament first."""
+    data = weight_widget(db, ctx)
+    if not data:
+        return []
+    kg = data["kg"]
+    return [
+        (
+            f"{c.athlete.short_name} (+{kg(c.diff)})",
+            f"/tournaments/{c.registration.tournament_id}#weight"
+            if data["links"]
+            else f"/athletes/{c.athlete.id}?tab=sport#weight",
+        )
+        for c in data["over"]
+    ]
 
 
 # ---- API: tournaments -----------------------------------------------------------------

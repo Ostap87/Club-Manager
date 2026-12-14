@@ -360,6 +360,13 @@ role.
 `ProfileSection(..., tab="health")` puts the section on one of the tabs of the athlete
 profile: `overview` (default), `sport`, `health`, `payments`, `contact`, `history`.
 
+`ModuleSpec.home_actions` and `ModuleSpec.home_facts` put a module on the top of the home
+page ("Сьогодні"): a `HomeAction` is a shortcut shown to users whose level on its
+permission is at least "propose"; a `HomeFact` is a number worth knowing today, given
+either as `count(session, ctx)` or as `items(session, ctx)` returning `(text, link)`
+pairs that are named under the number. A fact that is zero is not shown; both functions
+must scope by `ctx` (tenant and the coach's member clubs).
+
 `DashboardWidget(..., default_on=False)` keeps a widget off a new user's home page until
 the user switches it on in "Налаштувати головну". A widget with a `label_key` (or a
 `pick_label_key`, for admin-only widgets) appears in that list; one with neither is
