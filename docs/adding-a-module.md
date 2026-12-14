@@ -386,8 +386,14 @@ def _injury(session: Session, i: Injury) -> str:
 
 
 KINDS = [
-    TrashKind("injury", Injury, "injuries.trash.injury", _injury,
-              parents=(("athlete_id", Athlete),), order=60),
+    TrashKind(
+        "injury",
+        Injury,
+        "injuries.trash.injury",
+        _injury,
+        parents=(("athlete_id", Athlete),),
+        order=60,
+    ),
 ]
 ```
 
