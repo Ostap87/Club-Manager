@@ -31,6 +31,7 @@ CSRF_EXEMPT_JSON_PATHS = frozenset(
         "/api/v1/auth/2fa/verify",
         "/api/v1/auth/2fa/setup",
         "/api/v1/auth/2fa/confirm",
+        "/api/v1/invitations/accept",
     }
 )
 

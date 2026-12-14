@@ -289,10 +289,12 @@ module = ModuleSpec(
   (report builder columns and filters; also makes fields shareable between clubs),
   `change.handler`, `tournament.registration_check`, `tournament.section` (a card on the
   tournament page), `scheduler.job` (background jobs on
-  a cron schedule), `topbar.item` (an icon with an optional counter in the top bar) and
-  `profile.tab` (a tab in the user's own area). See the dataclasses in
+  a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
+  `invitation.option` (a choice made when a person is invited, applied when they create
+  the account) and `profile.tab` (a tab in the user's own area). See the dataclasses in
   `app/modules/athletes/extensions.py`, `app/core/reports.py`,
-  `app/core/changes/handlers.py`, `app/core/jobs.py`, `app/core/modules/registry.py` and
+  `app/core/changes/handlers.py`, `app/core/jobs.py`, `app/core/modules/registry.py`,
+  `app/core/invitations/service.py` and
   `app/modules/profiles/extensions.py`.
 * A daily job, for example, is one line in `extensions`:
   `{JOB_EXTENSION_POINT: [ScheduledJob("injuries.daily_check", session_job(daily_check),

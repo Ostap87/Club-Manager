@@ -8,6 +8,18 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Invitation by a one-time link (Settings → Users → "Запросити"). The administrator
+  chooses the role, a permission preset for a coach and the member clubs the coach works
+  with, and gets a link to send. The invited person opens it, chooses their own username
+  and password (with the password checklist) and is signed in; the preset and the clubs
+  are applied at that moment. A link works once and for 72 hours (`SCM_INVITE_HOURS`);
+  only its hash is stored, so it is shown a single time, and a new link can be issued or
+  the invitation cancelled from the list of waiting invitations. `SCM_PUBLIC_URL` sets
+  the address used in links; a link made on `localhost` carries a warning. API:
+  `GET` / `POST /api/v1/admin/invitations`, `POST .../{id}/renew`, `DELETE .../{id}`,
+  `GET /api/v1/invitations/{token}`, `POST /api/v1/invitations/accept`. Migration
+  `core_0007` (table `invitation`). Modules add their own choices to an invitation
+  through the extension point `invitation.option` (athletes: member clubs).
 - Grading readiness ("Атестація", `/grading`): every active athlete with a belt, their
   next step (the next stripe or the next belt) and how far along they are, in time and
   in attended trainings; those who are ready come first. The coach sets the thresholds
