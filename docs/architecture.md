@@ -75,6 +75,24 @@ flowchart LR
 Web routes and the JSON API call the same services, so everything the UI does is also
 available through `/api/v1` (OpenAPI at `/api/docs`).
 
+### The user manual
+
+`app/core/help/`: `chapters.py` finds the chapters (Markdown files of core in
+`content/<lang>/`, of every registered module in `<module>/help/<lang>/`), reads their
+headers and decides who may read what; `markdown.py` renders the small subset of
+Markdown the manual is written in (everything is escaped, raw HTML is not supported, so
+the result is put into the page as it is). `app/core/web/help.py` has the pages (`/help`,
+`/help/{slug}`, `/help/print`) and the API (`/api/v1/help`).
+
+- **Visibility** (`visible_chapters`): the chapter's `audience` against the role (`all`;
+  `staff`; `admin`; `cabinet`, which the staff read too), and for a module's chapter the
+  module itself: on for the club and the role, not hidden from the person, and, when the
+  module has menu entries for the role, at least one of them in the person's menu.
+- **The help button** (`page_help`): a chapter names the pages it explains (`paths`); the
+  layout links the chapter with the longest matching prefix, else the contents.
+- The athlete role may open `/help` and `/api/v1/help` (`ATHLETE_PATHS`).
+- Writing rules, pictures and checks: [manual.md](manual.md).
+
 ### Installed on a phone (PWA)
 
 `app/core/web/pwa.py` serves three public routes: `/manifest.webmanifest` (name, icons,

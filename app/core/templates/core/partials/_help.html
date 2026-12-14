@@ -21,6 +21,8 @@
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("help.none_here") }}</p>
     {% endif %}
     {% if path != "/" %}<a class="btn btn-ghost justify-start" href="/?tour=1">{{ icon("home", "size-4") }}{{ _("help.welcome") }}</a>{% endif %}
+    {# The manual: the chapter about this page when there is one, else its contents. #}
+    <a class="btn btn-ghost justify-start" href="{{ manual_href }}" data-manual-here>{{ icon("book", "size-4") }}{{ _("manual.about_page") if manual_href != "/help" else _("manual.title") }}</a>
   </div>
   {# Without the automatic start there is nothing to switch off or to show again. #}
   {% if settings.tours_auto %}

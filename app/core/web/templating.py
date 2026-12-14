@@ -22,6 +22,7 @@ from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
+from app.core.help.chapters import page_help
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
 from app.core.modules.registry import (
@@ -480,6 +481,7 @@ class Page:
             "tour_auto": "",
             "tours_off": False,
             "show_help": False,
+            "manual_href": "/help",
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
@@ -501,6 +503,11 @@ class Page:
                 pins=nav_pins(self.request),
             )
             ctx["bottom_nav"] = bottom_nav(ctx["nav"])
+            if not self.is_htmx:
+                try:
+                    ctx["manual_href"] = page_help(actor, self.request.url.path, self.t.lang)
+                except Exception:  # the manual must never take a page away
+                    log.exception("The help link of %s failed", self.request.url.path)
             # Hints belong to whole pages of somebody who can already use the application
             # (not to HTMX fragments, not while the password must be changed).
             # The hints are written for the staff; a personal cabinet has none yet.

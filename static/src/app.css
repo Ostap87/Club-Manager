@@ -583,6 +583,53 @@
   .quick-item { @apply flex items-center gap-3 rounded-xl px-2 py-2 text-sm; }
   .quick-item:hover, .quick-item-active { @apply bg-accent-500/10 dark:bg-accent-400/15; }
 
+  /* ---- The user manual ---- */
+  .manual { @apply text-[0.95rem] leading-relaxed text-ink-900 dark:text-ink-100; }
+  .manual > * + * { @apply mt-4; }
+  .manual h2 { @apply mt-9 scroll-mt-24 text-xl font-semibold tracking-tight; }
+  .manual h3 { @apply mt-6 scroll-mt-24 text-base font-semibold; }
+  .manual h2:first-child, .manual h3:first-child { @apply mt-0; }
+  .manual a { @apply font-medium text-accent-700 underline decoration-accent-300 underline-offset-2 hover:decoration-accent-600 dark:text-accent-300 dark:decoration-accent-700; }
+  .manual ul { @apply list-disc space-y-1.5 pl-6; }
+  .manual ol { @apply list-decimal space-y-2 pl-6; }
+  .manual li::marker { @apply text-ink-400; }
+  .manual ol > li::marker { @apply font-semibold text-accent-700 dark:text-accent-300; }
+  .manual li > ul, .manual li > ol, .manual li > p, .manual li > figure, .manual li > aside { @apply mt-2; }
+  .manual code {
+    @apply rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/10;
+  }
+  .manual hr { @apply my-8 border-black/8 dark:border-white/10; }
+  .manual figure { @apply my-5; }
+  .manual figure img {
+    @apply mx-auto h-auto max-w-full rounded-xl border border-black/8 shadow-[var(--shadow-soft)] dark:border-white/10;
+  }
+  /* A phone screen: as narrow as a phone. */
+  .manual figure.manual-tall img { @apply max-w-[18rem]; }
+  .manual figcaption { @apply mt-2 text-center text-xs text-ink-500 dark:text-ink-400; }
+  .manual-note {
+    @apply rounded-xl border-l-4 border-accent-400 bg-accent-50/70 px-4 py-3 text-[0.925rem] dark:border-accent-500 dark:bg-accent-500/10;
+  }
+  .manual-note > * + * { @apply mt-2; }
+  .manual-note-label { @apply text-xs font-semibold tracking-wide text-accent-700 uppercase dark:text-accent-300; }
+  .manual-note-tip { @apply border-emerald-400 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-500/10; }
+  .manual-note-tip .manual-note-label { @apply text-emerald-700 dark:text-emerald-300; }
+  .manual-note-warning { @apply border-amber-400 bg-amber-50/80 dark:border-amber-500 dark:bg-amber-500/10; }
+  .manual-note-warning .manual-note-label { @apply text-amber-800 dark:text-amber-300; }
+  .manual-note-example { @apply border-sky-400 bg-sky-50/70 dark:border-sky-500 dark:bg-sky-500/10; }
+  .manual-note-example .manual-note-label { @apply text-sky-700 dark:text-sky-300; }
+  .manual-table { @apply overflow-x-auto; }
+  .manual-table table { @apply w-full border-collapse text-left text-sm; }
+  .manual-table th { @apply border-b border-surface-200 px-3 py-2 font-semibold dark:border-white/10; }
+  .manual-table td { @apply border-b border-surface-200/60 px-3 py-2 align-top dark:border-white/5; }
+  .manual-toc { @apply border-b border-black/5 py-1 text-sm dark:border-white/8; }
+  .manual-toc > summary { @apply cursor-pointer py-1 font-medium text-ink-700 select-none dark:text-ink-300; }
+  .manual-toc ul { @apply mb-2 space-y-0.5 pl-4; }
+  .manual-toc a { @apply block rounded-lg px-2 py-1 text-ink-600 hover:bg-black/5 dark:text-ink-400 dark:hover:bg-white/6; }
+  .manual-toc a[aria-current="page"] { @apply bg-accent-500/10 font-medium text-accent-700 dark:text-accent-200; }
+  /* Everything on one page, for paper. */
+  .manual-book { @apply mx-auto max-w-4xl; }
+  .manual-contents a { @apply text-accent-700 hover:underline dark:text-accent-300; }
+
   /* ---- Touch ---- */
   /* (Last in the layer: these must win over the definitions above.)
      A finger needs more than a mouse pointer: 44 px targets, and 16 px text in fields
@@ -604,4 +651,17 @@
   main { padding: 0 !important; }
   body.app-bg { background: #fff !important; }
   .card { box-shadow: none !important; backdrop-filter: none !important; border-color: #ddd !important; }
+  /* The manual as a book: a cover, the contents, every chapter from a new page. */
+  .manual-cover, .manual-contents, .manual-chapter { border: 0 !important; padding: 0 !important; margin: 0 !important; }
+  .manual-cover { padding-top: 35vh !important; text-align: center; }
+  .manual-contents, .manual-chapter { break-before: page; }
+  .manual h2, .manual h3 { break-after: avoid; }
+  .manual figure, .manual-note, .manual li { break-inside: avoid; }
+  .manual { font-size: 10.5pt; line-height: 1.5; }
+  .manual h2 { margin-top: 1.4em; font-size: 13pt; }
+  .manual figure { margin: 0.8em 0; }
+  .manual figure img { max-height: 8.5cm; width: auto; max-width: 100%; margin: 0 auto; box-shadow: none !important; }
+  .manual figure.manual-tall img { max-height: 11cm; }
+  .manual-table table { font-size: 9.5pt; }
+  .manual a { color: inherit !important; text-decoration: none !important; }
 }
