@@ -27,6 +27,10 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Permissions:** admin-controlled matrix per coach and resource with four levels:
   none / read / propose / write. "Propose" creates a change request with a before/after
   diff for admin approval. Only admins can delete (soft delete, restore, purge).
+- **Trash:** every delete is a soft delete, and the administrator finds the deleted
+  records of all sections in one list ("Налаштування → Система → Кошик") with a
+  "Відновити" button. A record of a deleted athlete or team waits for its owner to be
+  restored first. API: `/api/v1/admin/trash`.
   Ready-made sets ("Помічник тренера", "Тренер", "Старший тренер"...) fill the matrix for
   a coach in one step.
 - **Sessions:** every user sees the devices they are signed in on and can sign out

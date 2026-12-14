@@ -347,6 +347,7 @@ switched off the routes return 404.
 - [ ] no hardcoded UI text; keys in `locale/uk.json`
 - [ ] files go through `app.core.storage` and authorized endpoints only
 - [ ] events for things other modules may care about
+- [ ] what an administrator can delete is in the trash (`trash.kind`), or has a restore of its own
 - [ ] migration branch with correct `depends_on`; works from scratch
 - [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
 
@@ -367,6 +368,36 @@ A module explains itself: put a Markdown file into `app/modules/<name>/help/uk/`
 its header names, for as long as the module is on and the reader can use it. Give it
 `paths: /injuries`, and the "?" button of your pages opens it. Format, writing rules and
 pictures: [manual.md](manual.md). `tests/unit/test_manual.py` checks every chapter.
+
+## Deleted records in the trash
+
+Deletes are soft, so tell the administrator's trash ("Налаштування → Система → Кошик")
+about the records of your module, otherwise a record deleted by mistake can only be
+brought back by hand in the database. In `app/modules/<name>/trash.py`:
+
+```python
+from app.core.trash import TrashKind, day, join
+from app.modules.athletes.models import Athlete
+from app.modules.athletes.trash import athlete_name
+
+
+def _injury(session: Session, i: Injury) -> str:
+    return join(athlete_name(session, i.athlete_id), i.title, day(i.since))
+
+
+KINDS = [
+    TrashKind("injury", Injury, "injuries.trash.injury", _injury,
+              parents=(("athlete_id", Athlete),), order=60),
+]
+```
+
+and in the module spec `extensions={TRASH_EXTENSION_POINT: KINDS}`. `title` gets deleted
+rows whose relatives may be deleted too: read them with `session.get`, not through scoped
+queries. `parents` are the records the row belongs to; while one of them is deleted, the
+row waits for it. Give `restore=` when a plain restore is not enough (an event to publish,
+a number to recount). The trash is opt-in on purpose: do not list tables that are private
+to one user or hold secrets. `tests/api/test_trash.py` puts one record of every kind into
+the trash and restores it, so the demo data (`seed`) should have a record of yours.
 
 ## Profile tab and dashboard default
 

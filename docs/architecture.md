@@ -167,6 +167,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 | `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
+| `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`; `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
