@@ -10,7 +10,7 @@
 <form method="get" action="/attendance" class="card mb-4 grid gap-3 p-4 sm:grid-cols-3" x-data @change="$el.requestSubmit()">
   <div>
     <label class="label" for="sel-club">{{ _("attendance.field.member_club_id") }}</label>
-    <select class="input" id="sel-club" name="club">
+    <select class="input" id="sel-club" name="club"{% if source %} disabled{% endif %}>
       <option value="">{{ _("attendance.mark.choose") }}</option>
       {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
     </select>
@@ -21,11 +21,20 @@
   </div>
   <div>
     <label class="label" for="sel-disc">{{ _("attendance.field.discipline_id") }}</label>
-    <select class="input" id="sel-disc" name="discipline">
+    <select class="input" id="sel-disc" name="discipline"{% if source %} disabled{% endif %}>
       <option value="">{{ _("attendance.mark.any_discipline") }}</option>
       {% for d in disciplines %}<option value="{{ d.id }}"{% if d.id == discipline_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
     </select>
   </div>
+  {% if source %}
+  <input type="hidden" name="source" value="{{ source }}">
+  <input type="hidden" name="time" value="{{ start_time }}">
+  <p class="text-sm text-ink-600 dark:text-ink-300 sm:col-span-3" data-sheet-source-note>
+    {{ _("attendance.mark.source", name=source_label) }}
+    <a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/attendance?club={{ club_id }}&amp;date={{ day.isoformat() }}">{{ _("attendance.mark.source_off") }}</a>
+    {% if source_back %}· <a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="{{ source_back }}">{{ _("attendance.mark.source_back") }}</a>{% endif %}
+  </p>
+  {% endif %}
   <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
 </form>
 {% if not clubs %}

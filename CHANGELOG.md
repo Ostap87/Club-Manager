@@ -8,6 +8,23 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Groups and a weekly schedule (module `groups`): training groups with a member club, an
+  optional discipline, the coach who leads them, a colour, their athletes and weekly
+  hours (day, start, end, place). "Розклад" (`/schedule`) shows the week with every
+  training, the place, the coach and the size of the group; "Відмітити" opens the
+  attendance sheet with the athletes of that group only and records the session with the
+  group's discipline and start time, after which the schedule shows how many were
+  present. A coach can limit the week to their own groups, the home page lists today's
+  trainings and the athlete profile lists the athlete's groups. Nothing is deleted: an
+  athlete leaves a group, a training is taken off the schedule from today on, a group is
+  switched off. New permission resource `training.group` (none / read / write); API
+  `/api/v1/groups`, `/api/v1/groups/{id}/members`, `/api/v1/groups/{id}/slots`,
+  `/api/v1/schedule`.
+- Attendance: a session remembers whose list it was (`source`, for example
+  `group:<id>`) and the marking sheet keeps the start time, so two trainings of one
+  member club at the same hour are separate sessions. `POST /api/v1/attendance/sessions`
+  and `GET /api/v1/attendance/roster` take `source`; the extension point
+  `attendance.roster_source` lets a module supply such a list.
 - The home page is "Сьогодні": the date, a compact header with the user's photo, role,
   member clubs and disciplines (from the profile), shortcuts ("Відмітити відвідуваність",
   "Додати спортсмена", "Новий абонемент") and a row of what matters today: trainings

@@ -1,0 +1,531 @@
+"""Training groups and the weekly schedule: groups, members and slots, the week view,
+the attendance sheet of one group, what a coach may see and change."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.models import AuditLog
+from app.modules.groups.models import TrainingGroupMember, TrainingSlot
+from app.modules.groups.service import parse_hhmm, slot_summary
+from tests.api.conftest_b import athlete, club, disable_module, discipline
+from tests.api.test_admin import set_level
+from tests.conftest import Seed, page_csrf
+
+TODAY = date.today()
+WEEKDAY = TODAY.isoweekday()
+MONDAY = TODAY - timedelta(days=WEEKDAY - 1)
+
+
+def _group(client: TestClient, member_club: str, name: str = "Діти 7–10", **over: Any) -> dict:
+    r = client.post("/api/v1/groups", json={"name": name, "member_club_id": member_club, **over})
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def _slot(
+    client: TestClient,
+    group_id: str,
+    weekday: int = WEEKDAY,
+    start: str = "18:00",
+    end: str = "19:30",
+    expect: int = 201,
+    **over: Any,
+) -> dict:
+    body = {"weekday": weekday, "starts_at": start, "ends_at": end, **over}
+    r = client.post(f"/api/v1/groups/{group_id}/slots", json=body)
+    assert r.status_code == expect, r.text
+    return dict(r.json())
+
+
+def _members(client: TestClient, group_id: str, *ids: str, expect: int = 200) -> list[str]:
+    r = client.post(f"/api/v1/groups/{group_id}/members", json={"athlete_ids": list(ids)})
+    assert r.status_code == expect, r.text
+    return [m["athlete_id"] for m in r.json()] if expect == 200 else []
+
+
+def _week(client: TestClient, **params: Any) -> list[dict]:
+    r = client.get("/api/v1/schedule", params=params)
+    assert r.status_code == 200, r.text
+    return list(r.json())
+
+
+# ---- small pieces ---------------------------------------------------------------------
+
+
+def test_times_and_the_weekly_summary() -> None:
+    assert parse_hhmm("18:00") == "18:00" and parse_hhmm("9:30") == "09:30"
+    assert parse_hhmm("18:00:00") == "18:00"
+    assert parse_hhmm("25:00") is None and parse_hhmm("18") is None and parse_hhmm("") is None
+    slots = [
+        TrainingSlot(weekday=5, starts_at="18:00", ends_at="19:30"),
+        TrainingSlot(weekday=1, starts_at="18:00", ends_at="19:30"),
+        TrainingSlot(weekday=6, starts_at="11:00", ends_at="12:00"),
+        TrainingSlot(weekday=3, starts_at="18:00", ends_at="19:30"),
+    ]
+    assert slot_summary(slots) == [((1, 3, 5), "18:00", "19:30"), ((6,), "11:00", "12:00")]
+
+
+# ---- groups, members, slots -----------------------------------------------------------
+
+
+def test_group_with_members_and_slots(admin_client: TestClient, seed: Seed, db: Session) -> None:
+    home = club(admin_client, "Північ")
+    bjj = discipline(admin_client)
+    g = _group(admin_client, home, discipline_id=bjj, coach_user_id=seed.coach.id, color="amber")
+    assert g["members"] == 0 and g["slots"] == [] and g["is_active"] is True
+    assert g["discipline_id"] == bjj and g["coach_user_id"] == seed.coach.id
+
+    a, b = athlete(admin_client, "Перший", home), athlete(admin_client, "Другий", home)
+    assert _members(admin_client, g["id"], a, b) == [b, a]  # by name
+    assert _members(admin_client, g["id"], a) == [b, a]  # adding again changes nothing
+    _slot(admin_client, g["id"], 1, place="Зал 1")
+    _slot(admin_client, g["id"], 3)
+    got = admin_client.get(f"/api/v1/groups/{g['id']}").json()
+    assert got["members"] == 2
+    assert [(s["weekday"], s["starts_at"], s["place"]) for s in got["slots"]] == [
+        (1, "18:00", "Зал 1"),
+        (3, "18:00", None),
+    ]
+
+    # The pages: the list, the group, the athlete's profile.
+    html = admin_client.get("/schedule/groups").text
+    assert f'data-group="{g["id"]}"' in html and "Пн, Ср 18:00–19:30" in html
+    html = admin_client.get(f"/schedule/groups/{g['id']}").text
+    assert f'data-member="{a}"' in html and "data-slot-form" in html
+    profile = admin_client.get(f"/athletes/{a}").text
+    assert "data-profile-groups" in profile and f'href="/schedule/groups/{g["id"]}"' in profile
+
+    # Leaving the group ends the membership; the row stays and the athlete can return.
+    assert admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}").status_code == 204
+    assert admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}").status_code == 404
+    assert [m["athlete_id"] for m in admin_client.get(f"/api/v1/groups/{g['id']}/members").json()]
+    assert admin_client.get(f"/api/v1/groups/{g['id']}").json()["members"] == 1
+    db.expire_all()
+    rows = db.scalars(select(TrainingGroupMember).where(TrainingGroupMember.athlete_id == a)).all()
+    assert [r.left_on for r in rows] == [TODAY] and rows[0].deleted_at is None
+    assert _members(admin_client, g["id"], a) == [b, a]
+    # The audit log has the group and the change of its members.
+    kinds = set(db.scalars(select(AuditLog.entity_type)).all())
+    assert {"training_group", "training_group_member", "training_slot"} <= kinds
+
+
+def test_validation(admin_client: TestClient, seed: Seed) -> None:
+    home, other = club(admin_client, "Північ"), club(admin_client, "Південь")
+    g = _group(admin_client, home)
+
+    def bad(body: dict, field: str, url: str = "/api/v1/groups") -> None:
+        r = admin_client.post(url, json=body)
+        assert r.status_code == 422 and field in r.json()["errors"], r.text
+
+    bad({"name": " ", "member_club_id": home}, "name")
+    bad({"name": "x" * 121, "member_club_id": home}, "name")
+    bad({"name": "діти 7–10", "member_club_id": home}, "name")  # same name, another case
+    bad({"name": "Інша", "member_club_id": "nope"}, "member_club_id")
+    bad({"name": "Інша", "member_club_id": home, "discipline_id": "nope"}, "discipline_id")
+    bad({"name": "Інша", "member_club_id": home, "coach_user_id": "nope"}, "coach_user_id")
+    bad({"name": "Інша", "member_club_id": home, "color": "neon"}, "color")
+    _group(admin_client, other)  # the same name is fine in another club
+
+    slots = f"/api/v1/groups/{g['id']}/slots"
+    bad({"weekday": 8, "starts_at": "18:00", "ends_at": "19:00"}, "weekday", slots)
+    bad({"weekday": 1, "starts_at": "soon", "ends_at": "19:00"}, "starts_at", slots)
+    bad({"weekday": 1, "starts_at": "19:00", "ends_at": "18:00"}, "ends_at", slots)
+    _slot(admin_client, g["id"], 1)
+    bad({"weekday": 1, "starts_at": "18:00", "ends_at": "20:00"}, "starts_at", slots)
+
+    # Only active athletes of the group's own club can join.
+    stranger = athlete(admin_client, "Чужий", other)
+    _members(admin_client, g["id"], stranger, expect=422)
+    _members(admin_client, g["id"], expect=422)
+    _members(admin_client, g["id"], "nope", expect=422)
+
+
+def test_edit_switch_off_and_keep_what_is_not_sent(admin_client: TestClient, seed: Seed) -> None:
+    home, other = club(admin_client, "Північ"), club(admin_client, "Південь")
+    bjj = discipline(admin_client)
+    g = _group(admin_client, home, discipline_id=bjj, coach_user_id=seed.coach.id, note="вечір")
+    url = f"/api/v1/groups/{g['id']}"
+    r = admin_client.patch(url, json={"name": "Початківці"})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Початківці" and r.json()["discipline_id"] == bjj
+    assert r.json()["coach_user_id"] == seed.coach.id and r.json()["note"] == "вечір"
+    r = admin_client.patch(url, json={"discipline_id": "", "coach_user_id": None, "note": ""})
+    assert r.status_code == 200, r.text
+    assert (r.json()["discipline_id"], r.json()["coach_user_id"], r.json()["note"]) == (None,) * 3
+
+    # A group with people in it does not move to another club.
+    _members(admin_client, g["id"], athlete(admin_client, "Свій", home))
+    moved = admin_client.patch(url, json={"member_club_id": other})
+    assert moved.status_code == 422 and "member_club_id" in moved.json()["errors"]
+
+    # Switched off: gone from the list and the schedule, still there with ?inactive.
+    _slot(admin_client, g["id"])
+    assert len(_week(admin_client)) == 1
+    assert admin_client.patch(url, json={"is_active": False}).json()["is_active"] is False
+    assert admin_client.get("/api/v1/groups").json() == []
+    assert [x["id"] for x in admin_client.get("/api/v1/groups?inactive=true").json()] == [g["id"]]
+    assert _week(admin_client) == []
+    assert f'data-group="{g["id"]}"' not in admin_client.get("/schedule/groups").text
+    assert f'data-group="{g["id"]}"' in admin_client.get("/schedule/groups?show=all").text
+
+
+def test_web_forms(admin_client: TestClient, db: Session) -> None:
+    home = club(admin_client, "Північ")
+    a = athlete(admin_client, "Перший", home)
+    token = page_csrf(admin_client, "/schedule/groups/new")
+    form = {"csrf_token": token, "name": "Дорослі", "member_club_id": home, "color": "indigo"}
+    r = admin_client.post("/schedule/groups/new", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    url = r.headers["location"]
+    gid = url.rsplit("/", 1)[1]
+    # A mistake comes back with the form filled in.
+    again = admin_client.post("/schedule/groups/new", data=form)
+    assert again.status_code == 422 and "вже є група з такою назвою" in again.text
+
+    r = admin_client.post(
+        f"{url}/slots",
+        data={"csrf_token": token, "weekday": "2", "starts_at": "19:00", "ends_at": "20:30"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    wrong = admin_client.post(
+        f"{url}/slots",
+        data={"csrf_token": token, "weekday": "2", "starts_at": "21:00", "ends_at": "20:30"},
+    )
+    assert wrong.status_code == 422 and "Кінець має бути пізніше" in wrong.text
+    assert 'value="21:00"' in wrong.text
+    r = admin_client.post(
+        f"{url}/members", data={"csrf_token": token, "athlete_id": [a]}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    html = admin_client.get(url).text
+    assert f'data-member="{a}"' in html and "19:00–20:30" in html
+
+    slot_id = db.scalars(select(TrainingSlot.id)).one()
+    r = admin_client.post(
+        f"{url}/slots/{slot_id}/remove", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    r = admin_client.post(
+        f"{url}/members/{a}/remove", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    html = admin_client.get(url).text
+    assert f'data-member="{a}"' not in html and "19:00–20:30" not in html
+    # Edit: the unticked box switches the group off.
+    r = admin_client.post(
+        f"{url}/edit",
+        data={"csrf_token": token, "name": "Дорослі", "member_club_id": home, "color": "sky"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    got = admin_client.get(f"/api/v1/groups/{gid}").json()
+    assert got["is_active"] is False and got["color"] == "sky"
+
+
+# ---- the week -------------------------------------------------------------------------
+
+
+def test_week_view(admin_client: TestClient) -> None:
+    home = club(admin_client, "Північ")
+    kids, adults = _group(admin_client, home, "Діти"), _group(admin_client, home, "Дорослі")
+    _members(admin_client, kids["id"], athlete(admin_client, "Малий", home))
+    _slot(admin_client, kids["id"], 1, "17:00", "18:00")
+    _slot(admin_client, adults["id"], 1, "09:00", "10:30")
+    _slot(admin_client, adults["id"], 7, "11:00", "12:00")
+    cells = _week(admin_client)
+    assert [(c["date"], c["starts_at"], c["group_name"], c["members"]) for c in cells] == [
+        (MONDAY.isoformat(), "09:00", "Дорослі", 0),
+        (MONDAY.isoformat(), "17:00", "Діти", 1),
+        ((MONDAY + timedelta(days=6)).isoformat(), "11:00", "Дорослі", 0),
+    ]
+    assert all(c["session_id"] is None and c["present"] is None for c in cells)
+    # Any date of a week gives that week.
+    later = _week(admin_client, week=(MONDAY + timedelta(days=10)).isoformat())
+    assert later[0]["date"] == (MONDAY + timedelta(days=7)).isoformat()
+
+    html = admin_client.get("/schedule").text
+    assert html.count("data-slot=") == 3 and f'data-day="{TODAY.isoformat()}"' in html
+    assert 'aria-current="date"' in html
+    nxt = admin_client.get(f"/schedule?week={(MONDAY + timedelta(days=7)).isoformat()}").text
+    assert 'aria-current="date"' not in nxt and "Цей тиждень" in nxt
+    assert "data-mark" not in nxt  # nothing to mark in the future
+    assert admin_client.get("/schedule?week=nonsense").status_code == 200
+
+
+def test_removed_slot_stays_in_past_weeks(admin_client: TestClient, db: Session) -> None:
+    home = club(admin_client, "Північ")
+    g = _group(admin_client, home)
+    last_week = (MONDAY - timedelta(days=7)).isoformat()
+    # Added by mistake and removed at once: gone everywhere.
+    wrong = _slot(admin_client, g["id"], WEEKDAY, "07:00", "08:00")
+    assert len(_week(admin_client)) == 1 and len(_week(admin_client, week=last_week)) == 1
+    assert admin_client.delete(f"/api/v1/groups/{g['id']}/slots/{wrong['id']}").status_code == 204
+    assert _week(admin_client) == [] and _week(admin_client, week=last_week) == []
+
+    # A training that was on the schedule for a month and is taken off today.
+    slot = _slot(admin_client, g["id"], WEEKDAY)
+    row = db.get(TrainingSlot, slot["id"])
+    assert row is not None
+    row.created_at = datetime.now(UTC) - timedelta(days=30)
+    db.commit()
+    url = f"/api/v1/groups/{g['id']}/slots/{slot['id']}"
+    assert admin_client.delete(url).status_code == 204
+    assert admin_client.delete(url).status_code == 404
+    assert _week(admin_client) == []
+    assert admin_client.get(f"/api/v1/groups/{g['id']}").json()["slots"] == []
+    assert [c["group_id"] for c in _week(admin_client, week=last_week)] == [g["id"]]
+    long_ago = (MONDAY - timedelta(days=70)).isoformat()
+    assert _week(admin_client, week=long_ago) == []  # it did not exist yet
+    _slot(admin_client, g["id"], WEEKDAY)  # the same time can be put back
+
+
+# ---- attendance of one group ----------------------------------------------------------
+
+
+def _sheet_rows(html: str) -> list[str]:
+    return re.findall(r'name="mark\.([0-9A-Z]{26})"', html)
+
+
+def test_group_sheet_lists_the_group_only(admin_client: TestClient) -> None:
+    home = club(admin_client, "Північ")
+    bjj = discipline(admin_client)
+    a = athlete(admin_client, "Груповий", home)  # not tagged with the discipline
+    b = athlete(admin_client, "Клубний", home, [bjj])
+    g = _group(admin_client, home, discipline_id=bjj, color="amber")
+    _members(admin_client, g["id"], a)
+    _slot(admin_client, g["id"])
+
+    link = re.search(
+        r'href="(/attendance\?source=[^"]+)" data-mark', admin_client.get("/schedule").text
+    )
+    assert link, "no marking link in today's cell"
+    href = link.group(1).replace("&amp;", "&")
+    sheet = admin_client.get(href)
+    assert sheet.status_code == 200, sheet.text
+    assert _sheet_rows(sheet.text) == [a]
+    assert "data-sheet-source" in sheet.text and "chip-amber" in sheet.text
+    assert 'name="start_time" value="18:00"' in sheet.text
+    assert f'name="source" value="group:{g["id"]}"' in sheet.text
+    # The usual sheet of the club is not changed: the discipline's athletes.
+    plain = admin_client.get(f"/attendance?club={home}&discipline={bjj}").text
+    assert _sheet_rows(plain) == [b] and "data-sheet-source" not in plain
+
+    token = page_csrf(admin_client, href)
+    form = {
+        "csrf_token": token,
+        "member_club_id": home,
+        "held_on": TODAY.isoformat(),
+        "discipline_id": bjj,
+        "start_time": "18:00",
+        "source": f"group:{g['id']}",
+        f"mark.{a}": "present",
+    }
+    saved = admin_client.post("/attendance", data=form, follow_redirects=False)
+    assert saved.status_code == 303, saved.text
+    session = admin_client.get("/api/v1/attendance/sessions").json()[0]
+    assert session["source"] == f"group:{g['id']}" and session["start_time"] == "18:00:00"
+    assert session["discipline_id"] == bjj and session["present"] == 1
+    detail = admin_client.get(f"/attendance/sessions/{session['id']}").text
+    assert "Діти 7–10" in detail
+
+    # The schedule shows it as marked and opens the same session again.
+    cell = _week(admin_client)[0]
+    assert cell["session_id"] == session["id"] and cell["present"] == 1
+    html = admin_client.get("/schedule").text
+    assert "data-marked" in html and "Відкрити" in html
+    again = admin_client.get(href).text
+    assert f'name="session_id" value="{session["id"]}"' in again
+
+    # The group gets another discipline later: today's sheet is still that session.
+    other = discipline(admin_client, 1)
+    changed = admin_client.patch(f"/api/v1/groups/{g['id']}", json={"discipline_id": other})
+    assert changed.status_code == 200, changed.text
+    again = admin_client.get(href).text
+    assert f'name="session_id" value="{session["id"]}"' in again
+    assert f'name="discipline_id" value="{bjj}"' in again
+    admin_client.patch(f"/api/v1/groups/{g['id']}", json={"discipline_id": bjj})
+
+    # Somebody outside the group cannot be marked on its sheet.
+    form[f"mark.{b}"] = "present"
+    refused = admin_client.post("/attendance", data=form, follow_redirects=False)
+    assert refused.status_code == 303
+    assert admin_client.get("/api/v1/attendance/sessions").json()[0]["present"] == 1
+
+    # A member who left stays on the recorded sheet; a new one appears on it.
+    c = athlete(admin_client, "Новенький", home)
+    admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}")
+    _members(admin_client, g["id"], c)
+    assert sorted(_sheet_rows(admin_client.get(href).text)) == sorted([a, c])
+    tomorrow_like = admin_client.get(
+        href.replace(TODAY.isoformat(), (TODAY - timedelta(days=7)).isoformat())
+    )
+    assert _sheet_rows(tomorrow_like.text) == [c]
+
+
+def test_two_groups_at_the_same_hour_keep_their_own_sheets(admin_client: TestClient) -> None:
+    home = club(admin_client, "Північ")
+    a, b = athlete(admin_client, "Перший", home), athlete(admin_client, "Другий", home)
+    one, two = _group(admin_client, home, "Зал 1"), _group(admin_client, home, "Зал 2")
+    _members(admin_client, one["id"], a)
+    _members(admin_client, two["id"], b)
+
+    def mark(group: dict, who: str) -> dict:
+        body = {
+            "member_club_id": home,
+            "held_on": TODAY.isoformat(),
+            "start_time": "18:00",
+            "source": f"group:{group['id']}",
+            "marks": [{"athlete_id": who, "status": "present"}],
+        }
+        r = admin_client.post("/api/v1/attendance/sessions", json=body)
+        assert r.status_code in (200, 201), r.text
+        return dict(r.json())
+
+    first, second = mark(one, a), mark(two, b)
+    assert first["id"] != second["id"]
+    assert mark(one, a)["id"] == first["id"]  # marking again reopens the group's session
+    # The roster API follows the group as well.
+    roster = admin_client.get(
+        "/api/v1/attendance/roster",
+        params={"member_club_id": home, "source": f"group:{two['id']}", "start_time": "18:00"},
+    ).json()
+    assert roster["session_id"] == second["id"]
+    assert [x["id"] for x in roster["athletes"]] == [b]
+    # The group decides the club: a wrong one in the request does not matter.
+    other = club(admin_client, "Південь")
+    body = {
+        "member_club_id": other,
+        "held_on": TODAY.isoformat(),
+        "start_time": "20:00",
+        "source": f"group:{one['id']}",
+        "marks": [{"athlete_id": a, "status": "present"}],
+    }
+    r = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert r.status_code == 201 and r.json()["member_club_id"] == home
+    # An unknown group is refused.
+    body["source"] = "group:nope"
+    r = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert r.status_code == 422 and "source" in r.json()["errors"]
+    assert (
+        admin_client.get(
+            "/api/v1/attendance/roster", params={"member_club_id": home, "source": "group:nope"}
+        ).status_code
+        == 404
+    )
+
+
+# ---- access ---------------------------------------------------------------------------
+
+
+def test_coach_sees_own_clubs_and_needs_write_to_change(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    mine = club(admin_client, "Мій", [seed.coach.id])
+    foreign = club(admin_client, "Чужий")
+    g = _group(admin_client, mine, "Мої діти", coach_user_id=seed.coach.id)
+    hidden = _group(admin_client, foreign, "Чужі діти")
+    a = athlete(admin_client, "Свій", mine)
+    _slot(admin_client, g["id"])
+    _slot(admin_client, hidden["id"])
+
+    # No access by default: no menu entry, no pages, no API.
+    assert 'href="/schedule"' not in coach_client.get("/").text
+    assert coach_client.get("/schedule").status_code == 403
+    assert coach_client.get("/api/v1/groups").status_code == 403
+
+    assert set_level(admin_client, seed, "training.group", "read") == 204
+    assert 'href="/schedule"' in coach_client.get("/").text
+    assert [x["id"] for x in coach_client.get("/api/v1/groups").json()] == [g["id"]]
+    assert coach_client.get(f"/api/v1/groups/{hidden['id']}").status_code == 404
+    assert coach_client.get(f"/schedule/groups/{hidden['id']}").status_code == 404
+    assert [c["group_id"] for c in _week(coach_client)] == [g["id"]]
+    page = coach_client.get(f"/schedule/groups/{g['id']}").text
+    assert "data-slot-form" not in page and "data-add-members" not in page
+    assert 'href="/schedule/groups/new"' not in coach_client.get("/schedule").text
+    assert coach_client.get("/schedule/groups/new").status_code == 403
+    assert (
+        coach_client.post("/api/v1/groups", json={"name": "x", "member_club_id": mine}).status_code
+        == 403
+    )
+    assert (
+        coach_client.post(
+            f"/api/v1/groups/{g['id']}/members", json={"athlete_ids": [a]}
+        ).status_code
+        == 403
+    )
+    assert coach_client.delete(f"/api/v1/groups/{g['id']}/slots/x").status_code == 403
+    # No attendance access: the schedule has no marking links and no marks.
+    assert "data-mark" not in coach_client.get("/schedule").text
+
+    assert set_level(admin_client, seed, "training.group", "write") == 204
+    assert _members(coach_client, g["id"], a) == [a]
+    _slot(coach_client, g["id"], 1 if WEEKDAY != 1 else 2)
+    own = _group(coach_client, mine, "Нова")
+    assert own["member_club_id"] == mine
+    r = coach_client.post("/api/v1/groups", json={"name": "Не моя", "member_club_id": foreign})
+    assert r.status_code == 422 and "member_club_id" in r.json()["errors"]
+    # "Only my groups" on the schedule.
+    assert sorted(c["group_name"] for c in _week(coach_client)) == ["Мої діти", "Мої діти"]
+    _slot(coach_client, own["id"])
+    assert len(_week(coach_client)) == 3 and len(_week(coach_client, mine=True)) == 2
+    assert "Лише мої групи" in coach_client.get("/schedule").text
+
+    # With attendance the cell opens the group's sheet; the group roster needs group access.
+    assert set_level(admin_client, seed, "attendance", "write") == 204
+    html = coach_client.get("/schedule").text
+    assert "data-mark" in html
+    href = f"/attendance?source=group:{g['id']}&date={TODAY.isoformat()}&time=18:00"
+    assert _sheet_rows(coach_client.get(href).text) == [a]
+    foreign_sheet = coach_client.get(href.replace(g["id"], hidden["id"])).text
+    assert "data-sheet-source" not in foreign_sheet
+    assert set_level(admin_client, seed, "training.group", "none") == 204
+    assert "data-sheet-source" not in coach_client.get(href).text
+
+
+def test_home_fact_and_switching_modules_off(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    home = club(admin_client, "Північ", [seed.coach.id])
+    g = _group(admin_client, home, "Діти")
+    _slot(admin_client, g["id"], WEEKDAY, "17:00", "18:00")
+    other = _group(admin_client, home, "Дорослі", coach_user_id=seed.coach.id)
+    _slot(admin_client, other["id"], WEEKDAY, "19:00", "20:30")
+
+    def fact(client: TestClient) -> str:
+        html = client.get("/").text
+        if 'data-home-fact="schedule_today"' not in html:
+            return ""
+        start = html.index('data-home-fact="schedule_today"')
+        return html[start : html.index("</li>", start)]
+
+    tile = fact(admin_client)
+    assert "17:00 Діти" in tile and "19:00 Дорослі" in tile
+    assert f"source=group%3A{g['id']}" in tile  # opens the marking sheet
+
+    assert fact(coach_client) == ""
+    set_level(admin_client, seed, "training.group", "read")
+    tile = fact(coach_client)
+    # The coach leads one of the groups: "today" is about that one; no attendance
+    # access, so it opens the schedule.
+    assert "19:00 Дорослі" in tile and "Діти" not in tile
+    assert 'href="/schedule"' in tile and "source=" not in tile
+
+    # Attendance switched off: the schedule stays, without marking.
+    disable_module(admin_client, "attendance")
+    html = admin_client.get("/schedule")
+    assert html.status_code == 200 and "data-mark" not in html.text
+    assert "source=" not in fact(admin_client)
+    # Groups switched off: no pages, no API, no section on the profile.
+    disable_module(admin_client, "groups")
+    assert admin_client.get("/schedule").status_code == 404
+    assert admin_client.get("/api/v1/groups").status_code == 404
+    assert 'href="/schedule"' not in admin_client.get("/").text
+    assert fact(admin_client) == ""

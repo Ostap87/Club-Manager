@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, time
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -40,6 +40,7 @@ from app.modules.attendance.service import (
     SessionFilter,
     counts_by_session,
     parse_date,
+    parse_time,
 )
 
 web = APIRouter(include_in_schema=False)
@@ -62,7 +63,8 @@ def _t() -> Any:
 def _sheet_context(
     svc: AttendanceService, request: Request, *, session_id: str | None = None
 ) -> dict[str, Any]:
-    """Selection (club, date, discipline) + roster with current marks."""
+    """Selection (club, date, discipline; or a roster source such as a training group
+    with its start time) + roster with current marks."""
     q = request.query_params
     today = date.today()
     clubs = list(svc.clubs())
@@ -76,15 +78,27 @@ def _sheet_context(
             existing.held_on,
             existing.discipline_id or "",
         )
+        source, start = existing.source, existing.start_time
+        listed = svc.source_roster(source)
     else:
         club_id = q.get("club") or (clubs[0].id if len(clubs) == 1 else "")
         day = parse_date(q.get("date")) or today
         discipline_id = q.get("discipline") or ""
+        source = q.get("source") or None
+        listed = svc.source_roster(source)
+        start = parse_time(q.get("time")) if listed is not None else None
+        if listed is not None:
+            club_id, discipline_id = listed.member_club_id, listed.discipline_id or ""
+        else:
+            source = None
         if club_id and club_id not in {c.id for c in clubs}:
             club_id = ""
         if club_id:
-            existing = svc.find(club_id, day, discipline_id or None)
-    athletes = svc.roster(club_id, discipline_id or None, existing) if club_id else []
+            existing = svc.find(club_id, day, discipline_id or None, start, source)
+            if existing is not None:  # recorded with the discipline the group had then
+                discipline_id = existing.discipline_id or ""
+    only = listed.athlete_ids if listed is not None else None
+    athletes = svc.roster(club_id, discipline_id or None, existing, only) if club_id else []
     marks = {m.athlete_id: m.status for m in existing.marks} if existing else {}
     decision = svc.decision(existing)
     past = day < today
@@ -95,6 +109,11 @@ def _sheet_context(
         "day": day,
         "today": today,
         "discipline_id": discipline_id,
+        "source": source or "",
+        "source_label": listed.label if listed is not None else "",
+        "source_color": listed.color if listed is not None else "slate",
+        "source_back": listed.back_href if listed is not None else None,
+        "start_time": start.strftime("%H:%M") if start else "",
         "existing": existing,
         "athletes": athletes,
         "flags": athlete_flags(
@@ -126,6 +145,8 @@ def _form_payload(form: Any) -> dict[str, Any]:
         "member_club_id": str(form.get("member_club_id") or ""),
         "held_on": str(form.get("held_on") or ""),
         "discipline_id": str(form.get("discipline_id") or "") or None,
+        "start_time": str(form.get("start_time") or "") or None,
+        "source": str(form.get("source") or "") or None,
         "note": str(form.get("note") or ""),
         "marks": marks,
     }
@@ -198,8 +219,11 @@ def session_page(
     marks = sorted(
         s.marks, key=lambda m: names[m.athlete_id].sort_name if m.athlete_id in names else ""
     )
+    listed = svc.source_roster(s.source)
     return page.render(
         "attendance/session.html",
+        source_label=listed.label if listed else "",
+        source_color=listed.color if listed else "slate",
         s=s,
         marks=marks,
         names=names,
@@ -259,6 +283,7 @@ def _out(db: Any, s: AttendanceSession, *, with_marks: bool = False) -> SessionO
         held_on=s.held_on,
         discipline_id=s.discipline_id,
         start_time=s.start_time,
+        source=s.source,
         coach_user_id=s.coach_user_id,
         note=s.note,
         present=counts["present"],
@@ -353,12 +378,24 @@ def api_roster(
     perms: Perms,
     held_on: date | None = None,
     discipline_id: str | None = None,
+    start_time: time | None = None,
+    source: str | None = None,
 ) -> RosterOut:
+    """Who is on the sheet. ``source`` (for example ``group:<id>``) asks for the roster
+    of a training group; it then decides the club and the discipline."""
     perms.require(f"{ATTENDANCE}.read")
     svc = _svc(db, ctx, perms)
+    listed = svc.source_roster(source)
+    if source and listed is None:
+        raise NotFound(source)
+    if listed is not None:
+        member_club_id, discipline_id = listed.member_club_id, listed.discipline_id
     if member_club_id not in {c.id for c in svc.clubs()}:
         raise NotFound(member_club_id)
-    existing = svc.find(member_club_id, held_on or date.today(), discipline_id)
+    existing = svc.find(member_club_id, held_on or date.today(), discipline_id, start_time, source)
+    if existing is not None:
+        listed = svc.source_roster(existing.source)
+    only = listed.athlete_ids if listed is not None else None
     marks = {m.athlete_id: m.status for m in existing.marks} if existing else {}
     return RosterOut(
         session_id=existing.id if existing else None,
@@ -368,7 +405,7 @@ def api_roster(
                 name=a.full_name,
                 status=MarkStatus(marks[a.id]) if a.id in marks else None,
             )
-            for a in svc.roster(member_club_id, discipline_id, existing)
+            for a in svc.roster(member_club_id, discipline_id, existing, only)
         ],
     )
 

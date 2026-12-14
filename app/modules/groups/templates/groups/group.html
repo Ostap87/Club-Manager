@@ -1,0 +1,125 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ group.name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
+{% block heading %}{{ group.name }}{% endblock %}
+{% block subheading %}
+<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
+  {% if not group.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
+  {% if member_club %}<span class="chip chip-{{ member_club.color }}">{{ member_club.label }}</span>{% endif %}
+  {% if discipline %}<span class="chip chip-{{ discipline.color }}">{{ discipline.name }}</span>{% endif %}
+  <span class="inline-flex items-center gap-1">{{ icon("user", "size-4") }}{{ coach.display_name if coach else _("groups.no_coach") }}</span>
+</p>
+{% endblock %}
+{% block actions %}
+{% if can_write %}<a class="btn btn-secondary" href="/schedule/groups/{{ group.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if group.note %}<p class="card mb-6 whitespace-pre-line p-4 text-sm">{{ group.note }}</p>{% endif %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <section class="card p-0" id="members" aria-labelledby="members-h">
+    <h2 id="members-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("groups.members") }} <span class="tabular-nums text-ink-400">{{ members|length }}</span></h2>
+    {% if members %}
+    <ul class="divide-y divide-black/5 dark:divide-white/8" data-members>
+      {% for m, a in members %}
+      <li class="flex items-center gap-3 px-5 py-2.5{% if a.status != 'active' %} opacity-60{% endif %}" data-member="{{ a.id }}">
+        <span class="min-w-0 flex-1">
+          {% if can_open_athlete %}<a class="font-medium hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% else %}<span class="font-medium">{{ a.full_name }}</span>{% endif %}
+          {% if a.status != 'active' %}<span class="badge badge-muted ml-1">{{ _("groups.member.not_training") }}</span>{% endif %}
+        </span>
+        <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400" title="{{ _('groups.member.since') }}">{{ fmt_date(m.joined_on) }}</span>
+        {% if can_write %}
+        <form method="post" action="/schedule/groups/{{ group.id }}/members/{{ a.id }}/remove" data-confirm="{{ _('groups.member.remove_confirm', name=a.full_name) }}">
+          {{ csrf() }}
+          <button class="btn btn-ghost btn-sm btn-icon" type="submit" aria-label="{{ _('groups.member.remove') }}: {{ a.full_name }}" title="{{ _('groups.member.remove') }}">{{ icon("x", "size-4") }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">{{ icon("users") }}<p>{{ _("groups.members.empty") }}</p></div>
+    {% endif %}
+
+    {% if can_write %}
+    <details class="border-t border-black/5 dark:border-white/8"{% if not members %} open{% endif %} data-add-members>
+      <summary class="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("groups.members.add") }}</summary>
+      {% if candidates %}
+      <form method="post" action="/schedule/groups/{{ group.id }}/members" class="grid gap-3 px-5 pb-5" x-data="{ q: '' }">
+        {{ csrf() }}
+        <div class="input-icon">{{ icon("search") }}<input class="input" type="search" x-model="q" aria-label="{{ _('groups.members.search') }}" placeholder="{{ _('groups.members.search') }}"></div>
+        <ul class="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2" role="list">
+          {% for a in candidates %}
+          <li data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 dark:hover:bg-white/5">
+              <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}">
+              <span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span>
+              <span class="text-xs tabular-nums text-ink-400">{{ a.birth_date.year }}</span>
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+        <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.members.add_selected") }}</button></div>
+      </form>
+      {% else %}
+      <p class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.members.no_candidates") }}</p>
+      {% endif %}
+    </details>
+    {% endif %}
+  </section>
+
+  <section class="card content-start p-5" id="slots" aria-labelledby="slots-h">
+    <h2 id="slots-h" class="card-title mb-3">{{ icon("clock", "size-5") }}{{ _("groups.slots") }}</h2>
+    {% if slots %}
+    <ul class="grid gap-2" data-slots>
+      {% for s in slots %}
+      <li class="flex items-center gap-3 rounded-xl border border-black/5 px-3 py-2 dark:border-white/8">
+        <span class="w-24 text-sm font-medium">{{ _("groups.weekday." ~ s.weekday) }}</span>
+        <span class="min-w-0 flex-1 text-sm"><span class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</span>{% if s.place %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ s.place }}</span>{% endif %}</span>
+        {% if can_write %}
+        <form method="post" action="/schedule/groups/{{ group.id }}/slots/{{ s.id }}/remove" data-confirm="{{ _('groups.slot.remove_confirm') }}">
+          {{ csrf() }}
+          <button class="btn btn-ghost btn-sm btn-icon" type="submit" aria-label="{{ _('groups.slot.remove') }}: {{ _('groups.weekday.' ~ s.weekday) }} {{ s.starts_at }}" title="{{ _('groups.slot.remove') }}">{{ icon("x", "size-4") }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("groups.no_slots") }}</p>
+    {% endif %}
+
+    {% if can_write %}
+    <form method="post" action="/schedule/groups/{{ group.id }}/slots" class="mt-4 grid gap-3 border-t border-black/5 pt-4 dark:border-white/8" data-slot-form>
+      {{ csrf() }}
+      <div>
+        <label class="label" for="s-day">{{ _("groups.field.weekday") }}</label>
+        <select class="input{% if errors.weekday %} input-invalid{% endif %}" id="s-day" name="weekday">
+          {% for d in weekdays %}<option value="{{ d }}"{% if slot.get("weekday") == d|string %} selected{% endif %}>{{ _("groups.weekday." ~ d) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "weekday") }}
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="s-start">{{ _("groups.field.starts_at") }}</label>
+          <input class="input tabular-nums{% if errors.starts_at %} input-invalid{% endif %}" id="s-start" type="time" name="starts_at" value="{{ slot.get('starts_at', '') }}" required>
+          {{ field_error(errors, "starts_at") }}
+        </div>
+        <div>
+          <label class="label" for="s-end">{{ _("groups.field.ends_at") }}</label>
+          <input class="input tabular-nums{% if errors.ends_at %} input-invalid{% endif %}" id="s-end" type="time" name="ends_at" value="{{ slot.get('ends_at', '') }}" required>
+          {{ field_error(errors, "ends_at") }}
+        </div>
+      </div>
+      <div>
+        <label class="label" for="s-place">{{ _("groups.field.place") }}</label>
+        <input class="input{% if errors.place %} input-invalid{% endif %}" id="s-place" name="place" maxlength="120" value="{{ slot.get('place', '') }}" placeholder="{{ _('groups.field.place_hint') }}">
+        {{ field_error(errors, "place") }}
+      </div>
+      <div><button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.slot.add") }}</button></div>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

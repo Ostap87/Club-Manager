@@ -19,6 +19,11 @@ class SessionIn(BaseModel):
     held_on: date
     discipline_id: str | None = Field(default=None, max_length=26)
     start_time: time | None = None
+    source: str | None = Field(
+        default=None,
+        max_length=64,
+        description='Whose roster it is, e.g. "group:<id>"; it decides the club and discipline',
+    )
     note: str | None = Field(default=None, max_length=500)
     marks: list[MarkIn] = Field(default_factory=list, max_length=500)
 
@@ -40,6 +45,7 @@ class SessionOut(BaseModel):
     held_on: date
     discipline_id: str | None
     start_time: time | None
+    source: str | None = None
     coach_user_id: str | None
     note: str | None
     present: int

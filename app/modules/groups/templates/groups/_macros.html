@@ -1,0 +1,4 @@
+{# Weekly times of a group: short weekday names and the hours. rows: service.slot_summary(). #}
+{% macro times(rows) -%}
+{% for days, start, end in rows %}<span class="whitespace-nowrap tabular-nums">{% for d in days %}{{ _("groups.weekday.short." ~ d) }}{% if not loop.last %}, {% endif %}{% endfor %} {{ start }}–{{ end }}</span>{% if not loop.last %}; {% endif %}{% endfor %}
+{%- endmacro %}

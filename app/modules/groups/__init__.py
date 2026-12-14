@@ -1,0 +1,68 @@
+"""Groups module: training groups ("Kids 7-10") with their members and a weekly
+schedule. The schedule opens the attendance sheet with the group's own list, so the
+coach marks the people of this training, not the whole club."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
+from app.modules.groups.router import api, home_today, profile_context, web
+from app.modules.groups.seed import seed
+from app.modules.groups.service import GROUP, SOURCE_KEY, resolve_roster
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="groups",
+    label_key="module.groups",
+    package_dir=Path(__file__).parent,
+    resources=[Resource(GROUP, "perm.training.group", "groups", supports_propose=False)],
+    nav=[
+        NavItem(
+            "nav.schedule",
+            "/schedule",
+            "clock",
+            permission=f"{GROUP}.read",
+            order=28,
+            group="athletes",
+            # The first thing a coach opens: what is on today and who comes.
+            role_order=(("coach", 4),),
+        )
+    ],
+    home_facts=[
+        HomeFact(
+            "schedule_today",
+            "groups.home.today",
+            href="/schedule",
+            items=home_today,
+            permission=f"{GROUP}.read",
+            icon="clock",
+            order=5,
+        )
+    ],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.groups.models",
+    depends_on=["athletes", "attendance"],
+    seed=seed,
+    extensions={
+        ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster)],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="groups",
+                tab="sport",
+                label_key="groups.profile.title",
+                template="groups/_profile.html",
+                context=profile_context,
+                resource=GROUP,
+                icon="users",
+                order=25,
+            )
+        ],
+    },
+)

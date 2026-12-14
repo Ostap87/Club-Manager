@@ -38,6 +38,7 @@
       <dl class="grid gap-3 text-sm">
         <div><dt class="stat-label">{{ _("attendance.field.member_club_id") }}</dt><dd class="mt-1">{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}—{% endif %}</dd></div>
         <div><dt class="stat-label">{{ _("attendance.field.discipline_id") }}</dt><dd class="mt-1">{% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% else %}—{% endif %}</dd></div>
+        {% if source_label %}<div><dt class="stat-label">{{ _("attendance.field.source") }}</dt><dd class="mt-1"><span class="chip chip-{{ source_color }}">{{ source_label }}</span></dd></div>{% endif %}
         <div class="grid grid-cols-3 gap-2">
           <div class="stat"><span class="stat-label">{{ _("attendance.status.present") }}</span><span class="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{{ counts.present }}</span></div>
           <div class="stat"><span class="stat-label">{{ _("attendance.status.absent") }}</span><span class="text-xl font-semibold tabular-nums">{{ counts.absent }}</span></div>

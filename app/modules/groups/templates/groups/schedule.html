@@ -1,0 +1,75 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.schedule") }}{% endblock %}
+{% block heading %}{{ _("nav.schedule") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
+{% block actions %}
+{% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% include "groups/_tabs.html" %}
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <nav class="flex items-center gap-1" aria-label="{{ _('groups.schedule.weeks') }}">
+    <a class="btn btn-secondary btn-sm btn-icon" href="/schedule?week={{ prev }}{{ query }}" aria-label="{{ _('groups.schedule.prev') }}" title="{{ _('groups.schedule.prev') }}">{{ icon("chevron-left", "size-4") }}</a>
+    <a class="btn btn-secondary btn-sm btn-icon" href="/schedule?week={{ next }}{{ query }}" aria-label="{{ _('groups.schedule.next') }}" title="{{ _('groups.schedule.next') }}">{{ icon("chevron-right", "size-4") }}</a>
+    {% if not this_week %}<a class="btn btn-ghost btn-sm" href="/schedule{% if query %}?{{ query[1:] }}{% endif %}">{{ _("groups.schedule.this_week") }}</a>{% endif %}
+  </nav>
+  <p class="font-medium tabular-nums" data-week>{{ fmt_date(monday) }} – {{ fmt_date(sunday) }}</p>
+  {% if clubs|length > 1 or leads %}
+  <form method="get" action="/schedule" class="ml-auto flex flex-wrap items-center gap-3" x-data @change="$el.requestSubmit()">
+    <input type="hidden" name="week" value="{{ monday.isoformat() }}">
+    {% if leads %}
+    <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="mine" value="1"{% if mine %} checked{% endif %}>{{ _("groups.schedule.mine") }}</label>
+    {% endif %}
+    {% if clubs|length > 1 %}
+    <label class="sr-only" for="s-club">{{ _("groups.field.member_club_id") }}</label>
+    <select class="input w-auto" id="s-club" name="club">
+      <option value="">{{ _("groups.filter.all_clubs") }}</option>
+      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <noscript><button class="btn btn-secondary btn-sm" type="submit">{{ _("common.filter") }}</button></noscript>
+  </form>
+  {% endif %}
+</div>
+
+{% if not total %}
+<div class="card empty-state">
+  {{ icon("clock") }}
+  {% if has_groups %}<p>{{ _("groups.schedule.empty_week") }}</p>
+  {% else %}<p class="font-medium">{{ _("groups.empty") }}</p><p class="text-sm">{{ _("groups.empty_hint") }}</p>
+  {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary mt-3">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}{% endif %}
+</div>
+{% else %}
+<ol class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" data-schedule>
+  {% for d in days %}
+  <li class="card p-3{% if d.day == today %} ring-2 ring-accent-500/60{% endif %}" data-day="{{ d.day.isoformat() }}"{% if d.day == today %} aria-current="date"{% endif %}>
+    <h2 class="mb-2 flex items-baseline justify-between gap-2 px-1">
+      <span class="font-semibold">{{ _("groups.weekday." ~ d.day.isoweekday()) }}</span>
+      <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ d.day.strftime("%d.%m") }}{% if d.day == today %} · {{ _("groups.schedule.today") }}{% endif %}</span>
+    </h2>
+    {% if d.cells %}
+    <ul class="grid gap-2">
+      {% for c in d.cells %}
+      <li class="rounded-xl border border-black/5 p-2.5 dark:border-white/8" data-slot="{{ c.group.id }}">
+        <p class="text-sm font-semibold tabular-nums">{{ c.slot.starts_at }}–{{ c.slot.ends_at }}</p>
+        <a class="chip chip-{{ c.group.color }} mt-1 max-w-full hover:opacity-80" href="/schedule/groups/{{ c.group.id }}"><span class="truncate">{{ c.group.name }}</span></a>
+        {% set coach = coaches.get(c.group.coach_user_id) %}
+        {% if c.slot.place or coach %}<p class="mt-1 truncate text-xs text-ink-500 dark:text-ink-400">{{ [c.slot.place, coach.display_name if coach else none]|select|join(" · ") }}</p>{% endif %}
+        {% if club_labels|length > 1 %}<p class="truncate text-xs text-ink-500 dark:text-ink-400" data-cell-club>{{ club_labels.get(c.group.member_club_id, "") }}</p>{% endif %}
+        <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span class="inline-flex items-center gap-1 tabular-nums text-ink-500 dark:text-ink-400" title="{{ _('groups.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.members }}</span>
+          {% if c.present is not none %}<span class="badge badge-success tabular-nums" title="{{ _('groups.schedule.marked') }}" data-marked>{{ icon("check", "size-3.5") }}{{ c.present }}</span>{% endif %}
+          {% if c.href %}<a class="ml-auto font-medium text-accent-700 hover:underline dark:text-accent-400" href="{{ c.href }}" data-mark>{{ _("groups.schedule.open") if c.present is not none else _("groups.schedule.mark") }}</a>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="px-1 py-3 text-sm text-ink-400">{{ _("groups.schedule.free") }}</p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% endblock %}

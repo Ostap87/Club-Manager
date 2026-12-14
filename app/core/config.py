@@ -33,6 +33,7 @@ DEFAULT_MODULES = [
     "app.modules.telegram_hub",
     "app.modules.clubinfo",
     "app.modules.restrictions",
+    "app.modules.groups",
 ]
 
 

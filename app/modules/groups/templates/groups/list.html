@@ -1,0 +1,56 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "groups/_macros.html" import times with context %}
+{% block title %}{{ _("groups.title") }}{% endblock %}
+{% block heading %}{{ _("groups.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.list.lead") }}</p>{% endblock %}
+{% block actions %}
+{% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% include "groups/_tabs.html" %}
+<form method="get" action="/schedule/groups" class="mb-4 flex flex-wrap items-center gap-3" x-data @change="$el.requestSubmit()">
+  <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="show" value="all"{% if show_all %} checked{% endif %}>{{ _("groups.filter.inactive") }}</label>
+  {% if clubs|length > 1 %}
+  <label class="sr-only" for="g-club">{{ _("groups.field.member_club_id") }}</label>
+  <select class="input w-auto" id="g-club" name="club">
+    <option value="">{{ _("groups.filter.all_clubs") }}</option>
+    {% for c in clubs.values() %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <noscript><button class="btn btn-secondary btn-sm" type="submit">{{ _("common.filter") }}</button></noscript>
+</form>
+
+{% if groups %}
+<ul class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-groups>
+  {% for g in groups %}
+  {% set mc = clubs.get(g.member_club_id) %}
+  {% set d = disciplines.get(g.discipline_id) %}
+  {% set coach = coaches.get(g.coach_user_id) %}
+  <li>
+    <a href="/schedule/groups/{{ g.id }}" class="card card-hover flex h-full flex-col gap-3 p-5{% if not g.is_active %} opacity-60{% endif %}" data-group="{{ g.id }}">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="truncate font-semibold">{{ g.name }}</p>
+          <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ coach.display_name if coach else _("groups.no_coach") }}</p>
+        </div>
+        {% if not g.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
+      </div>
+      <div class="flex flex-wrap gap-2 text-sm">
+        <span class="pill tabular-nums" title="{{ _('groups.count.members') }}">{{ icon("users", "size-3.5") }}{{ counts.get(g.id, 0) }}</span>
+        {% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endif %}
+        {% if mc and clubs|length > 1 %}<span class="chip chip-{{ mc.color }}">{{ mc.label }}</span>{% endif %}
+      </div>
+      <p class="mt-auto flex items-start gap-1.5 text-xs text-ink-500 dark:text-ink-400">{{ icon("clock", "size-3.5 mt-0.5") }}<span>{% if summary[g.id] %}{{ times(summary[g.id]) }}{% else %}{{ _("groups.no_slots") }}{% endif %}</span></p>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty-state">
+  {{ icon("users") }}
+  <p class="font-medium">{{ _("groups.empty") }}</p><p class="text-sm">{{ _("groups.empty_hint") }}</p>
+  {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary mt-3">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

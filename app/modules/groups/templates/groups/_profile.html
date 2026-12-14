@@ -1,0 +1,14 @@
+{# Groups section on the athlete profile. ctx.groups: (group, weekly times) pairs. #}
+{% from "groups/_macros.html" import times with context %}
+{% if ctx.groups %}
+<ul class="grid gap-2" data-profile-groups>
+  {% for g, rows in ctx.groups %}
+  <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <a class="chip chip-{{ g.color }} hover:opacity-80" href="/schedule/groups/{{ g.id }}">{{ g.name }}</a>
+    <span class="text-sm text-ink-500 dark:text-ink-400">{% if rows %}{{ times(rows) }}{% else %}{{ _("groups.no_slots") }}{% endif %}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("groups.profile.empty") }}</p>
+{% endif %}

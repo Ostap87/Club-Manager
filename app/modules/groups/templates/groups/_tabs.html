@@ -1,0 +1,6 @@
+{# Schedule / groups switch. Needs: request. #}
+{% set on_groups = request.url.path.startswith("/schedule/groups") %}
+<nav class="tabs mb-4" aria-label="{{ _('groups.tabs') }}">
+  <a class="tab{% if not on_groups %} tab-active{% endif %}" href="/schedule"{% if not on_groups %} aria-current="page"{% endif %}>{{ _("groups.tab.schedule") }}</a>
+  <a class="tab{% if on_groups %} tab-active{% endif %}" href="/schedule/groups"{% if on_groups %} aria-current="page"{% endif %}>{{ _("groups.tab.groups") }}</a>
+</nav>

@@ -41,6 +41,9 @@ class AttendanceSession(BusinessModel, Base):
         String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Where the roster came from, "<key>:<value>" of an ``attendance.roster_source``
+    # (a training group); None: the athletes of the member club.
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     marks: Mapped[list[AttendanceMark]] = relationship(
         back_populates="session", cascade="all, delete-orphan", lazy="selectin"
