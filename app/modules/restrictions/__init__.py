@@ -57,6 +57,7 @@ module = ModuleSpec(
             "restrictions.home.today",
             items=home_restricted,
             permission=f"{RESTRICTION}.read",
+            widget="restrictions_active",
             icon="heart",
             tone="warning",
             order=20,

@@ -22,7 +22,7 @@ from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
-from app.modules.athletes.service import WEIGHT, AthleteService, DisciplineService
+from app.modules.athletes.service import CORE, WEIGHT, AthleteService, DisciplineService
 from app.modules.competitions import weight
 from app.modules.competitions.extensions import TOURNAMENT_SECTION, TournamentSection
 from app.modules.competitions.models import (
@@ -550,31 +550,32 @@ def weight_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
 HOME_DAYS = 7
 
 
-def home_tournaments(db: Session, ctx: ClubContext) -> list[tuple[str, str]]:
-    """Tournaments that start within a week (home page)."""
+def home_tournaments(db: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
+    """Tournaments under way or starting within a week (home page)."""
     today = date.today()
     return [
         (t.name, f"/tournaments/{t.id}")
         for t in TournamentService(db, ctx).list(upcoming=True, today=today)
-        if today <= t.starts_on <= today + timedelta(days=HOME_DAYS)
+        if t.starts_on <= today + timedelta(days=HOME_DAYS)
     ]
 
 
-def home_overweight(db: Session, ctx: ClubContext) -> list[tuple[str, str]]:
-    """Entered athletes above the limit of their class, the nearest tournament first."""
+def home_overweight(db: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
+    """Entered athletes above the limit of their class, each once (the nearest
+    tournament), for the tournaments the weight widget covers (home page)."""
     data = weight_widget(db, ctx)
     if not data:
         return []
     kg = data["kg"]
-    return [
-        (
-            f"{c.athlete.short_name} (+{kg(c.diff)})",
-            f"/tournaments/{c.registration.tournament_id}#weight"
-            if data["links"]
-            else f"/athletes/{c.athlete.id}?tab=sport#weight",
-        )
-        for c in data["over"]
-    ]
+    profiles = TournamentService(db, ctx).perms.can_read(CORE)
+    people: dict[str, tuple[str, str | None]] = {}
+    for c in data["over"]:  # the nearest tournament first
+        if data["links"]:
+            link: str | None = f"/tournaments/{c.registration.tournament_id}#weight"
+        else:
+            link = f"/athletes/{c.athlete.id}?tab=sport#weight" if profiles else None
+        people.setdefault(c.athlete.id, (f"{c.athlete.short_name} (+{kg(c.diff)})", link))
+    return list(people.values())
 
 
 # ---- API: tournaments -----------------------------------------------------------------

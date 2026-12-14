@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.api.conftest_b import athlete, club, disable_module, set_level
+from tests.api.conftest_b import club, disable_module, set_level
 from tests.api.test_attendance import _session
 from tests.api.test_profiles import _assign, _png
 from tests.api.test_ui_config import ui_set
@@ -49,18 +49,25 @@ def _count(tile: str) -> int:
     return int(found.group(1))
 
 
-def _born_today(client: TestClient, last: str, member_club: str, years: int) -> str:
-    year = TODAY.year - years
-    day = 28 if (TODAY.month, TODAY.day) == (2, 29) else TODAY.day
+def _new(client: TestClient, last: str, member_club: str, born: date) -> str:
     body = {
         "last_name": last,
-        "first_name": "Іменинник",
-        "birth_date": date(year, TODAY.month, day).isoformat(),
+        "first_name": "Тест",
+        "birth_date": born.isoformat(),
         "member_club": member_club,
     }
     r = client.post("/api/v1/athletes", json=body)
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
+
+
+def _born_today(client: TestClient, last: str, member_club: str, years: int) -> str:
+    """``years`` is a multiple of 4, so the birth year is a leap year on 29 February."""
+    return _new(client, last, member_club, date(TODAY.year - years, TODAY.month, TODAY.day))
+
+
+def _not_born_today(client: TestClient, last: str, member_club: str) -> str:
+    return _new(client, last, member_club, date(1995, TODAY.month % 12 + 1, 15))
 
 
 def test_header_shortcuts_and_a_quiet_day(admin_client: TestClient, seed: Seed) -> None:
@@ -89,10 +96,12 @@ def test_header_shortcuts_and_a_quiet_day(admin_client: TestClient, seed: Seed) 
 
 def test_what_matters_today(admin_client: TestClient) -> None:
     home_club = club(admin_client, "Південь")
-    people = [_born_today(admin_client, f"Ювіляр{i}", home_club, 20 + i) for i in range(5)]
-    hurt = athlete(admin_client, "Травмований", home_club)
-    body: dict[str, Any] = {"title": "Коліно", "level": "no_training"}
-    assert admin_client.post(f"/api/v1/athletes/{hurt}/restrictions", json=body).status_code == 201
+    people = [_born_today(admin_client, f"Ювіляр{i}", home_club, 20 + 4 * i) for i in range(5)]
+    hurt = _not_born_today(admin_client, "Травмований", home_club)
+    for title in ("Коліно", "Плече"):  # two records, one person
+        body: dict[str, Any] = {"title": title, "level": "no_training"}
+        r = admin_client.post(f"/api/v1/athletes/{hurt}/restrictions", json=body)
+        assert r.status_code == 201, r.text
     _session(admin_client, home_club, {hurt: "absent", people[0]: "present"})
     soon = (TODAY + timedelta(days=3)).isoformat()
     later = (TODAY + timedelta(days=20)).isoformat()
@@ -101,8 +110,17 @@ def test_what_matters_today(admin_client: TestClient) -> None:
         r = admin_client.post("/api/v1/tournaments", json={"name": name, "starts_on": day})
         assert r.status_code == 201, r.text
         ids.append(r.json()["id"])
-    reg = {"tournament_id": ids[0], "weight_class": "-70"}
-    assert admin_client.post(f"/api/v1/athletes/{hurt}/registrations", json=reg).status_code == 201
+    # Under way since yesterday: still this week's tournament.
+    running = {
+        "name": "Running Cup",
+        "starts_on": (TODAY - timedelta(days=1)).isoformat(),
+        "ends_on": (TODAY + timedelta(days=1)).isoformat(),
+    }
+    assert admin_client.post("/api/v1/tournaments", json=running).status_code == 201
+    for tournament in ids:  # entered twice above the limit: one person to name
+        reg = {"tournament_id": tournament, "weight_class": "-70"}
+        r = admin_client.post(f"/api/v1/athletes/{hurt}/registrations", json=reg)
+        assert r.status_code == 201, r.text
     weigh = {"weight_kg": "73.5", "measured_on": TODAY.isoformat()}
     assert admin_client.post(f"/api/v1/athletes/{hurt}/weights", json=weigh).status_code == 201
 
@@ -116,18 +134,20 @@ def test_what_matters_today(admin_client: TestClient) -> None:
     ]
     assert _count(facts["trainings_today"]) == 1
     assert 'href="/attendance/sessions"' in facts["trainings_today"]
-    assert _count(facts["restricted"]) == 1 and "Травмований" in facts["restricted"]
+    assert _count(facts["restricted"]) == 1 and facts["restricted"].count("Травмований") == 1
     assert f'href="/athletes/{hurt}?tab=health#restrictions"' in facts["restricted"]
     # Five birthdays: three are named with the age they turn, the rest is counted.
     tile = facts["birthdays"]
     assert _count(tile) == 5 and "і ще 2" in tile
-    assert "Ювіляр0" in tile and "(20)" in tile and "Ювіляр3" not in tile
+    assert "Ювіляр0" in tile and "(20)" in tile and "(24)" in tile and "Ювіляр3" not in tile
     assert f'href="/athletes/{people[0]}"' in tile
     # Only the tournament within a week; the athlete above the class limit by name.
-    assert _count(facts["tournaments_week"]) == 1 and "Kyiv Open" in facts["tournaments_week"]
-    assert "Later Cup" not in facts["tournaments_week"]
+    week = facts["tournaments_week"]
+    assert _count(week) == 2 and "Kyiv Open" in week and "Running Cup" in week
+    assert "Later Cup" not in week
     over = facts["overweight"]
-    assert _count(over) == 1 and "+3,5" in over and f"/tournaments/{ids[0]}#weight" in over
+    assert _count(over) == 1 and over.count("(+3,5)") == 1
+    assert f"/tournaments/{ids[0]}#weight" in over and ids[1] not in over  # the nearest one
 
 
 def test_a_coach_gets_what_their_access_allows(
@@ -135,8 +155,8 @@ def test_a_coach_gets_what_their_access_allows(
 ) -> None:
     mine = club(admin_client, "Південь", [seed.coach.id])
     other = club(admin_client, "Північ")
-    _born_today(admin_client, "Свій", mine, 30)
-    _born_today(admin_client, "Чужий", other, 30)
+    own = _born_today(admin_client, "Свій", mine, 32)
+    _born_today(admin_client, "Чужий", other, 32)
     _session(admin_client, mine, {})
     _session(admin_client, other, {})
 
@@ -153,6 +173,7 @@ def test_a_coach_gets_what_their_access_allows(
     assert list(facts) == ["trainings_today", "birthdays"] and _actions(html) == []
     assert _count(facts["trainings_today"]) == 1
     assert "Свій" in facts["birthdays"] and "Чужий" not in facts["birthdays"]
+    assert f'href="/athletes/{own}"' in facts["birthdays"]
 
     # "Propose" is enough for a shortcut: the form then sends a proposal.
     assert set_level(admin_client, seed, "athlete.core", "propose") == 204
@@ -168,3 +189,59 @@ def test_a_coach_gets_what_their_access_allows(
     html = _home(coach_client)
     assert _actions(html) == ["/athletes/new"] and list(_facts(html)) == ["birthdays"]
     assert _actions(_home(admin_client)) == ["/athletes/new", "/membership/new"]
+
+
+def test_facts_follow_widgets_and_links_follow_access(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    mine = club(admin_client, "Південь", [seed.coach.id])
+    hurt = _not_born_today(admin_client, "Травмований", mine)
+    far = _not_born_today(admin_client, "Чужий", club(admin_client, "Північ"))
+    for person in (hurt, far):
+        body = {"title": "Коліно", "level": "no_training"}
+        r = admin_client.post(f"/api/v1/athletes/{person}/restrictions", json=body)
+        assert r.status_code == 201, r.text
+        weigh = {"weight_kg": "73.5", "measured_on": TODAY.isoformat()}
+        assert (
+            admin_client.post(f"/api/v1/athletes/{person}/weights", json=weigh).status_code == 201
+        )
+    soon = (TODAY + timedelta(days=3)).isoformat()
+    r = admin_client.post("/api/v1/tournaments", json={"name": "Kyiv Open", "starts_on": soon})
+    tournament = r.json()["id"]
+    for person in (hurt, far):
+        reg = {"tournament_id": tournament, "weight_class": "-70"}
+        r = admin_client.post(f"/api/v1/athletes/{person}/registrations", json=reg)
+        assert r.status_code == 201, r.text
+
+    # Health and weights only, no profiles and no tournaments: the coach's own athlete is
+    # named, as plain text, because no page behind the name would open.
+    for resource in ("athlete.restriction", "athlete.results", "athlete.weight"):
+        assert set_level(admin_client, seed, resource, "read") == 204
+    facts = _facts(_home(coach_client))
+    assert list(facts) == ["restricted", "overweight"]
+    for tile in facts.values():
+        assert "Травмований" in tile and "Чужий" not in tile and "<a " not in tile
+    # Without access to weights the weight tile goes.
+    assert set_level(admin_client, seed, "athlete.weight", "none") == 204
+    assert list(_facts(_home(coach_client))) == ["restricted"]
+    assert set_level(admin_client, seed, "athlete.weight", "read") == 204
+
+    # With profiles and tournaments the names lead somewhere.
+    for resource in ("athlete.core", "tournament"):
+        assert set_level(admin_client, seed, resource, "read") == 204
+    facts = _facts(_home(coach_client))
+    assert f'href="/athletes/{hurt}?tab=health#restrictions"' in facts["restricted"]
+    assert f'href="/tournaments/{tournament}#weight"' in facts["overweight"]
+    assert "tournaments_week" in facts
+
+    # The administrator hides a widget from the coach: its fact goes with it.
+    for widget in ("restrictions_active", "weight_control", "upcoming_tournaments"):
+        ui_set(admin_client, f"widget:{widget}", False, seed.coach.id)
+    assert _facts(_home(coach_client)) == {}
+    assert len(_facts(_home(admin_client))) == 3
+    for widget in ("restrictions_active", "weight_control", "upcoming_tournaments"):
+        ui_set(admin_client, f"widget:{widget}", None, seed.coach.id)
+    # The athletes section hidden: names stay, the links into it do not.
+    ui_set(admin_client, "nav:/athletes", False, seed.coach.id)
+    tile = _facts(_home(coach_client))["restricted"]
+    assert "Травмований" in tile and "/athletes/" not in tile

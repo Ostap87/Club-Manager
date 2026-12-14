@@ -119,15 +119,20 @@ class HomeFact:
     """A number worth knowing today, shown on the home page while it is not zero.
 
     Either ``count`` or ``items``: the people (or things) behind the number as
-    ``(text, link)`` pairs; then the count is their number and the first few are named.
-    Both receive only what the viewer may see (the functions scope by ``ctx``)."""
+    ``(text, link)`` pairs, one per person; then the count is their number and the
+    first few are named. A link the viewer cannot open is ``None`` (plain text). Both
+    functions return only what the viewer may see (they scope by ``ctx``).
+
+    ``widget`` names the dashboard widget that shows the same in full: hiding that
+    widget from a user (Settings -> Interface) hides the fact too."""
 
     key: str
     label_key: str
     href: str | None = None
     count: Callable[[Session, ClubContext], int] | None = None
-    items: Callable[[Session, ClubContext], list[tuple[str, str]]] | None = None
+    items: Callable[[Session, ClubContext], list[tuple[str, str | None]]] | None = None
     permission: str | None = None  # read permission needed to see the fact
+    widget: str | None = None
     icon: str = "info"
     tone: str = "accent"  # accent | warning | danger | success
     order: int = 100

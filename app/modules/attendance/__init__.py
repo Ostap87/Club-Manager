@@ -58,6 +58,7 @@ module = ModuleSpec(
             href="/attendance/sessions",
             count=widgets.sessions_today,
             permission=f"{ATTENDANCE}.read",
+            widget="attendance_overview",
             icon="calendar",
             order=10,
         )

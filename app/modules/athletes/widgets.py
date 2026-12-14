@@ -57,7 +57,7 @@ def attention(db: Session, ctx: ClubContext) -> dict[str, Any]:
     return {"no_consent": no_consent, "no_emergency": no_emergency, "no_photo": no_photo}
 
 
-def birthdays_today(db: Session, ctx: ClubContext) -> list[tuple[str, str]]:
+def birthdays_today(db: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
     """Active athletes whose birthday is today, with the age they turn (home page).
     Those born on 29 February celebrate on the 28th in a common year."""
     today = date.today()

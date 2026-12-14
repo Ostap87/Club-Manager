@@ -24,7 +24,7 @@ from app.core.modules.registry import (
 from app.core.prefs import get_pref, set_pref
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.ui import hidden_ui
+from app.core.ui import blocked_path, hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.dashboard.widgets import ONBOARDING_DISMISSED
 
@@ -63,7 +63,7 @@ class RenderedFact:
     icon: str
     tone: str
     count: int
-    items: list[tuple[str, str]]  # the first few (text, link)
+    items: list[tuple[str, str | None]]  # the first few (text, link or None)
     more: int
 
 
@@ -92,12 +92,20 @@ def home_actions(db: Session, ctx: ClubContext, perms: PermissionService) -> lis
 
 
 def home_facts(db: Session, ctx: ClubContext, perms: PermissionService) -> list[RenderedFact]:
-    """What matters today, only facts that are not zero."""
+    """What matters today, only facts that are not zero. A link into a section the
+    administrator hid from the user becomes plain text."""
+    hidden = hidden_ui(db, ctx.actor)
+
+    def reachable(link: str | None) -> str | None:
+        return None if link is None or blocked_path(db, ctx.actor, link) else link
+
     out: list[tuple[int, RenderedFact]] = []
     for spec in _visible_modules(db, ctx):
         for f in spec.home_facts:
             if f.permission and not perms.can(f.permission):
                 continue
+            if f.widget and f"widget:{f.widget}" in hidden:
+                continue  # the administrator hid what the fact sums up
             items = f.items(db, ctx) if f.items is not None else []
             count = len(items) if f.items is not None else (f.count(db, ctx) if f.count else 0)
             if count <= 0:
@@ -105,11 +113,11 @@ def home_facts(db: Session, ctx: ClubContext, perms: PermissionService) -> list[
             fact = RenderedFact(
                 f.key,
                 f.label_key,
-                f.href,
+                reachable(f.href),
                 f.icon,
                 f.tone,
                 count,
-                items[:FACT_NAMES],
+                [(text, reachable(link)) for text, link in items[:FACT_NAMES]],
                 max(0, len(items) - FACT_NAMES),
             )
             out.append((f.order, fact))
