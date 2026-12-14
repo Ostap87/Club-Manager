@@ -123,6 +123,9 @@ def _sheet_context(
             svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day
         ),
         "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
+        # Shortcuts into the sheet, while no training is chosen: the phone's way in.
+        "trainings": [] if (source or existing) else svc.trainings(day),
+        "club_label": next((c.label for c in clubs if c.id == club_id), ""),
         "can_save": decision != Decision.DENY and day <= today,
         "will_propose": decision == Decision.PROPOSE and past,
         "statuses": STATUSES,

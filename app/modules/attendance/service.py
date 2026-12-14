@@ -37,7 +37,7 @@ from app.modules.athletes.models import member_club_coach as mcc
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DisciplineService, MemberClubService
 from app.modules.attendance.events import AttendanceRecorded
-from app.modules.attendance.extensions import ROSTER_SOURCE, Roster, RosterSource
+from app.modules.attendance.extensions import ROSTER_SOURCE, Roster, RosterSource, Training
 from app.modules.attendance.models import AttendanceMark, AttendanceSession, MarkStatus
 
 ATTENDANCE = "attendance"
@@ -289,6 +289,22 @@ class AttendanceService:
                 if roster is not None and roster.member_club_id in {c.id for c in self.clubs()}:
                     return roster
         return None
+
+    def trainings(self, day: date) -> list[Training]:
+        """The trainings of ``day`` the roster sources know of (the schedule of the
+        training groups), for the viewer: shortcuts into the marking sheet."""
+        actor = self.ctx.actor
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        found: list[Training] = []
+        for module, item in registry.extensions(ROSTER_SOURCE):
+            if (
+                isinstance(item, RosterSource)
+                and item.trainings is not None
+                and access.is_enabled(module, actor.role)
+                and not module_hidden(self.session, actor, module)
+            ):
+                found += item.trainings(self.session, self.ctx, day)
+        return sorted(found, key=lambda t: (t.time, t.label))
 
     @staticmethod
     def only_of(source: str | None, listed: Roster | None) -> Sequence[str] | None:

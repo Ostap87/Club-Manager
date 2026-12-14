@@ -28,7 +28,7 @@ from app.core.ui import blocked_path
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
-from app.modules.attendance.extensions import Roster
+from app.modules.attendance.extensions import Roster, Training
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import ATTENDANCE, counts_by_session
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSlot
@@ -525,10 +525,13 @@ class GroupService:
                 )
         return days
 
+    def on_day(self, day: date, today: date) -> list[Cell]:
+        """The trainings of ``day``: the viewer's own groups when they lead any."""
+        days = self.week(monday_of(day), today=today, mine=self.leads_any())
+        return days[day.isoweekday() - 1].cells
+
     def today(self, today: date) -> list[Cell]:
-        """Today's trainings: the viewer's own groups when they lead any."""
-        days = self.week(monday_of(today), today=today, mine=self.leads_any())
-        return days[today.isoweekday() - 1].cells
+        return self.on_day(today, today)
 
     def of_athlete(self, athlete: Athlete, today: date) -> list[tuple[TrainingGroup, Any]]:
         """Groups the athlete trains in (visible to the viewer) with their weekly times."""
@@ -542,6 +545,34 @@ class GroupService:
 
 def group_service(session: Session, ctx: ClubContext) -> GroupService:
     return GroupService(session, ctx, PermissionService(session, ctx.actor))
+
+
+def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Training]:
+    """``attendance.roster_source`` shortcuts: the trainings of the day by the schedule,
+    each with the way to its marking sheet (or to the recorded session for those who
+    only read attendance)."""
+    svc = group_service(session, ctx)
+    if not svc.perms.can(f"{GROUP}.read") or not in_range(day):
+        return []
+    cells = [c for c in svc.on_day(day, date.today()) if c.href]
+    # Several member clubs may have a group of the same name: say whose it is.
+    clubs = {c.id: c.label for c in svc.clubs()}
+    if len({c.group.member_club_id for c in cells}) < 2:
+        clubs = {}
+    return [
+        Training(
+            label=c.group.name,
+            href=c.href or "",
+            time=c.slot.starts_at,
+            note=" · ".join(
+                part for part in (clubs.get(c.group.member_club_id), c.slot.place) if part
+            ),
+            color=c.group.color,
+            total=c.members,
+            present=c.present,
+        )
+        for c in cells
+    ]
 
 
 def resolve_roster(session: Session, ctx: ClubContext, value: str, day: date) -> Roster | None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Browser, Page, expect
 
 from tests.e2e.test_smoke import login
 
@@ -62,3 +62,83 @@ def test_untick_and_save_stores_the_mark(page: Page) -> None:
     expect(page.locator(f"#m-{here}")).to_be_checked()
     expect(page.locator(f"#m-{away}")).not_to_be_checked()
     expect(page.locator(f"input[name='mark.{away}']")).to_have_value("absent")
+
+
+PHONE = {"width": 390, "height": 844}
+
+
+def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
+    """The way a coach marks in the gym: today's training, a tap per athlete, save."""
+    context = browser.new_context(
+        base_url=base_url, viewport=PHONE, is_mobile=True, has_touch=True, locale="uk-UA"
+    )
+    page = context.new_page()
+    login(page)
+    token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    made = page.request.post(
+        "/admin/member-clubs",
+        form={"name": "Телефонний", "color": "teal", "sort_order": "2", "csrf_token": token},
+        max_redirects=0,
+    )
+    assert made.status in (200, 303), made.status
+    clubs = page.request.get("/api/v1/member-clubs").json()
+    club_id = next(c["id"] for c in clubs if c["name"] == "Телефонний")
+    ids = []
+    for n in range(12):  # long enough for the search box
+        body = {
+            "last_name": f"Мобільний{n:02d}",
+            "first_name": "Тест",
+            "birth_date": "1999-09-09",
+            "member_club": club_id,
+        }
+        ids.append(str(_api(page, "POST", "/api/v1/athletes", body)["id"]))
+    group = _api(page, "POST", "/api/v1/groups", {"name": "Телефонна", "member_club_id": club_id})
+    added = page.request.post(  # answers with a list, not an object
+        f"/api/v1/groups/{group['id']}/members",
+        data={"athlete_ids": ids},
+        headers={"X-CSRF-Token": token},
+    )
+    assert added.ok, added.text()
+    today = date.today()
+    slot = {
+        "weekday": today.isoweekday(),
+        "starts_at": "07:00",
+        "ends_at": "08:00",
+        "started_on": (today - timedelta(days=7)).isoformat(),
+    }
+    _api(page, "POST", f"/api/v1/groups/{group['id']}/slots", slot)
+
+    # Today's training is one tap away.
+    page.goto("/attendance")
+    page.locator("[data-training]", has_text="Телефонна").tap()
+    expect(page.locator("li[data-row]")).to_have_count(12)
+    # The choice is folded into one line; the save bar is on the screen without scrolling.
+    expect(page.locator("[data-pick-summary]")).to_be_visible()
+    expect(page.locator("#sel-date")).not_to_be_visible()
+    expect(page.locator("[data-save-bar]")).to_be_in_viewport()
+    expect(page.locator("[data-unsaved]")).not_to_be_visible()
+
+    # The search box narrows the list; a tap on the row's name unticks the athlete.
+    page.fill("#att-q", "мобільний07")
+    expect(page.locator("li[data-row]:visible")).to_have_count(1)
+    page.locator(f"label[for='m-{ids[7]}']").tap()
+    expect(page.locator(f"input[name='mark.{ids[7]}']")).to_have_value("absent")
+    page.fill("#att-q", "")
+    expect(page.locator("li[data-row]:visible")).to_have_count(12)
+    page.locator(f"li[data-row]:has(#m-{ids[3]}) .excuse").tap()
+    expect(page.locator(f"input[name='mark.{ids[3]}']")).to_have_value("excused")
+    expect(page.locator("[data-unsaved]")).to_be_visible()
+    expect(page.locator("[data-save-bar]")).to_contain_text("10 / 12")
+
+    page.locator("[data-save-bar] button[type=submit]").tap()
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("[data-unsaved]")).not_to_be_visible()
+
+    # Saved: the shortcut shows the count, and the sheet reopens with the marks.
+    page.goto("/attendance")
+    expect(page.locator("[data-training]", has_text="Телефонна")).to_contain_text("10 / 12")
+    page.locator("[data-training]", has_text="Телефонна").tap()
+    expect(page.locator(f"#m-{ids[7]}")).not_to_be_checked()
+    expect(page.locator(f"input[name='mark.{ids[3]}']")).to_have_value("excused")
+    expect(page.locator(f"#m-{ids[0]}")).to_be_checked()
+    context.close()

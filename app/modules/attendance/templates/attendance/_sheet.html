@@ -5,13 +5,17 @@
       class="card p-0"
       x-data='{
         marks: {{ marks|tojson }},
+        q: "",
+        dirty: false,
         get present() { return Object.values(this.marks).filter(s => s === "present").length },
-        set(id, s) { this.marks[id] = s },
-        toggle(id) { this.marks[id] = this.marks[id] === "present" ? "absent" : "present" },
-        excuse(id) { this.marks[id] = this.marks[id] === "excused" ? "absent" : "excused" },
-        all(s) { for (const k in this.marks) this.marks[k] = s },
+        shown(el) { const q = this.q.trim().toLowerCase(); return !q || el.dataset.name.includes(q) },
+        set(id, s) { this.marks[id] = s; this.dirty = true },
+        toggle(id) { this.set(id, this.marks[id] === "present" ? "absent" : "present") },
+        excuse(id) { this.set(id, this.marks[id] === "excused" ? "absent" : "excused") },
+        all(s) { for (const k in this.marks) this.marks[k] = s; this.dirty = true },
         move(el, d) { const rows = [...this.$root.querySelectorAll("[data-row]")]; const r = rows[rows.indexOf(el) + d]; if (r) r.focus() }
-      }'>
+      }'
+      @submit="dirty = false" @beforeunload.window="if (dirty) { $event.preventDefault(); $event.returnValue = true }">
   {{ csrf() }}
   <input type="hidden" name="member_club_id" value="{{ club_id }}">
   <input type="hidden" name="held_on" value="{{ day.isoformat() }}">
@@ -21,8 +25,9 @@
   {% if existing %}<input type="hidden" name="session_id" value="{{ existing.id }}">{% endif %}
 
   <div class="flex flex-wrap items-center gap-3 border-b border-black/5 p-4 dark:border-white/8">
-    <span class="badge badge-accent tabular-nums" aria-live="polite">{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
-    {% if source_label %}<span class="chip chip-{{ source_color }}" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
+    {# On a phone the bar at the bottom counts and the line above names the training. #}
+    <span class="badge badge-accent tabular-nums{% if can_save and athletes %} max-sm:hidden{% endif %}" aria-live="polite">{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
+    {% if source_label %}<span class="chip chip-{{ source_color }} max-sm:hidden" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
     {% if existing %}
     <a class="chip chip-muted hover:opacity-80" href="/attendance/sessions/{{ existing.id }}">{{ icon("history", "size-3.5") }}{{ _("attendance.mark.reopened") }}</a>
     {% endif %}
@@ -35,27 +40,33 @@
     {% endif %}
   </div>
 
+  {% if athletes|length > 10 %}
+  <div class="border-b border-black/5 px-4 py-2 dark:border-white/8" data-sheet-filter>
+    <label class="sr-only" for="att-q">{{ _("attendance.mark.filter") }}</label>
+    <input class="input" id="att-q" type="search" x-model="q" autocomplete="off" placeholder="{{ _('attendance.mark.filter') }}" @keydown.enter.prevent>
+  </div>
+  {% endif %}
   {% if athletes %}
   <ul class="divide-y divide-black/5 dark:divide-white/8" role="list" aria-label="{{ _('attendance.mark.list') }}">
     {% for a in athletes %}
-    <li data-row tabindex="0"
-        class="flex items-center gap-4 px-4 py-2.5 outline-none transition focus-visible:bg-accent-50/60 dark:focus-visible:bg-white/5"
+    <li data-row tabindex="0" data-name="{{ a.full_name|lower }}" x-show="shown($el)"
+        class="flex min-h-14 items-center gap-3 px-4 py-2.5 outline-none transition focus-visible:bg-accent-50/60 sm:gap-4 dark:focus-visible:bg-white/5"
         :class="marks['{{ a.id }}'] === 'present' ? '' : 'opacity-80'"
         {% if can_save %}@keydown.space.prevent="toggle('{{ a.id }}')" @keydown.e.prevent="excuse('{{ a.id }}')"{% endif %}
         @keydown.arrow-down.prevent="move($el, 1)" @keydown.arrow-up.prevent="move($el, -1)">
       <input type="hidden" name="mark.{{ a.id }}" :value="marks['{{ a.id }}']" value="{{ marks[a.id] }}">
-      <input type="checkbox" class="size-6 shrink-0 cursor-pointer rounded-md accent-emerald-600" tabindex="-1"
+      <input type="checkbox" class="size-7 shrink-0 cursor-pointer rounded-md accent-emerald-600 sm:size-6" tabindex="-1"
              id="m-{{ a.id }}" aria-label="{{ _('attendance.status.present') }}: {{ a.full_name }}"
              :checked="marks['{{ a.id }}'] === 'present'"{% if marks[a.id] == "present" %} checked{% endif %}{% if can_save %} @change="set('{{ a.id }}', $event.target.checked ? 'present' : 'absent')"{% else %} disabled{% endif %}>
-      <label for="m-{{ a.id }}" class="min-w-0 flex-1 cursor-pointer">
-        <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"><span class="truncate font-medium">{{ a.full_name }}</span>{% for f in flags.get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>
-        <span class="flex flex-wrap gap-1 pt-0.5">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</span>
+      <label for="m-{{ a.id }}" class="min-w-0 flex-1 cursor-pointer py-1.5">
+        <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"><span class="min-w-0 break-words font-medium sm:truncate">{{ a.full_name }}</span>{% for f in flags.get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>
+        <span class="hidden flex-wrap gap-1 pt-0.5 sm:flex">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</span>
       </label>
-      <span class="badge" :class="{ 'badge-success': marks['{{ a.id }}'] === 'present', 'badge-danger': marks['{{ a.id }}'] === 'absent', 'badge-warning': marks['{{ a.id }}'] === 'excused' }">
+      <span class="badge max-sm:hidden" :class="{ 'badge-success': marks['{{ a.id }}'] === 'present', 'badge-danger': marks['{{ a.id }}'] === 'absent', 'badge-warning': marks['{{ a.id }}'] === 'excused' }">
         {% for st in statuses %}<span x-show="marks['{{ a.id }}'] === '{{ st }}'"{% if marks[a.id] != st %} x-cloak{% endif %}>{{ _("attendance.status." ~ st) }}</span>{% endfor %}
       </span>
       {% if can_save %}
-      <button type="button" class="btn btn-ghost btn-sm" tabindex="-1" @click="excuse('{{ a.id }}')" :aria-pressed="marks['{{ a.id }}'] === 'excused'">{{ _("attendance.mark.excuse") }}</button>
+      <button type="button" class="btn btn-ghost btn-sm excuse" tabindex="-1" @click="excuse('{{ a.id }}')" :aria-pressed="marks['{{ a.id }}'] === 'excused'" title="{{ _('attendance.status.excused') }}">{{ _("attendance.mark.excuse") }}</button>
       {% endif %}
     </li>
     {% endfor %}
@@ -65,13 +76,16 @@
   {% endif %}
 
   {% if can_save and athletes %}
-  <div class="flex flex-wrap items-end gap-3 border-t border-black/5 p-4 dark:border-white/8">
-    <div class="min-w-64 flex-1">
-      <label class="label" for="att-note">{{ _("attendance.field.note") }}</label>
-      <input class="input" id="att-note" name="note" maxlength="500" value="{{ existing.note if existing and existing.note else '' }}">
-    </div>
-    <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("attendance.mark.keys") }}</p>
-    <button class="btn btn-primary" type="submit" data-guide="attendance-save">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+  <div class="border-t border-black/5 p-4 dark:border-white/8">
+    <label class="label" for="att-note">{{ _("attendance.field.note") }}</label>
+    <input class="input" id="att-note" name="note" maxlength="500" value="{{ existing.note if existing and existing.note else '' }}" @input="dirty = true">
+    <p class="mt-2 hidden text-xs text-ink-500 sm:block dark:text-ink-400">{{ _("attendance.mark.keys") }}</p>
+  </div>
+  {# Stays at the bottom of the window while the list is longer than the screen. #}
+  <div class="save-bar" data-save-bar>
+    <span class="badge badge-accent tabular-nums">{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
+    <span class="text-xs text-amber-700 dark:text-amber-300" x-show="dirty" x-cloak data-unsaved>{{ _("attendance.mark.unsaved") }}</span>
+    <button class="btn btn-primary ml-auto max-sm:flex-1" type="submit" data-guide="attendance-save">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
   </div>
   {% endif %}
 </form>
