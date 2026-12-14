@@ -1,0 +1,92 @@
+"""Password reset in a real browser: the administrator enters the club's mail, a coach
+asks for a link on the sign-in page, sets a new password with it and signs in.
+
+The letter is written to the log in dry run and only the token's hash is stored, so the
+test puts the hash of a token it knows into the database, as the link would carry it."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER
+
+pytestmark = pytest.mark.e2e
+
+COACH = "e2e-reset"
+OLD = "Old-Coach-Pass-2026"
+NEW = "New-Coach-Pass-2027"
+TOKEN = "known-token-for-the-e2e-test-0123456789abc"
+
+
+def _sign_in(page: Page, username: str, password: str) -> None:
+    page.goto("/login")
+    page.fill("#f-username", username)
+    page.fill("#f-password", password)
+    page.click("form[action='/login'] button[type=submit]")
+
+
+def test_forgot_password_link_sets_a_new_password(page: Page, e2e_data: Path) -> None:
+    _sign_in(page, ADMIN_USER, ADMIN_PASSWORD)
+    expect(page).not_to_have_url(re.compile(r"/login"))
+    page.goto("/admin/club-mail")
+    page.fill("#f-address", "club@example.com")
+    page.fill("#f-password", "abcd efgh ijkl mnop")
+    page.click("[data-club-mail-save]")
+    expect(page.locator("[data-club-mail-state=on]")).to_be_visible()
+
+    csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    r = page.request.post(
+        "/api/v1/admin/users",
+        data={"username": COACH, "display_name": "Reset Coach", "role": "coach", "password": OLD},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status == 201, r.text()
+    r = page.request.patch(
+        f"/api/v1/admin/users/{r.json()['id']}",
+        data={
+            "display_name": "Reset Coach",
+            "role": "coach",
+            "is_active": True,
+            "email": "coach@example.com",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status == 200, r.text()
+
+    page.context.clear_cookies()
+    page.goto("/login")
+    page.click("[data-forgot-link]")
+    expect(page).to_have_url(re.compile(r"/password/forgot$"))
+    page.fill("#f-identifier", COACH)
+    page.click("form[action='/password/forgot'] button[type=submit]")
+    expect(page.locator("[data-reset-sent]")).to_be_visible()
+
+    db = sqlite3.connect(e2e_data / "scm.db")
+    try:
+        changed = db.execute(
+            "UPDATE password_reset SET token_hash = ? WHERE token_hash IS NOT NULL"
+            " AND used_at IS NULL AND cancelled_at IS NULL",
+            (hashlib.sha256(TOKEN.encode()).hexdigest(),),
+        ).rowcount
+        db.commit()
+    finally:
+        db.close()
+    assert changed == 1
+
+    page.goto(f"/password/reset/{TOKEN}")
+    page.fill("#f-new", NEW)
+    page.fill("#f-confirm", NEW)
+    page.click(f"form[action='/password/reset/{TOKEN}'] button[type=submit]")
+    expect(page).to_have_url(re.compile(r"/login$"))
+
+    page.goto(f"/password/reset/{TOKEN}")  # used: the link no longer works
+    expect(page.locator("[data-reset-invalid]")).to_be_visible()
+
+    _sign_in(page, COACH, NEW)
+    expect(page).not_to_have_url(re.compile(r"/login"))

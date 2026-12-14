@@ -29,8 +29,14 @@ def _free_port() -> int:
 
 
 @pytest.fixture(scope="session")
-def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    data = tmp_path_factory.mktemp("e2e-data")
+def e2e_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The data directory of the live server (a test may look into its database)."""
+    return tmp_path_factory.mktemp("e2e-data")
+
+
+@pytest.fixture(scope="session")
+def live_server(e2e_data: Path) -> Iterator[str]:
+    data = e2e_data
     env = {
         **os.environ,
         "SCM_DATA_DIR": str(data),
@@ -67,6 +73,8 @@ def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     )
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
+    # Links in letters (password reset) are built from this address only.
+    env["SCM_PUBLIC_URL"] = url
     proc = subprocess.Popen(  # noqa: S603
         [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", str(port)],
         cwd=ROOT,
