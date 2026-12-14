@@ -87,10 +87,17 @@ def test_web_form_and_continuing_an_earlier_plan(admin_client: TestClient) -> No
     page = admin_client.get("/schedule/plans").text
     assert "Проходи в ноги" in page and "data-plan-copy" not in page
 
-    # A mistake comes back with what was typed, in the form of that group.
-    wrong = admin_client.post(url, data={**form, "theme": "y" * 201})
+    # A mistake comes back with what was typed, in the form of that group only, and
+    # the page keeps its filters.
+    _group(admin_client, home, "Інша група")
+    wrong = admin_client.post(url, data={**form, "theme": "y" * 201, "club": home})
     assert wrong.status_code == 422 and "Тема задовга" in wrong.text
-    assert "y" * 201 in wrong.text and '<details class="mt-3" open>' in wrong.text
+    assert "y" * 201 in wrong.text and wrong.text.count('<details class="mt-3" open>') == 1
+    assert f'name="club" value="{home}"' in wrong.text
+    filters = {"content": "Вхід в одну ногу", "club": home, "mine": "1"}
+    kept = admin_client.post(url, data={**form, **filters}, follow_redirects=False)
+    assert kept.status_code == 303
+    assert f"club={home}" in kept.headers["location"] and "mine=1" in kept.headers["location"]
 
     # Next week is empty: the plan can be continued from this week's one.
     nxt = admin_client.get(f"/schedule/plans?week={NEXT.isoformat()}").text
@@ -108,6 +115,16 @@ def test_web_form_and_continuing_an_earlier_plan(admin_client: TestClient) -> No
     admin_client.post(f"{url}/copy", data={"csrf_token": token, "week": NEXT.isoformat()})
     got = admin_client.get(f"/api/v1/groups/{g['id']}/plan", params={"week": NEXT.isoformat()})
     assert got.json()["theme"] == "Своє"
+    # A cleared week is an empty week again: it can be continued from an earlier plan.
+    after = (NEXT + timedelta(days=7)).isoformat()
+    _plan(admin_client, g["id"], week=after, theme="Тимчасове")
+    _plan(admin_client, g["id"], week=after, theme="", content="")
+    copy = admin_client.post(
+        f"{url}/copy", data={"csrf_token": token, "week": after}, follow_redirects=False
+    )
+    assert copy.status_code == 303
+    got = admin_client.get(f"/api/v1/groups/{g['id']}/plan", params={"week": after})
+    assert got.json()["theme"] == "Своє"  # the latest earlier one
     before = (MONDAY - timedelta(days=7)).isoformat()
     assert "data-plan-copy" not in admin_client.get(f"/schedule/plans?week={before}").text
     admin_client.post(f"{url}/copy", data={"csrf_token": token, "week": before})
@@ -142,14 +159,17 @@ def test_coach_levels(admin_client: TestClient, coach_client: TestClient, seed: 
     assert coach_client.get(f"/api/v1/groups/{hidden['id']}/plan").status_code == 404
     _plan(coach_client, g["id"], 403, theme="x")
     token = page_csrf(coach_client, "/schedule/plans")
-    r = coach_client.post(f"/schedule/plans/{g['id']}", data={"csrf_token": token, "theme": "x"})
-    assert r.status_code == 403
+    form = {"csrf_token": token, "theme": "x"}
+    assert coach_client.post(f"/schedule/plans/{g['id']}", data=form).status_code == 403
+    assert coach_client.post(f"/schedule/plans/{g['id']}/copy", data=form).status_code == 403
 
     # Write: own clubs only.
     set_level(admin_client, seed, "training.plan", "write")
     assert "data-plan-form" in coach_client.get("/schedule/plans").text
     assert _plan(coach_client, g["id"], theme="Кидки через стегно")["theme"] == "Кидки через стегно"
     _plan(coach_client, hidden["id"], 404, theme="x")
+    assert coach_client.post(f"/schedule/plans/{hidden['id']}", data=form).status_code == 404
+    assert coach_client.post(f"/schedule/plans/{hidden['id']}/copy", data=form).status_code == 404
     assert _plans(coach_client, mine=True)[0]["group_name"] == "Мої"
 
     # A plan needs its group: without access to groups there is nothing to open.
@@ -159,3 +179,37 @@ def test_coach_levels(admin_client: TestClient, coach_client: TestClient, seed: 
     disable_module(admin_client, "groups")
     assert admin_client.get("/schedule/plans").status_code == 404
     assert admin_client.get("/api/v1/plans").status_code == 404
+
+
+def test_weeks_out_of_range_and_switched_off_groups(admin_client: TestClient) -> None:
+    home = club(admin_client, "Північ")
+    g = _group(admin_client, home)
+    _plan(admin_client, g["id"], theme="Кидки")
+    # The far ends of the calendar are not weeks: the pages show this week, the API
+    # refuses.
+    for week in ("0001-01-01", "9999-12-31", "nonsense"):
+        assert admin_client.get(f"/schedule/plans?week={week}").status_code == 200
+        assert admin_client.get(f"/schedule?week={week}").status_code == 200
+    for week in ("0001-01-03", "9999-12-31"):
+        assert admin_client.get("/api/v1/plans", params={"week": week}).status_code == 422
+        assert admin_client.get("/api/v1/schedule", params={"week": week}).status_code == 422
+        r = admin_client.get(f"/api/v1/groups/{g['id']}/plan", params={"week": week})
+        assert r.status_code == 422
+        _plan(admin_client, g["id"], 422, week=week, theme="x")
+    token = page_csrf(admin_client, "/schedule/plans")
+    far = admin_client.post(
+        f"/schedule/plans/{g['id']}",
+        data={"csrf_token": token, "week": "9999-12-31", "theme": "Цей тиждень"},
+        follow_redirects=False,
+    )
+    assert far.status_code == 303 and f"week={MONDAY.isoformat()}" in far.headers["location"]
+    assert _plans(admin_client)[0]["theme"] == "Цей тиждень"
+
+    # A switched-off group: its plan can be read, not written, and its page does not
+    # link to a card that the plans page no longer has.
+    admin_client.patch(f"/api/v1/groups/{g['id']}", json={"is_active": False})
+    assert admin_client.get(f"/api/v1/groups/{g['id']}/plan").json()["theme"] == "Цей тиждень"
+    assert _plans(admin_client) == []
+    _plan(admin_client, g["id"], 422, theme="Нове")
+    page = admin_client.get(f"/schedule/groups/{g['id']}").text
+    assert "Цей тиждень" in page and f"#plan-{g['id']}" not in page

@@ -22,7 +22,7 @@ api_router = APIRouter()
 api_router.include_router(api)
 api_router.include_router(plan_api)
 web_router = APIRouter()
-web_router.include_router(plan_web)  # "/schedule/plans" before "/schedule/groups/{id}"
+web_router.include_router(plan_web)
 web_router.include_router(web)
 
 module = ModuleSpec(

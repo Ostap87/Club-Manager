@@ -32,8 +32,10 @@ from app.modules.groups.service import (
     WEEKDAYS,
     GroupService,
     group_service,
+    in_range,
     monday_of,
     slot_summary,
+    week_or_today,
 )
 
 web = APIRouter(include_in_schema=False)
@@ -69,7 +71,7 @@ def schedule_page(
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = date.today()
-    monday = monday_of(_day(week) or today)
+    monday = week_or_today(_day(week), today)
     club_id = _club(svc, club)
     leads = svc.leads_any()
     only_mine = leads and mine == "1"
@@ -488,6 +490,8 @@ def api_schedule(
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = date.today()
+    if week is not None and not in_range(week):
+        raise ValidationFailed({"week": "groups.error.week"})
     days = svc.week(
         monday_of(week or today), today=today, member_club_id=_club(svc, club), mine=mine
     )

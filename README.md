@@ -393,10 +393,11 @@ the athlete trains in.
 
 "План тижня" (`/schedule/plans`) says what each group works on in a week: a theme in a
 few words and the details (techniques, drills, tasks for sparring). The theme shows in
-every cell of the schedule and the whole plan on the group's page. "Продовжити план"
+every cell of the schedule and the plan of the current week on the group's page. "Продовжити план"
 starts an empty week from the group's latest earlier plan; emptying both fields clears
 the week. Permission resource `training.plan` (none / read / write), on top of access
-to groups. API: `GET /api/v1/plans`, `GET` and `PUT /api/v1/groups/{id}/plan`.
+to groups; coaches start at *none*, so the tab and the themes appear after an
+administrator grants the level. API: `GET /api/v1/plans`, `GET` and `PUT /api/v1/groups/{id}/plan`.
 
 Permission resource `training.group` (none / read / write; nothing to propose): a coach
 sees the groups of the member clubs they are assigned to. Marking still needs the

@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -14,7 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import TenantRepository
 from app.modules.groups.models import TrainingGroup, TrainingPlan
-from app.modules.groups.service import GroupService, monday_of
+from app.modules.groups.service import GroupService, in_range, monday_of
 
 PLAN = "training.plan"
 THEME_MAX, CONTENT_MAX = 200, 4000
@@ -70,25 +72,36 @@ class PlanService:
         """Group id -> the latest plan written before that week (what "copy" would take)."""
         if not groups:
             return {}
-        stmt = (
-            self.repo.query()
+        latest = (
+            select(TrainingPlan.group_id, func.max(TrainingPlan.week_start).label("week"))
             .where(
+                TrainingPlan.club_id == self.ctx.club_id,
+                TrainingPlan.deleted_at.is_(None),
                 TrainingPlan.week_start < monday,
                 TrainingPlan.group_id.in_([g.id for g in groups]),
+                or_(TrainingPlan.theme != "", TrainingPlan.content.is_not(None)),
             )
-            .order_by(TrainingPlan.week_start.desc())
+            .group_by(TrainingPlan.group_id)
+            .subquery()
         )
-        found: dict[str, TrainingPlan] = {}
-        for plan in self.repo.list(stmt):
-            if plan.filled:
-                found.setdefault(plan.group_id, plan)
-        return found
+        stmt = self.repo.query().join(
+            latest,
+            and_(
+                TrainingPlan.group_id == latest.c.group_id,
+                TrainingPlan.week_start == latest.c.week,
+            ),
+        )
+        return {p.group_id: p for p in self.repo.list(stmt)}
 
     def save(self, group: TrainingGroup, day: date, raw: Mapping[str, Any]) -> TrainingPlan | None:
         """Write the plan of the week of ``day``. Empty theme and details clear it (the
         row stays: nothing is deleted)."""
         self.perms.require(f"{PLAN}.update")
         errors: dict[str, str] = {}
+        if not group.is_active:  # it no longer trains: its plans are history
+            raise ValidationFailed({"theme": "groups.plan.error.inactive"})
+        if not in_range(day):
+            raise ValidationFailed({"week": "groups.error.week"})
         theme = " ".join(str(raw.get("theme") or "").split())
         if len(theme) > THEME_MAX:
             errors["theme"] = "groups.plan.error.theme_long"
@@ -104,14 +117,23 @@ class PlanService:
             return self.repo.update(plan, values)
         if not theme and not content:
             return None
-        plan = self.repo.add(TrainingPlan(group_id=group.id, week_start=monday, **values))
-        self.session.flush()
+        try:
+            with self.session.begin_nested():
+                plan = self.repo.add(TrainingPlan(group_id=group.id, week_start=monday, **values))
+                self.session.flush()
+        except IntegrityError:  # somebody wrote this week's plan at the same moment
+            plan = self._row(group, monday)
+            if plan is None:
+                raise
+            return self.repo.update(plan, values)
         return plan
 
     def copy_earlier(self, group: TrainingGroup, day: date) -> TrainingPlan:
         """Start the week from the latest earlier plan of the group (for a theme that
         goes on); refused when the week already has a plan."""
         self.perms.require(f"{PLAN}.update")
+        if not in_range(day):
+            raise ValidationFailed({"week": "groups.error.week"})
         monday = monday_of(day)
         if self.get(group, monday) is not None:
             raise ValidationFailed({"theme": "groups.plan.error.exists"})

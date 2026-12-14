@@ -83,15 +83,17 @@ class ScheduleCellOut(BaseModel):
     present: int | None
 
 
-class PlanIn(BaseModel):
+class TrainingPlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     week: date | None = Field(default=None, description="Any date of the week; default: today")
-    theme: str = Field(default="", description="The theme in a few words")
-    content: str | None = Field(default=None, description="Details: techniques, drills")
+    theme: str | None = Field(default=None, description="A few words, up to 200 characters")
+    content: str | None = Field(
+        default=None, description="Techniques, drills; up to 4000 characters"
+    )
 
 
-class PlanOut(BaseModel):
+class TrainingPlanOut(BaseModel):
     group_id: str
     group_name: str
     week_start: date

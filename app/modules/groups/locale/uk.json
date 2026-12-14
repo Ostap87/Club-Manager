@@ -26,6 +26,8 @@
   "groups.plan.error.theme_long": "Тема задовга (до 200 символів).",
   "groups.plan.error.content_long": "Текст задовгий (до 4000 символів).",
   "groups.plan.error.exists": "На цей тиждень план уже є.",
+  "groups.plan.error.inactive": "Група не тренується: нові плани для неї не пишуться.",
+  "groups.error.week": "Неправильний тиждень.",
   "groups.plan.error.nothing_to_copy": "У цієї групи ще немає попередніх планів.",
   "groups.new": "Нова група",
   "groups.edit": "Редагування групи",
