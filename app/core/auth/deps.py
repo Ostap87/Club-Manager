@@ -116,7 +116,7 @@ def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
         raise PasswordChangeRequired()
     # The pages of the staff are closed to athletes here, once, and not route by route:
     # a route that forgot to ask for a permission stays closed too.
-    if auth.role == Role.ATHLETE and not athlete_may_open(request.url.path):
+    if auth.role == Role.ATHLETE and not athlete_may_open(request.scope["path"]):
         raise PermissionDenied("staff")
     actor = Actor(
         user_id=auth.user.id,

@@ -14,7 +14,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.invitations.links import forget_link, invite_link, stash_link, stashed_link
-from app.core.invitations.service import InvitationService, state_of
+from app.core.invitations.service import InvitationService
 from app.core.models import Invitation, Role
 from app.core.storage import StorageDep, file_response
 from app.core.tenancy import NotFound
@@ -126,7 +126,7 @@ def _account_page(
         athlete=athlete,
         age=age_on(athlete.birth_date, today),
         links=svc.links_of(athlete, today),
-        waiting=[(i, state_of(i), invitation_relation(i)) for i in waiting],
+        waiting=[(i, svc.invitation_state(i, settings), invitation_relation(i)) for i in waiting],
         relations=relations,
         candidates=svc.candidates(athlete) if can_manage(perms) else [],
         new_link=link,
@@ -293,12 +293,12 @@ def api_my_athletes(db: DbSession, ctx: ClubCtx) -> list[MyAthleteOut]:
     return [_mine_out(m, today) for m in PortalService(db, ctx).mine(today)]
 
 
-def _waiting_out(inv: Invitation) -> WaitingOut:
+def _waiting_out(svc: PortalService, settings: Any, inv: Invitation) -> WaitingOut:
     return WaitingOut(
         id=inv.id,
         display_name=inv.display_name,
         relation=invitation_relation(inv),
-        state=state_of(inv),
+        state=svc.invitation_state(inv, settings),
         expires_at=inv.expires_at,
     )
 
@@ -325,7 +325,7 @@ def api_account(
             )
             for r in svc.links_of(athlete, today)
         ],
-        invitations=[_waiting_out(i) for i in svc.waiting(athlete, settings)],
+        invitations=[_waiting_out(svc, settings, i) for i in svc.waiting(athlete, settings)],
         candidates=[
             CandidateOut(user_id=u.id, display_name=u.display_name, username=u.username)
             for u in (svc.candidates(athlete) if can_manage(perms) else [])
@@ -354,7 +354,9 @@ def api_account_invite(
     athlete = svc.athlete(athlete_id)
     inv, token = svc.invite(athlete, body.relation, body.display_name or "", settings, date.today())
     url, local = invite_link(request, settings, token)
-    out = InvitationCreatedOut(**_waiting_out(inv).model_dump(), url=url, local_only=local)
+    out = InvitationCreatedOut(
+        **_waiting_out(svc, settings, inv).model_dump(), url=url, local_only=local
+    )
     return JSONResponse(
         out.model_dump(mode="json"), status_code=201, headers={"Cache-Control": "no-store"}
     )

@@ -250,7 +250,9 @@ Invitations to the cabinet reuse the core invitation service. A module vouches f
 caller with `authorized=True` after its own check (`athlete.account` and the coach's
 member clubs); such a caller can invite to the athlete role only. The link between the
 new account and the athlete is an `invitation.option` applied when the account is
-created, and checked again then (the athlete may have been removed or have grown up).
+created. The option also answers `usable(session, invitation)`: while the athlete is
+gone or too old for the relation, the module is off, or the issuer could not issue the
+invitation today, the link counts as cancelled and no account is created.
 
 ## Audit log
 

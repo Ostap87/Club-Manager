@@ -31,7 +31,10 @@ class WaitingOut(BaseModel):
     id: str
     display_name: str | None
     relation: str
-    state: str = Field(description="pending | expired")
+    state: str = Field(
+        description="pending | expired | void (the link opens nothing any more: the "
+        "athlete grew out of this access, or the inviter may not invite now)"
+    )
     expires_at: datetime
 
 

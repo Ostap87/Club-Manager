@@ -18,7 +18,9 @@ All notable changes to Sport Club Manager. The format follows
   tournaments and results, medical certificate, insurance; a parent of several children
   switches between them with one account (the staff adds the next child to the existing
   account, no second invitation). The page of the staff lists who has access and the
-  waiting invitations; access is closed, not deleted. New permission resource `athlete.account`
+  waiting invitations; access is closed, not deleted. A waiting link dies by itself when
+  it cannot be honoured (athlete removed or grown up, module off, the inviter lost the
+  right). New permission resource `athlete.account`
   (read: see who has access; write: invite and close access for athletes of the coach's
   member clubs). API `/api/v1/my/athletes`, `/api/v1/athletes/{id}/account` and below.
 - Accounts of the role "Спортсмен або батьки" can open only the paths the modules name

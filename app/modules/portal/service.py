@@ -13,10 +13,11 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.context import ClubContext
+from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
@@ -138,7 +139,9 @@ class PortalService:
         return found
 
     def links_of(self, athlete: Athlete, today: date) -> list[LinkRow]:
-        """Accounts that have (or had until 18) access to the athlete's cabinet."""
+        """Accounts that have (or had until 18) access to the athlete's cabinet. A
+        removed account is listed too: restoring it would bring the access back, so the
+        staff must be able to close it."""
         rows = self.session.execute(
             select(PortalLink, User)
             .join(User, User.id == PortalLink.user_id)
@@ -147,35 +150,45 @@ class PortalService:
                 PortalLink.athlete_id == athlete.id,
                 PortalLink.deleted_at.is_(None),
                 PortalLink.ended_at.is_(None),
-                User.deleted_at.is_(None),
             )
             .order_by(PortalLink.created_at)
         ).all()
-        return [LinkRow(link, user, link_valid(link, athlete, today)) for link, user in rows]
+        return [
+            LinkRow(link, user, link_valid(link, athlete, today) and user.deleted_at is None)
+            for link, user in rows
+        ]
 
     def candidates(self, athlete: Athlete) -> list[User]:
         """Accounts of athletes and parents of this club that have no access to this
-        athlete yet: a parent of two children needs one account, not two."""
-        linked = select(PortalLink.user_id).where(
+        athlete yet: a parent of two children needs one account, not two. A coach is
+        offered only the accounts that already see an athlete of the coach's own."""
+        live = (
             PortalLink.club_id == self.ctx.club_id,
-            PortalLink.athlete_id == athlete.id,
             PortalLink.deleted_at.is_(None),
             PortalLink.ended_at.is_(None),
         )
-        return list(
-            self.session.scalars(
-                select(User)
-                .join(UserClub, UserClub.user_id == User.id)
-                .where(
-                    UserClub.club_id == self.ctx.club_id,
-                    UserClub.role == Role.ATHLETE.value,
-                    User.deleted_at.is_(None),
-                    User.is_active.is_(True),
-                    User.id.not_in(linked),
-                )
-                .order_by(User.display_name, User.username)
+        linked = select(PortalLink.user_id).where(*live, PortalLink.athlete_id == athlete.id)
+        stmt = (
+            select(User)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.ctx.club_id,
+                UserClub.role == Role.ATHLETE.value,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+                User.id.not_in(linked),
             )
+            .order_by(User.display_name, User.username)
         )
+        if not self.ctx.actor.is_admin:
+            known = scoped(
+                select(PortalLink.user_id)
+                .join(Athlete, Athlete.id == PortalLink.athlete_id)
+                .where(*live, Athlete.club_id == self.ctx.club_id, Athlete.deleted_at.is_(None)),
+                self.ctx,
+            )
+            stmt = stmt.where(User.id.in_(known))
+        return list(self.session.scalars(stmt))
 
     def link_account(
         self, athlete: Athlete, user_id: str, relation: str, today: date
@@ -192,11 +205,16 @@ class PortalService:
             errors["user_id"] = "portal.error.account"
         if errors or user is None:
             raise ValidationFailed(errors)
-        return self.links.add(
-            PortalLink(
-                club_id=self.ctx.club_id, user_id=user.id, athlete_id=athlete.id, relation=relation
-            )
+        link = PortalLink(
+            club_id=self.ctx.club_id, user_id=user.id, athlete_id=athlete.id, relation=relation
         )
+        try:
+            with self.session.begin_nested():
+                self.links.add(link)
+                self.session.flush()
+        except IntegrityError as exc:  # the same form sent twice
+            raise ValidationFailed({"user_id": "portal.error.account"}) from exc
+        return link
 
     def end_link(self, athlete: Athlete, link_id: str) -> None:
         """Take the access away. The account stays; without another athlete linked to it
@@ -212,6 +230,15 @@ class PortalService:
             self.ctx.club_id, Role.ATHLETE.value
         )
         return [i for i in every if _option(i).get("athlete_id") == athlete.id]
+
+    def invitation_state(self, inv: Invitation, settings: Settings) -> str:
+        """pending, expired, or void: the link opens nothing any more (the athlete grew
+        out of this kind of access, or the person who invited may not invite now)."""
+        state = state_of(inv)
+        svc = InvitationService(self.session, settings)
+        if state == "pending" and (svc.inviter(inv) is None or not svc.honoured(inv)):
+            return "void"
+        return state
 
     def invitation(self, athlete: Athlete, invitation_id: str, settings: Settings) -> Invitation:
         found = next((i for i in self.waiting(athlete, settings) if i.id == invitation_id), None)
@@ -285,11 +312,53 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
     session.flush()
 
 
+def _usable(session: Session, inv: Invitation) -> bool:
+    """A cabinet invitation is good while the athlete is there and of an age for this
+    relation, and while the person who issued it could still issue it today."""
+    data = _option(inv)
+    athlete = session.scalar(
+        select(Athlete).where(
+            Athlete.club_id == inv.club_id,
+            Athlete.deleted_at.is_(None),
+            Athlete.id == str(data.get("athlete_id") or ""),
+        )
+    )
+    if athlete is None or data.get("relation") not in allowed_relations(athlete, date.today()):
+        return False
+    issuer = session.execute(
+        select(User, UserClub.role)
+        .join(UserClub, UserClub.user_id == User.id)
+        .where(
+            User.id == (inv.created_by or ""),
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+            UserClub.club_id == inv.club_id,
+        )
+    ).first()
+    if issuer is None:
+        return False
+    user, role = issuer
+    if role == Role.ADMIN.value:
+        return True
+    if role != Role.COACH.value:
+        return False
+    actor = Actor(user.id, user.display_name, inv.club_id, Role.COACH)
+    if not can_manage(PermissionService(session, actor)):
+        return False
+    mine = scoped(
+        select(Athlete.id).where(Athlete.id == athlete.id),
+        ClubContext(club_id=inv.club_id, actor=actor),
+    )
+    return session.scalar(mine) is not None
+
+
 def _describe(session: Session, club_id: str, value: Any) -> str:
     data = value if isinstance(value, dict) else {}
     athlete = session.scalar(
         select(Athlete).where(
-            Athlete.club_id == club_id, Athlete.id == str(data.get("athlete_id") or "")
+            Athlete.club_id == club_id,
+            Athlete.deleted_at.is_(None),
+            Athlete.id == str(data.get("athlete_id") or ""),
         )
     )
     if athlete is None:
@@ -307,12 +376,9 @@ INVITE_OPTION = InviteOption(
     clean=_clean,
     apply=_apply,
     describe=_describe,
+    usable=_usable,
 )
 
 
 def invitation_relation(inv: Invitation) -> str:
     return str(_option(inv).get("relation") or "self")
-
-
-def invitation_state(inv: Invitation) -> str:
-    return state_of(inv)

@@ -470,13 +470,17 @@ Access is given on the athlete's profile, tab "Зв'язок", block "Особи
 one-time link and pass it to the person; they choose a login and a password themselves
 (the same invitation page as for coaches). The page lists who has access and the
 invitations still waiting; a link can be renewed or revoked, and access can be closed
-at any time (the account stays, the athlete's data disappears from it). A parent with
+at any time (the account stays, the athlete's data disappears from it). A link stops
+working by itself, and creates no account, when the athlete is removed or grows out of
+this kind of access, when the cabinet module is switched off, and when the person who
+created it is removed or may no longer give this access. A parent with
 several children needs one account: the first child's invitation creates it, and for
 the next child the same page offers "Уже є обліковий запис?" with the list of existing
 accounts instead of a new link. Administrators always can give access;
 a coach needs the permission "Спортсмени: доступ до особистого кабінету"
 (`athlete.account`: read shows who has access, write lets the coach invite and close
-access for athletes of their member clubs).
+access for athletes of their member clubs; among existing accounts a coach is offered
+only those that already see one of their athletes).
 
 The cabinet shows a large photo and the personal data, then cards of the modules that
 are switched on: injuries and restrictions in force (without the coach's notes), the

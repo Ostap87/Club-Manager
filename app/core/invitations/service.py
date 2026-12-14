@@ -55,6 +55,11 @@ class InviteOption:
     apply: Callable[[Session, str, User, Any], None]
     # (session, club id, stored value) -> short text for the list of invitations
     describe: Callable[[Session, str, Any], str]
+    # (session, the invitation) -> can it still be honoured? For an option the whole
+    # invitation is about (the athlete of a personal cabinet): when the answer is no, or
+    # the option's module is switched off, the link counts as cancelled and creates no
+    # account. None: the option is an extra and never stops an invitation.
+    usable: Callable[[Session, Invitation], bool] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -102,6 +107,26 @@ class InvitationService:
             and access.is_enabled(module)
             and (role is None or role in item.roles)
         ]
+
+    def honoured(self, inv: Invitation) -> bool:
+        """Can the invitation still give what it promises? A staff invitation always
+        can. Any other role exists only through the module that invited to it: its
+        option must be there, its module switched on, and the option must agree."""
+        access = ModuleAccess(self.db, inv.club_id)
+        deciding = [
+            (module, item)
+            for module, item in registry.extensions(INVITE_OPTION)
+            if isinstance(item, InviteOption) and item.usable is not None and inv.role in item.roles
+        ]
+        if not deciding:
+            return inv.role in {r.value for r in MANAGEABLE_ROLES}
+        return all(
+            item.key in (inv.options or {})
+            and access.is_enabled(module)
+            and item.usable is not None
+            and item.usable(self.db, inv)
+            for module, item in deciding
+        )
 
     def describe(self, inv: Invitation) -> list[str]:
         out = []
@@ -264,15 +289,16 @@ class InvitationService:
 
     def lookup(self, token: str) -> tuple[Invitation | None, str]:
         """The invitation of a token and its state (``missing`` when there is none). An
-        invitation is worth as much as the administrator behind it: once they are
-        removed, switched off or no longer an administrator, it counts as cancelled."""
+        invitation is worth as much as the person behind it: once they are removed,
+        switched off or no longer of a role that may invite, it counts as cancelled. So
+        does one that cannot be honoured any more (see ``honoured``)."""
         if not token or len(token) > 200:
             return None, "missing"
         inv = self.db.scalar(select(Invitation).where(Invitation.token_hash == hash_token(token)))
         if inv is None:
             return None, "missing"
         state = state_of(inv)
-        if state == "pending" and self.inviter(inv) is None:
+        if state == "pending" and (self.inviter(inv) is None or not self.honoured(inv)):
             state = "revoked"
         return inv, state
 

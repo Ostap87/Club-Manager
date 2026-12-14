@@ -83,6 +83,23 @@ def _join(app: FastAPI, url: str, username: str, name: str = "Новий Кор�
     return c
 
 
+def _dead(app: FastAPI, url: str, username: str) -> None:
+    """The link opens nothing and creates no account, even when the form is sent."""
+    token = url.rsplit("/", 1)[-1]
+    with TestClient(app) as guest:
+        assert guest.get(f"/invite/{token}").status_code in (404, 410)
+        data = {
+            "csrf_token": page_csrf(guest),
+            "display_name": "Пізній Гість",
+            "username": username,
+            "password": PASSWORD,
+            "password2": PASSWORD,
+        }
+        r = guest.post(f"/invite/{token}", data=data, follow_redirects=False)
+        assert r.status_code in (404, 410), r.text
+        assert guest.get("/api/v1/auth/me").status_code == 401
+
+
 def _link(client: TestClient, athlete_id: str, expect: int = 201, **body: str) -> Any:
     r = client.post(f"/api/v1/athletes/{athlete_id}/account/links", json=body)
     assert r.status_code == expect, r.text
@@ -162,16 +179,16 @@ def test_age_rule(app: FastAPI, admin_client: TestClient, db: Session) -> None:
     _invite(admin_client, teen, "self")
     _invite(admin_client, teen, "parent")
 
-    # The child grows up while the invitation waits: the account is made, without a link.
+    # The child grows up while the invitation waits: the link is dead, no account is made.
     inv = _invite(admin_client, child, "parent")
     row = db.get(Athlete, child)
     assert row is not None
     row.birth_date = _born(18)
     db.commit()
-    c = _join(app, inv["url"], "late")
-    assert db.scalar(select(PortalLink).where(PortalLink.athlete_id == child)) is None
-    page = c.get("/my")
-    assert page.status_code == 200 and "data-portal-empty" in page.text
+    _dead(app, inv["url"], "late")
+    listed = _account(admin_client, child)["invitations"][0]
+    assert (listed["id"], listed["state"]) == (inv["id"], "void")  # shown as dead
+    assert "уже не діє" in admin_client.get(f"/athletes/{child}/account").text
 
 
 def test_parent_with_two_children_until_they_are_adults(
@@ -239,9 +256,25 @@ def test_access_is_taken_away(app: FastAPI, admin_client: TestClient, db: Sessio
     back = _join(app, _invite(admin_client, aid, "self")["url"], "temp2")
     assert "Тимчасовий" in back.get("/my").text
 
-    # An athlete in the recycle bin has no cabinet.
+    # A removed account stays on the list (restoring it would bring the access back),
+    # marked, and can be closed.
+    user = db.scalar(select(User).where(User.username == "temp2"))
+    assert user is not None
+    assert admin_client.delete(f"/api/v1/admin/users/{user.id}").status_code in (200, 204)
+    listed = _account(admin_client, aid)["links"]
+    assert [(x["user_id"], x["valid"]) for x in listed] == [(user.id, False)]
+    assert "Обліковий запис видалено" in admin_client.get(f"/athletes/{aid}/account").text
+    r = admin_client.delete(f"/api/v1/athletes/{aid}/account/links/{listed[0]['id']}")
+    assert r.status_code == 204
+
+    # An athlete in the recycle bin has no cabinet, and the invitations that wait for
+    # them create no accounts.
+    third = _join(app, _invite(admin_client, aid, "self")["url"], "temp3")
+    waiting = _invite(admin_client, aid, "self")
     assert admin_client.delete(f"/api/v1/athletes/{aid}").status_code == 204
-    assert "data-portal-empty" in back.get("/my").text
+    assert "data-portal-empty" in third.get("/my").text
+    _dead(app, waiting["url"], "ghost")
+    assert db.scalar(select(User).where(User.username == "ghost")) is None
 
 
 def test_invitation_is_renewed_and_revoked_on_the_athlete_page(
@@ -330,11 +363,29 @@ def test_coach_invites_only_with_the_right_and_only_own_athletes(
     c = _join(app, inv["url"], "sviy")
     assert "Свій" in c.get("/my").text
 
-    # The coach loses the account: the invitations issued by them stop working.
+    # Accounts the coach is offered for "has an account already": only those that see
+    # an athlete of the coach's own member clubs; the administrator is offered all.
+    north_mom = _join(app, _invite(admin_client, foreign, "self")["url"], "northmom")
+    assert north_mom.get("/my").status_code == 200
+    second = _athlete(admin_client, "Другий", _born(20), south)
+    assert [x["username"] for x in _account(coach_client, second)["candidates"]] == ["sviy"]
+    everybody = {x["username"] for x in _account(admin_client, second)["candidates"]}
+    assert everybody == {"sviy", "northmom"}
+    north_user = next(
+        x for x in _account(admin_client, second)["candidates"] if x["username"] == "northmom"
+    )
+    _link(coach_client, second, expect=422, user_id=north_user["user_id"], relation="self")
+
+    # An invitation is worth as much as the coach's right to issue it today.
     waiting = _invite(coach_client, mine, "self")
+    assert set_level(admin_client, seed, "athlete.account", "read") == 204
+    _dead(app, waiting["url"], "norights")
+    assert set_level(admin_client, seed, "athlete.account", "write") == 204
+    with TestClient(app) as guest:  # the right is back: so is the link
+        assert guest.get(waiting["url"]).status_code == 200
+    # ...and as the coach's account.
     assert admin_client.delete(f"/api/v1/admin/users/{seed.coach.id}").status_code in (200, 204)
-    with TestClient(app) as guest:
-        assert guest.get(waiting["url"]).status_code in (404, 410)
+    _dead(app, waiting["url"], "nocoach")
 
 
 # ---- what the cabinet shows ----------------------------------------------------------------
@@ -464,18 +515,24 @@ PUBLIC = re.compile(
 )
 
 
-def _get_paths(app: FastAPI) -> list[str]:
-    """Path patterns of every GET route, whichever way this FastAPI keeps included
-    routers (copied routes, or routers resolved when a request comes)."""
-    found: list[str] = []
+def _paths(app: FastAPI, methods: set[str]) -> list[tuple[str, str]]:
+    """(method, path pattern) of every route with one of the methods, whichever way
+    this FastAPI keeps included routers (copied routes, or resolved on a request)."""
+    found: set[tuple[str, str]] = set()
     for route in app.routes:
         contexts = getattr(route, "effective_route_contexts", None)
         if contexts is not None:
             items = contexts() if callable(contexts) else contexts
-            found += [c.path for c in items if "GET" in (c.methods or ())]
-        elif isinstance(route, APIRoute) and "GET" in route.methods:
-            found.append(route.path)
-    return sorted(set(found))
+        elif isinstance(route, APIRoute):
+            items = [route]
+        else:
+            continue
+        found |= {(m, c.path) for c in items for m in (c.methods or ()) if m in methods}
+    return sorted(found)
+
+
+def _get_paths(app: FastAPI) -> list[str]:
+    return [path for _method, path in _paths(app, {"GET"})]
 
 
 def test_staff_pages_are_closed_to_an_athlete_account(
@@ -493,6 +550,16 @@ def test_staff_pages_are_closed_to_an_athlete_account(
         assert r.status_code == 403, f"{pattern}: {r.status_code}"
         checked += 1
     assert checked > 150  # the whole application, not a handful of routes
+    written = 0
+    for method, pattern in _paths(app, {"POST", "PUT", "PATCH", "DELETE"}):
+        if OPEN_TO_ATHLETES.match(pattern) or PUBLIC.match(pattern):
+            continue
+        path = re.sub(r"\{[^}]+\}", "x", re.sub(r"\{athlete_id[^}]*\}", aid, pattern))
+        r = c.request(method, path, follow_redirects=False)
+        assert r.status_code == 403, f"{method} {pattern}: {r.status_code}"
+        written += 1
+    assert written > 200
+    assert c.get("/api/docs").status_code in (403, 404)
 
     # Writing is closed the same way, whatever the route checks itself.
     assert c.post("/api/v1/athletes", json={}).status_code == 403
@@ -518,7 +585,9 @@ def test_module_switched_off(app: FastAPI, admin_client: TestClient) -> None:
     aid = _athlete(admin_client, "Вимкнений", _born(20))
     c = _join(app, _invite(admin_client, aid, "self")["url"], "off")
     assert c.get("/my").status_code == 200
+    waiting = _invite(admin_client, aid, "self")
     disable_module(admin_client, "portal")
+    _dead(app, waiting["url"], "offline")  # no accounts for a cabinet that is closed
     assert c.get("/my").status_code == 404
     assert c.get("/", follow_redirects=False).status_code == 403  # no dashboard instead
     assert admin_client.get(f"/athletes/{aid}/account").status_code == 404

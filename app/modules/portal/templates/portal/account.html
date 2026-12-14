@@ -33,7 +33,7 @@
             <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ r.link.relation) }} · {{ _("portal.account.since", date=fmt_date(r.link.created_at)) }}{% if r.user.last_login_at %} · {{ _("portal.account.last_login", date=fmt_dt(r.user.last_login_at)) }}{% endif %}</span>
           </span>
           {% if not r.valid %}<span class="badge badge-muted">{{ _("portal.account.adult", adult_age=adult_age) }}</span>{% endif %}
-          {% if not r.user.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}
+          {% if r.user.deleted_at %}<span class="badge badge-muted">{{ _("portal.account.removed") }}</span>{% elif not r.user.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}
           {% if can_manage %}
           <form method="post" action="/athletes/{{ athlete.id }}/account/links/{{ r.link.id }}/end" data-confirm="{{ _('portal.account.end_confirm', name=r.user.display_name) }}">
             {{ csrf() }}
@@ -56,7 +56,7 @@
         <li class="flex flex-wrap items-center gap-3 px-5 py-3" data-invitation="{{ state }}">
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{{ inv.display_name or _("portal.relation." ~ relation) }}</span>
-            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ relation) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% else %}{{ _("portal.account.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
+            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ relation) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% elif state == "void" %}{{ _("portal.account.void") }}{% else %}{{ _("portal.account.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
           </span>
           {% if can_manage %}
           <form method="post" action="/athletes/{{ athlete.id }}/account/invitations/{{ inv.id }}/renew">

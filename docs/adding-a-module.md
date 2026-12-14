@@ -294,7 +294,7 @@ module = ModuleSpec(
   tournament page), `scheduler.job` (background jobs on
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
   `invitation.option` (a choice made when a person is invited, applied when they create
-  the account) and `profile.tab` (a tab in the user's own area). See the dataclasses in
+  the account; with `usable` it can declare a waiting invitation void) and `profile.tab` (a tab in the user's own area). See the dataclasses in
   `app/modules/athletes/extensions.py`, `app/modules/attendance/extensions.py`,
   `app/core/reports.py`,
   `app/core/changes/handlers.py`, `app/core/jobs.py`, `app/core/modules/registry.py`,
