@@ -1,0 +1,2 @@
+{{ _("notifications.msg.change.title", title=title) }}
+{{ _("notifications.msg.change.body", name=name, kind=what, fields=fields) }}

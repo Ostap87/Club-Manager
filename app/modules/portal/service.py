@@ -7,7 +7,7 @@ their own; a parent's access ends when the athlete turns 18.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -16,16 +16,19 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.changes.handlers import handlers
+from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.i18n import get_translator
+from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import InvitationService, InviteOption, state_of
-from app.core.models import Invitation, Role, User, UserClub
+from app.core.models import ChangeRequest, Invitation, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes import selfedit
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import PORTAL_CARD, PortalCard
 from app.modules.athletes.models import Athlete
@@ -70,6 +73,14 @@ class Mine:
 class Card:
     card: PortalCard
     data: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class OwnRequest:
+    """A change the account asked for, in words: (field label, new value) pairs."""
+
+    cr: ChangeRequest
+    rows: list[tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -123,6 +134,46 @@ class PortalService:
             if data is not None:
                 found.append(Card(item, data))
         return sorted(found, key=lambda c: c.card.order)
+
+    # ---- own data: every edit waits for a coach or an administrator -----------------------
+
+    def edit_values(self, athlete: Athlete) -> dict[str, Any]:
+        return selfedit.own_values(self.session, self.ctx, athlete)
+
+    def propose(self, athlete: Athlete, raw: Mapping[str, Any], today: date) -> selfedit.Outcome:
+        """Ask for the changes; the caller has checked that the athlete is the actor's
+        own (``my_athlete``). Does not commit."""
+        return selfedit.propose_own(self.session, self.ctx, athlete, raw, today)
+
+    def _worded(self, cr: ChangeRequest, t: Translator) -> OwnRequest:
+        handler = handlers.get(cr.entity_type)
+        assert handler is not None
+        return OwnRequest(
+            cr,
+            [
+                (
+                    t.gettext(handler.field_label_key(f)),
+                    handler.format_value(self.session, self.ctx, f, v, t),
+                )
+                for f, v in cr.payload.items()
+            ],
+        )
+
+    def requests(
+        self, athlete: Athlete, t: Translator
+    ) -> tuple[list[OwnRequest], list[OwnRequest]]:
+        """(waiting, lately decided) requests of the actor about the athlete."""
+        pending, done = selfedit.own_requests(self.session, self.ctx, athlete)
+        return [self._worded(c, t) for c in pending], [self._worded(c, t) for c in done]
+
+    def withdraw(self, change_id: str, today: date) -> ChangeRequest:
+        """Take back the actor's own waiting request about one of their athletes."""
+        svc = ChangeRequestService(self.session, self.ctx)
+        cr = svc.get(change_id)
+        if cr.entity_type != selfedit.ENTITY or not cr.entity_id:
+            raise NotFound(f"ChangeRequest {change_id}")
+        self.my_athlete(cr.entity_id, today)
+        return svc.withdraw(cr.id)
 
     # ---- the staff's side ---------------------------------------------------------------------
 
@@ -223,6 +274,9 @@ class PortalService:
         if link.athlete_id != athlete.id or link.ended_at is not None:
             raise NotFound(f"PortalLink {link_id}")
         self.links.update(link, {"ended_at": utcnow()})
+        # What the account asked to change and nobody decided yet goes with the access.
+        note = get_translator("uk").gettext("portal.requests.access_ended")
+        selfedit.void_requests(self.session, self.ctx, athlete, link.user_id, note)
 
     def waiting(self, athlete: Athlete, settings: Settings) -> list[Invitation]:
         """Invitations to this athlete's cabinet that nobody has used yet."""

@@ -29,6 +29,9 @@
   "notifications.kind.result_added": "Привітання з медаллю",
   "notifications.kind.team_departure": "Виїзд команди на змагання",
   "notifications.kind.test": "Тестове повідомлення",
+  "notifications.kind.change_request": "Запит на зміну даних",
+  "notifications.msg.change.title": "Запит на зміну даних: {title}",
+  "notifications.msg.change.body": "{name} просить підтвердити зміну ({kind}): {fields}. Відкрийте запит, щоб схвалити або відхилити.",
 
   "notifications.kind_hint.tournament_upcoming": "За N днів до початку турніру.",
   "notifications.kind_hint.birthday": "Спортсмени та користувачі, які вказали дату народження в профілі (лише для правил без фільтрів).",

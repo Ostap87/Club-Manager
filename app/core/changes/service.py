@@ -1,4 +1,6 @@
-"""Propose / review / approve / reject workflow for change requests."""
+"""Propose / review / approve / reject workflow for change requests. Administrators
+decide every request; a request that names a ``decide_permission`` may also be decided
+by a coach who holds it, for the records the handler lets that coach decide."""
 
 from __future__ import annotations
 
@@ -6,18 +8,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.changes.handlers import ChangeHandler, DiffRow, handlers
-from app.core.context import ClubContext
+from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
-from app.core.models import ChangeRequest, ChangeStatus
-from app.core.rbac.service import PermissionDenied
+from app.core.models import STAFF_ROLES, ChangeRequest, ChangeStatus, Role, User, UserClub
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound
+from app.core.ui import blocked_request
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,8 +59,9 @@ class ChangeRequestService:
     def __init__(self, session: Session, ctx: ClubContext) -> None:
         self.session = session
         self.ctx = ctx
+        self.perms = PermissionService(session, ctx.actor)
 
-    # ---- proposing (any role with a PROPOSE decision; checked by the caller) ----------
+    # ---- proposing (the caller checks that the actor may propose this) ----------------
 
     def propose(
         self,
@@ -67,7 +72,10 @@ class ChangeRequestService:
         before: dict[str, Any] | None = None,
         entity_id: str | None = None,
         summary: str | None = None,
+        decide_permission: str | None = None,
     ) -> ChangeRequest:
+        """``decide_permission``: a permission whose holders may decide the request
+        besides the administrators (within what the handler's ``decidable`` allows)."""
         if handlers.get(entity_type) is None:
             raise ValueError(f"No change handler for {entity_type}")
         actor = self.ctx.actor
@@ -79,6 +87,7 @@ class ChangeRequestService:
             payload=payload,
             before=before or {},
             summary=summary,
+            decide_permission=decide_permission,
             status=ChangeStatus.PENDING.value,
             requested_by=actor.user_id,
             requested_by_name=actor.display_name,
@@ -108,11 +117,77 @@ class ChangeRequestService:
 
     # ---- queries ----------------------------------------------------------------------
 
+    def _decidable(self) -> ColumnElement[bool]:
+        """Requests of other people this non-admin actor may decide: those that name a
+        permission the actor holds, among the records the handler lets them decide."""
+        actor = self.ctx.actor
+        if actor.role != Role.COACH or not actor.user_id:
+            return false()
+        named = self.session.scalars(
+            select(ChangeRequest.decide_permission)
+            .where(
+                ChangeRequest.club_id == self.ctx.club_id,
+                ChangeRequest.decide_permission.is_not(None),
+            )
+            .distinct()
+        )
+        held = [p for p in named if p and self.perms.can(p)]
+        if not held:
+            return false()
+        # A module that is switched off for the coach, or whose pages the administrator
+        # hid from the coach, gives nothing to decide: its records are closed to them.
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        scopes = [
+            and_(ChangeRequest.entity_type == h.entity_type, cond)
+            for module, h in handlers.items()
+            if access.is_enabled(module, actor.role)
+            and not blocked_request(self.session, actor, module, h.section or "")
+            for cond in (h.decidable(self.session, self.ctx),)
+            if cond is not None
+        ]
+        if not scopes:
+            return false()
+        return and_(
+            ChangeRequest.decide_permission.in_(held),
+            ChangeRequest.requested_by != actor.user_id,
+            or_(*scopes),
+        )
+
     def _base(self) -> Any:
         stmt = select(ChangeRequest).where(ChangeRequest.club_id == self.ctx.club_id)
         if not self.ctx.actor.is_admin:
-            stmt = stmt.where(ChangeRequest.requested_by == self.ctx.actor.user_id)
+            stmt = stmt.where(
+                or_(ChangeRequest.requested_by == self.ctx.actor.user_id, self._decidable())
+            )
         return stmt
+
+    def can_decide(self, cr: ChangeRequest) -> bool:
+        """An administrator decides everything; a coach what ``_decidable`` selects.
+        Nobody else decides, and never their own request."""
+        if cr.club_id != self.ctx.club_id:
+            return False
+        if self.ctx.actor.is_admin:
+            return True
+        found = self.session.scalar(
+            select(ChangeRequest.id).where(
+                ChangeRequest.id == cr.id,
+                ChangeRequest.club_id == self.ctx.club_id,
+                self._decidable(),
+            )
+        )
+        return found is not None
+
+    def waiting(self) -> tuple[int, int]:
+        """Pending requests: (waiting for this actor's decision, the actor's own)."""
+        base = select(func.count(ChangeRequest.id)).where(
+            ChangeRequest.club_id == self.ctx.club_id,
+            ChangeRequest.status == ChangeStatus.PENDING.value,
+        )
+        if self.ctx.actor.is_admin:
+            return int(self.session.scalar(base) or 0), 0
+        mine = base.where(ChangeRequest.requested_by == self.ctx.actor.user_id)
+        to_decide = base.where(self._decidable())
+        return int(self.session.scalar(to_decide) or 0), int(self.session.scalar(mine) or 0)
 
     def list(
         self, status: str | None = None, *, page: int = 1, entity_id: str | None = None
@@ -171,10 +246,10 @@ class ChangeRequestService:
             rows=rows,
         )
 
-    # ---- decisions (admin only) -------------------------------------------------------
+    # ---- decisions --------------------------------------------------------------------
 
-    def _require_admin(self, what: str) -> None:
-        if not self.ctx.actor.is_admin:
+    def _require_decider(self, cr: ChangeRequest, what: str) -> None:
+        if not self.can_decide(cr):
             raise PermissionDenied(f"change.{what}")
 
     def _pending(self, change_id: str) -> ChangeRequest:
@@ -215,17 +290,71 @@ class ChangeRequestService:
     def approve(self, change_id: str, note: str | None = None) -> ChangeRequest:
         """Apply the change. Raises ValidationFailed if it no longer validates; the
         caller must roll back in that case."""
-        self._require_admin("approve")
         cr = self._pending(change_id)
+        self._require_decider(cr, "approve")
         cr.entity_id = self._handler(cr).apply(self.session, self.ctx, cr)
         self._decide(cr, ChangeStatus.APPROVED, note)
         self.session.commit()
         return cr
 
     def reject(self, change_id: str, note: str | None = None) -> ChangeRequest:
-        self._require_admin("reject")
         cr = self._pending(change_id)
+        self._require_decider(cr, "reject")
         self._handler(cr).discard(self.session, self.ctx, cr)
         self._decide(cr, ChangeStatus.REJECTED, note)
         self.session.commit()
         return cr
+
+    def withdraw(self, change_id: str) -> ChangeRequest:
+        """The person who asked takes a pending request back. Does not commit."""
+        cr = self._pending(change_id)
+        actor = self.ctx.actor
+        if not actor.user_id or cr.requested_by != actor.user_id:
+            raise PermissionDenied("change.withdraw")
+        return self.void(cr)
+
+    def void(self, cr: ChangeRequest, note: str | None = None) -> ChangeRequest:
+        """Close a pending request without a decision, in the actor's name. For the
+        module that filed it on somebody's behalf: the author took it back, or lost
+        the right to ask (``note`` says why). Does not commit."""
+        if cr.club_id != self.ctx.club_id or cr.status != ChangeStatus.PENDING.value:
+            raise NotFound(f"ChangeRequest {cr.id} is not pending")
+        actor = self.ctx.actor
+        self._handler(cr).discard(self.session, self.ctx, cr)
+        cr.status = ChangeStatus.WITHDRAWN.value
+        cr.decided_by = actor.user_id
+        cr.decided_by_name = actor.display_name
+        cr.decided_at = utcnow()
+        cr.decision_note = (note or "").strip()[:2000] or None
+        record(
+            self.session,
+            "withdraw",
+            cr.entity_type,
+            cr.entity_id,
+            summary=f"change_request:{cr.id}",
+            changes={k: [cr.before.get(k), v] for k, v in cr.payload.items()},
+        )
+        return cr
+
+
+def deciders(session: Session, cr: ChangeRequest) -> list[str]:
+    """Ids of the active staff who may decide the request (never its author): whom to
+    tell that a request waits."""
+    rows = session.execute(
+        select(User.id, User.display_name, UserClub.role)
+        .join(UserClub, UserClub.user_id == User.id)
+        .where(
+            UserClub.club_id == cr.club_id,
+            UserClub.role.in_(STAFF_ROLES),
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+            User.id != (cr.requested_by or ""),
+        )
+        .order_by(User.id)
+    ).all()
+    found = []
+    for user_id, name, role in rows:
+        actor = Actor(user_id, name, cr.club_id, Role(role))
+        if ChangeRequestService(session, ClubContext(cr.club_id, actor)).can_decide(cr):
+            found.append(user_id)
+    return found

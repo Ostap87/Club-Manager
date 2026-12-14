@@ -247,10 +247,13 @@ class ChangeStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+    WITHDRAWN = "withdrawn"  # taken back by the person who asked, before a decision
 
 
 class ChangeRequest(IdMixin, Base):
-    """A proposed create/update awaiting admin approval (coach "propose" level).
+    """A proposed create/update awaiting approval (a coach's "propose" level, or an
+    athlete's edit of their own data). An administrator decides; so may a coach who
+    holds ``decide_permission``, for the records the handler lets them decide.
 
     ``payload`` holds the proposed JSON-safe field values, ``before`` the values at the
     time of the proposal (to detect conflicting edits). Modules interpret both through a
@@ -270,6 +273,9 @@ class ChangeRequest(IdMixin, Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     before: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     summary: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # A permission ("athlete.contacts.update") that lets a non-admin decide the request;
+    # empty: administrators only.
+    decide_permission: Mapped[str | None] = mapped_column(String(96), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default=ChangeStatus.PENDING.value)
     requested_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
     requested_by_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
