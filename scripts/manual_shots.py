@@ -376,6 +376,18 @@ def take(page: Any, shot: Shot, ids: dict[str, str]) -> None:
     save_webp(png, OUT / f"{shot.name}.webp")
 
 
+def as_jpeg(route: Any) -> None:
+    name = route.request.url.split("?")[0].rsplit("/", 1)[-1]
+    try:
+        image = Image.open(OUT / name).convert("RGB")
+    except OSError:
+        route.continue_()
+        return
+    body = io.BytesIO()
+    image.save(body, "JPEG", quality=82, optimize=True)
+    route.fulfill(status=200, content_type="image/jpeg", body=body.getvalue())
+
+
 def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
     from playwright.sync_api import sync_playwright
 
@@ -424,6 +436,9 @@ def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
                     print(f"FAIL  {shot.name}: {str(e).splitlines()[0][:200]}")
         if pdf is not None:
             page = page_for("admin", False, 0)
+            # Chromium keeps WebP pictures unpacked inside a PDF; as JPEG the file is a
+            # third of the size.
+            page.route("**/static/manual/**", as_jpeg)
             page.goto("/help/print")
             page.wait_for_load_state("networkidle")
             # Pictures load lazily: bring every one in before the pages are laid out.

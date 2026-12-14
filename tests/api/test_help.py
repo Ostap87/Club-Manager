@@ -127,6 +127,8 @@ def test_print_page_has_every_visible_chapter_once(
         anchors = re.findall(r'<h[23] id="([^"]+)"', html)
         assert len(anchors) == len(set(anchors)) > len(chapters)
         assert "data-print" in html
+        # A printer does not scroll: the pictures are not left for later.
+        assert "<figure" in html and 'loading="lazy"' not in html
     assert 'id="ch-backups"' not in coach_client.get("/help/print").text
 
 

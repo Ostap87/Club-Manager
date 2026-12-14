@@ -97,7 +97,9 @@ class _Renderer:
         picture: Callable[[str], Picture | None],
         note_label: Callable[[str], str],
         anchor_prefix: str,
+        lazy: bool,
     ) -> None:
+        self.lazy = lazy
         self.picture = picture
         self.note_label = note_label
         self.anchor_prefix = anchor_prefix
@@ -225,9 +227,10 @@ class _Renderer:
         size = f' width="{found.width}" height="{found.height}"' if found.width else ""
         # A picture of a phone screen is taller than wide: it is shown narrow.
         tall = ' class="manual-tall"' if found.height > found.width else ""
+        lazy = ' loading="lazy"' if self.lazy else ""
         return (
-            f'<figure{tall}><img src="{escape(found.url)}" alt="{escape(alt)}"{size}'
-            f' loading="lazy">{caption}</figure>'
+            f'<figure{tall}><img src="{escape(found.url)}" alt="{escape(alt)}"{size}{lazy}>'
+            f"{caption}</figure>"
         )
 
     def note(self, lines: list[str]) -> str:
@@ -273,8 +276,11 @@ def render(
     picture: Callable[[str], Picture | None] = lambda name: None,
     note_label: Callable[[str], str] = lambda kind: kind,
     anchor_prefix: str = "s",
+    lazy: bool = True,
 ) -> Rendered:
-    r = _Renderer(picture, note_label, anchor_prefix)
+    """``lazy``: pictures are loaded when the reader scrolls to them. Not for a page
+    that is going to be printed: a printer does not scroll."""
+    r = _Renderer(picture, note_label, anchor_prefix, lazy)
     html = r.blocks(text.replace("\r\n", "\n").replace("\t", "    ").split("\n"))
     return Rendered(html, r.headings, r.images)
 

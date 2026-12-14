@@ -65,12 +65,13 @@ def picture(lang: str, name: str) -> Picture | None:
     return Picture(static_url(relative), width, height)
 
 
-def show(chapter: Chapter, t: Translator, *, anchors: str = "s") -> Shown:
+def show(chapter: Chapter, t: Translator, *, anchors: str = "s", lazy: bool = True) -> Shown:
     done = render(
         chapter.body,
         picture=lambda name: picture(t.lang, name),
         note_label=lambda kind: t.gettext(f"manual.note.{kind}"),
         anchor_prefix=anchors,
+        lazy=lazy,
     )
     return Shown(chapter, done.html, [h for h in done.headings if h.level == 2])
 
@@ -102,7 +103,7 @@ def manual_index(
 @web.get("/help/print")
 def manual_print(page: PageDep, db: DbSession, actor: ActorDep, perms: Perms) -> Response:
     chapters = visible_chapters(db, actor, perms, page.t.lang)
-    shown = {c.slug: show(c, page.t, anchors=f"{c.slug}-") for c in chapters}
+    shown = {c.slug: show(c, page.t, anchors=f"{c.slug}-", lazy=False) for c in chapters}
     return page.render(
         "core/help/print.html",
         sections=[(key, [shown[c.slug] for c in found]) for key, found in by_section(chapters)],

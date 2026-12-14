@@ -657,7 +657,11 @@
   .manual-contents, .manual-chapter { break-before: page; }
   .manual h2, .manual h3 { break-after: avoid; }
   .manual figure, .manual-note, .manual li { break-inside: avoid; }
-  .manual figure img { max-height: 11cm; width: auto; max-width: 100%; margin: 0 auto; box-shadow: none !important; }
-  .manual figure.manual-tall img { max-height: 13cm; }
+  .manual { font-size: 10.5pt; line-height: 1.5; }
+  .manual h2 { margin-top: 1.4em; font-size: 13pt; }
+  .manual figure { margin: 0.8em 0; }
+  .manual figure img { max-height: 8.5cm; width: auto; max-width: 100%; margin: 0 auto; box-shadow: none !important; }
+  .manual figure.manual-tall img { max-height: 11cm; }
+  .manual-table table { font-size: 9.5pt; }
   .manual a { color: inherit !important; text-decoration: none !important; }
 }

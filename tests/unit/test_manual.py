@@ -101,6 +101,7 @@ def test_pictures() -> None:
         '<figure><img src="/static/manual/uk/a.webp?v=1" alt="Shown &lt;here&gt;"'
         ' width="1280" height="800" loading="lazy">'
     ) in done.html
+    assert 'loading="lazy"' not in render(text, picture=known.get, lazy=False).html
     # A phone screen is shown narrow.
     assert '<figure class="manual-tall"><img src="/static/manual/uk/phone.webp"' in done.html
     assert "<figcaption>Shown &lt;here&gt;</figcaption>" in done.html
