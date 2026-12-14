@@ -68,7 +68,8 @@ class Shot:
     """One picture: ``name``.webp of the page ``path`` as ``role`` sees it.
 
     ``steps`` are done before the picture: ("click", selector), ("tap", selector),
-    ("fill", selector, text), ("wait", selector), ("hide", selector), ("scroll", selector).
+    ("fill", selector, text), ("wait", selector), ("hide", selector), ("scroll", selector),
+    ("js", script).
     ``clip`` cuts out one element (a CSS selector); ``full`` takes the whole page, not
     only the window.
     """
@@ -82,6 +83,13 @@ class Shot:
     full: bool = False
     height: int = 0  # another window height, for a long page that is not taken whole
 
+
+# Opens the training of the day that has the most athletes (the last number of its line).
+BUSIEST_TRAINING = """() => {
+  const count = (a) => Number((a.textContent.match(/\\d+/g) || [0]).pop());
+  const all = [...document.querySelectorAll('[data-training]')];
+  if (all.length) all.sort((a, b) => count(a) - count(b)).pop().click();
+}"""
 
 SHOTS: tuple[Shot, ...] = (
     # ---- core chapters ----
@@ -106,8 +114,8 @@ SHOTS: tuple[Shot, ...] = (
     Shot("insurance-profile", "/athletes/{athlete}?tab=health", clip="#insurance"),
     Shot("restrictions-profile", "/athletes/{athlete}?tab=health", clip="#restrictions"),
     # ---- trainings, memberships, the club ----
-    Shot("attendance-sheet", "/attendance", steps=(("click", "[data-trainings] a"),)),
-    Shot("attendance-phone", "/attendance", phone=True, steps=(("tap", "[data-trainings] a"),)),
+    Shot("attendance-sheet", "/attendance", steps=(("js", BUSIEST_TRAINING),)),
+    Shot("attendance-phone", "/attendance", phone=True, steps=(("js", BUSIEST_TRAINING),)),
     Shot("schedule-group", "/schedule/groups/{group}"),
     Shot("schedule-week", "/schedule"),
     Shot("membership-list", "/membership?tab=debtors"),
@@ -326,6 +334,11 @@ def take(page: Any, shot: Shot, ids: dict[str, str]) -> None:
     page.wait_for_load_state("networkidle")
     for step in shot.steps:
         kind, selector = step[0], step[1]
+        if kind == "js":  # a script instead of a selector
+            page.evaluate(selector)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(250)
+            continue
         target = page.locator(selector).first
         if kind == "click":
             target.click()
