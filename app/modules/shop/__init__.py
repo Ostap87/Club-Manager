@@ -1,0 +1,53 @@
+"""Shop module: a catalogue of gear and club merchandise with order requests. No stock
+counting and no payments: what is on offer, who asked for what, how far the order got."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.shop.router import api, web
+from app.modules.shop.seed import seed
+from app.modules.shop.service import ITEM, ORDER, new_orders
+from app.modules.shop.tours import TOURS
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="shop",
+    label_key="module.shop",
+    package_dir=Path(__file__).parent,
+    tours=list(TOURS),
+    resources=[
+        Resource(ITEM, "perm.shop.item", "shop", supports_propose=False),
+        Resource(ORDER, "perm.shop.order", "shop", supports_propose=False),
+    ],
+    nav=[
+        NavItem(
+            "nav.shop",
+            "/shop",
+            "package",
+            permission=f"{ITEM}.read",
+            order=60,
+            group="club",
+        )
+    ],
+    home_facts=[
+        HomeFact(
+            "shop_new_orders",
+            "shop.home.new_orders",
+            href="/shop/orders?status=new",
+            count=new_orders,
+            permission=f"{ORDER}.read",
+            icon="package",
+            order=60,
+        )
+    ],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.shop.models",
+    depends_on=["athletes"],
+    seed=seed,
+)

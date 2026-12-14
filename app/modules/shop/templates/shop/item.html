@@ -1,0 +1,76 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ item.name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
+{% block heading %}{{ item.name }}{% endblock %}
+{% block actions %}
+{% if can_manage %}<a class="btn btn-secondary" href="/shop/items/{{ item.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+  <div class="card grid aspect-square place-items-center overflow-hidden p-0 text-ink-300 dark:text-ink-600">
+    {% if item.photo_key %}<img class="size-full object-cover" src="{{ photo_url(item) }}" alt="{{ item.name }}">{% else %}{{ icon("package", "size-24") }}{% endif %}
+  </div>
+  <div class="grid content-start gap-6">
+    <section class="card p-5" aria-label="{{ _('shop.item.about') }}">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="chip chip-slate">{{ _("shop.category." ~ item.category) }}</span>
+        <span class="badge {{ availability_badge[item.availability] }}">{{ _("shop.availability." ~ item.availability) }}</span>
+        {% if not item.is_active %}<span class="badge badge-muted">{{ _("shop.item.inactive") }}</span>{% endif %}
+      </div>
+      <p class="mt-3 text-2xl font-semibold tabular-nums" data-price>{% if item.price is not none %}{{ money(item.price, item.currency) }}{% else %}<span class="text-base font-normal text-ink-500 dark:text-ink-400">{{ _("shop.price.ask") }}</span>{% endif %}</p>
+      {% if item.size_list %}<p class="mt-2 text-sm"><span class="text-ink-500 dark:text-ink-400">{{ _("shop.field.sizes") }}:</span> {{ item.size_list|join(", ") }}</p>{% endif %}
+      {% if item.description %}<p class="mt-3 whitespace-pre-line text-sm">{{ item.description }}</p>{% endif %}
+    </section>
+
+    {% if orderable %}
+    <section class="card p-5" aria-labelledby="order-h">
+      <h2 id="order-h" class="card-title mb-1">{{ icon("clipboard", "size-5") }}{{ _("shop.order.title") }}</h2>
+      <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.order.lead") }}</p>
+      <form method="post" action="/shop/items/{{ item.id }}/order" class="grid gap-4" data-order-form>
+        {{ csrf() }}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="label" for="o-athlete">{{ _("shop.field.athlete_id") }}</label>
+            <select class="input{% if errors.athlete_id %} input-invalid{% endif %}" id="o-athlete" name="athlete_id">
+              <option value="">{{ _("shop.order.not_athlete") }}</option>
+              {% for a in athletes %}<option value="{{ a.id }}"{% if v.get("athlete_id") == a.id %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
+            </select>
+            {{ field_error(errors, "athlete_id") }}
+          </div>
+          <div>
+            <label class="label" for="o-customer">{{ _("shop.field.customer") }}</label>
+            <input class="input{% if errors.customer %} input-invalid{% endif %}" id="o-customer" name="customer" maxlength="160" value="{{ v.get('customer', '') }}" placeholder="{{ _('shop.field.customer_hint') }}">
+            {{ field_error(errors, "customer") }}
+          </div>
+          {% if item.size_list %}
+          <div>
+            <label class="label" for="o-size">{{ _("shop.field.size") }}</label>
+            <select class="input{% if errors.size %} input-invalid{% endif %}" id="o-size" name="size" required>
+              <option value="">{{ _("shop.order.choose_size") }}</option>
+              {% for s in item.size_list %}<option value="{{ s }}"{% if v.get("size") == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+            </select>
+            {{ field_error(errors, "size") }}
+          </div>
+          {% endif %}
+          <div>
+            <label class="label" for="o-qty">{{ _("shop.field.quantity") }}</label>
+            <input class="input w-28 tabular-nums{% if errors.quantity %} input-invalid{% endif %}" id="o-qty" name="quantity" type="number" min="1" max="99" inputmode="numeric" value="{{ v.get('quantity') or '1' }}">
+            {{ field_error(errors, "quantity") }}
+          </div>
+        </div>
+        <div>
+          <label class="label" for="o-note">{{ _("shop.field.note") }}</label>
+          <input class="input{% if errors.note %} input-invalid{% endif %}" id="o-note" name="note" maxlength="500" value="{{ v.get('note', '') }}" placeholder="{{ _('shop.field.note_hint') }}">
+          {{ field_error(errors, "note") }}
+        </div>
+        <div><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.order.submit") }}</button></div>
+      </form>
+    </section>
+    {% elif item.availability == "out" and item.is_active %}
+    <p class="card p-5 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.order.out") }}</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

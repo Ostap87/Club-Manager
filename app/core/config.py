@@ -34,6 +34,7 @@ DEFAULT_MODULES = [
     "app.modules.clubinfo",
     "app.modules.restrictions",
     "app.modules.groups",
+    "app.modules.shop",
 ]
 
 

@@ -74,6 +74,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Groups and schedule:** training groups ("Діти 7–10") with their athletes, coach and
   weekly hours; the week view opens the attendance sheet with the list of that group.
   A plan of the week says what each group works on.
+- **Shop:** a catalogue of gear and club merchandise with photos, sizes and prices, and
+  requests to order an item for an athlete; no stock counting and no payments.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -419,6 +421,30 @@ attendance takes `source=group:<id>` in `POST /api/v1/attendance/sessions` and
 discipline). A recorded group session opened by somebody who cannot read the group
 (the module is switched off or hidden, no access to groups) lists only the people
 already marked.
+
+## Shop
+
+"Магазин" (`/shop`, in the "Клуб" menu group) is a catalogue of what the club offers:
+kimonos, belts, rashguards, shorts, gloves, protection, club merchandise. An item has a
+name, a category, an optional price ("Ціну уточнюйте" without one), the sizes that can
+be chosen, a state ("Є в наявності", "Під замовлення", "Немає"), a description and a
+photo (cut to a square and re-encoded). An item that is no longer sold is taken off the
+catalogue, not deleted; its orders stay.
+
+On the item's page a request to order is left for an athlete or for a named person (a
+parent, a guest): the size, the quantity, a note. The request keeps the item's name and
+price as they were. "Замовлення" (`/shop/orders`) lists the requests by status: new,
+ordered, ready to hand over, handed over, cancelled, with a "paid" mark. It is not a
+till: there are no payments and no stock counting. The home page shows the number of new
+requests.
+
+Permission resources: `shop.item` (read: see the catalogue; write: manage it) and
+`shop.order` (read: see the orders; write: record and update them); orders are a part
+of the catalogue, so they also need its read level. A coach sees the orders of the
+athletes of their member clubs and those they recorded. The page shows the latest 300
+orders of a status; the API pages with `limit` and `offset`. Module `shop`;
+API: `/api/v1/shop/items`, `/api/v1/shop/items/{id}`, `/api/v1/shop/items/{id}/photo`,
+`/api/v1/shop/orders`, `/api/v1/shop/orders/{id}`.
 
 ## Injuries and restrictions
 

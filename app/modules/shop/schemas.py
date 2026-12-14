@@ -1,0 +1,81 @@
+"""API schemas of the shop: catalogue items and order requests."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, description="Required when creating")
+    category: str | None = Field(
+        default=None,
+        description="kimono | belt | rashguard | shorts | gloves | protection | merch | other",
+    )
+    description: str | None = None
+    price: Decimal | str | None = Field(
+        default=None, description='1200, "1200" or "1200,50"; "" means "ask for the price"'
+    )
+    currency: str | None = Field(default=None, description="UAH | EUR | USD")
+    sizes: list[str] | None = Field(default=None, description="What can be chosen: S, M, L")
+    availability: str | None = Field(default=None, description="in_stock | to_order | out")
+    is_active: bool | None = Field(default=None, description="false: off the catalogue")
+    sort_order: int | None = None
+
+
+class ItemOut(BaseModel):
+    id: str
+    name: str
+    category: str
+    description: str | None
+    price: Decimal | None
+    currency: str
+    sizes: list[str]
+    availability: str
+    is_active: bool
+    sort_order: int
+    photo_url: str | None
+    thumb_url: str | None
+
+
+class OrderIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str
+    athlete_id: str | None = Field(default=None, description="The athlete it is for")
+    customer: str | None = Field(default=None, description="Who it is for, if not an athlete")
+    size: str | None = Field(default=None, description="One of the item's sizes, if it has any")
+    quantity: int = 1
+    note: str | None = None
+
+
+class OrderPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str | None = Field(
+        default=None, description="new | ordered | ready | issued | cancelled"
+    )
+    paid: bool | None = None
+    note: str | None = None
+
+
+class OrderOut(BaseModel):
+    id: str
+    item_id: str | None
+    item_name: str
+    athlete_id: str | None
+    athlete_name: str | None
+    customer: str | None
+    size: str | None
+    quantity: int
+    price: Decimal | None
+    total: Decimal | None
+    currency: str
+    status: str
+    paid: bool
+    note: str | None
+    created_at: datetime
