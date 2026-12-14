@@ -41,6 +41,7 @@ def _fmt_date(v: Any) -> str:
 class AthleteChangeHandler(ChangeHandler):
     entity_type = "athlete"
     label_key = "athletes.entity"
+    section = "/athletes"
 
     def _athlete(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> Athlete | None:
         if not cr.entity_id:

@@ -10,12 +10,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.changes.service import ChangeRequestService
+from app.core.context import Actor, ClubContext
 from app.core.models import AuditLog, ChangeRequest, Role, User
 from app.modules.athletes.models import Athlete
 from app.modules.notifications.models import Delivery
-from tests.api.conftest_b import club
+from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
-from tests.api.test_portal import _athlete, _born, _invite, _join
+from tests.api.test_portal import _account, _athlete, _born, _invite, _join
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, add_user
 
 NEW_PHONE = "+380 67 555 44 33"
@@ -249,3 +252,163 @@ def test_those_who_decide_are_told(
     assert author is not None
     assert all(d.recipient_user_id != author.id for d in rows)
     assert len(rows) == len({(d.link, d.recipient_user_id) for d in rows})
+
+
+def _told(db: Session) -> list[tuple[str | None, str | None]]:
+    db.expire_all()
+    rows = db.scalars(select(Delivery).where(Delivery.kind == "change_request")).all()
+    return sorted((d.link, d.recipient_user_id) for d in rows)
+
+
+def test_sending_the_same_again_changes_nothing(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    aid = _athlete(admin_client, "Повторний", _born(20))
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "again")
+    assert _edit(c, aid, last_name="Інший", phone=NEW_PHONE).status_code == 303
+    first = {w.id for w in _requests(db, aid)}
+    told = _told(db)
+    assert len(first) == 2 and len(told) == 2
+
+    # The form comes back filled with the wish: sending it as it is files nothing new,
+    # tells nobody again, and says so.
+    for _ in range(3):
+        assert _edit(c, aid, last_name="Інший", phone=NEW_PHONE).status_code == 303
+    assert {w.id for w in _requests(db, aid)} == first and _told(db) == told
+    assert "уже чекає підтвердження" in c.get("/my").text
+
+    # Through the API a field left out keeps its wish; an empty body keeps everything.
+    r = c.post(f"/api/v1/my/athletes/{aid}/changes", json={"address": "Нова, 5"})
+    assert r.status_code == 200, r.text
+    assert sorted(tuple(sorted(x["fields"])) for x in r.json()) == [
+        ("address", "phone"),
+        ("last_name",),
+    ]
+    by_status = [(w.status, tuple(sorted(w.payload))) for w in _requests(db, aid)]
+    assert sorted(by_status) == [
+        ("pending", ("address", "phone")),
+        ("pending", ("last_name",)),
+        ("withdrawn", ("phone",)),
+    ]
+    assert len(c.post(f"/api/v1/my/athletes/{aid}/changes", json={}).json()) == 2
+    assert [w.status for w in _requests(db, aid)].count("pending") == 2
+
+    # Putting the record's own value back takes the wish back, and the page says that.
+    assert (
+        _edit(c, aid, last_name="Повторний", phone=NEW_PHONE, address="Нова, 5").status_code == 303
+    )
+    assert [tuple(sorted(w.payload)) for w in _requests(db, aid) if w.status == "pending"] == [
+        ("address", "phone")
+    ]
+    assert "Запит скасовано" in c.get("/my").text
+    # The trail has a readable name for it on the athlete's page of the staff.
+    history = admin_client.get(f"/athletes/{aid}?tab=history").text
+    assert "audit.action." not in history
+
+
+def test_an_account_cannot_bury_the_staff_in_requests(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    aid = _athlete(admin_client, "Наполегливий", _born(20))
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "flood")
+    for n in range(20):
+        assert _edit(c, aid, last_name="Наполегливий", address=f"Вулиця, {n}").status_code == 303
+    r = _edit(c, aid, last_name="Наполегливий", address="Вулиця, 99")
+    assert r.status_code == 422 and "забагато запитів" in r.text
+    rows = _requests(db, aid)
+    assert len(rows) == 20 and [w.status for w in rows].count("pending") == 1
+    r = c.post(f"/api/v1/my/athletes/{aid}/changes", json={"address": "Вулиця, 100"})
+    assert r.status_code == 422
+
+
+def test_a_coach_shut_out_of_the_athletes_decides_nothing(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь", [seed.coach.id])
+    aid = _athlete(admin_client, "Закритий", _born(20), south)
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "closed")
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    assert set_level(admin_client, seed, "athlete.contacts", "write") == 204
+    assert _edit(c, aid, last_name="Закритий", phone=NEW_PHONE).status_code == 303
+    change = _requests(db, aid)[0]
+    assert coach_client.get(f"/changes/{change.id}").status_code == 200
+    assert (f"/changes/{change.id}", seed.coach.id) in _told(db)
+
+    def shut_out() -> None:
+        assert coach_client.get("/api/v1/changes").json() == []
+        assert coach_client.get(f"/changes/{change.id}").status_code == 404
+        r = coach_client.post(f"/api/v1/changes/{change.id}/approve", json={"note": ""})
+        assert r.status_code == 404
+        assert 'href="/changes"' not in coach_client.get("/").text
+
+    # The administrator hid the athletes section from this coach.
+    ui_set(admin_client, "nav:/athletes", False, seed.coach.id)
+    shut_out()
+    ui_set(admin_client, "nav:/athletes", True, seed.coach.id)
+    assert coach_client.get(f"/changes/{change.id}").status_code == 200
+    # The athlete moved to a member club the coach does not work with.
+    north = club(admin_client, "Північ")
+    r = admin_client.patch(f"/api/v1/athletes/{aid}", json={"member_club": north})
+    assert r.status_code == 200, r.text
+    shut_out()
+    # A new request of that athlete is not announced to the coach either.
+    before = _told(db)
+    assert (
+        _edit(c, aid, last_name="Закритий", phone=NEW_PHONE, address="Нова, 1").status_code == 303
+    )
+    assert {user for _link, user in set(_told(db)) - set(before)} == {seed.admin.id}
+    assert db.get(Athlete, aid).phone == "+380501112233"  # type: ignore[union-attr]
+
+
+def test_module_off_for_coaches_takes_the_requests_away(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь", [seed.coach.id])
+    aid = _athlete(admin_client, "Вимкнений", _born(20), south)
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "modoff")
+    assert set_level(admin_client, seed, "athlete.contacts", "write") == 204
+    disable_module(admin_client, "athletes", "coach")
+    assert _edit(c, aid, last_name="Вимкнений", phone=NEW_PHONE).status_code == 303
+    change = _requests(db, aid)[0]
+    assert coach_client.get("/api/v1/changes").json() == []
+    r = coach_client.post(f"/api/v1/changes/{change.id}/approve", json={"note": ""})
+    assert r.status_code == 404
+    assert _told(db) == [(f"/changes/{change.id}", seed.admin.id)]
+
+
+def test_requests_end_with_the_access(app: FastAPI, admin_client: TestClient, db: Session) -> None:
+    aid = _athlete(admin_client, "Колишній", _born(20))
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "former")
+    assert _edit(c, aid, last_name="Колишній", phone=NEW_PHONE).status_code == 303
+    change = _requests(db, aid)[0]
+    link = _account(admin_client, aid)["links"][0]
+    r = admin_client.delete(f"/api/v1/athletes/{aid}/account/links/{link['id']}")
+    assert r.status_code == 204
+    closed = _requests(db, aid)[0]
+    assert (closed.status, closed.decision_note) == ("withdrawn", "Доступ до кабінету закрито.")
+    r = admin_client.post(f"/api/v1/changes/{change.id}/approve", json={"note": ""})
+    assert r.status_code == 404
+    assert c.delete(f"/api/v1/my/changes/{change.id}").status_code == 404
+
+
+def test_only_staff_decide_and_admins_hear_of_coach_proposals(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь", [seed.coach.id])
+    aid = _athlete(admin_client, "Пропозиція", _born(20), south)
+    assert set_level(admin_client, seed, "athlete.core", "propose") == 204
+    r = coach_client.patch(f"/api/v1/athletes/{aid}", json={"nickname": "Тихий"})
+    assert r.status_code == 202, r.text
+    change_id = r.json()["change_id"]
+    assert _told(db) == [(f"/changes/{change_id}", seed.admin.id)]
+
+    # The service itself refuses an athlete's account, wall or no wall.
+    athlete_user = add_user(db, seed.club, "plain", "Plain-Pass-2026!!", Role.ATHLETE)
+    actor = Actor(athlete_user.id, "Plain", seed.club.id, Role.ATHLETE)
+    svc = ChangeRequestService(db, ClubContext(seed.club.id, actor))
+    change = db.get(ChangeRequest, change_id)
+    assert change is not None
+    change.decide_permission = "athlete.core.update"  # even if a request named one
+    db.flush()
+    assert svc.can_decide(change) is False and svc.waiting() == (0, 0)
+    db.rollback()

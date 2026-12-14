@@ -190,6 +190,7 @@
   "athletes.error.birth_date": "Некоректна дата народження",
   "athletes.error.choice": "Оберіть значення зі списку",
   "athletes.error.too_long": "Занадто довге значення",
+  "athletes.error.too_many_requests": "Сьогодні ви надіслали забагато запитів. Спробуйте завтра або зверніться до тренера.",
   "athletes.error.phone": "Некоректний номер телефону",
   "athletes.error.email": "Некоректний email",
   "athletes.error.weight": "Вага має бути від 10 до 300 кг",

@@ -18,8 +18,10 @@ from app.core.db import utcnow
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, ChangeRequest, ChangeStatus, Role, User, UserClub
+from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound
+from app.core.ui import blocked_request
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,9 +134,14 @@ class ChangeRequestService:
         held = [p for p in named if p and self.perms.can(p)]
         if not held:
             return false()
+        # A module that is switched off for the coach, or whose pages the administrator
+        # hid from the coach, gives nothing to decide: its records are closed to them.
+        access = ModuleAccess(self.session, self.ctx.club_id)
         scopes = [
             and_(ChangeRequest.entity_type == h.entity_type, cond)
-            for h in handlers.all()
+            for module, h in handlers.items()
+            if access.is_enabled(module, actor.role)
+            and not blocked_request(self.session, actor, module, h.section or "")
             for cond in (h.decidable(self.session, self.ctx),)
             if cond is not None
         ]
@@ -304,11 +311,21 @@ class ChangeRequestService:
         actor = self.ctx.actor
         if not actor.user_id or cr.requested_by != actor.user_id:
             raise PermissionDenied("change.withdraw")
+        return self.void(cr)
+
+    def void(self, cr: ChangeRequest, note: str | None = None) -> ChangeRequest:
+        """Close a pending request without a decision, in the actor's name. For the
+        module that filed it on somebody's behalf: the author took it back, or lost
+        the right to ask (``note`` says why). Does not commit."""
+        if cr.club_id != self.ctx.club_id or cr.status != ChangeStatus.PENDING.value:
+            raise NotFound(f"ChangeRequest {cr.id} is not pending")
+        actor = self.ctx.actor
         self._handler(cr).discard(self.session, self.ctx, cr)
         cr.status = ChangeStatus.WITHDRAWN.value
         cr.decided_by = actor.user_id
         cr.decided_by_name = actor.display_name
         cr.decided_at = utcnow()
+        cr.decision_note = (note or "").strip()[:2000] or None
         record(
             self.session,
             "withdraw",

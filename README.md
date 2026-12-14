@@ -502,7 +502,11 @@ name, "Спортсмени: контакти" for the rest); such a coach gets 
 entry in the menu with a counter. Everybody who may decide a request is told about it
 on the channels they chose in "Сповіщення" (in the application, Telegram, e-mail). The
 cabinet lists the requests that wait and the latest decisions with the comment; a
-waiting request can be taken back, and sending the form again replaces it. The photo,
+waiting request can be taken back. Sending the form again with the same values changes
+nothing and tells nobody twice; other values replace the request; an account files at
+most 20 requests a day. Requests that still wait are closed when the account loses the
+access to the cabinet. A coach for whom the athletes module is switched off, or from
+whom the section is hidden, decides nothing. The photo,
 the date of birth and everything else is changed by the staff. API:
 `/api/v1/my/athletes/{id}/changes` (GET, POST), `/api/v1/my/changes/{id}` (DELETE).
 

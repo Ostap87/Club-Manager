@@ -218,6 +218,7 @@
   "entity.module_setting": "Налаштування модуля",
   "admin.tabs.changes": "Запити на зміни",
   "audit.action.propose": "Запропоновано",
+"audit.action.withdraw": "Запит скасовано",
   "entity.change_request": "Запит на зміну",
   "changes.title": "Запити на зміни",
   "changes.mine": "Мої пропозиції",

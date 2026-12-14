@@ -140,7 +140,7 @@ class PortalService:
     def edit_values(self, athlete: Athlete) -> dict[str, Any]:
         return selfedit.own_values(self.session, self.ctx, athlete)
 
-    def propose(self, athlete: Athlete, raw: Mapping[str, Any], today: date) -> list[ChangeRequest]:
+    def propose(self, athlete: Athlete, raw: Mapping[str, Any], today: date) -> selfedit.Outcome:
         """Ask for the changes; the caller has checked that the athlete is the actor's
         own (``my_athlete``). Does not commit."""
         return selfedit.propose_own(self.session, self.ctx, athlete, raw, today)
@@ -274,6 +274,9 @@ class PortalService:
         if link.athlete_id != athlete.id or link.ended_at is not None:
             raise NotFound(f"PortalLink {link_id}")
         self.links.update(link, {"ended_at": utcnow()})
+        # What the account asked to change and nobody decided yet goes with the access.
+        note = get_translator("uk").gettext("portal.requests.access_ended")
+        selfedit.void_requests(self.session, self.ctx, athlete, link.user_id, note)
 
     def waiting(self, athlete: Athlete, settings: Settings) -> list[Invitation]:
         """Invitations to this athlete's cabinet that nobody has used yet."""

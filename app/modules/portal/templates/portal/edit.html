@@ -8,6 +8,7 @@
 {% block content %}
 <form method="post" action="/my/edit?a={{ athlete.id }}" class="grid max-w-3xl gap-6" data-portal-edit-form novalidate>
   {{ csrf() }}
+  {% if errors.limit %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors.limit) }}</p></div>{% endif %}
   <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-name">
     <h2 id="e-name" class="card-title sm:col-span-3">{{ icon("user", "size-5") }}{{ _("portal.edit.name") }}</h2>
     {{ input("last_name", _("athletes.field.last_name"), v.get("last_name") or "", errors=errors, required=True, autocomplete="family-name", maxlength=100) }}

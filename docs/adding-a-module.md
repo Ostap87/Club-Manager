@@ -388,8 +388,9 @@ need no permission carry `roles=STAFF_ROLES`.
 
 A `change.handler` may let coaches decide requests: return a condition on
 `ChangeRequest` from `decidable(session, ctx)` (usually "the record is one the coach may
-see") and pass `decide_permission="<resource>.update"` to
-`ChangeRequestService.propose`. Without both, only administrators decide.
+see"), set `section` to the pages the records live under (`"/athletes"`: a coach from
+whom they are hidden decides nothing) and pass `decide_permission="<resource>.update"`
+to `ChangeRequestService.propose`. Without both, only administrators decide.
 
 `ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
 title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the

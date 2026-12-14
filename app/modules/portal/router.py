@@ -131,7 +131,14 @@ async def cabinet_edit_save(
             errors=exc.errors,
         )
     db.commit()
-    flash = ("success", "portal.flash.sent") if made else ("info", "portal.flash.nothing")
+    if made.made:
+        flash = ("success", "portal.flash.sent")
+    elif made.withdrawn:
+        flash = ("info", "portal.flash.dropped")
+    elif made.kept:
+        flash = ("info", "portal.flash.same")
+    else:
+        flash = ("info", "portal.flash.nothing")
     return redirect(f"/my?a={current.athlete.id}", flash=flash)
 
 
@@ -371,14 +378,15 @@ def api_my_change(
     athlete_id: str, body: OwnDataIn, db: DbSession, ctx: ClubCtx
 ) -> list[OwnChangeOut]:
     """Ask to change the own data. Nothing is changed until a coach or an administrator
-    approves; requests that waited before are replaced. Returns the new requests (one
-    per group of fields; empty when nothing differs from the record)."""
+    approves. A field given here is the wish for that field (the record's own value
+    takes the wish back); a field left out keeps what was asked before. Returns the
+    requests that wait now, one per group of fields (empty: nothing is asked)."""
     svc = PortalService(db, ctx)
     today = date.today()
     athlete = svc.my_athlete(athlete_id, today).athlete
-    made = svc.propose(athlete, body.model_dump(exclude_unset=True), today)
+    outcome = svc.propose(athlete, body.model_dump(exclude_unset=True), today)
     db.commit()
-    return [_own_change_out(cr) for cr in made]
+    return [_own_change_out(cr) for cr in outcome.waiting]
 
 
 @api.delete("/my/changes/{change_id}", status_code=204)

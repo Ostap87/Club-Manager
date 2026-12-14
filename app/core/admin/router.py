@@ -394,6 +394,7 @@ def audit_page(
             "approve",
             "reject",
             "propose",
+            "withdraw",
             "export",
             "backup",
         ],

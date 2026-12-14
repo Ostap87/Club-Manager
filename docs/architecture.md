@@ -262,7 +262,8 @@ files change requests for the existing `athlete` handler, one per permission gro
 naming `<group>.update` as its `decide_permission`. A request is decided by an
 administrator, or by a coach for whom both hold: the coach has that permission (so could
 have made the edit directly), and the handler's `decidable(session, ctx)` condition
-selects the request (for athletes: the record is in the coach's member clubs). Nobody
+selects the request (for athletes: the record is in the coach's member clubs), and the
+handler's module is on for the coach and its `section` is not hidden from them. Nobody
 decides their own request. `ChangeProposed` makes the notifications module tell everybody
 who may decide (`app.core.changes.service.deciders`). The author may withdraw a pending
 request; a new edit from the cabinet withdraws the earlier ones first.

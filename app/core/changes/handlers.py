@@ -37,6 +37,9 @@ class ChangeHandler(ABC):
 
     entity_type: str
     label_key: str  # i18n key of the entity kind, e.g. "athletes.entity"
+    # The pages the records live under ("/athletes"). A coach from whom the administrator
+    # hid that section does not decide (or see) other people's requests about them.
+    section: str | None = None
 
     @abstractmethod
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
@@ -87,8 +90,12 @@ class HandlerRegistry:
 
     POINT = "change.handler"
 
+    def items(self) -> list[tuple[str, ChangeHandler]]:
+        """(module name, handler) of every registered handler."""
+        return [(m, h) for m, h in registry.extensions(self.POINT) if isinstance(h, ChangeHandler)]
+
     def all(self) -> list[ChangeHandler]:
-        return [h for _m, h in registry.extensions(self.POINT) if isinstance(h, ChangeHandler)]
+        return [h for _module, h in self.items()]
 
     def get(self, entity_type: str) -> ChangeHandler | None:
         return next((h for h in self.all() if h.entity_type == entity_type), None)

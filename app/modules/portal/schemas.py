@@ -83,8 +83,8 @@ class OwnChangeOut(BaseModel):
 
 
 class OwnDataIn(BaseModel):
-    """The whole wish: every field given replaces what was asked before. Fields left
-    out stay as they are in the record."""
+    """A field given is the wish for that field; a field left out keeps what was asked
+    before (or the record, when nothing was asked)."""
 
     model_config = ConfigDict(extra="forbid")
 

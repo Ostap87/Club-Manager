@@ -12,7 +12,9 @@ All notable changes to Sport Club Manager. The format follows
   parent ask to change the name, phone, e-mail, address and emergency contact. The edit
   becomes change requests (one per group of fields) and changes nothing until it is
   approved. The cabinet shows the requests that wait and the latest decisions; a waiting
-  request can be taken back, and a new edit replaces it. API
+  request can be taken back, the same values sent again change nothing, other values
+  replace the request (at most 20 requests a day per account), and waiting requests are
+  closed with the access. API
   `/api/v1/my/athletes/{id}/changes`, `/api/v1/my/changes/{id}`.
 - A coach can decide change requests: those that name a permission the coach holds
   (`change_request.decide_permission`, migration `core_0008`) about records the handler

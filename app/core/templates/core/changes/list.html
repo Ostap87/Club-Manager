@@ -7,7 +7,7 @@
 
 <div class="mb-4 flex flex-wrap items-center gap-2">
   <div class="segmented" role="group" aria-label="{{ _('changes.status') }}">
-    {% for s in ["pending", "approved", "rejected", "all"] %}
+    {% for s in ["pending", "approved", "rejected", "withdrawn", "all"] %}
     <a href="{{ base }}?status={{ s }}" class="segmented-item{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
     {% endfor %}
   </div>
