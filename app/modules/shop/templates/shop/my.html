@@ -1,0 +1,42 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.shop") }}{% endblock %}
+{% block heading %}{{ _("nav.shop") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.cabinet.lead") }}</p>{% endblock %}
+{% block content %}
+{% include "shop/_my_tabs.html" %}
+{% if categories|length > 1 %}
+<div class="mb-4 flex flex-wrap items-center gap-2">
+  <a class="pill{% if not category %} ring-2 ring-accent-500{% endif %}" href="/my/shop"{% if not category %} aria-current="true"{% endif %}>{{ _("common.all") }}</a>
+  {% for c in categories %}
+  <a class="pill{% if c == category %} ring-2 ring-accent-500{% endif %}" href="/my/shop?category={{ c }}"{% if c == category %} aria-current="true"{% endif %}>{{ _("shop.category." ~ c) }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if items %}
+<ul class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4" data-my-shop-items>
+  {% for i in items %}
+  <li>
+    <a href="/my/shop/items/{{ i.id }}" class="card card-hover flex h-full flex-col overflow-hidden p-0" data-shop-item="{{ i.id }}">
+      <div class="grid aspect-square place-items-center bg-black/[0.035] text-ink-300 dark:bg-white/[0.05] dark:text-ink-600">
+        {% if i.photo_key %}<img class="size-full object-cover" src="{{ photo_url(i, 'thumb') }}" alt="" loading="lazy">{% else %}{{ icon("package", "size-12") }}{% endif %}
+      </div>
+      <div class="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
+        <p class="font-semibold leading-snug">{{ i.name }}</p>
+        <p class="font-semibold tabular-nums">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-ink-500 dark:text-ink-400">{{ _("shop.price.ask") }}</span>{% endif %}</p>
+        <div class="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="badge {{ availability_badge[i.availability] }}">{{ _("shop.availability." ~ i.availability) }}</span>
+          {% if i.size_list %}<span class="text-ink-500 dark:text-ink-400">{{ i.size_list|join(", ") }}</span>{% endif %}
+        </div>
+      </div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty-state">
+  {{ icon("package") }}
+  <p>{{ _("shop.empty_category") if category else _("shop.cabinet.empty") }}</p>
+</div>
+{% endif %}
+{% endblock %}

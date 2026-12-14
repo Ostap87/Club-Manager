@@ -1,0 +1,5 @@
+{# The cabinet's shop: catalogue / own requests. Needs: path. #}
+<nav class="tabs mb-4" aria-label="{{ _('shop.tabs') }}">
+  <a class="tab{% if not path.startswith('/my/shop/orders') %} tab-active{% endif %}" href="/my/shop"{% if not path.startswith('/my/shop/orders') %} aria-current="page"{% endif %}>{{ _("shop.tab.catalogue") }}</a>
+  <a class="tab{% if path.startswith('/my/shop/orders') %} tab-active{% endif %}" href="/my/shop/orders"{% if path.startswith('/my/shop/orders') %} aria-current="page"{% endif %}>{{ _("shop.cabinet.my_orders") }}</a>
+</nav>

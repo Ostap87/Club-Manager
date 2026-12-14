@@ -182,5 +182,22 @@
   "shop.import.zip.unsafe": "Архів відхилено: у ньому є шляхи поза архівом, посилання або шифрування.",
   "shop.import.zip.not_images": "Архів відхилено: у ньому мають бути лише фото JPEG, PNG або WebP.",
   "shop.import.zip.duplicate": "Архів відхилено: два файли з однаковою назвою.",
-  "shop.import.zip.expired": "Архів із попереднього кроку вже недоступний. Додайте його ще раз."
+  "shop.import.zip.expired": "Архів із попереднього кроку вже недоступний. Додайте його ще раз.",
+  "nav.my_shop": "Магазин",
+  "shop.cabinet.lead": "Екіпірування та клубна атрибутика. Оберіть товар і залиште запит; стан запиту видно у «Ваші замовлення». Оплата й видача — у клубі.",
+  "shop.cabinet.empty": "Зараз у каталозі нічого немає.",
+  "shop.cabinet.my_orders": "Ваші замовлення",
+  "shop.cabinet.orders_lead": "Запити, які ви залишили. Поки запит новий, його можна скасувати. Одночасно — не більше {n} відкритих запитів.",
+  "shop.cabinet.no_orders": "Ви ще нічого не замовляли.",
+  "shop.cabinet.order_title": "Замовити",
+  "shop.cabinet.order_lead": "Запит побачать у клубі. Оплата й видача — у клубі.",
+  "shop.cabinet.for_whom": "Для кого",
+  "shop.cabinet.order_submit": "Залишити запит",
+  "shop.cabinet.cancel": "Скасувати",
+  "shop.cabinet.flash.requested": "Запит надіслано клубу.",
+  "shop.cabinet.flash.cancelled": "Запит скасовано.",
+  "shop.cabinet.error.quantity": "Кількість — від 1 до 5.",
+  "shop.cabinet.error.too_many": "У вас уже 10 відкритих запитів. Дочекайтеся, поки клуб їх опрацює.",
+  "shop.cabinet.error.duplicate": "Такий запит уже є.",
+  "shop.cabinet.error.not_new": "Цей запит уже в роботі: скасувати його можна лише через клуб."
 }

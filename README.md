@@ -82,8 +82,10 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   weekly hours; the week view opens the attendance sheet with the list of that group.
   A plan of the week says what each group works on.
 - **Shop:** a catalogue of gear and club merchandise with photos, sizes and prices, and
-  requests to order an item for an athlete; no stock counting and no payments. The whole
-  catalogue can be imported from a CSV and a zip of photos, again when prices change.
+  requests to order an item for an athlete; no stock counting and no payments. Athletes
+  and parents see the catalogue in their cabinet and leave requests themselves. The
+  whole catalogue can be imported from a CSV and a zip of photos, again when prices
+  change.
 - **Personal cabinet:** an athlete from 15, or a parent of a minor, gets an account by
   an invitation and sees their own data only: trainings and the plan of the week,
   attendance, membership, belts, tournaments, medical certificate, insurance. They can
@@ -630,6 +632,31 @@ python -m app.modules.shop import catalogue.csv --photos C:\SCM-content\photos -
 API: `POST /api/v1/shop/import` (multipart `file` and optional `photos`; `dry_run=true`
 by default).
 
+### The shop in the personal cabinet
+
+The cabinet has its own entry "Магазин" (`/my/shop`, for the role "Спортсмен або
+батьки"): the active catalogue by category with the photo, the price, the sizes and the
+state, and an item page. "Залишити запит" files a request to order for one of the
+account's own athletes (a parent with several children chooses the child): the size, a
+quantity of 1 to 5 and a note. It becomes an ordinary order with the status "new" and
+the item's name and price copied, recorded as made by that account (`created_by`); the
+staff sees it in "Замовлення" and in the home page fact as any other, and the event
+`OrderRequested` is published. "Ваші замовлення" (`/my/shop/orders`) lists the account's
+requests for the athletes it owns today with their status; a request that is still new
+can be cancelled there. Nothing else can be changed from the cabinet: no prices, no
+statuses, no payments, no stock.
+
+Limits: at most 10 open requests (new, ordered, ready) per account; the same item, size
+and athlete while such a request is still new is refused ("Такий запит уже є"). Items
+taken off the catalogue are not shown and cannot be asked for. Another family's
+athlete, an athlete whose link ended or who grew out of a parent's access cannot be
+chosen, and their requests leave the list. The pages are gone when the shop is switched
+off for the role or the cabinets are off; the staff's shop pages stay closed to the
+cabinet. A notice to the staff about a new request is a follow-up (it goes through the
+notifications module once its cabinet part is in). API: `/api/v1/my/shop/items`,
+`/api/v1/my/shop/items/{id}`, `/api/v1/my/shop/orders` (GET, POST),
+`/api/v1/my/shop/orders/{id}/cancel` (POST).
+
 ## Personal cabinet
 
 An athlete or a parent gets an account of their own and sees the athlete's data, nothing
@@ -667,8 +694,9 @@ The cabinet shows a large photo and the personal data, then cards of the modules
 are switched on: injuries and restrictions in force (without the coach's notes), the
 athlete's groups with the hours and the plan of this week, attendance of the last three
 months, the current membership and what is left to pay, belts, ranks and titles, coming
-tournaments and results, the medical certificate, the insurance. A parent with several
-children switches between them at the top. Switching a
+tournaments and results, the medical certificate, the insurance. The menu also has the
+club's shop ("Магазин", `/my/shop`: the catalogue and requests to order, see "Shop"). A
+parent with several children switches between them at the top. Switching a
 module off for the role "Спортсмен або батьки" ("Налаштування" → "Система" → "Модулі")
 takes its card away; switching the module "Особистий кабінет" off closes the cabinets.
 

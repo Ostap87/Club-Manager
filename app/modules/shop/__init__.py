@@ -7,6 +7,8 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.modules.shop.cabinet_router import api as cabinet_api
+from app.modules.shop.cabinet_router import web as cabinet_web
 from app.modules.shop.import_router import api as import_api
 from app.modules.shop.import_router import web as import_web
 from app.modules.shop.router import api, web
@@ -17,9 +19,11 @@ from app.modules.shop.tours import TOURS
 api_router = APIRouter()
 api_router.include_router(api)
 api_router.include_router(import_api)
+api_router.include_router(cabinet_api)
 web_router = APIRouter()
 web_router.include_router(web)
 web_router.include_router(import_web)
+web_router.include_router(cabinet_web)
 
 module = ModuleSpec(
     name="shop",
@@ -38,7 +42,17 @@ module = ModuleSpec(
             permission=f"{ITEM}.read",
             order=60,
             group="club",
-        )
+        ),
+        NavItem(
+            "nav.my_shop",
+            "/my/shop",
+            "package",
+            order=7,
+            hideable=False,
+            section=False,
+            roles=("athlete",),
+            paths=("/api/v1/my/shop",),
+        ),
     ],
     home_facts=[
         HomeFact(
@@ -54,6 +68,6 @@ module = ModuleSpec(
     api_router=api_router,
     web_router=web_router,
     models="app.modules.shop.models",
-    depends_on=["athletes"],
+    depends_on=["athletes", "portal"],
     seed=seed,
 )
