@@ -30,16 +30,24 @@ MIN_KG, MAX_KG = Decimal("15"), Decimal("200")
 # States, the most urgent first (the order of the table).
 STATES = ("far", "over", "no_weight", "no_limit", "no_class", "under", "ok")
 
-_NUM = r"(?<![\d.,])(\d{2,3}(?:[.,]\d{1,2})?)(?!\d)"
+_NUM = r"(?<![\d.,])(\d{2,3}(?:[.,]\d{1,3})?)(?![\d.,]*\d)"
 _NUMBER = re.compile(_NUM)
+_UNIT = re.compile(r"(?<=\d)\s*(?:кг|kg)\b\.?")
+_BRACKETS = re.compile(r"\([^)]*\)")
 _RANGE = re.compile(rf"{_NUM}(\s*)[-\u2013\u2014](\s*){_NUM}")
-_OPEN = re.compile(
-    rf"(?:\+|>|\u043f\u043e\u043d\u0430\u0434|\u0431\u0456\u043b\u044c\u0448\u0435|over|above)"
-    rf"\s*{_NUM}|{_NUM}\s*\+"
+_FROM_TO = re.compile(rf"(?:від|from)\s*{_NUM}\s*(?:до|to)\s*{_NUM}")
+# What may stand around a single number. Anything else ("155 lbs", "U18", "Masters 36")
+# is not a limit this code may guess: a wrong limit is worse than an unknown one.
+_UPPER = frozenset(
+    {"", "-", "\u2013", "\u2014", "<", "<=", "\u2264", "до", "не більше", "under", "below"}
+    | {"up to", "max", "макс"}
 )
-# The escaped words are the Ukrainian for "over", "more than" and "absolute".
+_LOWER = frozenset(
+    {"+", ">", ">=", "\u2265", "понад", "більше", "над", "від", "вище", "важче", "свыше"}
+    | {"і більше", "та більше", "over", "above", "more than", "plus", "and over", "and above"}
+)
 # "absolute" / "open" classes have no limit at all.
-_NO_LIMIT = ("\u0430\u0431\u0441\u043e\u043b\u044e\u0442", "absolute", "open")
+_NO_LIMIT = ("абсолют", "absolute", "open")
 
 
 @dataclass(frozen=True)
@@ -77,22 +85,35 @@ def _kg(raw: str) -> Decimal | None:
 
 def parse_limit(text: str | None) -> Limit | None:
     """The limit written in a weight class, or None when the text does not say."""
-    s = " ".join((text or "").casefold().split())
+    s = _BRACKETS.sub(" ", (text or "").casefold()).replace("\u2212", "-")  # "-76 (gi)"
+    s = " ".join(_UNIT.sub("", s).split())
     numbers = _NUMBER.findall(s)
     if not numbers:
         return Limit(None, None) if any(word in s for word in _NO_LIMIT) else None
     if len(numbers) == 1:
         value = _kg(numbers[0])
+        around = " ".join(_NUMBER.sub(" ", s).split())
         if value is None:
             return None
-        return Limit(value, None) if _OPEN.search(s) else Limit(None, value)
-    found = _RANGE.search(s)
-    # "70-77" and "70 - 77" are ranges; "U18 -66" is an age and a limit.
-    if len(numbers) == 2 and found and bool(found.group(2)) == bool(found.group(3)):
-        low, high = _kg(found.group(1)), _kg(found.group(4))
-        if low is not None and high is not None and low < high:
-            return Limit(low, high)
-    return None  # several numbers: guessing would be worse than "unknown"
+        if around in _UPPER:
+            return Limit(None, value)
+        return Limit(value, None) if around in _LOWER else None
+    if len(numbers) == 2:
+        found = _RANGE.fullmatch(s)
+        # "70-77" and "70 - 77" are ranges; "U18 -66" is an age and a limit.
+        if found and bool(found.group(2)) == bool(found.group(3)):
+            return _range(found.group(1), found.group(4))
+        found = _FROM_TO.fullmatch(s)
+        if found:
+            return _range(found.group(1), found.group(2))
+    return None
+
+
+def _range(low_text: str, high_text: str) -> Limit | None:
+    low, high = _kg(low_text), _kg(high_text)
+    if low is not None and high is not None and low < high:
+        return Limit(low, high)
+    return None
 
 
 def _norm(text: str | None) -> str:

@@ -149,6 +149,7 @@ class TournamentService:
                 Registration.tournament_id == t.id,
                 Registration.athlete_id.in_(self._visible_ids()),
             )
+            .options(selectinload(Registration.athlete))
             .order_by(Athlete.sort_name)
         )
         return list(self.session.scalars(stmt))

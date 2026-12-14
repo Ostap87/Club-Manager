@@ -51,19 +51,27 @@ def test_parse_limit() -> None:
         "-77": "77",
         "до 77 кг": "77",
         "77": "77",
-        "U77": "77",
+        "77kg": "77",
         "−76,5 кг": "76.5",
         " -100.5 ": "100.5",
+        "-76 (gi)": "76",
+        "66-": "66",
+        "не більше 66": "66",
+        "Under 70 kg": "70",
+        "76,000": "76",
     }
     for text, kg in upper.items():
         assert parse_limit(text) == Limit(None, D(kg)), text
-    for text in ("+94", "94+", "понад 94 кг", "Over 94", ">94"):
+    lower = ("+94", "94+", "94 кг+", "94kg +", "понад 94 кг", "Over 94", ">94", "≥ 94")
+    for text in (*lower, "від 94", "94 і більше", "94 and above", "+94 (no-gi)"):
         assert parse_limit(text) == Limit(D("94"), None), text
-    assert parse_limit("70-77") == Limit(D("70"), D("77"))
-    assert parse_limit("70,1 – 77 кг") == Limit(D("70.1"), D("77"))
+    for text in ("70-77", "70 – 77 кг", "від 70 до 77 кг"):
+        assert parse_limit(text) == Limit(D("70"), D("77")), text
+    assert parse_limit("70,1–77") == Limit(D("70.1"), D("77"))
     assert parse_limit("Абсолютна") == Limit(None, None)
-    # Words, several numbers, impossible weights: unknown rather than a guess.
-    for text in ("", None, "Light", "U18 -66", "77-70", "5", "-500", "1000"):
+    # Words, ages, pounds, several numbers, impossible weights: unknown, never a guess.
+    unknown = ("", None, "Light", "U18 -66", "U18-66", "77-70", "5", "-500", "1000")
+    for text in (*unknown, "155 lbs", "U18", "M35", "Masters 36+", "середня 77", "76 або 82"):
         assert parse_limit(text) is None, text
 
 
@@ -200,6 +208,26 @@ def test_old_weighing_withdrawn_entry_and_started_tournament(admin_client: TestC
     _enter(admin_client, old, today, "-76")
     assert "data-weight-control" in admin_client.get(f"/tournaments/{today}").text
     assert _control(admin_client, today)[0]["days_left"] == 0
+    # Two entries of one athlete are one person to weigh; a started tournament has no card.
+    twice = athlete(admin_client, "Двічі", home)
+    _enter(admin_client, twice, t, "-70")
+    gi = next(d["id"] for d in admin_client.get("/api/v1/disciplines").json())
+    body = {"tournament_id": t, "weight_class": "-76", "discipline_id": gi}
+    r = admin_client.post(f"/api/v1/athletes/{twice}/registrations", json=body)
+    assert r.status_code == 201, r.text
+    page = admin_client.get(f"/tournaments/{t}").text
+    assert page.count('data-weight-state="no_weight"') == 2 and "Зважити: 1" in page
+    assert "Потрібне зважування: 1" in admin_client.get("/").text
+    r = admin_client.patch(
+        f"/api/v1/tournaments/{today}",
+        json={
+            "name": "Today Cup",
+            "starts_on": (TODAY - timedelta(days=1)).isoformat(),
+            "ends_on": (TODAY + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert "data-weight-control" not in admin_client.get(f"/tournaments/{today}").text
 
 
 def test_weigh_from_the_card(admin_client: TestClient) -> None:
@@ -263,6 +291,14 @@ def test_coach_access_and_scope(
     r = coach_client.post(page_url + "/weigh", data=weigh, follow_redirects=False)
     assert r.status_code == 303
     assert len(admin_client.get(f"/api/v1/athletes/{w['over']}/weights").json()) == 1
+    waiting = [
+        c
+        for c in admin_client.get("/api/v1/changes", params={"status": "pending"}).json()
+        if c["entity_type"] == "athlete_weight"
+    ]
+    assert [(c["entity_id"], c["payload"]["weight_kg"]) for c in waiting] == [(w["over"], "76.0")]
+    r = admin_client.post(f"/api/v1/changes/{waiting[0]['id']}/reject", json={"note": ""})
+    assert r.status_code == 200, r.text
 
     # Write: saved at once; an athlete of another member club stays out of reach.
     assert set_level(admin_client, seed, "athlete.weight", "write") == 204
@@ -271,6 +307,11 @@ def test_coach_access_and_scope(
     assert len(admin_client.get(f"/api/v1/athletes/{w['over']}/weights").json()) == 2
     assert coach_client.post(page_url + "/weigh", data=stranger).status_code == 404
     assert len(admin_client.get(f"/api/v1/athletes/{other}/weights").json()) == 1
+
+    # Without access to tournaments the widget stays, but does not link to their pages.
+    assert set_level(admin_client, seed, "tournament", "none") == 204
+    home = coach_client.get("/").text
+    assert "data-weight-widget" in home and f"/tournaments/{w['t']}" not in home
 
 
 def test_dashboard_widget(admin_client: TestClient) -> None:
@@ -285,6 +326,11 @@ def test_dashboard_widget(admin_client: TestClient) -> None:
     assert home.count(f'href="/tournaments/{w["t"]}#weight"') == 3  # two above + "weigh"
     assert "+6 кг" in home and "+2 кг" in home and "Потрібне зважування: 1" in home
     assert f"/tournaments/{far_away}#weight" not in home  # beyond the 30 days
+    # The badge on the profile goes away with the tournament.
+    assert "data-overweight" in admin_client.get(f"/athletes/{late}").text
+    later = admin_client.delete(f"/api/v1/tournaments/{far_away}")
+    assert later.status_code == 204
+    assert "data-overweight" not in admin_client.get(f"/athletes/{late}").text
     # Everybody in their class and weighed: the widget leaves the dashboard.
     for state, kg in (("far", "76"), ("over", "76"), ("no_weight", "70")):
         _weigh(admin_client, w[state], kg)

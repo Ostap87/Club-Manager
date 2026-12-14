@@ -103,7 +103,9 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     standing = [
         r
         for r in regs
-        if r.status != RegistrationStatus.WITHDRAWN.value and r.tournament.starts_on >= today
+        if r.status != RegistrationStatus.WITHDRAWN.value
+        and r.tournament.starts_on >= today
+        and r.tournament.deleted_at is None
     ]
     over = (
         [c for c in weight.checks(session, ctx, standing, today) if c.over]
@@ -232,7 +234,7 @@ def _weight_control(
         "rows": rows,
         "days": (t.starts_on - today).days,
         "over": sum(1 for c in rows if c.over),
-        "unweighed": sum(1 for c in rows if c.needs_weighing),
+        "unweighed": len({c.athlete.id for c in rows if c.needs_weighing}),
         "unknown": any(c.state == "no_limit" for c in rows),
         "decision": perms.decision(f"{WEIGHT}.create").value,
         "stale_days": weight.STALE_DAYS,
@@ -529,16 +531,16 @@ def weight_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     unweighed = [c for c in rows if c.needs_weighing]
     if not over and not unweighed:
         return {}
+    links = svc.perms.can_read(TOURNAMENT)  # the tournament page needs its own access
     return {
+        "links": links,
         "rows": over[:6],
         "more": max(0, len(over) - 6),
         "left": {
             c.registration.id: (c.registration.tournament.starts_on - today).days for c in over
         },
-        "unweighed": len(unweighed),
-        "weigh_at": unweighed[0].registration.tournament_id
-        if unweighed and svc.perms.can_read(TOURNAMENT)
-        else None,
+        "unweighed": len({c.athlete.id for c in unweighed}),
+        "weigh_at": unweighed[0].registration.tournament_id if unweighed and links else None,
         "days": WEIGHT_WIDGET_DAYS,
         "kg": weight.fmt_kg,
     }

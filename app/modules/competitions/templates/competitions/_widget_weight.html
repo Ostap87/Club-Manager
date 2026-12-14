@@ -7,14 +7,14 @@
 <ul class="divide-y divide-black/5 dark:divide-white/8" data-weight-widget>
   {% for c in ctx.rows %}
   <li>
-    <a href="/tournaments/{{ c.registration.tournament_id }}#weight" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+    <{% if ctx.links %}a href="/tournaments/{{ c.registration.tournament_id }}#weight"{% else %}div{% endif %} class="flex items-center gap-3 py-2{% if ctx.links %} hover:text-accent-700 dark:hover:text-accent-300{% endif %}">
       <span class="min-w-0 flex-1">
         <span class="block truncate text-sm font-medium">{{ c.athlete.full_name }}</span>
         <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.registration.tournament.name }} · {{ c.registration.weight_class }}</span>
       </span>
       <span class="whitespace-nowrap text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">{{ _("competitions.weight.diff_over", kg=ctx.kg(c.diff)) }}</span>
       <span class="badge {{ 'badge-warning' if ctx.left[c.registration.id] <= 7 else 'badge-muted' }} tabular-nums">{% if ctx.left[c.registration.id] <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", ctx.left[c.registration.id]) }}{% endif %}</span>
-    </a>
+    </{{ "a" if ctx.links else "div" }}>
   </li>
   {% endfor %}
 </ul>

@@ -47,7 +47,7 @@
           <td class="py-2 pr-3">
             <span class="badge {{ weight.tones[c.state] }}">{{ _("competitions.weight.state." ~ c.state) }}</span>
             {% if c.over %}<span class="ml-1 whitespace-nowrap font-semibold tabular-nums text-rose-600 dark:text-rose-400">{{ _("competitions.weight.diff_over", kg=kg(c.diff)) }}</span>
-            {% elif c.state == "under" %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_under", kg=kg(c.diff)) }}</span>
+            {% elif c.state == "under" and c.diff %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_under", kg=kg(c.diff)) }}</span>
             {% elif c.state == "ok" and c.diff is not none %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_room", kg=kg(c.diff)) }}</span>{% endif %}
           </td>
           {% if weight.decision != "deny" %}
