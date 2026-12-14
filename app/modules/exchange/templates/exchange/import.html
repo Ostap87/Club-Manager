@@ -91,6 +91,7 @@
               {% if h.status == "no_permission" %}<span class="badge badge-muted">{{ _("exchange.import.no_permission_handler") }}</span>{% elif h.status == "module_disabled" %}<span class="badge badge-muted">{{ _("exchange.import.disabled_handler") }}</span>{% endif %}
             </p>
             {% if h.diff %}
+            <div class="overflow-x-auto">
             <table class="table mt-1 text-sm">
               <thead><tr><th></th><th>{{ _("exchange.import.current") }}</th><th>{{ _("exchange.import.incoming") }}</th></tr></thead>
               <tbody>
@@ -99,6 +100,7 @@
                 {% endfor %}
               </tbody>
             </table>
+            </div>
             {% endif %}
           </div>
           {% endfor %}

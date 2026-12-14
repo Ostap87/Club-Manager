@@ -29,17 +29,17 @@
 
 <div class="grid gap-6 xl:grid-cols-[minmax(15rem,1fr)_minmax(0,4fr)] print:grid-cols-[1fr_3fr]">
   {# ---------------- Left column: photo + quick facts ---------------- #}
-  <aside class="space-y-4 max-xl:max-w-xs xl:sticky xl:top-6 xl:self-start print:max-w-none">
-    <div class="card overflow-hidden p-0">
-      <div class="relative aspect-square bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500">
+  <aside class="space-y-4 max-xl:max-w-xs max-sm:max-w-none xl:sticky xl:top-6 xl:self-start print:max-w-none">
+    <div class="card overflow-hidden p-0 max-sm:flex" data-profile-photo>
+      <div class="relative aspect-square bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500 max-sm:w-32 max-sm:shrink-0">
         {% if v.photo_url %}
         <img src="{{ v.photo_url }}" alt="{{ _('athletes.field.photo') }}: {{ a.full_name }}" class="size-full object-cover">
         {% else %}
-        <span class="grid size-full place-items-center text-6xl font-semibold tracking-tight text-white/90" aria-hidden="true">{{ a.initials }}</span>
+        <span class="grid size-full place-items-center text-6xl font-semibold tracking-tight text-white/90 max-sm:text-4xl" aria-hidden="true">{{ a.initials }}</span>
         {% endif %}
-        <span class="absolute left-3 top-3 badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(a.status, 'badge-muted') }} shadow-sm">{{ _("athletes.status." ~ a.status) }}</span>
+        <span class="absolute left-3 top-3 max-sm:left-2 max-sm:top-2 badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(a.status, 'badge-muted') }} shadow-sm">{{ _("athletes.status." ~ a.status) }}</span>
       </div>
-      <dl class="grid grid-cols-2 divide-x divide-black/5 border-t border-black/5 text-center dark:divide-white/8 dark:border-white/8">
+      <dl class="grid grid-cols-2 divide-x divide-black/5 border-t border-black/5 text-center max-sm:flex-1 max-sm:items-center max-sm:border-t-0 max-sm:border-l dark:divide-white/8 dark:border-white/8">
         <div class="p-3">
           <dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.field.age") }}</dt>
           <dd class="text-xl font-semibold tabular-nums">{{ v.age }}</dd>
@@ -51,7 +51,7 @@
       </dl>
     </div>
 
-    <div class="flex flex-col gap-2 print:hidden">
+    <div class="flex flex-col gap-2 max-sm:grid max-sm:grid-cols-2 print:hidden">
       {% if can_edit and not a.deleted_at %}
       <a class="btn btn-primary w-full" href="/athletes/{{ a.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
       {% endif %}
@@ -61,16 +61,16 @@
       {% if progress.weight is not none or progress.blocks or progress.timeline %}
       <a class="btn btn-ghost w-full" href="/athletes/{{ a.id }}/progress" data-progress-open="/athletes/{{ a.id }}/progress">{{ icon("chart", "size-4") }}{{ _("athletes.progress.title") }}</a>
       {% endif %}
-      <a class="btn btn-ghost w-full" href="/athletes/{{ a.id }}/sheet" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</a>
+      <a class="btn btn-ghost w-full max-sm:hidden" href="/athletes/{{ a.id }}/sheet" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</a>
       {% if can_export and not a.deleted_at %}
-      <a class="btn btn-ghost w-full" href="/athletes/csv?a={{ a.id }}" data-csv-one>{{ icon("download", "size-4") }}{{ _("athletes.csv.one") }}</a>
+      <a class="btn btn-ghost w-full max-sm:hidden" href="/athletes/csv?a={{ a.id }}" data-csv-one>{{ icon("download", "size-4") }}{{ _("athletes.csv.one") }}</a>
       {% if in_basket %}
-      <form method="post" action="/athletes/{{ a.id }}/csv-selection/remove">{{ csrf() }}<button class="btn btn-ghost w-full" type="submit" data-csv-remove>{{ icon("check", "size-4") }}{{ _("athletes.csv.in_selection") }}</button></form>
+      <form class="max-sm:hidden" method="post" action="/athletes/{{ a.id }}/csv-selection/remove">{{ csrf() }}<button class="btn btn-ghost w-full" type="submit" data-csv-remove>{{ icon("check", "size-4") }}{{ _("athletes.csv.in_selection") }}</button></form>
       {% else %}
-      <form method="post" action="/athletes/{{ a.id }}/csv-selection">{{ csrf() }}<button class="btn btn-ghost w-full" type="submit" data-csv-add>{{ icon("plus", "size-4") }}{{ _("athletes.csv.add") }}</button></form>
+      <form class="max-sm:hidden" method="post" action="/athletes/{{ a.id }}/csv-selection">{{ csrf() }}<button class="btn btn-ghost w-full" type="submit" data-csv-add>{{ icon("plus", "size-4") }}{{ _("athletes.csv.add") }}</button></form>
       {% endif %}
       {% if basket_count %}
-      <a class="btn btn-secondary w-full" href="/athletes/csv" data-csv-selection>{{ icon("table", "size-4") }}{{ _("athletes.csv.selection_count", count=basket_count) }}</a>
+      <a class="btn btn-secondary w-full max-sm:hidden" href="/athletes/csv" data-csv-selection>{{ icon("table", "size-4") }}{{ _("athletes.csv.selection_count", count=basket_count) }}</a>
       {% endif %}
       {% endif %}
     </div>

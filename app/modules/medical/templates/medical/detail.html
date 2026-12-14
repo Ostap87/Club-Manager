@@ -39,6 +39,7 @@
     {% if history %}
     <section class="card p-0" aria-labelledby="hist-h">
       <h2 id="hist-h" class="card-title p-5 pb-3">{{ icon("history", "size-5") }}{{ _("medical.history") }}</h2>
+      <div class="overflow-x-auto">
       <table class="table table-compact">
         <tbody>
           {% for h in history %}
@@ -50,6 +51,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </section>
     {% endif %}
   </div>

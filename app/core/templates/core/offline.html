@@ -1,0 +1,47 @@
+<!doctype html>
+{# Shown by the service worker when the server cannot be reached. It is kept on the
+   device, so it stands alone: no scripts, no files of the application, no user data. #}
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>{{ _("pwa.offline.title") }} · {{ _("app.name") }}</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #f5f5f7; color: #18181b;
+    }
+    main { max-width: 22rem; text-align: center; }
+    .mark {
+      display: inline-grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 1.1rem;
+      background: linear-gradient(120deg, #3b82f6 0%, #7c3aed 48%, #ec4899 100%); color: #fff;
+    }
+    h1 { margin: 1.25rem 0 0.5rem; font-size: 1.35rem; line-height: 1.25; }
+    p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: #52525b; }
+    a {
+      display: inline-block; margin-top: 1.5rem; padding: 0.7rem 1.4rem; border-radius: 0.75rem;
+      background: linear-gradient(120deg, #3b82f6 0%, #7c3aed 48%, #ec4899 100%);
+      color: #fff; font-weight: 600; font-size: 0.95rem; text-decoration: none;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0c0c12; color: #f4f4f5; }
+      p { color: #a1a1aa; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="mark">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"/></svg>
+    </span>
+    <h1>{{ _("pwa.offline.title") }}</h1>
+    <p>{{ _("pwa.offline.text") }}</p>
+    {# An empty address means "this page again": the one the user wanted to open. #}
+    <a href="">{{ _("pwa.offline.retry") }}</a>
+  </main>
+</body>
+</html>

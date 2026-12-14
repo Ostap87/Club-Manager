@@ -16,6 +16,7 @@
   <section class="card p-0" aria-labelledby="marks-h">
     <h2 id="marks-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("attendance.session.marks") }}</h2>
     {% if marks %}
+    <div class="overflow-x-auto">
     <table class="table table-compact">
       <tbody>
         {% for m in marks %}
@@ -27,6 +28,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">{{ icon("users") }}<p>{{ _("attendance.session.no_marks") }}</p></div>
     {% endif %}

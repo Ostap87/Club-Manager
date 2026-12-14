@@ -47,6 +47,7 @@ from app.core.setup import storage_router
 from app.core.storage import StorageFull, configure_storage
 from app.core.tenancy import NotFound
 from app.core.web import prefs as prefs_router
+from app.core.web import pwa as pwa_router
 from app.core.web import tours as tours_router
 from app.core.web.templating import Page, init_templates, login_redirect
 
@@ -77,7 +78,7 @@ def _is_api(request: Request) -> bool:
     return request.url.path.startswith("/api/")
 
 
-SETUP_EXEMPT = ("/setup", "/static/", "/healthz", "/api/")
+SETUP_EXEMPT = ("/setup", "/static/", "/healthz", "/api/", *pwa_router.PUBLIC_PATHS)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -150,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(storage_router.api)
     app.include_router(prefs_router.web)
     app.include_router(tours_router.web)
+    app.include_router(pwa_router.web)
 
     for spec in registry.all():
         guard = [Depends(module_guard(spec.name))]

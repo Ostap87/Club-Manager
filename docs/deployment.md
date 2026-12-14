@@ -21,6 +21,12 @@ and explains every one of them. Copy it to `.env` and edit it.
 > without a reverse proxy, set `SCM_COOKIE_SECURE=false`, otherwise sign-in will not
 > work. Anything reachable from the internet must use HTTPS.
 
+> **Phones.** The application can be put on a phone's home screen and opened full
+> screen (README, "On a phone"). Browsers allow that only over HTTPS: use the
+> [Caddy](#cloud-vps-with-caddy-https) or [Tailscale Funnel](#windows-pc-with-tailscale-funnel)
+> setup. Over plain HTTP on the local network the site works in the phone's browser, but
+> cannot be installed. `SCM_APP_NAME` sets the name under the icon.
+
 There are no default accounts. The first administrator is always created with the
 `create-admin` command shown in each section.
 

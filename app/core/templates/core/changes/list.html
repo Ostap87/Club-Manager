@@ -6,9 +6,9 @@
 {% if admin_area %}{% include "core/admin/_tabs.html" %}{% endif %}
 
 <div class="mb-4 flex flex-wrap items-center gap-2">
-  <div class="segmented" role="group" aria-label="{{ _('changes.status') }}">
+  <div class="segmented max-w-full overflow-x-auto" role="group" aria-label="{{ _('changes.status') }}">
     {% for s in ["pending", "approved", "rejected", "withdrawn", "all"] %}
-    <a href="{{ base }}?status={{ s }}" class="segmented-item{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
+    <a href="{{ base }}?status={{ s }}" class="segmented-item shrink-0 whitespace-nowrap{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
     {% endfor %}
   </div>
   <span class="ml-auto text-sm text-ink-500 dark:text-ink-400">{{ ngettext("changes.count", total) }}</span>

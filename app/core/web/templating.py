@@ -99,6 +99,8 @@ class NavEntry:
     # Entries inside groups can be pinned to the top of the menu by the user.
     pinnable: bool = False
     pinned: bool = False
+    # The label outside a group, when the one inside is shorter ("List" of athletes).
+    full: str = ""
 
 
 # Menu groups: key -> (label key, icon). Modules put their entries into a group with
@@ -252,7 +254,8 @@ def build_nav(
         active = nav_active(path, i.href) and not any(
             len(o.href) > len(i.href) and nav_active(path, o.href) for o in items
         )
-        return NavEntry(t.gettext(label_key), i.href, i.icon, active, count(i))
+        full = t.gettext(i.label_key) if label_key != i.label_key else ""
+        return NavEntry(t.gettext(label_key), i.href, i.icon, active, count(i), full=full)
 
     top, grouped = _grouped(items)
     entries = [entry(i) for i in top]
@@ -296,6 +299,26 @@ def build_nav(
                 )
             )
     return entries
+
+
+BOTTOM_NAV_SLOTS = 4
+
+
+def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
+    """The bar at the bottom of a phone screen: the first entries of the menu in the
+    menu's own order (top-level ones, the user's pins, then what the groups hold). So it
+    follows the role, and pinning an entry brings it into the bar."""
+    out: list[NavEntry] = []
+    seen: set[str] = set()
+    for item in nav:
+        for e in item.children or [item]:
+            if e.href in seen:
+                continue
+            seen.add(e.href)
+            out.append(e)
+            if len(out) == BOTTOM_NAV_SLOTS:
+                return out
+    return out
 
 
 def settings_gear(actor: Actor, t: Translator, path: str) -> NavEntry | None:
@@ -443,6 +466,7 @@ class Page:
             "actor": actor,
             "user": self.auth.user if self.auth else None,
             "nav": [],
+            "bottom_nav": [],
             "topbar": [],
             "gear": None,
             "club": None,
@@ -476,6 +500,7 @@ class Page:
                 open_groups=nav_open_groups(self.request),
                 pins=nav_pins(self.request),
             )
+            ctx["bottom_nav"] = bottom_nav(ctx["nav"])
             # Hints belong to whole pages of somebody who can already use the application
             # (not to HTMX fragments, not while the password must be changed).
             # The hints are written for the staff; a personal cabinet has none yet.

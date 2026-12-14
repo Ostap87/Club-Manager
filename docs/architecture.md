@@ -75,6 +75,29 @@ flowchart LR
 Web routes and the JSON API call the same services, so everything the UI does is also
 available through `/api/v1` (OpenAPI at `/api/docs`).
 
+### Installed on a phone (PWA)
+
+`app/core/web/pwa.py` serves three public routes: `/manifest.webmanifest` (name, icons,
+`display: standalone`), `/sw.js` and `/offline`. They are outside the first-run setup
+redirect and say nothing about the club's data.
+
+- The service worker (`static/js/sw.js`, served from the root so that its scope is the
+  whole application) handles two kinds of `GET` only. Files under `/static/` are kept in
+  the cache `scm-static-v1`: a URL with `?v=` (see `static_url`) is taken from the device
+  and replaces its older versions; one without is asked from the server first.
+  Navigations go to the server, and the cached `/offline` page answers (with 503) when
+  the server cannot be reached. Pages, API answers and uploads are **never** cached:
+  they are private and already `Cache-Control: no-store`.
+- The route puts a `VERSION` line, a hash of the script and of the offline page, in
+  front of the script, so browsers install the worker again when either changes.
+- `static/js/pwa.js` registers the worker (secure contexts only: HTTPS or localhost) and
+  drives the install card of the layout: the browser's own prompt where there is one,
+  instructions for Safari on iOS, and for Android without HTTPS.
+- The bar at the bottom of a narrow screen is `bottom_nav()` in
+  `app/core/web/templating.py`: the first four entries of the sidebar in its own order,
+  so modules get into it through `NavItem.order` / `role_order`, and users through pins.
+  `--bottom-bar` (CSS) is the height everything else at the bottom stands on.
+
 ## Module registry
 
 `SCM_MODULES` (comma-separated dotted paths, default: all bundled modules) decides
