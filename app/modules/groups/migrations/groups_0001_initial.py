@@ -127,6 +127,7 @@ def upgrade() -> None:
         sa.Column("starts_at", sa.String(length=5), nullable=False),
         sa.Column("ends_at", sa.String(length=5), nullable=False),
         sa.Column("place", sa.String(length=120), nullable=True),
+        sa.Column("started_on", sa.Date(), nullable=False),
         sa.Column("ended_on", sa.Date(), nullable=True),
         sa.Column("id", sa.String(length=26), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

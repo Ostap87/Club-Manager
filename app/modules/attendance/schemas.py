@@ -15,7 +15,9 @@ class MarkIn(BaseModel):
 
 
 class SessionIn(BaseModel):
-    member_club_id: str = Field(max_length=26)
+    member_club_id: str | None = Field(
+        default=None, max_length=26, description="Required unless `source` is given"
+    )
     held_on: date
     discipline_id: str | None = Field(default=None, max_length=26)
     start_time: time | None = None

@@ -26,6 +26,9 @@ class SlotIn(BaseModel):
     starts_at: str = Field(description="HH:MM")
     ends_at: str = Field(description="HH:MM, later than starts_at")
     place: str | None = None
+    started_on: date | None = Field(
+        default=None, description="First day on the schedule; default: today"
+    )
 
 
 class SlotOut(BaseModel):
@@ -34,6 +37,7 @@ class SlotOut(BaseModel):
     starts_at: str
     ends_at: str
     place: str | None
+    started_on: date
 
 
 class GroupOut(BaseModel):

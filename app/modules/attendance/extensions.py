@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy.orm import Session
 
@@ -31,5 +32,6 @@ class Roster:
 @dataclass(frozen=True)
 class RosterSource:
     key: str  # "group" in "group:<id>"
-    # (session, ctx, value) -> the roster the viewer may use, or None
-    resolve: Callable[[Session, ClubContext, str], Roster | None]
+    # (session, ctx, value, day of the training) -> the roster the viewer may use on
+    # that day, or None
+    resolve: Callable[[Session, ClubContext, str, date], Roster | None]

@@ -10,7 +10,7 @@ All notable changes to Sport Club Manager. The format follows
 
 - Groups and a weekly schedule (module `groups`): training groups with a member club, an
   optional discipline, the coach who leads them, a colour, their athletes and weekly
-  hours (day, start, end, place). "Розклад" (`/schedule`) shows the week with every
+  hours (day, start, end, place, first day). "Розклад" (`/schedule`) shows the week with every
   training, the place, the coach and the size of the group; "Відмітити" opens the
   attendance sheet with the athletes of that group only and records the session with the
   group's discipline and start time, after which the schedule shows how many were

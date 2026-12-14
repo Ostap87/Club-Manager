@@ -70,7 +70,7 @@ class AttendanceChangeHandler(ChangeHandler):
             d = session.get(Discipline, str(value))
             return d.name if d else "?"
         if field == "source":
-            listed = _service(session, ctx).source_roster(str(value))
+            listed = _service(session, ctx).source_roster(str(value))  # its name today
             return listed.label if listed else "?"
         if field == "marks" and isinstance(value, dict):
             names = {

@@ -382,9 +382,12 @@ the week to "Лише мої групи"; the home page lists today's trainings.
 "Групи" (`/schedule/groups`) is where a group is made: a name, the member club, an optional
 discipline, the coach who leads it and a colour. On the group's page athletes of that
 club are added (with a search over the list) or taken out, and weekly hours are added
-(day, start, end, place). Nothing is deleted: an athlete leaves the group, a training is
-taken off the schedule from today on (past weeks keep it), a group that no longer meets
-is switched off and its attendance records stay. The athlete profile lists the groups
+(day, start, end, place, and "Діє з": the first day on the schedule, today unless an
+earlier date is given to mark trainings that already took place). Nothing is deleted:
+an athlete leaves the group and stays on the sheets of the trainings before that day, a
+training is taken off the schedule from today on (past weeks keep it), a group that no
+longer meets is switched off and its attendance records stay. An athlete who moves to
+another member club is no longer counted in the group. The athlete profile lists the groups
 the athlete trains in.
 
 Permission resource `training.group` (none / read / write; nothing to propose): a coach
@@ -392,7 +395,10 @@ sees the groups of the member clubs they are assigned to. Marking still needs th
 attendance level. Module `groups`; API: `/api/v1/groups`, `/api/v1/groups/{id}`,
 `/api/v1/groups/{id}/members`, `/api/v1/groups/{id}/slots`, `/api/v1/schedule`;
 attendance takes `source=group:<id>` in `POST /api/v1/attendance/sessions` and
-`GET /api/v1/attendance/roster`.
+`GET /api/v1/attendance/roster` (the group then decides the member club and the
+discipline). A recorded group session opened by somebody who cannot read the group
+(the module is switched off or hidden, no access to groups) lists only the people
+already marked.
 
 ## Injuries and restrictions
 

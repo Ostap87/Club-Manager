@@ -3,7 +3,7 @@ schedule and the athletes sorted into them by age."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -53,6 +53,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         .limit(1)
     )
     today = date.today()
+    since = today - timedelta(days=today.isoweekday() - 1 + 28)  # a Monday four weeks ago
     for club in clubs:
         coach = db.scalar(
             select(member_club_coach.c.user_id)
@@ -90,6 +91,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                         starts_at=starts_at,
                         ends_at=ends_at,
                         place=PLACES[i % len(PLACES)],
+                        started_on=since,
                     )
                 )
             for a in athletes:
@@ -99,6 +101,6 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                             club_id=ctx.club_id,
                             group_id=group.id,
                             athlete_id=a.id,
-                            joined_on=today,
+                            joined_on=since,
                         )
                     )

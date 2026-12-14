@@ -4,7 +4,7 @@ the attendance sheet of one group, what a coach may see and change."""
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -12,15 +12,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog
+from app.modules.athletes.models import Discipline
 from app.modules.groups.models import TrainingGroupMember, TrainingSlot
 from app.modules.groups.service import parse_hhmm, slot_summary
 from tests.api.conftest_b import athlete, club, disable_module, discipline
 from tests.api.test_admin import set_level
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, page_csrf
 
 TODAY = date.today()
 WEEKDAY = TODAY.isoweekday()
 MONDAY = TODAY - timedelta(days=WEEKDAY - 1)
+LAST_WEEK = (MONDAY - timedelta(days=7)).isoformat()
 
 
 def _group(client: TestClient, member_club: str, name: str = "Діти 7–10", **over: Any) -> dict:
@@ -38,8 +41,9 @@ def _slot(
     expect: int = 201,
     **over: Any,
 ) -> dict:
-    body = {"weekday": weekday, "starts_at": start, "ends_at": end, **over}
-    r = client.post(f"/api/v1/groups/{group_id}/slots", json=body)
+    # On the schedule since last week, unless the test says otherwise.
+    body = {"weekday": weekday, "starts_at": start, "ends_at": end, "started_on": LAST_WEEK}
+    r = client.post(f"/api/v1/groups/{group_id}/slots", json={**body, **over})
     assert r.status_code == expect, r.text
     return dict(r.json())
 
@@ -105,7 +109,8 @@ def test_group_with_members_and_slots(admin_client: TestClient, seed: Seed, db: 
     # Leaving the group ends the membership; the row stays and the athlete can return.
     assert admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}").status_code == 204
     assert admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}").status_code == 404
-    assert [m["athlete_id"] for m in admin_client.get(f"/api/v1/groups/{g['id']}/members").json()]
+    left = admin_client.get(f"/api/v1/groups/{g['id']}/members").json()
+    assert [m["athlete_id"] for m in left] == [b]
     assert admin_client.get(f"/api/v1/groups/{g['id']}").json()["members"] == 1
     db.expire_all()
     rows = db.scalars(select(TrainingGroupMember).where(TrainingGroupMember.athlete_id == a)).all()
@@ -260,31 +265,45 @@ def test_week_view(admin_client: TestClient) -> None:
     assert admin_client.get("/schedule?week=nonsense").status_code == 200
 
 
-def test_removed_slot_stays_in_past_weeks(admin_client: TestClient, db: Session) -> None:
+def test_slots_show_for_the_days_they_were_on_the_schedule(admin_client: TestClient) -> None:
     home = club(admin_client, "Північ")
     g = _group(admin_client, home)
-    last_week = (MONDAY - timedelta(days=7)).isoformat()
-    # Added by mistake and removed at once: gone everywhere.
-    wrong = _slot(admin_client, g["id"], WEEKDAY, "07:00", "08:00")
-    assert len(_week(admin_client)) == 1 and len(_week(admin_client, week=last_week)) == 1
-    assert admin_client.delete(f"/api/v1/groups/{g['id']}/slots/{wrong['id']}").status_code == 204
-    assert _week(admin_client) == [] and _week(admin_client, week=last_week) == []
+    slots = f"/api/v1/groups/{g['id']}/slots"
 
-    # A training that was on the schedule for a month and is taken off today.
-    slot = _slot(admin_client, g["id"], WEEKDAY)
-    row = db.get(TrainingSlot, slot["id"])
-    assert row is not None
-    row.created_at = datetime.now(UTC) - timedelta(days=30)
-    db.commit()
-    url = f"/api/v1/groups/{g['id']}/slots/{slot['id']}"
-    assert admin_client.delete(url).status_code == 204
-    assert admin_client.delete(url).status_code == 404
-    assert _week(admin_client) == []
-    assert admin_client.get(f"/api/v1/groups/{g['id']}").json()["slots"] == []
-    assert [c["group_id"] for c in _week(admin_client, week=last_week)] == [g["id"]]
+    def cells(week: str = "") -> list[tuple[str, str]]:
+        found = _week(admin_client, week=week) if week else _week(admin_client)
+        return [(c["starts_at"], c["ends_at"]) for c in found]
+
+    # A new training starts today by default: it was not on last week's schedule.
+    new = _slot(admin_client, g["id"], WEEKDAY, "07:00", "08:00", started_on=None)
+    assert new["started_on"] == TODAY.isoformat()
+    assert cells() == [("07:00", "08:00")] and cells(LAST_WEEK) == []
+    # Added by mistake and removed at once: gone everywhere.
+    assert admin_client.delete(f"{slots}/{new['id']}").status_code == 204
+    assert cells() == [] and cells(LAST_WEEK) == []
+
+    # One that was on the schedule since last week and is replaced today.
+    old = _slot(admin_client, g["id"], WEEKDAY)
+    assert cells() == cells(LAST_WEEK) == [("18:00", "19:30")]
+    assert admin_client.delete(f"{slots}/{old['id']}").status_code == 204
+    assert admin_client.delete(f"{slots}/{old['id']}").status_code == 404
+    assert cells() == [] and admin_client.get(f"/api/v1/groups/{g['id']}").json()["slots"] == []
+    _slot(admin_client, g["id"], WEEKDAY, "18:00", "20:00", started_on=None)
+    assert cells() == [("18:00", "20:00")]
+    assert cells(LAST_WEEK) == [("18:00", "19:30")]  # the past keeps what it was
     long_ago = (MONDAY - timedelta(days=70)).isoformat()
-    assert _week(admin_client, week=long_ago) == []  # it did not exist yet
-    _slot(admin_client, g["id"], WEEKDAY)  # the same time can be put back
+    assert cells(long_ago) == []
+
+    # A training that starts next month is listed in the group and not shown before.
+    later = TODAY + timedelta(days=28)
+    _slot(admin_client, g["id"], later.isoweekday(), "09:00", "10:00", started_on=later.isoformat())
+    assert ("09:00", "10:00") not in cells()
+    assert ("09:00", "10:00") in cells(later.isoformat())
+    assert "data-slot-later" in admin_client.get(f"/schedule/groups/{g['id']}").text
+    r = admin_client.post(
+        slots, json={"weekday": 1, "starts_at": "10:00", "ends_at": "11:00", "started_on": "soon"}
+    )
+    assert r.status_code == 422
 
 
 # ---- attendance of one group ----------------------------------------------------------
@@ -359,15 +378,16 @@ def test_group_sheet_lists_the_group_only(admin_client: TestClient) -> None:
     assert refused.status_code == 303
     assert admin_client.get("/api/v1/attendance/sessions").json()[0]["present"] == 1
 
-    # A member who left stays on the recorded sheet; a new one appears on it.
+    # A member who left today: still on the recorded sheet and on the sheets of the
+    # trainings before, not on a new one. A new member is on all of them.
     c = athlete(admin_client, "Новенький", home)
     admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}")
     _members(admin_client, g["id"], c)
     assert sorted(_sheet_rows(admin_client.get(href).text)) == sorted([a, c])
-    tomorrow_like = admin_client.get(
-        href.replace(TODAY.isoformat(), (TODAY - timedelta(days=7)).isoformat())
-    )
-    assert _sheet_rows(tomorrow_like.text) == [c]
+    assert _sheet_rows(admin_client.get(href.replace("18%3A00", "20%3A00")).text) == [c]
+    week_ago = (TODAY - timedelta(days=7)).isoformat()
+    before = admin_client.get(href.replace(TODAY.isoformat(), week_ago)).text
+    assert sorted(_sheet_rows(before)) == sorted([a, c])
 
 
 def test_two_groups_at_the_same_hour_keep_their_own_sheets(admin_client: TestClient) -> None:
@@ -395,12 +415,13 @@ def test_two_groups_at_the_same_hour_keep_their_own_sheets(admin_client: TestCli
     # The roster API follows the group as well.
     roster = admin_client.get(
         "/api/v1/attendance/roster",
-        params={"member_club_id": home, "source": f"group:{two['id']}", "start_time": "18:00"},
+        params={"source": f"group:{two['id']}", "start_time": "18:00"},
     ).json()
     assert roster["session_id"] == second["id"]
     assert [x["id"] for x in roster["athletes"]] == [b]
     # The group decides the club: a wrong one in the request does not matter.
     other = club(admin_client, "Південь")
+    assert admin_client.get("/api/v1/attendance/roster").status_code == 422  # whose?
     body = {
         "member_club_id": other,
         "held_on": TODAY.isoformat(),
@@ -420,6 +441,157 @@ def test_two_groups_at_the_same_hour_keep_their_own_sheets(admin_client: TestCli
         ).status_code
         == 404
     )
+
+
+def test_group_session_when_its_list_cannot_be_read(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """Groups switched off, hidden, or no access to them: a recorded group session keeps
+    to the people already marked and never grows to the whole club."""
+    home = club(admin_client, "Північ", [seed.coach.id])
+    a = athlete(admin_client, "Груповий", home)
+    others = [athlete(admin_client, f"Клубний{i}", home) for i in range(3)]
+    g = _group(admin_client, home)
+    _members(admin_client, g["id"], a)
+    source = f"group:{g['id']}"
+    body = {
+        "held_on": TODAY.isoformat(),
+        "start_time": "18:00",
+        "source": source,
+        "marks": [{"athlete_id": a, "status": "present"}],
+    }
+    r = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    href = f"/attendance?source={source}&date={TODAY.isoformat()}&time=18:00"
+
+    # A coach who marks attendance but has no access to groups.
+    set_level(admin_client, seed, "attendance", "write")
+    page = coach_client.get(f"/attendance?session={sid}").text
+    assert _sheet_rows(page) == [a]
+    assert "data-sheet-source" not in page and "data-sheet-source-note" not in page
+    assert "data-sheet-source" not in coach_client.get(href).text  # the plain club sheet
+    r = coach_client.get("/api/v1/attendance/roster", params={"source": source})
+    assert r.status_code == 404
+    # With access to groups the list is the group's; hiding "Розклад" takes it away.
+    set_level(admin_client, seed, "training.group", "read")
+    assert "data-sheet-source" in coach_client.get(href).text
+    ui_set(admin_client, "nav:/schedule", False, seed.coach.id)
+    assert coach_client.get("/schedule").status_code == 404
+    assert "data-sheet-source" not in coach_client.get(href).text
+    r = coach_client.get("/api/v1/attendance/roster", params={"source": source})
+    assert r.status_code == 404
+    assert _sheet_rows(coach_client.get(f"/attendance?session={sid}").text) == [a]
+
+    # The module switched off for everybody: saving the reopened session adds nobody.
+    disable_module(admin_client, "groups")
+    page = admin_client.get(f"/attendance?session={sid}").text
+    assert _sheet_rows(page) == [a]
+    r = admin_client.patch(
+        f"/api/v1/attendance/sessions/{sid}",
+        json={"marks": [{"athlete_id": a, "status": "excused"}]},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["present"], r.json()["absent"], r.json()["excused"]) == (0, 0, 1)
+    r = admin_client.patch(
+        f"/api/v1/attendance/sessions/{sid}",
+        json={"marks": [{"athlete_id": others[0], "status": "present"}]},
+    )
+    assert r.status_code == 422
+    assert admin_client.get(f"/attendance/sessions/{sid}").status_code == 200
+
+
+def test_group_keeps_a_discipline_that_was_switched_off(
+    admin_client: TestClient, db: Session
+) -> None:
+    home = club(admin_client, "Північ")
+    bjj = discipline(admin_client)
+    a = athlete(admin_client, "Перший", home)
+    g = _group(admin_client, home, discipline_id=bjj)
+    _members(admin_client, g["id"], a)
+    row = db.get(Discipline, bjj)
+    assert row is not None
+    row.is_active = False
+    db.commit()
+    body = {
+        "held_on": TODAY.isoformat(),
+        "start_time": "18:00",
+        "source": f"group:{g['id']}",
+        "marks": [{"athlete_id": a, "status": "present"}],
+    }
+    r = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert r.status_code == 201 and r.json()["discipline_id"] == bjj, r.text
+    # The form still offers the discipline, so saving the group does not drop it.
+    form = admin_client.get(f"/schedule/groups/{g['id']}/edit").text
+    assert f'<option value="{bjj}" selected>' in form
+    assert row.name in admin_client.get(f"/schedule/groups/{g['id']}").text
+
+
+def test_past_group_session_goes_through_approval(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    home = club(admin_client, "Північ", [seed.coach.id])
+    a = athlete(admin_client, "Перший", home)
+    g = _group(admin_client, home)
+    _members(admin_client, g["id"], a)
+    set_level(admin_client, seed, "attendance", "propose")
+    set_level(admin_client, seed, "training.group", "read")
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    body = {
+        "held_on": yesterday,
+        "start_time": "18:00",
+        "source": f"group:{g['id']}",
+        "marks": [{"athlete_id": a, "status": "present"}],
+    }
+    proposal = coach_client.post("/api/v1/attendance/sessions", json=body)
+    assert proposal.status_code == 202, proposal.text
+    # The athlete leaves the group today: yesterday's proposal can still be approved.
+    admin_client.delete(f"/api/v1/groups/{g['id']}/members/{a}")
+    change = f"/api/v1/changes/{proposal.json()['change_id']}"
+    # The administrator reads the group's name in the proposal, not its id.
+    assert "Діти 7–10" in admin_client.get(f"/changes/{proposal.json()['change_id']}").text
+    r = admin_client.post(f"{change}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    sessions = admin_client.get("/api/v1/attendance/sessions").json()
+    assert len(sessions) == 1 and sessions[0]["source"] == f"group:{g['id']}"
+    assert sessions[0]["present"] == 1 and sessions[0]["start_time"] == "18:00:00"
+    # Marking that training again is the same session.
+    again = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert again.status_code == 200 and again.json()["id"] == sessions[0]["id"]
+
+
+def test_athletes_and_groups_that_change_club(admin_client: TestClient) -> None:
+    home, other = club(admin_client, "Північ"), club(admin_client, "Південь")
+    a = athlete(admin_client, "Мандрівник", home)
+    g = _group(admin_client, home)
+    _members(admin_client, g["id"], a)
+    source = f"group:{g['id']}"
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    body = {
+        "held_on": yesterday,
+        "start_time": "18:00",
+        "source": source,
+        "marks": [{"athlete_id": a, "status": "present"}],
+    }
+    old = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert old.status_code == 201 and old.json()["member_club_id"] == home
+
+    # The athlete moves to another member club: no longer counted in the group.
+    moved = admin_client.patch(f"/api/v1/athletes/{a}", json={"member_club": other})
+    assert moved.status_code == 200, moved.text
+    url = f"/api/v1/groups/{g['id']}"
+    assert admin_client.get(url).json()["members"] == 0
+    assert admin_client.get(f"{url}/members").json() == []
+    # So the group can move too, and the athlete does not come alive in it there.
+    r = admin_client.patch(url, json={"member_club_id": other})
+    assert r.status_code == 200 and r.json()["members"] == 0, r.text
+    # Its old session belongs to the old club and is not reopened for the new one.
+    assert _members(admin_client, g["id"], a) == [a]
+    new = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert new.status_code == 201, new.text
+    assert new.json()["id"] != old.json()["id"] and new.json()["member_club_id"] == other
+    kept = admin_client.get(f"/api/v1/attendance/sessions/{old.json()['id']}").json()
+    assert kept["present"] == 1 and kept["member_club_id"] == home
 
 
 # ---- access ---------------------------------------------------------------------------

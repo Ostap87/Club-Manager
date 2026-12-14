@@ -30,6 +30,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
+from app.core.ui import module_hidden
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
@@ -244,7 +245,8 @@ class AttendanceService:
     ) -> AttendanceSession | None:
         """The session of this training. A group's training (``source``) is its own
         session, so two groups at the same hour do not share one sheet; it is found by
-        the group, the date and the hour, whatever discipline the group has now."""
+        the group, its club, the date and the hour, whatever discipline the group has
+        now."""
         stmt = self.repo.query().where(
             AttendanceSession.held_on == held_on,
             AttendanceSession.start_time.is_(None)
@@ -252,7 +254,10 @@ class AttendanceService:
             else AttendanceSession.start_time == start_time,
         )
         if source:
-            stmt = stmt.where(AttendanceSession.source == source)
+            stmt = stmt.where(
+                AttendanceSession.source == source,
+                AttendanceSession.member_club_id == member_club_id,
+            )
         else:
             stmt = stmt.where(
                 AttendanceSession.source.is_(None),
@@ -264,23 +269,35 @@ class AttendanceService:
         found: AttendanceSession | None = self.session.scalars(stmt.limit(1)).first()  # type: ignore[assignment]
         return found
 
-    def source_roster(self, source: str | None) -> Roster | None:
-        """The roster of ``<key>:<value>`` from an enabled module, when the viewer may
-        use it (a training group of their member clubs)."""
+    def source_roster(self, source: str | None, day: date | None = None) -> Roster | None:
+        """The roster of ``<key>:<value>`` on ``day`` (default: today) from a module that
+        is enabled and not hidden from the viewer, when the viewer may use it (a
+        training group of their member clubs)."""
         key, _, value = (source or "").partition(":")
         if not key or not value or len(source or "") > 64:
             return None
+        actor = self.ctx.actor
         access = ModuleAccess(self.session, self.ctx.club_id)
         for module, item in registry.extensions(ROSTER_SOURCE):
             if (
                 isinstance(item, RosterSource)
                 and item.key == key
-                and access.is_enabled(module, self.ctx.actor.role)
+                and access.is_enabled(module, actor.role)
+                and not module_hidden(self.session, actor, module)
             ):
-                roster = item.resolve(self.session, self.ctx, value)
+                roster = item.resolve(self.session, self.ctx, value, day or date.today())
                 if roster is not None and roster.member_club_id in {c.id for c in self.clubs()}:
                     return roster
         return None
+
+    @staticmethod
+    def only_of(source: str | None, listed: Roster | None) -> Sequence[str] | None:
+        """Who the sheet is limited to. A session of a group whose list cannot be read
+        now (the module is off, the viewer has no access to groups) keeps to the people
+        already marked: it must not grow to the whole club."""
+        if listed is not None:
+            return listed.athlete_ids
+        return [] if source else None
 
     def roster(
         self,
@@ -334,14 +351,14 @@ class AttendanceService:
             discipline_id = existing.discipline_id
             start = existing.start_time
             source = existing.source
-            listed = self.source_roster(source)
+            listed = self.source_roster(source, existing.held_on)
         else:
             discipline_id = str(raw.get("discipline_id") or "") or None
             start = parse_time(raw.get("start_time"))
             if raw.get("start_time") and start is None:
                 errors["start_time"] = "attendance.error.time"
             source = str(raw.get("source") or "") or None
-            listed = self.source_roster(source)
+            listed = self.source_roster(source, held_on)
             if source and listed is None:
                 errors["source"] = "attendance.error.source"
             elif listed is not None:  # the group decides the club and the discipline
@@ -350,6 +367,7 @@ class AttendanceService:
             errors["member_club_id"] = "attendance.error.club"
         if (
             existing is None
+            and listed is None  # a group keeps its discipline even when it is switched off
             and discipline_id
             and discipline_id not in {d.id for d in self.disciplines()}
         ):
@@ -364,7 +382,7 @@ class AttendanceService:
             marks_raw = {}
         if errors:
             raise ValidationFailed(errors)
-        only = listed.athlete_ids if listed is not None else None
+        only = self.only_of(source, listed)
         allowed = {a.id for a in self.roster(club_id, discipline_id, existing, only)}
         marks: dict[str, str] = {}
         for aid, status in marks_raw.items():

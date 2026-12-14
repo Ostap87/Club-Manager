@@ -71,12 +71,14 @@ class TrainingSlot(BusinessModel, Base):
     starts_at: Mapped[str] = mapped_column(String(5))
     ends_at: Mapped[str] = mapped_column(String(5))
     place: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    # The last day the slot was on the schedule; None: it still is.
+    # The slot is on the schedule from ``started_on`` to ``ended_on`` (None: still is).
+    started_on: Mapped[date] = mapped_column(Date)
     ended_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     def live_on(self, day: date) -> bool:
-        """On the schedule that day. A slot that was taken off shows only for the days
-        it existed, so one added by mistake and removed at once is gone everywhere."""
-        if self.ended_on is None:
-            return True
-        return self.created_at.date() <= day <= self.ended_on
+        """On the schedule that day."""
+        return self.started_on <= day and (self.ended_on is None or self.ended_on >= day)
+
+    def current(self, today: date) -> bool:
+        """Not taken off the schedule (it may start later)."""
+        return self.ended_on is None or self.ended_on >= today

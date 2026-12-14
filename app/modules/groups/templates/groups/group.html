@@ -76,7 +76,7 @@
       {% for s in slots %}
       <li class="flex items-center gap-3 rounded-xl border border-black/5 px-3 py-2 dark:border-white/8">
         <span class="w-24 text-sm font-medium">{{ _("groups.weekday." ~ s.weekday) }}</span>
-        <span class="min-w-0 flex-1 text-sm"><span class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</span>{% if s.place %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ s.place }}</span>{% endif %}</span>
+        <span class="min-w-0 flex-1 text-sm"><span class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</span>{% if s.started_on > today %} <span class="badge badge-muted" data-slot-later>{{ _("groups.slot.from", date=fmt_date(s.started_on)) }}</span>{% endif %}{% if s.place %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ s.place }}</span>{% endif %}</span>
         {% if can_write %}
         <form method="post" action="/schedule/groups/{{ group.id }}/slots/{{ s.id }}/remove" data-confirm="{{ _('groups.slot.remove_confirm') }}">
           {{ csrf() }}
@@ -116,6 +116,12 @@
         <label class="label" for="s-place">{{ _("groups.field.place") }}</label>
         <input class="input{% if errors.place %} input-invalid{% endif %}" id="s-place" name="place" maxlength="120" value="{{ slot.get('place', '') }}" placeholder="{{ _('groups.field.place_hint') }}">
         {{ field_error(errors, "place") }}
+      </div>
+      <div>
+        <label class="label" for="s-from">{{ _("groups.field.started_on") }}</label>
+        <input class="input tabular-nums{% if errors.started_on %} input-invalid{% endif %}" id="s-from" type="date" name="started_on" value="{{ slot.get('started_on') or today.isoformat() }}">
+        <p class="field-hint">{{ _("groups.field.started_on_hint") }}</p>
+        {{ field_error(errors, "started_on") }}
       </div>
       <div><button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.slot.add") }}</button></div>
     </form>
