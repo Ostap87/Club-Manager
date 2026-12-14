@@ -302,6 +302,13 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Uploaded pictures: the 40-megapixel limit is now checked from the file's header,
+  before anything is decoded. Pillow only warned between the limit and twice the limit,
+  so a PNG of a few hundred kilobytes could take seconds and hundreds of megabytes of
+  memory. A large JPEG (a 50-megapixel phone photo) is still accepted: it is decoded at
+  half its size (the crop of a profile photo follows), which also makes such uploads
+  several times faster. A picture over the limit gets a message of its own
+  (`error.upload.too_many_pixels`) instead of "not an image".
 - Deleting a member club really leaves its athletes "without a club", as the
   confirmation says: the coaches of the deleted club no longer see its athletes,
   trainings and notifications, and the administrator finds the athletes on the "Без
