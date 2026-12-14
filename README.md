@@ -80,6 +80,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   an invitation and sees their own data only: trainings and the plan of the week,
   attendance, membership, belts, tournaments, medical certificate, insurance. They can
   ask to change their name and contacts; a coach or an administrator confirms.
+- **Messages:** a thread between the club and each personal cabinet (a parent writes,
+  the coaches of that athlete answer) and announcements for a training group, a member
+  club or everybody.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -515,6 +518,48 @@ Accounts of athletes are listed with the other users in "Налаштуванн�
 `portal`; API: `/api/v1/my/athletes`, `/api/v1/athletes/{id}/account`,
 `/api/v1/athletes/{id}/account/invitations`, `/api/v1/athletes/{id}/account/links`.
 
+## Messages
+
+"Повідомлення" is the club's own channel to the personal cabinets; nothing leaves the
+application, and there are no attachments.
+
+**Threads.** Every athlete has one thread with the club. From the cabinet
+("Повідомлення", `/my/messages`) the athlete or a parent writes; in the staff's
+"Зв'язок" → "Чат" (`/messages`) the administrators and the coaches who work with that
+athlete (member clubs) read it and answer. The thread is shared by the staff: whoever is
+there answers, and everybody sees what was said. A thread is started from either side:
+the staff finds the athlete on the page or presses "Написати в кабінет" on the profile
+(tab "Зв'язок"). The page says who will read the message (the accounts that have the
+cabinet), or that nobody has access yet. Unread messages are counted in the menu, for
+each person separately; opening a thread reads it. A parent of several children
+switches between their threads; everybody who has the athlete's cabinet sees the same
+thread. Only an administrator removes a message (it is kept in the database and shown
+to nobody); the audit trail keeps who wrote and when, not the text. One cabinet
+account sends at most 30 messages an hour.
+
+**Announcements** (`/messages/announcements`) are one text for many cabinets: all of
+them (administrators only), a member club, or a training group (while the groups module
+is on for the club; the athletes of the group get it even when the cabinets do not show
+the groups card). A coach addresses the member clubs and groups the coach works with. The
+cabinets show the latest ones as a card and all of them on the messages page; nobody
+answers an announcement. It can be taken down at any time ("Зняти"); an administrator
+can delete it.
+
+**Notifications.** When somebody writes from a cabinet, the staff who may read that
+thread get a notice "Повідомлення з кабінету" on the channels they chose (in the
+application, Telegram, e-mail), one for several messages in a row, without the text.
+The cabinets have no notifications yet: an answer is seen at the next visit.
+
+Permission resource `message`: read shows the threads of the coach's athletes and the
+announcements, write lets the coach answer and announce. Switching the module off for
+the role "Спортсмен або батьки" hides it from the cabinets, and so does switching the
+personal cabinets off. Hiding "Чат" from a coach in "Інтерфейс" closes the messages to
+that coach: the pages, the block on the athlete's profile and the notices. The
+"Інтерфейс" settings arrange the staff's menu only; they do not change the cabinets. Module `messages` (needs
+`portal`); API: `/api/v1/messages/threads`, `/api/v1/messages/threads/{athlete_id}`,
+`/api/v1/messages/announcements`, `/api/v1/messages/audiences`,
+`/api/v1/my/athletes/{id}/messages`, `/api/v1/my/athletes/{id}/announcements`.
+
 ## Injuries and restrictions
 
 The "Травми та обмеження" block on the profile tab "Здоров'я й документи" records what
@@ -592,8 +637,9 @@ python scripts/tailwind.py watch
 Designed for, not built yet (details in [architecture.md](docs/architecture.md#phase-2-extension-points)):
 
 - **Athlete self-service:** the [personal cabinet](#personal-cabinet) shows the own data
-  and sends edits of the name and contacts through the change-request flow. Still to
-  come: messages between the coach and the athlete, a phone layout.
+  and sends edits of the name and contacts through the change-request flow, and has
+  [messages](#messages) with the club. Still to come: a phone layout, notifications
+  for the cabinets.
 - **Telegram surveys:** reminders, conversations, posts and group commands already work
   (see [Telegram](#telegram)); a bot that collects answers (surveys, attendance
   confirmations) can use `/api/v1` and send edits through the change-request flow.

@@ -1,0 +1,86 @@
+"""Messages module: threads between the club and the personal cabinets, and
+announcements for a group, a member club or everybody. No attachments, no e-mail: what
+is written here is read in the application."""
+
+from pathlib import Path
+
+from app.core.models import STAFF_ROLES
+from app.core.modules.registry import ModuleSpec, NavItem
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import (
+    PORTAL_CARD,
+    PROFILE_SECTION,
+    PortalCard,
+    ProfileSection,
+)
+from app.modules.messages.router import (
+    api,
+    cabinet_count,
+    portal_card,
+    profile_context,
+    staff_unread,
+    web,
+)
+from app.modules.messages.seed import seed
+from app.modules.messages.service import MESSAGE
+
+module = ModuleSpec(
+    name="messages",
+    label_key="module.messages",
+    package_dir=Path(__file__).parent,
+    resources=[Resource(MESSAGE, "perm.message", "messages", supports_propose=False)],
+    nav=[
+        NavItem(
+            "nav.messages",
+            "/messages",
+            "message",
+            permission=f"{MESSAGE}.read",
+            order=72,
+            group="comms",
+            child_label_key="nav.messages.short",
+            roles=STAFF_ROLES,
+            count=staff_unread,
+        ),
+        NavItem(
+            "nav.my_messages",
+            "/my/messages",
+            "message",
+            order=5,
+            hideable=False,
+            # The staff's entry is the module's section: hiding it from a coach hides
+            # the messages from that coach, and leaves the cabinets alone.
+            section=False,
+            roles=("athlete",),
+            count=cabinet_count,
+        ),
+    ],
+    api_router=api,
+    web_router=web,
+    models="app.modules.messages.models",
+    depends_on=["athletes", "portal"],
+    seed=seed,
+    extensions={
+        PORTAL_CARD: [
+            PortalCard(
+                key="messages",
+                label_key="messages.portal.title",
+                template="messages/_portal.html",
+                context=portal_card,
+                icon="megaphone",
+                order=1,
+            )
+        ],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="messages",
+                tab="contact",
+                label_key="messages.section.title",
+                template="messages/_profile.html",
+                context=profile_context,
+                resource=MESSAGE,
+                icon="message",
+                order=85,
+            )
+        ],
+    },
+)

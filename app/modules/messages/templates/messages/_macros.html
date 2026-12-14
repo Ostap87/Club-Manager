@@ -1,0 +1,36 @@
+{# Shared pieces of the message pages. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% macro tabs() -%}
+<nav class="tabs mb-4" aria-label="{{ _('messages.tabs') }}">
+  <a class="tab{% if not path.startswith('/messages/announcements') %} tab-active{% endif %}" href="/messages"{% if not path.startswith('/messages/announcements') %} aria-current="page"{% endif %}>{{ _("messages.tab.threads") }}</a>
+  <a class="tab{% if path.startswith('/messages/announcements') %} tab-active{% endif %}" href="/messages/announcements"{% if path.startswith('/messages/announcements') %} aria-current="page"{% endif %}>{{ _("messages.tab.news") }}</a>
+</nav>
+{%- endmacro %}
+
+{# One message. ``mine``: written by the side that is looking (shown on the right). #}
+{% macro bubble(m, mine, delete_url="") -%}
+<li class="flex {% if mine %}justify-end{% else %}justify-start{% endif %}" data-message="{{ 'staff' if m.from_staff else 'cabinet' }}">
+  <div class="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm {% if mine %}bg-accent-600 text-white{% else %}bg-black/5 dark:bg-white/8{% endif %}">
+    <p class="mb-0.5 text-xs {% if mine %}text-white/80{% else %}text-ink-500 dark:text-ink-400{% endif %}">{{ m.author_name or "—" }} · <span class="tabular-nums">{{ fmt_dt(m.created_at) }}</span></p>
+    <p class="whitespace-pre-line break-words">{{ m.body }}</p>
+    {% if delete_url %}
+    <form method="post" action="{{ delete_url }}" class="mt-1 text-right" data-confirm="{{ _('messages.delete_confirm') }}">
+      {{ csrf() }}
+      <button class="text-xs underline {% if mine %}text-white/80{% else %}text-ink-500 dark:text-ink-400{% endif %}" type="submit">{{ _("common.delete") }}</button>
+    </form>
+    {% endif %}
+  </div>
+</li>
+{%- endmacro %}
+
+{# The box to write in. #}
+{% macro composer(action, draft, errors, body_max, placeholder) -%}
+<form method="post" action="{{ action }}" class="grid gap-2" data-message-form>
+  {{ csrf() }}
+  <label class="sr-only" for="m-body">{{ _("messages.write") }}</label>
+  <textarea class="input{% if errors.body %} input-invalid{% endif %}" id="m-body" name="body" rows="3" maxlength="{{ body_max }}" required placeholder="{{ placeholder }}">{{ draft }}</textarea>
+  {% if errors.body %}<p class="field-error">{{ _(errors.body) }}</p>{% endif %}
+  <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("messages.send") }}</button></div>
+</form>
+{%- endmacro %}

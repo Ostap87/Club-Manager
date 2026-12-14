@@ -65,7 +65,7 @@
       {% if item.children %}
       <details class="nav-group" data-nav-group="{{ item.key }}"{% if item.open %} open{% endif %}{% if item.forced %} data-nav-forced{% endif %}>
         <summary class="nav-link nav-group-head{% if item.active %} nav-group-active{% endif %}">
-          {{ icon(item.icon) }}<span>{{ item.label }}</span><span class="nav-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+          {{ icon(item.icon) }}<span>{{ item.label }}</span>{% if item.count %}<span class="nav-count" data-nav-group-count>{{ item.count }}</span>{% endif %}<span class="nav-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
         </summary>
         <div class="nav-children">
           {% for child in item.children %}{{ nav_entry(child, True) }}{% endfor %}

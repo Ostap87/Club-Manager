@@ -702,3 +702,48 @@ def on_change_proposed(session: Session, club_id: str, change_id: str) -> int:
                 n += 1
     session.commit()
     return n
+
+
+MESSAGE_KIND = "cabinet_message"
+MESSAGE_WINDOW_MINUTES = 10
+
+
+def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
+    """Somebody wrote from a personal cabinet: tell the staff who work with the athlete
+    and may read the thread, on the channels each of them chose. The text itself stays
+    in the application. Several messages in a row make one notice."""
+    from app.modules.athletes.models import Athlete
+    from app.modules.messages.models import CabinetMessage
+    from app.modules.messages.service import MessageService
+
+    if not enabled_for(session, club_id, {}):
+        return 0
+    message = session.get(CabinetMessage, message_id)
+    if message is None or message.club_id != club_id or message.deleted_at is not None:
+        return 0
+    athlete = session.get(Athlete, message.athlete_id)
+    if message.from_staff or athlete is None or athlete.deleted_at is not None:
+        return 0
+    whole_club = ClubContext(club_id, Actor(None, None, club_id, Role.ADMIN))
+    rendered = render(MESSAGE_KIND, name=athlete.short_name, author=message.author_name)
+    when = _aware(message.created_at) or utcnow()
+    window = int(when.timestamp() // (MESSAGE_WINDOW_MINUTES * 60))
+    n = 0
+    for user_id in MessageService(session, whole_club).staff_readers(athlete):
+        role = member_role(session, club_id, user_id)
+        if role is None:
+            continue
+        for channel, address in user_channels(pref_of(session, user_id)):
+            recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if queue(
+                session,
+                club_id=club_id,
+                kind=MESSAGE_KIND,
+                recipient=recipient,
+                rendered=rendered,
+                key=dedup_key(MESSAGE_KIND, athlete.id, window, channel, recipient.address),
+                path=f"/messages/{athlete.id}",
+            ):
+                n += 1
+    session.commit()
+    return n

@@ -93,8 +93,24 @@ def _on_change_proposed(evt: ChangeProposed) -> None:
         delivery.on_change_proposed(session, evt.club_id, evt.change_id)
 
 
+def _on_message_sent(evt: object) -> None:
+    """A message from a personal cabinet -> tell the staff of that athlete."""
+    if evt.from_staff:  # type: ignore[attr-defined]
+        return
+    with get_db().session() as session:
+        delivery.on_cabinet_message(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.message_id,  # type: ignore[attr-defined]
+        )
+
+
 def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
+    if "messages" in registry:
+        from app.modules.messages.events import MessageSent
+
+        bus.subscribe(MessageSent, _on_message_sent)
     if "competitions" in registry:
         from app.modules.competitions.service import ResultAdded
 

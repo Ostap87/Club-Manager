@@ -1,0 +1,2 @@
+{{ _("notifications.msg.cabinet.title", name=name) }}
+{{ _("notifications.msg.cabinet.body", author=author) }}
