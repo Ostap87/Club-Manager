@@ -321,8 +321,10 @@ def test_dashboard_widget(admin_client: TestClient) -> None:
     late = athlete(admin_client, "Пізній", w["club"])
     _enter(admin_client, late, far_away, "-60")
     _weigh(admin_client, late, "70")
-    home = admin_client.get("/").text
-    assert "data-weight-widget" in home
+    page = admin_client.get("/").text
+    assert "data-weight-widget" in page
+    start = page.index('aria-labelledby="w-weight_control"')
+    home = page[start : page.index("</section>", start)]  # the widget, not the facts above
     assert home.count(f'href="/tournaments/{w["t"]}#weight"') == 3  # two above + "weigh"
     assert "+6 кг" in home and "+2 кг" in home and "Потрібне зважування: 1" in home
     assert f"/tournaments/{far_away}#weight" not in home  # beyond the 30 days
