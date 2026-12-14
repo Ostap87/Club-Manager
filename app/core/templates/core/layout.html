@@ -88,7 +88,7 @@
           <span class="dark:hidden">{{ icon("moon") }}</span><span class="hidden dark:inline">{{ icon("sun") }}</span>
         </button>
       </div>
-      <a href="/account/password" data-guide="account" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
+      <a href="/account/password" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}" data-guide="account">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
       <form method="post" action="/logout">
         {{ csrf() }}
         <button type="submit" class="nav-link w-full">{{ icon("logout") }}<span>{{ _("nav.logout") }}</span></button>
