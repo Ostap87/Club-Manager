@@ -137,7 +137,6 @@ SHOTS: tuple[Shot, ...] = (
     Shot("teams-print", "/teams/{team}/print"),
     Shot("reports-builder", "/reports"),
     Shot("sharing-form", "/sharing/new"),
-    Shot("sharing-list", "/sharing"),
     Shot("exchange-export", "/exchange/export"),
     Shot("contacts-list", "/helpers"),
     Shot("contacts-access", "/helpers/access", phone=True),
@@ -146,12 +145,17 @@ SHOTS: tuple[Shot, ...] = (
     Shot("my-data-form", "/my/edit?a={child}", role="cabinet", phone=True),
     Shot("my-messages-thread", "/my/messages", role="cabinet"),
     Shot("cabinet-accounts-access", "/athletes/{child}/account"),
-    Shot("messages-thread", "/messages"),
+    Shot("messages-thread", "/messages/{child}"),
     Shot("notifications-inbox", "/notifications"),
     Shot("mail-inbox", "/mail"),
-    Shot("telegram-conversation", "/telegram"),
+    Shot(
+        "telegram-conversation",
+        "/telegram",
+        steps=(("click", "[data-tg-conversations] li a"),),
+        clip="main .grid:has([data-tg-conversations])",
+    ),
     Shot("storage-disk", "/admin/storage"),
-    Shot("cloud-copies-areas", "/admin/cloud"),
+    Shot("cloud-copies-areas", "/admin/cloud", clip="form[action='/admin/cloud/settings']"),
 )
 
 
@@ -310,7 +314,16 @@ def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
         page.fill("[name=phone]", "+380501234567")
         page.locator("main form button").last.click()
         page.wait_for_load_state("networkidle")
+        # ... and asks the club a question, which the staff answer.
+        page.goto(f"/my/messages?a={ids['child']}")
+        page.fill("#m-body", "Добрий день. Чи буде тренування в суботу?")
+        page.locator("[data-message-form] button").last.click()
+        page.wait_for_load_state("networkidle")
         cabinet.close()
+        admin.goto(f"/messages/{ids['child']}")
+        admin.fill("#m-body", "Добрий день. Так, у суботу о 10:00, як завжди.")
+        admin.locator("[data-message-form] button").last.click()
+        admin.wait_for_load_state("networkidle")
     context.close()
 
 
