@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     app_name: str | None = None
     # How long an invitation link works.
     invite_hours: int = 72
+    # Password reset by e-mail: how long a link works, and how many links one account and
+    # one network address may ask for in an hour (beyond that nothing is sent).
+    password_reset_minutes: int = Field(default=30, ge=5, le=1440)
+    password_reset_per_account: int = Field(default=3, ge=1)
+    password_reset_per_ip: int = Field(default=10, ge=1)
     # The address people open the application at (https://club.example.com). Used in
     # links given to other people; empty: the address of the current request.
     public_url: str | None = None

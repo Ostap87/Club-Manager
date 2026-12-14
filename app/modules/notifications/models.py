@@ -6,7 +6,18 @@ from __future__ import annotations
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel, IdMixin, TimestampMixin, utcnow
@@ -162,3 +173,26 @@ class NotificationState(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(String(200))
+
+
+class ClubMail(BusinessModel, Base):
+    """The club's outgoing mail, entered once on Settings -> "Пошта клубу" (one row per
+    club). The password (usually an app password) is stored sealed with a key derived
+    from the application secret (:mod:`.crypto`) and never shown, returned or audited.
+    ``SCM_NOTIFY_SMTP_*`` in the environment, when set, wins over this row."""
+
+    __tablename__ = "club_mail"
+    __table_args__ = (UniqueConstraint("club_id", name="uq_club_mail_club_id"),)
+    __audit_exclude__ = frozenset({"password_sealed"})
+
+    preset: Mapped[str] = mapped_column(String(16), default="gmail")
+    host: Mapped[str] = mapped_column(String(200))
+    port: Mapped[int] = mapped_column(Integer, default=587)
+    security: Mapped[str] = mapped_column(String(16), default="starttls")
+    address: Mapped[str] = mapped_column(String(254))
+    username: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    password_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Length of the stored password, for "saved · N characters" (never its characters).
+    password_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sender_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)

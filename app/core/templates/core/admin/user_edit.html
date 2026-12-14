@@ -21,6 +21,8 @@
       <p class="font-mono text-sm">{{ u.username }}</p>
     </div>
     {{ input("display_name", _("admin.users.name"), u.display_name, errors=errors, required=True, maxlength=200) }}
+    {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint"), maxlength=254) }}
+    <input type="hidden" name="email_field" value="1">
     <div>
       <label class="label" for="f-role">{{ _("admin.users.role") }}</label>
       {% if row.role.value not in roles %}

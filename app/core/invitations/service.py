@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.core.admin.service import MANAGEABLE_ROLES, USERNAME_ALLOWED, PermissionMatrixService
 from app.core.audit.service import bind_actor, record
+from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import AuthService, hash_token, normalize_username
 from app.core.config import Settings
@@ -327,6 +328,7 @@ class InvitationService:
         password: str,
         ip: str,
         user_agent: str = "",
+        email: str | None = None,
     ) -> tuple[User, str]:
         """Create the account, apply what the administrator chose and sign the person
         in. Returns the user and the session token."""
@@ -336,6 +338,11 @@ class InvitationService:
         uname = normalize_username(username)
         name = " ".join(display_name.split())
         errors = self._account_errors(uname, name, password)
+        try:
+            address = normalize_email(email)
+        except InvalidEmail:
+            errors["email"] = "auth.email.invalid"
+            address = None
         if errors:
             raise ValidationFailed(errors)
         inviter = self.inviter(inv)
@@ -368,6 +375,7 @@ class InvitationService:
             password_hash=hash_password(password),
             must_change_password=False,
             created_by=inv.created_by,
+            email=address,
         )
         # The audit names the person who joined, from their own account row on.
         joined = Actor(user.id, name, inv.club_id, role, ip=ip)

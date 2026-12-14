@@ -9,10 +9,15 @@ medal congratulations) to:
   their Telegram account.
 - **e-mail**: club addresses, extra addresses in a rule, and users who chose e-mail.
 
-Telegram and e-mail need server settings. They are environment variables only
-(`SCM_NOTIFY_*`, in `.env` or the container environment). They are never stored in the
-database, shown in the UI or written to the logs. Which chats and addresses receive what
-is club data, set up in the UI by an admin.
+Telegram needs a server setting: the bot token is an environment variable only
+(`SCM_NOTIFY_*`, in `.env` or the container environment), never stored in the database,
+shown in the UI or written to the logs. E-mail is set up either by an administrator on
+Settings -> "Зв'язок" -> "Пошта клубу" (`/admin/club-mail`; the password is stored
+encrypted with a key derived from the application secret and is never shown again) or
+with `SCM_NOTIFY_SMTP_*` in the environment, which then wins and makes the page
+read-only. The same mail sends the core's own letters (password reset, through the
+`core.mailer` extension point). Which chats and addresses receive what is club data, set
+up in the UI by an admin.
 
 ## How sending works
 
@@ -122,6 +127,16 @@ A bot can only write to people who started it, so this step is required for pers
 messages.
 
 ## E-mail (SMTP)
+
+The simplest way: Settings -> "Зв'язок" -> "Пошта клубу". Choose the provider (Gmail
+fills `smtp.gmail.com`, port 587, STARTTLS), type the club's address, the app password
+and a sender name, save, then "Надіслати пробний лист" (it goes to your own account
+address, set on "Пароль і безпека"). In dry run the page says so and writes to the log.
+The password is never shown again; leave the field empty to keep it. After a restore
+without the original `data/.secret_key` the stored password cannot be read: type it
+again.
+
+The environment variables below do the same for the whole server and win over the page:
 
 ```env
 SCM_NOTIFY_SMTP_HOST=smtp.example.org

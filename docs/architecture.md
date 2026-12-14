@@ -147,6 +147,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
+| `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and

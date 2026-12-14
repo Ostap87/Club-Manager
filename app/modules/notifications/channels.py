@@ -8,19 +8,16 @@ contain the bot token, the SMTP password or the message content.
 
 from __future__ import annotations
 
-import contextlib
 import logging
-import smtplib
-import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
-from email.message import EmailMessage
 from typing import Any, Protocol
 
 import httpx
 from sqlalchemy.orm import Session
 
 from app.modules.notifications.models import Notification
+from app.modules.notifications.outgoing import SmtpConfig, SmtpFactory, env_config, send_mail
 from app.modules.notifications.settings import NotifySettings
 
 log = logging.getLogger("scm.notifications")
@@ -170,67 +167,50 @@ class TelegramChannel:
 
 # ---- e-mail ---------------------------------------------------------------------------------
 
-SmtpFactory = Callable[[NotifySettings], Any]
-
-
-def _default_smtp(s: NotifySettings) -> Any:
-    assert s.smtp_host is not None
-    if s.smtp_tls == "ssl":
-        return smtplib.SMTP_SSL(
-            s.smtp_host, s.smtp_port, timeout=s.smtp_timeout, context=ssl.create_default_context()
-        )
-    smtp = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout)
-    if s.smtp_tls == "starttls":
-        smtp.starttls(context=ssl.create_default_context())
-    return smtp
+ConfigLookup = Callable[[str], SmtpConfig | None]  # club id -> settings in effect
 
 
 class EmailChannel:
-    """SMTP with STARTTLS (default), implicit TLS (port 465) or plain (local relay)."""
+    """SMTP with STARTTLS (default), implicit TLS (port 465) or plain (local relay).
+
+    The settings of each message's club come from ``configs`` (the server's
+    ``SCM_NOTIFY_SMTP_*`` or the club's page, see :mod:`.outgoing`); without it, from the
+    environment only."""
 
     name = "email"
 
-    def __init__(self, settings: NotifySettings, smtp_factory: SmtpFactory | None = None) -> None:
+    def __init__(
+        self,
+        settings: NotifySettings,
+        smtp_factory: SmtpFactory | None = None,
+        configs: ConfigLookup | None = None,
+    ) -> None:
         self._s = settings
-        self._factory = smtp_factory or _default_smtp
+        self._factory = smtp_factory
+        self._configs = configs
 
     @property
     def configured(self) -> bool:
         return self._s.smtp_configured
 
     def send(self, message: OutgoingMessage) -> DeliveryResult:
-        s = self._s
-        if not s.smtp_configured:
+        config = self._configs(message.club_id) if self._configs else env_config(self._s)
+        if config is None:
             return DeliveryResult.failed(
-                "SMTP is not configured (SCM_NOTIFY_SMTP_HOST, SCM_NOTIFY_SMTP_FROM)"
+                "SMTP is not configured (Settings -> club mail, or SCM_NOTIFY_SMTP_HOST "
+                "and SCM_NOTIFY_SMTP_FROM)"
             )
-        mail = EmailMessage()
-        mail["Subject"] = message.title
-        mail["From"] = s.smtp_from
-        mail["To"] = message.to
         body = message.body
         if message.link:
             body += f"\n\n{message.link_label}: {message.link}"
-        mail.set_content(body)
-        try:
-            smtp = self._factory(s)
-            try:
-                if s.smtp_user:
-                    password = s.smtp_password.get_secret_value() if s.smtp_password else ""
-                    smtp.login(s.smtp_user, password)
-                smtp.send_message(mail)
-            finally:
-                with contextlib.suppress(smtplib.SMTPException, OSError):
-                    smtp.quit()
-        except smtplib.SMTPRecipientsRefused:
+        error = send_mail(config, message.to, message.title, body, self._factory)
+        if error is None:
+            return DeliveryResult.success()
+        if error == "recipient":
             return DeliveryResult.failed("SMTP: recipient refused", retry=False)
-        except smtplib.SMTPAuthenticationError as e:
-            return DeliveryResult.failed(f"SMTP authentication failed ({e.smtp_code})")
-        except smtplib.SMTPResponseException as e:
-            return DeliveryResult.failed(f"SMTP error {e.smtp_code}")
-        except (smtplib.SMTPException, OSError) as e:
-            return DeliveryResult.failed(f"SMTP server is unreachable ({type(e).__name__})")
-        return DeliveryResult.success()
+        if error.startswith("auth"):
+            return DeliveryResult.failed(f"SMTP authentication failed {error[5:]}".strip())
+        return DeliveryResult.failed(f"SMTP {error}")
 
 
 # ---- log and in-app -------------------------------------------------------------------------

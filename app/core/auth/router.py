@@ -21,6 +21,9 @@ from app.core.auth.deps import (
     safe_next,
     set_session_cookie,
 )
+from app.core.auth.reset import PasswordResetService
+from app.core.auth.reset_router import api as reset_api
+from app.core.auth.reset_router import web as reset_web
 from app.core.auth.schemas import ClubOut, LoginIn, MeOut, PasswordChangeIn, SessionOut
 from app.core.auth.service import AuthError, AuthService, ResolvedSession, describe_user_agent
 from app.core.auth.twofactor_router import AnyAuth, pending_target
@@ -71,7 +74,12 @@ def login_page(
         return RedirectResponse(f"/login/2fa?next={quote(safe_next(next))}", status_code=303)
     if target is not None:
         return RedirectResponse(target, status_code=303)
-    return page.render("core/login.html", next=safe_next(next), error=None)
+    return page.render(
+        "core/login.html",
+        next=safe_next(next),
+        error=None,
+        reset_available=PasswordResetService(page.db, page.settings).available(),
+    )
 
 
 @web.post("/login")
@@ -93,6 +101,7 @@ def login_submit(
             next=safe_next(next),
             error=e.key,
             username=username,
+            reset_available=PasswordResetService(db, settings).available(),
         )
     response = redirect(_after_password(safe_next(next), db, token, settings), htmx=page.is_htmx)
     set_session_cookie(response, token, settings)
@@ -107,13 +116,23 @@ def logout(request: Request, db: DbSession, settings: SettingsDep, actor: ActorD
     return response
 
 
-def _password_page(
-    page: Page, db: Session, settings: Settings, auth: ResolvedSession, errors: list[str]
+def password_page_response(
+    page: Page,
+    db: Session,
+    settings: Settings,
+    auth: ResolvedSession,
+    errors: list[str],
+    *,
+    email_errors: dict[str, str] | None = None,
+    email_value: str | None = None,
 ) -> Response:
     return page.render(
         "core/password.html",
-        status_code=400 if errors else 200,
+        status_code=400 if errors or email_errors else 200,
         errors=errors,
+        email_errors=email_errors or {},
+        email_value=(auth.user.email or "") if email_value is None else email_value,
+        reset_available=PasswordResetService(db, settings).available(),
         sessions=AuthService(db, settings).sessions(auth.user.id),
         current_session=auth.session.id,
         device=describe_user_agent,
@@ -124,7 +143,7 @@ def _password_page(
 def password_page(
     page: PageDep, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
 ) -> Response:
-    return _password_page(page, db, settings, auth, [])
+    return password_page_response(page, db, settings, auth, [])
 
 
 @web.post("/account/password")
@@ -146,7 +165,7 @@ def password_submit(
             auth.user, current_password, new_password, keep_session=auth.session.id
         )
     if errors:
-        return _password_page(page, db, settings, auth, errors)
+        return password_page_response(page, db, settings, auth, errors)
     return redirect("/", flash=("success", "auth.password.changed"))
 
 
@@ -179,6 +198,7 @@ def _me(db: Session, auth: Auth, actor: ActorDep, perms: Perms) -> MeOut:
         id=auth.user.id,
         username=auth.user.username,
         display_name=auth.user.display_name,
+        email=auth.user.email,
         role=auth.role.value,
         club=ClubOut(id=club.id, name=club.name),
         must_change_password=auth.user.must_change_password,
@@ -276,3 +296,5 @@ def api_session_revoke(
 # 2FA routes live in their own module; mounting them here keeps main.py unchanged.
 web.include_router(twofactor_web)
 api.include_router(twofactor_api)
+web.include_router(reset_web)
+api.include_router(reset_api)

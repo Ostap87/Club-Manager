@@ -21,7 +21,7 @@ from app.core.models import Invitation
 LINK_COOKIE = "scm_invite_link"
 LINK_COOKIE_PATH = "/admin/users"
 LINK_COOKIE_SECONDS = 600
-_TOKEN_IN_PATH = re.compile(r"(/invite/)[^/?#\s\"]+")
+_TOKEN_IN_PATH = re.compile(r"(/invite/|/password/reset/)[^/?#\s\"]+")
 
 
 def _local(host: str) -> bool:
@@ -85,8 +85,9 @@ def stashed_link(
 
 
 class MaskInviteToken(logging.Filter):
-    """``GET /invite/<token>`` in the access log becomes ``GET /invite/***``: the token
-    works until it is used, and logs are read by more people than invitations."""
+    """``GET /invite/<token>`` in the access log becomes ``GET /invite/***`` (the same for
+    ``/password/reset/<token>``): the token works until it is used, and logs are read by
+    more people than invitations."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):

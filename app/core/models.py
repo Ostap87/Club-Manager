@@ -53,6 +53,9 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
 
     username: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(200))
+    # The account's own address: password reset and (later) the cabinet's reminders.
+    # Lower-cased; not unique, a coach who is also a parent may use it on two accounts.
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_superadmin: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -151,6 +154,30 @@ class LoginAttempt(IdMixin, Base):
     ip: Mapped[str] = mapped_column(String(64))
     success: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PasswordReset(IdMixin, Base):
+    """A request for a password reset link (see ``app.core.auth.reset``).
+
+    Every request leaves a row, also when no account matched (``user_id`` empty, no
+    token): the rows are what the hourly limits per account and per address count. Only
+    the SHA-256 of a token is stored; a token works once, for a limited time."""
+
+    __tablename__ = "password_reset"
+    __table_args__ = (
+        Index("ix_password_reset_user_created", "user_id", "created_at"),
+        Index("ix_password_reset_ip_created", "ip", "created_at"),
+    )
+
+    user_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), nullable=True
+    )
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    ip: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class PermissionGrant(IdMixin, Base):

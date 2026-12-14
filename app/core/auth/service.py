@@ -8,7 +8,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -21,7 +21,7 @@ from app.core.auth.passwords import (
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
-from app.core.models import LoginAttempt, Role, User, UserSession
+from app.core.models import LoginAttempt, PasswordReset, Role, User, UserSession
 
 # A session waiting for the TOTP code expires after this many minutes.
 PENDING_MINUTES = 5
@@ -242,6 +242,30 @@ class AuthService:
             stmt = stmt.where(UserSession.id != except_session)
         self.db.execute(stmt)
 
+    def cancel_resets(self, user_id: str) -> None:
+        """Password reset links of the account that still wait stop working. Called on
+        every change of a credential (password, address, a temporary password, the
+        account deactivated or deleted), so a link asked for before cannot undo it."""
+        self.db.execute(
+            update(PasswordReset)
+            .where(
+                PasswordReset.user_id == user_id,
+                PasswordReset.token_hash.is_not(None),
+                PasswordReset.used_at.is_(None),
+                PasswordReset.cancelled_at.is_(None),
+            )
+            .values(cancelled_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+
+    def clear_lockout(self, username: str) -> None:
+        """The lockout after wrong passwords ends for this login."""
+        self.db.execute(
+            delete(LoginAttempt).where(
+                LoginAttempt.username == username, LoginAttempt.success.is_(False)
+            )
+        )
+
     # ---- the user's own sessions ("signed in on these devices") -------------------------
     def sessions(self, user_id: str) -> list[UserSession]:
         """Full (not pending) sessions that have not expired, most recently used first."""
@@ -298,6 +322,7 @@ class AuthService:
         user.must_change_password = False
         record(self.db, "password_change", "user", user.id)
         self.revoke_all(user.id, except_session=keep_session)
+        self.cancel_resets(user.id)
         self.db.commit()
         return []
 

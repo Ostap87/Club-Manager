@@ -26,6 +26,9 @@
       <div>
         <label class="label" for="f-password">{{ _("auth.login.password") }}</label>
         <input class="input" id="f-password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+        {% if reset_available %}
+        <p class="mt-2 text-right text-sm"><a href="/password/forgot" class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" data-forgot-link>{{ _("auth.reset.forgot_link") }}</a></p>
+        {% endif %}
       </div>
       <button type="submit" class="btn btn-primary w-full">{{ _("auth.login.submit") }}</button>
     </form>

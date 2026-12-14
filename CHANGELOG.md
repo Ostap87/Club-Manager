@@ -24,6 +24,21 @@ All notable changes to Sport Club Manager. The format follows
   zoom); the filters of the athlete list fold into one line with the number of active
   filters (it and "reset" now follow the filters without a reload); the athlete profile starts with a compact photo and the main actions; export,
   import and printing are left to the desktop.
+- Password reset by e-mail: "Забули пароль?" on the sign-in page sends a one-time link
+  (30 minutes, single use, a newer request cancels the older one; at most 3 requests
+  per account and 10 per network address in an hour) to the account's address; the
+  same neutral answer whether an account matched or not. A reset signs the account out
+  everywhere, clears the login lockout, keeps 2FA on and is audited. Accounts get an
+  e-mail address (`user.email`, core migration `core_0009`, table `password_reset`),
+  set by the person (with the current password), by an administrator or when an
+  invitation is accepted. The club's outgoing mail is entered once in Settings ->
+  "Пошта клубу" (`/admin/club-mail`, table `club_mail`, migration
+  `notifications_0002`; the app password is write-only and encrypted); reminders use
+  it too, `SCM_NOTIFY_SMTP_*` still wins. New extension point `core.mailer`, new
+  settings `SCM_PASSWORD_RESET_MINUTES`, `SCM_PASSWORD_RESET_PER_ACCOUNT`,
+  `SCM_PASSWORD_RESET_PER_IP`; the feature needs `SCM_PUBLIC_URL`. CLI
+  `reset-password --username NAME`. API `POST /api/v1/auth/password/forgot|reset`,
+  `PUT /api/v1/auth/email`, `GET|PUT /api/v1/notifications/club-mail`.
 - Attendance from a phone: the marking page lists the trainings of the day by the
   schedule as one-tap shortcuts (with the count once marked); on a narrow screen the
   choice folds into one line, rows are large with full names, long lists get a search

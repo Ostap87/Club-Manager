@@ -22,6 +22,7 @@
   <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.form_hint") }}</p>
   {{ input("display_name", _("invite.display_name"), form.display_name, errors=errors, required=True, autocomplete="name", hint=_("invite.display_name_hint"), maxlength=200) }}
   {{ input("username", _("auth.login.username"), form.username, errors=errors, required=True, autocomplete="username", hint=_("admin.users.username_hint"), maxlength=64) }}
+  {{ input("email", _("invite.email"), form.email, type="email", errors=errors, autocomplete="email", hint=_("invite.email_hint"), maxlength=254) }}
   {{ input("password", _("auth.login.password"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024, rules=True) }}
   {{ input("password2", _("invite.password2"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024) }}
   <button type="submit" class="btn btn-primary w-full">{{ _("invite.submit") }}</button>

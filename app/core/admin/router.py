@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.core import ui
 from app.core.admin import backups
@@ -20,6 +21,7 @@ from app.core.admin.service import (
     ValidationFailed,
 )
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.config import Settings
 from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
 from app.core.models import Role
@@ -155,13 +157,21 @@ def user_update(
     db: DbSession,
     settings: SettingsDep,
     actor: AdminActor,
+    tasks: BackgroundTasks,
     display_name: Annotated[str, Form(max_length=200)] = "",
     role: Annotated[str, Form()] = "",
     is_active: Annotated[bool, Form()] = False,
+    email: Annotated[str, Form(max_length=300)] = "",
+    email_field: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     svc = UserAdminService(db, actor, settings)
     try:
+        # The address is checked first and saved in the same commit as the rest: a
+        # mistyped address changes nothing. A form without the address field (the page
+        # marks it with "email_field") keeps the address; an empty field removes it.
+        old = svc.set_email(user_id, email, commit=False) if email_field else None
         svc.update(user_id, display_name=display_name, role=role, is_active=is_active)
+        _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
@@ -176,6 +186,25 @@ def user_update(
             session_count=svc.session_count(user_id),
         )
     return redirect("/admin/users", flash=("success", "common.saved"))
+
+
+def _tell_old_address(
+    db: Session,
+    settings: Settings,
+    tasks: BackgroundTasks,
+    svc: UserAdminService,
+    user_id: str,
+    old: str | None,
+) -> None:
+    """The account's address changed: tell the previous one, when mail is set up."""
+    if not old:
+        return
+    from app.core.auth.reset import PasswordResetService, email_changed_letter, send_letters
+
+    if PasswordResetService(db, settings).available():
+        user = svc.get(user_id).user
+        letter = email_changed_letter(db, settings, user, old, svc.club_id)
+        tasks.add_task(send_letters, [letter], settings)
 
 
 @web.post("/users/{user_id}/password")
@@ -409,6 +438,7 @@ class UserOut(BaseModel):
     id: str
     username: str
     display_name: str
+    email: str | None = None
     role: str
     is_active: bool
     is_superadmin: bool
@@ -427,6 +457,8 @@ class UserUpdateIn(BaseModel):
     display_name: str = Field(max_length=200)
     role: str
     is_active: bool
+    # Left out: the address stays as it is. Empty or null: no address.
+    email: str | None = Field(default=None, max_length=300)
 
 
 class PasswordResetIn(BaseModel):
@@ -463,6 +495,7 @@ def _user_out(row: Any) -> UserOut:
         id=u.id,
         username=u.username,
         display_name=u.display_name,
+        email=u.email,
         role=row.role.value,
         is_active=u.is_active,
         is_superadmin=u.is_superadmin,
@@ -500,11 +533,20 @@ def api_user_create(
 
 @api.patch("/users/{user_id}", response_model=UserOut)
 def api_user_update(
-    user_id: str, body: UserUpdateIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str,
+    body: UserUpdateIn,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    tasks: BackgroundTasks,
 ) -> UserOut:
     svc = UserAdminService(db, actor, settings)
     try:
-        svc.update(user_id, **body.model_dump())
+        old = None
+        if "email" in body.model_fields_set:
+            old = svc.set_email(user_id, body.email, commit=False)
+        svc.update(user_id, **body.model_dump(exclude={"email"}))
+        _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
