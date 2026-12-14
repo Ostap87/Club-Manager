@@ -8,6 +8,11 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Training plans: "План тижня" (`/schedule/plans`) holds what each group works on in a
+  week, a theme and the details. The theme shows in the cells of the schedule and the
+  plan on the group's page; an empty week can be continued from the group's latest
+  earlier plan. New permission resource `training.plan` (none / read / write); API
+  `/api/v1/plans`, `/api/v1/groups/{id}/plan`.
 - Groups and a weekly schedule (module `groups`): training groups with a member club, an
   optional discipline, the coach who leads them, a colour, their athletes and weekly
   hours (day, start, end, place, first day). "Розклад" (`/schedule`) shows the week with every

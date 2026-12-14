@@ -1,0 +1,205 @@
+"""Plans of the week ("/schedule/plans") and their API."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Request
+from fastapi.responses import Response
+
+from app.core.auth.deps import ClubCtx, DbSession, Perms
+from app.core.errors import ValidationFailed
+from app.core.tenancy import NotFound
+from app.core.web.templating import PageDep, redirect
+from app.modules.groups.models import TrainingGroup, TrainingPlan
+from app.modules.groups.plans import PLAN, PlanService
+from app.modules.groups.schemas import PlanIn, PlanOut
+from app.modules.groups.service import GROUP, monday_of, slot_summary
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["groups"])
+
+
+def _day(raw: str | None) -> date | None:
+    try:
+        return date.fromisoformat(raw or "")
+    except ValueError:
+        return None
+
+
+def _require(perms: Any, action: str = "read") -> None:
+    """Plans belong to groups: both are needed to read, the plan level to write."""
+    perms.require(f"{GROUP}.read")
+    perms.require(f"{PLAN}.{action}")
+
+
+def _page(
+    page: Any,
+    svc: PlanService,
+    monday: date,
+    club: str,
+    mine: str,
+    errors: dict[str, str] | None = None,
+    failed: tuple[str, dict[str, str]] | None = None,
+) -> Response:
+    today = date.today()
+    club_id = club if club in {c.id for c in svc.groups.clubs()} else ""
+    leads = svc.groups.leads_any()
+    only_mine = leads and mine == "1"
+    groups = svc.groups.groups(member_club_id=club_id, mine=only_mine)
+    slots = svc.groups.slots(groups, today)
+    query = "".join(
+        f"&{k}={v}" for k, v in (("club", club_id), ("mine", "1" if only_mine else "")) if v
+    )
+    return page.render(  # type: ignore[no-any-return]
+        "groups/plans.html",
+        status_code=422 if errors else 200,
+        groups=groups,
+        plans=svc.for_week(monday, groups),
+        earlier=svc.earlier(monday, groups) if svc.can_write() else {},
+        summary={g.id: slot_summary(s for s in slots if s.group_id == g.id) for g in groups},
+        coaches={u.id: u for u in svc.groups.coaches()},
+        club_labels={c.id: c.label for c in svc.groups.clubs()} if not club_id else {},
+        monday=monday,
+        sunday=monday + timedelta(days=6),
+        prev=(monday - timedelta(days=7)).isoformat(),
+        next=(monday + timedelta(days=7)).isoformat(),
+        this_week=monday == monday_of(today),
+        base="/schedule/plans",
+        clubs=list(svc.groups.clubs()),
+        club_id=club_id,
+        leads=leads,
+        mine=only_mine,
+        query=query,
+        can_write=svc.can_write(),
+        errors=errors or {},
+        failed=failed,
+    )
+
+
+@web.get("/schedule/plans")
+def plans_page(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    week: str = "",
+    club: str = "",
+    mine: str = "",
+) -> Response:
+    _require(perms)
+    svc = PlanService(db, ctx, perms)
+    return _page(page, svc, monday_of(_day(week) or date.today()), club, mine)
+
+
+def _back(group: TrainingGroup, monday: date, form: Any) -> str:
+    query = {"week": monday.isoformat()}
+    query.update({k: str(form.get(k)) for k in ("club", "mine") if form.get(k)})
+    return f"/schedule/plans?{urlencode(query)}#plan-{group.id}"
+
+
+@web.post("/schedule/plans/{group_id}")
+async def plan_save(
+    group_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    _require(perms, "update")
+    svc = PlanService(db, ctx, perms)
+    group = svc.groups.get(group_id)
+    form = await request.form()
+    monday = monday_of(_day(str(form.get("week") or "")) or date.today())
+    raw = {k: str(form.get(k) or "") for k in ("theme", "content")}
+    try:
+        svc.save(group, monday, raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        club, mine = str(form.get("club") or ""), str(form.get("mine") or "")
+        return _page(page, svc, monday, club, mine, exc.errors, (group.id, raw))
+    db.commit()
+    return redirect(_back(group, monday, form), flash=("success", "groups.plan.flash.saved"))
+
+
+@web.post("/schedule/plans/{group_id}/copy")
+async def plan_copy(
+    group_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    _require(perms, "update")
+    svc = PlanService(db, ctx, perms)
+    group = svc.groups.get(group_id)
+    form = await request.form()
+    monday = monday_of(_day(str(form.get("week") or "")) or date.today())
+    try:
+        svc.copy_earlier(group, monday)
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(
+            _back(group, monday, form), flash=("error", next(iter(exc.errors.values())))
+        )
+    db.commit()
+    return redirect(_back(group, monday, form), flash=("success", "groups.plan.flash.copied"))
+
+
+# ---- API ------------------------------------------------------------------------------
+
+
+def _out(group: TrainingGroup, plan: TrainingPlan) -> PlanOut:
+    return PlanOut(
+        group_id=group.id,
+        group_name=group.name,
+        week_start=plan.week_start,
+        theme=plan.theme,
+        content=plan.content,
+    )
+
+
+@api.get("/plans", response_model=list[PlanOut])
+def api_plans(
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    week: date | None = None,
+    club: str = "",
+    mine: bool = False,
+) -> list[PlanOut]:
+    """What the groups work on in one week. ``week``: any date of that week, default:
+    today; ``club``: a member club id; ``mine``: only the groups the caller leads.
+    Groups without a plan are left out."""
+    _require(perms)
+    svc = PlanService(db, ctx, perms)
+    club_id = club if club in {c.id for c in svc.groups.clubs()} else ""
+    groups = svc.groups.groups(member_club_id=club_id, mine=mine)
+    plans = svc.for_week(monday_of(week or date.today()), groups)
+    return [_out(g, plans[g.id]) for g in groups if g.id in plans]
+
+
+@api.get("/groups/{group_id}/plan", response_model=PlanOut)
+def api_plan(
+    group_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, week: date | None = None
+) -> PlanOut:
+    _require(perms)
+    svc = PlanService(db, ctx, perms)
+    group = svc.groups.get(group_id)
+    plan = svc.get(group, week or date.today())
+    if plan is None:
+        raise NotFound(f"TrainingPlan {group_id}")
+    return _out(group, plan)
+
+
+@api.put("/groups/{group_id}/plan", response_model=PlanOut)
+def api_plan_save(
+    group_id: str, body: PlanIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> PlanOut:
+    """Write the plan of the week of ``week`` (default: this week). An empty theme and
+    empty details clear it."""
+    _require(perms, "update")
+    svc = PlanService(db, ctx, perms)
+    group = svc.groups.get(group_id)
+    monday = monday_of(body.week or date.today())
+    plan = svc.save(group, monday, body.model_dump(exclude={"week"}))
+    db.commit()
+    if plan is None:
+        return PlanOut(
+            group_id=group.id, group_name=group.name, week_start=monday, theme="", content=None
+        )
+    return _out(group, plan)

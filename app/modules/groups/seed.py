@@ -17,7 +17,12 @@ from app.modules.athletes.models import (
     MemberClub,
     member_club_coach,
 )
-from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSlot
+from app.modules.groups.models import (
+    TrainingGroup,
+    TrainingGroupMember,
+    TrainingPlan,
+    TrainingSlot,
+)
 
 # name, colour, ages (from, to), has a discipline, weekdays, start, end
 DEMO = (
@@ -26,6 +31,23 @@ DEMO = (
     ("Дорослі", "indigo", (16, 200), True, (2, 4), "19:00", "20:30"),
 )
 SATURDAY = (6, "11:00", "12:30")  # one more training of the adults
+# What each group works on this week: a theme and the details.
+PLANS = (
+    (
+        "Страховки та перекати",
+        "Розминка з іграми.\nСтраховка назад і на бік.\nБоротьба за хват у парах.",
+    ),
+    (
+        "Проходи в ноги",
+        "Вхід в одну ногу з різних стійок.\nЗахист: спрол.\nСпаринги із завданням: 3 х 3 хв.",
+    ),
+    (
+        "Проходи гарду",
+        "Пн/Вт: торреадор і перехід у бічний контроль.\n"
+        "Ср/Чт: прохід на колінах, захист від трикутника.\n"
+        "Сб: позиційні спаринги з гарду.",
+    ),
+)
 PLACES = ("Зал 1", "Зал 2")
 
 
@@ -79,6 +101,16 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             )
             db.add(group)
             db.flush()
+            theme, content = PLANS[i % len(PLANS)]
+            db.add(
+                TrainingPlan(
+                    club_id=ctx.club_id,
+                    group_id=group.id,
+                    week_start=today - timedelta(days=today.isoweekday() - 1),
+                    theme=theme,
+                    content=content,
+                )
+            )
             slots = [(d, start, end) for d in days]
             if i == len(DEMO) - 1:
                 slots.append(SATURDAY)

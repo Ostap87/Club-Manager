@@ -73,6 +73,7 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   files and backups in Google Drive (below).
 - **Groups and schedule:** training groups ("Діти 7–10") with their athletes, coach and
   weekly hours; the week view opens the attendance sheet with the list of that group.
+  A plan of the week says what each group works on.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -389,6 +390,13 @@ training is taken off the schedule from today on (past weeks keep it), a group t
 longer meets is switched off and its attendance records stay. An athlete who moves to
 another member club is no longer counted in the group. The athlete profile lists the groups
 the athlete trains in.
+
+"План тижня" (`/schedule/plans`) says what each group works on in a week: a theme in a
+few words and the details (techniques, drills, tasks for sparring). The theme shows in
+every cell of the schedule and the whole plan on the group's page. "Продовжити план"
+starts an empty week from the group's latest earlier plan; emptying both fields clears
+the week. Permission resource `training.plan` (none / read / write), on top of access
+to groups. API: `GET /api/v1/plans`, `GET` and `PUT /api/v1/groups/{id}/plan`.
 
 Permission resource `training.group` (none / read / write; nothing to propose): a coach
 sees the groups of the member clubs they are assigned to. Marking still needs the

@@ -16,6 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.groups.models import TrainingGroup, TrainingSlot
+from app.modules.groups.plans import PlanService
 from app.modules.groups.schemas import (
     GroupIn,
     GroupOut,
@@ -84,6 +85,8 @@ def schedule_page(
         prev=(monday - timedelta(days=7)).isoformat(),
         next=(monday + timedelta(days=7)).isoformat(),
         this_week=monday == monday_of(today),
+        base="/schedule",
+        themes=PlanService(db, ctx, perms).themes(monday, svc.groups()),
         today=today,
         clubs=list(svc.clubs()),
         club_id=club_id,
@@ -185,8 +188,12 @@ def _group_page(
     slot: dict[str, Any],
 ) -> Response:
     can_write = svc.can_write()
+    plans = PlanService(svc.session, svc.ctx, svc.perms)
     return page.render(  # type: ignore[no-any-return]
         "groups/group.html",
+        show_plan=plans.can_read(),
+        plan=plans.get(group, date.today()) if plans.can_read() else None,
+        monday=monday_of(date.today()),
         status_code=422 if errors else 200,
         group=group,
         member_club=next((c for c in svc.clubs() if c.id == group.member_club_id), None),
