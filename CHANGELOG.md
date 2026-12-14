@@ -8,6 +8,15 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- User manual in Ukrainian inside the application ("Довідка", `/help`): what the program
+  is and how to start, a chapter with steps, examples and pictures for every section
+  (44 chapters), a search, and the whole manual on one page for printing or saving as PDF
+  (`/help/print`). Readers get the chapters of their role (administrator, coach, athlete
+  or parent) and of the sections they can use; the "?" button of a page opens the chapter
+  about that page. Chapters are Markdown files next to the code
+  (`app/core/help/content/uk/`, `app/modules/<module>/help/uk/`), rendered by a small
+  renderer that escapes everything and supports no HTML; pictures are made by
+  `scripts/manual_shots.py` from demo data. API `/api/v1/help`. See `docs/manual.md`.
 - The application on a phone (PWA): a web manifest (`/manifest.webmanifest`), icons and
   a service worker (`/sw.js`) let Android and iOS put the club on the home screen and
   open it full screen. The worker keeps only the files of the interface on the device

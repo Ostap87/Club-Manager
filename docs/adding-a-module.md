@@ -360,6 +360,14 @@ label used inside the group, and `role_order=(("coach", 5),)` moves the entry fo
 role. On a phone the first four entries of the menu also make the bar at the bottom of
 the screen, so the order decides what a role has under the thumb.
 
+## A chapter of the user manual
+
+A module explains itself: put a Markdown file into `app/modules/<name>/help/uk/`
+(`30-injuries.md` is the chapter `/help/injuries`) and it is in "Довідка", for the readers
+its header names, for as long as the module is on and the reader can use it. Give it
+`paths: /injuries`, and the "?" button of your pages opens it. Format, writing rules and
+pictures: [manual.md](manual.md). `tests/unit/test_manual.py` checks every chapter.
+
 ## Profile tab and dashboard default
 
 `ProfileSection(..., tab="health")` puts the section on one of the tabs of the athlete

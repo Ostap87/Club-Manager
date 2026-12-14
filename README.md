@@ -95,6 +95,10 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   tabs for all coaches or for one coach (below).
 - **Hints:** short guided tours of the main pages for a new user (skippable, per role)
   and a "?" button that shows them again; empty lists say what to do next.
+- **User manual:** "Довідка" inside the application, in Ukrainian: what the program is,
+  every section with steps, examples and pictures, a search, and the whole of it on one
+  page for printing or saving as PDF. Each reader gets the chapters of their role and of
+  the sections they can use. See [User manual](#user-manual).
 - **Phones:** installs on the home screen of an Android phone or an iPhone (PWA) and has
   a layout for a narrow screen: a bar at the bottom, finger-sized controls, folded
   filters. See [On a phone](#on-a-phone).
@@ -208,6 +212,28 @@ last three months (count, %, per-month bars); reports get "visits in 30 days", "
 visit" and a "no visits for N days" filter. Coaches with *propose* mark today directly,
 while edits of past sessions go to the admin as change requests. API:
 `/api/v1/attendance`.
+
+## User manual
+
+"Довідка" (`/help`, at the bottom of the menu for every role) is the manual for the people
+who use the application: administrators, coaches, athletes and parents.
+
+- **Contents and search.** Chapters are grouped the way the menu is; the search box finds
+  a chapter by any word of its text.
+- **The right chapters for the reader.** A coach does not get the chapters about access
+  rights and backups; a parent gets only what concerns the personal cabinet. A chapter
+  about a module disappears when the module is switched off for the club or the role,
+  hidden from the person, or when the person has no access to its section.
+- **From the page to its chapter.** The "?" button of a page has "Довідка про цю
+  сторінку", which opens the chapter that explains that page.
+- **On paper.** "Друк або PDF" (`/help/print`) shows everything the reader may see on one
+  page; the browser's print dialog prints it or saves a PDF.
+- API: `GET /api/v1/help`, `GET /api/v1/help/{slug}` (Markdown and HTML of a chapter).
+
+The chapters are Markdown files next to the code they describe
+(`app/core/help/content/uk/`, `app/modules/<module>/help/uk/`), the pictures are made by
+`scripts/manual_shots.py` from demo data. How to write and check a chapter:
+[docs/manual.md](docs/manual.md).
 
 ## On a phone
 
