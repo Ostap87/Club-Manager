@@ -90,6 +90,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Messages:** a thread between the club and each personal cabinet (a parent writes,
   the coaches of that athlete answer) and announcements for a training group, a member
   club or everybody.
+- **Video lessons:** links to videos on YouTube or Google Drive, put into sections and
+  addressed to all cabinets, a member club or a training group; a cabinet marks a lesson
+  as watched, the staff sees how many did.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -681,6 +684,47 @@ that coach: the pages, the block on the athlete's profile and the notices. The
 `portal`); API: `/api/v1/messages/threads`, `/api/v1/messages/threads/{athlete_id}`,
 `/api/v1/messages/announcements`, `/api/v1/messages/audiences`,
 `/api/v1/my/athletes/{id}/messages`, `/api/v1/my/athletes/{id}/announcements`.
+
+## Video lessons
+
+"Відеоуроки" is a library of links to training videos, so an athlete can open what the
+group works on now. A lesson is a **link**, nothing is uploaded to the club's disk.
+
+**Links.** Only `https` links to YouTube (`youtube.com`, `www.youtube.com`,
+`m.youtube.com`, `youtu.be`) and Google Drive (`drive.google.com`, `docs.google.com`) are
+accepted; the host is compared exactly, a link with a user name, a password or another
+port is refused. The link is kept in one form (the video, playlist, file or folder id,
+plus a YouTube start time); tracking parameters are dropped. A link opens in a new tab
+(`rel="noopener noreferrer"`); the pages embed no player and load no thumbnails, so the
+Content Security Policy is unchanged and nothing is loaded from Google until the person
+clicks. Upload a video to YouTube as "Не для всіх" (unlisted) or share a Drive file with
+"Усі, хто має посилання", otherwise athletes see "no access".
+
+**The library** (`/lessons`, group "Спортсмени"): lessons by section with a search,
+level, duration and "Переглянули: N". Sections ("Розминка", "Захисти", "Проходи в ноги")
+are created, renamed, ordered and taken off on the same page. "Додати кілька" takes one
+lesson per line, `Назва | посилання | розділ`, shows what will be created and what is
+refused and why, and creates only after "Створити"; a new section is created on the way.
+A lesson or a section is taken off ("Зняти") instead of deleted; an administrator can
+delete.
+
+**Who sees a lesson.** Each lesson is for all cabinets (administrators only), a member
+club, or a training group (while the groups module is on). A coach adds and changes
+lessons for the member clubs and groups the coach works with. The cabinet page
+"Відеоуроки" (`/my/lessons`) lists the lessons for the chosen athlete by section, with a
+search; the cabinet's home shows a card with the three newest.
+
+**"Переглянуто".** A person marks a lesson as watched for one of their athletes; the mark
+is kept per account and athlete (table `lesson_view`) and can be taken back. The staff
+sees only the number of athletes who watched a lesson, not who.
+
+Permission resource `lesson`: read shows the library, write manages it. Switching the
+module off for the role "Спортсмен або батьки" hides it from the cabinets, and so does
+switching the personal cabinets off. Module `lessons` (needs `athletes`, `portal`); API:
+`/api/v1/lessons` (with `?inactive=true`), `/api/v1/lessons/{id}`,
+`/api/v1/lessons/bulk?dry_run=true`, `/api/v1/lessons/audiences`,
+`/api/v1/lesson-sections`, `/api/v1/my/athletes/{id}/lessons`,
+`/api/v1/my/athletes/{id}/lessons/{lesson_id}/watched` (PUT / DELETE).
 
 ## Injuries and restrictions
 
