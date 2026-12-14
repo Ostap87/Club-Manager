@@ -40,7 +40,7 @@ def test_document_reencodes_images_and_rejects_other_types() -> None:
         document(b"MZ\x90\x00not a document at all" * 10)
 
 
-def _big(fmt: str, w: int, h: int) -> bytes:
+def _big(fmt: str, w: int, h: int, *, progressive: bool = False) -> bytes:
     """Left half black, right half white."""
     img = Image.new("L", (w, h), 0)
     img.paste(255, (w // 2, 0, w, h))
@@ -48,7 +48,7 @@ def _big(fmt: str, w: int, h: int) -> bytes:
     if fmt == "PNG":
         img.save(out, fmt, compress_level=1)
     else:
-        img.save(out, fmt, quality=60)
+        img.save(out, fmt, quality=60, progressive=progressive)
     return out.getvalue()
 
 
@@ -87,8 +87,40 @@ def test_large_jpeg_is_decoded_smaller_and_the_crop_follows() -> None:
     assert ext == "jpg" and max(Image.open(io.BytesIO(scan)).size) == 2400
 
 
-def test_long_jpeg_that_cannot_be_decoded_smaller_is_refused() -> None:
-    data = _big("JPEG", 21000, 2000)  # 42 megapixels, short side under the draft size
+def test_jpeg_that_cannot_be_decoded_smaller_is_refused() -> None:
+    long = _big("JPEG", 21000, 2000)  # 42 megapixels, short side under the draft size
+    # A progressive JPEG is held in memory whole, whatever size comes out.
+    progressive = _big("JPEG", 8160, 6120, progressive=True)
+    for data in (long, progressive):
+        with pytest.raises(ValidationFailed) as e:
+            square_photo(data)
+        assert e.value.errors == {"photo": "error.upload.too_many_pixels"}
+
+
+def test_picture_under_the_limit_is_decoded_whole_and_absurd_crops_are_clamped() -> None:
+    data = _big("JPEG", 6000, 5000)  # 30 megapixels: could be halved, but is not
+    img, scale = images._open(data, "photo")
+    assert scale == 1.0 and img.size == (6000, 5000)
+    # A tight crop keeps its detail: 1000 pixels of the file make the 800 of the photo.
+    tight = square_photo(data, crop=CropBox(x=4000, y=0, size=1000))
+    assert Image.open(io.BytesIO(tight.full)).size == (800, 800)
+    # Numbers no picture has do not break the arithmetic.
+    for crop in (CropBox(10**400, 0, 100), CropBox(0, 10**400, 100), CropBox(0, 0, 10**400)):
+        assert Image.open(io.BytesIO(square_photo(data, crop=crop, size=64).full)).size == (64, 64)
+
+
+def test_png_with_an_oversized_text_chunk_is_not_an_image() -> None:
+    import zlib
+    from struct import pack
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return pack(">I", len(body)) + kind + body + pack(">I", zlib.crc32(kind + body))
+
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(out, "PNG")
+    png = out.getvalue()
+    bomb = chunk(b"zTXt", b"note\x00\x00" + zlib.compress(b"A" * 2_000_000))
+    data = png[:33] + bomb + png[33:]  # right after the header chunk
     with pytest.raises(ValidationFailed) as e:
-        square_photo(data)
-    assert e.value.errors == {"photo": "error.upload.too_many_pixels"}
+        document(data)
+    assert e.value.errors == {"file": "error.upload.not_image"}

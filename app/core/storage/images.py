@@ -4,11 +4,13 @@ Every image is decoded and re-encoded by Pillow: this strips EXIF/GPS metadata,
 neutralises polyglot files and normalises orientation. Type detection uses magic bytes
 (``filetype``), never the client-provided name or content type.
 
-No more than ``MAX_PIXELS`` are ever decoded, and that is checked from the file's header,
-before the pixels are read: a picture of a few kilobytes can unpack into gigabytes. A
-large JPEG (a 50-megapixel phone photo) is decoded at a half, a quarter or an eighth of
-its size, which is all a profile photo or a scan needs; anything still over the limit is
-refused with a message of its own.
+No more than ``MAX_PIXELS`` are decoded, and that is checked from the file's header,
+before the pixels are read: a picture of a few kilobytes can unpack into gigabytes. One
+exception is made for what phones produce: a baseline JPEG of up to twice the limit (a
+50-megapixel photo) is decoded at half its size, which is all a profile photo or a scan
+needs. A progressive JPEG gets no such favour (its decoder keeps the whole picture in
+memory whatever the output size), nor does a picture too narrow to be halved. What is
+over the limit is refused with a message of its own.
 """
 
 from __future__ import annotations
@@ -28,8 +30,13 @@ MAX_PIXELS = 40_000_000
 # A JPEG is not decoded smaller than this on its short side.
 DRAFT_SIDE = 2400
 
-# Pillow itself refuses a header of more than twice this.
+# The largest crop coordinate worth looking at; far above any picture that is accepted.
+MAX_COORDINATE = 1 << 24
+
+# Pillow itself refuses a header of more than twice this. Between the limit and twice the
+# limit it only warns; ``_open`` does that check, so the warning is noise.
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,25 +67,25 @@ def check_size(data: bytes, max_mb: int, field: str = "file") -> None:
 
 
 def _open(data: bytes, field: str) -> tuple[Image.Image, float]:
-    """The picture as RGB, and how much smaller than the file it was decoded (1.0 or
-    0.5, 0.25, 0.125 for a large JPEG): coordinates given for the file are multiplied
-    by it."""
+    """The picture as RGB, and how much smaller than the file it was decoded (1.0, or 0.5
+    for a JPEG over the limit): coordinates given for the file are multiplied by it."""
     if sniff(data) not in IMAGE_TYPES:
         raise ValidationFailed({field: "error.upload.not_image"})
     try:
-        with warnings.catch_warnings():
-            # Between the limit and twice the limit Pillow only warns; the check is below.
-            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-            src = Image.open(io.BytesIO(data))
+        src = Image.open(io.BytesIO(data))
         width = src.width
-        src.draft(None, (DRAFT_SIDE, DRAFT_SIDE))  # JPEG only; others stay as they are
+        if width * src.height > MAX_PIXELS and not src.info.get("progressive"):
+            # JPEG only (others stay as they are). A picture under the limit is never
+            # decoded smaller: a tight crop of it would lose detail for nothing.
+            src.draft(None, (DRAFT_SIDE, DRAFT_SIDE))
         if src.width * src.height > MAX_PIXELS:
             raise ValidationFailed({field: "error.upload.too_many_pixels"})
         scale = src.width / width if width else 1.0
         src.load()
     except Image.DecompressionBombError as e:
         raise ValidationFailed({field: "error.upload.too_many_pixels"}) from e
-    except (UnidentifiedImageError, OSError) as e:
+    except (UnidentifiedImageError, OSError, ValueError) as e:
+        # ValueError: Pillow's own limits on the text and colour-profile chunks of a PNG.
         raise ValidationFailed({field: "error.upload.not_image"}) from e
     img: Image.Image = ImageOps.exif_transpose(src) or src
     if img.mode not in ("RGB", "L"):
@@ -110,9 +117,11 @@ def square_photo(
     w, h = img.size
     if crop is not None and crop.size > 0:
         # The box is in the pixels of the file; a large JPEG was decoded smaller.
-        side = max(1, min(round(crop.size * scale), w, h))
-        x = min(max(0, round(crop.x * scale)), w - side)
-        y = min(max(0, round(crop.y * scale)), h - side)
+        # Clamped first: the numbers come from the client and may be absurdly large.
+        box = [min(max(0, v), MAX_COORDINATE) for v in (crop.x, crop.y, crop.size)]
+        side = max(1, min(round(box[2] * scale), w, h))
+        x = min(round(box[0] * scale), w - side)
+        y = min(round(box[1] * scale), h - side)
         img = img.crop((x, y, x + side, y + side))
     else:
         side = min(w, h)
