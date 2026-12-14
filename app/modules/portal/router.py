@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import get_translator
 from app.core.invitations.links import forget_link, invite_link, stash_link, stashed_link
 from app.core.invitations.service import InvitationService
 from app.core.models import Invitation, Role
@@ -21,6 +22,7 @@ from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.domain import age_on, format_phone
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.selfedit import SELF_FIELDS
 from app.modules.portal.schemas import (
     AccountOut,
     CandidateOut,
@@ -29,6 +31,8 @@ from app.modules.portal.schemas import (
     LinkIn,
     LinkOut,
     MyAthleteOut,
+    OwnChangeOut,
+    OwnDataIn,
     WaitingOut,
 )
 from app.modules.portal.service import (
@@ -86,8 +90,56 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
         phone=format_phone(athlete.phone),
         emergency_phone=format_phone(athlete.emergency_phone),
         cards=svc.cards(athlete, today),
+        requests=svc.requests(athlete, page.t),
         today=today,
     )
+
+
+@web.get("/my/edit")
+def cabinet_edit(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    svc = PortalService(db, ctx)
+    current = svc.my_athlete(a, date.today())
+    return page.render(
+        "portal/edit.html",
+        athlete=current.athlete,
+        current=current,
+        v=svc.edit_values(current.athlete),
+        errors={},
+    )
+
+
+@web.post("/my/edit")
+async def cabinet_edit_save(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, a: str = ""
+) -> Response:
+    """Nothing changes yet: the edit goes to a coach or an administrator."""
+    svc = PortalService(db, ctx)
+    today = date.today()
+    current = svc.my_athlete(a, today)
+    form = await request.form()
+    raw = {f: str(form.get(f) or "") for f in SELF_FIELDS if f in form}
+    try:
+        made = svc.propose(current.athlete, raw, today)
+    except ValidationFailed as exc:
+        db.rollback()
+        return page.render(
+            "portal/edit.html",
+            status_code=422,
+            athlete=current.athlete,
+            current=current,
+            v=raw,
+            errors=exc.errors,
+        )
+    db.commit()
+    flash = ("success", "portal.flash.sent") if made else ("info", "portal.flash.nothing")
+    return redirect(f"/my?a={current.athlete.id}", flash=flash)
+
+
+@web.post("/my/changes/{change_id}/withdraw")
+def cabinet_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+    cr = PortalService(db, ctx).withdraw(change_id, date.today())
+    db.commit()
+    return redirect(f"/my?a={cr.entity_id}", flash=("success", "changes.withdrawn"))
 
 
 @web.get("/my/photo/{athlete_id}")
@@ -291,6 +343,50 @@ def api_my_athletes(db: DbSession, ctx: ClubCtx) -> list[MyAthleteOut]:
     children of a parent. Empty for the staff."""
     today = date.today()
     return [_mine_out(m, today) for m in PortalService(db, ctx).mine(today)]
+
+
+def _own_change_out(cr: Any) -> OwnChangeOut:
+    return OwnChangeOut(
+        id=cr.id,
+        status=cr.status,
+        fields={f: (None if v is None else str(v)) for f, v in cr.payload.items()},
+        requested_at=cr.requested_at,
+        decided_at=cr.decided_at,
+        decision_note=cr.decision_note,
+    )
+
+
+@api.get("/my/athletes/{athlete_id}/changes", response_model=list[OwnChangeOut])
+def api_my_changes(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[OwnChangeOut]:
+    """The account's requests to change the athlete's data: those that wait and the
+    latest decided ones."""
+    svc = PortalService(db, ctx)
+    athlete = svc.my_athlete(athlete_id, date.today()).athlete
+    pending, done = svc.requests(athlete, get_translator("uk"))
+    return [_own_change_out(r.cr) for r in [*pending, *done]]
+
+
+@api.post("/my/athletes/{athlete_id}/changes", response_model=list[OwnChangeOut])
+def api_my_change(
+    athlete_id: str, body: OwnDataIn, db: DbSession, ctx: ClubCtx
+) -> list[OwnChangeOut]:
+    """Ask to change the own data. Nothing is changed until a coach or an administrator
+    approves; requests that waited before are replaced. Returns the new requests (one
+    per group of fields; empty when nothing differs from the record)."""
+    svc = PortalService(db, ctx)
+    today = date.today()
+    athlete = svc.my_athlete(athlete_id, today).athlete
+    made = svc.propose(athlete, body.model_dump(exclude_unset=True), today)
+    db.commit()
+    return [_own_change_out(cr) for cr in made]
+
+
+@api.delete("/my/changes/{change_id}", status_code=204)
+def api_my_change_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+    """Take a waiting request back."""
+    PortalService(db, ctx).withdraw(change_id, date.today())
+    db.commit()
+    return Response(status_code=204)
 
 
 def _waiting_out(svc: PortalService, settings: Any, inv: Invitation) -> WaitingOut:

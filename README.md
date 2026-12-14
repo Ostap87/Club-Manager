@@ -78,7 +78,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   requests to order an item for an athlete; no stock counting and no payments.
 - **Personal cabinet:** an athlete from 15, or a parent of a minor, gets an account by
   an invitation and sees their own data only: trainings and the plan of the week,
-  attendance, membership, belts, tournaments, medical certificate, insurance.
+  attendance, membership, belts, tournaments, medical certificate, insurance. They can
+  ask to change their name and contacts; a coach or an administrator confirms.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -487,9 +488,23 @@ are switched on: injuries and restrictions in force (without the coach's notes),
 athlete's groups with the hours and the plan of this week, attendance of the last three
 months, the current membership and what is left to pay, belts, ranks and titles, coming
 tournaments and results, the medical certificate, the insurance. A parent with several
-children switches between them at the top. Nothing can be edited there yet. Switching a
+children switches between them at the top. Switching a
 module off for the role "Спортсмен або батьки" ("Налаштування" → "Система" → "Модулі")
 takes its card away; switching the module "Особистий кабінет" off closes the cabinets.
+
+"Змінити дані" in the cabinet opens a form with the name, the phone, the e-mail, the
+address and the emergency contact. Nothing changes in the club's records when the form
+is sent: the edit becomes a request (one for the name, one for the contacts) that waits
+in "Запити на зміни". An administrator decides every request. A coach decides those he
+or she could have made directly: the athlete is in the coach's member clubs and the
+coach's level for those fields is "Редагування" ("Спортсмени: основні дані" for the
+name, "Спортсмени: контакти" for the rest); such a coach gets the "Запити на зміни"
+entry in the menu with a counter. Everybody who may decide a request is told about it
+on the channels they chose in "Сповіщення" (in the application, Telegram, e-mail). The
+cabinet lists the requests that wait and the latest decisions with the comment; a
+waiting request can be taken back, and sending the form again replaces it. The photo,
+the date of birth and everything else is changed by the staff. API:
+`/api/v1/my/athletes/{id}/changes` (GET, POST), `/api/v1/my/changes/{id}` (DELETE).
 
 Accounts of athletes are listed with the other users in "Налаштування" → "Користувачі"
 (deactivate, reset the password, delete); their role cannot be changed. Module
@@ -572,9 +587,9 @@ python scripts/tailwind.py watch
 
 Designed for, not built yet (details in [architecture.md](docs/architecture.md#phase-2-extension-points)):
 
-- **Athlete self-service:** the [personal cabinet](#personal-cabinet) is read-only; edits
-  of the own data will go through the same change-request flow, approved by a coach or
-  an administrator.
+- **Athlete self-service:** the [personal cabinet](#personal-cabinet) shows the own data
+  and sends edits of the name and contacts through the change-request flow. Still to
+  come: messages between the coach and the athlete, a phone layout.
 - **Telegram surveys:** reminders, conversations, posts and group commands already work
   (see [Telegram](#telegram)); a bot that collects answers (surveys, attendance
   confirmations) can use `/api/v1` and send edits through the change-request flow.

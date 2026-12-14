@@ -1,8 +1,10 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("nav.portal") }}{% endblock %}
 {% block heading %}{{ athlete.full_name }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("portal.lead.parent") if current.link.relation == "parent" else _("portal.lead.self") }}</p>{% endblock %}
+{% block actions %}<a class="btn btn-secondary" href="/my/edit?a={{ athlete.id }}" data-portal-edit>{{ icon("pencil", "size-4") }}{{ _("portal.edit") }}</a>{% endblock %}
 {% block content %}
 {% if mine|length > 1 %}
 <nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}" data-portal-switch>
@@ -35,6 +37,37 @@
     <p class="mt-5 text-xs text-ink-500 dark:text-ink-400">{{ _("portal.wrong_data") }}</p>
   </div>
 </section>
+
+{% set waiting, decided = requests %}
+{% if waiting or decided %}
+<section class="card mb-6 p-5" aria-labelledby="req-h" data-portal-requests>
+  <h2 id="req-h" class="card-title mb-3">{{ icon("inbox", "size-5") }}{{ _("portal.requests.title") }}</h2>
+  <ul class="grid gap-3 text-sm">
+    {% for r in waiting %}
+    <li class="flex flex-wrap items-start gap-3" data-portal-request="pending">
+      <span class="badge change-pending">{{ _("portal.requests.pending") }}</span>
+      <span class="min-w-0 flex-1">
+        {% for label, value in r.rows %}<span class="block"><span class="text-ink-500 dark:text-ink-400">{{ label }}:</span> {{ value }}</span>{% endfor %}
+        <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.requests.sent", when=fmt_dt(r.cr.requested_at)) }}</span>
+      </span>
+      <form method="post" action="/my/changes/{{ r.cr.id }}/withdraw" data-confirm="{{ _('changes.withdraw_confirm') }}">
+        {{ csrf() }}
+        <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("changes.withdraw") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+    {% for r in decided %}
+    <li class="flex flex-wrap items-start gap-3" data-portal-request="{{ r.cr.status }}">
+      <span class="badge change-{{ r.cr.status }}">{{ _("portal.requests." ~ r.cr.status) }}</span>
+      <span class="min-w-0 flex-1">
+        {% for label, value in r.rows %}<span class="block"><span class="text-ink-500 dark:text-ink-400">{{ label }}:</span> {{ value }}</span>{% endfor %}
+        <span class="block text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(r.cr.decided_at) }}{% if r.cr.decision_note %} · {{ r.cr.decision_note }}{% endif %}</span>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 {% if cards %}
 <div class="grid items-start gap-6 lg:grid-cols-2" data-portal-cards>

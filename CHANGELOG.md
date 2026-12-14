@@ -8,6 +8,23 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Own data in the personal cabinet: "Змінити дані" (`/my/edit`) lets an athlete or a
+  parent ask to change the name, phone, e-mail, address and emergency contact. The edit
+  becomes change requests (one per group of fields) and changes nothing until it is
+  approved. The cabinet shows the requests that wait and the latest decisions; a waiting
+  request can be taken back, and a new edit replaces it. API
+  `/api/v1/my/athletes/{id}/changes`, `/api/v1/my/changes/{id}`.
+- A coach can decide change requests: those that name a permission the coach holds
+  (`change_request.decide_permission`, migration `core_0008`) about records the handler
+  lets that coach decide (`ChangeHandler.decidable`). For edits from the cabinet it means
+  "Редагування" on the fields and an athlete of the coach's member clubs. Such a coach
+  sees "Запити на зміни" in the menu with a counter; `/changes` lists the own proposals
+  and the requests to decide.
+- Everybody who may decide a change request (administrators, and coaches as above) gets
+  a notification "Запит на зміну даних" on their chosen channels, also for proposals of
+  coaches.
+- A pending change request can be taken back by its author (`POST
+  /api/v1/changes/{id}/withdraw`, status `withdrawn`).
 - Personal cabinet (module `portal`): an athlete from 15, or a parent of an athlete
   under 18, gets an account by a one-time invitation created on the athlete's page
   ("Зв'язок" → "Особистий кабінет" → "Доступ до кабінету", `/athletes/{id}/account`).
@@ -165,6 +182,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- `POST /api/v1/changes/{id}/approve` and `/reject` answer 404 instead of 403 for a
+  request the user cannot see at all (somebody else's, not theirs to decide); 403 stays
+  for the own proposal.
 - Lists of "users of the club" that mean colleagues (recipients of reminders, coaches
   to assign, staff of a team, Telegram links, birthdays of users) contain administrators
   and coaches only; accounts of athletes and parents stay out.

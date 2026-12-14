@@ -1,0 +1,35 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input with context %}
+{% block title %}{{ _("portal.edit") }} · {{ athlete.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
+{% block heading %}{{ _("portal.edit") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("portal.edit.lead", name=athlete.full_name) }}</p>{% endblock %}
+{% block content %}
+<form method="post" action="/my/edit?a={{ athlete.id }}" class="grid max-w-3xl gap-6" data-portal-edit-form novalidate>
+  {{ csrf() }}
+  <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-name">
+    <h2 id="e-name" class="card-title sm:col-span-3">{{ icon("user", "size-5") }}{{ _("portal.edit.name") }}</h2>
+    {{ input("last_name", _("athletes.field.last_name"), v.get("last_name") or "", errors=errors, required=True, autocomplete="family-name", maxlength=100) }}
+    {{ input("first_name", _("athletes.field.first_name"), v.get("first_name") or "", errors=errors, required=True, autocomplete="given-name", maxlength=100) }}
+    {{ input("patronymic", _("athletes.field.patronymic"), v.get("patronymic") or "", errors=errors, autocomplete="additional-name", maxlength=100) }}
+  </section>
+  <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="e-contacts">
+    <h2 id="e-contacts" class="card-title sm:col-span-2">{{ icon("phone", "size-5") }}{{ _("portal.edit.contacts") }}</h2>
+    {{ input("phone", _("athletes.field.phone"), v.get("phone") or "", type="tel", errors=errors, autocomplete="tel", maxlength=32) }}
+    {{ input("email", _("athletes.field.email"), v.get("email") or "", type="email", errors=errors, autocomplete="email", maxlength=254) }}
+    <div class="sm:col-span-2">{{ input("address", _("athletes.field.address"), v.get("address") or "", errors=errors, autocomplete="street-address", maxlength=500) }}</div>
+  </section>
+  <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-emergency">
+    <h2 id="e-emergency" class="card-title sm:col-span-3">{{ icon("heart", "size-5") }}{{ _("portal.field.emergency") }}</h2>
+    {{ input("emergency_name", _("athletes.field.emergency_name"), v.get("emergency_name") or "", errors=errors, maxlength=200) }}
+    {{ input("emergency_relationship", _("athletes.field.emergency_relationship"), v.get("emergency_relationship") or "", errors=errors, maxlength=100) }}
+    {{ input("emergency_phone", _("athletes.field.emergency_phone"), v.get("emergency_phone") or "", type="tel", errors=errors, maxlength=32) }}
+  </section>
+  <div class="flex flex-wrap items-center gap-3">
+    <button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.edit.send") }}</button>
+    <a class="btn btn-ghost" href="/my?a={{ athlete.id }}">{{ _("common.cancel") }}</a>
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("portal.edit.note") }}</p>
+  </div>
+</form>
+{% endblock %}

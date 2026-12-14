@@ -272,7 +272,8 @@
   .badge-muted { @apply bg-black/5 text-ink-500 dark:bg-white/6 dark:text-ink-400; }
   .change-pending { @apply bg-amber-50 text-amber-800 ring-1 ring-amber-600/20 dark:bg-amber-500/15 dark:text-amber-300; }
   .change-approved { @apply bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15 dark:bg-emerald-500/15 dark:text-emerald-300; }
-  .change-rejected { @apply bg-rose-50 text-rose-700 ring-1 ring-rose-600/15 dark:bg-rose-500/15 dark:text-rose-300; }
+  .change-withdrawn { @apply bg-black/5 text-ink-500 dark:bg-white/6 dark:text-ink-400; }
+.change-rejected { @apply bg-rose-50 text-rose-700 ring-1 ring-rose-600/15 dark:bg-rose-500/15 dark:text-rose-300; }
 
   /* Coloured chips (disciplines, belts). Colour names are data (stored per discipline). */
   .chip {

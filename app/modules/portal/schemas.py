@@ -71,3 +71,29 @@ class InviteIn(BaseModel):
 class InvitationCreatedOut(WaitingOut):
     url: str
     local_only: bool
+
+
+class OwnChangeOut(BaseModel):
+    id: str
+    status: str = Field(description="pending | approved | rejected")
+    fields: dict[str, str | None] = Field(description="The values asked for, by field")
+    requested_at: datetime
+    decided_at: datetime | None
+    decision_note: str | None
+
+
+class OwnDataIn(BaseModel):
+    """The whole wish: every field given replaces what was asked before. Fields left
+    out stay as they are in the record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    last_name: str | None = None
+    first_name: str | None = None
+    patronymic: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    emergency_name: str | None = None
+    emergency_relationship: str | None = None
+    emergency_phone: str | None = None

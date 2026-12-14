@@ -53,11 +53,11 @@
 
 {% if v.cr.status != "pending" %}
 <div class="card mt-4 text-sm">
-  <p>{{ _("changes.decided_by", name=v.cr.decided_by_name or "—", when=fmt_dt(v.cr.decided_at)) }}</p>
+  <p>{{ _("changes.withdrawn_by" if v.cr.status == "withdrawn" else "changes.decided_by", name=v.cr.decided_by_name or "—", when=fmt_dt(v.cr.decided_at)) }}</p>
   {% if v.cr.decision_note %}<p class="mt-2 whitespace-pre-line text-ink-600 dark:text-ink-300">{{ v.cr.decision_note }}</p>{% endif %}
 </div>
-{% elif actor.is_admin %}
-<form method="post" class="card mt-4 grid gap-3" x-data>
+{% elif can_decide %}
+<form method="post" class="card mt-4 grid gap-3" x-data data-change-decide>
   {{ csrf() }}
   <label class="label" for="decision-note">{{ _("changes.note") }}</label>
   <textarea class="input" id="decision-note" name="note" rows="2" maxlength="2000"></textarea>
@@ -67,6 +67,14 @@
   </div>
 </form>
 {% else %}
-<p class="mt-4 text-sm text-ink-500 dark:text-ink-400">{{ _("changes.waiting") }}</p>
+<div class="mt-4 flex flex-wrap items-center gap-3">
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("changes.waiting") }}</p>
+  {% if can_withdraw %}
+  <form method="post" action="/changes/{{ v.cr.id }}/withdraw" class="ml-auto" data-confirm="{{ _('changes.withdraw_confirm') }}">
+    {{ csrf() }}
+    <button class="btn btn-secondary btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("changes.withdraw") }}</button>
+  </form>
+  {% endif %}
+</div>
 {% endif %}
 {% endblock %}

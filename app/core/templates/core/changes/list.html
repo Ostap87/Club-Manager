@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("changes.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") if admin_area else _("changes.mine") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") if admin_area else (_("changes.title") if decides else _("changes.mine")) }}{% endblock %}
 {% block content %}
 {% if admin_area %}{% include "core/admin/_tabs.html" %}{% endif %}
 

@@ -1,4 +1,5 @@
-"""Change request review: admin approves/rejects, coaches see their own proposals."""
+"""Change request review: administrators approve or reject, and so do coaches for the
+requests they may decide; everybody sees their own proposals."""
 
 from __future__ import annotations
 
@@ -45,11 +46,20 @@ def my_changes(
 ) -> Response:
     if ctx.actor.is_admin:
         return redirect("/admin/changes")
-    return _list_page(page, db, ctx, _status_param(status, None), p, False)
+    to_decide, _mine = ChangeRequestService(db, ctx).waiting()
+    # Somebody who has requests to decide lands on them, as an administrator does.
+    default = ChangeStatus.PENDING.value if to_decide else None
+    return _list_page(page, db, ctx, _status_param(status, default), p, False, bool(to_decide))
 
 
 def _list_page(
-    page: PageDep, db: DbSession, ctx: ClubCtx, status: str | None, p: int, admin: bool
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    status: str | None,
+    p: int,
+    admin: bool,
+    decides: bool = False,
 ) -> Response:
     svc = ChangeRequestService(db, ctx)
     rows, total = svc.list(status, page=p)
@@ -65,14 +75,27 @@ def _list_page(
         base=("/admin/changes" if admin else "/changes"),
         tab="changes",
         admin_area=admin,
+        decides=decides,
     )
 
 
 @web.get("/changes/{change_id}")
 def change_detail(change_id: str, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     svc = ChangeRequestService(db, ctx)
-    view = svc.view(svc.get(change_id), page.t)
-    return page.render("core/changes/detail.html", v=view, errors={})
+    cr = svc.get(change_id)
+    return page.render("core/changes/detail.html", **_detail(svc, cr, page.t), errors={})
+
+
+def _detail(svc: ChangeRequestService, cr: ChangeRequest, t: Any) -> dict[str, Any]:
+    return {
+        "v": svc.view(cr, t),
+        "can_decide": svc.can_decide(cr),
+        "can_withdraw": cr.requested_by == svc.ctx.actor.user_id,
+    }
+
+
+def _back(ctx: Any) -> str:
+    return "/admin/changes" if ctx.actor.is_admin else "/changes"
 
 
 @web.post("/changes/{change_id}/approve")
@@ -81,7 +104,6 @@ def change_approve(
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
-    actor: AdminActor,
     note: Annotated[str, Form(max_length=2000)] = "",
 ) -> Response:
     svc = ChangeRequestService(db, ctx)
@@ -89,9 +111,9 @@ def change_approve(
         svc.approve(change_id, note)
     except ValidationFailed as e:
         db.rollback()
-        view = svc.view(svc.get(change_id), page.t)
-        return page.render("core/changes/detail.html", status_code=400, v=view, errors=e.errors)
-    return redirect("/admin/changes", flash=("success", "changes.approved"))
+        detail = _detail(svc, svc.get(change_id), page.t)
+        return page.render("core/changes/detail.html", status_code=400, **detail, errors=e.errors)
+    return redirect(_back(ctx), flash=("success", "changes.approved"))
 
 
 @web.post("/changes/{change_id}/reject")
@@ -99,11 +121,17 @@ def change_reject(
     change_id: str,
     db: DbSession,
     ctx: ClubCtx,
-    actor: AdminActor,
     note: Annotated[str, Form(max_length=2000)] = "",
 ) -> Response:
     ChangeRequestService(db, ctx).reject(change_id, note)
-    return redirect("/admin/changes", flash=("success", "changes.rejected"))
+    return redirect(_back(ctx), flash=("success", "changes.rejected"))
+
+
+@web.post("/changes/{change_id}/withdraw")
+def change_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+    ChangeRequestService(db, ctx).withdraw(change_id)
+    db.commit()
+    return redirect(_back(ctx), flash=("success", "changes.withdrawn"))
 
 
 # ---- API --------------------------------------------------------------------------------
@@ -124,6 +152,9 @@ class ChangeOut(BaseModel):
     decided_by_name: str | None
     decided_at: datetime | None
     decision_note: str | None
+    decide_permission: str | None = Field(
+        None, description="A permission whose holders may decide it besides administrators"
+    )
 
 
 class DecisionIn(BaseModel):
@@ -142,7 +173,8 @@ def api_list(
     entity_id: str | None = None,
     page: int = Query(1, ge=1),
 ) -> list[ChangeOut]:
-    """Admins see every request in the club; other users only their own."""
+    """Admins see every request in the club; other users their own and those they may
+    decide."""
     rows, _ = ChangeRequestService(db, ctx).list(
         _status_param(status, None), page=page, entity_id=entity_id
     )
@@ -155,9 +187,8 @@ def api_get(change_id: str, db: DbSession, ctx: ClubCtx) -> ChangeOut:
 
 
 @api.post("/{change_id}/approve", response_model=ChangeOut)
-def api_approve(
-    change_id: str, body: DecisionIn, db: DbSession, ctx: ClubCtx, actor: AdminActor
-) -> ChangeOut:
+def api_approve(change_id: str, body: DecisionIn, db: DbSession, ctx: ClubCtx) -> ChangeOut:
+    """An administrator, or a coach who may decide this request (403 otherwise)."""
     try:
         return _out(ChangeRequestService(db, ctx).approve(change_id, body.note))
     except ValidationFailed as e:
@@ -166,7 +197,13 @@ def api_approve(
 
 
 @api.post("/{change_id}/reject", response_model=ChangeOut)
-def api_reject(
-    change_id: str, body: DecisionIn, db: DbSession, ctx: ClubCtx, actor: AdminActor
-) -> ChangeOut:
+def api_reject(change_id: str, body: DecisionIn, db: DbSession, ctx: ClubCtx) -> ChangeOut:
     return _out(ChangeRequestService(db, ctx).reject(change_id, body.note))
+
+
+@api.post("/{change_id}/withdraw", response_model=ChangeOut)
+def api_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> ChangeOut:
+    """Take the own pending request back."""
+    cr = ChangeRequestService(db, ctx).withdraw(change_id)
+    db.commit()
+    return _out(cr)

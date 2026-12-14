@@ -17,11 +17,13 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.context import Actor
+from app.core.changes.handlers import handlers as change_handlers
+from app.core.changes.service import deciders
+from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
-from app.core.models import Role, User, UserClub
+from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import member_club_coach
@@ -652,5 +654,51 @@ def on_result_added(
             path=f"/athletes/{athlete.id}",
         )
         n += queue_items(session, rule, [item], recipients_for(session, rule))
+    session.commit()
+    return n
+
+
+CHANGE_KIND = "change_request"
+
+
+def on_change_proposed(session: Session, club_id: str, change_id: str) -> int:
+    """A change request waits: tell everybody who may decide it (administrators, and the
+    coaches the request lets decide), on the channels each of them chose. It is a call
+    to act, not a reminder, so the choice of reminder kinds does not switch it off."""
+    if not enabled_for(session, club_id, {}):
+        return 0
+    cr = session.get(ChangeRequest, change_id)
+    if cr is None or cr.club_id != club_id or cr.status != ChangeStatus.PENDING.value:
+        return 0
+    handler = change_handlers.get(cr.entity_type)
+    if handler is None:
+        return 0
+    # The name of the record, as an administrator would see it.
+    whole_club = ClubContext(club_id, Actor(None, None, club_id, Role.ADMIN))
+    t = get_translator("uk")
+    rendered = render(
+        CHANGE_KIND,
+        title=handler.title(session, whole_club, cr),
+        what=t.gettext(handler.label_key),
+        fields=", ".join(t.gettext(handler.field_label_key(f)) for f in cr.payload),
+        name=cr.requested_by_name or "",
+    )
+    n = 0
+    for user_id in deciders(session, cr):
+        role = member_role(session, club_id, user_id)
+        if role is None:
+            continue
+        for channel, address in user_channels(pref_of(session, user_id)):
+            recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if queue(
+                session,
+                club_id=club_id,
+                kind=CHANGE_KIND,
+                recipient=recipient,
+                rendered=rendered,
+                key=dedup_key(CHANGE_KIND, cr.id, channel, recipient.address),
+                path=f"/changes/{cr.id}",
+            ):
+                n += 1
     session.commit()
     return n

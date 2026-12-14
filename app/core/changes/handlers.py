@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -61,10 +62,17 @@ class ChangeHandler(ABC):
 
     @abstractmethod
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        """Apply the payload as ``ctx.actor`` (an admin). Returns the entity id.
+        """Apply the payload as ``ctx.actor`` (who may decide it). Returns the entity id.
         Raise :class:`app.core.errors.ValidationFailed` when it no longer validates."""
 
     def url(self, cr: ChangeRequest) -> str | None:
+        return None
+
+    def decidable(self, session: Session, ctx: ClubContext) -> ColumnElement[bool] | None:
+        """Requests of this entity type a non-admin actor may decide, as a condition on
+        ``ChangeRequest`` (typically on ``entity_id``: the records of the coach's own
+        member clubs). The actor must also hold the request's ``decide_permission``.
+        None: only administrators decide."""
         return None
 
     def discard(  # noqa: B027 - optional hook
@@ -79,11 +87,11 @@ class HandlerRegistry:
 
     POINT = "change.handler"
 
+    def all(self) -> list[ChangeHandler]:
+        return [h for _m, h in registry.extensions(self.POINT) if isinstance(h, ChangeHandler)]
+
     def get(self, entity_type: str) -> ChangeHandler | None:
-        for _module, h in registry.extensions(self.POINT):
-            if isinstance(h, ChangeHandler) and h.entity_type == entity_type:
-                return h
-        return None
+        return next((h for h in self.all() if h.entity_type == entity_type), None)
 
 
 handlers = HandlerRegistry()

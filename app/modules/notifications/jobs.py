@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import date
 
+from app.core.changes.service import ChangeProposed
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.events.bus import bus
@@ -86,7 +87,14 @@ def _on_result_added(evt: object) -> None:
         )
 
 
+def _on_change_proposed(evt: ChangeProposed) -> None:
+    """A change request was filed -> tell those who may decide it."""
+    with get_db().session() as session:
+        delivery.on_change_proposed(session, evt.club_id, evt.change_id)
+
+
 def on_startup() -> None:
+    bus.subscribe(ChangeProposed, _on_change_proposed)
     if "competitions" in registry:
         from app.modules.competitions.service import ResultAdded
 

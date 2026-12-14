@@ -15,15 +15,15 @@ from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
+from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.i18n import Translator, get_translator
-from app.core.models import ChangeRequest, ChangeStatus, Club, Role
+from app.core.models import Club, Role
 from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
     AdminTab,
@@ -141,14 +141,10 @@ def nav_pins(request: Request) -> tuple[str, ...]:
 ADMIN_CHANGES = "/admin/changes"
 
 
-def _pending_changes(db: Session, actor: Actor) -> int:
-    stmt = select(func.count(ChangeRequest.id)).where(
-        ChangeRequest.club_id == actor.club_id,
-        ChangeRequest.status == ChangeStatus.PENDING.value,
-    )
-    if not actor.is_admin:
-        stmt = stmt.where(ChangeRequest.requested_by == actor.user_id)
-    return int(db.scalar(stmt) or 0)
+def _pending_changes(db: Session, actor: Actor) -> tuple[int, int]:
+    """Pending change requests: (waiting for the actor's decision, the actor's own)."""
+    assert actor.club_id is not None
+    return ChangeRequestService(db, ClubContext(club_id=actor.club_id, actor=actor)).waiting()
 
 
 def nav_active(path: str, href: str) -> bool:
@@ -200,16 +196,20 @@ def pinnable_hrefs(items: list[NavItem]) -> set[str]:
 
 
 def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEntry | None:
-    pending = _pending_changes(db, actor)
+    if actor.role == Role.ATHLETE:  # their requests are listed in the cabinet
+        return None
+    to_decide, mine = _pending_changes(db, actor)
     if actor.is_admin:
         # The administration itself is behind the gear (see ``settings_gear``); change
         # requests waiting for a decision still get a menu entry with the counter.
         on_page = path.startswith(ADMIN_CHANGES) or nav_active(path, "/changes")
-        if pending or on_page:
-            return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, pending)
-    elif pending or path.startswith("/changes"):
+        if to_decide or on_page:
+            return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, to_decide)
+    elif to_decide or mine or path.startswith("/changes"):
         on_page = path.startswith("/changes")
-        return NavEntry(t.gettext("nav.my_changes"), "/changes", "inbox", on_page, pending)
+        # A coach with requests to decide sees them named as the administrator does.
+        label = "nav.changes" if to_decide else "nav.my_changes"
+        return NavEntry(t.gettext(label), "/changes", "inbox", on_page, to_decide + mine)
     return None
 
 

@@ -224,8 +224,9 @@ flowchart TD
 * The admin sets one level per coach and resource (none / read / propose / write) in the
   permission matrix. Every change to the matrix is audited.
 * **Propose** stores a change request with a before/after diff. An admin approves or
-  rejects it in *Change requests*; approval is applied through the module's
-  `change.handler` and audited.
+  rejects it in *Change requests* (a coach may decide the edits athletes send from the
+  cabinet, see below); approval is applied through the module's `change.handler` and
+  audited.
 * Deletes are soft (`deleted_at`) and admin-only; restore and purge (hard delete, with
   confirmation) too. `TenantRepository` enforces this a second time.
 * Backups and backup downloads are super-admin only, because a backup holds every club.
@@ -254,6 +255,18 @@ created. The option also answers `usable(session, invitation)`: while the athlet
 gone or too old for the relation, the module is off, or the issuer could not issue the
 invitation today, the link counts as cancelled and no account is created.
 
+### Edits from the cabinet
+
+An athlete's account writes nothing. `athletes.selfedit` cleans the submitted fields and
+files change requests for the existing `athlete` handler, one per permission group, each
+naming `<group>.update` as its `decide_permission`. A request is decided by an
+administrator, or by a coach for whom both hold: the coach has that permission (so could
+have made the edit directly), and the handler's `decidable(session, ctx)` condition
+selects the request (for athletes: the record is in the coach's member clubs). Nobody
+decides their own request. `ChangeProposed` makes the notifications module tell everybody
+who may decide (`app.core.changes.service.deciders`). The author may withdraw a pending
+request; a new edit from the cabinet withdraws the earlier ones first.
+
 ## Audit log
 
 An SQLAlchemy `before_flush` hook records create / update / delete with field-level
@@ -279,7 +292,7 @@ this directory. See [deployment.md](deployment.md) and
 
 | Feature | What already exists |
 | --- | --- |
-| Athlete self-service | the personal cabinet (module `portal`, below) is read-only. Edits of the own data will be change requests through the existing flow, decided by a coach or an administrator. |
+| Athlete self-service | the personal cabinet (module `portal`, below) shows the own data; edits of the name and contacts are change requests, decided by a coach or an administrator. |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `SCM_DATABASE_URL`. Backups then use `pg_dump`. |

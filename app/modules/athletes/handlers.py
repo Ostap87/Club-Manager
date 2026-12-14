@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
@@ -16,6 +17,7 @@ from app.core.storage import current_storage
 from app.core.tenancy import NotFound
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import (
     AthleteRepository,
     AthleteService,
@@ -97,6 +99,15 @@ class AthleteChangeHandler(ChangeHandler):
 
     def url(self, cr: ChangeRequest) -> str | None:
         return f"/athletes/{cr.entity_id}" if cr.entity_id else None
+
+    def decidable(self, session: Session, ctx: ClubContext) -> ColumnElement[bool] | None:
+        """A coach may decide edits of athletes of their own member clubs (when they
+        also hold the permission the request names: write on those fields)."""
+        mine = scoped(
+            select(Athlete.id).where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None)),
+            ctx,
+        )
+        return and_(ChangeRequest.action == "update", ChangeRequest.entity_id.in_(mine))
 
     def discard(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> None:
         storage = current_storage()
