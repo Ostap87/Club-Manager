@@ -1,6 +1,6 @@
 {# Schedule / plans / groups switch. Needs: path, perms. #}
 {% set tab = "groups" if path.startswith("/schedule/groups") else ("plans" if path.startswith("/schedule/plans") else "schedule") %}
-<nav class="tabs mb-4" aria-label="{{ _('groups.tabs') }}">
+<nav class="tabs mb-4" aria-label="{{ _('groups.tabs') }}" data-guide="schedule-tabs">
   <a class="tab{% if tab == 'schedule' %} tab-active{% endif %}" href="/schedule"{% if tab == 'schedule' %} aria-current="page"{% endif %}>{{ _("groups.tab.schedule") }}</a>
   {% if perms.can_read("training.plan") %}
   <a class="tab{% if tab == 'plans' %} tab-active{% endif %}" href="/schedule/plans"{% if tab == 'plans' %} aria-current="page"{% endif %}>{{ _("groups.tab.plans") }}</a>

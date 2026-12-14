@@ -22,7 +22,13 @@
 <div class="card empty-state">
   {{ icon("users") }}
   <p>{{ _("athletes.list.empty_filtered") if (f.active_count or f.q) else _("athletes.list.empty") }}</p>
-  {% if can_create and not (f.active_count or f.q) and not f.deleted %}<a class="btn btn-primary mt-2" href="/athletes/new">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>{% endif %}
+  {% if can_create and not (f.active_count or f.q) and not f.deleted %}
+  <p class="text-sm">{{ _("athletes.list.empty_hint") }}</p>
+  <div class="mt-2 flex flex-wrap justify-center gap-2" data-empty-actions>
+    <a class="btn btn-primary" href="/athletes/new">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>
+    <a class="btn btn-secondary" href="/athletes/import">{{ icon("upload", "size-4") }}{{ _("athletes.import.button") }}</a>
+  </div>
+  {% endif %}
 </div>
 {% elif view == "table" %}
 <div class="card overflow-x-auto p-0">

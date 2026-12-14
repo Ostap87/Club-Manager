@@ -12,8 +12,8 @@
 <a class="btn btn-ghost" href="/athletes/csv" title="{{ _('athletes.csv.subtitle') }}">{{ icon("table", "size-4") }}{{ _("athletes.csv.selection") }}</a>
 {% endif %}
 {% if can_create and not f.deleted %}
-<a class="btn btn-secondary" href="/athletes/import">{{ icon("upload", "size-4") }}{{ _("athletes.import.button") }}</a>
-<a class="btn btn-primary" href="/athletes/new">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>
+<a class="btn btn-secondary" href="/athletes/import" data-guide="athletes-import">{{ icon("upload", "size-4") }}{{ _("athletes.import.button") }}</a>
+<a class="btn btn-primary" href="/athletes/new" data-guide="athletes-add">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -143,7 +143,7 @@
     <div class="flex flex-wrap items-center gap-3">
       <div class="relative min-w-[16rem] flex-1">
         <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-400">{{ icon("search", "size-4") }}</span>
-        <input id="q" class="input pl-9" type="search" name="q" value="{{ f.q }}" autocomplete="off"
+        <input id="q" data-guide="athletes-search" class="input pl-9" type="search" name="q" value="{{ f.q }}" autocomplete="off"
                placeholder="{{ _('athletes.search_placeholder') }}" aria-label="{{ _('athletes.search_placeholder') }}">
       </div>
       <label class="sr-only" for="sort">{{ _("athletes.sort.label") }}</label>
@@ -162,7 +162,7 @@
         {% endfor %}
       </div>
     </div>
-    <div id="results" class="transition-opacity [&.htmx-request]:opacity-50">
+    <div id="results" data-guide="athletes-results" class="transition-opacity [&.htmx-request]:opacity-50">
       {% include "athletes/_results.html" %}
     </div>
   </div>

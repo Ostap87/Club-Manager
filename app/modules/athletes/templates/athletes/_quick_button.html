@@ -1,5 +1,5 @@
 {# The search box in the top bar; static/js/app.js opens #quick-search (also Ctrl+K). #}
 {% from "core/partials/_icons.html" import icon %}
-<button type="button" class="quick-search-btn" data-quick-search-open aria-haspopup="dialog" aria-keyshortcuts="Control+K">
+<button type="button" class="quick-search-btn" data-quick-search-open data-guide="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
   {{ icon("search", "size-4") }}<span>{{ _("athletes.quick.open") }}</span><kbd class="quick-kbd" aria-hidden="true">{{ "Ctrl K" }}</kbd>
 </button>

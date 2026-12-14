@@ -4,7 +4,7 @@
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
 {% block actions %}
-{% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
+{% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary" data-guide="group-add">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 {% include "groups/_tabs.html" %}
@@ -20,7 +20,7 @@
   {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary mt-3">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}{% endif %}
 </div>
 {% else %}
-<ol class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" data-schedule>
+<ol class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" data-schedule data-guide="schedule-week">
   {% for d in days %}
   <li class="card p-3{% if d.day == today %} ring-2 ring-accent-500/60{% endif %}" data-day="{{ d.day.isoformat() }}"{% if d.day == today %} aria-current="date"{% endif %}>
     <h2 class="mb-2 flex items-baseline justify-between gap-2 px-1">

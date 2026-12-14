@@ -34,6 +34,7 @@ from app.modules.athletes.sharing import SHARE
 from app.modules.athletes.sharing_router import api as api_sharing
 from app.modules.athletes.sharing_router import web as web_sharing
 from app.modules.athletes.sheet import web as web_sheet
+from app.modules.athletes.tours import TOURS
 
 api_router = APIRouter()
 api_router.include_router(api_import)  # before /athletes/{id}
@@ -51,6 +52,7 @@ web_router.include_router(web_quick)  # before /athletes/{id}: owns /athletes/qu
 web_router.include_router(web)
 
 module = ModuleSpec(
+    tours=list(TOURS),
     name="athletes",
     label_key="module.athletes",
     package_dir=Path(__file__).parent,

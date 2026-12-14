@@ -8,6 +8,16 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Hints for new users: short guided tours of the home page (one for administrators, one
+  for coaches), the athletes, the tournaments, attendance, the schedule and the users
+  page. A tour starts by itself the first time its page is opened, can be skipped at any
+  step and is offered again by the new "?" button in the top bar, where a user can also
+  switch the automatic start off or show all tours again. `SCM_TOURS_AUTO=false`
+  switches the automatic start off for the installation. Modules declare tours in
+  `ModuleSpec.tours`.
+- Empty lists say what to do next: the athletes list offers adding and importing, the
+  tournaments, the training history, memberships and medical certificates offer their
+  first record, insurance and results say where records are entered.
 - Training plans: "План тижня" (`/schedule/plans`) holds what each group works on in a
   week, a theme and the details. The theme shows in the cells of the schedule and the
   plan on the group's page; an empty week can be continued from the group's latest

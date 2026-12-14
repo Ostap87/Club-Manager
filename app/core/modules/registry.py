@@ -138,6 +138,33 @@ class HomeFact:
     order: int = 100
 
 
+@dataclass(frozen=True)
+class TourStep:
+    """One hint of a guided tour. ``target``: the element it is about, named by its
+    ``data-guide`` attribute in the template (``data-guide="athletes-add"``); a step
+    whose element is not on the page for this user is left out. None: a card in the
+    middle of the page."""
+
+    title_key: str
+    text_key: str
+    target: str | None = None
+
+
+@dataclass(frozen=True)
+class Tour:
+    """A few hints shown one by one on the page ``path`` (exact match): by themselves
+    the first time a user opens it, and again from the help button. See app.core.tours."""
+
+    key: str  # "athletes.list"
+    path: str
+    title_key: str  # its name in the help dialog
+    steps: tuple[TourStep, ...]
+    roles: tuple[str, ...] = ()  # empty: every role
+    admin_only: bool = False
+    permission: str | None = None  # needed to be offered the tour
+    order: int = 100
+
+
 HOME_HEADER_EXTENSION_POINT = "home.header"
 
 
@@ -194,6 +221,7 @@ class ModuleSpec:
     widgets: list[DashboardWidget] = field(default_factory=list)
     home_actions: list[HomeAction] = field(default_factory=list)
     home_facts: list[HomeFact] = field(default_factory=list)
+    tours: list[Tour] = field(default_factory=list)
     admin_tabs: list[AdminTab] = field(default_factory=list)
     api_router: APIRouter | None = None
     web_router: APIRouter | None = None

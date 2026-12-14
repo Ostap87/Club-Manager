@@ -15,7 +15,7 @@
   {% endfor %}
 </nav>
 {% if ns.group is not none %}
-<nav class="subtabs mb-6" aria-label="{{ _(ns.group.label_key) }}" data-admin-tabs>
+<nav class="subtabs mb-6" aria-label="{{ _(ns.group.label_key) }}" data-admin-tabs data-guide="admin-tabs">
   {% for t in ns.group.tabs %}
   <a href="{{ t.href }}" class="subtab{% if ns.key == t.key %} subtab-active{% endif %}"{% if ns.key == t.key %} aria-current="page"{% endif %}>{{ icon(t.icon, "size-4") }}{{ _(t.label_key) }}</a>
   {% endfor %}

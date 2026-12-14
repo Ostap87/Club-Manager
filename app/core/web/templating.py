@@ -33,6 +33,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.rbac.service import PermissionService
+from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
 
 log = logging.getLogger("scm.web")
@@ -428,6 +429,10 @@ class Page:
             "fmt_date": self.fmt_date,
             "ui_hidden": frozenset(),
             "enabled_modules": frozenset(),
+            "tours": [],
+            "tour_auto": "",
+            "tours_off": False,
+            "show_help": False,
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
@@ -448,6 +453,17 @@ class Page:
                 open_groups=nav_open_groups(self.request),
                 pins=nav_pins(self.request),
             )
+            # Hints belong to whole pages of somebody who can already use the application
+            # (not to HTMX fragments, not while the password must be changed).
+            usable = not self.auth.user.must_change_password
+            if actor.club_id is not None and usable and not self.is_htmx:
+                ctx["show_help"] = True
+                found = page_tours(self.db, actor, perms, self.request.url.path)
+                state = tour_state(self.db, actor)
+                ctx["tours"] = found
+                ctx["tours_off"] = state.off
+                if self.settings.tours_auto and not state.off:
+                    ctx["tour_auto"] = next((t.key for t in found if t.key not in state.seen), "")
             ctx["gear"] = settings_gear(actor, self.t, self.request.url.path)
             ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
             if actor.is_admin and self.request.url.path.startswith("/admin"):

@@ -1,0 +1,64 @@
+{# Help: the "?" dialog with the tours of this page, and the data of those tours for
+   static/js/tours.js. Needs: tours, tour_auto, tours_off, path_qs.
+   The buttons of the dialog's forms submit by default (no type attribute), like those
+   of the confirm dialog: the last "button[type=submit]" of a page stays its own. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{# Back to this page without the "start the tour" parameter. #}
+{% set back = path if request.query_params.get("tour") else path_qs %}
+<dialog id="help-dialog" class="dialog" aria-labelledby="help-h" data-no-print>
+  <div class="flex items-center gap-3">
+    <h2 id="help-h" class="text-lg font-semibold">{{ _("help.title") }}</h2>
+    <form method="dialog" class="ml-auto"><button class="btn-icon" aria-label="{{ _('common.close') }}">{{ icon("x") }}</button></form>
+  </div>
+  <div class="mt-4 grid gap-2">
+    {% if tours %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("help.here") }}</p>
+    {% for t in tours %}
+    <button type="button" class="btn btn-secondary justify-start" data-tour-start="{{ t.key }}">{{ icon("sparkles", "size-4") }}{{ _(t.title_key) }}</button>
+    {% endfor %}
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("help.none_here") }}</p>
+    {% endif %}
+    {% if path != "/" %}<a class="btn btn-ghost justify-start" href="/?tour=1">{{ icon("home", "size-4") }}{{ _("help.welcome") }}</a>{% endif %}
+  </div>
+  {# Without the automatic start there is nothing to switch off or to show again. #}
+  {% if settings.tours_auto %}
+  <div class="mt-5 grid gap-2 border-t border-black/5 pt-4 dark:border-white/8">
+    <form method="post" action="/tours/auto">
+      {{ csrf() }}
+      <input type="hidden" name="next" value="{{ back }}">
+      <input type="hidden" name="on" value="{{ '1' if tours_off else '0' }}">
+      <button class="btn btn-ghost btn-sm" data-tours-toggle>{{ _("help.auto_on") if tours_off else _("help.auto_off") }}</button>
+    </form>
+    <form method="post" action="/tours/reset">
+      {{ csrf() }}
+      <input type="hidden" name="next" value="{{ back }}">
+      <button class="btn btn-ghost btn-sm" data-tours-reset>{{ _("help.reset") }}</button>
+    </form>
+  </div>
+  {% endif %}
+</dialog>
+{% if tours %}
+<div id="tour" hidden data-tour-auto="{{ tour_auto }}" data-no-print>
+  {{ csrf() }}
+  {% for t in tours %}
+  <ol data-tour="{{ t.key }}">
+    {% for s in t.steps %}<li data-target="{{ s.target or '' }}" data-title="{{ _(s.title_key) }}" data-text="{{ _(s.text_key) }}"></li>{% endfor %}
+  </ol>
+  {% endfor %}
+</div>
+<div id="tour-backdrop" class="tour-backdrop" hidden data-no-print></div>
+<div id="tour-ring" class="tour-ring" hidden aria-hidden="true" data-no-print></div>
+<section id="tour-pop" class="tour-pop" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" tabindex="-1" data-no-print>
+  <p class="text-xs tabular-nums text-ink-500 dark:text-ink-400" id="tour-count" data-template="{{ _('tour.count') }}"></p>
+  <h2 id="tour-title" class="mt-1 text-base font-semibold"></h2>
+  <p id="tour-text" class="mt-1 text-sm"></p>
+  <div class="mt-4 flex flex-wrap items-center gap-2">
+    <button type="button" class="btn btn-ghost btn-sm" data-tour-skip>{{ _("tour.skip") }}</button>
+    <span class="ml-auto"></span>
+    <button type="button" class="btn btn-secondary btn-sm" data-tour-back>{{ _("tour.back") }}</button>
+    <button type="button" class="btn btn-primary btn-sm" data-tour-next data-next="{{ _('tour.next') }}" data-done="{{ _('tour.done') }}"></button>
+  </div>
+</section>
+{% endif %}

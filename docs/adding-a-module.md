@@ -370,6 +370,15 @@ either as `count(session, ctx)` or as `items(session, ctx)` returning `(text, li
 pairs that are named under the number. A fact that is zero is not shown; both functions
 must scope by `ctx` (tenant and the coach's member clubs).
 
+`ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
+title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the
+exact page; `target` names the element a step is about by its `data-guide` attribute in
+the template (`data-guide="athletes-add"`); a step whose element is not on the page for
+this user is left out, and a step without a target is a card in the middle.
+`roles`, `admin_only` and `permission` limit who is offered the tour. It starts by
+itself once per user and stays in the "?" dialog. Keep the texts short and plain: they
+are shown as text, not HTML.
+
 `DashboardWidget(..., default_on=False)` keeps a widget off a new user's home page until
 the user switches it on in "Налаштувати головну". A widget with a `label_key` (or a
 `pick_label_key`, for admin-only widgets) appears in that list; one with neither is

@@ -37,6 +37,9 @@ def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "SCM_SECRET_KEY": "e2e-" + "x" * 44,
         "SCM_ENV": "dev",
         "SCM_COOKIE_SECURE": "false",
+        # Tours would cover the pages the other tests click through; they are started
+        # from the help button in their own test.
+        "SCM_TOURS_AUTO": "false",
         "PYTHONIOENCODING": "utf-8",
     }
 

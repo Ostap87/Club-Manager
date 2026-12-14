@@ -7,8 +7,9 @@
   {{ icon(item.icon) }}{% if item.count %}<span class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white tabular-nums" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
 </a>
 {% endfor %}
+{% if show_help %}<button type="button" class="btn-icon" data-help-open data-guide="help" aria-haspopup="dialog" aria-label="{{ _('help.title') }}" title="{{ _('help.title') }}">{{ icon("help") }}</button>{% endif %}
 {% if gear %}
-<a href="{{ gear.href }}" class="btn-icon{% if gear.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ gear.label }}" title="{{ gear.label }}" data-settings-gear{% if gear.active %} aria-current="page"{% endif %}>{{ icon(gear.icon) }}</a>
+<a href="{{ gear.href }}" class="btn-icon{% if gear.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ gear.label }}" title="{{ gear.label }}" data-settings-gear data-guide="settings"{% if gear.active %} aria-current="page"{% endif %}>{{ icon(gear.icon) }}</a>
 {% endif %}
 {% endmacro %}
 {# One menu entry; inside a group (or pinned) it has a pin / unpin button. #}
@@ -37,10 +38,10 @@
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
   <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-white/60 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden dark:border-white/8 dark:bg-surface-900/75">
-    <button type="button" class="btn-icon" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}">{{ icon("menu") }}</button>
+    <button type="button" class="btn-icon" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
     <span class="font-semibold">{{ club.name if club else _("app.name") }}</span>
     <div class="ml-auto flex items-center">
-      {% if qs_button %}<button type="button" class="btn-icon" data-quick-search-open aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>{% endif %}
+      {% if qs_button %}<button type="button" class="btn-icon" data-quick-search-open data-guide="search" aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>{% endif %}
       {{ topbar_items() }}
     </div>
   </header>
@@ -59,7 +60,7 @@
       <button type="button" class="btn-icon ml-auto lg:hidden" @click="navOpen = false" aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
     </div>
 
-    <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}">
+    <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}" data-guide="menu">
       {% for item in nav %}
       {% if item.children %}
       <details class="nav-group" data-nav-group="{{ item.key }}"{% if item.open %} open{% endif %}{% if item.forced %} data-nav-forced{% endif %}>
@@ -87,7 +88,7 @@
           <span class="dark:hidden">{{ icon("moon") }}</span><span class="hidden dark:inline">{{ icon("sun") }}</span>
         </button>
       </div>
-      <a href="/account/password" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
+      <a href="/account/password" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}" data-guide="account">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
       <form method="post" action="/logout">
         {{ csrf() }}
         <button type="submit" class="nav-link w-full">{{ icon("logout") }}<span>{{ _("nav.logout") }}</span></button>
@@ -98,7 +99,7 @@
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {# Desktop: notifications and the settings gear in the top right corner. #}
-      {% if topbar or gear or qs_button %}
+      {% if show_help or topbar or gear or qs_button %}
       <div class="-mt-2 mb-2 hidden items-center gap-1 lg:flex" data-topbar-row data-no-print>
         {{ qs_button }}
         <div class="ml-auto flex items-center gap-1">{{ topbar_items() }}</div>
@@ -121,4 +122,5 @@
   </main>
 </div>
 {% if qs_button %}{{ quick_search("dialog") }}{% endif %}
+{% if show_help %}{% include "core/partials/_help.html" %}{% endif %}
 {% endblock %}

@@ -50,7 +50,7 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state py-10">{{ icon("shield") }}<p>{{ _("insurance.page.empty") }}</p></div>
+  <div class="empty-state py-10">{{ icon("shield") }}<p>{{ _("insurance.page.empty") }}</p><p class="text-sm">{{ _("insurance.page.empty_hint") }}</p></div>
   {% endif %}
 </section>
 {% endblock %}

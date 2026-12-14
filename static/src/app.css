@@ -484,6 +484,17 @@
       backdrop-blur-xl dark:border-white/10 dark:bg-surface-900/95 dark:text-ink-100;
   }
   .dialog::backdrop { @apply bg-black/30 backdrop-blur-sm; }
+  /* Guided tours (static/js/tours.js): a ring around the element and a card with the hint. */
+  .tour-backdrop { @apply fixed inset-0 z-[60]; }
+  .tour-ring {
+    @apply pointer-events-none fixed z-[61] rounded-xl transition-all duration-200;
+    box-shadow:
+      0 0 0 2px var(--color-accent-500),
+      0 0 0 9999px rgb(15 23 42 / 0.45);
+  }
+  .tour-pop {
+    @apply fixed z-[62] w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/5 bg-white p-4 shadow-2xl outline-none dark:border-white/10 dark:bg-surface-900;
+  }
   .dialog-wide { @apply max-h-[90vh] max-w-4xl overflow-y-auto; }
   /* Quick search: a box in the top bar and a dialog near the top of the window. */
   .quick-search-btn {
