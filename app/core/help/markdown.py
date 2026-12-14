@@ -28,7 +28,7 @@ from html import escape
 
 NOTE_KINDS = ("tip", "note", "warning", "example")
 # Addresses a link may have: a page of the application, a place on the page, the web, mail.
-SAFE_LINK = re.compile(r"^(/|#|https://|http://|mailto:)")
+SAFE_LINK = re.compile(r"^(/(?!/)|#|https://|http://|mailto:)")
 
 _LIST_ITEM = re.compile(r"^(-|\d+\.)\s+(.*)$")
 _IMAGE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)$")
@@ -156,22 +156,26 @@ class _Renderer:
 
     @staticmethod
     def list_end(lines: list[str], start: int) -> int:
-        """The list runs while lines are items, indented, or single blank lines
-        followed by more of the list."""
+        """The list runs while lines are its items (numbered or not, as the first one),
+        indented lines, or single blank lines followed by more of the list."""
+        numbered = lines[start][0].isdigit()
+
+        def more(line: str) -> bool:
+            if line.startswith(" "):
+                return bool(line.strip())
+            return bool(_LIST_ITEM.match(line)) and line[0].isdigit() == numbered
+
         j = start
         n = len(lines)
         while j < n:
-            line = lines[j]
-            if not line.strip():
-                k = j + 1
-                if k < n and (lines[k].startswith(" ") or _LIST_ITEM.match(lines[k])):
-                    j = k
+            if not lines[j].strip():
+                if j + 1 < n and more(lines[j + 1]):
+                    j += 1
                     continue
                 break
-            if line.startswith(" ") or _LIST_ITEM.match(line):
-                j += 1
-                continue
-            break
+            if not more(lines[j]):
+                break
+            j += 1
         return j
 
     def items(self, lines: list[str]) -> str:
