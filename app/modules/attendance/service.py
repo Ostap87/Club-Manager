@@ -34,7 +34,7 @@ from app.core.ui import module_hidden
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import live_clubs, scoped
 from app.modules.athletes.service import DisciplineService, MemberClubService
 from app.modules.attendance.events import AttendanceRecorded
 from app.modules.attendance.extensions import ROSTER_SOURCE, Roster, RosterSource, Training
@@ -52,7 +52,9 @@ def club_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
         return None
     if not ctx.actor.user_id:
         return false()
-    assigned = select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id)
+    assigned = select(mcc.c.member_club_id).where(
+        mcc.c.user_id == ctx.actor.user_id, mcc.c.member_club_id.in_(live_clubs())
+    )
     return AttendanceSession.member_club_id.in_(assigned)
 
 

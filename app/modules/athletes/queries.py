@@ -12,7 +12,7 @@ from sqlalchemy import ColumnElement, Select, and_, false, or_, select
 
 from app.core.context import ClubContext
 from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, fold, years_ago
-from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Discipline
+from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Discipline, MemberClub
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
 
@@ -190,20 +190,29 @@ def minor_cond(today: date) -> ColumnElement[bool]:
     return Athlete.birth_date > years_ago(today, ADULT_AGE)
 
 
+def live_clubs() -> Select[tuple[str]]:
+    """Ids of the member clubs that are not deleted. An athlete of a deleted club counts
+    as an athlete without a club until the club is restored or another one is chosen."""
+    return select(MemberClub.id).where(MemberClub.deleted_at.is_(None))
+
+
 def in_clubs(ids: Sequence[str]) -> ColumnElement[bool]:
     real = [i for i in ids if i != NO_CLUB]
     conds: list[ColumnElement[bool]] = []
     if real:
         conds.append(Athlete.member_club_id.in_(real))
     if NO_CLUB in ids:
-        conds.append(Athlete.member_club_id.is_(None))
+        conds.append(
+            or_(Athlete.member_club_id.is_(None), Athlete.member_club_id.not_in(live_clubs()))
+        )
     return or_(*conds) if conds else false()
 
 
 def coach_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
     """Coaches see only the athletes of the member clubs they are assigned to.
 
-    A coach without any assignment sees nobody; admins are not limited. Data shared by
+    A coach without any assignment sees nobody; admins are not limited. A deleted member
+    club gives its coaches nothing: its athletes are "without a club". Data shared by
     other clubs is never mixed in here: it is only reachable through the read-only share
     views (``sharing.py``), limited to the shared fields. Applied by every athlete query
     entry point (repository, reports, dashboard widgets).
@@ -212,7 +221,9 @@ def coach_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
         return None
     if not ctx.actor.user_id:
         return false()
-    assigned = select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id)
+    assigned = select(mcc.c.member_club_id).where(
+        mcc.c.user_id == ctx.actor.user_id, mcc.c.member_club_id.in_(live_clubs())
+    )
     return Athlete.member_club_id.in_(assigned)
 
 

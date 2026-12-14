@@ -90,6 +90,25 @@ def test_unassigned_coach_sees_nobody(
     assert r.json()["errors"]["member_club"] == "athletes.error.club_scope"
 
 
+def test_deleted_club_gives_its_coach_nothing(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """The delete screen says the athletes stay "without a club": the coach of the deleted
+    club must not keep seeing them, and the admin finds them under "without a club"."""
+    north = _club(admin_client, "Північ", [seed.coach.id])
+    _athlete(admin_client, "Північний", north)
+    set_level(admin_client, seed, "athlete.core", "read")
+    assert _names(coach_client) == {"Північний"}
+
+    r = admin_client.post(f"/admin/member-clubs/{north}/delete", follow_redirects=False)
+    assert r.status_code == 303, r.text
+
+    assert _names(coach_client) == set()
+    assert coach_client.get("/api/v1/member-clubs").json() == []
+    assert _names(admin_client, club="none") == {"Північний"}
+    assert _names(admin_client) == {"Північний"}
+
+
 def test_identity_hidden_without_permission_and_validated(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:

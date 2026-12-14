@@ -558,12 +558,15 @@ class MemberClubService:
         return self.session.scalar(self.repo.query().where(MemberClub.id == id_))
 
     def coach_clubs(self, user_id: str | None) -> set[str]:
+        """Member clubs the coach is assigned to; a deleted club is nobody's."""
         if not user_id:
             return set()
+        live = select(MemberClub.id).where(MemberClub.deleted_at.is_(None))
         return set(
             self.session.scalars(
                 select(member_club_coach.c.member_club_id).where(
-                    member_club_coach.c.user_id == user_id
+                    member_club_coach.c.user_id == user_id,
+                    member_club_coach.c.member_club_id.in_(live),
                 )
             )
         )
