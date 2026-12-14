@@ -46,7 +46,7 @@ module = ModuleSpec(
             permission=f"{REGALIA}.read",
             order=32,
             group="athletes",
-            paths=("/api/v1/grading",),
+            section=False,  # belts stay on the profile when this list is hidden
         )
     ],
     api_router=api_router,

@@ -7,11 +7,14 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.modules.regalia.grading import Requirement, Rules, months_between, next_step
+from app.modules.sport.models import Rank
 from tests.api.conftest_b import athlete, club, disable_module, nav_hrefs, set_level
 from tests.api.test_attendance import _session
 from tests.api.test_regalia import _discipline, _rank
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed
 
 TODAY = date.today()
@@ -99,8 +102,15 @@ def test_next_step() -> None:
     # Nobody counts trainings: the time decides.
     s = next_step(_current(white, 0, 130, 130), ladder, rules, TODAY, None)
     assert s is not None and (s.trainings, s.state) == (None, "ready")
-    # The top of the ladder.
+    # Only trainings are required and nobody counts them: not known to be ready.
+    by_count = Rules(Requirement(0, 30), Requirement(0, 100), {}, {})
+    s = next_step(_current(white, 0, 130, 130), ladder, by_count, TODAY, None)
+    assert s is not None and (s.state, s.progress) == ("early", 0.0)
+    # The highest belt is not followed, with degrees left or not.
     assert next_step(_current(black, 0, 900, 900), ladder, rules, TODAY, None) is None
+    degrees = _belt("black", 50, 6)
+    top = [white, blue, degrees]
+    assert next_step(_current(degrees, 1, 900, 200), top, rules, TODAY, {"stripe": 99}) is None
 
 
 # ---- the list ---------------------------------------------------------------------------
@@ -120,11 +130,13 @@ def _world(admin: TestClient, coaches: list[str] | None = None) -> dict[str, str
         "early": athlete(admin, "Новий", home),
         "belt": athlete(admin, "Синій", home),
         "no_belt": athlete(admin, "Безпоясний", home, [bjj]),
-        "other": athlete(admin, "Боксер", home),
+        "other": athlete(admin, "Боксер", home, [_discipline(admin, "mma")]),
+        "black": athlete(admin, "Чорний", home),
     }
+    _award(admin, w["black"], _rank(admin, "bjj", "black"), 1, _ago(900))
     _award(admin, w["ready"], white, 0, _ago(40))
     _award(admin, w["soon"], white, 0, _ago(25))
-    _award(admin, w["early"], white, 2, _ago(5))
+    _award(admin, w["early"], white, 2, _ago(3))  # on the day of a training
     _award(admin, w["belt"], blue, 0, _ago(400))
     _rules(admin, stripe_months=1, stripe_trainings=2, belt_months=12, belt_trainings=5)
     everyone = {w[k]: "present" for k in ("ready", "soon", "early", "belt")}
@@ -156,6 +168,8 @@ def test_list_api_page_and_profile(admin_client: TestClient) -> None:
     assert (belt["months"], belt["trainings"], belt["trainings_needed"]) == (13, 5, 5)
     assert belt["next_rank"] != belt["rank"] and belt["counted_from"] == _ago(400).isoformat()
     assert by[w["early"]]["next_stripes"] == 3 and by[w["early"]]["months"] == 0
+    # The training on the day of the promotion came before it: only the later one counts.
+    assert by[w["early"]]["trainings"] == 1
     assert [r["athlete_id"] for r in _list(admin_client, show="soon")] == [w["soon"]]
     other = club(admin_client, "Північ")
     assert _list(admin_client, club=other) == [] and len(_list(admin_client, club=w["club"])) == 4
@@ -173,9 +187,10 @@ def test_list_api_page_and_profile(admin_client: TestClient) -> None:
     assert 'data-next-step="ready"' in admin_client.get(f"/athletes/{w['ready']}").text
     assert 'data-next-step="early"' in admin_client.get(f"/athletes/{w['early']}").text
     assert "data-next-step" not in admin_client.get(f"/athletes/{w['no_belt']}").text
+    assert "data-next-step" not in admin_client.get(f"/athletes/{w['black']}").text
 
 
-def test_rules(admin_client: TestClient) -> None:
+def test_rules(admin_client: TestClient, db: Session) -> None:
     w = _world(admin_client)
     rules = admin_client.get("/api/v1/grading/rules").json()
     assert (rules["stripe_months"], rules["stripe_trainings"]) == (1, 2)
@@ -191,6 +206,24 @@ def test_rules(admin_client: TestClient) -> None:
     assert (blue["own"], blue["months"], blue["trainings"]) == (True, 24, 5)
     row = next(r for r in _list(admin_client) if r["athlete_id"] == w["belt"])
     assert (row["next_kind"], row["next_stripes"], row["state"]) == ("stripe", 1, "ready")
+    # The belt is switched off in the reference data: its rule goes with it, and a save
+    # clears what was stored.
+    blue_rank = db.get(Rank, w["blue"])
+    assert blue_rank is not None
+    blue_rank.is_active = False
+    db.commit()
+    rules = admin_client.get("/api/v1/grading/rules").json()
+    assert w["blue"] not in {b["rank_id"] for b in rules["belts"]}
+    _rules(admin_client, **common)
+    blue_rank.is_active = True
+    db.commit()
+    blue = next(
+        b
+        for b in admin_client.get("/api/v1/grading/rules").json()["belts"]
+        if b["rank_id"] == w["blue"]
+    )
+    assert (blue["own"], blue["months"]) == (False, 12)
+    _rules(admin_client, **common, belts=[{"rank_id": w["blue"], "months": 24}])
     # Left out of the next save: the common rule applies again.
     rules = _rules(admin_client, **common)
     assert not any(b["own"] for b in rules["belts"])
@@ -236,6 +269,8 @@ def test_coach_access_scope_and_trainings(
     w = _world(admin_client, [seed.coach.id])
     far = athlete(admin_client, "Чужий", club(admin_client, "Північ"))
     _award(admin_client, far, w["white"], 0, _ago(40))
+    idle = athlete(admin_client, "Прогульник", w["club"])  # long enough, no trainings
+    _award(admin_client, idle, w["white"], 0, _ago(40))
     assert set_level(admin_client, seed, "athlete.core", "read") == 204
 
     # No access to regalia: no page, no API, no menu entry.
@@ -248,10 +283,12 @@ def test_coach_access_scope_and_trainings(
     # coach, so trainings are not counted and the time alone decides.
     assert set_level(admin_client, seed, "athlete.regalia", "read") == 204
     rows = _list(coach_client)
-    assert far not in {r["athlete_id"] for r in rows} and len(rows) == 4
-    assert len(_list(admin_client)) == 5
+    assert far not in {r["athlete_id"] for r in rows} and len(rows) == 5
+    assert len(_list(admin_client)) == 6
     assert all(r["trainings"] is None for r in rows)
-    assert {r["athlete_id"]: r["state"] for r in rows}[w["belt"]] == "ready"
+    # Time alone decides for this coach; the administrator also sees the missed trainings.
+    assert {r["athlete_id"]: r["state"] for r in rows}[idle] == "ready"
+    assert {r["athlete_id"]: r["state"] for r in _list(admin_client)}[idle] == "early"
     html = coach_client.get("/grading", params={"show": "all"}).text
     assert "/grading" in nav_hrefs(coach_client) and 'action="/grading/rules"' not in html
     assert "Чужий" not in html and "data-grading-rules" in html
@@ -263,6 +300,11 @@ def test_coach_access_scope_and_trainings(
     assert set_level(admin_client, seed, "attendance", "read") == 204
     by = {r["athlete_id"]: r for r in _list(coach_client)}
     assert by[w["ready"]]["trainings"] == 2 and by[w["belt"]]["trainings"] == 5
+    assert (by[idle]["trainings"], by[idle]["state"]) == (0, "early")
+    # Attendance hidden from the coach in Settings -> Interface: not counted again.
+    ui_set(admin_client, "nav:/attendance", False, seed.coach.id)
+    assert all(r["trainings"] is None for r in _list(coach_client))
+    ui_set(admin_client, "nav:/attendance", None, seed.coach.id)
 
     # Propose is not enough for the thresholds; write is.
     assert set_level(admin_client, seed, "athlete.regalia", "propose") == 204
@@ -272,13 +314,24 @@ def test_coach_access_scope_and_trainings(
     r = coach_client.put("/api/v1/grading/rules", json={"stripe_months": 3})
     assert r.status_code == 200 and r.json()["stripe_months"] == 3
 
+    # The list hidden from the coach: its page and API go, belts on the profile stay.
+    ui_set(admin_client, "nav:/grading", False, seed.coach.id)
+    assert coach_client.get("/grading").status_code == 404
+    assert coach_client.get("/api/v1/grading").status_code == 404
+    assert "/grading" not in nav_hrefs(coach_client)
+    assert coach_client.get(f"/api/v1/athletes/{w['ready']}/ranks").status_code == 200
+    profile = coach_client.get(f"/athletes/{w['ready']}").text
+    assert 'id="regalia"' in profile and "data-next-step" not in profile
+    ui_set(admin_client, "nav:/grading", None, seed.coach.id)
+    assert "data-next-step" in coach_client.get(f"/athletes/{w['ready']}").text
+
     # Attendance switched off for everybody: the list still works, by time.
     disable_module(admin_client, "attendance")
     rows = _list(admin_client)
-    assert len(rows) == 5 and all(r["trainings"] is None for r in rows)
+    assert len(rows) == 6 and all(r["trainings"] is None for r in rows)
     assert "Тренування не рахуються" in admin_client.get("/grading").text
     # Nobody ready: the page opens on the whole list instead of an empty "ready" tab.
     _rules(admin_client, stripe_months=200, belt_months=200)
     html = admin_client.get("/grading").text
-    assert html.count("data-grading-state=") == 5 and 'data-grading-state="ready"' not in html
+    assert html.count("data-grading-state=") == 6 and 'data-grading-state="ready"' not in html
     assert "data-grading-state=" not in admin_client.get("/grading", params={"show": "ready"}).text

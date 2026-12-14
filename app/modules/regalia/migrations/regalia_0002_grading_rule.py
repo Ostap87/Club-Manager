@@ -48,9 +48,37 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_grading_rule_club_id"), "grading_rule", ["club_id"], unique=False)
     op.create_index(op.f("ix_grading_rule_rank_id"), "grading_rule", ["rank_id"], unique=False)
+    op.create_index(
+        "ux_grading_rule_rank",
+        "grading_rule",
+        ["club_id", "rank_id"],
+        unique=True,
+        sqlite_where=sa.text("deleted_at IS NULL"),
+        postgresql_where=sa.text("deleted_at IS NULL"),
+    )
+    op.create_index(
+        "ux_grading_rule_common",
+        "grading_rule",
+        ["club_id"],
+        unique=True,
+        sqlite_where=sa.text("rank_id IS NULL AND deleted_at IS NULL"),
+        postgresql_where=sa.text("rank_id IS NULL AND deleted_at IS NULL"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ux_grading_rule_common",
+        table_name="grading_rule",
+        sqlite_where=sa.text("rank_id IS NULL AND deleted_at IS NULL"),
+        postgresql_where=sa.text("rank_id IS NULL AND deleted_at IS NULL"),
+    )
+    op.drop_index(
+        "ux_grading_rule_rank",
+        table_name="grading_rule",
+        sqlite_where=sa.text("deleted_at IS NULL"),
+        postgresql_where=sa.text("deleted_at IS NULL"),
+    )
     op.drop_index(op.f("ix_grading_rule_rank_id"), table_name="grading_rule")
     op.drop_index(op.f("ix_grading_rule_club_id"), table_name="grading_rule")
     op.drop_table("grading_rule")

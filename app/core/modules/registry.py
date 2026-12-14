@@ -49,6 +49,9 @@ class NavItem:
     child_label_key: str | None = None
     # Position for one role when it differs from ``order``: (("coach", 5),).
     role_order: tuple[tuple[str, int], ...] = ()
+    # False: an extra page of a module that mostly lives on other pages (regalia on the
+    # athlete profile). Hiding the entry hides that page only, never the whole module.
+    section: bool = True
 
     @property
     def ui_key(self) -> str:
@@ -168,9 +171,10 @@ class ModuleSpec:
         """Keys of the menu entries when the whole module is a hideable section: every
         entry can be hidden. With all of them hidden the module behaves as switched off
         for that user (all its routes, widgets and contributions to other pages)."""
-        if not self.nav or not all(n.hideable and n.href != "/" for n in self.nav):
+        entries = [n for n in self.nav if n.section]
+        if not entries or not all(n.hideable and n.href != "/" for n in entries):
             return ()
-        return tuple(n.ui_key for n in self.nav)
+        return tuple(n.ui_key for n in entries)
 
     @property
     def templates_dir(self) -> Path | None:

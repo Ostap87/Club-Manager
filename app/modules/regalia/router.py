@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.deps import ClubCtx, DbSession
 from app.core.context import ClubContext
+from app.core.ui import hidden_ui
 from app.modules.athletes.extensions import HeaderBadge, TimelineEntry
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import mount_record_routes
@@ -35,6 +36,7 @@ from app.modules.sport.service import SCALES, FederationService, RankService
 
 web = APIRouter()
 api = APIRouter(tags=["regalia"])
+GRADING_NAV = "nav:/grading"
 
 
 # ---- profile section ------------------------------------------------------------------
@@ -53,7 +55,10 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     grading = GradingService(session, ctx, awards_svc.perms)
     return {
         "current": current_ranks(awards),
-        "next_step": grading.for_athlete(athlete, awards, date.today()),
+        # Not for those from whom the administrator hid the grading list.
+        "next_step": None
+        if GRADING_NAV in hidden_ui(session, ctx.actor)
+        else grading.for_athlete(athlete, awards, date.today()),
         "awards": awards,
         "titles": titles_svc.for_athlete(athlete),
         "rank_groups": [(s, rs) for s, rs in grouped if rs],

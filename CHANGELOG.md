@@ -15,7 +15,9 @@ All notable changes to Sport Club Manager. The format follows
   trainings with the current belt for the next belt, with an optional rule of its own
   for a belt. Whoever has write access to regalia may change them. The athlete's profile
   shows the same next step under the current belt, and the page lists BJJ athletes who
-  have no belt on record. It is a hint: nothing is awarded automatically. Trainings come
+  have no belt on record. It is a hint: nothing is awarded automatically, and the highest
+  belt of a scale is not followed. Hiding the menu entry from a user hides the list only;
+  belts stay on the profile (`NavItem.section=False`). Trainings come
   from the attendance module through the new extension point `athlete.training_count`;
   without access to attendance only the time counts. API: `GET /api/v1/grading`,
   `GET` / `PUT /api/v1/grading/rules`. Migration `regalia_0002` (table `grading_rule`).

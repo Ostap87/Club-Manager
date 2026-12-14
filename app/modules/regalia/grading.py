@@ -8,6 +8,8 @@ far along they are. It is a hint for the coach, never an automatic promotion.
 - Next belt: time and trainings with the current belt. It becomes the next step when
   its requirements are met (clubs that do not award every stripe) or when the belt has
   no stripes left.
+- The highest belt of a scale is not followed: its degrees are years apart and outside
+  what a club grades.
 
 Trainings come from ``athlete.training_count`` (the attendance module). Without it only
 the time counts.
@@ -91,13 +93,20 @@ class Step:
         return out
 
     @property
+    def unknown(self) -> bool:
+        """Only trainings are required and nobody counts them for this viewer."""
+        return self.trainings is None and self.need.trainings > 0 and not self.need.months
+
+    @property
     def ready(self) -> bool:
-        if self.months < self.need.months:
+        if self.unknown or self.months < self.need.months:
             return False
         return self.trainings is None or self.trainings >= self.need.trainings
 
     @property
     def progress(self) -> float:
+        if self.unknown:
+            return 0.0
         return 1.0 if self.ready else min([1.0, *self.parts])
 
     @property
@@ -171,11 +180,13 @@ def next_step(
     today: date,
     trainings: Mapping[str, int | None] | None = None,
 ) -> Step | None:
-    """The promotion the athlete is working towards; None at the top of the ladder.
+    """The promotion the athlete is working towards; None with the highest belt.
     ``trainings``: attended since the last promotion (``stripe``) and with the current
     belt (``belt``)."""
     counted = trainings or {}
     upper = next((r for r in ladder if r.sort_order > cur.rank.sort_order), None)
+    if upper is None:
+        return None
     last = cur.award.awarded_on
 
     def step(kind: str, rank: Rank, stripes: int, since: date, need: Requirement) -> Step:
@@ -190,19 +201,10 @@ def next_step(
             counted.get(kind),
         )
 
-    belt = (
-        step("belt", upper, 0, cur.since, rules.belt_for(cur.rank.id))
-        if upper is not None
-        else None
-    )
-    stripe = (
-        step("stripe", cur.rank, cur.stripes + 1, last, rules.stripe)
-        if cur.stripes < cur.rank.max_stripes
-        else None
-    )
-    if belt is not None and (belt.ready or stripe is None):
+    belt = step("belt", upper, 0, cur.since, rules.belt_for(cur.rank.id))
+    if belt.ready or cur.stripes >= cur.rank.max_stripes:
         return belt
-    return stripe
+    return step("stripe", cur.rank, cur.stripes + 1, last, rules.stripe)
 
 
 class GradingService:
@@ -211,6 +213,7 @@ class GradingService:
         self.ctx = ctx
         self.perms = perms
         self.athletes = AthleteRepository(session, ctx)
+        self._belts: dict[str, list[Rank]] | None = None
 
     # ---- rules ------------------------------------------------------------------------
 
@@ -220,11 +223,14 @@ class GradingService:
 
     def _rule_rows(self) -> dict[str | None, GradingRule]:
         rows = self.session.scalars(
-            select(GradingRule).where(
-                GradingRule.club_id == self.ctx.club_id, GradingRule.deleted_at.is_(None)
-            )
+            select(GradingRule)
+            .where(GradingRule.club_id == self.ctx.club_id, GradingRule.deleted_at.is_(None))
+            .order_by(GradingRule.created_at, GradingRule.id)
         )
-        return {r.rank_id: r for r in rows}
+        out: dict[str | None, GradingRule] = {}
+        for r in rows:
+            out.setdefault(r.rank_id, r)
+        return out
 
     def rules(self) -> Rules:
         rows = self._rule_rows()
@@ -241,10 +247,12 @@ class GradingService:
             pick(common.belt_months if common else None, DEFAULT_BELT.months),
             pick(common.belt_trainings if common else None, DEFAULT_BELT.trainings),
         )
+        # Only belts in use: a rule left on a switched-off belt cannot be seen or edited.
+        active = {rank.id for ranks in self.belts().values() for rank in ranks}
         own = {
             rank_id: (r.belt_months, r.belt_trainings)
             for rank_id, r in rows.items()
-            if rank_id is not None
+            if rank_id in active
         }
         by_rank = {
             rank_id: Requirement(pick(m, belt.months), pick(t, belt.trainings))
@@ -254,7 +262,9 @@ class GradingService:
         return Rules(stripe, belt, by_rank, own)
 
     def belts(self) -> dict[str, list[Rank]]:
-        return ladders(RankService(self.session, self.ctx).list(active_only=True))
+        if self._belts is None:
+            self._belts = ladders(RankService(self.session, self.ctx).list(active_only=True))
+        return self._belts
 
     def save_rules(self, raw: Mapping[str, Any]) -> None:
         """``stripe_months``, ``stripe_trainings``, ``belt_months``, ``belt_trainings``
@@ -299,6 +309,9 @@ class GradingService:
         for rank_id, (months, count) in per_belt.items():
             if rank_id in rows or months is not None or count is not None:
                 self._store(rows, rank_id, {"belt_months": months, "belt_trainings": count})
+        for rank_id in rows:  # rules of belts that are no longer in use
+            if rank_id is not None and rank_id not in per_belt:
+                self._store(rows, rank_id, {"belt_months": None, "belt_trainings": None})
 
     def _store(
         self, rows: dict[str | None, GradingRule], rank_id: str | None, values: Mapping[str, Any]
@@ -324,13 +337,12 @@ class GradingService:
         )
         if last is None:
             return None, None
-        whole = training_counts(
-            self.session,
-            self.ctx,
-            self.perms,
-            {athlete_id: c.since for athlete_id, c in belts.items()},
-        )
-        return last, whole
+        # Without a stripe since the belt both counts start on the same day.
+        longer = {
+            athlete_id: c.since for athlete_id, c in belts.items() if c.since != c.award.awarded_on
+        }
+        whole = training_counts(self.session, self.ctx, self.perms, longer) if longer else {}
+        return last, {**last, **(whole or {})}
 
     def readiness(self, today: date, *, show: str = "all", member_club_id: str = "") -> Readiness:
         stmt = self.athletes.query().where(Athlete.status == AthleteStatus.ACTIVE.value)

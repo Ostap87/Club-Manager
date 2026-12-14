@@ -7,7 +7,17 @@ from dataclasses import dataclass, field
 from datetime import date, time
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, false, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Date,
+    Select,
+    String,
+    false,
+    func,
+    literal,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -79,26 +89,32 @@ def attended_since(club_id: str, since: date) -> Select[Any]:
 def trainings_since(
     session: Session, ctx: ClubContext, since: Mapping[str, date]
 ) -> dict[str, int]:
-    """Trainings each athlete attended after their own date (``athlete.training_count``)."""
+    """Trainings each athlete attended after their own date (``athlete.training_count``).
+    Counted in the database: the dates travel as a small table joined to the marks."""
     out = dict.fromkeys(since, 0)
-    if not since:
-        return out
-    ids, first = list(since), min(since.values())
-    for i in range(0, len(ids), 500):
+    ids = list(since)
+    for i in range(0, len(ids), 200):
+        pairs = [
+            select(
+                literal(athlete_id, String(26)).label("athlete_id"),
+                literal(since[athlete_id], Date).label("since"),
+            )
+            for athlete_id in ids[i : i + 200]
+        ]
+        dates = (union_all(*pairs) if len(pairs) > 1 else pairs[0]).subquery("dates")
         rows = session.execute(
-            select(AttendanceMark.athlete_id, AttendanceSession.held_on)
+            select(AttendanceMark.athlete_id, func.count(AttendanceMark.id))
             .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+            .join(dates, dates.c.athlete_id == AttendanceMark.athlete_id)
             .where(
                 AttendanceSession.club_id == ctx.club_id,
                 AttendanceSession.deleted_at.is_(None),
-                AttendanceSession.held_on > first,
+                AttendanceSession.held_on > dates.c.since,
                 AttendanceMark.status == MarkStatus.PRESENT.value,
-                AttendanceMark.athlete_id.in_(ids[i : i + 500]),
             )
+            .group_by(AttendanceMark.athlete_id)
         )
-        for athlete_id, held_on in rows:
-            if held_on > since[athlete_id]:
-                out[athlete_id] += 1
+        out.update({athlete_id: int(n) for athlete_id, n in rows})
     return out
 
 
