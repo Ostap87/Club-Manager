@@ -57,9 +57,10 @@ Not included, on purpose:
 ### Keep a copy somewhere else
 
 `data/backups/` is on the same disk as the data. It protects against mistakes, not
-against a lost disk, NAS or server. Copy the zips (or the whole `data/` directory) to a
-second place regularly: Synology Hyper Backup, `rsync`/`restic` to another machine, an
-encrypted USB disk. See [deployment.md](deployment.md).
+against a lost disk, NAS or server. Keep the zips in a second place as well. The
+application can do it itself (see [A second copy on another disk](#a-second-copy-on-another-disk)
+below); Synology Hyper Backup, `rsync`/`restic` to another machine or an encrypted USB
+disk work too. See [deployment.md](deployment.md).
 
 ## Who can see backups
 
