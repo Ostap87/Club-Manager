@@ -338,7 +338,7 @@ def _mine_out(m: Mine, today: date) -> MyAthleteOut:
         relation=m.link.relation,
         birth_date=a.birth_date,
         age=age_on(a.birth_date, today),
-        member_club=a.member_club.name if a.member_club else None,
+        member_club=a.live_club.name if a.live_club else None,
         disciplines=[d.name for d in a.disciplines],
         photo_url=photo_url(a),
     )

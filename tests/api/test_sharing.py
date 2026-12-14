@@ -120,6 +120,32 @@ def test_whole_club_share_follows_membership(
     assert len(rows) == 1
 
 
+def test_deleted_club_shares_nothing(
+    world: dict[str, str],
+    admin_client: TestClient,
+    coach_client: TestClient,
+    coach2_client: TestClient,
+) -> None:
+    """The athletes of a deleted club are "without a club": nobody reads them through a
+    share the club once gave."""
+    _, sid = _share(
+        coach_client, from_club=world["north"], targets=[world["south"]], all_athletes="true"
+    )
+    assert len(coach2_client.get(f"/api/v1/athlete-shares/{sid}/rows").json()["rows"]) == 2
+
+    r = admin_client.post(f"/admin/member-clubs/{world['north']}/delete", follow_redirects=False)
+    assert r.status_code == 303
+    assert coach2_client.get("/api/v1/athlete-shares").json()["incoming"] == []
+    assert coach2_client.get(f"/api/v1/athlete-shares/{sid}/rows").status_code in (403, 404)
+
+    # Back with the club.
+    assert (
+        admin_client.post(f"/api/v1/admin/trash/member_club/{world['north']}/restore").status_code
+        == 204
+    )
+    assert len(coach2_client.get(f"/api/v1/athlete-shares/{sid}/rows").json()["rows"]) == 2
+
+
 def test_sharer_limits(world: dict[str, str], coach_client: TestClient) -> None:
     # Foreign club, foreign athlete, unreadable field, own club as target, nothing chosen.
     assert (

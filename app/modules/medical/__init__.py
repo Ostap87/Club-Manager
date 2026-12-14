@@ -5,6 +5,7 @@ from pathlib import Path
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PROFILE_SECTION,
@@ -22,6 +23,7 @@ from app.modules.medical.router import api, web
 from app.modules.medical.seed import seed
 from app.modules.medical.service import MEDICAL
 from app.modules.medical.sheet import SHEET
+from app.modules.medical.trash import KINDS as TRASH_KINDS
 
 __all__ = ["MedicalCertExpiring", "daily_check", "module"]
 
@@ -57,6 +59,7 @@ module = ModuleSpec(
     models="app.modules.medical.models",
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         JOB_EXTENSION_POINT: [
             ScheduledJob(

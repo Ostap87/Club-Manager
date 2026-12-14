@@ -347,7 +347,7 @@ class CoachService:
     def for_athlete(self, athlete: Athlete, today: date) -> list[CoachCard]:
         """Current coaches of the athlete's member club for the athlete's disciplines
         (an assignment without disciplines covers all of them)."""
-        if not athlete.member_club_id:
+        if athlete.live_club is None:
             return []
         mine = {d.id for d in athlete.disciplines}
         stmt = self.repo.query().where(

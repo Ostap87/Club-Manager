@@ -45,7 +45,7 @@
   "attendance.session.no_marks": "Відміток немає.",
   "attendance.session.info": "Тренування",
   "attendance.session.danger": "Небезпечна зона",
-  "attendance.session.delete_confirm": "Видалити це тренування? Адміністратор зможе його відновити.",
+  "attendance.session.delete_confirm": "Видалити це тренування? Відновити його можна з кошика в адмініструванні.",
 
   "attendance.profile.title": "Відвідуваність",
   "attendance.profile.present": "Відвідав",
@@ -81,6 +81,7 @@
   "attendance.error.status": "Невідомий статус відмітки.",
   "attendance.error.athlete": "Спортсмен не належить до цього тренування.",
   "attendance.error.source": "Цю групу не знайдено або вона вам недоступна.",
+  "attendance.error.restore_twin": "Це тренування вже відмічено заново, тож відновлювати старий запис не потрібно.",
   "attendance.mark.source": "Список групи «{name}».",
   "attendance.mark.source_off": "Показати весь клуб",
   "attendance.mark.source_back": "До розкладу",
@@ -105,5 +106,6 @@
   "attendance.portal.title": "Відвідуваність",
   "attendance.portal.present": "Тренувань за {months} місяці",
   "attendance.portal.rate": "Відвідано",
-  "attendance.portal.last": "Останнє тренування"
+  "attendance.portal.last": "Останнє тренування",
+  "attendance.trash.session": "Тренування"
 }

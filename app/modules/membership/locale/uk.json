@@ -12,7 +12,7 @@
   "membership.open": "Відкрити",
   "membership.empty": "Абонементів за цими умовами немає.",
   "membership.danger": "Небезпечна зона",
-  "membership.delete_confirm": "Видалити абонемент? Адміністратор зможе його відновити.",
+  "membership.delete_confirm": "Видалити абонемент? Відновити його можна з кошика в адмініструванні.",
   "membership.tabs": "Стан абонементів",
   "membership.tab.active": "Активні",
   "membership.tab.expiring": "Закінчуються",
@@ -49,7 +49,7 @@
   "membership.payment.history": "Історія оплат",
   "membership.payment.none": "Оплат ще немає.",
   "membership.payment.total": "Усього сплачено: {paid}",
-  "membership.payment.delete_confirm": "Видалити цю оплату?",
+  "membership.payment.delete_confirm": "Видалити цю оплату? Відновити її можна з кошика в адмініструванні.",
   "membership.method.cash": "Готівка",
   "membership.method.card": "Картка",
   "membership.method.transfer": "Переказ",
@@ -64,7 +64,7 @@
   "membership.plans.add": "Новий тариф",
   "membership.plans.empty": "Тарифів ще немає.",
   "membership.plans.none": "Немає жодного тарифу. Адміністратор може додати їх у розділі «Тарифи».",
-  "membership.plans.delete_confirm": "Видалити тариф «{name}»?",
+  "membership.plans.delete_confirm": "Видалити тариф «{name}»? Відновити його можна з кошика в адмініструванні.",
   "membership.profile.title": "Абонемент",
   "membership.profile.none": "Абонемента немає.",
   "membership.summary.link": "Оплати за місяць",
@@ -149,5 +149,8 @@
   "membership.portal.title": "Абонемент",
   "membership.portal.period": "Діє",
   "membership.portal.debt": "До сплати",
-  "membership.portal.paid": "Сплачено повністю"
+  "membership.portal.paid": "Сплачено повністю",
+  "membership.trash.membership": "Абонемент",
+  "membership.trash.payment": "Оплата абонемента",
+  "membership.trash.plan": "Тариф абонемента"
 }

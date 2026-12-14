@@ -23,7 +23,7 @@
   "regalia.add_title": "Додати звання",
   "regalia.titles": "Звання та нагороди",
   "regalia.titles_empty": "Звань і нагород ще немає",
-  "regalia.delete_confirm": "Видалити цей запис? Адміністратор зможе його відновити.",
+  "regalia.delete_confirm": "Видалити цей запис? Відновити його можна з кошика в адмініструванні.",
   "regalia.form.hint": "Кожне підвищення — окремий запис: новий пояс або нова смужка. Поточним вважається останній запис.",
   "regalia.field.rank_id": "Пояс / розряд",
   "regalia.field.stripes": "Смужки",
@@ -114,5 +114,7 @@
   "regalia.portal.stripe_since": "остання смужка {date}",
   "regalia.portal.stripes.one": "{n} смужка",
   "regalia.portal.stripes.few": "{n} смужки",
-  "regalia.portal.stripes.many": "{n} смужок"
+  "regalia.portal.stripes.many": "{n} смужок",
+  "regalia.trash.rank_award": "Пояс / розряд",
+  "regalia.trash.title": "Звання / нагорода"
 }

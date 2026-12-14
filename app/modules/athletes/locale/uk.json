@@ -43,8 +43,8 @@
   "athletes.unit.kg": "кг",
   "athletes.document_attached": "Документ",
   "athletes.photo_attached": "Фото",
-  "athletes.delete_confirm": "Перемістити «{name}» до кошика? Адміністратор зможе відновити запис.",
-  "athletes.delete_hint": "Запис буде переміщено до кошика. Його можна відновити.",
+  "athletes.delete_confirm": "Перемістити «{name}» до кошика? Відновити запис можна в адмініструванні.",
+  "athletes.delete_hint": "Запис буде переміщено до кошика. Його можна відновити в адмініструванні.",
   "athletes.purge": "Видалити назавжди",
   "athletes.purge_confirm": "Ця дія незворотна. Усі дані та файли спортсмена буде знищено.",
   "athletes.purge_label": "Для підтвердження введіть прізвище: {name}",
@@ -258,7 +258,7 @@
   "athletes.clubs.empty": "Клубів ще немає. Додайте перший, щоб розподілити спортсменів.",
   "athletes.clubs.all": "Усі клуби",
   "athletes.clubs.none": "Без клубу",
-  "athletes.clubs.delete_confirm": "Видалити клуб «{name}»? Спортсмени залишаться без клубу.",
+  "athletes.clubs.delete_confirm": "Видалити клуб «{name}»? Спортсмени залишаться без клубу, а тренери клубу перестануть їх бачити. Відновити клуб можна з кошика в адмініструванні.",
   "athletes.clubs.athletes_count.one": "{n} спортсмен",
   "athletes.clubs.athletes_count.few": "{n} спортсмени",
   "athletes.clubs.athletes_count.many": "{n} спортсменів",
@@ -471,5 +471,7 @@
   "athletes.tour.find.text": "Шукайте за прізвищем або відберіть за клубом, дисципліною, віком чи статусом. Список оновлюється одразу.",
   "athletes.tour.open.title": "Профіль спортсмена",
   "athletes.tour.open.text": "Натисніть на спортсмена, щоб відкрити профіль: контакти, документи, пояси, результати, відвідуваність, абонементи.",
-  "athletes.list.empty_hint": "Внесіть спортсмена вручну або завантажте готовий список із таблиці (CSV)."
+  "athletes.list.empty_hint": "Внесіть спортсмена вручну або завантажте готовий список із таблиці (CSV).",
+  "athletes.trash.athlete": "Спортсмен",
+  "athletes.trash.member_club": "Клуб"
 }

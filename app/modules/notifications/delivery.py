@@ -28,6 +28,7 @@ from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import member_club_coach
+from app.modules.athletes.queries import live_clubs
 from app.modules.notifications.channels import (
     EmailChannel,
     InAppChannel,
@@ -105,7 +106,10 @@ class Recipient:
 def coach_clubs(session: Session, user_id: str) -> frozenset[str]:
     return frozenset(
         session.scalars(
-            select(member_club_coach.c.member_club_id).where(member_club_coach.c.user_id == user_id)
+            select(member_club_coach.c.member_club_id).where(
+                member_club_coach.c.user_id == user_id,
+                member_club_coach.c.member_club_id.in_(live_clubs()),
+            )
         )
     )
 

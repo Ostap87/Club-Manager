@@ -174,9 +174,13 @@ class PasswordResetService:
         """The address as written into a letter: only a real IP address, never text a
         client could have put into a forwarded header."""
         try:
-            return str(ipaddress.ip_address(ip))
+            address = ipaddress.ip_address(ip)
         except ValueError:
             return "—"
+        # An IPv6 scope ("fe80::1%anything") is free text as far as this check goes.
+        if "%" in ip or getattr(address, "scope_id", None):
+            return "—"
+        return str(address)
 
     def _local_time(self, when: datetime) -> str:
         return _aware(when).astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
@@ -306,8 +310,11 @@ class PasswordResetService:
 def email_changed_letter(
     db: Session, settings: Settings, user: User, old: str, club_id: str
 ) -> OutgoingMail:
-    """Told to the old address when the account's address changes."""
+    """Told to the old address when the account's address changes. The letter goes from
+    the club of the account whose mail is set up (as the reset letters do), which need
+    not be the club ``club_id`` the change was made in."""
     t = get_translator(settings.default_locale)
+    club_id = PasswordResetService(db, settings)._mail_club(user) or club_id
     club = db.get(Club, club_id)
     name = club.name if club else t.gettext("app.name")
     text = "\n".join(

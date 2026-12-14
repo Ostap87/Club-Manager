@@ -360,6 +360,7 @@ CORE_ADMIN_TABS = [
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30, "people"),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40, "system"),
     AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45, "people"),
+    AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
 ]
 # Backups contain every club's data: shown to the super-admin only.

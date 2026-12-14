@@ -29,6 +29,10 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   diff for admin approval. Only admins can delete (soft delete, restore, purge).
   Ready-made sets ("Помічник тренера", "Тренер", "Старший тренер"...) fill the matrix for
   a coach in one step.
+- **Trash:** every delete is a soft delete, and the administrator finds the deleted
+  records of all sections in one list ("Налаштування → Система → Кошик") with a
+  "Відновити" button. A record of a deleted athlete or team waits for its owner to be
+  restored first. API: `/api/v1/admin/trash`.
 - **Sessions:** every user sees the devices they are signed in on and can sign out
   everywhere else; an administrator can sign another user out on every device.
 - **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time

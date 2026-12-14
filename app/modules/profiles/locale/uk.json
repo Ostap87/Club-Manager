@@ -87,7 +87,7 @@
   "profiles.admin.edit": "Редагувати призначення",
   "profiles.admin.close": "Завершити сьогодні",
   "profiles.admin.close_confirm": "Завершити призначення тренера {name} сьогоднішньою датою?",
-  "profiles.admin.delete_confirm": "Видалити призначення? Адміністратор зможе його відновити.",
+  "profiles.admin.delete_confirm": "Видалити призначення? Відновити його можна з кошика в адмініструванні.",
   "profiles.status.current": "Тренує",
   "profiles.status.upcoming": "Заплановано",
   "profiles.status.former": "Завершено",
@@ -108,5 +108,6 @@
   "profiles.error.groups": "Забагато груп (не більше 12)",
   "profiles.error.photo_type": "Потрібне зображення JPEG, PNG або WebP",
   "profiles.home.open": "Мій профіль",
-  "profiles.home.add_photo": "Додати фото"
+  "profiles.home.add_photo": "Додати фото",
+  "profiles.trash.assignment": "Призначення тренера"
 }

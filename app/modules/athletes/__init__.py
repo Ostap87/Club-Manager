@@ -15,6 +15,7 @@ from app.core.modules.registry import (
     UiElement,
 )
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes import widgets
 from app.modules.athletes.basket import api as api_basket
 from app.modules.athletes.basket import web as web_basket
@@ -35,6 +36,7 @@ from app.modules.athletes.sharing_router import api as api_sharing
 from app.modules.athletes.sharing_router import web as web_sharing
 from app.modules.athletes.sheet import web as web_sheet
 from app.modules.athletes.tours import TOURS
+from app.modules.athletes.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
 api_router.include_router(api_import)  # before /athletes/{id}
@@ -156,6 +158,7 @@ module = ModuleSpec(
     models="app.modules.athletes.models",
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         "change.handler": [AthleteChangeHandler(), WeightChangeHandler()],
         "report.dataset": [DATASET],
         "exchange.field_handler": EXCHANGE_HANDLERS,

@@ -8,9 +8,24 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Trash for administrators ("Налаштування → Система → Кошик", `/admin/trash`): the
+  deleted records of the modules in one list (what it is, when and by whom it was
+  deleted) with a "Відновити" button, a filter by kind and the number of records of every
+  kind. Athletes, member clubs, trainings, tournaments, registrations, results, teams
+  with their members, staff and trip legs, belts and titles, medical certificates,
+  insurance policies, restrictions, memberships with payments and plans, federation
+  memberships, weight categories and coach assignments are there. A record that belongs
+  to another deleted record (a result of a deleted athlete) waits for that one; a
+  record that was made again after the delete (the athlete is in the team again, is
+  registered for the tournament again, the training is marked again) is not restored
+  twice. Modules contribute
+  their kinds through the new extension point `trash.kind` (`TrashKind` in
+  `app/core/trash.py`); records of a switched-off module are not shown. Nothing is
+  purged from the trash. API: `GET /api/v1/admin/trash`,
+  `POST /api/v1/admin/trash/{kind}/{id}/restore`. New chapter "Кошик" in the manual.
 - User manual in Ukrainian inside the application ("Довідка", `/help`): what the program
   is and how to start, a chapter with steps, examples and pictures for every section
-  (45 chapters), a search, and the whole manual on one page for printing or saving as PDF
+  (46 chapters), a search, and the whole manual on one page for printing or saving as PDF
   (`/help/print`). Readers get the chapters of their role (administrator, coach, athlete
   or parent) and of the sections they can use; the "?" button of a page opens the chapter
   about that page. Chapters are Markdown files next to the code
@@ -287,6 +302,20 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Deleting a member club really leaves its athletes "without a club", as the
+  confirmation says: the coaches of the deleted club no longer see its athletes,
+  trainings and notifications, and the administrator finds the athletes on the "Без
+  клубу" tab. Shares of the deleted club stop, the athletes'
+  cabinets no longer show its name, coaches and announcements. Restoring the club from
+  the trash gives everything back. Restoring a deleted training is refused when the
+  same training was marked again in the meantime (it was counted twice).
+- Delete confirmations no longer promise a restore that had no screen: tournaments,
+  results, registrations, team rows, belts and titles, insurance policies, restrictions,
+  payments and plans are restored from the trash, and the confirmations say so.
+- Password reset: the notice to the old address after an administrator changes a user's
+  e-mail is sent through the club that has mail set up (it was lost when the
+  administrator's current club had none), and a letter never shows an IPv6 scope id
+  (`fe80::1%eth0`) of the requester's address.
 - Narrow screens: the club tabs of the athlete list no longer widen the page; the
   status tabs of the change requests scroll instead of pushing the page sideways; five
   tables (session marks, import preview, medical history, membership payments, grading

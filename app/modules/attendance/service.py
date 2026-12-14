@@ -34,7 +34,7 @@ from app.core.ui import module_hidden
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import live_clubs, scoped
 from app.modules.athletes.service import DisciplineService, MemberClubService
 from app.modules.attendance.events import AttendanceRecorded
 from app.modules.attendance.extensions import ROSTER_SOURCE, Roster, RosterSource, Training
@@ -52,8 +52,38 @@ def club_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
         return None
     if not ctx.actor.user_id:
         return false()
-    assigned = select(mcc.c.member_club_id).where(mcc.c.user_id == ctx.actor.user_id)
+    assigned = select(mcc.c.member_club_id).where(
+        mcc.c.user_id == ctx.actor.user_id, mcc.c.member_club_id.in_(live_clubs())
+    )
     return AttendanceSession.member_club_id.in_(assigned)
+
+
+def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) -> None:
+    """Restore a deleted training (administrators only). Refused when the same training
+    was marked again after the delete: two sheets of one training would count every
+    athlete twice."""
+    same = [
+        AttendanceSession.club_id == ctx.club_id,
+        AttendanceSession.deleted_at.is_(None),
+        AttendanceSession.id != s.id,
+        AttendanceSession.member_club_id == s.member_club_id,
+        AttendanceSession.held_on == s.held_on,
+        AttendanceSession.start_time.is_(None)
+        if s.start_time is None
+        else AttendanceSession.start_time == s.start_time,
+    ]
+    if s.source:
+        same.append(AttendanceSession.source == s.source)
+    else:
+        same.append(AttendanceSession.source.is_(None))
+        same.append(
+            AttendanceSession.discipline_id.is_(None)
+            if not s.discipline_id
+            else AttendanceSession.discipline_id == s.discipline_id
+        )
+    if session.scalar(select(AttendanceSession.id).where(*same).limit(1)) is not None:
+        raise ValidationFailed({"_": "attendance.error.restore_twin"})
+    SessionRepository(session, ctx).restore(s)
 
 
 def present_since(club_id: str, since: date) -> Any:
@@ -517,7 +547,7 @@ class AttendanceService:
         self.repo.soft_delete(s)
 
     def restore(self, s: AttendanceSession) -> None:
-        self.repo.restore(s)
+        restore_session(self.session, self.ctx, s)
 
     # ---- statistics ---------------------------------------------------------------------
 

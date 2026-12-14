@@ -47,6 +47,7 @@ from app.modules.athletes.models import (
     athlete_share_athlete,
     athlete_share_target,
 )
+from app.modules.athletes.queries import live_clubs
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.service import CORE, MemberClubService
 
@@ -165,7 +166,11 @@ class ShareService:
         """Live shares addressed to the actor's clubs (admins: every live share)."""
         if not self.can_view_incoming():
             return []
-        stmt = self.repo.query().where(AthleteShare.is_active.is_(True))
+        stmt = self.repo.query().where(
+            AthleteShare.is_active.is_(True),
+            # A deleted club shares nothing: its athletes are "without a club".
+            AthleteShare.from_member_club_id.in_(live_clubs()),
+        )
         stmt = stmt.where(
             or_(AthleteShare.expires_on.is_(None), AthleteShare.expires_on >= self.today)
         )
@@ -189,10 +194,18 @@ class ShareService:
         return (
             self.can_view_incoming()
             and share.is_live(self.today)
+            and self.source_alive(share)
             and any(c.id in mine for c in share.targets)
         )
 
+    def source_alive(self, share: AthleteShare) -> bool:
+        """False once the sharing member club is deleted."""
+        club = self.session.get(MemberClub, share.from_member_club_id)
+        return club is not None and club.deleted_at is None
+
     def athletes_of(self, share: AthleteShare) -> list[Athlete]:
+        if not self.is_admin and not self.source_alive(share):
+            return []
         base = select(Athlete).where(
             Athlete.club_id == self.ctx.club_id,
             Athlete.deleted_at.is_(None),

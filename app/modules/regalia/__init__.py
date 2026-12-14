@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     HeaderBadgeProvider,
@@ -31,6 +32,7 @@ from app.modules.regalia.service import (
     title_service,
 )
 from app.modules.regalia.sheet import SHEET
+from app.modules.regalia.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -61,6 +63,7 @@ module = ModuleSpec(
     depends_on=["athletes", "sport"],
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         "athlete.sheet_section": [SHEET],
         "change.handler": [

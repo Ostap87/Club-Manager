@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.core.modules.registry import DashboardWidget, HomeAction, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PROFILE_SECTION,
@@ -20,6 +21,7 @@ from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
 from app.modules.attendance.service import ATTENDANCE, trainings_since
 from app.modules.attendance.tours import TOURS
+from app.modules.attendance.trash import KINDS as TRASH_KINDS
 
 __all__ = ["AttendanceRecorded", "module"]
 
@@ -72,6 +74,7 @@ module = ModuleSpec(
     models="app.modules.attendance.models",
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],

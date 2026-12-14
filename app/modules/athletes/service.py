@@ -239,7 +239,9 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         # Switched-off disciplines stay linked but are not part of what forms edit.
         "disciplines": sorted(d.id for d in a.disciplines if d.is_active),
         "weight_class_target": a.weight_class_target,
-        "member_club": a.member_club_id,
+        # A deleted club counts as none; a form that posts "no club" then changes nothing,
+        # and the athlete comes back with the club when it is restored.
+        "member_club": a.live_club.id if a.live_club is not None else None,
         "photo": {"full": a.photo_key, "thumb": a.photo_thumb_key} if a.photo_key else None,
         "phone": a.phone,
         "email": a.email,
@@ -558,12 +560,15 @@ class MemberClubService:
         return self.session.scalar(self.repo.query().where(MemberClub.id == id_))
 
     def coach_clubs(self, user_id: str | None) -> set[str]:
+        """Member clubs the coach is assigned to; a deleted club is nobody's."""
         if not user_id:
             return set()
+        live = select(MemberClub.id).where(MemberClub.deleted_at.is_(None))
         return set(
             self.session.scalars(
                 select(member_club_coach.c.member_club_id).where(
-                    member_club_coach.c.user_id == user_id
+                    member_club_coach.c.user_id == user_id,
+                    member_club_coach.c.member_club_id.in_(live),
                 )
             )
         )

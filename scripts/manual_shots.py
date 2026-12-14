@@ -28,6 +28,7 @@ import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,8 @@ class Shot:
     ("fill", selector, text), ("wait", selector), ("hide", selector), ("scroll", selector),
     ("js", script).
     ``clip`` cuts out one element (a CSS selector); ``full`` takes the whole page, not
-    only the window.
+    only the window. ``before`` names a preparation in ``PREPARATIONS`` that is done once,
+    right before the picture, for what the demo data lacks.
     """
 
     name: str
@@ -82,6 +84,7 @@ class Shot:
     clip: str = ""
     full: bool = False
     height: int = 0  # another window height, for a long page that is not taken whole
+    before: str = ""
 
 
 # Opens the training of the day that has the most athletes (the last number of its line).
@@ -102,6 +105,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("change-requests-detail", "/changes/{change}"),
     Shot("modules-interface-interface", "/admin/interface"),
     Shot("audit-list", "/admin/audit"),
+    Shot("trash-list", "/admin/trash", before="trash"),
     # ---- athletes ----
     Shot("athletes-list", "/athletes?view=grid"),
     Shot("athlete-profile-tabs", "/athletes/{athlete}"),
@@ -347,6 +351,41 @@ def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
     context.close()
 
 
+def fill_trash(page: Any, ids: dict[str, str]) -> None:
+    """A few records entered by mistake and deleted again: the trash has what to show."""
+    soon = (date.today() + timedelta(days=30)).isoformat()
+    week_ago = (date.today() - timedelta(days=7)).isoformat()
+    athlete = ids["athlete"]
+    made = [
+        (
+            "/api/v1/tournaments",
+            {"name": "Кубок міста (внесено двічі)", "starts_on": soon, "location": "Львів"},
+            "/api/v1/tournaments/{id}",
+        ),
+        (
+            f"/api/v1/athletes/{athlete}/results",
+            {"event_name": "Відкритий килим", "event_date": week_ago, "place": 2},
+            f"/api/v1/athletes/{athlete}/results/{{id}}",
+        ),
+        (
+            f"/api/v1/athletes/{athlete}/insurance",
+            {"provider": "Страхова компанія «Щит»", "valid_until": soon},
+            f"/api/v1/athletes/{athlete}/insurance/{{id}}",
+        ),
+        (
+            f"/api/v1/athletes/{athlete}/restrictions",
+            {"title": "Розтягнення гомілки", "level": "limited", "since": week_ago},
+            f"/api/v1/athletes/{athlete}/restrictions/{{id}}",
+        ),
+    ]
+    for url, body, delete in made:
+        record = api(page, "POST", url, body)
+        api(page, "DELETE", delete.format(id=record["id"]))
+
+
+PREPARATIONS = {"trash": fill_trash}
+
+
 # ---- pictures ---------------------------------------------------------------------------
 
 
@@ -361,6 +400,8 @@ def take(page: Any, shot: Shot, ids: dict[str, str]) -> None:
         path = shot.path.format(**ids)
     except KeyError as e:
         raise RuntimeError(f"the demo data has no {e.args[0]}") from e
+    if shot.before:
+        PREPARATIONS[shot.before](page, ids)
     response = page.goto(path)
     if response is None or response.status >= 400:
         raise RuntimeError(f"{path} answered {response.status if response else 'nothing'}")

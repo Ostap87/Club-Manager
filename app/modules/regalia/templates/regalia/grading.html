@@ -58,7 +58,7 @@
       <tr data-grading-state="{{ r.state }}">
         <td>
           <a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ r.athlete.id }}?tab=sport#regalia">{{ r.athlete.full_name }}</a>
-          {% if r.athlete.member_club and clubs|length > 1 %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ r.athlete.member_club.label }}</span>{% endif %}
+          {% if r.athlete.live_club and clubs|length > 1 %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ r.athlete.live_club.label }}</span>{% endif %}
         </td>
         <td>
           <span class="flex items-center gap-2">{{ belt(r.current.rank.color, r.current.stripes) }}<span>{{ r.current.rank.label }}</span></span>
