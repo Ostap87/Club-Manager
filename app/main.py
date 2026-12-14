@@ -30,6 +30,7 @@ from app.core.auth.deps import (
     verify_csrf,
 )
 from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
+from app.core.backup import mirror as backup_mirror
 from app.core.changes import router as changes_router
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
@@ -42,6 +43,7 @@ from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
 from app.core.setup import router as setup_router
 from app.core.setup import service as setup_service
+from app.core.setup import storage_router
 from app.core.storage import StorageFull, configure_storage
 from app.core.tenancy import NotFound
 from app.core.web import prefs as prefs_router
@@ -102,11 +104,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 spec.on_startup()
         if setup_service.needs_setup_now():
             setup_service.ensure_code(settings)
+        backup_mirror.start_worker()
         backup_scheduler = start_backup_scheduler(settings)
         job_scheduler = start_job_scheduler(settings, registry)
         yield
         stop_job_scheduler(job_scheduler)
         stop_backup_scheduler(backup_scheduler)
+        backup_mirror.stop_worker()
 
     app = FastAPI(
         title="Sport Club Manager API",
@@ -141,6 +145,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(changes_router.web)
     app.include_router(changes_router.api)
     app.include_router(setup_router.web)
+    app.include_router(storage_router.web)
+    app.include_router(storage_router.api)
     app.include_router(prefs_router.web)
 
     for spec in registry.all():

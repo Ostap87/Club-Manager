@@ -154,6 +154,17 @@ manual backups from Settings -> Backups or `python -m app.cli backup create`,
 and restore with `python -m app.cli backup restore <zip> --yes`. See
 [docs/backup-restore.md](docs/backup-restore.md).
 
+**Where the data is stored** (`/setup/storage`; the last step of the first-run wizard,
+later Settings → Сховище → "Де зберігаються дані"; the installation's owner only). The
+page shows the data folder and its free space and takes a place for a **second copy**:
+another disk, a USB drive, a network share or a folder a desktop cloud client keeps in
+sync. The application makes its own folder there, `<club> — Sport Club Manager`, copies
+the existing backups into `backups/` and then every new one, keeping as many as it keeps
+locally, in the background. A place on the same disk gets a warning; a place that went
+away is reported on the page and never fails the backup itself. The copies are plain zips like the local
+ones. The same page leads to the Google Drive copy. In Docker the place must be a
+mounted volume. API: `GET` / `PUT /api/v1/admin/storage-location`, `POST .../copy`.
+
 ## Attendance
 
 `/attendance` marks a training session in a few clicks: pick the club, date and

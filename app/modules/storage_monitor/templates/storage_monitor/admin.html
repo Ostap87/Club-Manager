@@ -10,6 +10,16 @@
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 {% set s = o.status %}
+{% if show_backups %}
+<a href="/setup/storage" class="card mb-6 flex items-center gap-3 p-5 transition hover:-translate-y-0.5" data-storage-location-link>
+  <span class="text-accent-600 dark:text-accent-300">{{ icon("folder") }}</span>
+  <span class="min-w-0 flex-1">
+    <span class="block font-medium">{{ _("storage_monitor.location.title") }}</span>
+    <span class="block text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.location.hint") }}</span>
+  </span>
+  {{ icon("chevron-right", "size-4") }}
+</a>
+{% endif %}
 <section class="card mb-6 p-5" aria-labelledby="st-disk" data-storage-disk>
   <h2 id="st-disk" class="card-title mb-3">{{ icon("server", "size-5") }}{{ _("storage_monitor.disk.title") }}</h2>
   {% if s.level == "unknown" %}

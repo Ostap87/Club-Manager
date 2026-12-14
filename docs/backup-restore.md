@@ -57,9 +57,10 @@ Not included, on purpose:
 ### Keep a copy somewhere else
 
 `data/backups/` is on the same disk as the data. It protects against mistakes, not
-against a lost disk, NAS or server. Copy the zips (or the whole `data/` directory) to a
-second place regularly: Synology Hyper Backup, `rsync`/`restic` to another machine, an
-encrypted USB disk. See [deployment.md](deployment.md).
+against a lost disk, NAS or server. Keep the zips in a second place as well. The
+application can do it itself (see [A second copy on another disk](#a-second-copy-on-another-disk)
+below); Synology Hyper Backup, `rsync`/`restic` to another machine or an encrypted USB
+disk work too. See [deployment.md](deployment.md).
 
 ## Who can see backups
 
@@ -166,3 +167,40 @@ pg_restore --clean --if-exists --dbname="$DATABASE_URL" scm-20261212.dump
 ```
 
 and back up `data/uploads/` separately.
+
+## A second copy on another disk
+
+A backup in `data/backups/` shares the disk with the data it protects. *Settings →
+Сховище → "Де зберігаються дані"* (`/setup/storage`, installation owner) takes a second
+place:
+
+1. Enter the full path of an existing folder on the server: another disk (`D:\Backup`),
+   a USB drive, a network share (`\\nas\club`, `/mnt/backup`) or a folder that Google
+   Drive / OneDrive for desktop keeps in sync.
+2. The application creates `<club> — Sport Club Manager/backups` in it, copies the
+   backups it already has and, from then on, every new backup right after it is made.
+   It keeps as many copies there as locally (`SCM_BACKUP_RETENTION_COUNT`) and does not
+   touch other files in the folder. Copying runs in the background (in line for
+   `python -m app.cli backup create`), after the backup is finished, so a slow share
+   never delays or fails a backup.
+3. The page shows the folder, the number of copies and the time of the last one. If the
+   folder is not there (the disk is unplugged, the share is not mounted), the backup
+   itself still succeeds and the page reports the failed copy; the folder is never made
+   again in another place by itself. "Скопіювати зараз" brings the folder up to date;
+   saving the path again creates the folder anew.
+
+Notes:
+
+- The copies are the same plain zips as in `data/backups/`: they contain personal data
+  and are **not encrypted**. Choose a place only trusted people can read. The Google
+  Drive copy made by the cloud module is encrypted (see [cloud.md](cloud.md)).
+- In Docker the application sees only mounted volumes: mount the second disk into the
+  container (for example `- /volume2/scm-copy:/copy`) and enter the path inside the
+  container (`/copy`).
+- Restore from a copy exactly like from a local backup:
+  `python -m app.cli backup restore "<path to the zip>" --yes`.
+- An empty field switches the second copy off; files already there stay.
+- The folder keeps the name it was created with, also when the club is renamed.
+- A place inside the data directory or the application's own folder is refused.
+- The audit log records that the second copy was switched on, moved or off, not the
+  path: the path is shown only to the installation's owner.

@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.backup import current_health
+from app.core.backup import current_health, mirror
 from app.core.context import ClubContext
 from app.core.db import Base
 from app.core.models import AuditLog, Club, Role, User, UserClub
@@ -71,6 +71,9 @@ def first_steps(db: Session, ctx: ClubContext) -> dict[str, Any]:
         {"key": "club", "href": None, "done": True},
         {"key": "coaches", "href": "/admin/users", "done": coaches > 0},
     ]
+    if ctx.actor.is_superadmin:  # where the data is stored is the owner's decision
+        answered = mirror.choice(mirror.primary_club(db)).answered
+        steps.append({"key": "storage", "href": "/setup/storage", "done": answered})
     if access.is_enabled("athletes"):
         steps += [
             {
