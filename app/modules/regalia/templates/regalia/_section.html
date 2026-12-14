@@ -3,6 +3,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "athletes/_belt.html" import belt %}
+{% from "regalia/_duration.html" import duration with context %}
 
 {% macro scale_label(s) -%}{% if s in ctx.known_scales %}{{ _("sport.scale." ~ s) }}{% else %}{{ s }}{% endif %}{%- endmacro %}
 
@@ -122,6 +123,14 @@
       <div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("regalia.since") }}</dt><dd class="tabular-nums">{{ fmt_date(c.since) }}</dd></div>
       {% if c.stripe_since %}<div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("regalia.stripe_since") }}</dt><dd class="tabular-nums">{{ fmt_date(c.stripe_since) }}</dd></div>{% endif %}
     </dl>
+    {% if c.is_belt and ctx.next_step %}
+    {% set s = ctx.next_step %}
+    <p class="mt-3 border-t border-black/5 pt-3 text-sm dark:border-white/8" data-next-step="{{ s.state }}">
+      <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("regalia.grading.towards") }}</span>
+      <span class="block font-medium">{% if s.kind == "stripe" %}{{ _("regalia.grading.next_stripe", n=s.stripes) }}{% else %}{{ s.rank.name }}{% endif %}{% if s.ready %} <span class="badge badge-success ml-1">{{ _("regalia.grading.state.ready") }}</span>{% endif %}</span>
+      <span class="block tabular-nums text-ink-500 dark:text-ink-400">{{ duration(s.months) }}{% if s.need.months %} / {{ duration(s.need.months) }}{% endif %}{% if s.trainings is not none %} · {{ _("regalia.grading.trainings_of", n=s.trainings, need=s.need.trainings) if s.need.trainings else _("regalia.grading.trainings_n", n=s.trainings) }}{% endif %}</span>
+    </p>
+    {% endif %}
   </div>
   {% endfor %}
 </div>

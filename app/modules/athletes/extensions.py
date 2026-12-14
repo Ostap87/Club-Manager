@@ -18,13 +18,16 @@ the timeline itself.
 (the attendance sheet, the team picker and roster), for example an injury. A provider
 receives many athlete ids at once.
 
+``athlete.training_count``: how many trainings athletes attended since a date of their
+own (the attendance module answers; grading readiness asks).
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -42,6 +45,7 @@ HEADER_BADGES = "athlete.header_badges"
 SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
 FLAGS = "athlete.flags"
+TRAINING_COUNT = "athlete.training_count"
 
 
 @dataclass(frozen=True)
@@ -109,6 +113,13 @@ class FlagProvider:
     # (session, ctx, ids of athletes the viewer may see, translator, the day the list is
     # about) -> {athlete id: flags}
     flags: Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
+
+
+@dataclass(frozen=True)
+class TrainingCounter:
+    resource: str  # read permission needed to learn the counts
+    # (session, ctx, {athlete id: date}) -> {athlete id: trainings attended after the date}
+    count: Callable[[Session, ClubContext, Mapping[str, date]], dict[str, int]]
 
 
 @dataclass(frozen=True)

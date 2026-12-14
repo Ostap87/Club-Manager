@@ -5,11 +5,13 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from app.core.modules.registry import ModuleSpec
+from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import HeaderBadgeProvider, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.regalia.exchange import HANDLER as EXCHANGE_HANDLER
+from app.modules.regalia.grading_routes import api as grading_api
+from app.modules.regalia.grading_routes import web as grading_web
 from app.modules.regalia.progress import PROGRESS_BLOCK
 from app.modules.regalia.reports import EXTENSION
 from app.modules.regalia.router import api, header_badges, profile_context, timeline, web
@@ -26,14 +28,29 @@ from app.modules.regalia.sheet import SHEET
 
 api_router = APIRouter()
 api_router.include_router(api)
+api_router.include_router(grading_api)
+web_router = APIRouter()
+web_router.include_router(web)
+web_router.include_router(grading_web)
 
 module = ModuleSpec(
     name="regalia",
     label_key="module.regalia",
     package_dir=Path(__file__).parent,
     resources=[Resource(REGALIA, "perm.athlete.regalia", "regalia", exportable=True)],
+    nav=[
+        NavItem(
+            "nav.grading",
+            "/grading",
+            "star",
+            permission=f"{REGALIA}.read",
+            order=32,
+            group="athletes",
+            section=False,  # belts stay on the profile when this list is hidden
+        )
+    ],
     api_router=api_router,
-    web_router=web,
+    web_router=web_router,
     models="app.modules.regalia.models",
     depends_on=["athletes", "sport"],
     seed=seed,

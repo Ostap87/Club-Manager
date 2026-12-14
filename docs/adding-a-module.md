@@ -284,7 +284,8 @@ module = ModuleSpec(
   `athlete.profile_section`, `athlete.timeline`, `athlete.header_badges`,
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
-  the athlete's name in lists of other modules), `report.dataset` / `report.extension`
+  the athlete's name in lists of other modules), `athlete.training_count` (trainings
+  attended since a date, answered by attendance), `report.dataset` / `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),
   `change.handler`, `tournament.registration_check`, `tournament.section` (a card on the
   tournament page), `scheduler.job` (background jobs on

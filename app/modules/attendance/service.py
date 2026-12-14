@@ -7,7 +7,17 @@ from dataclasses import dataclass, field
 from datetime import date, time
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, false, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Date,
+    Select,
+    String,
+    false,
+    func,
+    literal,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -74,6 +84,38 @@ def attended_since(club_id: str, since: date) -> Select[Any]:
             AttendanceMark.status == MarkStatus.PRESENT.value,
         )
     )
+
+
+def trainings_since(
+    session: Session, ctx: ClubContext, since: Mapping[str, date]
+) -> dict[str, int]:
+    """Trainings each athlete attended after their own date (``athlete.training_count``).
+    Counted in the database: the dates travel as a small table joined to the marks."""
+    out = dict.fromkeys(since, 0)
+    ids = list(since)
+    for i in range(0, len(ids), 200):
+        pairs = [
+            select(
+                literal(athlete_id, String(26)).label("athlete_id"),
+                literal(since[athlete_id], Date).label("since"),
+            )
+            for athlete_id in ids[i : i + 200]
+        ]
+        dates = (union_all(*pairs) if len(pairs) > 1 else pairs[0]).subquery("dates")
+        rows = session.execute(
+            select(AttendanceMark.athlete_id, func.count(AttendanceMark.id))
+            .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+            .join(dates, dates.c.athlete_id == AttendanceMark.athlete_id)
+            .where(
+                AttendanceSession.club_id == ctx.club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceSession.held_on > dates.c.since,
+                AttendanceMark.status == MarkStatus.PRESENT.value,
+            )
+            .group_by(AttendanceMark.athlete_id)
+        )
+        out.update({athlete_id: int(n) for athlete_id, n in rows})
+    return out
 
 
 class SessionRepository(TenantRepository[AttendanceSession]):
