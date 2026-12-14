@@ -239,7 +239,9 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         # Switched-off disciplines stay linked but are not part of what forms edit.
         "disciplines": sorted(d.id for d in a.disciplines if d.is_active),
         "weight_class_target": a.weight_class_target,
-        "member_club": a.member_club_id,
+        # A deleted club counts as none; a form that posts "no club" then changes nothing,
+        # and the athlete comes back with the club when it is restored.
+        "member_club": a.live_club.id if a.live_club is not None else None,
         "photo": {"full": a.photo_key, "thumb": a.photo_thumb_key} if a.photo_key else None,
         "phone": a.phone,
         "email": a.email,

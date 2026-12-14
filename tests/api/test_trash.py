@@ -115,6 +115,50 @@ def test_restore_refused_when_the_record_was_made_again(admin_client: TestClient
     assert item["id"] == first and "Двічі" in item["title"]
 
 
+def test_registration_made_again_is_not_restored_twice(admin_client: TestClient) -> None:
+    """The database has no unique index here: the module's own rule is repeated."""
+    a = _athlete(admin_client)
+    t = _tournament(admin_client)
+    url = f"/api/v1/athletes/{a}/registrations"
+    first = admin_client.post(url, json={"tournament_id": t["id"]}).json()["id"]
+    assert admin_client.delete(f"{url}/{first}").status_code == 204
+    assert admin_client.post(url, json={"tournament_id": t["id"]}).status_code == 201
+
+    r = admin_client.post(f"{TRASH}/tournament_registration/{first}/restore")
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"] == {"_": "trash.error.conflict"}
+    assert len(admin_client.get(url).json()) == 1
+
+
+def test_training_marked_again_is_not_restored_twice(admin_client: TestClient) -> None:
+    club = _club(admin_client, "Зал")
+    a = admin_client.post(
+        "/api/v1/athletes", json={**ADULT, "last_name": "Присутній", "member_club": club}
+    ).json()["id"]
+    body = {
+        "member_club_id": club,
+        "held_on": date.today().isoformat(),
+        "marks": [{"athlete_id": a, "status": "present"}],
+    }
+    first = admin_client.post("/api/v1/attendance/sessions", json=body).json()["id"]
+    assert admin_client.delete(f"/api/v1/attendance/sessions/{first}").status_code == 204
+    again = admin_client.post("/api/v1/attendance/sessions", json=body)
+    assert again.status_code == 201 and again.json()["id"] != first
+
+    r = admin_client.post(f"{TRASH}/attendance_session/{first}/restore")
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"] == {"_": "attendance.error.restore_twin"}
+    # The module's own restore keeps the same rule.
+    r = admin_client.post(f"/api/v1/attendance/sessions/{first}/restore")
+    assert r.status_code == 422 and r.json()["errors"] == {"_": "attendance.error.restore_twin"}
+
+    # Without the second sheet the first one comes back, even while its club is deleted.
+    second = again.json()["id"]
+    assert admin_client.delete(f"/api/v1/attendance/sessions/{second}").status_code == 204
+    admin_client.post(f"/admin/member-clubs/{club}/delete", follow_redirects=False)
+    assert _restore(admin_client, "attendance_session", first) == 204
+
+
 def test_restored_club_gives_the_coach_the_athletes_back(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
@@ -127,6 +171,14 @@ def test_restored_club_gives_the_coach_the_athletes_back(
     set_level(admin_client, seed, "athlete.core", "read")
     admin_client.post(f"/admin/member-clubs/{club}/delete", follow_redirects=False)
     assert coach_client.get("/api/v1/athletes").json()["items"] == []
+    # The clubs page counts the athlete as one without a club.
+    assert "/athletes?club=none" in admin_client.get("/admin/member-clubs").text
+    # Editing the athlete meanwhile ("no club" is what the form posts) keeps the club.
+    (a,) = admin_client.get("/api/v1/athletes", params={"club": "none"}).json()["items"]
+    r = admin_client.patch(
+        f"/api/v1/athletes/{a['id']}", json={"nickname": "Південь", "member_club": None}
+    )
+    assert r.status_code == 200, r.text
 
     assert _restore(admin_client, "member_club", club) == 204
     names = [a["last_name"] for a in coach_client.get("/api/v1/athletes").json()["items"]]

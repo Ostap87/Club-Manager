@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.db import BusinessModel
+from app.core.errors import ValidationFailed
 from app.core.models import User
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied
@@ -47,7 +48,10 @@ class TrashKind:
     scoped queries. ``parents`` are (foreign key attribute, model) pairs of the records the
     row belongs to: while one of them is deleted itself the row cannot be restored, since
     it would stay invisible. ``restore`` replaces the plain restore when the module has to
-    do more (publish an event, recount something).
+    do more (publish an event, recount something) or to refuse: the database stops a second
+    copy only where it has a unique index, so a module that keeps "one live record" by a
+    check of its own repeats that check here and raises ``TrashError`` (or its usual
+    ``ValidationFailed``).
     """
 
     key: str
@@ -76,6 +80,13 @@ class TrashError(Exception):
     def __init__(self, key: str) -> None:
         super().__init__(key)
         self.key = key
+
+
+def restore_row(session: Session, ctx: ClubContext, row: BusinessModel) -> None:
+    """The plain restore (administrators only), for a module's own ``restore``."""
+    repo: TenantRepository[Any] = TenantRepository(session, ctx)
+    repo.model = type(row)
+    repo.restore(row)
 
 
 def join(*parts: object) -> str:
@@ -178,8 +189,11 @@ class TrashService:
                 if kind.restore is not None:
                     kind.restore(self.session, self.ctx, row)
                 else:
-                    self._repository(kind).restore(row)
+                    restore_row(self.session, self.ctx, row)
                 self.session.flush()
+        except ValidationFailed as e:
+            # The module's own rule, in the module's own words.
+            raise TrashError(next(iter(e.errors.values()), "trash.error.conflict")) from e
         except IntegrityError as e:
             # A record like this one was made again after the delete (same athlete in the
             # same team, for example): the database refuses the second one.
@@ -187,11 +201,6 @@ class TrashService:
         return item
 
     # ---- helpers ------------------------------------------------------------------------
-
-    def _repository(self, kind: TrashKind) -> TenantRepository[Any]:
-        repo: TenantRepository[Any] = TenantRepository(self.session, self.ctx)
-        repo.model = kind.model
-        return repo
 
     def _title(self, kind: TrashKind, row: Any) -> str:
         try:

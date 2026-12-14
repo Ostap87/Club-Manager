@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import MemberClub
 from app.modules.attendance.models import AttendanceSession
+from app.modules.attendance.service import restore_session
 
 
 def _session(session: Session, s: AttendanceSession) -> str:
@@ -21,7 +22,8 @@ KINDS = [
         AttendanceSession,
         "attendance.trash.session",
         _session,
-        parents=(("member_club_id", MemberClub),),
+        # No parent: an administrator sees the trainings of a deleted club in the history.
+        restore=restore_session,
         order=30,
     ),
 ]

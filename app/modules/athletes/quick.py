@@ -50,7 +50,7 @@ def quick_results(
         today = date.today()
         for a in repo.list(stmt.order_by(Athlete.sort_name).limit(LIMIT)):
             version = a.updated_at.strftime("%Y%m%d%H%M%S") if a.updated_at else ""
-            club = a.member_club if a.member_club and a.member_club.deleted_at is None else None
+            club = a.live_club
             rows.append(
                 {
                     "id": a.id,

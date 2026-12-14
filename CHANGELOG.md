@@ -16,7 +16,9 @@ All notable changes to Sport Club Manager. The format follows
   insurance policies, restrictions, memberships with payments and plans, federation
   memberships, weight categories and coach assignments are there. A record that belongs
   to another deleted record (a result of a deleted athlete) waits for that one; a
-  record that was made again after the delete is not restored twice. Modules contribute
+  record that was made again after the delete (the athlete is in the team again, is
+  registered for the tournament again, the training is marked again) is not restored
+  twice. Modules contribute
   their kinds through the new extension point `trash.kind` (`TrashKind` in
   `app/core/trash.py`); records of a switched-off module are not shown. Nothing is
   purged from the trash. API: `GET /api/v1/admin/trash`,
@@ -303,7 +305,10 @@ All notable changes to Sport Club Manager. The format follows
 - Deleting a member club really leaves its athletes "without a club", as the
   confirmation says: the coaches of the deleted club no longer see its athletes,
   trainings and notifications, and the administrator finds the athletes on the "Без
-  клубу" tab. Restoring the club from the trash gives everything back.
+  клубу" tab. Shares of the deleted club stop, the athletes'
+  cabinets no longer show its name, coaches and announcements. Restoring the club from
+  the trash gives everything back. Restoring a deleted training is refused when the
+  same training was marked again in the meantime (it was counted twice).
 - Delete confirmations no longer promise a restore that had no screen: tournaments,
   results, registrations, team rows, belts and titles, insurance policies, restrictions,
   payments and plans are restored from the trash, and the confirmations say so.

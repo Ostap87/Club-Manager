@@ -7,8 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.events.bus import bus
-from app.core.tenancy import TenantRepository
-from app.core.trash import TrashKind, day, join
+from app.core.trash import TrashKind, day, join, restore_row
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.service import AthleteRestored
 
@@ -25,9 +24,7 @@ def _athlete(session: Session, a: Athlete) -> str:
 
 def _restore_athlete(session: Session, ctx: ClubContext, a: Athlete) -> None:
     """The same as ``AthleteService.restore``: other modules listen to the event."""
-    repo: TenantRepository[Athlete] = TenantRepository(session, ctx)
-    repo.model = Athlete
-    repo.restore(a)
+    restore_row(session, ctx, a)
     bus.publish(
         session, AthleteRestored(club_id=ctx.club_id, actor_id=ctx.actor.user_id, athlete_id=a.id)
     )

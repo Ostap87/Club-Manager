@@ -271,7 +271,14 @@ def session_restore(
 ) -> Response:
     svc = _svc(db, ctx, perms)
     s = svc.get(session_id, include_deleted=True)
-    svc.restore(s)
+    try:
+        svc.restore(s)
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(
+            f"/attendance/sessions/{session_id}",
+            flash=("error", exc.errors.get("_", "common.error")),
+        )
     db.commit()
     return redirect(f"/attendance/sessions/{s.id}", flash=("success", "attendance.flash.restored"))
 

@@ -524,7 +524,7 @@ def _addressed_to(
 ) -> list[ColumnElement[bool]]:
     """Conditions selecting the announcements that are up and addressed to the athlete."""
     audience = [CabinetAnnouncement.audience == ALL]
-    if athlete.member_club_id:
+    if athlete.live_club is not None:
         audience.append(
             and_(
                 CabinetAnnouncement.audience == CLUB,

@@ -200,6 +200,13 @@ class Athlete(BusinessModel, Base):
     member_club: Mapped[MemberClub | None] = relationship(lazy="selectin")
 
     @property
+    def live_club(self) -> MemberClub | None:
+        """The member club the athlete is in. A deleted club counts as none: the athlete
+        is "without a club" until the club is restored or another one is chosen."""
+        club = self.member_club
+        return club if club is not None and club.deleted_at is None else None
+
+    @property
     def full_name(self) -> str:
         return " ".join(p for p in (self.last_name, self.first_name, self.patronymic) if p)
 

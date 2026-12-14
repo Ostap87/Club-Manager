@@ -401,7 +401,9 @@ and in the module spec `extensions={TRASH_EXTENSION_POINT: KINDS}`. `title` gets
 rows whose relatives may be deleted too: read them with `session.get`, not through scoped
 queries. `parents` are the records the row belongs to; while one of them is deleted, the
 row waits for it. Give `restore=` when a plain restore is not enough (an event to publish,
-a number to recount). The trash is opt-in on purpose: do not list tables that are private
+a number to recount), and when your service keeps "one live record" by a check of its
+own instead of a unique index: repeat the check there and raise `TrashError` (or your
+usual `ValidationFailed`), else the trash brings back a second copy. The trash is opt-in on purpose: do not list tables that are private
 to one user or hold secrets. `tests/api/test_trash.py` puts one record of every kind into
 the trash and restores it, so the demo data (`seed`) should have a record of yours.
 

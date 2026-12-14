@@ -81,6 +81,7 @@
   "attendance.error.status": "Невідомий статус відмітки.",
   "attendance.error.athlete": "Спортсмен не належить до цього тренування.",
   "attendance.error.source": "Цю групу не знайдено або вона вам недоступна.",
+  "attendance.error.restore_twin": "Це тренування вже відмічено заново, тож відновлювати старий запис не потрібно.",
   "attendance.mark.source": "Список групи «{name}».",
   "attendance.mark.source_off": "Показати весь клуб",
   "attendance.mark.source_back": "До розкладу",

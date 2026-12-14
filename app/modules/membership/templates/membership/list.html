@@ -52,7 +52,7 @@
       <tr>
         <td>
           <a class="font-medium hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>
-          {% if r.athlete.member_club %}<span class="chip chip-{{ r.athlete.member_club.color }} ml-1">{{ r.athlete.member_club.label }}</span>{% endif %}
+          {% if r.athlete.live_club %}<span class="chip chip-{{ r.athlete.live_club.color }} ml-1">{{ r.athlete.live_club.label }}</span>{% endif %}
         </td>
         <td>{{ r.membership.plan.name }}</td>
         <td class="tabular-nums">{{ fmt_date(r.membership.end_date) }}</td>

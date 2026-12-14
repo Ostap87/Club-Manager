@@ -128,7 +128,7 @@ class AthleteView:
         self.can_notes = perms.can_read(NOTES)
         self.can_documents = perms.can_read(DOCUMENTS)
         self.can_identity = perms.can_read(IDENTITY)
-        self.club = a.member_club if a.member_club and a.member_club.deleted_at is None else None
+        self.club = a.live_club
         self.status_color = STATUS_COLORS.get(a.status, "muted")
         self.phone = format_phone(a.phone) if self.can_contacts else ""
         self.emergency_phone = format_phone(a.emergency_phone) if self.can_contacts else ""
@@ -293,8 +293,8 @@ def _form_context(
 
 def _club_choices(db: Any, ctx: ClubContext, athlete: Athlete | None) -> list[Any]:
     clubs = list(MemberClubService(db, ctx).visible())
-    current = athlete.member_club if athlete is not None else None
-    if current is not None and current not in clubs and current.deleted_at is None:
+    current = athlete.live_club if athlete is not None else None
+    if current is not None and current not in clubs:
         clubs.append(current)
     return clubs
 
@@ -948,7 +948,17 @@ def _clubs_page(
         status_code=422 if errors else 200,
         tab="member_clubs",
         items=[(c, sorted(svc.coaches_of(c)), counts.get(c.id, 0)) for c in items],
-        unassigned=counts.get(None, 0),
+        # With the athletes of deleted clubs, like the "without a club" tab of the list.
+        unassigned=db.scalar(
+            select(func.count())
+            .select_from(Athlete)
+            .where(
+                Athlete.club_id == ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                queries.in_clubs([queries.NO_CLUB]),
+            )
+        )
+        or 0,
         coaches=svc.coaches(),
         colors=DISCIPLINE_COLORS,
         errors=dict(errors),
