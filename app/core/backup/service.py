@@ -82,8 +82,10 @@ BACKUP_CREATED_EXTENSION_POINT = "backup.created"
 
 
 def _after_backup(settings: Settings, info: BackupInfo) -> None:
+    from app.core.backup import mirror
     from app.core.modules.registry import registry
 
+    mirror.on_backup_created(settings, info)  # the second copy; never raises
     for _module, hook in registry.extensions(BACKUP_CREATED_EXTENSION_POINT):
         try:
             hook(settings, info)

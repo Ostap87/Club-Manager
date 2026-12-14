@@ -8,6 +8,16 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- "Де зберігаються дані" (`/setup/storage`): the first-run wizard goes on to this page
+  after the first sign-in, and it stays reachable from Settings → Сховище and the backups
+  page (installation owner only). It shows the data folder with its free space, takes a
+  place for a second copy of backups (another disk, a network share, a folder synced by a
+  desktop cloud client) and leads to the Google Drive copy. In the chosen place the
+  application creates `<club> — Sport Club Manager/backups`, copies the existing backups
+  and then every new one, with the local retention. It warns when the place is on the
+  same disk as the data and reports a place that went away without failing the backup.
+  "Перші кроки" on the dashboard has a step for it. API: `GET` /
+  `PUT /api/v1/admin/storage-location`, `POST /api/v1/admin/storage-location/copy`.
 - Invitation by a one-time link (Settings → Users → "Запросити"). The administrator
   chooses the role, a permission preset for a coach and the member clubs the coach works
   with, and gets a link to send. The invited person opens it, chooses their own username

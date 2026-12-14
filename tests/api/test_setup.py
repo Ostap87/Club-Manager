@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.models import AuditLog, Club, Role, User, UserClub
-from tests.conftest import Seed, page_csrf, web_login
+from tests.conftest import Seed, page_csrf
 
 PASSWORD = "Club-setup-pass-2026"
 
@@ -43,7 +43,8 @@ def test_setup_creates_club_and_manager(
     client: TestClient, settings: Settings, db: Session
 ) -> None:
     r = client.post("/setup", data=_form(client, settings), follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/login"
+    # The wizard goes on after the first sign-in: where the data is stored.
+    assert r.status_code == 303 and r.headers["location"] == "/login?next=/setup/storage"
     assert not (settings.data_dir / "setup-code").exists()
 
     club = db.scalar(select(Club))
@@ -56,7 +57,20 @@ def test_setup_creates_club_and_manager(
     assert db.scalar(select(AuditLog).where(AuditLog.action == "setup")) is not None
 
     assert client.get("/setup").status_code == 404
-    web_login(client, "manager", PASSWORD)
+    token = page_csrf(client, "/login?next=/setup/storage")
+    r = client.post(
+        "/login",
+        data={
+            "username": "manager",
+            "password": PASSWORD,
+            "csrf_token": token,
+            "next": "/setup/storage",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/setup/storage"
+    step = client.get("/setup/storage")
+    assert step.status_code == 200 and "data-storage-skip" in step.text
     assert client.get("/").status_code == 200
 
 

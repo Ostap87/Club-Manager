@@ -56,4 +56,5 @@ def setup_submit(
     )
     db.commit()
     service.discard_code(settings)
-    return redirect("/login", flash=("success", "setup.done"))
+    # After the first sign-in the wizard goes on: where the data is stored.
+    return redirect("/login?next=/setup/storage", flash=("success", "setup.done"))

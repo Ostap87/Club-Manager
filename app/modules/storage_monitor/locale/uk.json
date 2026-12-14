@@ -42,5 +42,7 @@
   "storage_monitor.notify.title": "Мало вільного місця",
   "storage_monitor.notify.disk": "На диску застосунку вільно {free} ({percent}%).",
   "storage_monitor.notify.cloud": "{provider}: вільно {free}.",
-  "notifications.kind.storage_low": "Мало місця"
+  "notifications.kind.storage_low": "Мало місця",
+  "storage_monitor.location.title": "Де зберігаються дані",
+  "storage_monitor.location.hint": "Основна папка, друга копія на іншому диску та копія в хмарі."
 }
