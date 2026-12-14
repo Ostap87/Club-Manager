@@ -14,6 +14,7 @@ from app.modules.membership import domain
 from app.modules.membership.summary import month_key, parse_month
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_membership import _membership, _plan
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed
 
 TODAY = date.today()
@@ -37,7 +38,7 @@ def _summary(client: TestClient, month: str = "") -> dict:
 
 def test_parse_month() -> None:
     assert parse_month("2026-03", TODAY) == date(2026, 3, 1)
-    for bad in ("", "2026", "2026-13", "abc-de", "1800-01", "9999-01"):
+    for bad in ("", "2026", "2026-13", "2026-0", "abc-de", "1800-01", "9999-01", "99999999999-01"):
         assert parse_month(bad, TODAY) == THIS, bad
     assert month_key(date(2026, 3, 1)) == "2026-03"
 
@@ -169,4 +170,54 @@ def test_permissions_and_coach_scope(
     assert [d["athlete_id"] for d in s["debtors"]] == [w["a2"]]
     assert "data-summary-csv" not in coach_client.get("/membership/summary").text
     assert coach_client.get("/membership/summary.csv").status_code == 403
-    assert (TODAY - timedelta(days=0)) == TODAY
+    # The coach's page shows their own numbers too, and nobody else's names.
+    html = coach_client.get("/membership/summary").text
+    assert "Другий" in html and "Перший" not in html and "Третій" not in html
+    assert [p["label"] for p in s["by_club"]] == ["Південь"] and Decimal(s["previous"]) == 0
+    # Payments without memberships: plans, periods and prices would leak through the summary.
+    assert set_level(admin_client, seed, "membership", "none") == 204
+    assert coach_client.get("/membership/summary").status_code == 403
+    assert coach_client.get("/api/v1/membership/summary").status_code == 403
+
+
+def test_hidden_debtors_tab_hides_the_names(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    w = _world(admin_client)
+    set_level(admin_client, seed, "membership", "read")
+    set_level(admin_client, seed, "membership.payment", "read")
+    r = admin_client.post(
+        f"/admin/member-clubs/{w['south']}",
+        data={"name": "Південь", "color": "blue", "sort_order": "1", "coaches": [seed.coach.id]},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    assert "data-summary-debtors" in coach_client.get("/membership/summary").text
+    ui_set(admin_client, "ui:membership.tab.debtors", False)
+    s = _summary(coach_client)
+    assert s["debtors"] == [] and Decimal(s["debt"]) == Decimal("300")  # the total stays
+    html = coach_client.get("/membership/summary").text
+    assert "data-summary-debtors" not in html and "tab=debtors" not in html
+    assert len(_summary(admin_client)["debtors"]) == 2  # the administrator is not affected
+
+
+def test_month_edges(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Крайній", club(admin_client, "Північ"))
+    plan = _plan(admin_client, "Місячний", "5000")
+    m = _membership(admin_client, a, plan, start_date=PREV.isoformat())
+    _pay(admin_client, m["id"], "100", THIS - timedelta(days=1))  # last day of the month before
+    _pay(admin_client, m["id"], "20", THIS)
+    _pay(admin_client, m["id"], "3", PREV)
+    s = _summary(admin_client)
+    assert Decimal(s["received"]) == Decimal("20") and Decimal(s["previous"]) == Decimal("103")
+    prev = _summary(admin_client, month_key(PREV))
+    assert Decimal(prev["received"]) == Decimal("103") and prev["payments"] == 2
+
+
+def test_csv_cells_cannot_be_formulas(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Формула", club(admin_client, "Північ"))
+    m = _membership(admin_client, a, _plan(admin_client, "Місячний", "500"), start_date=str(THIS))
+    body = {"amount": "500", "paid_on": THIS.isoformat(), "method": "cash", "note": "=1+1"}
+    assert admin_client.post(f"/api/v1/membership/{m['id']}/payments", json=body).status_code == 201
+    text = admin_client.get("/membership/summary.csv").content.decode("utf-8-sig")
+    assert ";=1+1" not in text and "=1+1" in text

@@ -105,16 +105,23 @@ class SummaryDebtor(BaseModel):
     athlete_name: str
     membership_id: str
     debt: Decimal
+    currency: str
 
 
 class SummaryOut(BaseModel):
-    """Payments received in one month and the debt outstanding today."""
+    """Payments received in one month and the debt outstanding today.
+
+    Sums are in ``currency``. ``foreign`` counts the month's payments made in another
+    currency: they are in ``payments`` but in none of the sums. ``debtors`` is empty
+    when the administrator hid the list of debtors from the user.
+    """
 
     month: str
     currency: str
     received: Decimal
     previous: Decimal
     payments: int
+    foreign: int = 0
     payers: int
     by_method: dict[str, Decimal]
     by_club: list[SummaryPart]

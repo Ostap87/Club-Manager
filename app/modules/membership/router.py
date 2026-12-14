@@ -234,10 +234,18 @@ def _detail(
 def _summary(
     db: Any, ctx: ClubContext, perms: PermissionService, settings: Any, page: Page, month: str
 ) -> summary.Summary:
+    # Plans, periods and prices are membership data: payment access alone is not enough.
+    perms.require(f"{MEMBERSHIP}.read")
     perms.require(f"{PAYMENT}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     today = date.today()
-    return summary.build(svc, summary.parse_month(month, today), today, page.t)
+    return summary.build(
+        svc,
+        summary.parse_month(month, today),
+        today,
+        page.t,
+        show_debtors=UI_TAB + "debtors" not in hidden_ui(db, ctx.actor),
+    )
 
 
 @web.get("/membership/summary")
@@ -595,6 +603,7 @@ def api_summary(
         received=data.received,
         previous=data.previous,
         payments=len(data.lines),
+        foreign=data.foreign,
         payers=data.payers,
         by_method=data.by_method,
         by_club=[{"label": label, "amount": amount} for label, amount in data.by_club],
@@ -606,6 +615,7 @@ def api_summary(
                 "athlete_name": r.athlete.full_name,
                 "membership_id": r.membership.id,
                 "debt": r.debt,
+                "currency": r.membership.currency,
             }
             for r in data.debtors
         ],

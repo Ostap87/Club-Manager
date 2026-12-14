@@ -14,7 +14,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from app.core.audit.service import record
 from app.core.reports import csv_safe
@@ -24,6 +25,7 @@ from app.modules.membership.models import Membership, Payment
 from app.modules.membership.service import METHODS, MembershipService, Row
 
 ZERO = Decimal("0")
+CENT = Decimal("0.01")
 OTHER = ""  # key of "no member club" in the breakdown
 
 
@@ -31,12 +33,11 @@ def parse_month(raw: str | None, today: date) -> date:
     """First day of the month from ``YYYY-MM``; anything else: the current month."""
     try:
         year, month = (int(x) for x in str(raw or "").split("-", 1))
-        first = date(year, month, 1)
     except ValueError:
         return today.replace(day=1)
-    if not 2000 <= first.year <= today.year + 1:
+    if not (2000 <= year <= today.year + 1 and 1 <= month <= 12):
         return today.replace(day=1)
-    return first
+    return date(year, month, 1)
 
 
 def month_key(first: date) -> str:
@@ -62,6 +63,8 @@ class Summary:
     by_plan: list[tuple[str, Decimal]] = field(default_factory=list)
     payers: int = 0
     debtors: list[Row] = field(default_factory=list)
+    # False when the administrator hid the "debtors" tab from this user: no list of names.
+    show_debtors: bool = True
     debt: Decimal = ZERO
     # Payments in another currency than the club's are listed but not added up.
     foreign: int = 0
@@ -84,11 +87,30 @@ class Summary:
         return "up" if self.change > 0 else ("down" if self.change < 0 else "same")
 
 
+def _in_month(first: date) -> tuple[Any, Any]:
+    return Payment.paid_on >= first, Payment.paid_on < domain.add_months(first, 1)
+
+
+def _received(svc: MembershipService, first: date) -> Decimal:
+    """Sum of the month's payments in the club's currency, in one query."""
+    total = svc.session.scalar(
+        svc.payments.query()
+        .with_only_columns(func.sum(Payment.amount))
+        .join(Membership, Membership.id == Payment.membership_id)
+        .where(
+            *_in_month(first),
+            Membership.deleted_at.is_(None),
+            Membership.currency == svc.currency,
+        )
+    )
+    return Decimal(str(total or 0)).quantize(CENT)
+
+
 def _lines(svc: MembershipService, first: date) -> list[PaymentLine]:
-    last = domain.add_months(first, 1)
     stmt = (
         svc.payments.query()
-        .where(Payment.paid_on >= first, Payment.paid_on < last)
+        .where(*_in_month(first))
+        .options(selectinload(Payment.membership))
         .order_by(Payment.paid_on, Payment.created_at)
     )
     payments = list(svc.payments.list(stmt))
@@ -113,8 +135,10 @@ def _sorted(totals: dict[str, Decimal]) -> list[tuple[str, Decimal]]:
     return sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
-def build(svc: MembershipService, first: date, today: date, t: Any) -> Summary:
-    out = Summary(first, svc.currency)
+def build(
+    svc: MembershipService, first: date, today: date, t: Any, *, show_debtors: bool = True
+) -> Summary:
+    out = Summary(first, svc.currency, show_debtors=show_debtors)
     out.lines = _lines(svc, first)
     by_club: dict[str, Decimal] = {}
     by_plan: dict[str, Decimal] = {}
@@ -139,18 +163,10 @@ def build(svc: MembershipService, first: date, today: date, t: Any) -> Summary:
         for label, total in _sorted(by_club)
     ]
     out.by_plan = _sorted(by_plan)
-    out.previous = sum(
-        (
-            Decimal(line.payment.amount)
-            for line in _lines(svc, domain.add_months(first, -1))
-            if line.membership.currency == svc.currency
-        ),
-        ZERO,
-    )
-    out.debtors = sorted(
-        svc.rows(today, tab="debtors"), key=lambda r: (-r.debt, r.athlete.sort_name)
-    )
-    out.debt = sum((r.debt for r in out.debtors if r.membership.currency == svc.currency), ZERO)
+    out.previous = _received(svc, domain.add_months(first, -1))
+    debtors = sorted(svc.rows(today, tab="debtors"), key=lambda r: (-r.debt, r.athlete.sort_name))
+    out.debt = sum((r.debt for r in debtors if r.membership.currency == svc.currency), ZERO)
+    out.debtors = debtors if show_debtors else []
     return out
 
 
