@@ -1,0 +1,11 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.portal") }}{% endblock %}
+{% block heading %}{{ _("nav.portal") }}{% endblock %}
+{% block content %}
+<div class="card empty-state" data-portal-empty>
+  {{ icon("user") }}
+  <p class="font-medium">{{ _("portal.empty") }}</p>
+  <p class="text-sm">{{ _("portal.empty_hint") }}</p>
+</div>
+{% endblock %}

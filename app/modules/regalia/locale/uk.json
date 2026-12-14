@@ -108,5 +108,11 @@
   "regalia.grading.rule.own": "{m}, тренувань: {t}",
   "regalia.grading.rules_saved": "Пороги збережено.",
   "regalia.grading.error.number": "Пороги мають бути цілими числами: місяці від 0 до 240, тренування від 0 до 5000.",
-  "regalia.grading.error.rank": "Невідомий пояс."
+  "regalia.grading.error.rank": "Невідомий пояс.",
+  "regalia.portal.title": "Пояси, розряди, звання",
+  "regalia.portal.since": "з {date}",
+  "regalia.portal.stripe_since": "остання смужка {date}",
+  "regalia.portal.stripes.one": "{n} смужка",
+  "regalia.portal.stripes.few": "{n} смужки",
+  "regalia.portal.stripes.many": "{n} смужок"
 }

@@ -43,7 +43,13 @@ def invite_link(request: Request, settings: Settings, token: str) -> tuple[str, 
     return f"{base}/invite/{token}", _local(urlsplit(base).hostname or "")
 
 
-def stash_link(response: Response, settings: Settings, inv: Invitation, token: str) -> None:
+def stash_link(
+    response: Response,
+    settings: Settings,
+    inv: Invitation,
+    token: str,
+    path: str = LINK_COOKIE_PATH,
+) -> None:
     """Hand the new link to the next page view. The token is known only now and must not
     travel in an address; a short-lived HttpOnly cookie carries it over the redirect, so
     reloading the page neither repeats the request nor loses the link at once."""
@@ -51,15 +57,15 @@ def stash_link(response: Response, settings: Settings, inv: Invitation, token: s
         LINK_COOKIE,
         f"{inv.id}.{token}",
         max_age=LINK_COOKIE_SECONDS,
-        path=LINK_COOKIE_PATH,
+        path=path,
         httponly=True,
         secure=settings.secure_cookies,
         samesite="strict",
     )
 
 
-def forget_link(response: Response) -> None:
-    response.delete_cookie(LINK_COOKIE, path=LINK_COOKIE_PATH)
+def forget_link(response: Response, path: str = LINK_COOKIE_PATH) -> None:
+    response.delete_cookie(LINK_COOKIE, path=path)
 
 
 def stashed_link(

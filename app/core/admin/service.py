@@ -125,7 +125,13 @@ class UserAdminService:
 
     def update(self, user_id: str, *, display_name: str, role: str, is_active: bool) -> User:
         row = self.get(user_id)
-        errors = self._validate(None, display_name, role)
+        if row.role not in MANAGEABLE_ROLES:
+            # An athlete's account stays what it is: it is given and taken away where the
+            # athlete is, not by a change of role here.
+            role = row.role.value
+            errors = self._validate(None, display_name, Role.COACH.value)
+        else:
+            errors = self._validate(None, display_name, role)
         if errors:
             raise ValidationFailed(errors)
         demoting = row.role == Role.ADMIN and role != Role.ADMIN.value

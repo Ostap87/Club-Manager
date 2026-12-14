@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.core.models import STAFF_ROLES
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.modules.dashboard import widgets
 from app.modules.dashboard.router import api, web
@@ -12,7 +13,7 @@ module = ModuleSpec(
     name="dashboard",
     label_key="module.dashboard",
     package_dir=Path(__file__).parent,
-    nav=[NavItem("nav.dashboard", "/", "home", order=0)],
+    nav=[NavItem("nav.dashboard", "/", "home", order=0, roles=STAFF_ROLES)],
     web_router=web,
     api_router=api,
     toggleable=False,

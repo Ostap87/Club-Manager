@@ -35,6 +35,7 @@ DEFAULT_MODULES = [
     "app.modules.restrictions",
     "app.modules.groups",
     "app.modules.shop",
+    "app.modules.portal",
 ]
 
 

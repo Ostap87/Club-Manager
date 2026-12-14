@@ -15,7 +15,8 @@ from app.core.auth.service import AuthService, ResolvedSession, sign, tokens_equ
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import get_session
-from app.core.modules.registry import ModuleAccess
+from app.core.models import Role
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.ui import blocked_request
 
@@ -97,9 +98,26 @@ def require_auth(auth: OptionalAuth) -> ResolvedSession:
 Auth = Annotated[ResolvedSession, Depends(require_auth)]
 
 
+# What an account of an athlete (or a parent) may open besides the paths the modules
+# name in ``ModuleSpec.athlete_paths``: the home page (it sends them to the cabinet),
+# their own password and two-step sign-in, signing out.
+ATHLETE_PATHS = ("/account", "/logout", "/api/v1/auth")
+
+
+def athlete_may_open(path: str) -> bool:
+    if path == "/":
+        return True
+    prefixes = [*ATHLETE_PATHS, *(p for spec in registry.all() for p in spec.athlete_paths)]
+    return any(path == p or path.startswith(p.rstrip("/") + "/") for p in prefixes)
+
+
 def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
     if auth.user.must_change_password and request.url.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
         raise PasswordChangeRequired()
+    # The pages of the staff are closed to athletes here, once, and not route by route:
+    # a route that forgot to ask for a permission stays closed too.
+    if auth.role == Role.ATHLETE and not athlete_may_open(request.scope["path"]):
+        raise PermissionDenied("staff")
     actor = Actor(
         user_id=auth.user.id,
         display_name=auth.user.display_name,

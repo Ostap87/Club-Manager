@@ -1,0 +1,6 @@
+{# The personal cabinet: the medical certificate that counts. #}
+<div class="flex flex-wrap items-center gap-2 text-sm" data-portal-medical>
+  <span class="badge {{ card.badge }}">{{ _("medical.status." ~ card.status) }}</span>
+  {% if card.cert %}<span class="tabular-nums">{{ _("medical.portal.until", date=fmt_date(card.cert.valid_until)) }}</span>{% endif %}
+</div>
+{% if card.status in ("missing", "expired", "expiring") %}<p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("medical.portal.bring") }}</p>{% endif %}

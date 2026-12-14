@@ -52,6 +52,8 @@ class NavItem:
     # False: an extra page of a module that mostly lives on other pages (regalia on the
     # athlete profile). Hiding the entry hides that page only, never the whole module.
     section: bool = True
+    # Roles the entry is for ("athlete" for the personal cabinet); empty: every role.
+    roles: tuple[str, ...] = ()
 
     @property
     def ui_key(self) -> str:
@@ -165,6 +167,19 @@ class Tour:
     order: int = 100
 
 
+HOME_PAGE_EXTENSION_POINT = "home.page"
+
+
+@dataclass(frozen=True)
+class HomePage:
+    """Where "/" takes the users of some roles instead of the dashboard (an athlete goes
+    to the personal cabinet). Contributed through
+    ``extensions={HOME_PAGE_EXTENSION_POINT: [...]}``; the first enabled one is used."""
+
+    roles: tuple[str, ...]
+    href: str
+
+
 HOME_HEADER_EXTENSION_POINT = "home.header"
 
 
@@ -195,6 +210,8 @@ class TopbarItem:
     label_key: str
     count: Callable[[Session, ClubContext], int] | None = None
     order: int = 100
+    # Roles the button is for; empty: every role.
+    roles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -235,6 +252,9 @@ class ModuleSpec:
     extensions: dict[str, list[Any]] = field(default_factory=dict)
     # Parts of the module's pages the administrator can hide (Settings -> Interface).
     ui_elements: list[UiElement] = field(default_factory=list)
+    # Path prefixes an account of an athlete (or a parent) may open: "/my". Everything
+    # else is refused for that role, whatever the route itself checks.
+    athlete_paths: tuple[str, ...] = ()
 
     def all_ui_elements(self) -> list[UiElement]:
         """Hideable nav entries and widgets, then the module's own elements."""

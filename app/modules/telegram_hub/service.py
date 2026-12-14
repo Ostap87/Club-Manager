@@ -39,7 +39,7 @@ from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
-from app.core.models import Role, User, UserClub
+from app.core.models import STAFF_ROLES, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, new_key
@@ -453,7 +453,11 @@ class HubService:
         stmt = (
             select(User)
             .join(UserClub, UserClub.user_id == User.id)
-            .where(UserClub.club_id == self.club_id, User.is_active.is_(True))
+            .where(
+                UserClub.club_id == self.club_id,
+                UserClub.role.in_(STAFF_ROLES),
+                User.is_active.is_(True),
+            )
             .order_by(User.display_name)
         )
         return list(self.session.scalars(stmt))

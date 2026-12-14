@@ -95,5 +95,9 @@
   "attendance.tour.history.text": "Усі записані тренування: можна відкрити будь-яке й виправити відмітки.",
   "attendance.sessions.empty_hint": "Тренування з'являється тут, щойно для нього збережено відмітки відвідуваності.",
   "attendance.tour.save.title": "Збережіть відмітки",
-  "attendance.tour.save.text": "Відмітки записуються лише після збереження. Те саме тренування можна відкрити ще раз і виправити."
+  "attendance.tour.save.text": "Відмітки записуються лише після збереження. Те саме тренування можна відкрити ще раз і виправити.",
+  "attendance.portal.title": "Відвідуваність",
+  "attendance.portal.present": "Тренувань за {months} місяці",
+  "attendance.portal.rate": "Відвідано",
+  "attendance.portal.last": "Останнє тренування"
 }

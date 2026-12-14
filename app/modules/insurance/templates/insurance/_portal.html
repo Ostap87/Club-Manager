@@ -1,0 +1,5 @@
+{# The personal cabinet: the general insurance policy that counts. #}
+<div class="flex flex-wrap items-center gap-2 text-sm" data-portal-insurance>
+  <span class="badge {{ card.badge }}">{{ _("insurance.status." ~ card.status) }}</span>
+  {% if card.policy %}<span>{{ card.policy.provider }}</span><span class="tabular-nums">{{ _("insurance.portal.until", date=fmt_date(card.policy.valid_until)) }}</span>{% endif %}
+</div>

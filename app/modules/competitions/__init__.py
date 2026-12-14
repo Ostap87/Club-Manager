@@ -7,8 +7,9 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import ProfileSection, TimelineProvider
+from app.modules.athletes.extensions import PORTAL_CARD, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
+from app.modules.competitions.portal import CARD as PORTAL
 from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
 from app.modules.competitions.router import (
@@ -107,6 +108,7 @@ module = ModuleSpec(
     depends_on=["athletes", "sport"],
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(

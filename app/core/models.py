@@ -25,7 +25,14 @@ from app.core.db import Base, IdMixin, SoftDeleteMixin, TimestampMixin, utcnow
 class Role(StrEnum):
     ADMIN = "admin"
     COACH = "coach"
-    ATHLETE = "athlete"  # Phase 2: self-service, scoped to the user's own athlete record
+    # The personal cabinet of an athlete or a parent: no permissions, only the pages
+    # the modules open to this role (``ModuleSpec.athlete_paths``).
+    ATHLETE = "athlete"
+
+
+# The people who run the club. Lists of "users of the club" that mean colleagues
+# (recipients, coaches to pick) ask for these roles, so accounts of athletes stay out.
+STAFF_ROLES: tuple[str, ...] = (Role.ADMIN.value, Role.COACH.value)
 
 
 class Club(IdMixin, TimestampMixin, Base):

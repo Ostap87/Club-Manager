@@ -9,11 +9,12 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
 from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
+from app.modules.groups.portal import CARD as PORTAL
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.seed import seed
 from app.modules.groups.service import GROUP, SOURCE_KEY, resolve_roster
@@ -64,6 +65,7 @@ module = ModuleSpec(
     depends_on=["athletes", "attendance"],
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster)],
         PROFILE_SECTION: [
             ProfileSection(

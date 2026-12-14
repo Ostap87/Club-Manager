@@ -5,6 +5,7 @@ from pathlib import Path
 from app.core.modules.registry import DashboardWidget, HomeAction, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
+    PORTAL_CARD,
     PROFILE_SECTION,
     TRAINING_COUNT,
     ProfileSection,
@@ -13,6 +14,7 @@ from app.modules.athletes.extensions import (
 from app.modules.attendance import widgets
 from app.modules.attendance.events import AttendanceRecorded
 from app.modules.attendance.handlers import AttendanceChangeHandler
+from app.modules.attendance.portal import CARD as PORTAL
 from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
@@ -70,6 +72,7 @@ module = ModuleSpec(
     models="app.modules.attendance.models",
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
         TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],

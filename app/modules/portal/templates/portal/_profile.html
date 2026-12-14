@@ -1,0 +1,6 @@
+{# The athlete profile of the staff: who has the personal cabinet. ctx: count, athlete. #}
+{% from "core/partials/_icons.html" import icon %}
+<div class="flex flex-wrap items-center gap-3" data-portal-section>
+  <p class="text-sm">{% if ctx.count %}{{ ngettext("portal.section.count", ctx.count) }}{% else %}{{ _("portal.section.none") }}{% endif %}</p>
+  <a class="btn btn-secondary btn-sm ml-auto" href="/athletes/{{ ctx.athlete.id }}/account">{{ icon("key", "size-4") }}{{ _("portal.section.manage") }}</a>
+</div>

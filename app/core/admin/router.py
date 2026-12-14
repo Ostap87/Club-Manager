@@ -66,7 +66,9 @@ def render_users(
             (inv, state_of(inv), invites.describe(inv)) for inv in invites.waiting(actor)
         ],
         "invite_options": [
-            (option, option.choices(db, actor.club_id)) for option in invites.options(actor.club_id)
+            (option, option.choices(db, actor.club_id))
+            for option in invites.options(actor.club_id)
+            if set(option.roles) & set(ROLE_CHOICES)  # the dialog invites staff
         ],
         "invite_presets": PRESETS,
         "invite_hours": settings.invite_hours,

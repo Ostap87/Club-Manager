@@ -25,8 +25,8 @@ from app.core.auth.deps import (
     CsrfError,
     NotAuthenticated,
     PasswordChangeRequired,
+    get_actor,
     module_guard,
-    require_auth,
     verify_csrf,
 )
 from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
@@ -159,8 +159,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.include_router(spec.api_router, prefix="/api/v1", dependencies=guard)
 
     if settings.api_docs_enabled:
-
-        @app.get("/api/docs", include_in_schema=False, dependencies=[Depends(require_auth)])
+        # ``get_actor``: signed in, and not an account of an athlete.
+        @app.get("/api/docs", include_in_schema=False, dependencies=[Depends(get_actor)])
         def swagger() -> HTMLResponse:
             return get_swagger_ui_html(
                 openapi_url="/api/v1/openapi.json",

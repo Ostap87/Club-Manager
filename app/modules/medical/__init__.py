@@ -5,12 +5,18 @@ from pathlib import Path
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import PROFILE_SECTION, SHEET_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    PORTAL_CARD,
+    PROFILE_SECTION,
+    SHEET_SECTION,
+    ProfileSection,
+)
 from app.modules.medical import widgets
 from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.medical.handlers import MedicalChangeHandler
 from app.modules.medical.jobs import daily_check
+from app.modules.medical.portal import CARD as PORTAL
 from app.modules.medical.reports import EXTENSION
 from app.modules.medical.router import api, web
 from app.modules.medical.seed import seed
@@ -51,6 +57,7 @@ module = ModuleSpec(
     models="app.modules.medical.models",
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "medical.daily_check",

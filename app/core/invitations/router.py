@@ -65,7 +65,11 @@ async def invitation_create(
     values = {"display_name": text("display_name"), "role": text("role"), "preset": text("preset")}
     try:
         inv, token = InvitationService(db, settings).create(
-            actor, **values, option_values=option_values(form)
+            actor,
+            role=values["role"],
+            display_name=values["display_name"],
+            preset=values["preset"],
+            option_values=option_values(form),
         )
     except ValidationFailed as e:
         db.rollback()
@@ -133,6 +137,7 @@ def _form(
         status_code=400 if errors else 200,
         token=token,
         invitation=inv,
+        details=InvitationService(db, page.settings).describe(inv),
         club_name=club.name if club else "",
         signed_in=signed_in,
         errors=errors or {},
