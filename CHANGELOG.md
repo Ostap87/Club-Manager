@@ -73,7 +73,9 @@ All notable changes to Sport Club Manager. The format follows
 - Attendance sheet: unticking the checkbox of an athlete who was marked present did not
   change the mark (the sheet saved "present"); only the "Поважна причина" button and the
   keyboard worked. The checkbox had lost its change handler because two attributes ran
-  together in the page. A test now checks every page for such attributes.
+  together in the page. The same defect is fixed on the modules page (a role switch of a
+  module that is off for the club looked enabled) and on the setup form. A test now
+  checks the crawled pages for such attributes.
 
 ## [1.0.0] - 2026-12-13
 

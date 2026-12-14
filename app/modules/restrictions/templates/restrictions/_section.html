@@ -57,6 +57,11 @@
       </div>
     </form>
     {% endif %}
+    {% if r.closed_on and ctx.edit_decision != "deny" and not a.deleted_at %}
+    <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}/reopen" class="mb-3 print:hidden">
+      {{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-restriction-reopen>{{ icon("restore", "size-4") }}{{ _("restrictions.reopen") }}</button>
+    </form>
+    {% endif %}
     {% if actor.is_admin %}
     <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}/delete" data-confirm="{{ _('restrictions.delete_confirm') }}" class="mb-3 text-right print:hidden">
       {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
@@ -64,7 +69,7 @@
     {% endif %}
   </details>
   {% if is_active and ctx.edit_decision != "deny" and not a.deleted_at %}
-  <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}/close" class="pb-2 print:hidden">
+  <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}/close" class="pb-2 print:hidden" data-confirm="{{ _('restrictions.close_confirm') }}">
     {{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit" data-restriction-close>{{ icon("check", "size-4") }}{{ _("restrictions.close") }}</button>
   </form>
   {% endif %}

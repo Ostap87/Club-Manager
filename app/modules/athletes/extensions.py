@@ -106,8 +106,9 @@ class AthleteFlag:
 @dataclass(frozen=True)
 class FlagProvider:
     resource: str  # read permission needed to see the flags
-    # (session, ctx, ids of athletes the viewer may see, translator) -> {athlete id: flags}
-    flags: Callable[[Session, ClubContext, list[str], Any], dict[str, list[AthleteFlag]]]
+    # (session, ctx, ids of athletes the viewer may see, translator, the day the list is
+    # about) -> {athlete id: flags}
+    flags: Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
 
 
 @dataclass(frozen=True)

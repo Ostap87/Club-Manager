@@ -109,6 +109,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
+| `athlete.flags` | athletes | `FlagProvider` (bulk, per day) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |

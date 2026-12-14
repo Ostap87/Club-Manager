@@ -85,13 +85,28 @@ def restriction_web_close(athlete_id: str, record_id: str, db: DbSession, ctx: C
     return redirect(f"/athletes/{a.id}#{ANCHOR}", flash=(kind, key))
 
 
+@web.post("/athletes/{athlete_id}/restrictions/{record_id}/reopen")
+def restriction_web_reopen(
+    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx
+) -> Response:
+    """Undo "back in training"."""
+    svc = restriction_service(db, ctx)
+    a = svc.athlete(athlete_id)
+    saved = svc.reopen(svc.get(record_id, a))
+    db.commit()
+    key = "athletes.flash.proposed" if saved.proposed else "restrictions.flash.saved"
+    kind = "info" if saved.proposed else "success"
+    return redirect(f"/athletes/{a.id}#{ANCHOR}", flash=(kind, key))
+
+
 @api.post(
     "/athletes/{athlete_id}/restrictions/{record_id}/close",
     response_model=RestrictionOut,
     responses={202: {"model": ProposalOut}},
 )
 def restriction_api_close(athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx) -> Response:
-    """End the restriction today. A coach with the propose level gets 202."""
+    """End the restriction today (one that is already over stays as it is). A coach with
+    the propose level gets 202. To undo, PATCH ``closed_on: null``."""
     svc = restriction_service(db, ctx)
     a = svc.athlete(athlete_id)
     saved = svc.close(svc.get(record_id, a))

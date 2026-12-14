@@ -97,7 +97,9 @@ def _sheet_context(
         "discipline_id": discipline_id,
         "existing": existing,
         "athletes": athletes,
-        "flags": athlete_flags(svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t()),
+        "flags": athlete_flags(
+            svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day
+        ),
         "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
         "can_save": decision != Decision.DENY and day <= today,
         "will_propose": decision == Decision.PROPOSE and past,

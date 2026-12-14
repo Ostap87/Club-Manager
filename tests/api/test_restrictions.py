@@ -164,3 +164,44 @@ def test_module_switched_off(admin_client: TestClient) -> None:
     assert 'id="restrictions"' not in html and "Не тренується" not in html
     assert "data-athlete-flag" not in admin_client.get("/attendance", params={"club": home}).text
     assert "w-restrictions_active" not in admin_client.get("/").text
+
+
+def test_flags_follow_the_date_of_the_attendance_sheet(admin_client: TestClient) -> None:
+    home = club(admin_client, "Північ")
+    a = athlete(admin_client, "Травменко", home)
+    _add(admin_client, a, since=_d(-3), until=_d(4))
+    sheet = "/attendance"
+    assert "data-athlete-flag" in admin_client.get(sheet, params={"club": home}).text
+    # A week ago the athlete was fine: that sheet has no warning.
+    past = admin_client.get(sheet, params={"club": home, "date": _d(-7)}).text
+    assert "data-athlete-flag" not in past
+    assert (
+        "data-athlete-flag" in admin_client.get(sheet, params={"club": home, "date": _d(-2)}).text
+    )
+
+
+def test_closing_twice_keeps_the_first_date_and_reopen_undoes_it(
+    admin_client: TestClient,
+) -> None:
+    a = athlete(admin_client, "Травменко", club(admin_client, "Північ"))
+    ended = _add(admin_client, a, since=_d(-20), until=_d(-5))
+    url = f"/api/v1/athletes/{a}/restrictions"
+    again = admin_client.post(f"{url}/{ended['id']}/close")
+    assert again.status_code == 200 and again.json()["closed_on"] is None  # was over already
+    r = _add(admin_client, a, since=_d(-2), until=_d(5))
+    edited = admin_client.patch(f"{url}/{r['id']}", json={"closed_on": _d(-1)})
+    assert edited.status_code == 200 and edited.json()["active"] is False
+    assert admin_client.post(f"{url}/{r['id']}/close").json()["closed_on"] == _d(-1)
+    # An explicit null start date is refused instead of silently becoming today.
+    bad = admin_client.patch(f"{url}/{r['id']}", json={"since": None})
+    assert bad.status_code == 422
+    # "Back in training" pressed by mistake: undo from the profile.
+    token = page_csrf(admin_client, f"/athletes/{a}")
+    back = admin_client.post(
+        f"/athletes/{a}/restrictions/{r['id']}/reopen",
+        data={"csrf_token": token},
+        follow_redirects=False,
+    )
+    assert back.status_code == 303
+    rows = {x["id"]: x for x in admin_client.get(url).json()}
+    assert rows[r["id"]]["closed_on"] is None and rows[r["id"]]["active"] is True

@@ -32,8 +32,7 @@
             <input type="hidden" name="module" value="{{ m.name }}">
             <input type="hidden" name="role" value="{{ r }}">
             <label class="switch{% if r != '*' and not club_on %} opacity-40{% endif %}">
-              <input type="checkbox" name="enabled" value="true" class="peer sr-only"{% if on %} checked{% endif %}
-                     {% if r != '*' and not club_on %}disabled{% endif %}
+              <input type="checkbox" name="enabled" value="true" class="peer sr-only"{% if on %} checked{% endif %}{% if r != '*' and not club_on %} disabled{% endif %}
                      aria-label="{{ _(m.label_key) }}: {{ _('admin.modules.all_roles') if r == '*' else _('role.' ~ r) }}">
               <span class="switch-track"></span>
             </label>

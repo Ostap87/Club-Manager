@@ -288,3 +288,16 @@ def test_settings_gear_replaces_the_admin_menu_item(
     assert "data-settings-gear" in users
     assert 'aria-current="page"' in users.split("data-settings-gear", 1)[1].split(">", 1)[0]
     assert "data-settings-gear" not in coach_client.get("/").text
+
+
+def test_role_switch_of_a_module_that_is_off_for_the_club_is_disabled(
+    admin_client: TestClient,
+) -> None:
+    """The attributes used to run together (``checkeddisabled``) and both were lost."""
+    from tests.api.test_i18n_coverage import glued_attributes
+
+    body = {"module": "medical", "role": "*", "enabled": False}
+    assert admin_client.put("/api/v1/admin/modules", json=body).status_code == 204
+    html = admin_client.get("/admin/modules").text
+    assert "checkeddisabled" not in html and " checked disabled" in html
+    assert glued_attributes(html) == []

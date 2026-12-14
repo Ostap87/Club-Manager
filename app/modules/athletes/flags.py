@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -22,9 +23,11 @@ def athlete_flags(
     perms: PermissionService,
     athlete_ids: Iterable[str],
     t: Any,
+    day: date | None = None,
 ) -> dict[str, list[AthleteFlag]]:
     """Flags per athlete id, only for athletes the viewer may see and only from modules
-    that are on for the viewer and whose resource the viewer may read."""
+    that are on for the viewer and whose resource the viewer may read. ``day`` is the
+    day the list is about (an attendance sheet of last week); default: today."""
     access = ModuleAccess(session, ctx.club_id)
     providers = [
         item
@@ -44,6 +47,8 @@ def athlete_flags(
         visible += [a.id for a in repo.list(repo.query().where(Athlete.id.in_(chunk)))]
     out: dict[str, list[AthleteFlag]] = {}
     for provider in providers:
-        for athlete_id, flags in provider.flags(session, ctx, visible, t).items():
+        for athlete_id, flags in provider.flags(
+            session, ctx, visible, t, day or date.today()
+        ).items():
             out.setdefault(athlete_id, []).extend(flags)
     return out

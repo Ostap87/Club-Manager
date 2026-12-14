@@ -34,7 +34,7 @@ class RestrictionService(RecordService[Restriction]):
         values = {
             "title": c.text("title", 200, required=True),
             "level": c.choice("level", LEVELS) or "limited",
-            "since": c.day("since") or date.today(),
+            "since": c.day("since", required="since" in raw) or date.today(),
             "until": c.day("until"),
             "closed_on": c.day("closed_on"),
             "note": c.long_text("note", 2000),
@@ -50,7 +50,15 @@ class RestrictionService(RecordService[Restriction]):
     def close(self, obj: Restriction, day: date | None = None) -> Saved[Restriction]:
         """The athlete is back: the restriction ends today (or on ``day``)."""
         day = day or date.today()
+        if not obj.active_on(day):  # already over: keep the date it ended on
+            return Saved(obj)
         return self.update(obj, {**self.snapshot(obj), "closed_on": day.isoformat()})
+
+    def reopen(self, obj: Restriction) -> Saved[Restriction]:
+        """Undo "back in training" (pressed by mistake)."""
+        if obj.closed_on is None:
+            return Saved(obj)
+        return self.update(obj, {**self.snapshot(obj), "closed_on": None})
 
     def active_now(self) -> list[tuple[Restriction, Athlete]]:
         """Active restrictions of the athletes the actor may see: those who do not train
@@ -114,11 +122,11 @@ def short_label(r: Restriction, t: Translator) -> str:
 
 
 def list_flags(
-    session: Session, ctx: ClubContext, athlete_ids: list[str], t: Translator
+    session: Session, ctx: ClubContext, athlete_ids: list[str], t: Translator, day: date
 ) -> dict[str, list[AthleteFlag]]:
     return {
         athlete_id: [AthleteFlag(short_label(r, t), LEVEL_COLOR.get(r.level, "amber"), r.title)]
-        for athlete_id, r in active_by_athlete(session, ctx, athlete_ids).items()
+        for athlete_id, r in active_by_athlete(session, ctx, athlete_ids, day).items()
     }
 
 
