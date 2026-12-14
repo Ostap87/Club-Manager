@@ -8,6 +8,17 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Grading readiness ("Атестація", `/grading`): every active athlete with a belt, their
+  next step (the next stripe or the next belt) and how far along they are, in time and
+  in attended trainings; those who are ready come first. The coach sets the thresholds
+  on the page: months and trainings since the last promotion for a stripe, months and
+  trainings with the current belt for the next belt, with an optional rule of its own
+  for a belt. Whoever has write access to regalia may change them. The athlete's profile
+  shows the same next step under the current belt, and the page lists BJJ athletes who
+  have no belt on record. It is a hint: nothing is awarded automatically. Trainings come
+  from the attendance module through the new extension point `athlete.training_count`;
+  without access to attendance only the time counts. API: `GET /api/v1/grading`,
+  `GET` / `PUT /api/v1/grading/rules`. Migration `regalia_0002` (table `grading_rule`).
 - Weight control before a tournament. The tournament page has a "Контроль ваги" card
   until the tournament starts: each entered athlete's latest weigh-in against the limit
   of their weight class, how much is above the limit (or left to it), the days left, and

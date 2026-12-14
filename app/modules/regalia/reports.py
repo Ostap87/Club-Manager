@@ -13,7 +13,8 @@ from app.core.i18n import Translator
 from app.core.reports import Chip, DatasetExtension, ReportColumn, ReportFilter, RunContext
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.reports import DATASET
-from app.modules.regalia.models import RankAward, Title
+from app.modules.regalia.grading import awards_by_athlete
+from app.modules.regalia.models import Title
 from app.modules.regalia.service import REGALIA, CurrentRank, current_ranks
 from app.modules.sport.service import SCALES, RankService
 
@@ -22,20 +23,9 @@ KEY = "regalia.current"
 TITLES = "regalia.titles"
 
 
-def _awards(session: Session, ctx: ClubContext, ids: Sequence[str] | None) -> dict[str, list]:
-    stmt = select(RankAward).where(RankAward.club_id == ctx.club_id, RankAward.deleted_at.is_(None))
-    by_athlete: dict[str, list[RankAward]] = {}
-    chunks = [ids[i : i + 500] for i in range(0, len(ids), 500)] if ids is not None else [None]
-    for chunk in chunks:
-        q = stmt if chunk is None else stmt.where(RankAward.athlete_id.in_(chunk))
-        for a in session.scalars(q):
-            by_athlete.setdefault(a.athlete_id, []).append(a)
-    return by_athlete
-
-
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
     ids = [a.id for a in rows]
-    current = {k: current_ranks(v) for k, v in _awards(session, ctx, ids).items()}
+    current = {k: current_ranks(v) for k, v in awards_by_athlete(session, ctx, ids).items()}
     titles: dict[str, list[Title]] = {}
     for i in range(0, len(ids), 500):
         for x in session.scalars(
@@ -102,7 +92,7 @@ def _has_rank(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     wanted = set(value)
     ids = [
         athlete_id
-        for athlete_id, awards in _awards(rc.session, rc.ctx, None).items()
+        for athlete_id, awards in awards_by_athlete(rc.session, rc.ctx, None).items()
         if any(c.rank.id in wanted for c in current_ranks(awards))
     ]
     return stmt.where(Athlete.id.in_(ids))
@@ -115,7 +105,7 @@ def _min_stripes(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
         return stmt
     ids = [
         athlete_id
-        for athlete_id, awards in _awards(rc.session, rc.ctx, None).items()
+        for athlete_id, awards in awards_by_athlete(rc.session, rc.ctx, None).items()
         if any(c.is_belt and c.stripes == n for c in current_ranks(awards))
     ]
     return stmt.where(Athlete.id.in_(ids))

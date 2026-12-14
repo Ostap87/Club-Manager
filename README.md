@@ -40,6 +40,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   timeline).
 - **Sport:** BJJ belts and stripes with dates, sport ranks for grappling, pankration and
   MMA, federation memberships and annual fees, weight classes per discipline.
+  "Атестація" (`/grading`) lists who is due for the next stripe or belt by the coach's
+  own thresholds: months and attended trainings since the last promotion.
 - **Competitions:** tournaments, registrations (with an insurance warning), results with
   place, fights and wins by method; medals and weight charts on the profile. Before a
   tournament, "Контроль ваги" compares each entered athlete's latest weigh-in with the

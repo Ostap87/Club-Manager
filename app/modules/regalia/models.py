@@ -66,3 +66,21 @@ class Title(BusinessModel, Base):
     notes: Mapped[str | None] = mapped_column(String(1000))
 
     discipline = relationship("Discipline", lazy="joined")
+
+
+class GradingRule(BusinessModel, Base):
+    """What the coach expects before a promotion: months and attended trainings.
+
+    The row without a rank holds the common rule (next stripe, next belt). A row of a
+    belt holds that belt's own time before the next belt; an empty value falls back to
+    the common rule. One live row per rank; the service keeps it that way."""
+
+    __tablename__ = "grading_rule"
+
+    rank_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("sport_rank.id", ondelete="CASCADE"), index=True
+    )
+    stripe_months: Mapped[int | None] = mapped_column(Integer)
+    stripe_trainings: Mapped[int | None] = mapped_column(Integer)
+    belt_months: Mapped[int | None] = mapped_column(Integer)
+    belt_trainings: Mapped[int | None] = mapped_column(Integer)

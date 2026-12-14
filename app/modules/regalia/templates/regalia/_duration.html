@@ -1,0 +1,5 @@
+{# "5 months" / "2 years" / "1 year 3 months" from a number of months. Import with context. #}
+{% macro duration(months) -%}
+{% set y = months // 12 %}{% set n = months % 12 %}
+{%- if not y %}{{ _("regalia.grading.months", n=n) }}{% elif not n %}{{ _("regalia.grading.years", y=y) }}{% else %}{{ _("regalia.grading.years_months", y=y, n=n) }}{% endif %}
+{%- endmacro %}

@@ -4,14 +4,19 @@ from pathlib import Path
 
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    PROFILE_SECTION,
+    TRAINING_COUNT,
+    ProfileSection,
+    TrainingCounter,
+)
 from app.modules.attendance import widgets
 from app.modules.attendance.events import AttendanceRecorded
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
-from app.modules.attendance.service import ATTENDANCE
+from app.modules.attendance.service import ATTENDANCE, trainings_since
 
 __all__ = ["AttendanceRecorded", "module"]
 
@@ -50,6 +55,7 @@ module = ModuleSpec(
     extensions={
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
+        TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],
         PROFILE_SECTION: [
             ProfileSection(
                 key="attendance",

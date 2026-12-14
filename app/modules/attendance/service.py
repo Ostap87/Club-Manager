@@ -76,6 +76,32 @@ def attended_since(club_id: str, since: date) -> Select[Any]:
     )
 
 
+def trainings_since(
+    session: Session, ctx: ClubContext, since: Mapping[str, date]
+) -> dict[str, int]:
+    """Trainings each athlete attended after their own date (``athlete.training_count``)."""
+    out = dict.fromkeys(since, 0)
+    if not since:
+        return out
+    ids, first = list(since), min(since.values())
+    for i in range(0, len(ids), 500):
+        rows = session.execute(
+            select(AttendanceMark.athlete_id, AttendanceSession.held_on)
+            .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+            .where(
+                AttendanceSession.club_id == ctx.club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceSession.held_on > first,
+                AttendanceMark.status == MarkStatus.PRESENT.value,
+                AttendanceMark.athlete_id.in_(ids[i : i + 500]),
+            )
+        )
+        for athlete_id, held_on in rows:
+            if held_on > since[athlete_id]:
+                out[athlete_id] += 1
+    return out
+
+
 class SessionRepository(TenantRepository[AttendanceSession]):
     model = AttendanceSession
 

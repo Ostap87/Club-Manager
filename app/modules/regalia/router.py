@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter
@@ -13,6 +14,7 @@ from app.modules.athletes.extensions import HeaderBadge, TimelineEntry
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import mount_record_routes
 from app.modules.athletes.service import DisciplineService
+from app.modules.regalia.grading import GradingService
 from app.modules.regalia.models import RankAward, Title, TitleKind
 from app.modules.regalia.schemas import (
     CurrentRankOut,
@@ -48,8 +50,10 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     used = {a.rank_id for a in awards}
     options = active + [r for r in ranks.list() if r.id in used and r not in active]
     grouped = [(s, [r for r in options if r.scale == s]) for s in scales]
+    grading = GradingService(session, ctx, awards_svc.perms)
     return {
         "current": current_ranks(awards),
+        "next_step": grading.for_athlete(athlete, awards, date.today()),
         "awards": awards,
         "titles": titles_svc.for_athlete(athlete),
         "rank_groups": [(s, rs) for s, rs in grouped if rs],
