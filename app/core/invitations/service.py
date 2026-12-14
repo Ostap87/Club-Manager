@@ -1,0 +1,362 @@
+"""Invitations: an administrator gives a one-time link, the invited person opens it and
+creates their own account (username and password of their choice).
+
+Only the SHA-256 of the token is stored, so a link is shown exactly once; a new link can
+be issued for the same invitation. A link works once and for a limited time
+(``SCM_INVITE_HOURS``, 72 by default).
+
+Modules add what else is decided at invitation time through the ``invitation.option``
+extension point (the athletes module: the member clubs a coach works with). The answer is
+stored with the invitation and applied when the account is created.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.admin.service import MANAGEABLE_ROLES, USERNAME_ALLOWED, PermissionMatrixService
+from app.core.audit.service import bind_actor, record
+from app.core.auth.passwords import hash_password, password_policy_errors
+from app.core.auth.service import AuthService, hash_token, normalize_username
+from app.core.config import Settings
+from app.core.context import Actor
+from app.core.db import utcnow
+from app.core.errors import ValidationFailed
+from app.core.events.bus import DomainEvent, bus
+from app.core.ids import new_id
+from app.core.models import Invitation, Role, User, UserClub
+from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac import presets
+from app.core.rbac.service import PermissionDenied
+
+INVITE_OPTION = "invitation.option"
+OPTION_FIELD = "opt_"  # form field prefix: opt_<key>
+
+
+@dataclass(frozen=True)
+class InviteOption:
+    """Something decided when a person is invited and applied when they join."""
+
+    key: str  # key in ``Invitation.options``
+    template: str  # partial inside the invitation form; gets ``option`` and ``choices``
+    roles: tuple[str, ...]  # roles the option is for
+    choices: Callable[[Session, str], Any]  # (session, club id) -> what the form offers
+    # (session, club id, submitted values) -> JSON-safe value to store
+    clean: Callable[[Session, str, Sequence[str]], Any]
+    # (session, club id, the new user, stored value): the account exists now
+    apply: Callable[[Session, str, User, Any], None]
+    # (session, club id, stored value) -> short text for the list of invitations
+    describe: Callable[[Session, str, Any], str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class InvitationAccepted(DomainEvent):
+    """An invited person created their account."""
+
+    user_id: str
+    role: str
+    invited_by: str | None
+
+
+class InvitationGone(Exception):
+    """The link cannot be used: ``missing``, ``expired``, ``accepted`` or ``revoked``."""
+
+    def __init__(self, state: str) -> None:
+        super().__init__(state)
+        self.state = state
+
+
+def aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def state_of(inv: Invitation, now: datetime | None = None) -> str:
+    if inv.accepted_at is not None:
+        return "accepted"
+    if inv.revoked_at is not None:
+        return "revoked"
+    return "expired" if aware(inv.expires_at) <= (now or utcnow()) else "pending"
+
+
+class InvitationService:
+    def __init__(self, db: Session, settings: Settings) -> None:
+        self.db = db
+        self.settings = settings
+
+    # ---- options ----------------------------------------------------------------------
+
+    def options(self, club_id: str, role: str | None = None) -> list[InviteOption]:
+        access = ModuleAccess(self.db, club_id)
+        return [
+            item
+            for module, item in registry.extensions(INVITE_OPTION)
+            if isinstance(item, InviteOption)
+            and access.is_enabled(module)
+            and (role is None or role in item.roles)
+        ]
+
+    def describe(self, inv: Invitation) -> list[str]:
+        out = []
+        for option in self.options(inv.club_id, inv.role):
+            if option.key in (inv.options or {}):
+                text = option.describe(self.db, inv.club_id, inv.options[option.key])
+                if text:
+                    out.append(text)
+        return out
+
+    # ---- administrator ----------------------------------------------------------------
+
+    @staticmethod
+    def _club(actor: Actor) -> str:
+        if not actor.is_admin or actor.club_id is None:
+            raise PermissionDenied("admin.users")
+        return actor.club_id
+
+    def _new_token(self, inv: Invitation) -> str:
+        token = secrets.token_urlsafe(32)
+        inv.token_hash = hash_token(token)
+        inv.expires_at = utcnow() + timedelta(hours=self.settings.invite_hours)
+        return token
+
+    def create(
+        self,
+        actor: Actor,
+        *,
+        role: str,
+        display_name: str = "",
+        preset: str = "",
+        option_values: Mapping[str, Sequence[str]] | None = None,
+    ) -> tuple[Invitation, str]:
+        """A new invitation and its token (the only time the token is known)."""
+        club_id = self._club(actor)
+        errors: dict[str, str] = {}
+        if role not in {r.value for r in MANAGEABLE_ROLES}:
+            errors["role"] = "validation.invalid_choice"
+        name = " ".join(display_name.split())
+        if len(name) > 200:
+            errors["display_name"] = "validation.too_long"
+        chosen: str | None = None
+        if role == Role.COACH.value and preset:
+            if presets.get(preset) is None:
+                errors["preset"] = "validation.invalid_choice"
+            chosen = preset
+        if errors:
+            raise ValidationFailed(errors)
+        values = option_values or {}
+        options = {
+            option.key: option.clean(self.db, club_id, list(values.get(option.key, ())))
+            for option in self.options(club_id, role)
+        }
+        inv = Invitation(
+            club_id=club_id,
+            token_hash="",
+            role=role,
+            display_name=name or None,
+            preset=chosen,
+            options=options,
+            created_by=actor.user_id,
+            expires_at=utcnow(),
+        )
+        token = self._new_token(inv)
+        self.db.add(inv)
+        self.db.commit()
+        return inv, token
+
+    def _open(self, actor: Actor, invitation_id: str) -> Invitation:
+        """An invitation of the actor's club that is still waiting (maybe expired)."""
+        inv = self.db.get(Invitation, invitation_id)
+        if inv is None or inv.club_id != self._club(actor):
+            raise LookupError(invitation_id)
+        if state_of(inv) not in ("pending", "expired"):
+            raise LookupError(invitation_id)
+        return inv
+
+    def renew(self, actor: Actor, invitation_id: str) -> tuple[Invitation, str]:
+        """A fresh link for the same invitation; the old link stops working."""
+        inv = self._open(actor, invitation_id)
+        token = self._new_token(inv)
+        self.db.commit()
+        return inv, token
+
+    def revoke(self, actor: Actor, invitation_id: str) -> None:
+        inv = self._open(actor, invitation_id)
+        inv.revoked_at = utcnow()
+        self.db.commit()
+
+    def waiting(self, actor: Actor) -> list[Invitation]:
+        """Invitations nobody has used yet, newest first (expired ones included)."""
+        return list(
+            self.db.scalars(
+                select(Invitation)
+                .where(
+                    Invitation.club_id == self._club(actor),
+                    Invitation.accepted_at.is_(None),
+                    Invitation.revoked_at.is_(None),
+                )
+                .order_by(Invitation.created_at.desc(), Invitation.id.desc())
+            )
+        )
+
+    # ---- the invited person -----------------------------------------------------------
+
+    def inviter(self, inv: Invitation) -> User | None:
+        """The administrator who issued the invitation, while they still are one."""
+        if not inv.created_by:
+            return None
+        return self.db.scalar(
+            select(User)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                User.id == inv.created_by,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+                UserClub.club_id == inv.club_id,
+                UserClub.role == Role.ADMIN.value,
+            )
+        )
+
+    def lookup(self, token: str) -> tuple[Invitation | None, str]:
+        """The invitation of a token and its state (``missing`` when there is none). An
+        invitation is worth as much as the administrator behind it: once they are
+        removed, switched off or no longer an administrator, it counts as cancelled."""
+        if not token or len(token) > 200:
+            return None, "missing"
+        inv = self.db.scalar(select(Invitation).where(Invitation.token_hash == hash_token(token)))
+        if inv is None:
+            return None, "missing"
+        state = state_of(inv)
+        if state == "pending" and self.inviter(inv) is None:
+            state = "revoked"
+        return inv, state
+
+    def _account_errors(self, uname: str, display_name: str, password: str) -> dict[str, str]:
+        errors: dict[str, str] = {}
+        if not 3 <= len(uname) <= 64 or not set(uname) <= USERNAME_ALLOWED:
+            errors["username"] = "admin.users.error.username_format"
+        elif self.db.scalar(select(User.id).where(User.username == uname)):
+            errors["username"] = "admin.users.error.username_taken"
+        if not display_name:
+            errors["display_name"] = "validation.required"
+        elif len(display_name) > 200:
+            errors["display_name"] = "validation.too_long"
+        for key in password_policy_errors(
+            password, min_length=self.settings.password_min_length, username=uname
+        ):
+            errors.setdefault("password", key)
+        return errors
+
+    def accept(
+        self,
+        token: str,
+        *,
+        username: str,
+        display_name: str,
+        password: str,
+        ip: str,
+        user_agent: str = "",
+    ) -> tuple[User, str]:
+        """Create the account, apply what the administrator chose and sign the person
+        in. Returns the user and the session token."""
+        inv, state = self.lookup(token)
+        if inv is None or state != "pending":
+            raise InvitationGone(state)
+        uname = normalize_username(username)
+        name = " ".join(display_name.split())
+        errors = self._account_errors(uname, name, password)
+        if errors:
+            raise ValidationFailed(errors)
+        inviter = self.inviter(inv)
+        if inviter is None:
+            raise InvitationGone("revoked")
+        # Claim the invitation first: of two requests with the same link one wins, and a
+        # link renewed or expired a moment ago loses.
+        now = utcnow()
+        claimed = self.db.execute(
+            update(Invitation)
+            .where(
+                Invitation.id == inv.id,
+                Invitation.token_hash == hash_token(token),
+                Invitation.expires_at > now,
+                Invitation.accepted_at.is_(None),
+                Invitation.revoked_at.is_(None),
+            )
+            .values(accepted_at=now)
+            # In the database only: the loaded row has a naive date on SQLite.
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount != 1:  # type: ignore[attr-defined]
+            self.db.rollback()
+            raise InvitationGone("accepted")
+        role = Role(inv.role)
+        user = User(
+            id=new_id(),
+            username=uname,
+            display_name=name,
+            password_hash=hash_password(password),
+            must_change_password=False,
+            created_by=inv.created_by,
+        )
+        # The audit names the person who joined, from their own account row on.
+        joined = Actor(user.id, name, inv.club_id, role, ip=ip)
+        bind_actor(self.db, joined)
+        self.db.add(user)
+        try:
+            self.db.flush()
+        except IntegrityError as exc:  # the username was taken a moment ago
+            self.db.rollback()
+            raise ValidationFailed({"username": "admin.users.error.username_taken"}) from exc
+        self.db.add(UserClub(user_id=user.id, club_id=inv.club_id, role=role.value))
+        self.db.refresh(inv)
+        inv.accepted_user_id = user.id
+        self.db.flush()
+        for option in self.options(inv.club_id, inv.role):
+            if option.key in (inv.options or {}):
+                option.apply(self.db, inv.club_id, user, inv.options[option.key])
+        record(
+            self.db,
+            "invitation_accepted",
+            "user",
+            user.id,
+            summary=f"role={role.value} preset={inv.preset or '-'} "
+            f"invited by {inviter.display_name} ({inviter.id})",
+            club_id=inv.club_id,
+        )
+        bus.publish(
+            self.db,
+            InvitationAccepted(
+                club_id=inv.club_id,
+                actor_id=user.id,
+                user_id=user.id,
+                role=role.value,
+                invited_by=inv.created_by,
+            ),
+        )
+        if role == Role.COACH and inv.preset and presets.get(inv.preset) is not None:
+            # The levels are the inviting administrator's decision, and the audit says
+            # so (commits).
+            granting = Actor(inviter.id, inviter.display_name, inv.club_id, Role.ADMIN, ip=ip)
+            bind_actor(self.db, granting)
+            PermissionMatrixService(self.db, granting).apply_preset(user.id, inv.preset)
+            bind_actor(self.db, joined)
+        self.db.commit()
+        session_token = AuthService(self.db, self.settings).create_session(
+            user, inv.club_id, ip, user_agent=user_agent
+        )
+        return user, session_token
+
+
+def option_values(form: Any) -> dict[str, list[str]]:
+    """``opt_<key>`` fields of a submitted form (multi-valued) as {key: [values]}."""
+    out: dict[str, list[str]] = {}
+    for name, value in form.multi_items():
+        if name.startswith(OPTION_FIELD) and isinstance(value, str):
+            out.setdefault(name[len(OPTION_FIELD) :], []).append(value)
+    return out

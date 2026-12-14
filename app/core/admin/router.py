@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,8 @@ from app.core.admin.service import (
     ValidationFailed,
 )
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.invitations.links import stashed_link
+from app.core.invitations.service import InvitationService, state_of
 from app.core.models import Role
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
@@ -40,19 +42,59 @@ def admin_home(actor: AdminActor) -> Response:
     return redirect("/admin/users")
 
 
+def render_users(
+    page: Any,
+    db: Any,
+    settings: Any,
+    actor: Any,
+    *,
+    status_code: int = 200,
+    show_deleted: bool = False,
+    **extra: Any,
+) -> Response:
+    """The users page: accounts, waiting invitations and the two dialogs."""
+    svc = UserAdminService(db, actor, settings)
+    invites = InvitationService(db, settings)
+    context: dict[str, Any] = {
+        "rows": svc.list(include_deleted=show_deleted),
+        "show_deleted": show_deleted,
+        "roles": ROLE_CHOICES,
+        "errors": {},
+        "form": {},
+        "tab": "users",
+        "invitations": [
+            (inv, state_of(inv), invites.describe(inv)) for inv in invites.waiting(actor)
+        ],
+        "invite_options": [
+            (option, option.choices(db, actor.club_id)) for option in invites.options(actor.club_id)
+        ],
+        "invite_presets": PRESETS,
+        "invite_hours": settings.invite_hours,
+        "invite_errors": {},
+        "invite_form": {},
+    }
+    context.update(extra)
+    return page.render(  # type: ignore[no-any-return]
+        "core/admin/users.html", status_code=status_code, **context
+    )
+
+
 @web.get("/users")
 def users_page(
-    page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor, deleted: bool = False
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    deleted: bool = False,
 ) -> Response:
-    svc = UserAdminService(db, actor, settings)
-    return page.render(
-        "core/admin/users.html",
-        rows=svc.list(include_deleted=deleted),
+    return render_users(
+        page,
+        db,
+        settings,
+        actor,
         show_deleted=deleted,
-        roles=ROLE_CHOICES,
-        errors={},
-        form={},
-        tab="users",
+        new_link=stashed_link(request, db, settings, actor),
     )
 
 
@@ -72,16 +114,15 @@ def users_create(
         svc.create(username=username, display_name=display_name, role=role, password=password)
     except ValidationFailed as e:
         db.rollback()
-        return page.render(
-            "core/admin/users.html",
+        return render_users(
+            page,
+            db,
+            settings,
+            actor,
             status_code=400,
-            rows=svc.list(),
-            show_deleted=False,
-            roles=ROLE_CHOICES,
             errors=e.errors,
             form={"username": username, "display_name": display_name, "role": role},
             open_create=True,
-            tab="users",
         )
     return redirect("/admin/users", flash=("success", "admin.users.created"))
 

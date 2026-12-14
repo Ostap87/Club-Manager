@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     password_min_length: int = 12
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
+    # How long an invitation link works.
+    invite_hours: int = 72
+    # The address people open the application at (https://club.example.com). Used in
+    # links given to other people; empty: the address of the current request.
+    public_url: str | None = None
     api_docs_enabled: bool = True
     # When true, an admin without 2FA must set it up right after the password step.
     require_2fa_for_admins: bool = False

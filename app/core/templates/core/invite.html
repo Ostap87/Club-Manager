@@ -1,0 +1,30 @@
+{% extends "core/auth_shell.html" %}
+{% from "core/partials/_form.html" import csrf, input, field_error with context %}
+{% from "core/partials/_password.html" import password_rules with context %}
+{% block title %}{{ _("invite.title") }} · {{ _("app.name") }}{% endblock %}
+{% block heading %}{{ _("invite.title") }}{% endblock %}
+{% block subheading %}
+<p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("invite.lead." ~ invitation.role, club=club_name) }}</p>
+{% endblock %}
+{% block content %}
+{% if signed_in %}
+<div class="card space-y-4 p-7" data-invite-signed-in>
+  <div class="alert alert-warning" role="alert">{{ _("invite.signed_in", name=user.display_name) }}</div>
+  <form method="post" action="/logout" class="flex justify-end">
+    {{ csrf() }}
+    <button type="submit" class="btn btn-primary">{{ _("invite.sign_out") }}</button>
+  </form>
+</div>
+{% else %}
+<form method="post" action="/invite/{{ token }}" class="card animate-rise space-y-4 p-7" novalidate data-invite-form>
+  {{ csrf() }}
+  <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.form_hint") }}</p>
+  {{ input("display_name", _("invite.display_name"), form.display_name, errors=errors, required=True, autocomplete="name", hint=_("invite.display_name_hint"), maxlength=200) }}
+  {{ input("username", _("auth.login.username"), form.username, errors=errors, required=True, autocomplete="username", hint=_("admin.users.username_hint"), maxlength=64) }}
+  {{ input("password", _("auth.login.password"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024, rules=True) }}
+  {{ input("password2", _("invite.password2"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024) }}
+  <button type="submit" class="btn btn-primary w-full">{{ _("invite.submit") }}</button>
+  <p class="text-center text-xs text-ink-500 dark:text-ink-400">{{ _("invite.after") }}</p>
+</form>
+{% endif %}
+{% endblock %}

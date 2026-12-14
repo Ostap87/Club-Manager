@@ -1,13 +1,27 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, input with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error with context %}
 {% block title %}{{ _("admin.users.title") }}{% endblock %}
 {% block heading %}{{ _("nav.admin") }}{% endblock %}
 {% block actions %}
-<button type="button" class="btn btn-primary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
+<button type="button" class="btn btn-secondary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
+<button type="button" class="btn btn-primary" @click="$dispatch('open-invite')" data-invite-open>{{ icon("user-plus", "size-4") }}{{ _("invite.admin.button") }}</button>
 {% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+
+{% if new_link %}
+<section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-invite-link>
+  <h2 id="new-link-h" class="card-title">{{ icon("send", "size-5") }}{{ _("invite.admin.link_title", name=new_link.invitation.display_name or _("role." ~ new_link.invitation.role)) }}</h2>
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="sr-only" for="invite-url">{{ _("invite.admin.link") }}</label>
+    <input class="input min-w-0 flex-1 font-mono text-xs" id="invite-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+  </div>
+  <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.link_hint", until=fmt_dt(new_link.invitation.expires_at)) }}</p>
+  {% if new_link.local %}<div class="alert alert-warning" role="alert">{{ _("invite.admin.link_local") }}</div>{% endif %}
+</section>
+{% endif %}
 
 <div class="mb-4 flex items-center justify-between gap-4">
   <p class="text-sm text-ink-500 dark:text-ink-400">{{ ngettext("admin.users.count", rows|length) }}</p>
@@ -64,6 +78,92 @@
       {% endfor %}
     </tbody>
   </table>
+</div>
+
+{# Waiting invitations #}
+{% if invitations %}
+<section class="mt-8" aria-labelledby="invites-h" data-invitations>
+  <h2 id="invites-h" class="mb-3 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("invite.admin.waiting") }}</h2>
+  <div class="card overflow-x-auto">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">{{ _("invite.admin.for") }}</th>
+          <th scope="col">{{ _("admin.users.role") }}</th>
+          <th scope="col">{{ _("invite.admin.access") }}</th>
+          <th scope="col">{{ _("invite.admin.expires") }}</th>
+          <th scope="col"><span class="sr-only">{{ _("common.actions") }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv, state, described in invitations %}
+        <tr data-invitation="{{ state }}">
+          <td class="font-medium">{{ inv.display_name or "—" }}</td>
+          <td>{{ _("role." ~ inv.role) }}</td>
+          <td class="text-sm text-ink-600 dark:text-ink-300">
+            {% if inv.role == "coach" %}{{ _("admin.presets." ~ inv.preset) if inv.preset else _("invite.admin.no_preset") }}{% else %}{{ _("invite.admin.full_access") }}{% endif %}
+            {% for line in described %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ line }}</span>{% endfor %}
+          </td>
+          <td class="whitespace-nowrap tabular-nums">
+            {% if state == "expired" %}<span class="badge badge-danger">{{ _("invite.admin.expired") }}</span>{% else %}{{ fmt_dt(inv.expires_at) }}{% endif %}
+          </td>
+          <td class="text-right">
+            <form method="post" action="/admin/invitations/{{ inv.id }}/renew" class="inline">
+              {{ csrf() }}
+              <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
+            </form>
+            <form method="post" action="/admin/invitations/{{ inv.id }}/revoke" class="inline" data-confirm="{{ _('invite.admin.revoke_confirm') }}">
+              {{ csrf() }}
+              <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("invite.admin.revoke") }}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{# Invite modal #}
+<div x-data="{ open: {{ 'true' if open_invite else 'false' }}, role: '{{ invite_form.role if invite_form.role in roles else 'coach' }}' }" @open-invite.window="open = true" @keydown.escape.window="open = false">
+  <div class="modal-backdrop" x-show="open" x-transition.opacity x-cloak @click="open = false"></div>
+  <div class="modal" x-show="open" x-transition x-cloak role="dialog" aria-modal="true" aria-labelledby="invite-title">
+    <form method="post" action="/admin/invitations" class="space-y-4" novalidate>
+      {{ csrf() }}
+      <h2 id="invite-title" class="text-lg font-semibold">{{ _("invite.admin.title") }}</h2>
+      <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.lead", hours=invite_hours) }}</p>
+      <div>
+        <label class="label" for="i-name">{{ _("admin.users.name") }}</label>
+        <input class="input" id="i-name" name="display_name" type="text" maxlength="200" autocomplete="off" value="{{ invite_form.display_name or '' }}">
+        <p class="field-hint">{{ _("invite.admin.name_hint") }}</p>
+        {{ field_error(invite_errors, "display_name") }}
+      </div>
+      <div>
+        <label class="label" for="i-role">{{ _("admin.users.role") }}</label>
+        <select class="input" id="i-role" name="role" x-model="role">
+          {% for r in roles %}<option value="{{ r }}"{% if (invite_form.role or 'coach') == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
+        </select>
+        {{ field_error(invite_errors, "role") }}
+      </div>
+      <div x-show="role === 'coach'">
+        <label class="label" for="i-preset">{{ _("invite.admin.preset") }}</label>
+        <select class="input" id="i-preset" name="preset">
+          {% for p in invite_presets %}<option value="{{ p.key }}"{% if (invite_form.preset or 'coach') == p.key %} selected{% endif %}>{{ _(p.label_key) }}</option>{% endfor %}
+        </select>
+        <p class="field-hint">{{ _("invite.admin.preset_hint") }}</p>
+        {{ field_error(invite_errors, "preset") }}
+      </div>
+      {% for option, choices in invite_options %}
+      <div{% if option.roles|length == 1 %} x-show="role === '{{ option.roles[0] }}'"{% endif %}>{% include option.template %}</div>
+      {% endfor %}
+      <p class="field-hint" x-show="role === 'admin'" x-cloak>{{ _("invite.admin.admin_hint") }}</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="btn btn-ghost" @click="open = false">{{ _("common.cancel") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("invite.admin.create") }}</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 {# Create user modal #}

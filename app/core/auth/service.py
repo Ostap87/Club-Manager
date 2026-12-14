@@ -185,7 +185,11 @@ class AuthService:
                 user.last_login_at = now
                 record(self.db, "login", "user", user.id)
         # Opportunistic cleanup of expired sessions.
-        self.db.execute(delete(UserSession).where(UserSession.expires_at < now))
+        self.db.execute(
+            delete(UserSession)
+            .where(UserSession.expires_at < now)
+            .execution_options(synchronize_session=False)
+        )
         self.db.commit()
         return token
 

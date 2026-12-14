@@ -35,6 +35,8 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus, install_event_hooks
+from app.core.invitations import router as invitations_router
+from app.core.invitations.links import install_log_mask
 from app.core.jobs import start_job_scheduler, stop_job_scheduler
 from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
@@ -133,6 +135,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router.api)
     app.include_router(admin_router.web)
     app.include_router(admin_router.api)
+    install_log_mask()
+    app.include_router(invitations_router.web)
+    app.include_router(invitations_router.api)
     app.include_router(changes_router.web)
     app.include_router(changes_router.api)
     app.include_router(setup_router.web)

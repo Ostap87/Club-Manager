@@ -109,6 +109,23 @@ Administration lives behind the **gear in the top right corner** ("Налашт�
 to administrators only; this guide calls it *Settings*. Each user's password and
 two-factor sign-in are under "Пароль і безпека" in the sidebar and on the profile page.
 
+### Giving access to a coach
+
+Settings → Users → **"Запросити"**: choose the role (coach or administrator), a ready set
+of permissions for a coach and the member clubs they work with, and the application
+shows a link. Send it by messenger or e-mail. The person opens it, picks their own
+username and password and is signed in at once; no temporary password changes hands. The
+link works once and for 72 hours (`SCM_INVITE_HOURS`). It is shown right after it is
+made and for ten minutes on that page (only a hash is stored): "Нове посилання" in the
+list of waiting invitations issues another one and cancels the previous, "Скасувати"
+withdraws the invitation. Invitations of an administrator who is removed, switched off
+or made a coach stop working.
+
+The link starts with the address in the administrator's browser. Opened as `localhost`
+it works on that computer only (the page says so); open the application by its network
+address, or set `SCM_PUBLIC_URL` to the address other people use. "Новий користувач"
+(a username with a temporary password) is still there for accounts created by hand.
+
 The sidebar is grouped ("Спортсмени", "Змагання", "Зв'язок", "Звіти й обмін", "Клуб"); a
 group opens on click and the order of groups and entries depends on the role. The star
 next to an entry pins it to the top of the menu.

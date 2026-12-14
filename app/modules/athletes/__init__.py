@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.invitations.service import INVITE_OPTION
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem, UiElement
 from app.core.rbac.permissions import Resource
 from app.modules.athletes import widgets
@@ -13,6 +14,7 @@ from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
+from app.modules.athletes.invite import MEMBER_CLUBS
 from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
 from app.modules.athletes.quick import install_template_globals
 from app.modules.athletes.quick import web as web_quick
@@ -133,5 +135,6 @@ module = ModuleSpec(
         "change.handler": [AthleteChangeHandler(), WeightChangeHandler()],
         "report.dataset": [DATASET],
         "exchange.field_handler": EXCHANGE_HANDLERS,
+        INVITE_OPTION: [MEMBER_CLUBS],
     },
 )
