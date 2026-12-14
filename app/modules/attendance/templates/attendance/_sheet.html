@@ -63,7 +63,7 @@
              id="m-{{ a.id }}" aria-label="{{ _('attendance.status.present') }}: {{ a.full_name }}"
              :checked="marks['{{ a.id }}'] === 'present'"{% if marks[a.id] == "present" %} checked{% endif %}{% if can_save %} @change="set('{{ a.id }}', $event.target.checked ? 'present' : 'absent')"{% else %} disabled{% endif %}>
       <label for="m-{{ a.id }}" class="min-w-0 flex-1 cursor-pointer py-1.5">
-        <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"><span class="min-w-0 break-words font-medium sm:truncate">{{ a.full_name }}</span>{% for f in flags.get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>
+        <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"><span class="min-w-0 break-words sm:truncate font-medium">{{ a.full_name }}</span>{% for f in flags.get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>
         <span class="hidden flex-wrap gap-1 pt-0.5 sm:flex">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</span>
       </label>
       {# On a phone the box and the pressed button say it; a reader without the button
