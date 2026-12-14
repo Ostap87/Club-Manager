@@ -1,0 +1,10 @@
+{# The personal cabinet: restrictions in force today, without the coach's notes. #}
+<ul class="grid gap-2 text-sm" data-portal-restrictions>
+  {% for r in card.active %}
+  <li class="flex flex-wrap items-center gap-2">
+    <span class="chip chip-{{ card.colors.get(r.level, 'amber') }}">{{ _("restrictions.level." ~ r.level) }}</span>
+    <span class="font-medium">{{ r.title }}</span>
+    <span class="tabular-nums text-ink-500 dark:text-ink-400">{{ _("restrictions.portal.since", date=fmt_date(r.since)) }}{% if r.until %} · {{ _("restrictions.portal.until", date=fmt_date(r.until)) }}{% endif %}</span>
+  </li>
+  {% endfor %}
+</ul>

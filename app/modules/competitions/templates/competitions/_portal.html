@@ -1,0 +1,30 @@
+{# The personal cabinet: coming tournaments, medals, the latest results. #}
+{% if card.entries %}
+<p class="stat-label">{{ _("competitions.portal.upcoming") }}</p>
+<ul class="mt-2 grid gap-2 text-sm" data-portal-entries>
+  {% for r in card.entries %}
+  <li>
+    <span class="block font-medium">{{ r.tournament.name }}</span>
+    <span class="block text-xs text-ink-500 dark:text-ink-400"><span class="tabular-nums">{{ fmt_date(r.tournament.starts_on) }}</span>{% if r.tournament.location %} · {{ r.tournament.location }}{% endif %}{% if r.weight_class %} · {{ r.weight_class }}{% endif %} · {{ _("competitions.status." ~ r.status) }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if card.results %}
+<p class="stat-label{% if card.entries %} mt-4{% endif %}">{{ _("competitions.portal.medals") }}</p>
+<p class="mt-1 flex flex-wrap gap-2 text-sm tabular-nums" data-portal-medals>
+  <span class="chip chip-yellow">{{ card.summary.gold }}</span>
+  <span class="chip chip-slate">{{ card.summary.silver }}</span>
+  <span class="chip chip-brown">{{ card.summary.bronze }}</span>
+  <span class="text-ink-500 dark:text-ink-400">{{ ngettext("competitions.portal.events", card.summary.events) }}</span>
+</p>
+<ul class="mt-3 grid gap-1 text-sm" data-portal-results>
+  {% for r in card.results %}
+  <li class="flex flex-wrap justify-between gap-x-3">
+    <span class="min-w-0 flex-1 truncate">{{ r.event_name }}</span>
+    <span class="tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(r.event_date) }}</span>
+    <span class="w-20 text-right font-medium">{{ _("competitions.place." ~ (r.place if r.place in (1, 2, 3) else 0)) }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

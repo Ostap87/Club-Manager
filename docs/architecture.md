@@ -111,12 +111,14 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
 | `athlete.flags` | athletes | `FlagProvider` (bulk, per day) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
+| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
+| `home.page` | core registry | `HomePage` (roles, href) | the personal cabinet is the home page of an athlete's account |
 | `home.header` | core registry | `HomeHeader` (template + context) | the card with the user's photo and coach card at the top of the home page |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
@@ -201,7 +203,7 @@ erDiagram
 flowchart TD
     P[permission string<br/>athlete.weight.update] --> R{role}
     R -- admin --> ALLOW[allow]
-    R -- athlete --> DENY[deny<br/>Phase 2: own record only]
+    R -- athlete --> DENY[deny<br/>the cabinet reads by ownership]
     R -- coach --> A{action}
     A -- delete / restore / purge / approve --> DENY
     A -- export --> E{resource exportable<br/>and level = write?}
@@ -228,6 +230,28 @@ flowchart TD
   confirmation) too. `TenantRepository` enforces this a second time.
 * Backups and backup downloads are super-admin only, because a backup holds every club.
 
+### Accounts of athletes and parents
+
+The role `athlete` has no permissions: `decide` denies every permission string, so no
+matrix row can open anything to it. Two more rules make the role safe by construction
+rather than route by route:
+
+* `get_actor` (the dependency every signed-in route goes through) refuses the role with
+  403 unless the path is one a module named in `ModuleSpec.athlete_paths` (`/my`,
+  `/club`) or one of the core's own (`/`, `/account`, `/logout`, `/api/v1/auth`). A
+  route that forgot a permission check is closed to athletes all the same.
+* The cabinet reads by **ownership**, not by permission: `portal_link` says which user
+  account may see which athlete (`relation` self or parent, `ended_at`). A parent's link
+  stops counting on the athlete's 18th birthday (computed, nothing is rewritten). Cards
+  of other modules (`athlete.portal_card`) get the club and the athlete, never the
+  viewer, and query their own tables by those two ids.
+
+Invitations to the cabinet reuse the core invitation service. A module vouches for the
+caller with `authorized=True` after its own check (`athlete.account` and the coach's
+member clubs); such a caller can invite to the athlete role only. The link between the
+new account and the athlete is an `invitation.option` applied when the account is
+created, and checked again then (the athlete may have been removed or have grown up).
+
 ## Audit log
 
 An SQLAlchemy `before_flush` hook records create / update / delete with field-level
@@ -253,7 +277,7 @@ this directory. See [deployment.md](deployment.md) and
 
 | Feature | What already exists |
 | --- | --- |
-| Athlete self-service | `Role.athlete`, `Actor.athlete_id`, and the `decide` rule that denies athletes on the coach matrix. Self-service routes will check ownership of the record and send edits through the same change-request flow. |
+| Athlete self-service | the personal cabinet (module `portal`, below) is read-only. Edits of the own data will be change requests through the existing flow, decided by a coach or an administrator. |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `SCM_DATABASE_URL`. Backups then use `pg_dump`. |

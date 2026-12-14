@@ -3,6 +3,7 @@ history of coach assignments."""
 
 from pathlib import Path
 
+from app.core.models import STAFF_ROLES
 from app.core.modules.registry import (
     HOME_HEADER_EXTENSION_POINT,
     AdminTab,
@@ -39,7 +40,7 @@ module = ModuleSpec(
             paths=("/api/v1/coach-assignments",),
             group="club",
         ),
-        NavItem("nav.me", "/me", "user", order=90, hideable=False, group="club"),
+        NavItem("nav.me", "/me", "user", order=90, hideable=False, group="club", roles=STAFF_ROLES),
     ],
     admin_tabs=[
         AdminTab("coaches", "profiles.admin.tab", "/admin/coaches", "id-badge", 60, "people")

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.models import User, UserClub
+from app.core.models import STAFF_ROLES, User, UserClub
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -137,6 +137,7 @@ class RuleService:
             .join(UserClub, UserClub.user_id == User.id)
             .where(
                 UserClub.club_id == self.ctx.club_id,
+                UserClub.role.in_(STAFF_ROLES),
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
             )

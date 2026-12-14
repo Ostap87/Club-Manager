@@ -72,5 +72,8 @@
   "medical.sheet.until": "дійсна до {date}",
   "medical.sheet.warning": "Увага",
   "medical.sheet.expires_before": "Довідка закінчується до кінця турніру",
-  "medical.empty_hint": "Внесіть довідку спортсмена, і програма попередить, коли її строк добігатиме кінця."
+  "medical.empty_hint": "Внесіть довідку спортсмена, і програма попередить, коли її строк добігатиме кінця.",
+  "medical.portal.title": "Медична довідка",
+  "medical.portal.until": "до {date}",
+  "medical.portal.bring": "Принесіть тренеру нову довідку: без неї не допускають до змагань."
 }

@@ -1,0 +1,37 @@
+"""The personal cabinet: until when the medical certificate is valid."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.modules.athletes.extensions import PortalCard
+from app.modules.athletes.models import Athlete
+from app.modules.medical import domain
+from app.modules.medical.models import MedicalCertificate
+
+
+def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+    certs = session.scalars(
+        select(MedicalCertificate).where(
+            MedicalCertificate.club_id == club_id,
+            MedicalCertificate.athlete_id == athlete.id,
+            MedicalCertificate.deleted_at.is_(None),
+        )
+    )
+    current = domain.current_by_athlete(certs).get(athlete.id)
+    status = domain.status(current, today)
+    return {"cert": current, "status": status.value, "badge": domain.STATUS_BADGE[status]}
+
+
+CARD = PortalCard(
+    key="medical",
+    label_key="medical.portal.title",
+    template="medical/_portal.html",
+    context=card,
+    icon="heart",
+    order=60,
+)

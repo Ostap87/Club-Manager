@@ -208,5 +208,11 @@
   "competitions.tour.list.title": "Сторінка турніру",
   "competitions.tour.list.text": "Відкрийте турнір, щоб заявити спортсменів, перевірити вагу перед стартом і після змагань внести результати.",
   "competitions.tournaments.empty_hint": "Додайте турнір, щоб заявляти на нього спортсменів і вносити результати.",
-  "competitions.results.empty_hint": "Результати вносяться на сторінці турніру або в профілі спортсмена."
+  "competitions.results.empty_hint": "Результати вносяться на сторінці турніру або в профілі спортсмена.",
+  "competitions.portal.title": "Турніри та результати",
+  "competitions.portal.upcoming": "Найближчі турніри",
+  "competitions.portal.medals": "Медалі: золото, срібло, бронза",
+  "competitions.portal.events.one": "з {n} турніру",
+  "competitions.portal.events.few": "з {n} турнірів",
+  "competitions.portal.events.many": "з {n} турнірів"
 }

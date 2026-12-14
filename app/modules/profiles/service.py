@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.audit.service import record
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.models import User, UserClub
+from app.core.models import STAFF_ROLES, User, UserClub
 from app.core.rbac.service import PermissionDenied
 from app.core.storage import Storage, new_key
 from app.core.storage.images import CropBox, square_photo
@@ -230,13 +230,14 @@ class CoachService:
     # ---- reading ------------------------------------------------------------------------
 
     def club_users(self) -> list[User]:
-        """Active users of this club (any role: an admin may coach too)."""
+        """Active staff of this club (an admin may coach too)."""
         return list(
             self.session.scalars(
                 select(User)
                 .join(UserClub, UserClub.user_id == User.id)
                 .where(
                     UserClub.club_id == self.ctx.club_id,
+                    UserClub.role.in_(STAFF_ROLES),
                     User.deleted_at.is_(None),
                     User.is_active.is_(True),
                 )
@@ -248,7 +249,9 @@ class CoachService:
         return (
             self.session.scalar(
                 select(UserClub.user_id).where(
-                    UserClub.user_id == user_id, UserClub.club_id == self.ctx.club_id
+                    UserClub.user_id == user_id,
+                    UserClub.club_id == self.ctx.club_id,
+                    UserClub.role.in_(STAFF_ROLES),
                 )
             )
             is not None

@@ -170,6 +170,8 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
         for item in spec.nav:
             if item.admin_only and not actor.is_admin:
                 continue
+            if item.roles and (actor.role is None or actor.role.value not in item.roles):
+                continue
             if item.ui_key in hidden:
                 continue
             if item.permission and not perms.can(item.permission):
@@ -294,6 +296,7 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
         if isinstance(item, TopbarItem)
         and access.is_enabled(name, actor.role)
         and not module_hidden(db, actor, name)
+        and (not item.roles or (actor.role is not None and actor.role.value in item.roles))
     ]
     entries = []
     for i in sorted(items, key=lambda i: i.order):
@@ -455,7 +458,8 @@ class Page:
             )
             # Hints belong to whole pages of somebody who can already use the application
             # (not to HTMX fragments, not while the password must be changed).
-            usable = not self.auth.user.must_change_password
+            # The hints are written for the staff; a personal cabinet has none yet.
+            usable = not self.auth.user.must_change_password and actor.role != Role.ATHLETE
             if actor.club_id is not None and usable and not self.is_htmx:
                 ctx["show_help"] = True
                 found = page_tours(self.db, actor, perms, self.request.url.path)

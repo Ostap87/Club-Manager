@@ -7,11 +7,17 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import HeaderBadgeProvider, ProfileSection, TimelineProvider
+from app.modules.athletes.extensions import (
+    PORTAL_CARD,
+    HeaderBadgeProvider,
+    ProfileSection,
+    TimelineProvider,
+)
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.regalia.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.regalia.grading_routes import api as grading_api
 from app.modules.regalia.grading_routes import web as grading_web
+from app.modules.regalia.portal import CARD as PORTAL
 from app.modules.regalia.progress import PROGRESS_BLOCK
 from app.modules.regalia.reports import EXTENSION
 from app.modules.regalia.router import api, header_badges, profile_context, timeline, web
@@ -55,6 +61,7 @@ module = ModuleSpec(
     depends_on=["athletes", "sport"],
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(

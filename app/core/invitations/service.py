@@ -115,8 +115,11 @@ class InvitationService:
     # ---- administrator ----------------------------------------------------------------
 
     @staticmethod
-    def _club(actor: Actor) -> str:
-        if not actor.is_admin or actor.club_id is None:
+    def _club(actor: Actor, authorized: bool = False) -> str:
+        """The club the actor issues invitations for. An administrator may; so may a
+        caller a module vouches for (``authorized``: it checked its own permission), but
+        only for athlete invitations, see ``create``."""
+        if actor.club_id is None or not (actor.is_admin or authorized):
             raise PermissionDenied("admin.users")
         return actor.club_id
 
@@ -134,11 +137,19 @@ class InvitationService:
         display_name: str = "",
         preset: str = "",
         option_values: Mapping[str, Sequence[str]] | None = None,
+        authorized: bool = False,
     ) -> tuple[Invitation, str]:
-        """A new invitation and its token (the only time the token is known)."""
-        club_id = self._club(actor)
+        """A new invitation and its token (the only time the token is known).
+
+        Administrators and coaches are invited by an administrator. An athlete (the
+        personal cabinet) is invited through the module that owns the cabinet: it passes
+        ``authorized=True`` after checking that the actor may give access to that
+        athlete, and this is the only role such a caller can invite to."""
+        athlete = role == Role.ATHLETE.value
+        club_id = self._club(actor, authorized and athlete)
         errors: dict[str, str] = {}
-        if role not in {r.value for r in MANAGEABLE_ROLES}:
+        staff = role in {r.value for r in MANAGEABLE_ROLES}
+        if not (staff or (athlete and authorized)):
             errors["role"] = "validation.invalid_choice"
         name = " ".join(display_name.split())
         if len(name) > 200:
@@ -170,34 +181,58 @@ class InvitationService:
         self.db.commit()
         return inv, token
 
-    def _open(self, actor: Actor, invitation_id: str) -> Invitation:
-        """An invitation of the actor's club that is still waiting (maybe expired)."""
+    def _open(self, actor: Actor, invitation_id: str, authorized: bool = False) -> Invitation:
+        """An invitation of the actor's club that is still waiting (maybe expired).
+        ``authorized``: see ``create``; it opens athlete invitations only."""
         inv = self.db.get(Invitation, invitation_id)
-        if inv is None or inv.club_id != self._club(actor):
+        if inv is None:
+            raise LookupError(invitation_id)
+        vouched = authorized and inv.role == Role.ATHLETE.value
+        if inv.club_id != self._club(actor, vouched):
             raise LookupError(invitation_id)
         if state_of(inv) not in ("pending", "expired"):
             raise LookupError(invitation_id)
         return inv
 
-    def renew(self, actor: Actor, invitation_id: str) -> tuple[Invitation, str]:
+    def renew(
+        self, actor: Actor, invitation_id: str, *, authorized: bool = False
+    ) -> tuple[Invitation, str]:
         """A fresh link for the same invitation; the old link stops working."""
-        inv = self._open(actor, invitation_id)
+        inv = self._open(actor, invitation_id, authorized)
         token = self._new_token(inv)
         self.db.commit()
         return inv, token
 
-    def revoke(self, actor: Actor, invitation_id: str) -> None:
-        inv = self._open(actor, invitation_id)
+    def revoke(self, actor: Actor, invitation_id: str, *, authorized: bool = False) -> None:
+        inv = self._open(actor, invitation_id, authorized)
         inv.revoked_at = utcnow()
         self.db.commit()
 
+    def waiting_for(self, club_id: str, role: str) -> list[Invitation]:
+        """Invitations to a role nobody has used yet, newest first, whoever issued them
+        (for the module that owns the role's invitations)."""
+        return list(
+            self.db.scalars(
+                select(Invitation)
+                .where(
+                    Invitation.club_id == club_id,
+                    Invitation.role == role,
+                    Invitation.accepted_at.is_(None),
+                    Invitation.revoked_at.is_(None),
+                )
+                .order_by(Invitation.created_at.desc(), Invitation.id.desc())
+            )
+        )
+
     def waiting(self, actor: Actor) -> list[Invitation]:
-        """Invitations nobody has used yet, newest first (expired ones included)."""
+        """Invitations of the staff nobody has used yet, newest first (expired ones
+        included). Invitations to a personal cabinet are listed with their athlete."""
         return list(
             self.db.scalars(
                 select(Invitation)
                 .where(
                     Invitation.club_id == self._club(actor),
+                    Invitation.role.in_([r.value for r in MANAGEABLE_ROLES]),
                     Invitation.accepted_at.is_(None),
                     Invitation.revoked_at.is_(None),
                 )
@@ -208,9 +243,13 @@ class InvitationService:
     # ---- the invited person -----------------------------------------------------------
 
     def inviter(self, inv: Invitation) -> User | None:
-        """The administrator who issued the invitation, while they still are one."""
+        """Who issued the invitation, while they still may: an administrator; for an
+        athlete invitation also a coach (the module that issued it checked the rest)."""
         if not inv.created_by:
             return None
+        roles = [Role.ADMIN.value]
+        if inv.role == Role.ATHLETE.value:
+            roles.append(Role.COACH.value)
         return self.db.scalar(
             select(User)
             .join(UserClub, UserClub.user_id == User.id)
@@ -219,7 +258,7 @@ class InvitationService:
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
                 UserClub.club_id == inv.club_id,
-                UserClub.role == Role.ADMIN.value,
+                UserClub.role.in_(roles),
             )
         )
 

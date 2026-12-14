@@ -23,6 +23,11 @@ own (the attendance module answers; grading readiness asks).
 
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
+
+``athlete.portal_card``: what a module shows to the athlete (or a parent) about
+themselves in the personal cabinet: the schedule of their groups, attendance, the
+membership. The provider gets no viewer: it reads by club and athlete only and decides
+itself what is fit for the athlete's eyes.
 """
 
 from __future__ import annotations
@@ -46,6 +51,7 @@ SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
 FLAGS = "athlete.flags"
 TRAINING_COUNT = "athlete.training_count"
+PORTAL_CARD = "athlete.portal_card"
 
 
 @dataclass(frozen=True)
@@ -155,5 +161,22 @@ class ProgressBlock:
     empty_key: str
     resource: str  # read permission needed to see the block
     context: Callable[[Session, ClubContext, Athlete], dict[str, Any]]
+    icon: str = "info"
+    order: int = 100
+
+
+@dataclass(frozen=True)
+class PortalCard:
+    """A block of the personal cabinet. ``context`` returns what the template shows as
+    ``card`` (the template also gets ``athlete``), or None when there is nothing to
+    say. It must read only this athlete's rows of this club, must not rely on the
+    signed-in user (an athlete has no permissions) and its template must not link to
+    pages of the staff."""
+
+    key: str
+    label_key: str
+    template: str
+    # (session, club id, athlete, today) -> template data, or None for "nothing to show"
+    context: Callable[[Session, str, Athlete, date], dict[str, Any] | None]
     icon: str = "info"
     order: int = 100

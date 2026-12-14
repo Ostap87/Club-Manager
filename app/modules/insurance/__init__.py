@@ -8,10 +8,11 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import ProfileSection
+from app.modules.athletes.extensions import PORTAL_CARD, ProfileSection
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.competitions.service import RegistrationCheck
 from app.modules.insurance.exchange import HANDLER as EXCHANGE_HANDLER
+from app.modules.insurance.portal import CARD as PORTAL
 from app.modules.insurance.reports import EXTENSION
 from app.modules.insurance.router import api, expiry_widget, profile_context, web
 from app.modules.insurance.seed import seed
@@ -53,6 +54,7 @@ module = ModuleSpec(
     depends_on=["athletes", "competitions"],
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(

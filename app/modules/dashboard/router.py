@@ -12,12 +12,14 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
-from app.core.models import Club
+from app.core.models import Club, Role
 from app.core.modules.registry import (
     HOME_HEADER_EXTENSION_POINT,
+    HOME_PAGE_EXTENSION_POINT,
     DashboardWidget,
     HomeAction,
     HomeHeader,
+    HomePage,
     ModuleAccess,
     registry,
 )
@@ -189,8 +191,27 @@ def save_choices(
     set_pref(db, ctx.actor.user_id, ctx.club_id, PREF_KEY, {**kept, **diff} or None)
 
 
+def role_home(db: Session, ctx: ClubContext) -> str | None:
+    """Another home page for the user's role, when an enabled module offers one."""
+    role = ctx.actor.role.value if ctx.actor.role is not None else ""
+    access = ModuleAccess(db, ctx.club_id)
+    for name, item in registry.extensions(HOME_PAGE_EXTENSION_POINT):
+        if (
+            isinstance(item, HomePage)
+            and role in item.roles
+            and access.is_enabled(name, ctx.actor.role)
+        ):
+            return item.href
+    return None
+
+
 @web.get("/")
 def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    home = role_home(db, ctx)
+    if home is not None:
+        return redirect(home)
+    if ctx.actor.role == Role.ATHLETE:  # the dashboard is the staff's page
+        raise PermissionDenied("staff")
     choices = _choices(db, ctx)
     widgets: list[RenderedWidget] = []
     selectable = 0

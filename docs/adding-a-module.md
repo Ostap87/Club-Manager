@@ -285,7 +285,8 @@ module = ModuleSpec(
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
   the athlete's name in lists of other modules), `athlete.training_count` (trainings
-  attended since a date, answered by attendance), `attendance.roster_source` (the
+  attended since a date, answered by attendance), `athlete.portal_card` (a read-only
+  card in the personal cabinet of the athlete, see below), `attendance.roster_source` (the
   marking sheet for a list of athletes of your own, as groups do), `report.dataset` /
   `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),
@@ -369,6 +370,21 @@ permission is at least "propose"; a `HomeFact` is a number worth knowing today, 
 either as `count(session, ctx)` or as `items(session, ctx)` returning `(text, link)`
 pairs that are named under the number. A fact that is zero is not shown; both functions
 must scope by `ctx` (tenant and the coach's member clubs).
+
+`athlete.portal_card` shows something of your module to the athlete (or a parent) in
+the personal cabinet: `PortalCard(key, label_key, template, context, icon, order)`.
+`context(session, club_id, athlete, today)` returns the data the template gets as
+`card`, or `None` when there is nothing to say. It runs for a user without any
+permission, so it gets no viewer: query your tables by `club_id` and `athlete.id`
+yourself, do not call services that scope by the signed-in user, leave out what is
+written for the staff (notes), and do not link to pages of the staff from the template.
+The card disappears when the module is switched off for the athlete role.
+
+A page for accounts of athletes needs three things: the path in
+`ModuleSpec.athlete_paths` (every other path is refused for the role), a menu entry with
+`NavItem(..., roles=("athlete",))`, and its own ownership check through
+`PortalService.my_athlete` (declare `portal` in `depends_on`). Entries of the staff that
+need no permission carry `roles=STAFF_ROLES`.
 
 `ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
 title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the

@@ -8,6 +8,26 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Personal cabinet (module `portal`): an athlete from 15, or a parent of an athlete
+  under 18, gets an account by a one-time invitation created on the athlete's page
+  ("Зв'язок" → "Особистий кабінет" → "Доступ до кабінету", `/athletes/{id}/account`).
+  Under 15 only a parent can have the account; a parent's access ends by itself when
+  the athlete turns 18. The cabinet (`/my`) shows a large photo, the personal data and
+  read-only cards of the enabled modules: restrictions in force, groups with the hours
+  and the plan of the week, attendance, membership and debt, belts and titles,
+  tournaments and results, medical certificate, insurance; a parent of several children
+  switches between them with one account (the staff adds the next child to the existing
+  account, no second invitation). The page of the staff lists who has access and the
+  waiting invitations; access is closed, not deleted. New permission resource `athlete.account`
+  (read: see who has access; write: invite and close access for athletes of the coach's
+  member clubs). API `/api/v1/my/athletes`, `/api/v1/athletes/{id}/account` and below.
+- Accounts of the role "Спортсмен або батьки" can open only the paths the modules name
+  in `ModuleSpec.athlete_paths` (the cabinet, the club page) and their own password and
+  two-step sign-in; every other page and API route answers 403 for the role in one
+  place, before the route runs. Their home page is the cabinet (`home.page` extension
+  point), their menu has its own entries (`NavItem.roles`, `TopbarItem.roles`).
+- Extension points `athlete.portal_card` (a module's read-only card in the cabinet) and
+  `home.page` (another home page for a role).
 - Shop (module `shop`): "Магазин" (`/shop`) is a catalogue of gear and club merchandise
   with categories, prices, sizes, availability and photos; an item is taken off the
   catalogue instead of being deleted. A request to order an item is left on its page for
@@ -143,6 +163,12 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Lists of "users of the club" that mean colleagues (recipients of reminders, coaches
+  to assign, staff of a team, Telegram links, birthdays of users) contain administrators
+  and coaches only; accounts of athletes and parents stay out.
+- Invitations to a personal cabinet are managed on the athlete's page and are not
+  listed among the invitations of the staff in "Користувачі"; the role of an athlete's
+  account cannot be changed there. The role is now called "Спортсмен або батьки".
 - The athlete profile has tabs instead of one long page: "Огляд", "Спорт", "Здоров'я й
   документи", "Оплата", "Зв'язок", "Історія". A tab with nothing to show for the viewer
   is left out; a link to a section (`#weight`, `#membership`...) opens its tab; the

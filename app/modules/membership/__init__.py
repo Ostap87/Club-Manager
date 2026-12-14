@@ -12,11 +12,12 @@ from app.core.modules.registry import (
     UiElement,
 )
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
 from app.modules.membership import widgets
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
 from app.modules.membership.handlers import MembershipChangeHandler
 from app.modules.membership.jobs import daily_check
+from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
 from app.modules.membership.seed import seed
@@ -78,6 +79,7 @@ module = ModuleSpec(
     models="app.modules.membership.models",
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "membership.daily_check",

@@ -145,5 +145,9 @@
   "membership.error.deleted": "Абонемент видалено.",
   "membership.ui.plan_filter": "Фільтр за тарифом",
   "membership.home.new": "Новий абонемент",
-  "membership.empty_hint": "Абонемент оформлюють на спортсмена за одним із тарифів; оплати записують в абонементі."
+  "membership.empty_hint": "Абонемент оформлюють на спортсмена за одним із тарифів; оплати записують в абонементі.",
+  "membership.portal.title": "Абонемент",
+  "membership.portal.period": "Діє",
+  "membership.portal.debt": "До сплати",
+  "membership.portal.paid": "Сплачено повністю"
 }

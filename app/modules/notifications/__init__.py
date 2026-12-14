@@ -5,6 +5,7 @@ log with retries, and each user's own notification settings."""
 from pathlib import Path
 
 from app.core.jobs import JOB_EXTENSION_POINT
+from app.core.models import STAFF_ROLES
 from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
     AdminTab,
@@ -31,7 +32,16 @@ module = ModuleSpec(
         # Reminder rules. Every user always sees their own inbox and settings.
         Resource(NOTIFICATION, "perm.notification", "notifications", supports_propose=False),
     ],
-    nav=[NavItem("nav.notifications", "/notifications", "bell", order=80, group="comms")],
+    nav=[
+        NavItem(
+            "nav.notifications",
+            "/notifications",
+            "bell",
+            order=80,
+            group="comms",
+            roles=STAFF_ROLES,
+        )
+    ],
     widgets=[
         DashboardWidget(
             key="notifications_upcoming",
@@ -58,7 +68,14 @@ module = ModuleSpec(
         PROFILE_TAB: [ME_TAB],
         # Bell with the unread in-app count next to the user card.
         TOPBAR_EXTENSION_POINT: [
-            TopbarItem("notifications", "/notifications", "bell", "nav.notifications", unread_for)
+            TopbarItem(
+                "notifications",
+                "/notifications",
+                "bell",
+                "nav.notifications",
+                unread_for,
+                roles=STAFF_ROLES,
+            )
         ],
     },
 )

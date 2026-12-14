@@ -1,0 +1,132 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("portal.account.title") }} · {{ athlete.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/athletes/{{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ athlete.full_name }}</a>{% endblock %}
+{% block heading %}{{ _("portal.account.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("portal.account.lead", self_age=self_age, adult_age=adult_age) }}</p>{% endblock %}
+{% block content %}
+{% if new_link %}
+<section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-invite-link>
+  <h2 id="new-link-h" class="card-title">{{ icon("send", "size-5") }}{{ _("portal.account.link_title") }}</h2>
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="sr-only" for="invite-url">{{ _("invite.admin.link") }}</label>
+    <input class="input min-w-0 flex-1 font-mono text-xs" id="invite-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+  </div>
+  <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.link_hint", until=fmt_dt(new_link.invitation.expires_at)) }}</p>
+  {% if new_link.local %}<div class="alert alert-warning" role="alert">{{ _("invite.admin.link_local") }}</div>{% endif %}
+</section>
+{% endif %}
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <div class="grid content-start gap-6">
+    <section class="card p-0" aria-labelledby="links-h">
+      <h2 id="links-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("portal.account.links") }}</h2>
+      {% if links %}
+      <ul class="divide-y divide-black/5 dark:divide-white/8" data-portal-links>
+        {% for r in links %}
+        <li class="flex flex-wrap items-center gap-3 px-5 py-3{% if not r.valid %} opacity-60{% endif %}" data-portal-link="{{ r.link.id }}">
+          <span class="avatar">{{ r.user.display_name[:1]|upper }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block font-medium">{{ r.user.display_name }}</span>
+            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ r.link.relation) }} · {{ _("portal.account.since", date=fmt_date(r.link.created_at)) }}{% if r.user.last_login_at %} · {{ _("portal.account.last_login", date=fmt_dt(r.user.last_login_at)) }}{% endif %}</span>
+          </span>
+          {% if not r.valid %}<span class="badge badge-muted">{{ _("portal.account.adult", adult_age=adult_age) }}</span>{% endif %}
+          {% if not r.user.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}
+          {% if can_manage %}
+          <form method="post" action="/athletes/{{ athlete.id }}/account/links/{{ r.link.id }}/end" data-confirm="{{ _('portal.account.end_confirm', name=r.user.display_name) }}">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("portal.account.end") }}</button>
+          </form>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state">{{ icon("user") }}<p>{{ _("portal.account.no_links") }}</p></div>
+      {% endif %}
+    </section>
+
+    {% if waiting %}
+    <section class="card p-0" aria-labelledby="waiting-h" data-portal-waiting>
+      <h2 id="waiting-h" class="card-title p-5 pb-3">{{ icon("send", "size-5") }}{{ _("invite.admin.waiting") }}</h2>
+      <ul class="divide-y divide-black/5 dark:divide-white/8">
+        {% for inv, state, relation in waiting %}
+        <li class="flex flex-wrap items-center gap-3 px-5 py-3" data-invitation="{{ state }}">
+          <span class="min-w-0 flex-1">
+            <span class="block font-medium">{{ inv.display_name or _("portal.relation." ~ relation) }}</span>
+            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ relation) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% else %}{{ _("portal.account.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
+          </span>
+          {% if can_manage %}
+          <form method="post" action="/athletes/{{ athlete.id }}/account/invitations/{{ inv.id }}/renew">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
+          </form>
+          <form method="post" action="/athletes/{{ athlete.id }}/account/invitations/{{ inv.id }}/revoke" data-confirm="{{ _('invite.admin.revoke_confirm') }}">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("invite.admin.revoke") }}</button>
+          </form>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+
+  {% if can_manage %}
+  <section class="card content-start p-5" aria-labelledby="invite-h">
+    <h2 id="invite-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("portal.account.invite") }}</h2>
+    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("portal.account.invite_lead", age=ngettext("portal.age", age)) }}</p>
+    <form method="post" action="/athletes/{{ athlete.id }}/account/invite" class="grid gap-4" data-portal-invite>
+      {{ csrf() }}
+      <fieldset>
+        <legend class="label">{{ _("portal.account.who") }}</legend>
+        <div class="grid gap-2">
+          {% for r in relations %}
+          <label class="flex items-start gap-3 text-sm">
+            <input class="mt-1" type="radio" name="relation" value="{{ r }}"{% if v.get("relation") == r or relations|length == 1 %} checked{% endif %} required>
+            <span><span class="font-medium">{{ _("portal.relation." ~ r) }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ r ~ ".hint") }}</span></span>
+          </label>
+          {% endfor %}
+        </div>
+        {{ field_error(errors, "relation") }}
+      </fieldset>
+      <div>
+        <label class="label" for="i-name">{{ _("portal.account.name") }}</label>
+        <input class="input{% if errors.display_name %} input-invalid{% endif %}" id="i-name" name="display_name" maxlength="200" value="{{ v.get('display_name', '') }}" placeholder="{{ _('portal.account.name_hint') }}">
+        {{ field_error(errors, "display_name") }}
+      </div>
+      <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.account.create_link") }}</button></div>
+      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("portal.account.link_note", hours=invite_hours) }}</p>
+    </form>
+    {% if candidates %}
+    <form method="post" action="/athletes/{{ athlete.id }}/account/link" class="mt-6 grid gap-4 border-t border-black/5 pt-5 dark:border-white/8" data-portal-link-existing>
+      {{ csrf() }}
+      <div>
+        <h3 class="text-sm font-semibold">{{ _("portal.account.existing") }}</h3>
+        <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("portal.account.existing_lead") }}</p>
+      </div>
+      <div>
+        <label class="label" for="l-user">{{ _("portal.account.existing_account") }}</label>
+        <select class="input{% if errors.link_user_id %} input-invalid{% endif %}" id="l-user" name="user_id" required>
+          <option value="">{{ _("portal.account.choose") }}</option>
+          {% for u in candidates %}<option value="{{ u.id }}"{% if v.get("user_id") == u.id %} selected{% endif %}>{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "link_user_id") }}
+      </div>
+      <div>
+        <label class="label" for="l-relation">{{ _("portal.account.as") }}</label>
+        <select class="input" id="l-relation" name="relation">
+          {% for r in relations|reverse %}<option value="{{ r }}"{% if errors.link_relation and v.get("relation") == r %} selected{% endif %}>{{ _("portal.relation." ~ r) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "link_relation") }}
+      </div>
+      <div><button class="btn btn-secondary" type="submit">{{ icon("key", "size-4") }}{{ _("portal.account.give") }}</button></div>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -11,12 +11,14 @@ from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
     FLAGS,
     HEADER_BADGES,
+    PORTAL_CARD,
     PROFILE_SECTION,
     FlagProvider,
     HeaderBadgeProvider,
     ProfileSection,
 )
 from app.modules.athletes.records import RecordChangeHandler
+from app.modules.restrictions.portal import CARD as PORTAL
 from app.modules.restrictions.router import (
     api,
     home_restricted,
@@ -69,6 +71,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     seed=seed,
     extensions={
+        PORTAL_CARD: [PORTAL],
         "change.handler": [
             RecordChangeHandler(
                 restriction_service,

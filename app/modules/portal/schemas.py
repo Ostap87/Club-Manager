@@ -1,0 +1,70 @@
+"""API schemas of the personal cabinet and of the access to it."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class MyAthleteOut(BaseModel):
+    id: str
+    full_name: str
+    relation: str = Field(description="self | parent")
+    birth_date: date
+    age: int
+    member_club: str | None
+    disciplines: list[str]
+    photo_url: str | None
+
+
+class LinkOut(BaseModel):
+    id: str
+    user_id: str
+    display_name: str
+    relation: str
+    valid: bool = Field(description="false: a parent's access to an athlete who is 18 already")
+    since: datetime
+
+
+class WaitingOut(BaseModel):
+    id: str
+    display_name: str | None
+    relation: str
+    state: str = Field(description="pending | expired")
+    expires_at: datetime
+
+
+class CandidateOut(BaseModel):
+    user_id: str
+    display_name: str
+    username: str
+
+
+class AccountOut(BaseModel):
+    relations: list[str] = Field(description="Who can be invited now: self, parent")
+    links: list[LinkOut]
+    invitations: list[WaitingOut]
+    candidates: list[CandidateOut] = Field(
+        description="Existing accounts of athletes and parents that can be given this "
+        "cabinet too; empty for those who cannot give access"
+    )
+
+
+class LinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(description="An account from `candidates`")
+    relation: str = Field(description="self | parent")
+
+
+class InviteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    relation: str = Field(description="self (the athlete, from 15) | parent (until 18)")
+    display_name: str | None = Field(default=None, description="The name of the invited person")
+
+
+class InvitationCreatedOut(WaitingOut):
+    url: str
+    local_only: bool

@@ -76,6 +76,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   A plan of the week says what each group works on.
 - **Shop:** a catalogue of gear and club merchandise with photos, sizes and prices, and
   requests to order an item for an athlete; no stock counting and no payments.
+- **Personal cabinet:** an athlete from 15, or a parent of a minor, gets an account by
+  an invitation and sees their own data only: trainings and the plan of the week,
+  attendance, membership, belts, tournaments, medical certificate, insurance.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -446,6 +449,49 @@ orders of a status; the API pages with `limit` and `offset`. Module `shop`;
 API: `/api/v1/shop/items`, `/api/v1/shop/items/{id}`, `/api/v1/shop/items/{id}/photo`,
 `/api/v1/shop/orders`, `/api/v1/shop/orders/{id}`.
 
+## Personal cabinet
+
+An athlete or a parent gets an account of their own and sees the athlete's data, nothing
+else of the club. The account has the role "Спортсмен або батьки": it has no permissions
+at all and can open only the cabinet (`/my`), the club page, its own password and
+two-step sign-in. Every other page and API route answers 403 for this role, whatever
+the route itself checks.
+
+Who can have the cabinet of an athlete:
+
+| Athlete's age | Account |
+| --- | --- |
+| under 15 | a parent or guardian only |
+| 15 to 17 | the athlete, a parent, or both |
+| 18 and older | the athlete only; a parent's access ends by itself on the 18th birthday |
+
+Access is given on the athlete's profile, tab "Зв'язок", block "Особистий кабінет" →
+"Доступ до кабінету" (`/athletes/{id}/account`): choose who is invited, create the
+one-time link and pass it to the person; they choose a login and a password themselves
+(the same invitation page as for coaches). The page lists who has access and the
+invitations still waiting; a link can be renewed or revoked, and access can be closed
+at any time (the account stays, the athlete's data disappears from it). A parent with
+several children needs one account: the first child's invitation creates it, and for
+the next child the same page offers "Уже є обліковий запис?" with the list of existing
+accounts instead of a new link. Administrators always can give access;
+a coach needs the permission "Спортсмени: доступ до особистого кабінету"
+(`athlete.account`: read shows who has access, write lets the coach invite and close
+access for athletes of their member clubs).
+
+The cabinet shows a large photo and the personal data, then cards of the modules that
+are switched on: injuries and restrictions in force (without the coach's notes), the
+athlete's groups with the hours and the plan of this week, attendance of the last three
+months, the current membership and what is left to pay, belts, ranks and titles, coming
+tournaments and results, the medical certificate, the insurance. A parent with several
+children switches between them at the top. Nothing can be edited there yet. Switching a
+module off for the role "Спортсмен або батьки" ("Налаштування" → "Система" → "Модулі")
+takes its card away; switching the module "Особистий кабінет" off closes the cabinets.
+
+Accounts of athletes are listed with the other users in "Налаштування" → "Користувачі"
+(deactivate, reset the password, delete); their role cannot be changed. Module
+`portal`; API: `/api/v1/my/athletes`, `/api/v1/athletes/{id}/account`,
+`/api/v1/athletes/{id}/account/invitations`, `/api/v1/athletes/{id}/account/links`.
+
 ## Injuries and restrictions
 
 The "Травми та обмеження" block on the profile tab "Здоров'я й документи" records what
@@ -522,9 +568,9 @@ python scripts/tailwind.py watch
 
 Designed for, not built yet (details in [architecture.md](docs/architecture.md#phase-2-extension-points)):
 
-- **Athlete self-service:** the `athlete` role and `Actor.athlete_id` already exist and
-  are denied by the coach matrix; self-service routes will check ownership and send edits
-  through the same change-request flow.
+- **Athlete self-service:** the [personal cabinet](#personal-cabinet) is read-only; edits
+  of the own data will go through the same change-request flow, approved by a coach or
+  an administrator.
 - **Telegram surveys:** reminders, conversations, posts and group commands already work
   (see [Telegram](#telegram)); a bot that collects answers (surveys, attendance
   confirmations) can use `/api/v1` and send edits through the change-request flow.

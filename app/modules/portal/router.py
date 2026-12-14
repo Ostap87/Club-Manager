@@ -1,0 +1,412 @@
+"""The personal cabinet ("/my") and the page where the staff gives access to it
+("/athletes/{id}/account")."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy.orm import Session
+
+from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.invitations.links import forget_link, invite_link, stash_link, stashed_link
+from app.core.invitations.service import InvitationService, state_of
+from app.core.models import Invitation, Role
+from app.core.storage import StorageDep, file_response
+from app.core.tenancy import NotFound
+from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.domain import age_on, format_phone
+from app.modules.athletes.models import Athlete
+from app.modules.portal.schemas import (
+    AccountOut,
+    CandidateOut,
+    InvitationCreatedOut,
+    InviteIn,
+    LinkIn,
+    LinkOut,
+    MyAthleteOut,
+    WaitingOut,
+)
+from app.modules.portal.service import (
+    ACCOUNT,
+    ADULT_AGE,
+    SELF_AGE,
+    Mine,
+    PortalService,
+    allowed_relations,
+    can_manage,
+    invitation_relation,
+)
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["portal"])
+
+
+def _link_path(athlete_id: str) -> str:
+    """The only page the cookie with a fresh invitation link is sent to."""
+    return f"/athletes/{athlete_id}/account"
+
+
+def _is_athlete(ctx: ClubContext) -> bool:
+    return ctx.actor.role == Role.ATHLETE
+
+
+# ---- the cabinet ----------------------------------------------------------------------
+
+
+def photo_url(athlete: Athlete, size: str = "") -> str | None:
+    if not athlete.photo_key:
+        return None
+    version = (athlete.photo_thumb_key or athlete.photo_key).rsplit("/", 1)[-1].split(".")[0][-8:]
+    return f"/my/photo/{athlete.id}?v={version}" + ("&size=thumb" if size else "")
+
+
+@web.get("/my")
+def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    if not _is_athlete(ctx):  # the staff has the dashboard
+        return redirect("/")
+    svc = PortalService(db, ctx)
+    today = date.today()
+    mine = svc.mine(today)
+    current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
+    if current is None:
+        return page.render("portal/empty.html")
+    athlete = current.athlete
+    return page.render(
+        "portal/cabinet.html",
+        mine=mine,
+        current=current,
+        athlete=athlete,
+        age=age_on(athlete.birth_date, today),
+        photo=photo_url(athlete),
+        phone=format_phone(athlete.phone),
+        emergency_phone=format_phone(athlete.emergency_phone),
+        cards=svc.cards(athlete, today),
+        today=today,
+    )
+
+
+@web.get("/my/photo/{athlete_id}")
+def cabinet_photo(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep, size: str = ""
+) -> Response:
+    """The photo of an athlete linked to the signed-in account."""
+    athlete = PortalService(db, ctx).my_athlete(athlete_id, date.today()).athlete
+    return file_response(storage, athlete.photo_thumb_key if size == "thumb" else athlete.photo_key)
+
+
+# ---- the staff: who has access to an athlete's cabinet --------------------------------
+
+
+def _account_page(
+    page: Any,
+    request: Request,
+    db: Session,
+    ctx: ClubContext,
+    perms: Any,
+    settings: Any,
+    athlete: Athlete,
+    errors: dict[str, str] | None = None,
+    values: dict[str, str] | None = None,
+) -> Response:
+    svc = PortalService(db, ctx)
+    today = date.today()
+    link = stashed_link(request, db, settings, ctx.actor)
+    waiting = svc.waiting(athlete, settings)
+    if link is not None and link["invitation"].id not in {i.id for i in waiting}:
+        link = None  # a link of another athlete's invitation is not shown here
+    relations = allowed_relations(athlete, today)
+    return page.render(  # type: ignore[no-any-return]
+        "portal/account.html",
+        status_code=422 if errors else 200,
+        athlete=athlete,
+        age=age_on(athlete.birth_date, today),
+        links=svc.links_of(athlete, today),
+        waiting=[(i, state_of(i), invitation_relation(i)) for i in waiting],
+        relations=relations,
+        candidates=svc.candidates(athlete) if can_manage(perms) else [],
+        new_link=link,
+        can_manage=can_manage(perms),
+        invite_hours=settings.invite_hours,
+        self_age=SELF_AGE,
+        adult_age=ADULT_AGE,
+        errors=errors or {},
+        v=values or {"relation": relations[0], "display_name": "", "user_id": ""},
+    )
+
+
+@web.get("/athletes/{athlete_id}/account")
+def account_page(
+    athlete_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{ACCOUNT}.read")
+    athlete = PortalService(db, ctx).athlete(athlete_id)
+    return _account_page(page, request, db, ctx, perms, settings, athlete)
+
+
+@web.post("/athletes/{athlete_id}/account/invite")
+async def account_invite(
+    athlete_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{ACCOUNT}.update")
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    form = await request.form()
+    values = {k: str(form.get(k) or "") for k in ("relation", "display_name")}
+    try:
+        inv, token = svc.invite(
+            athlete, values["relation"], values["display_name"], settings, date.today()
+        )
+    except ValidationFailed as exc:
+        db.rollback()
+        return _account_page(page, request, db, ctx, perms, settings, athlete, exc.errors, values)
+    response = redirect(f"/athletes/{athlete.id}/account")
+    stash_link(response, settings, inv, token, _link_path(athlete.id))
+    return response
+
+
+@web.post("/athletes/{athlete_id}/account/link")
+async def account_link(
+    athlete_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    """The account exists already (a parent's second child): no invitation is needed."""
+    perms.require(f"{ACCOUNT}.update")
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    form = await request.form()
+    values = {k: str(form.get(k) or "") for k in ("relation", "user_id")}
+    try:
+        svc.link_account(athlete, values["user_id"], values["relation"], date.today())
+    except ValidationFailed as exc:
+        db.rollback()
+        errors = {("link_" + k): v for k, v in exc.errors.items()}
+        shown = {"relation": values["relation"], "display_name": "", "user_id": values["user_id"]}
+        return _account_page(page, request, db, ctx, perms, settings, athlete, errors, shown)
+    db.commit()
+    return redirect(f"/athletes/{athlete.id}/account", flash=("success", "portal.flash.linked"))
+
+
+def _waiting(
+    db: Session, ctx: ClubContext, settings: Any, athlete_id: str, invitation_id: str
+) -> tuple[Athlete, Invitation]:
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    return athlete, svc.invitation(athlete, invitation_id, settings)
+
+
+@web.post("/athletes/{athlete_id}/account/invitations/{invitation_id}/renew")
+def account_invitation_renew(
+    athlete_id: str,
+    invitation_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{ACCOUNT}.update")
+    athlete, inv = _waiting(db, ctx, settings, athlete_id, invitation_id)
+    inv, token = InvitationService(db, settings).renew(ctx.actor, inv.id, authorized=True)
+    response = redirect(f"/athletes/{athlete.id}/account")
+    stash_link(response, settings, inv, token, _link_path(athlete.id))
+    return response
+
+
+@web.post("/athletes/{athlete_id}/account/invitations/{invitation_id}/revoke")
+def account_invitation_revoke(
+    athlete_id: str,
+    invitation_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{ACCOUNT}.update")
+    athlete, inv = _waiting(db, ctx, settings, athlete_id, invitation_id)
+    InvitationService(db, settings).revoke(ctx.actor, inv.id, authorized=True)
+    response = redirect(f"/athletes/{athlete.id}/account", flash=("success", "invite.revoked"))
+    forget_link(response, _link_path(athlete.id))
+    return response
+
+
+@web.post("/athletes/{athlete_id}/account/links/{link_id}/end")
+def account_link_end(
+    athlete_id: str, link_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    perms.require(f"{ACCOUNT}.update")
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    svc.end_link(athlete, link_id)
+    db.commit()
+    return redirect(f"/athletes/{athlete.id}/account", flash=("success", "portal.flash.ended"))
+
+
+def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
+    """The athlete profile of the staff: how many accounts have the cabinet."""
+    rows = PortalService(session, ctx).links_of(athlete, date.today())
+    return {"count": sum(1 for r in rows if r.valid), "athlete": athlete}
+
+
+# ---- API ------------------------------------------------------------------------------
+
+
+def _mine_out(m: Mine, today: date) -> MyAthleteOut:
+    a = m.athlete
+    return MyAthleteOut(
+        id=a.id,
+        full_name=a.full_name,
+        relation=m.link.relation,
+        birth_date=a.birth_date,
+        age=age_on(a.birth_date, today),
+        member_club=a.member_club.name if a.member_club else None,
+        disciplines=[d.name for d in a.disciplines],
+        photo_url=photo_url(a),
+    )
+
+
+@api.get("/my/athletes", response_model=list[MyAthleteOut])
+def api_my_athletes(db: DbSession, ctx: ClubCtx) -> list[MyAthleteOut]:
+    """Athletes whose cabinet the signed-in account has: the athlete themselves, or the
+    children of a parent. Empty for the staff."""
+    today = date.today()
+    return [_mine_out(m, today) for m in PortalService(db, ctx).mine(today)]
+
+
+def _waiting_out(inv: Invitation) -> WaitingOut:
+    return WaitingOut(
+        id=inv.id,
+        display_name=inv.display_name,
+        relation=invitation_relation(inv),
+        state=state_of(inv),
+        expires_at=inv.expires_at,
+    )
+
+
+@api.get("/athletes/{athlete_id}/account", response_model=AccountOut)
+def api_account(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> AccountOut:
+    """Who has access to the athlete's cabinet and which invitations are waiting."""
+    perms.require(f"{ACCOUNT}.read")
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    today = date.today()
+    return AccountOut(
+        relations=list(allowed_relations(athlete, today)),
+        links=[
+            LinkOut(
+                id=r.link.id,
+                user_id=r.user.id,
+                display_name=r.user.display_name,
+                relation=r.link.relation,
+                valid=r.valid,
+                since=r.link.created_at,
+            )
+            for r in svc.links_of(athlete, today)
+        ],
+        invitations=[_waiting_out(i) for i in svc.waiting(athlete, settings)],
+        candidates=[
+            CandidateOut(user_id=u.id, display_name=u.display_name, username=u.username)
+            for u in (svc.candidates(athlete) if can_manage(perms) else [])
+        ],
+    )
+
+
+@api.post(
+    "/athletes/{athlete_id}/account/invitations",
+    response_model=InvitationCreatedOut,
+    status_code=201,
+)
+def api_account_invite(
+    athlete_id: str,
+    body: InviteIn,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    """Invite the athlete (from 15) or a parent (until 18) to the cabinet. The link is
+    in the answer and is not shown again."""
+    perms.require(f"{ACCOUNT}.update")
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    inv, token = svc.invite(athlete, body.relation, body.display_name or "", settings, date.today())
+    url, local = invite_link(request, settings, token)
+    out = InvitationCreatedOut(**_waiting_out(inv).model_dump(), url=url, local_only=local)
+    return JSONResponse(
+        out.model_dump(mode="json"), status_code=201, headers={"Cache-Control": "no-store"}
+    )
+
+
+@api.delete("/athletes/{athlete_id}/account/invitations/{invitation_id}", status_code=204)
+def api_account_invitation_revoke(
+    athlete_id: str,
+    invitation_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    perms.require(f"{ACCOUNT}.update")
+    _athlete, inv = _waiting(db, ctx, settings, athlete_id, invitation_id)
+    InvitationService(db, settings).revoke(ctx.actor, inv.id, authorized=True)
+    return Response(status_code=204)
+
+
+@api.post("/athletes/{athlete_id}/account/links", response_model=LinkOut, status_code=201)
+def api_account_link(
+    athlete_id: str, body: LinkIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> LinkOut:
+    """Give an existing account (one of `candidates`) this athlete's cabinet too: a
+    parent of several children uses one account."""
+    perms.require(f"{ACCOUNT}.update")
+    svc = PortalService(db, ctx)
+    athlete = svc.athlete(athlete_id)
+    link = svc.link_account(athlete, body.user_id, body.relation, date.today())
+    db.commit()
+    row = next(r for r in svc.links_of(athlete, date.today()) if r.link.id == link.id)
+    return LinkOut(
+        id=link.id,
+        user_id=row.user.id,
+        display_name=row.user.display_name,
+        relation=link.relation,
+        valid=row.valid,
+        since=link.created_at,
+    )
+
+
+@api.delete("/athletes/{athlete_id}/account/links/{link_id}", status_code=204)
+def api_account_link_end(
+    athlete_id: str, link_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """Take the access away (the link is ended, the account is not deleted)."""
+    perms.require(f"{ACCOUNT}.update")
+    svc = PortalService(db, ctx)
+    svc.end_link(svc.athlete(athlete_id), link_id)
+    db.commit()
+    return Response(status_code=204)
+
+
+__all__ = ["NotFound", "api", "profile_context", "web"]

@@ -39,5 +39,8 @@
   "restrictions.widget.title": "Травми та обмеження",
   "restrictions.widget.until": "до {date}",
   "restrictions.widget.more": "та ще {count}",
-  "restrictions.home.today": "Травми й обмеження"
+  "restrictions.home.today": "Травми й обмеження",
+  "restrictions.portal.title": "Травми та обмеження",
+  "restrictions.portal.since": "з {date}",
+  "restrictions.portal.until": "до {date}"
 }

@@ -137,7 +137,7 @@ def _birthday(session: Session, rule: ReminderRule, today: date, target: date) -
         and "profiles" in registry
         and ModuleAccess(session, rule.club_id).is_enabled("profiles")
     ):
-        from app.core.models import User, UserClub
+        from app.core.models import STAFF_ROLES, User, UserClub
         from app.modules.profiles.models import UserProfile
 
         rows = session.execute(
@@ -146,6 +146,7 @@ def _birthday(session: Session, rule: ReminderRule, today: date, target: date) -
             .join(UserClub, UserClub.user_id == User.id)
             .where(
                 UserClub.club_id == rule.club_id,
+                UserClub.role.in_(STAFF_ROLES),
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
                 UserProfile.deleted_at.is_(None),
