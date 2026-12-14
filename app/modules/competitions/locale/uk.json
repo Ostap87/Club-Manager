@@ -196,6 +196,8 @@
   "competitions.weight.weigh": "Записати вагу сьогодні",
   "competitions.weight.weigh_label": "Вага сьогодні, кг: {name}",
   "competitions.weight.unknown_hint": "Межа невідома, коли категорію записано словами. Запишіть її числом, наприклад «-77» чи «+94», або виберіть назву з довідника вагових категорій.",
+  "competitions.home.week": "Турніри за 7 днів",
+  "competitions.home.overweight": "Понад вагову межу",
   "competitions.widget.weight": "Вага перед змаганнями",
   "competitions.widget.weight_days": "найближчі {days} днів",
   "competitions.widget.weight_more": "і ще {count}",

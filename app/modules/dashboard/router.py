@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -12,10 +13,18 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club
-from app.core.modules.registry import DashboardWidget, ModuleAccess, registry
+from app.core.modules.registry import (
+    HOME_HEADER_EXTENSION_POINT,
+    DashboardWidget,
+    HomeAction,
+    HomeHeader,
+    ModuleAccess,
+    registry,
+)
 from app.core.prefs import get_pref, set_pref
+from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.ui import hidden_ui
+from app.core.ui import blocked_path, hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.dashboard.widgets import ONBOARDING_DISMISSED
 
@@ -43,6 +52,85 @@ def dismiss_first_steps(db: DbSession, ctx: ClubCtx) -> Response:
 
 
 PREF_KEY = "dashboard.widgets"
+FACT_NAMES = 3  # how many people a fact names before "and N more"
+
+
+@dataclass
+class RenderedFact:
+    key: str
+    label_key: str
+    href: str | None
+    icon: str
+    tone: str
+    count: int
+    items: list[tuple[str, str | None]]  # the first few (text, link or None)
+    more: int
+
+
+def _visible_modules(db: Session, ctx: ClubContext) -> list[Any]:
+    """Modules that are on for the user and not hidden from them by the administrator."""
+    access = ModuleAccess(db, ctx.club_id)
+    hidden = hidden_ui(db, ctx.actor)
+    out = []
+    for spec in registry.all():
+        if not access.is_enabled(spec.name, ctx.actor.role):
+            continue
+        if spec.nav and spec.nav[0].hideable and spec.nav[0].ui_key in hidden:
+            continue  # a hidden section takes its shortcuts and facts with it
+        out.append(spec)
+    return out
+
+
+def home_actions(db: Session, ctx: ClubContext, perms: PermissionService) -> list[HomeAction]:
+    actions = [
+        a
+        for spec in _visible_modules(db, ctx)
+        for a in spec.home_actions
+        if a.permission is None or perms.decision(a.permission) != Decision.DENY
+    ]
+    return sorted(actions, key=lambda a: a.order)
+
+
+def home_facts(db: Session, ctx: ClubContext, perms: PermissionService) -> list[RenderedFact]:
+    """What matters today, only facts that are not zero. A link into a section the
+    administrator hid from the user becomes plain text."""
+    hidden = hidden_ui(db, ctx.actor)
+
+    def reachable(link: str | None) -> str | None:
+        return None if link is None or blocked_path(db, ctx.actor, link) else link
+
+    out: list[tuple[int, RenderedFact]] = []
+    for spec in _visible_modules(db, ctx):
+        for f in spec.home_facts:
+            if f.permission and not perms.can(f.permission):
+                continue
+            if f.widget and f"widget:{f.widget}" in hidden:
+                continue  # the administrator hid what the fact sums up
+            items = f.items(db, ctx) if f.items is not None else []
+            count = len(items) if f.items is not None else (f.count(db, ctx) if f.count else 0)
+            if count <= 0:
+                continue
+            fact = RenderedFact(
+                f.key,
+                f.label_key,
+                reachable(f.href),
+                f.icon,
+                f.tone,
+                count,
+                [(text, reachable(link)) for text, link in items[:FACT_NAMES]],
+                max(0, len(items) - FACT_NAMES),
+            )
+            out.append((f.order, fact))
+    return [fact for _order, fact in sorted(out, key=lambda x: x[0])]
+
+
+def home_header(db: Session, ctx: ClubContext) -> tuple[str, dict[str, Any]] | None:
+    """The header a module offers (the user's photo and coach card), if any."""
+    access = ModuleAccess(db, ctx.club_id)
+    for module, item in registry.extensions(HOME_HEADER_EXTENSION_POINT):
+        if isinstance(item, HomeHeader) and access.is_enabled(module, ctx.actor.role):
+            return item.template, item.context(db, ctx)
+    return None
 
 
 def permitted_widgets(
@@ -114,7 +202,15 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
         if not context:  # a widget may opt out for this user by returning {}
             continue
         widgets.append(RenderedWidget(w.key, w.template, w.width, context))
-    return page.render("dashboard/index.html", widgets=widgets, can_customize=selectable > 0)
+    return page.render(
+        "dashboard/index.html",
+        widgets=widgets,
+        can_customize=selectable > 0,
+        today=date.today(),
+        header=home_header(db, ctx),
+        actions=home_actions(db, ctx, perms),
+        facts=home_facts(db, ctx, perms),
+    )
 
 
 @web.get("/dashboard/customize")

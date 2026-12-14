@@ -102,6 +102,55 @@ class DashboardWidget:
         return self.label_key or self.pick_label_key
 
 
+@dataclass(frozen=True)
+class HomeAction:
+    """A shortcut on the home page ("Сьогодні"): what the user does most often."""
+
+    label_key: str
+    href: str
+    icon: str
+    # Needed to use it; "propose" is enough (the form then sends a proposal).
+    permission: str | None = None
+    order: int = 100
+
+
+@dataclass(frozen=True)
+class HomeFact:
+    """A number worth knowing today, shown on the home page while it is not zero.
+
+    Either ``count`` or ``items``: the people (or things) behind the number as
+    ``(text, link)`` pairs, one per person; then the count is their number and the
+    first few are named. A link the viewer cannot open is ``None`` (plain text). Both
+    functions return only what the viewer may see (they scope by ``ctx``).
+
+    ``widget`` names the dashboard widget that shows the same in full: hiding that
+    widget from a user (Settings -> Interface) hides the fact too."""
+
+    key: str
+    label_key: str
+    href: str | None = None
+    count: Callable[[Session, ClubContext], int] | None = None
+    items: Callable[[Session, ClubContext], list[tuple[str, str | None]]] | None = None
+    permission: str | None = None  # read permission needed to see the fact
+    widget: str | None = None
+    icon: str = "info"
+    tone: str = "accent"  # accent | warning | danger | success
+    order: int = 100
+
+
+HOME_HEADER_EXTENSION_POINT = "home.header"
+
+
+@dataclass(frozen=True)
+class HomeHeader:
+    """The card at the top of the home page: who is signed in (photo, role, clubs).
+    Contributed through ``extensions={HOME_HEADER_EXTENSION_POINT: [...]}``; the first
+    enabled contribution is used, otherwise the dashboard draws a plain one."""
+
+    template: str
+    context: Callable[[Session, ClubContext], dict[str, Any]]
+
+
 TOPBAR_EXTENSION_POINT = "topbar.item"
 
 
@@ -143,6 +192,8 @@ class ModuleSpec:
     resources: list[Resource] = field(default_factory=list)
     nav: list[NavItem] = field(default_factory=list)
     widgets: list[DashboardWidget] = field(default_factory=list)
+    home_actions: list[HomeAction] = field(default_factory=list)
+    home_facts: list[HomeFact] = field(default_factory=list)
     admin_tabs: list[AdminTab] = field(default_factory=list)
     api_router: APIRouter | None = None
     web_router: APIRouter | None = None

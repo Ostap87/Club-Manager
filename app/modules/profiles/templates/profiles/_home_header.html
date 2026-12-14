@@ -1,0 +1,18 @@
+{# Home page header (extension point "home.header"). ctx: photo, clubs, disciplines. #}
+{% from "profiles/_coach_macros.html" import discipline_chips %}
+<a href="/me" class="shrink-0" aria-label="{{ _('profiles.home.open') }}" title="{{ _('profiles.home.open') }}">
+  {% if ctx.photo %}
+  <img src="{{ ctx.photo }}" alt="" class="size-16 rounded-2xl object-cover ring-1 ring-black/5 dark:ring-white/10" data-home-photo>
+  {% else %}
+  <span class="grid size-16 place-items-center rounded-2xl bg-accent-500/10 text-xl font-semibold text-accent-700 dark:text-accent-300" aria-hidden="true">{{ user.display_name[:1]|upper }}</span>
+  {% endif %}
+</a>
+<div class="min-w-0 grow basis-64">
+  <p class="truncate text-lg font-semibold">{{ _("dashboard.greeting", name=user.display_name) }}</p>
+  <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-500 dark:text-ink-400">
+    <span>{{ _("role." ~ actor.role.value) }}</span>
+    {% for c in ctx.clubs %}<span class="pill">{{ c.label }}</span>{% endfor %}
+    {{ discipline_chips(ctx.disciplines) }}
+    {% if not ctx.photo %}<a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/me">{{ _("profiles.home.add_photo") }}</a>{% endif %}
+  </p>
+</div>

@@ -74,3 +74,9 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         "chart": bar_chart(stats.months),
         "recent": svc.recent_sessions(athlete.id, 6),
     }
+
+
+def sessions_today(db: Session, ctx: ClubContext) -> int:
+    """Trainings recorded today in the member clubs the user works with (home page)."""
+    today = date.today()
+    return _sessions_since(db, ctx, today, today)

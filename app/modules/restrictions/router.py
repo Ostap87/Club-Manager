@@ -16,6 +16,7 @@ from app.core.web.templating import redirect
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import mount_record_routes
 from app.modules.athletes.schemas import ProposalOut
+from app.modules.athletes.service import CORE
 from app.modules.restrictions.models import Restriction
 from app.modules.restrictions.schemas import ActiveRestrictionOut, RestrictionIn, RestrictionOut
 from app.modules.restrictions.service import (
@@ -69,6 +70,18 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
     if not rows:  # nobody is restricted: no block on the dashboard
         return {}
     return {"rows": rows[:WIDGET_LIMIT], "total": len(rows), "colors": LEVEL_COLOR}
+
+
+def home_restricted(session: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
+    """Athletes with an injury or a restriction today, each once (home page). The name
+    leads to the profile for those who may open profiles."""
+    svc = restriction_service(session, ctx)
+    profiles = svc.perms.can_read(CORE)
+    people: dict[str, tuple[str, str | None]] = {}
+    for _r, a in svc.active_now():  # the most severe first
+        link = f"/athletes/{a.id}?tab=health#restrictions" if profiles else None
+        people.setdefault(a.id, (a.short_name, link))
+    return list(people.values())
 
 
 # ---- "back in training" ---------------------------------------------------------------

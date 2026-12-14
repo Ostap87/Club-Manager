@@ -78,5 +78,7 @@
   "attendance.error.discipline": "Невідома дисципліна.",
   "attendance.error.marks": "Неправильні відмітки.",
   "attendance.error.status": "Невідомий статус відмітки.",
-  "attendance.error.athlete": "Спортсмен не належить до цього тренування."
+  "attendance.error.athlete": "Спортсмен не належить до цього тренування.",
+  "attendance.home.mark": "Відмітити відвідуваність",
+  "attendance.home.today": "Тренувань сьогодні"
 }

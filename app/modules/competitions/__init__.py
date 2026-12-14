@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
@@ -13,6 +13,8 @@ from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
 from app.modules.competitions.router import (
     api,
+    home_overweight,
+    home_tournaments,
     profile_context,
     timeline,
     upcoming_widget,
@@ -73,6 +75,28 @@ module = ModuleSpec(
             context=weight_widget,
             permission=f"{RESULTS}.read",
             order=41,
+        ),
+    ],
+    home_facts=[
+        HomeFact(
+            "tournaments_week",
+            "competitions.home.week",
+            href="/tournaments",
+            items=home_tournaments,
+            permission=f"{TOURNAMENT}.read",
+            widget="upcoming_tournaments",
+            icon="trophy",
+            order=40,
+        ),
+        HomeFact(
+            "overweight",
+            "competitions.home.overweight",
+            items=home_overweight,
+            permission=f"{RESULTS}.read",
+            widget="weight_control",
+            icon="scale",
+            tone="danger",
+            order=50,
         ),
     ],
     api_router=api_router,

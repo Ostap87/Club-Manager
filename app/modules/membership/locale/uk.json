@@ -143,5 +143,6 @@
   "membership.error.future": "Дата оплати не може бути в майбутньому.",
   "membership.error.method": "Невідомий спосіб оплати.",
   "membership.error.deleted": "Абонемент видалено.",
-  "membership.ui.plan_filter": "Фільтр за тарифом"
+  "membership.ui.plan_filter": "Фільтр за тарифом",
+  "membership.home.new": "Новий абонемент"
 }

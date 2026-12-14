@@ -132,8 +132,12 @@ next to an entry pins it to the top of the menu.
 
 "Пошук спортсмена" in the top bar (or Ctrl+K) finds an athlete from any page.
 
-The home page shows a handful of blocks; "Налаштувати головну" lets each user choose
-their own set.
+The home page ("Сьогодні") opens with who is signed in (the photo and coach card of the
+profile), shortcuts for what the user may do (mark attendance, add an athlete, a new
+membership) and what matters today: trainings recorded, injuries and restrictions,
+birthdays, tournaments within a week, athletes above their weight class. Everything
+follows the user's permissions and member clubs. Below are a handful of blocks;
+"Налаштувати головну" lets each user choose their own set.
 
 ## Deployment
 
