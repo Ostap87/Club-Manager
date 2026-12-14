@@ -400,6 +400,18 @@ group's discipline and start time, so two groups at the same hour keep separate 
 A marked training shows the number of those present. A coach who leads groups can limit
 the week to "Лише мої групи"; the home page lists today's trainings.
 
+**Marking from a phone.** "Відвідуваність" (`/attendance`) starts with "Сьогодні за
+розкладом": the trainings of the chosen day of every group the user may see (the user's
+own first), each opening its sheet, with the number of those present once it is marked.
+After a club is picked by hand the list folds to its heading on a phone. On a narrow screen the choice of the club,
+date and discipline folds into one line ("Змінити" opens it), a row is a large target
+with the full name (a tap on the name or the box marks, "Поважна" excuses), lists
+longer than ten people get a search box, and the bar with the count and "Зберегти"
+stays at the bottom of the screen. "Не збережено" appears after a change and stays
+until the server confirms the save (also when the connection drops); browsers that
+support it ask before the page is left with unsaved marks (iOS Safari often does not). The same sheet works on a
+wide screen, with the keyboard as before.
+
 "Групи" (`/schedule/groups`) is where a group is made: a name, the member club, an optional
 discipline, the coach who leads it and a colour. On the group's page athletes of that
 club are added (with a search over the list) or taken out, and weekly hours are added

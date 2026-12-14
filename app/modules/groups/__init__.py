@@ -17,7 +17,7 @@ from app.modules.groups.plans import PLAN
 from app.modules.groups.portal import CARD as PORTAL
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.seed import seed
-from app.modules.groups.service import GROUP, SOURCE_KEY, resolve_roster
+from app.modules.groups.service import GROUP, SOURCE_KEY, day_trainings, resolve_roster
 from app.modules.groups.tours import TOURS
 
 api_router = APIRouter()
@@ -66,7 +66,7 @@ module = ModuleSpec(
     seed=seed,
     extensions={
         PORTAL_CARD: [PORTAL],
-        ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster)],
+        ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings)],
         PROFILE_SECTION: [
             ProfileSection(
                 key="groups",

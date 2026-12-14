@@ -28,7 +28,7 @@ from app.core.ui import blocked_path
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
-from app.modules.attendance.extensions import Roster
+from app.modules.attendance.extensions import Roster, Training
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import ATTENDANCE, counts_by_session
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSlot
@@ -542,6 +542,38 @@ class GroupService:
 
 def group_service(session: Session, ctx: ClubContext) -> GroupService:
     return GroupService(session, ctx, PermissionService(session, ctx.actor))
+
+
+def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Training]:
+    """``attendance.roster_source`` shortcuts: the trainings of the day by the schedule,
+    each with the way to its marking sheet (or to the recorded session for those who
+    only read attendance)."""
+    svc = group_service(session, ctx)
+    if not svc.perms.can(f"{GROUP}.read") or not in_range(day):
+        return []
+    # Every group the viewer may see, not only the viewer's own: a coach covers for a
+    # colleague. The own ones come first.
+    week = svc.week(monday_of(day), today=date.today())
+    cells = [c for c in week[day.isoweekday() - 1].cells if c.href]
+    # Several member clubs may have a group of the same name: say whose it is.
+    clubs = {c.id: c.label for c in svc.clubs()}
+    if len({c.group.member_club_id for c in cells}) < 2:
+        clubs = {}
+    return [
+        Training(
+            label=c.group.name,
+            href=c.href or "",
+            time=c.slot.starts_at,
+            note=" · ".join(
+                part for part in (clubs.get(c.group.member_club_id), c.slot.place) if part
+            ),
+            color=c.group.color,
+            total=c.members,
+            present=c.present,
+            own=bool(ctx.actor.user_id) and c.group.coach_user_id == ctx.actor.user_id,
+        )
+        for c in cells
+    ]
 
 
 def resolve_roster(session: Session, ctx: ClubContext, value: str, day: date) -> Roster | None:

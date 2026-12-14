@@ -60,6 +60,17 @@ def _t() -> Any:
 # ---- web: fast marking ----------------------------------------------------------------
 
 
+# Apostrophes people type instead of the plain one: right single quote, modifier letter
+# apostrophe, backtick.
+_APOSTROPHES = {0x2019: "'", 0x02BC: "'", 0x60: "'"}
+
+
+def name_key(name: str) -> str:
+    """A name as the search box of the sheet compares it (the box folds what is typed
+    the same way)."""
+    return " ".join(name.casefold().translate(_APOSTROPHES).split())
+
+
 def _sheet_context(
     svc: AttendanceService, request: Request, *, session_id: str | None = None
 ) -> dict[str, Any]:
@@ -123,6 +134,12 @@ def _sheet_context(
             svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day
         ),
         "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
+        # Shortcuts into the sheet, while no training is chosen: the phone's way in.
+        # Not above a training's own sheet or a session opened by its id.
+        "trainings": [] if (source or sid) else svc.trainings(day),
+        "club_asked": bool(q.get("club")),
+        "names": {a.id: name_key(a.full_name) for a in athletes},
+        "club_label": next((c.label for c in clubs if c.id == club_id), ""),
         "can_save": decision != Decision.DENY and day <= today,
         "will_propose": decision == Decision.PROPOSE and past,
         "statuses": STATUSES,

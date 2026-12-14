@@ -7,7 +7,41 @@
 <a class="btn btn-secondary" href="/attendance/sessions" data-guide="attendance-history">{{ icon("history", "size-4") }}{{ _("attendance.sessions.title") }}</a>
 {% endblock %}
 {% block content %}
-<form method="get" action="/attendance" data-guide="attendance-pick" class="card mb-4 grid gap-3 p-4 sm:grid-cols-3" x-data @change="$el.requestSubmit()">
+{% if trainings %}
+{# Once a club was picked by hand, a phone shows only the heading of the list above its
+   sheet. A club chosen by itself (the only one) leaves the trainings open: they are
+   what the coach came for. #}
+<details class="card fold mb-4 p-0" open data-fold-narrow="{{ '1' if club_asked else '' }}" data-trainings>
+  <summary class="fold-summary">{{ icon("clock", "size-5") }}<span class="min-w-0 flex-1">{{ _("attendance.trainings.today") if day == today else _("attendance.trainings.on", date=fmt_date(day)) }}</span><span class="badge badge-muted tabular-nums">{{ trainings|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+  <ul class="divide-y divide-black/5 dark:divide-white/8">
+    {% for t in trainings %}
+    <li>
+      <a class="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]" href="{{ t.href }}" data-training>
+        <span class="w-12 shrink-0 font-semibold tabular-nums">{{ t.time }}</span>
+        <span class="min-w-0 flex-1">
+          <span class="chip chip-{{ t.color }}">{{ t.label }}</span>
+          {% if t.note %}<span class="block truncate pt-0.5 text-xs text-ink-500 dark:text-ink-400">{{ t.note }}</span>{% endif %}
+        </span>
+        {% if t.present is not none %}<span class="badge badge-success tabular-nums" title="{{ _('attendance.trainings.marked') }}">{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>{% else %}<span class="badge badge-muted tabular-nums">{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
+        {{ icon("chevron-right", "size-4") }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{# On a phone the choice folds into one line once a training is chosen (app.js closes
+   it there); on a wide screen it stays open. #}
+{% if club_id %}
+<details class="card pick mb-4 p-0" open data-fold-narrow="1">
+  <summary class="pick-summary" data-pick-summary>
+    <span class="min-w-0 flex-1 truncate">{% if source_label %}{{ source_label }}{% elif club_label %}{{ club_label }}{% else %}{{ _("attendance.mark.choose") }}{% endif %} · <span class="tabular-nums">{{ fmt_date(day) }}{% if start_time %} {{ start_time }}{% endif %}</span></span>
+    <span class="text-accent-700 dark:text-accent-400">{{ _("attendance.mark.change") }}</span>
+  </summary>
+{% else %}
+<div class="card mb-4 p-0">
+{% endif %}
+<form method="get" action="/attendance" data-guide="attendance-pick" class="grid gap-3 p-4 sm:grid-cols-3" x-data @change="$el.requestSubmit()">
   <div>
     <label class="label" for="sel-club">{{ _("attendance.field.member_club_id") }}</label>
     <select class="input" id="sel-club" name="club"{% if source %} disabled{% endif %}>
@@ -37,6 +71,7 @@
   {% endif %}
   <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
 </form>
+{% if club_id %}</details>{% else %}</div>{% endif %}
 {% if not clubs %}
 <div class="card empty-state">{{ icon("shield") }}<p>{{ _("attendance.mark.no_clubs") }}</p></div>
 {% else %}

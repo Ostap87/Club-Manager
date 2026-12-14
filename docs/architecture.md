@@ -112,7 +112,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.flags` | athletes | `FlagProvider` (bulk, per day) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
-| `attendance.roster_source` | attendance | `RosterSource` (key + resolve) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) |
+| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |

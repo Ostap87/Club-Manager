@@ -47,7 +47,16 @@
     if (document.querySelector("[data-auto-print]")) window.print();
   });
 
-  // ---- Theme toggle ------------------------------------------------------------------
+  // ---- <details data-fold-narrow="1">: open on a wide screen, folded on a phone --------
+// (the choice above the attendance sheet, once a training is chosen).
+document.addEventListener("DOMContentLoaded", function () {
+  if (!window.matchMedia("(max-width: 639px)").matches) return;
+  document.querySelectorAll('details[data-fold-narrow="1"]').forEach(function (el) {
+    el.open = false;
+  });
+});
+
+// ---- Theme toggle ------------------------------------------------------------------
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-print]")) { window.print(); return; }
     var btn = e.target.closest("[data-theme-toggle]");
