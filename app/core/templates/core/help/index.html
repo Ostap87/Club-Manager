@@ -1,0 +1,59 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("manual.title") }}{% endblock %}
+{% block heading %}{{ _("manual.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("manual.subtitle") }}</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="/help/print" data-manual-print>{{ icon("printer", "size-4") }}{{ _("manual.print") }}</a>
+{% endblock %}
+{% block content %}
+<form method="get" action="/help" class="mb-6 flex max-w-xl gap-2" role="search">
+  <div class="relative flex-1">
+    <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-400">{{ icon("search", "size-4") }}</span>
+    <input class="input pl-9" type="search" name="q" value="{{ query }}" maxlength="100" autocomplete="off"
+           placeholder="{{ _('manual.search') }}" aria-label="{{ _('manual.search') }}">
+  </div>
+  <button class="btn btn-secondary">{{ _("manual.find") }}</button>
+</form>
+
+{% if query %}
+<section aria-labelledby="hits-h" data-manual-hits>
+  <h2 id="hits-h" class="section-title mb-3">{{ ngettext("manual.found", hits|length) }}</h2>
+  {% if hits %}
+  <ul class="grid max-w-3xl gap-3">
+    {% for c, piece in hits %}
+    <li>
+      <a href="{{ c.href }}" class="card card-hover block">
+        <p class="font-semibold">{{ c.title }}</p>
+        <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ piece }}</p>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty-state max-w-3xl">{{ _("manual.none_found") }}</div>
+  {% endif %}
+  <a class="btn btn-ghost mt-4" href="/help">{{ icon("chevron-left", "size-4") }}{{ _("manual.all") }}</a>
+</section>
+{% elif sections %}
+<div class="space-y-8" data-manual-toc>
+  {% for key, chapters in sections %}
+  <section aria-labelledby="sec-{{ key }}">
+    <h2 id="sec-{{ key }}" class="section-title mb-3">{{ _("manual.section." ~ key) }}</h2>
+    <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {% for c in chapters %}
+      <li>
+        <a href="{{ c.href }}" class="card card-hover block h-full" data-manual-chapter="{{ c.slug }}">
+          <p class="font-semibold">{{ c.title }}</p>
+          {% if c.summary %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ c.summary }}</p>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">{{ _("manual.empty") }}</div>
+{% endif %}
+{% endblock %}

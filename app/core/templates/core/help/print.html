@@ -1,0 +1,41 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{# The whole manual (what the reader may see) on one page: for paper or "save as PDF". #}
+{% block title %}{{ _("manual.title") }}{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center gap-3" data-no-print>
+  <a class="btn btn-ghost" href="/help">{{ icon("chevron-left", "size-4") }}{{ _("manual.title") }}</a>
+  <button type="button" class="btn btn-primary" data-print>{{ icon("printer", "size-4") }}{{ _("manual.print_now") }}</button>
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("manual.print_hint") }}</p>
+</div>
+
+<div class="manual-book" data-manual-book>
+  <header class="card manual-cover mb-6 p-6 sm:p-8">
+    <p class="text-sm font-medium text-accent-700">{{ club.name if club else _("app.name") }}</p>
+    <h1 class="mt-2 text-4xl font-semibold tracking-tight">{{ _("manual.book_title") }}</h1>
+    <p class="mt-3 text-lg text-ink-500">{{ _("app.name") }} · {{ _("manual.subtitle") }}</p>
+  </header>
+
+  <nav class="card manual-contents mb-6 p-6 sm:p-8" aria-labelledby="contents-h">
+    <h2 id="contents-h" class="text-2xl font-semibold">{{ _("manual.contents") }}</h2>
+    {% for key, chapters in sections %}
+    <h3 class="mt-4 text-sm font-semibold uppercase tracking-wide text-ink-500">{{ _("manual.section." ~ key) }}</h3>
+    <ol class="mt-1 space-y-0.5">
+      {% for s in chapters %}<li><a href="#ch-{{ s.chapter.slug }}">{{ s.chapter.title }}</a></li>{% endfor %}
+    </ol>
+    {% endfor %}
+  </nav>
+
+  {% for key, chapters in sections %}
+  {% for s in chapters %}
+  <article class="card manual-chapter mb-6 p-6 sm:p-8" id="ch-{{ s.chapter.slug }}">
+    <p class="text-sm font-medium text-accent-700">{{ _("manual.section." ~ key) }}</p>
+    <h1 class="mt-1 text-3xl font-semibold leading-tight tracking-tight">{{ s.chapter.title }}</h1>
+    {% if s.chapter.summary %}<p class="mt-2 text-lg text-ink-500">{{ s.chapter.summary }}</p>{% endif %}
+    <div class="manual mt-5">{{ s.html|safe }}</div>
+  </article>
+  {% endfor %}
+  {% endfor %}
+</div>
+{% endblock %}

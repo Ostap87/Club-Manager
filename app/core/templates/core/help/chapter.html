@@ -1,0 +1,56 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ shown.chapter.title }} · {{ _("manual.title") }}{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<nav class="breadcrumb mb-4" aria-label="{{ _('common.breadcrumbs') }}">
+  <a href="/help">{{ _("manual.title") }}</a>{{ icon("chevron-right") }}<span aria-current="page">{{ shown.chapter.title }}</span>
+</nav>
+
+<div class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_17rem]">
+  <article class="card max-w-4xl p-6 sm:p-8" data-manual-article>
+    <p class="text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("manual.section." ~ shown.chapter.section) }}</p>
+    <h1 class="mt-1 text-3xl font-semibold leading-tight tracking-tight">{{ shown.chapter.title }}</h1>
+    {% if shown.chapter.summary %}<p class="mt-2 text-lg text-ink-500 dark:text-ink-400">{{ shown.chapter.summary }}</p>{% endif %}
+    {% if open_href %}
+    <a class="btn btn-secondary btn-sm mt-4" href="{{ open_href }}" data-manual-open>{{ icon("external", "size-4") }}{{ _("manual.open_page") }}</a>
+    {% endif %}
+    <div class="manual mt-6">{{ shown.html|safe }}</div>
+
+    <div class="mt-10 flex flex-wrap justify-between gap-3 border-t border-black/5 pt-5 dark:border-white/8" data-no-print>
+      {% if previous %}
+      <a class="btn btn-ghost max-w-full" href="{{ previous.href }}" rel="prev">{{ icon("chevron-left", "size-4") }}<span class="truncate">{{ previous.title }}</span></a>
+      {% else %}<span></span>{% endif %}
+      {% if following %}
+      <a class="btn btn-secondary max-w-full" href="{{ following.href }}" rel="next"><span class="truncate">{{ following.title }}</span>{{ icon("chevron-right", "size-4") }}</a>
+      {% endif %}
+    </div>
+  </article>
+
+  <aside class="space-y-6 xl:sticky xl:top-6 xl:self-start" data-no-print>
+    {% if shown.headings|length > 1 %}
+    <nav class="max-xl:hidden" aria-labelledby="on-page-h">
+      <h2 id="on-page-h" class="section-title mb-2">{{ _("manual.on_this_page") }}</h2>
+      <ul class="space-y-1 border-l border-black/8 text-sm dark:border-white/10">
+        {% for h in shown.headings %}
+        <li><a class="block py-0.5 pl-3 text-ink-600 hover:text-accent-700 dark:text-ink-400 dark:hover:text-accent-300" href="#{{ h.anchor }}">{{ h.text }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+    {% endif %}
+    <nav aria-labelledby="chapters-h">
+      <h2 id="chapters-h" class="section-title mb-2">{{ _("manual.chapters") }}</h2>
+      {% for key, chapters in sections %}
+      <details class="manual-toc"{% if key == shown.chapter.section %} open{% endif %}>
+        <summary>{{ _("manual.section." ~ key) }}</summary>
+        <ul>
+          {% for c in chapters %}
+          <li><a href="{{ c.href }}"{% if c.slug == shown.chapter.slug %} aria-current="page"{% endif %}>{{ c.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endfor %}
+    </nav>
+  </aside>
+</div>
+{% endblock %}

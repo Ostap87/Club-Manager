@@ -90,6 +90,7 @@
         </button>
       </div>
       <a href="/account/password" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}" data-guide="account">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
+      <a href="/help" class="nav-link{% if path == '/help' or path.startswith('/help/') %} nav-link-active{% endif %}" data-manual-link>{{ icon("book") }}<span>{{ _("manual.title") }}</span></a>
       {# Shown by static/js/pwa.js when the browser can put the application on the home screen. #}
       <button class="nav-link w-full" data-install-open hidden @click="navOpen = false">{{ icon("download") }}<span>{{ _("pwa.install.open") }}</span></button>
       <form method="post" action="/logout">

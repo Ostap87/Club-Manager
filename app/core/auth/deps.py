@@ -103,7 +103,7 @@ Auth = Annotated[ResolvedSession, Depends(require_auth)]
 # What an account of an athlete (or a parent) may open besides the paths the modules
 # name in ``ModuleSpec.athlete_paths``: the home page (it sends them to the cabinet),
 # their own password and two-step sign-in, signing out.
-ATHLETE_PATHS = ("/account", "/logout", "/api/v1/auth")
+ATHLETE_PATHS = ("/account", "/logout", "/api/v1/auth", "/help", "/api/v1/help")
 
 
 def athlete_may_open(path: str) -> bool:

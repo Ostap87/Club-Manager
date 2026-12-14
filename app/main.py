@@ -46,6 +46,7 @@ from app.core.setup import service as setup_service
 from app.core.setup import storage_router
 from app.core.storage import StorageFull, configure_storage
 from app.core.tenancy import NotFound
+from app.core.web import help as help_router
 from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
 from app.core.web import tours as tours_router
@@ -152,6 +153,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(prefs_router.web)
     app.include_router(tours_router.web)
     app.include_router(pwa_router.web)
+    app.include_router(help_router.web)
+    app.include_router(help_router.api)
 
     for spec in registry.all():
         guard = [Depends(module_guard(spec.name))]
