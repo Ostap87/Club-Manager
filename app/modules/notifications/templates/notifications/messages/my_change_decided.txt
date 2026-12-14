@@ -1,2 +1,2 @@
-{% if who %}{{ who }}: {% endif %}{% if approved %}{{ _("notifications.my.change.approved") }}{% else %}{{ _("notifications.my.change.rejected") }}{% endif %}
+{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.change.approved") if approved else _("notifications.my.change.rejected") }}
 {% if note %}{{ _("notifications.my.change.note", note=note) }}{% endif %}

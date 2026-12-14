@@ -8,6 +8,11 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Reminders for the personal cabinets: page "Сповіщення" (`/my/notifications`) with the
+  account's own notices and settings; a rule switch "Також нагадувати спортсменові та
+  батькам" with today's reach; notices on the club's answers, announcements and change
+  decisions; Telegram (linking, `/stop`) and e-mail by the person's own choice; quiet hours
+  and a daily cap; everything checked again before sending.
 - The shop in the personal cabinet: "Магазин" (`/my/shop`) shows the active catalogue to
   athletes and parents; "Залишити запит" files an ordinary order with the status "new"
   for one of the account's own athletes (size, quantity 1–5, a note; name and price

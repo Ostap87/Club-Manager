@@ -449,7 +449,7 @@ def dispatch(
         else t.gettext("notifications.my.mail_footer_place")
     )
     footer = t.gettext("notifications.my.mail_footer", where=where)
-    stats = {"sent": 0, "failed": 0, "cancelled": 0, "deferred": 0}
+    stats = {"sent": 0, "failed": 0, "cancelled": 0}
     quiet = cabinet.quiet_until(now, timezone, settings.quiet_from, settings.quiet_until)
     # Recover deliveries left "sending" by a crashed worker.
     session.execute(
@@ -488,7 +488,7 @@ def dispatch(
             # A cabinet's Telegram and e-mail wait for the end of the quiet hours.
             d.next_attempt_at = quiet
             session.commit()
-            stats["deferred"] += 1
+            stats["deferred"] = stats.get("deferred", 0) + 1
             continue
         claimed = session.execute(
             update(Delivery)

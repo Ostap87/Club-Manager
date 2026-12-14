@@ -723,6 +723,17 @@ Accounts of athletes are listed with the other users in "Налаштуванн�
 `portal`; API: `/api/v1/my/athletes`, `/api/v1/athletes/{id}/account`,
 `/api/v1/athletes/{id}/account/invitations`, `/api/v1/athletes/{id}/account/links`.
 
+### Reminders in the cabinet
+
+The page **Сповіщення** (`/my/notifications`) shows the account's own reminders and lets
+the person choose what and where: always in the application, Telegram (linked on the
+page) and e-mail to the account's address, if they switch it on. A reminder rule
+(memberships, medical certificates, insurance, tournaments, custom) with **Також
+нагадувати спортсменові та батькам** reaches the cabinets of the athletes it is about;
+the club's answers in the messages, new announcements and decisions on change requests
+reach them too. Quiet hours (21:00-08:00) and a daily cap apply to Telegram and e-mail.
+Details: [docs/notifications.md](docs/notifications.md#personal-cabinets).
+
 ## Messages
 
 "Повідомлення" is the club's own channel to the personal cabinets; nothing leaves the

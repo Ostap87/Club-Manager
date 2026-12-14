@@ -22,6 +22,7 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Discipline, MemberClub
 from app.modules.athletes.service import MemberClubService
+from app.modules.notifications.cabinet import RULE_KINDS as CABINET_KINDS
 from app.modules.notifications.delivery import (
     Recipient,
     coach_clubs,
@@ -235,8 +236,13 @@ class RuleService:
             if norm and norm not in emails:
                 emails.append(norm)
         v["emails"] = emails
+        # Also the personal cabinets of the athletes (only kinds that concern an athlete).
+        to_cabinets = get("to_cabinets", False)
+        if not isinstance(to_cabinets, bool):
+            to_cabinets = str(to_cabinets) in ("1", "true", "on")
+        v["to_cabinets"] = to_cabinets and kind in CABINET_KINDS
         total = len(v["destination_ids"]) + len(v["user_ids"]) + len(emails)
-        if total == 0:
+        if total == 0 and not v["to_cabinets"]:
             errors["recipients"] = "notifications.error.no_recipients"
         elif total > MAX_RECIPIENTS:
             errors["recipients"] = "notifications.error.too_many"

@@ -61,6 +61,7 @@ class RuleIn(BaseModel):
     destination_ids: list[str] | None = None
     user_ids: list[str] | None = None
     emails: list[str] | None = None
+    to_cabinets: bool | None = None
 
 
 class RuleOut(BaseModel):
@@ -79,6 +80,7 @@ class RuleOut(BaseModel):
     destination_ids: list[str]
     user_ids: list[str]
     emails: list[str]
+    to_cabinets: bool = False
     deleted: bool = False
 
 
