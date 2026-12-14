@@ -16,6 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.groups.models import TrainingGroup, TrainingSlot
+from app.modules.groups.plans import PlanService
 from app.modules.groups.schemas import (
     GroupIn,
     GroupOut,
@@ -31,8 +32,10 @@ from app.modules.groups.service import (
     WEEKDAYS,
     GroupService,
     group_service,
+    in_range,
     monday_of,
     slot_summary,
+    week_or_today,
 )
 
 web = APIRouter(include_in_schema=False)
@@ -68,7 +71,7 @@ def schedule_page(
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = date.today()
-    monday = monday_of(_day(week) or today)
+    monday = week_or_today(_day(week), today)
     club_id = _club(svc, club)
     leads = svc.leads_any()
     only_mine = leads and mine == "1"
@@ -84,6 +87,8 @@ def schedule_page(
         prev=(monday - timedelta(days=7)).isoformat(),
         next=(monday + timedelta(days=7)).isoformat(),
         this_week=monday == monday_of(today),
+        base="/schedule",
+        themes=PlanService(db, ctx, perms).themes(monday, svc.groups()),
         today=today,
         clubs=list(svc.clubs()),
         club_id=club_id,
@@ -185,8 +190,12 @@ def _group_page(
     slot: dict[str, Any],
 ) -> Response:
     can_write = svc.can_write()
+    plans = PlanService(svc.session, svc.ctx, svc.perms)
     return page.render(  # type: ignore[no-any-return]
         "groups/group.html",
+        show_plan=plans.can_read(),
+        plan=plans.get(group, date.today()) if plans.can_read() else None,
+        monday=monday_of(date.today()),
         status_code=422 if errors else 200,
         group=group,
         member_club=next((c for c in svc.clubs() if c.id == group.member_club_id), None),
@@ -481,6 +490,8 @@ def api_schedule(
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = date.today()
+    if week is not None and not in_range(week):
+        raise ValidationFailed({"week": "groups.error.week"})
     days = svc.week(
         monday_of(week or today), today=today, member_club_id=_club(svc, club), mine=mine
     )

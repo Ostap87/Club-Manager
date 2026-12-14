@@ -38,6 +38,7 @@ SOURCE_KEY = "group"  # "group:<id>" names a group's roster on the attendance sh
 WEEKDAYS = (1, 2, 3, 4, 5, 6, 7)
 COLORS = DISCIPLINE_COLORS
 NAME_MAX, PLACE_MAX, NOTE_MAX = 120, 120, 2000
+FIRST_YEAR, LAST_YEAR = 2000, 2100
 OPTIONAL = ("discipline_id", "coach_user_id", "note")  # "" clears them
 
 
@@ -72,6 +73,17 @@ def parse_hhmm(raw: Any) -> str | None:
 
 def monday_of(day: date) -> date:
     return day - timedelta(days=day.isoweekday() - 1)
+
+
+def in_range(day: date) -> bool:
+    """A week the schedule can show: far ends of the calendar are not real weeks (and
+    date arithmetic overflows there)."""
+    return FIRST_YEAR <= day.year <= LAST_YEAR
+
+
+def week_or_today(day: date | None, today: date) -> date:
+    """The Monday of the asked week; today's week when the date is missing or absurd."""
+    return monday_of(day if day is not None and in_range(day) else today)
 
 
 def sheet_href(group_id: str, day: date, starts_at: str) -> str:

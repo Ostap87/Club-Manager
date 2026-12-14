@@ -17,6 +17,20 @@
 {% endblock %}
 {% block content %}
 {% if group.note %}<p class="card mb-6 whitespace-pre-line p-4 text-sm">{{ group.note }}</p>{% endif %}
+{% if show_plan %}
+<section class="card mb-6 p-5" aria-labelledby="plan-h" data-group-plan>
+  <div class="flex flex-wrap items-center gap-3">
+    <h2 id="plan-h" class="card-title">{{ icon("clipboard", "size-5") }}{{ _("groups.plan.this_week") }}</h2>
+    {% if group.is_active %}<a class="ml-auto text-sm font-medium text-accent-700 hover:underline dark:text-accent-400" href="/schedule/plans?week={{ monday.isoformat() }}#plan-{{ group.id }}">{{ _("groups.plan.open") }}</a>{% endif %}
+  </div>
+  {% if plan %}
+  {% if plan.theme %}<p class="mt-3 font-semibold">{{ plan.theme }}</p>{% endif %}
+  {% if plan.content %}<p class="mt-1 whitespace-pre-line text-sm">{{ plan.content }}</p>{% endif %}
+  {% else %}
+  <p class="mt-3 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.plan.empty") }}</p>
+  {% endif %}
+</section>
+{% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
   <section class="card p-0" id="members" aria-labelledby="members-h">
     <h2 id="members-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("groups.members") }} <span class="tabular-nums text-ink-400">{{ members|length }}</span></h2>

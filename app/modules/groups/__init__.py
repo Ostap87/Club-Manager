@@ -1,6 +1,7 @@
 """Groups module: training groups ("Kids 7-10") with their members and a weekly
 schedule. The schedule opens the attendance sheet with the group's own list, so the
-coach marks the people of this training, not the whole club."""
+coach marks the people of this training, not the whole club. A plan of the week says
+what each group works on."""
 
 from pathlib import Path
 
@@ -10,18 +11,28 @@ from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
+from app.modules.groups.plan_routes import api as plan_api
+from app.modules.groups.plan_routes import web as plan_web
+from app.modules.groups.plans import PLAN
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.seed import seed
 from app.modules.groups.service import GROUP, SOURCE_KEY, resolve_roster
 
 api_router = APIRouter()
 api_router.include_router(api)
+api_router.include_router(plan_api)
+web_router = APIRouter()
+web_router.include_router(plan_web)
+web_router.include_router(web)
 
 module = ModuleSpec(
     name="groups",
     label_key="module.groups",
     package_dir=Path(__file__).parent,
-    resources=[Resource(GROUP, "perm.training.group", "groups", supports_propose=False)],
+    resources=[
+        Resource(GROUP, "perm.training.group", "groups", supports_propose=False),
+        Resource(PLAN, "perm.training.plan", "groups", supports_propose=False),
+    ],
     nav=[
         NavItem(
             "nav.schedule",
@@ -46,7 +57,7 @@ module = ModuleSpec(
         )
     ],
     api_router=api_router,
-    web_router=web,
+    web_router=web_router,
     models="app.modules.groups.models",
     depends_on=["athletes", "attendance"],
     seed=seed,

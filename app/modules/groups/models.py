@@ -1,6 +1,7 @@
 """Training groups: who trains together ("Kids 7-10") and when (weekly slots). Nothing
 here is deleted by a coach: an athlete leaves a group (``left_on``), a slot ends
-(``ended_on``), a group is switched off (``is_active``)."""
+(``ended_on``), a group is switched off (``is_active``). A plan says what a group works
+on in one week."""
 
 from __future__ import annotations
 
@@ -82,3 +83,32 @@ class TrainingSlot(BusinessModel, Base):
     def current(self, today: date) -> bool:
         """Not taken off the schedule (it may start later)."""
         return self.ended_on is None or self.ended_on >= today
+
+
+class TrainingPlan(BusinessModel, Base):
+    """What a group works on in the week that starts on ``week_start`` (a Monday)."""
+
+    __tablename__ = "training_plan"
+    __table_args__ = (
+        Index(
+            "ux_training_plan_group_week",
+            "group_id",
+            "week_start",
+            unique=True,
+            sqlite_where=text("deleted_at IS NULL"),
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    group_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("training_group.id", ondelete="CASCADE")
+    )
+    week_start: Mapped[date] = mapped_column(Date)
+    # The theme in a few words ("Guard passing"); the details below it.
+    theme: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def filled(self) -> bool:
+        """A cleared plan keeps its row (nothing is deleted) and counts as no plan."""
+        return bool(self.theme or self.content)
