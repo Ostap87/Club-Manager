@@ -422,6 +422,8 @@
   .nav-chevron { @apply ml-auto text-ink-400 transition-transform duration-150; }
   .nav-chevron svg { @apply size-4; }
   .nav-group[open] > summary .nav-chevron { @apply rotate-90; }
+  /* The entry inside shows its own number while the group is open. */
+  .nav-group[open] > summary [data-nav-group-count] { display: none; }
   .nav-children { @apply mt-0.5 mb-1 ml-5 space-y-0.5 border-l border-black/8 pl-2 dark:border-white/10; }
   .nav-link-child { @apply py-1.5 font-normal; }
   .nav-link-child svg { @apply size-4; }

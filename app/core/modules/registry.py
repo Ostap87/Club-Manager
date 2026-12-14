@@ -54,6 +54,8 @@ class NavItem:
     section: bool = True
     # Roles the entry is for ("athlete" for the personal cabinet); empty: every role.
     roles: tuple[str, ...] = ()
+    # A number shown next to the entry (unread messages...); 0 shows nothing.
+    count: Callable[[Session, ClubContext], int] | None = None
 
     @property
     def ui_key(self) -> str:

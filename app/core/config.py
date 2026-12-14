@@ -36,6 +36,7 @@ DEFAULT_MODULES = [
     "app.modules.groups",
     "app.modules.shop",
     "app.modules.portal",
+    "app.modules.messages",
 ]
 
 

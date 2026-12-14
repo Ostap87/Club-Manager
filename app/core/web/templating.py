@@ -231,9 +231,22 @@ def build_nav(
         visible_nav_items(db, actor, perms), key=lambda i: (i.order_for(role.value), i.href)
     )
 
+    def count(i: NavItem) -> int:
+        if i.count is None or actor.club_id is None:
+            return 0
+        try:
+            return int(i.count(db, ClubContext(club_id=actor.club_id, actor=actor)))
+        except Exception:  # a broken counter must not break every page
+            log.exception("Menu counter of %s failed", i.href)
+            return 0
+
     def entry(i: NavItem, *, child: bool = False) -> NavEntry:
         label_key = i.child_label_key if child and i.child_label_key else i.label_key
-        return NavEntry(t.gettext(label_key), i.href, i.icon, nav_active(path, i.href))
+        # "/my" is not the current page on "/my/messages" when that has its own entry.
+        active = nav_active(path, i.href) and not any(
+            len(o.href) > len(i.href) and nav_active(path, o.href) for o in items
+        )
+        return NavEntry(t.gettext(label_key), i.href, i.icon, active, count(i))
 
     top, grouped = _grouped(items)
     entries = [entry(i) for i in top]
@@ -269,6 +282,7 @@ def build_nav(
                     "",
                     icon,
                     active,
+                    sum(c.count for c in children),
                     key=key,
                     children=children,
                     open=active or key in open_groups,

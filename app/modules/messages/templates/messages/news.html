@@ -1,0 +1,83 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "messages/_macros.html" import tabs with context %}
+{% block title %}{{ _("messages.tab.news") }}{% endblock %}
+{% block heading %}{{ _("nav.messages") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("messages.news.lead") }}</p>{% endblock %}
+{% block content %}
+{{ tabs() }}
+<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
+  <section class="grid gap-4" aria-label="{{ _('messages.tab.news') }}" data-news-list>
+    <div class="flex items-center justify-end">
+      {% if closed %}<a class="btn btn-ghost btn-sm" href="/messages/announcements">{{ _("messages.news.hide_closed") }}</a>{% else %}<a class="btn btn-ghost btn-sm" href="/messages/announcements?closed=1">{{ _("messages.news.show_closed") }}</a>{% endif %}
+    </div>
+    {% for r in rows %}
+    <article class="card p-5{% if not r.news.is_active %} opacity-60{% endif %}" data-news="{{ r.news.id }}">
+      <div class="flex flex-wrap items-start gap-3">
+        <div class="min-w-0 flex-1">
+          <h2 class="font-semibold">{{ r.news.title }}</h2>
+          <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400"><span class="badge badge-accent">{{ r.audience }}</span> {{ r.news.author_name }} · <span class="tabular-nums">{{ fmt_dt(r.news.created_at) }}</span>{% if not r.news.is_active %} · {{ _("messages.news.closed") }}{% endif %}</p>
+        </div>
+        {% if can_write and r.news.is_active and (actor.is_admin or r.news.audience != "all") %}
+        <form method="post" action="/messages/announcements/{{ r.news.id }}/close" data-confirm="{{ _('messages.news.close_confirm') }}">
+          {{ csrf() }}
+          <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("messages.news.close") }}</button>
+        </form>
+        {% endif %}
+        {% if actor.is_admin %}
+        <form method="post" action="/messages/announcements/{{ r.news.id }}/delete" data-confirm="{{ _('messages.news.delete_confirm') }}">
+          {{ csrf() }}
+          <button class="btn btn-ghost btn-sm" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+        </form>
+        {% endif %}
+      </div>
+      <p class="mt-3 whitespace-pre-line break-words text-sm">{{ r.news.body }}</p>
+    </article>
+    {% else %}
+    <div class="card empty-state">{{ icon("megaphone") }}<p class="font-medium">{{ _("messages.news.empty") }}</p><p class="text-sm">{{ _("messages.news.empty_hint") }}</p></div>
+    {% endfor %}
+  </section>
+
+  {% if can_write %}
+  <section class="card p-5" aria-labelledby="news-new-h">
+    <h2 id="news-new-h" class="card-title mb-4">{{ icon("megaphone", "size-5") }}{{ _("messages.news.new") }}</h2>
+    {% if choices %}
+    <form method="post" action="/messages/announcements" class="grid gap-4" data-news-form>
+      {{ csrf() }}
+      <div>
+        <label class="label" for="n-target">{{ _("messages.news.target") }}</label>
+        <select class="input{% if errors.target %} input-invalid{% endif %}" id="n-target" name="target" required>
+          <option value="">{{ _("messages.news.choose") }}</option>
+          {% for kind, label_key, options in choices %}
+          {% if options %}
+          <optgroup label="{{ _(label_key) }}">
+            {% for id, name in options %}<option value="{{ kind }}:{{ id }}"{% if v.get("target") == kind ~ ":" ~ id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </optgroup>
+          {% else %}
+          <option value="{{ kind }}"{% if v.get("target") == kind %} selected{% endif %}>{{ _(label_key) }}</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "target") }}
+      </div>
+      <div>
+        <label class="label" for="n-title">{{ _("messages.news.title") }}</label>
+        <input class="input{% if errors.title %} input-invalid{% endif %}" id="n-title" name="title" maxlength="{{ title_max }}" required value="{{ v.get('title', '') }}">
+        {{ field_error(errors, "title") }}
+      </div>
+      <div>
+        <label class="label" for="n-body">{{ _("messages.news.body") }}</label>
+        <textarea class="input{% if errors.body %} input-invalid{% endif %}" id="n-body" name="body" rows="6" maxlength="{{ body_max }}" required>{{ v.get("body", "") }}</textarea>
+        {{ field_error(errors, "body") }}
+      </div>
+      <div><button class="btn btn-primary" type="submit">{{ icon("megaphone", "size-4") }}{{ _("messages.news.publish") }}</button></div>
+      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("messages.news.note") }}</p>
+    </form>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("messages.news.no_audience") }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

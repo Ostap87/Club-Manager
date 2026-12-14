@@ -386,6 +386,10 @@ A page for accounts of athletes needs three things: the path in
 `PortalService.my_athlete` (declare `portal` in `depends_on`). Entries of the staff that
 need no permission carry `roles=STAFF_ROLES`.
 
+`NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)`
+returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
+a failing counter is logged and shows nothing.
+
 A `change.handler` may let coaches decide requests: return a condition on
 `ChangeRequest` from `decidable(session, ctx)` (usually "the record is one the coach may
 see"), set `section` to the pages the records live under (`"/athletes"`: a coach from

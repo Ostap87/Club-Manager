@@ -8,6 +8,19 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Messages (module `messages`): a thread between the club and each personal cabinet and
+  announcements. The athlete or a parent writes from the cabinet (`/my/messages`); the
+  administrators and the coaches of that athlete read and answer in "Зв'язок" → "Чат"
+  (`/messages`), also from the athlete's profile. Announcements
+  (`/messages/announcements`) go to all cabinets (administrators), a member club or a
+  training group; the cabinet shows them as a card. Unread messages are counted in the
+  menu per person. New permission resource `message` (read / write). The staff who may
+  read a thread are notified of a message from the cabinet ("Повідомлення з кабінету"),
+  without its text. No attachments; a cabinet sends at most 30 messages an hour; only
+  an administrator removes messages. API `/api/v1/messages/...` and
+  `/api/v1/my/athletes/{id}/messages|announcements`.
+- `NavItem.count`: a number next to a menu entry (unread messages); a group shows the
+  sum of its entries while it is closed.
 - Own data in the personal cabinet: "Змінити дані" (`/my/edit`) lets an athlete or a
   parent ask to change the name, phone, e-mail, address and emergency contact. The edit
   becomes change requests (one per group of fields) and changes nothing until it is

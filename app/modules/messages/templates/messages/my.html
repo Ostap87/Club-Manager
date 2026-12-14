@@ -1,0 +1,46 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "messages/_macros.html" import bubble, composer with context %}
+{% block title %}{{ _("nav.my_messages") }}{% endblock %}
+{% block heading %}{{ _("nav.my_messages") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("messages.my.lead") }}</p>{% endblock %}
+{% block content %}
+{% if mine|length > 1 %}
+<nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}" data-message-switch>
+  {% for m in mine %}
+  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="/my/messages?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}{% if unread.get(m.athlete.id) and m.athlete.id != athlete.id %}<span class="badge badge-accent">{{ unread[m.athlete.id] }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
+  <section class="card p-5" aria-labelledby="my-thread-h" data-message-thread>
+    <h2 id="my-thread-h" class="card-title mb-4">{{ icon("message", "size-5") }}{{ _("messages.my.thread", name=athlete.short_name) }}</h2>
+    {% if thread %}
+    <ul class="mb-5 grid gap-2">
+      {% for m in thread %}{{ bubble(m, not m.from_staff) }}{% endfor %}
+    </ul>
+    {% else %}
+    <p class="mb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("messages.my.thread_empty") }}</p>
+    {% endif %}
+    {{ composer("/my/messages?a=" ~ athlete.id, draft, errors, body_max, _("messages.my.write_hint")) }}
+  </section>
+
+  <section class="card p-5" aria-labelledby="my-news-h" data-message-news>
+    <h2 id="my-news-h" class="card-title mb-4">{{ icon("megaphone", "size-5") }}{{ _("messages.tab.news") }}</h2>
+    {% if news %}
+    <ul class="grid gap-4">
+      {% for n in news %}
+      <li>
+        <p class="font-medium">{{ n.title }}</p>
+        <p class="text-xs text-ink-500 dark:text-ink-400">{{ n.author_name }} · <span class="tabular-nums">{{ fmt_dt(n.created_at) }}</span></p>
+        <p class="mt-1 whitespace-pre-line break-words text-sm">{{ n.body }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("messages.my.news_empty") }}</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

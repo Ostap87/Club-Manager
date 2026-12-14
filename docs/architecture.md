@@ -255,6 +255,19 @@ created. The option also answers `usable(session, invitation)`: while the athlet
 gone or too old for the relation, the module is off, or the issuer could not issue the
 invitation today, the link counts as cancelled and no account is created.
 
+### Messages with the cabinets
+
+`cabinet_message` rows belong to an athlete: the thread is what the staff of that
+athlete and the accounts holding the athlete's cabinet share. The staff's access is a
+permission (`message`) plus the coach's member clubs; the cabinet's access is ownership
+(`PortalService.my_athlete`), checked by the route before the service is called.
+"Unread" is per account: a user preference keeps when each thread (and the athlete's
+announcements) was last opened. An announcement stores its audience (`all`, `club`,
+`group`); the group audience is used only while the groups module is on, through a
+guarded import, so messages does not depend on groups. `MessageSent` (ids only) lets the
+notifications module tell the staff who may read the thread; the text never leaves the
+application, and the audit trail excludes the body.
+
 ### Edits from the cabinet
 
 An athlete's account writes nothing. `athletes.selfedit` cleans the submitted fields and
