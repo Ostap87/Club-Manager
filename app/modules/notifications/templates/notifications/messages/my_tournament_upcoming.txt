@@ -1,0 +1,2 @@
+{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.tournament.title", name=event) }}
+{{ _("notifications.my.tournament.body", date=on|d) }} {% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %}{% if location %}, {{ location }}{% endif %}.

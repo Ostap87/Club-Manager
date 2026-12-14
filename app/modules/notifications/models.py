@@ -90,6 +90,9 @@ class ReminderRule(BusinessModel, Base):
     destination_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     user_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     emails: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Also remind the personal cabinets (the athlete from 15 and the parents) that own
+    # the athletes the rule reports on (see :mod:`.cabinet`).
+    to_cabinets: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class NotificationPref(IdMixin, TimestampMixin, Base):
@@ -143,6 +146,7 @@ class Delivery(IdMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_notification_delivery_status_next", "status", "next_attempt_at"),
         Index("ix_notification_delivery_club_created", "club_id", "created_at"),
+        Index("ix_notification_delivery_user_created", "recipient_user_id", "created_at"),
     )
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
@@ -154,6 +158,8 @@ class Delivery(IdMixin, TimestampMixin, Base):
     channel: Mapped[str] = mapped_column(String(16))
     recipient: Mapped[str] = mapped_column(String(254))  # chat id, e-mail or user id
     recipient_user_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    # For a personal cabinet: the athlete the notice is about (re-checked when sending).
+    athlete_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text, default="")
     link: Mapped[str | None] = mapped_column(String(300), nullable=True)

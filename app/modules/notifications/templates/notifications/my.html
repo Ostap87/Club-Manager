@@ -1,0 +1,86 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("notifications.my.title") }}{% endblock %}
+{% block heading %}{{ _("notifications.my.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.my.lead") }}</p>{% endblock %}
+{% block content %}
+{% if errors %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}</p></div>{% endif %}
+<div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
+  <section class="card grid content-start gap-3 p-5" aria-labelledby="my-n-h" data-my-notices>
+    <h2 id="my-n-h" class="card-title">{{ icon("bell", "size-5") }}{{ _("notifications.my.latest") }}</h2>
+    {% if notices %}
+    <ul class="grid gap-2">
+      {% for n in notices %}
+      <li class="rounded-xl border border-black/8 p-3 dark:border-white/10{% if n.id in unread %} bg-accent-500/5{% endif %}">
+        <p class="flex items-start justify-between gap-3 text-sm font-medium">
+          <span class="min-w-0 break-words">{{ n.title }}</span>
+          {% if n.id in unread %}<span class="badge badge-info shrink-0">{{ _("notifications.my.new") }}</span>{% endif %}
+        </p>
+        {% if n.body %}<p class="mt-1 whitespace-pre-line break-words text-sm text-ink-600 dark:text-ink-300">{{ n.body }}</p>{% endif %}
+        <p class="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-ink-500 dark:text-ink-400">
+          <span>{{ fmt_dt(n.created_at) }}</span>
+          {% if n.link and n.link.startswith("/my") %}<a class="link" href="{{ n.link }}">{{ _("notifications.msg.open") }}</a>{% endif %}
+        </p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.my.empty") }}</p>
+    {% endif %}
+  </section>
+
+  <div class="grid content-start gap-6">
+    <form method="post" action="/my/notifications" class="card grid content-start gap-5 p-5" novalidate data-my-settings>
+      {{ csrf() }}
+      <h2 class="card-title">{{ icon("settings", "size-5") }}{{ _("notifications.my.settings") }}</h2>
+      <fieldset>
+        <legend class="label">{{ _("notifications.me.channels") }}</legend>
+        <div class="grid gap-2">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" checked disabled>{{ icon("bell", "size-4") }}{{ _("notifications.channel.in_app") }}</label>
+          {% set tg_off = not pref.telegram_chat_id %}
+          <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if tg_off }}"><input type="checkbox" class="checkbox" name="channels" value="telegram"{% if "telegram" in v.channels %} checked{% endif %}{% if tg_off %} disabled{% endif %}>{{ icon("send", "size-4") }}{{ _("notifications.channel.telegram") }}</label>
+          {% set mail_off = not address %}
+          <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if mail_off }}"><input type="checkbox" class="checkbox" name="channels" value="email"{% if "email" in v.channels %} checked{% endif %}{% if mail_off %} disabled{% endif %}>{{ icon("mail", "size-4") }}{{ _("notifications.channel.email") }}{% if address %} <span class="text-ink-500 dark:text-ink-400">({{ address }})</span>{% endif %}</label>
+        </div>
+        <p class="field-hint">{% if address %}{{ _("notifications.my.channels_hint") }}{% else %}{{ _("notifications.my.no_address") }} <a class="link" href="/account/password">{{ _("notifications.my.set_address") }}</a>{% endif %}</p>
+        {{ field_error(errors, "channels") }}
+      </fieldset>
+      <fieldset>
+        <legend class="label">{{ _("notifications.me.kinds") }}</legend>
+        <div class="grid gap-2">
+          {% for k in kinds %}
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="kinds" value="{{ k }}"{% if k in v.kinds %} checked{% endif %}>{{ _("notifications.my.kind." ~ k) }}</label>
+          {% endfor %}
+        </div>
+        {{ field_error(errors, "kinds") }}
+      </fieldset>
+      <div><button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
+    </form>
+
+    <section id="telegram" class="card grid content-start gap-4 p-5" aria-labelledby="tg-h">
+      <h2 id="tg-h" class="card-title">{{ icon("send", "size-5") }}{{ _("notifications.me.telegram") }}</h2>
+      {% if pref.telegram_chat_id %}
+      <p class="flex items-center gap-2 text-sm"><span class="badge badge-success">{{ icon("check", "size-3.5") }}</span>{{ _("notifications.me.telegram_linked", date=fmt_date(pref.telegram_linked_at)) }}</p>
+      <p class="field-hint">{{ _("notifications.my.stop_hint") }}</p>
+      <form method="post" action="/my/notifications/telegram/unlink" data-confirm="{{ _('notifications.me.telegram_unlink_confirm') }}">{{ csrf() }}
+        <button class="btn btn-ghost" type="submit">{{ icon("x", "size-4") }}{{ _("notifications.me.telegram_unlink") }}</button>
+      </form>
+      {% elif not telegram_configured %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.my.telegram_off") }}</p>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_not_linked") }}</p>
+      {% if pref.link_code %}
+      <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}</p>
+      <code class="block select-all rounded-xl bg-black/5 px-4 py-3 text-center font-mono text-lg tracking-wider dark:bg-white/8">/start {{ pref.link_code }}</code>
+      <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
+      {% if bot_url %}<a class="btn btn-secondary" href="{{ bot_url }}" target="_blank" rel="noopener">{{ icon("external", "size-4") }}{{ _("notifications.me.telegram_open_bot") }}</a>{% endif %}
+      {% endif %}
+      <form method="post" action="/my/notifications/telegram">{{ csrf() }}
+        <button class="btn {{ 'btn-ghost' if pref.link_code else 'btn-primary' }}" type="submit">{{ icon("send", "size-4") }}{{ _("notifications.me.telegram_new_code") if pref.link_code else _("notifications.me.telegram_link") }}</button>
+      </form>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

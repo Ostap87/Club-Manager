@@ -1,0 +1,2 @@
+{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.reply.title") }}
+{{ _("notifications.my.reply.body") }}

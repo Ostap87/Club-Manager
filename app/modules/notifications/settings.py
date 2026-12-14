@@ -38,6 +38,23 @@ class NotifySettings(BaseSettings):
     dry_run: bool | None = None
     max_attempts: int = 5
     batch_size: int = 50
+    # Personal cabinets: nothing goes to Telegram or e-mail between these two times (club
+    # time, SCM_TIMEZONE); queued notices wait. At most this many per account per day
+    # and channel; the rest stay in the application only.
+    quiet_from: str = "21:00"
+    quiet_until: str = "08:00"
+    cabinet_daily_cap: int = 10
+
+    @field_validator("quiet_from", "quiet_until", mode="after")
+    @classmethod
+    def _hhmm(cls, v: str) -> str:
+        hours, _, minutes = v.strip().partition(":")
+        if not (hours.isdigit() and minutes.isdigit()):
+            raise ValueError("expected HH:MM")
+        h, m = int(hours), int(minutes)
+        if not (0 <= h <= 23 and 0 <= m <= 59):
+            raise ValueError("expected HH:MM")
+        return f"{h:02d}:{m:02d}"
 
     @field_validator("smtp_tls", mode="before")
     @classmethod
