@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 class ItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    code: str | None = Field(
+        default=None, description='The club\'s own code ("KIM-A-WHITE"); "" clears it'
+    )
     name: str | None = Field(default=None, description="Required when creating")
     category: str | None = Field(
         default=None,
@@ -29,6 +32,7 @@ class ItemIn(BaseModel):
 
 class ItemOut(BaseModel):
     id: str
+    code: str | None
     name: str
     category: str
     description: str | None

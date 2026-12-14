@@ -8,10 +8,18 @@
 {% block content %}
 <form method="post" action="{{ '/shop/items/' ~ item.id ~ '/edit' if item else '/shop/items/new' }}" enctype="multipart/form-data" class="card grid max-w-3xl gap-4 p-6">
   {{ csrf() }}
-  <div>
-    <label class="label" for="f-name">{{ _("shop.field.name") }}</label>
-    <input class="input{% if errors.name %} input-invalid{% endif %}" id="f-name" name="name" value="{{ val('name') }}" maxlength="160" required placeholder="{{ _('shop.field.name_hint') }}">
-    {{ field_error(errors, "name") }}
+  <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
+    <div>
+      <label class="label" for="f-name">{{ _("shop.field.name") }}</label>
+      <input class="input{% if errors.name %} input-invalid{% endif %}" id="f-name" name="name" value="{{ val('name') }}" maxlength="160" required placeholder="{{ _('shop.field.name_hint') }}">
+      {{ field_error(errors, "name") }}
+    </div>
+    <div>
+      <label class="label" for="f-code">{{ _("shop.field.code") }}</label>
+      <input class="input font-mono{% if errors.code %} input-invalid{% endif %}" id="f-code" name="code" value="{{ val('code') }}" maxlength="40" autocapitalize="characters" spellcheck="false" aria-describedby="f-code-hint">
+      {{ field_error(errors, "code") }}
+    </div>
+    <p class="field-hint -mt-2 sm:col-span-2" id="f-code-hint">{{ _("shop.field.code_hint") }}</p>
   </div>
   <div class="grid gap-4 sm:grid-cols-2">
     <div>

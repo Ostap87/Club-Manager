@@ -1,0 +1,127 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "update": "text-sky-600 dark:text-sky-400", "same": "text-ink-500 dark:text-ink-400", "error": "text-rose-600 dark:text-rose-400"} %}
+{% set outcome_badges = {"create": "success", "update": "accent", "same": "muted", "error": "danger"} %}
+{% block title %}{{ _("shop.import.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
+{% block heading %}{{ _("shop.import.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.lead") }}</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="/shop/import/template.csv" id="import-template">{{ icon("download", "size-4") }}{{ _("shop.import.template") }}</a>
+{% endblock %}
+{% block content %}
+{% if report and report.committed %}
+<div class="card mb-6 p-5" role="status" id="import-done">
+  <p class="flex items-center gap-2 font-medium">{{ icon("check", "size-5 text-emerald-600") }}{{ _("shop.import.done") }}</p>
+  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.done_summary", created=report.summary.create, updated=report.summary["update"], skipped=report.summary.same + report.summary.error) }}</p>
+  <div class="mt-4 flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="/shop?show=all">{{ _("shop.import.to_catalogue") }}</a>
+    <a class="btn btn-secondary" href="/shop/import">{{ _("shop.import.again") }}</a>
+  </div>
+</div>
+{% endif %}
+
+{% if not report or report.committed %}
+<form class="card mb-6 grid gap-4 p-5" method="post" action="/shop/import" enctype="multipart/form-data">
+  {{ csrf() }}
+  <div class="grid gap-4 md:grid-cols-2">
+    <div>
+      <label class="label" for="import-file">{{ _("shop.import.file") }}</label>
+      <input class="input" type="file" name="file" id="import-file" accept=".csv,text/csv" required>
+      <p class="field-hint">{{ _("shop.import.file_hint", kb=max_kb) }}</p>
+      {{ field_error(errors, "file") }}
+    </div>
+    <div>
+      <label class="label" for="import-photos">{{ _("shop.import.photos") }}</label>
+      <input class="input" type="file" name="photos" id="import-photos" accept=".zip,application/zip">
+      <p class="field-hint">{{ _("shop.import.photos_hint", mb=zip_mb) }}</p>
+      {{ field_error(errors, "photos") }}
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center gap-3">
+    <button class="btn btn-primary" type="submit" id="import-preview">{{ icon("search", "size-4") }}{{ _("shop.import.preview") }}</button>
+    <span class="text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.preview_note") }}</span>
+  </div>
+  <details class="text-sm">
+    <summary class="cursor-pointer text-ink-500 dark:text-ink-400">{{ _("shop.import.columns_help") }}</summary>
+    <ul class="mt-2 flex flex-wrap gap-1.5">
+      {% for c in columns %}<li class="badge badge-muted">{{ c }}</li>{% endfor %}
+    </ul>
+    <p class="mt-2 text-ink-500 dark:text-ink-400">{{ _("shop.import.format_help") }}</p>
+  </details>
+</form>
+{% endif %}
+
+{% if report and not report.committed %}
+{% set s = report.summary %}
+<div class="mb-4 grid gap-3 grid-cols-2 sm:grid-cols-4" id="import-summary">
+  {% for k in ["create", "update", "same", "error"] %}
+  <div class="card p-4">
+    <p class="text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("shop.import.outcome." ~ k) }}</p>
+    <p class="mt-1 text-2xl font-semibold {{ outcome_colors[k] }}" data-count="{{ k }}">{{ s[k] }}</p>
+  </div>
+  {% endfor %}
+</div>
+
+{% if report.ignored %}
+<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.ignored", names=report.ignored|join(", ")) }}</p>
+{% endif %}
+
+<form class="card mb-4 grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-end" method="post" action="/shop/import" enctype="multipart/form-data">
+  {{ csrf() }}
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <div>
+    <label class="label" for="import-photos-2">{{ _("shop.import.photos") }}</label>
+    <input class="input" type="file" name="photos" id="import-photos-2" accept=".zip,application/zip" required>
+    <p class="field-hint">{% if report.photos is none %}{{ _("shop.import.photos_none") }}{% else %}{{ _("shop.import.photos_count", n=report.photos) }}{% endif %}</p>
+    {{ field_error(errors, "photos") }}
+  </div>
+  <button class="btn btn-secondary" type="submit" id="import-add-photos">{{ icon("upload", "size-4") }}{{ _("shop.import.photos_check") }}</button>
+</form>
+
+<div class="card mb-4 overflow-x-auto">
+  <table class="table w-full" id="import-rows">
+    <thead><tr>
+      <th class="hidden w-16 sm:table-cell">{{ _("shop.import.line") }}</th>
+      <th class="hidden sm:table-cell">{{ _("shop.field.code") }}</th>
+      <th>{{ _("shop.field.name") }}</th>
+      <th>{{ _("shop.import.result") }}</th>
+    </tr></thead>
+    <tbody>
+    {% for r in report.rows %}
+    <tr data-outcome="{{ r.outcome }}">
+      <td class="hidden tabular-nums text-ink-500 sm:table-cell">{{ r.line }}</td>
+      <td class="hidden whitespace-nowrap font-mono text-xs sm:table-cell">{{ r.code or "—" }}</td>
+      <td class="font-medium">{{ r.name or "—" }}<span class="block font-mono text-xs font-normal text-ink-500 sm:hidden">{{ _("shop.import.line") }} {{ r.line }} · {{ r.code or "—" }}</span></td>
+      <td>
+        <span class="badge badge-{{ outcome_badges[r.outcome] }}">{{ _("shop.import.outcome." ~ r.outcome) }}</span>
+        {% if r.changes %}
+        <ul class="mt-1 text-xs text-ink-600 dark:text-ink-300">
+          {% for c in r.changes %}<li>{{ _("shop.field.is_active" if c.field == "is_active" else "shop.field." ~ c.field) }}: <span class="line-through text-ink-400">{{ c.old }}</span> → {{ c.new }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if r.photo_state %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("shop.import.photo_state." ~ r.photo_state, name=r.photo) }}</p>{% endif %}
+        {% if r.errors %}
+        <ul class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+          {% for f, key in r.errors.items() %}<li>{{ _("shop.import.col." ~ f) }}: {{ _(key) }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form method="post" action="/shop/import" class="flex flex-wrap items-center gap-3">
+  {{ csrf() }}
+  <input type="hidden" name="commit" value="1">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s["update"]) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("shop.import.commit", n=s.create + s["update"]) }}</button>
+  <a class="btn btn-ghost" href="/shop/import">{{ _("common.cancel") }}</a>
+  {% if s.error %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.skip_note") }}</p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}
