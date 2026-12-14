@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
+from PIL import Image
 
 from app.core.auth.deps import ActorDep, DbSession, Perms
 from app.core.help.chapters import (
@@ -18,7 +21,7 @@ from app.core.help.chapters import (
     snippet,
     visible_chapters,
 )
-from app.core.help.markdown import Heading, render
+from app.core.help.markdown import Heading, Picture, render
 from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.tenancy import NotFound
@@ -39,17 +42,33 @@ class Shown:
     headings: list[Heading]
 
 
-def image_url(lang: str, name: str) -> str | None:
+@lru_cache(maxsize=512)
+def _size(path: Path, _mtime: float) -> tuple[int, int]:
+    try:
+        with Image.open(path) as image:
+            return image.size
+    except OSError:
+        return (0, 0)
+
+
+def picture(lang: str, name: str) -> Picture | None:
+    """A picture of the manual by its file name, or None when there is no such file."""
     if not IMAGE_NAME.match(name):
         return None
     relative = f"manual/{lang}/{name}"
-    return static_url(relative) if (STATIC_DIR / relative).is_file() else None
+    path = STATIC_DIR / relative
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    width, height = _size(path, mtime)
+    return Picture(static_url(relative), width, height)
 
 
 def show(chapter: Chapter, t: Translator, *, anchors: str = "s") -> Shown:
     done = render(
         chapter.body,
-        image_url=lambda name: image_url(t.lang, name),
+        picture=lambda name: picture(t.lang, name),
         note_label=lambda kind: t.gettext(f"manual.note.{kind}"),
         anchor_prefix=anchors,
     )

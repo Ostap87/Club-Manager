@@ -15,7 +15,7 @@ from app.core.help.chapters import (
     search,
     snippet,
 )
-from app.core.help.markdown import inline, plain, render
+from app.core.help.markdown import Picture, inline, plain, render
 from app.core.web.templating import STATIC_DIR
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,12 +90,19 @@ goes on.
 
 
 def test_pictures() -> None:
-    known = {"a.webp": "/static/manual/uk/a.webp?v=1"}
-    done = render("![Shown <here>](a.webp)\n\n![Missing](b.webp)", image_url=known.get)
-    assert done.images == ["a.webp", "b.webp"]
-    assert '<img src="/static/manual/uk/a.webp?v=1" alt="Shown &lt;here&gt;" loading="lazy">' in (
-        done.html
-    )
+    known = {
+        "a.webp": Picture("/static/manual/uk/a.webp?v=1", 1280, 800),
+        "phone.webp": Picture("/static/manual/uk/phone.webp", 780, 1688),
+    }
+    text = "![Shown <here>](a.webp)\n\n![Missing](b.webp)\n\n![Phone](phone.webp)"
+    done = render(text, picture=known.get)
+    assert done.images == ["a.webp", "b.webp", "phone.webp"]
+    assert (
+        '<figure><img src="/static/manual/uk/a.webp?v=1" alt="Shown &lt;here&gt;"'
+        ' width="1280" height="800" loading="lazy">'
+    ) in done.html
+    # A phone screen is shown narrow.
+    assert '<figure class="manual-tall"><img src="/static/manual/uk/phone.webp"' in done.html
     assert "<figcaption>Shown &lt;here&gt;</figcaption>" in done.html
     assert "b.webp" not in done.html  # not made yet: the text stands without it
 

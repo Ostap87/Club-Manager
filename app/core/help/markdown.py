@@ -47,6 +47,15 @@ class Heading:
     anchor: str
 
 
+@dataclass(frozen=True)
+class Picture:
+    """Where a picture is and how large it is (0: not known)."""
+
+    url: str
+    width: int = 0
+    height: int = 0
+
+
 @dataclass
 class Rendered:
     html: str
@@ -85,11 +94,11 @@ def inline(text: str) -> str:
 class _Renderer:
     def __init__(
         self,
-        image_url: Callable[[str], str | None],
+        picture: Callable[[str], Picture | None],
         note_label: Callable[[str], str],
         anchor_prefix: str,
     ) -> None:
-        self.image_url = image_url
+        self.picture = picture
         self.note_label = note_label
         self.anchor_prefix = anchor_prefix
         self.headings: list[Heading] = []
@@ -209,13 +218,16 @@ class _Renderer:
 
     def image(self, alt: str, name: str) -> str:
         self.images.append(name)
-        url = self.image_url(name)
-        if url is None:  # the picture is not made yet: the text stands without it
+        found = self.picture(name)
+        if found is None:  # the picture is not made yet: the text stands without it
             return ""
         caption = f"<figcaption>{inline(alt)}</figcaption>" if alt else ""
+        size = f' width="{found.width}" height="{found.height}"' if found.width else ""
+        # A picture of a phone screen is taller than wide: it is shown narrow.
+        tall = ' class="manual-tall"' if found.height > found.width else ""
         return (
-            f'<figure><img src="{escape(url)}" alt="{escape(alt)}" loading="lazy">'
-            f"{caption}</figure>"
+            f'<figure{tall}><img src="{escape(found.url)}" alt="{escape(alt)}"{size}'
+            f' loading="lazy">{caption}</figure>'
         )
 
     def note(self, lines: list[str]) -> str:
@@ -258,11 +270,11 @@ def _dedent(lines: list[str]) -> list[str]:
 def render(
     text: str,
     *,
-    image_url: Callable[[str], str | None] = lambda name: None,
+    picture: Callable[[str], Picture | None] = lambda name: None,
     note_label: Callable[[str], str] = lambda kind: kind,
     anchor_prefix: str = "s",
 ) -> Rendered:
-    r = _Renderer(image_url, note_label, anchor_prefix)
+    r = _Renderer(picture, note_label, anchor_prefix)
     html = r.blocks(text.replace("\r\n", "\n").replace("\t", "    ").split("\n"))
     return Rendered(html, r.headings, r.images)
 

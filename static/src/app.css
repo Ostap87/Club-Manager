@@ -601,8 +601,10 @@
   .manual hr { @apply my-8 border-black/8 dark:border-white/10; }
   .manual figure { @apply my-5; }
   .manual figure img {
-    @apply w-full rounded-xl border border-black/8 shadow-[var(--shadow-soft)] dark:border-white/10;
+    @apply mx-auto h-auto max-w-full rounded-xl border border-black/8 shadow-[var(--shadow-soft)] dark:border-white/10;
   }
+  /* A phone screen: as narrow as a phone. */
+  .manual figure.manual-tall img { @apply max-w-[18rem]; }
   .manual figcaption { @apply mt-2 text-center text-xs text-ink-500 dark:text-ink-400; }
   .manual-note {
     @apply rounded-xl border-l-4 border-accent-400 bg-accent-50/70 px-4 py-3 text-[0.925rem] dark:border-accent-500 dark:bg-accent-500/10;
@@ -656,5 +658,6 @@
   .manual h2, .manual h3 { break-after: avoid; }
   .manual figure, .manual-note, .manual li { break-inside: avoid; }
   .manual figure img { max-height: 11cm; width: auto; max-width: 100%; margin: 0 auto; box-shadow: none !important; }
+  .manual figure.manual-tall img { max-height: 13cm; }
   .manual a { color: inherit !important; text-decoration: none !important; }
 }
