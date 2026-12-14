@@ -99,12 +99,12 @@ SHOTS: tuple[Shot, ...] = (
     Shot("athlete-profile-tabs", "/athletes/{athlete}"),
     Shot("athlete-profile-progress", "/athletes/{athlete}/progress"),
     Shot("reference-lists-clubs", "/admin/member-clubs"),
-    Shot("grading-profile", "/athletes/{athlete}?tab=sport", height=1000),
+    Shot("grading-profile", "/athletes/{athlete}?tab=sport", clip="#regalia"),
     Shot("grading-list", "/grading?show=all"),
     Shot("medical-list", "/medical?tab=all"),
     Shot("insurance-list", "/insurance"),
-    Shot("insurance-profile", "/athletes/{athlete}?tab=health", height=1000),
-    Shot("restrictions-profile", "/athletes/{athlete}?tab=health", full=True),
+    Shot("insurance-profile", "/athletes/{athlete}?tab=health", clip="#insurance"),
+    Shot("restrictions-profile", "/athletes/{athlete}?tab=health", clip="#restrictions"),
     # ---- trainings, memberships, the club ----
     Shot("attendance-sheet", "/attendance", steps=(("click", "[data-trainings] a"),)),
     Shot("attendance-phone", "/attendance", phone=True, steps=(("tap", "[data-trainings] a"),)),
@@ -344,7 +344,7 @@ def take(page: Any, shot: Shot, ids: dict[str, str]) -> None:
         page.wait_for_timeout(250)
     page.wait_for_timeout(350)  # fonts, pictures, the entrance animation
     if shot.clip:
-        png = page.locator(shot.clip).first.screenshot()
+        png = page.locator(shot.clip).first.screenshot(timeout=5000)
     else:
         png = page.screenshot(full_page=shot.full)
     save_webp(png, OUT / f"{shot.name}.webp")
