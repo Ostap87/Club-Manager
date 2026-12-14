@@ -511,7 +511,8 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
 OPEN_TO_ATHLETES = re.compile(r"^/($|my($|/)|club$|account/|logout$|api/v1/(my/|auth/|club$))")
 # No session is needed for these at all.
 PUBLIC = re.compile(
-    r"^/(login|healthz|static|invite/|setup|password/|api/v1/invitations/|api/v1/openapi\.json|api/docs)"
+    r"^/(login|healthz|static|invite/|setup|password/|api/v1/invitations/|api/v1/openapi\.json|api/docs"
+    r"|manifest\.webmanifest$|sw\.js$|offline$)"
 )
 
 

@@ -8,6 +8,22 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- The application on a phone (PWA): a web manifest (`/manifest.webmanifest`), icons and
+  a service worker (`/sw.js`) let Android and iOS put the club on the home screen and
+  open it full screen. The worker keeps only the files of the interface on the device
+  and shows a "no connection" page (`/offline`) when the server cannot be reached; pages
+  and data are never stored. The layout offers the installation once on a phone
+  ("Встановити", or how to do it in Safari) and keeps it in the menu. New setting
+  `SCM_APP_NAME` (the name under the icon; by default the club's name).
+- Pages are no longer copied into the browser's storage by htmx (`historyCacheSize: 0`):
+  the copies of filtered lists stayed on the device after signing out. "Back" asks the
+  server for the page again.
+- Phone layout: a bar at the bottom of a narrow screen with the first entries of the
+  menu (it follows the role and the pinned entries) and the menu button; finger-sized
+  buttons, fields and menu rows on touch screens (16 px text in fields, so iOS does not
+  zoom); the filters of the athlete list fold into one line with the number of active
+  filters (it and "reset" now follow the filters without a reload); the athlete profile starts with a compact photo and the main actions; export,
+  import and printing are left to the desktop.
 - Attendance from a phone: the marking page lists the trainings of the day by the
   schedule as one-tap shortcuts (with the count once marked); on a narrow screen the
   choice folds into one line, rows are large with full names, long lists get a search
@@ -247,6 +263,11 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Narrow screens: the club tabs of the athlete list no longer widen the page; the
+  status tabs of the change requests scroll instead of pushing the page sideways; five
+  tables (session marks, import preview, medical history, membership payments, grading
+  rules) scroll inside their cards; on a phone, messages come down from the top instead
+  of covering the save button.
 - An amount too large to be money (for example `1e30`) typed into a price or payment
   field is refused as a wrong amount instead of answering with an error page.
 - Signing in again while already signed in (a second `POST /api/v1/auth/login` with a

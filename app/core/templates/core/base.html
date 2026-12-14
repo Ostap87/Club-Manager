@@ -2,15 +2,28 @@
 <html lang="{{ lang }}" class="h-full" data-offline-message="{{ _('common.network_error') }}" data-copied-message="{{ _('common.copied') }}" data-copy-failed-message="{{ _('common.copy_failed') }}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  {# The colour of the browser's bar; static/js/theme-init.js switches it with the theme. #}
+  <meta name="theme-color" content="#f5f5f7" data-light="#f5f5f7" data-dark="#0c0c12">
+  {# historyCacheSize 0: htmx keeps no copies of pages in the browser's storage (they
+     would stay there after signing out); "back" asks the server for the page again. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <title>{% block title %}{{ _("app.name") }}{% endblock %}{% if club %} · {{ club.name }}{% endif %}</title>
   <link rel="icon" href="{{ static('img/favicon.svg') }}" type="image/svg+xml">
+  {# The application on a home screen (see app/core/web/pwa.py). #}
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="{{ static('img/apple-touch-icon.png') }}">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="{{ settings.app_name or (club.name if club else _('app.name')) }}">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
   <link rel="stylesheet" href="{{ static('css/app.css') }}">
   <script src="{{ static('js/theme-init.js') }}"></script>
   <script src="{{ static('vendor/htmx.min.js') }}" defer></script>
   <script src="{{ static('js/app.js') }}" defer></script>
-<script src="{{ static('js/tours.js') }}" defer></script>
+  <script src="{{ static('js/tours.js') }}" defer></script>
+  <script src="{{ static('js/pwa.js') }}" defer></script>
   {% block head %}{% endblock %}
   <script src="{{ static('vendor/alpine.min.js') }}" defer></script>
 </head>
@@ -20,7 +33,7 @@
   {% block body %}{% endblock %}
 
   {# Toasts: fed by HX-Trigger {"toast": {...}} events and by the server flash below. #}
-  <div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6" data-toasts
+  <div x-data="toasts" class="toasts pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6" data-toasts
        aria-live="polite" role="status">
     <template x-for="t in items" :key="t.id">
       <div class="toast pointer-events-auto" :class="'toast-' + t.level" x-show="t.visible" x-transition.opacity.duration.200ms>

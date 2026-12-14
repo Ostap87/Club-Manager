@@ -92,6 +92,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   tabs for all coaches or for one coach (below).
 - **Hints:** short guided tours of the main pages for a new user (skippable, per role)
   and a "?" button that shows them again; empty lists say what to do next.
+- **Phones:** installs on the home screen of an Android phone or an iPhone (PWA) and has
+  a layout for a narrow screen: a bar at the bottom, finger-sized controls, folded
+  filters. See [On a phone](#on-a-phone).
 
 Planned: Phase 2 (see [Phase 2](#phase-2-extension-points)).
 
@@ -202,6 +205,33 @@ last three months (count, %, per-month bars); reports get "visits in 30 days", "
 visit" and a "no visits for N days" filter. Coaches with *propose* mark today directly,
 while edits of past sessions go to the admin as change requests. API:
 `/api/v1/attendance`.
+
+## On a phone
+
+The application is a web site that also works as an icon on the home screen (a PWA):
+no app store, the same address, the same sign-in.
+
+- **The screen.** On a narrow screen the first entries of the menu sit in a bar at the
+  bottom (the order follows the role; an entry pinned with the star comes first), the
+  rest is behind "Меню". Buttons and fields are finger-sized, filters of the athlete list
+  fold into one line, the athlete profile starts with a compact header, wide tables scroll
+  sideways, and messages come down from the top so they never cover the save button.
+  Export, import and printing stay on the desktop.
+- **The icon.** *Android (Chrome, Edge):* the application offers "Встановити" by itself;
+  later it is in the menu as "Встановити на пристрій". *iPhone, iPad (Safari):* Share →
+  "На початковий екран"; the offer explains it. The icon opens the club full screen. Its
+  name is the club's name (one club in the installation), or `SCM_APP_NAME`.
+- **HTTPS.** The full thing needs an `https://` address (or `localhost`): Android
+  installs a web application only from one, and no browser keeps the interface on the
+  device or shows the "no connection" page without it. On plain `http://192.168...`
+  inside the gym's Wi-Fi the site works the same in the browser; an iPhone can still add
+  the icon and open it full screen, Android adds a shortcut that opens in the browser.
+  Use the [Caddy](docs/deployment.md#cloud-vps-with-caddy-https) or
+  [Tailscale](docs/deployment.md#windows-pc-with-tailscale-funnel) setup.
+- **Without a connection.** The device keeps the files of the interface only (styles,
+  scripts, fonts, icons), so pages open fast on a weak connection. Data is never stored
+  on the phone: when the server cannot be reached, a page says so and offers to try
+  again. Nothing can be entered offline.
 
 ## Memberships
 

@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     # Guided tours start by themselves the first time a user opens a page. False: only
     # from the help button.
     tours_auto: bool = True
+    # The name under the icon on a phone's home screen. Empty: the club's name when the
+    # installation has one club, else the name of the application.
+    app_name: str | None = None
     # How long an invitation link works.
     invite_hours: int = 72
     # The address people open the application at (https://club.example.com). Used in

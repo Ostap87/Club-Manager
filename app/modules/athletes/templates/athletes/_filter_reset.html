@@ -1,0 +1,2 @@
+{# "Reset filters", shown while a filter is on; swapped out of band like the count. #}
+<a id="filter-reset" href="/athletes{{ '?deleted=1' if f.deleted else '' }}" class="block text-xs font-medium text-accent-700 hover:underline dark:text-accent-400"{% if oob %} hx-swap-oob="true"{% endif %}{% if not f.active_count %} hidden{% endif %}>{{ _("athletes.filter.reset") }}</a>

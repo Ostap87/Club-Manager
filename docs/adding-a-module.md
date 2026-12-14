@@ -357,7 +357,8 @@ the top level: `NavItem("nav.injuries", "/injuries", "heart", "athlete.injury.re
 order=62, group="athletes")`. The groups are `athletes`, `competitions`, `comms`, `data`
 and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `child_label_key` is a shorter
 label used inside the group, and `role_order=(("coach", 5),)` moves the entry for one
-role.
+role. On a phone the first four entries of the menu also make the bar at the bottom of
+the screen, so the order decides what a role has under the thumb.
 
 ## Profile tab and dashboard default
 

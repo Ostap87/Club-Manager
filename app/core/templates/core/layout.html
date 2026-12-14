@@ -38,9 +38,10 @@
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
   <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-white/60 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden dark:border-white/8 dark:bg-surface-900/75">
-    <button type="button" class="btn-icon" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
-    <span class="font-semibold">{{ club.name if club else _("app.name") }}</span>
-    <div class="ml-auto flex items-center">
+    {# A phone has the menu button in the bar at the bottom. #}
+    <button type="button" class="btn-icon{% if bottom_nav %} max-md:hidden{% endif %}" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
+    <span class="min-w-0 truncate font-semibold">{{ club.name if club else _("app.name") }}</span>
+    <div class="ml-auto flex shrink-0 items-center">
       {% if qs_button %}<button type="button" class="btn-icon" data-quick-search-open data-guide="search" aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>{% endif %}
       {{ topbar_items() }}
     </div>
@@ -89,6 +90,8 @@
         </button>
       </div>
       <a href="/account/password" class="nav-link{% if path in ('/account/password', '/account/2fa') %} nav-link-active{% endif %}" data-guide="account">{{ icon("key") }}<span>{{ _("nav.security") }}</span></a>
+      {# Shown by static/js/pwa.js when the browser can put the application on the home screen. #}
+      <button class="nav-link w-full" data-install-open hidden @click="navOpen = false">{{ icon("download") }}<span>{{ _("pwa.install.open") }}</span></button>
       <form method="post" action="/logout">
         {{ csrf() }}
         <button type="submit" class="nav-link w-full">{{ icon("logout") }}<span>{{ _("nav.logout") }}</span></button>
@@ -120,6 +123,35 @@
       {% block content %}{% endblock %}
     </div>
   </main>
+
+  {# Phone: the first entries of the menu under the thumb; the rest is behind "menu". #}
+  {% if bottom_nav %}
+  <nav class="bottom-nav" aria-label="{{ _('nav.bottom') }}" data-bottom-nav data-no-print>
+    {% for item in bottom_nav %}
+    <a href="{{ item.href }}" class="bottom-nav-item{% if item.active %} bottom-nav-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+      <span class="relative">{{ icon(item.icon) }}{% if item.count %}<span class="bottom-nav-count" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}</span>
+      <span class="bottom-nav-label">{{ item.full or item.label }}</span>{% if item.count %}<span class="sr-only">({{ item.count }})</span>{% endif %}
+    </a>
+    {% endfor %}
+    <button class="bottom-nav-item" @click="navOpen = true" aria-haspopup="true" :aria-expanded="navOpen.toString()" data-bottom-menu data-guide="menu">
+      <span class="relative">{{ icon("menu") }}</span>
+      <span class="bottom-nav-label">{{ _("nav.menu") }}</span>
+    </button>
+  </nav>
+  {% endif %}
+
+  {# The offer to put the application on the home screen (static/js/pwa.js opens it). #}
+  <div class="install-card" data-install hidden data-no-print role="region" aria-label="{{ _('pwa.install.title') }}">
+    <span class="bg-brand grid size-10 shrink-0 place-items-center rounded-2xl text-white">{{ icon("shield", "size-5") }}</span>
+    <div class="min-w-0 flex-1">
+      <p class="text-sm font-semibold">{{ _("pwa.install.title") }}</p>
+      <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="prompt">{{ _("pwa.install.prompt") }}</p>
+      <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="ios" hidden>{{ _("pwa.install.ios") }}</p>
+      <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="android" hidden>{{ _("pwa.install.android") }}</p>
+      <button class="btn btn-primary btn-sm mt-2" data-install-go hidden>{{ _("pwa.install.button") }}</button>
+    </div>
+    <button class="btn-icon -mr-1 -mt-1 shrink-0" data-install-close aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
+  </div>
 </div>
 {% if qs_button %}{{ quick_search("dialog") }}{% endif %}
 {% if show_help %}{% include "core/partials/_help.html" %}{% endif %}

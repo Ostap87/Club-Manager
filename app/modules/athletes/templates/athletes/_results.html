@@ -10,8 +10,12 @@
 <span class="badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(s, 'badge-muted') }}">{{ _("athletes.status." ~ s) }}</span>
 {%- endmacro %}
 
+{% if oob and "ui:athletes.filters" not in ui_hidden %}
+{% include "athletes/_filter_count.html" %}
+{% include "athletes/_filter_reset.html" %}
+{% endif %}
 {% if oob and can_export %}
-<a class="btn btn-secondary" id="export-link" hx-swap-oob="true" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
+<a class="btn btn-secondary max-sm:hidden" id="export-link" hx-swap-oob="true" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
 {% endif %}
 
 <div class="mb-3 flex items-center justify-between text-sm text-ink-500 dark:text-ink-400">

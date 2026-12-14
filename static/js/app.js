@@ -63,6 +63,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!btn) return;
     var dark = !document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", dark);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? meta.dataset.dark : meta.dataset.light;
     try { localStorage.setItem("scm-theme", dark ? "dark" : "light"); } catch (err) { /* ignore */ }
   });
 
