@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from html import escape
 
 NOTE_KINDS = ("tip", "note", "warning", "example")
+# Notes and lists inside each other: deeper than this the text is shown as it is.
+MAX_DEPTH = 12
 # Addresses a link may have: a page of the application, a place on the page, the web, mail.
 SAFE_LINK = re.compile(r"^(/(?!/)|#|https://|http://|mailto:)")
 
@@ -63,31 +65,38 @@ class Rendered:
     images: list[str]  # file names the text refers to, found or not
 
 
+def _marks(escaped: str) -> str:
+    """Links, bold and italic in a piece of escaped text."""
+    # The opening tags of links are kept aside while bold and italic are found, so that a
+    # star inside an address is never taken for a mark.
+    opened: list[str] = []
+
+    def link(m: re.Match[str]) -> str:
+        href = m.group(2)
+        if not SAFE_LINK.match(href) or "\\" in href:
+            return m.group(0)
+        outside = href.startswith("http")
+        extra = ' target="_blank" rel="noopener noreferrer"' if outside else ""
+        opened.append(f'<a href="{href}"{extra}>')
+        return f"\x00{len(opened) - 1}\x00{m.group(1)}\x01"
+
+    s = _LINK.sub(link, escaped)
+    s = _BOLD.sub(r"<strong>\1</strong>", s)
+    s = _ITALIC.sub(r"<em>\1</em>", s)
+    s = re.sub(r"\x00(\d+)\x00", lambda m: opened[int(m.group(1))], s)
+    return s.replace("\x01", "</a>")
+
+
 def inline(text: str) -> str:
     """One line of text: escaped, with bold, italic, code and links."""
-    parts = text.split("`")
+    parts = text.replace("\x00", "").replace("\x01", "").split("`")
     out: list[str] = []
     for i, part in enumerate(parts):
         # Odd pieces are between backticks, unless the last backtick has no pair.
         if i % 2 == 1 and i < len(parts) - 1:
             out.append(f"<code>{escape(part)}</code>")
-            continue
-        if i % 2 == 1:
-            part = "`" + part
-        s = escape(part)
-
-        def link(m: re.Match[str]) -> str:
-            href = m.group(2)
-            if not SAFE_LINK.match(href):
-                return m.group(0)
-            outside = href.startswith("http")
-            extra = ' target="_blank" rel="noopener noreferrer"' if outside else ""
-            return f'<a href="{href}"{extra}>{m.group(1)}</a>'
-
-        s = _LINK.sub(link, s)
-        s = _BOLD.sub(r"<strong>\1</strong>", s)
-        s = _ITALIC.sub(r"<em>\1</em>", s)
-        out.append(s)
+        else:
+            out.append(_marks(escape("`" + part if i % 2 == 1 else part)))
     return "".join(out)
 
 
@@ -105,10 +114,20 @@ class _Renderer:
         self.anchor_prefix = anchor_prefix
         self.headings: list[Heading] = []
         self.images: list[str] = []
+        self.depth = 0
 
     # ---- blocks ------------------------------------------------------------------------
 
     def blocks(self, lines: list[str]) -> str:
+        if self.depth >= MAX_DEPTH:
+            return f"<p>{inline(' '.join(x.strip() for x in lines if x.strip()))}</p>"
+        self.depth += 1
+        try:
+            return self._blocks(lines)
+        finally:
+            self.depth -= 1
+
+    def _blocks(self, lines: list[str]) -> str:
         out: list[str] = []
         i = 0
         n = len(lines)
@@ -190,6 +209,8 @@ class _Renderer:
         return j
 
     def items(self, lines: list[str]) -> str:
+        if not lines:
+            return ""
         ordered = bool(re.match(r"^\d+\.", lines[0]))
         items: list[list[str]] = []
         for line in lines:
@@ -225,8 +246,8 @@ class _Renderer:
             return ""
         caption = f"<figcaption>{inline(alt)}</figcaption>" if alt else ""
         size = f' width="{found.width}" height="{found.height}"' if found.width else ""
-        # A picture of a phone screen is taller than wide: it is shown narrow.
-        tall = ' class="manual-tall"' if found.height > found.width else ""
+        # A picture of a phone screen is much taller than wide: it is shown narrow.
+        tall = ' class="manual-tall"' if found.height > 1.4 * found.width else ""
         lazy = ' loading="lazy"' if self.lazy else ""
         return (
             f'<figure{tall}><img src="{escape(found.url)}" alt="{escape(alt)}"{size}{lazy}>'
@@ -281,8 +302,18 @@ def render(
     """``lazy``: pictures are loaded when the reader scrolls to them. Not for a page
     that is going to be printed: a printer does not scroll."""
     r = _Renderer(picture, note_label, anchor_prefix, lazy)
-    html = r.blocks(text.replace("\r\n", "\n").replace("\t", "    ").split("\n"))
-    return Rendered(html, r.headings, r.images)
+    return Rendered(r.blocks(_lines(text)), r.headings, r.images)
+
+
+def _lines(text: str) -> list[str]:
+    """The lines of a text with their indent in plain spaces (a text pasted from an
+    office program may be indented with other kinds of space)."""
+    out = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = line.replace("\t", "    ")
+        body = line.lstrip()
+        out.append(" " * (len(line) - len(body)) + body.rstrip())
+    return out
 
 
 def plain(text: str) -> str:

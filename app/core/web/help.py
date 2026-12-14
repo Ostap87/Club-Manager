@@ -3,9 +3,11 @@ everything on one page for printing or saving as PDF. The same through the JSON 
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+from html import escape
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -15,6 +17,7 @@ from PIL import Image
 
 from app.core.auth.deps import ActorDep, DbSession, Perms
 from app.core.help.chapters import (
+    DEFAULT_LANG,
     SECTIONS,
     Chapter,
     search,
@@ -26,6 +29,8 @@ from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.tenancy import NotFound
 from app.core.web.templating import STATIC_DIR, PageDep, static_url
+
+log = logging.getLogger("scm.help")
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1/help", tags=["help"])
@@ -55,24 +60,31 @@ def picture(lang: str, name: str) -> Picture | None:
     """A picture of the manual by its file name, or None when there is no such file."""
     if not IMAGE_NAME.match(name):
         return None
-    relative = f"manual/{lang}/{name}"
-    path = STATIC_DIR / relative
-    try:
-        mtime = path.stat().st_mtime
-    except OSError:
-        return None
-    width, height = _size(path, mtime)
-    return Picture(static_url(relative), width, height)
+    # A chapter taken from the default language brings its pictures along.
+    for folder in dict.fromkeys((lang, DEFAULT_LANG)):
+        relative = f"manual/{folder}/{name}"
+        path = STATIC_DIR / relative
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            continue
+        width, height = _size(path, mtime)
+        return Picture(static_url(relative), width, height)
+    return None
 
 
 def show(chapter: Chapter, t: Translator, *, anchors: str = "s", lazy: bool = True) -> Shown:
-    done = render(
-        chapter.body,
-        picture=lambda name: picture(t.lang, name),
-        note_label=lambda kind: t.gettext(f"manual.note.{kind}"),
-        anchor_prefix=anchors,
-        lazy=lazy,
-    )
+    try:
+        done = render(
+            chapter.body,
+            picture=lambda name: picture(t.lang, name),
+            note_label=lambda kind: t.gettext(f"manual.note.{kind}"),
+            anchor_prefix=anchors,
+            lazy=lazy,
+        )
+    except Exception:  # one chapter that cannot be shown must not take the others away
+        log.exception("Manual chapter %s cannot be shown", chapter.slug)
+        return Shown(chapter, f"<p>{escape(chapter.body)}</p>", [])
     return Shown(chapter, done.html, [h for h in done.headings if h.level == 2])
 
 

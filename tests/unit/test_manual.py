@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,32 @@ def test_links_only_to_safe_addresses() -> None:
     assert "&amp;b=2" in inline("[a](https://example.com/?a=1&b=2)")
     for bad in ("javascript:alert(1)", "data:text/html,x", "//evil.example", "help/x"):
         assert "<a" not in inline(f"[a]({bad})"), bad
+    # A browser reads "/\\host" as "//host".
+    assert "<a" not in inline("[a](/\\evil.example)")
+
+
+def test_stars_in_an_address_are_not_marks() -> None:
+    assert inline("**a [t](/x**y) z") == '**a <a href="/x**y">t</a> z'
+    assert inline("[a](/x*y) and [b](/z*w)") == ('<a href="/x*y">a</a> and <a href="/z*w">b</a>')
+    # Marks around and inside a link still work.
+    assert inline("**see [the *list*](/help/x)**") == (
+        '<strong>see <a href="/help/x">the <em>list</em></a></strong>'
+    )
+    # What the renderer uses to keep links aside cannot be smuggled in by the text.
+    assert inline("a\x000\x00b\x01 [t](/x)") == 'a0b <a href="/x">t</a>'
+
+
+def test_indent_of_any_kind_and_deep_nesting_do_not_break() -> None:
+    # Text pasted from an office program: a no-break space before a list mark.
+    for text in ("\u00a0- item", "text\n\u00a01. item", "- a\n\u00a0- b", "\f- x"):
+        render(text)  # used to fail with an IndexError
+    assert "<li>a<ul>\n<li>b</li>\n</ul></li>" in render("- a\n\u00a0- b").html
+    deep = "> " * 600 + "bottom"
+    html = render(deep).html
+    assert "bottom" in html and html.count("<aside") == html.count("</aside>") <= 12
+    nested = "\n".join("  " * i + "- level" for i in range(300))
+    html = render(nested).html
+    assert html.count("<ul>") == html.count("</ul>") <= 12
 
 
 def test_blocks() -> None:
@@ -93,6 +120,7 @@ def test_pictures() -> None:
     known = {
         "a.webp": Picture("/static/manual/uk/a.webp?v=1", 1280, 800),
         "phone.webp": Picture("/static/manual/uk/phone.webp", 780, 1688),
+        "block.webp": Picture("/static/manual/uk/block.webp", 672, 674),
     }
     text = "![Shown <here>](a.webp)\n\n![Missing](b.webp)\n\n![Phone](phone.webp)"
     done = render(text, picture=known.get)
@@ -102,8 +130,9 @@ def test_pictures() -> None:
         ' width="1280" height="800" loading="lazy">'
     ) in done.html
     assert 'loading="lazy"' not in render(text, picture=known.get, lazy=False).html
-    # A phone screen is shown narrow.
+    # A phone screen is shown narrow; a cut-out that is nearly square is not one.
     assert '<figure class="manual-tall"><img src="/static/manual/uk/phone.webp"' in done.html
+    assert "manual-tall" not in render("![Block](block.webp)", picture=known.get).html
     assert "<figcaption>Shown &lt;here&gt;</figcaption>" in done.html
     assert "b.webp" not in done.html  # not made yet: the text stands without it
 
@@ -154,11 +183,131 @@ def test_parse_header(tmp_path: Path) -> None:
         ("a.md", "---\ntitle: T\nsection: start\norder: first\n---\nx"),
         ("a.md", "---\ntitle: T\nsection: start\npaths: athletes\n---\nx"),
         ("a.md", "---\ntitle: T\nsection: start\ncolour: red\n---\nx"),
+        ("a.md", "---\ntitle: T\nsection: start\npaths: //evil.example\n---\nx"),
+        ("a.md", "---\ntitle: T\nsection: start\npaths: /\\evil.example\n---\nx"),
+        ("a.md", "---\ntitle: T\nsection: start\n---\n" + "x" * 200_001),
     ],
 )
 def test_parse_refuses(tmp_path: Path, name: str, text: str) -> None:
     with pytest.raises(ValueError):
         parse(_file(tmp_path, name, text), None)
+
+
+def test_parse_encodings(tmp_path: Path) -> None:
+    text = "---\ntitle: Тема\nsection: start\n---\nТекст.\n"
+    # Saved with a byte order mark (Notepad): still a chapter.
+    marked = tmp_path / "bom.md"
+    marked.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    assert parse(marked, None).title == "Тема"
+    # Another encoding is a fault like any other, not a crash of its own kind.
+    for name, encoding in (("ansi.md", "cp1251"), ("wide.md", "utf-16")):
+        path = tmp_path / name
+        path.write_bytes(text.encode(encoding))
+        with pytest.raises(ValueError):
+            parse(path, None)
+
+
+class _NoModules:
+    @staticmethod
+    def all() -> list[object]:
+        return []
+
+
+@pytest.fixture
+def manual_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A manual of its own: chapters in a temporary directory, no modules."""
+    from app.core.help import chapters as module
+
+    monkeypatch.setattr(module, "CONTENT_DIR", tmp_path)
+    monkeypatch.setattr(module, "registry", _NoModules())
+    monkeypatch.setattr(module, "_lists", {})
+    monkeypatch.setattr(module, "_cache", {})
+    monkeypatch.setattr(module, "_told", set())
+    (tmp_path / "uk").mkdir()
+    return tmp_path
+
+
+def _write(directory: Path, name: str, title: str, order: int = 10) -> None:
+    text = f"---\ntitle: {title}\nsummary: s\nsection: start\norder: {order}\n---\nBody.\n"
+    (directory / name).write_text(text, encoding="utf-8")
+
+
+def test_a_bad_file_is_left_out_and_reported_once(
+    manual_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from app.core.context import Actor
+    from app.core.help.chapters import all_chapters, page_help
+    from app.core.models import Role
+
+    uk = manual_dir / "uk"
+    _write(uk, "10-good.md", "Good")
+    _write(uk, "20-good.md", "Same address", 20)  # repeats /help/good
+    (uk / "30-ansi.md").write_bytes("---\ntitle: Тема\nsection: start\n---\nx".encode("cp1251"))
+    (uk / "40-broken.md").write_text("no header at all", encoding="utf-8")
+    with caplog.at_level("ERROR", logger="scm.help"):
+        for _ in range(5):
+            assert [c.title for c in all_chapters(fresh=True)] == ["Good"]
+        # The help button of every page asks too: it must not fail either.
+        actor = Actor("u", "u", "c", Role.ADMIN)
+        assert page_help(actor, "/athletes") == "/help"
+    assert len(caplog.records) == 3  # two unreadable files and one repeated address, once
+
+
+def test_another_language_takes_what_it_lacks_from_the_default(manual_dir: Path) -> None:
+    from app.core.help.chapters import all_chapters
+
+    (manual_dir / "en").mkdir()
+    _write(manual_dir / "uk", "10-first.md", "Перший")
+    _write(manual_dir / "uk", "20-second.md", "Другий", 20)
+    _write(manual_dir / "en", "10-first.md", "First")
+    assert [c.title for c in all_chapters("en")] == ["First", "Другий"]
+    assert [c.title for c in all_chapters("uk")] == ["Перший", "Другий"]
+    assert [c.title for c in all_chapters("de")] == ["Перший", "Другий"]
+
+
+def test_the_list_is_not_scanned_on_every_call(
+    manual_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.help import chapters as module
+
+    _write(manual_dir / "uk", "10-first.md", "First")
+    assert len(module.all_chapters()) == 1
+    _write(manual_dir / "uk", "20-second.md", "Second", 20)
+    assert len(module.all_chapters()) == 1  # within the interval: the list of a moment ago
+    assert len(module.all_chapters(fresh=True)) == 2
+    monkeypatch.setattr(module, "RECHECK_SECONDS", 0.0)
+    _write(manual_dir / "uk", "30-third.md", "Third", 30)
+    assert len(module.all_chapters()) == 3
+
+
+def test_the_picture_script_keeps_to_its_own_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A developer's own settings must never reach the temporary installation: with them
+    the script would write demo people into a real club."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("manual_shots", ROOT / "scripts/manual_shots.py")
+    assert spec is not None and spec.loader is not None
+    shots = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "manual_shots", shots)  # dataclasses look it up
+    spec.loader.exec_module(shots)
+    monkeypatch.setenv("SCM_DATABASE_URL", "sqlite:///C:/real/club/scm.db")
+    monkeypatch.setenv("SCM_PUBLIC_URL", "https://club.example.com")
+    monkeypatch.setenv("scm_modules", "something")
+    env = shots.child_env(tmp_path)
+    assert env["SCM_DATABASE_URL"] == f"sqlite:///{(tmp_path / 'scm.db').as_posix()}"
+    assert env["SCM_DATA_DIR"] == str(tmp_path) and env["SCM_PUBLIC_URL"] == ""
+    assert "scm_modules" not in env and "PATH" in {k.upper() for k in env}
+    # Every picture has a name of its own, and belongs to a chapter.
+    names = [s.name for s in shots.SHOTS]
+    assert len(names) == len(set(names))
+    used = {
+        name.removesuffix(".webp")
+        for path, _module in _files()
+        for name in PICTURE.findall(path.read_text("utf-8"))
+    }
+    assert set(names) == used
 
 
 def _chapter(slug: str, title: str, body: str, paths: tuple[str, ...] = ()) -> Chapter:

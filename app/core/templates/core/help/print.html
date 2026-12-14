@@ -11,11 +11,12 @@
 </div>
 
 <div class="manual-book" data-manual-book>
-  <header class="card manual-cover mb-6 p-6 sm:p-8">
+  {# Not a header element: the print styles hide the headers of the layout. #}
+  <div class="card manual-cover mb-6 p-6 sm:p-8" data-manual-cover>
     <p class="text-sm font-medium text-accent-700">{{ club.name if club else _("app.name") }}</p>
     <h1 class="mt-2 text-4xl font-semibold tracking-tight">{{ _("manual.book_title") }}</h1>
     <p class="mt-3 text-lg text-ink-500">{{ _("app.name") }} · {{ _("manual.subtitle") }}</p>
-  </header>
+  </div>
 
   <nav class="card manual-contents mb-6 p-6 sm:p-8" aria-labelledby="contents-h">
     <h2 id="contents-h" class="text-2xl font-semibold">{{ _("manual.contents") }}</h2>

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -127,6 +128,11 @@ def test_print_page_has_every_visible_chapter_once(
         anchors = re.findall(r'<h[23] id="([^"]+)"', html)
         assert len(anchors) == len(set(anchors)) > len(chapters)
         assert "data-print" in html
+        # The cover is printed: not an element the print styles hide.
+        assert (
+            '<div class="card manual-cover' in html
+            and "<header class=" not in html.split("data-manual-book")[1]
+        )
         # A printer does not scroll: the pictures are not left for later.
         assert "<figure" in html and 'loading="lazy"' not in html
     assert 'id="ch-backups"' not in coach_client.get("/help/print").text
@@ -145,6 +151,25 @@ def test_help_button_leads_to_the_chapter_of_the_page(
     assert 'href="/help" class="nav-link nav-link-active" data-manual-link' in (
         admin_client.get("/help/about").text
     )
+
+
+def test_a_fault_of_the_manual_never_takes_a_page_away(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.web import help as web_help
+    from app.core.web import templating
+
+    def broken(*_args: object, **_kw: object) -> str:
+        raise RuntimeError("manual broken")
+
+    monkeypatch.setattr(templating, "page_help", broken)
+    r = admin_client.get("/athletes")
+    assert r.status_code == 200 and 'href="/help" data-manual-here' in r.text
+    # A chapter that cannot be shown leaves the others, and the print page, in place.
+    monkeypatch.setattr(web_help, "render", broken)
+    r = admin_client.get("/help/print")
+    assert r.status_code == 200 and 'id="ch-about"' in r.text
+    assert admin_client.get("/help/about").status_code == 200
 
 
 def test_paths_of_chapters_are_pages_of_the_application(app: FastAPI) -> None:

@@ -168,20 +168,39 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-@contextmanager
-def demo_server(count: int) -> Iterator[tuple[str, Path]]:
-    with tempfile.TemporaryDirectory(prefix="scm-manual-", ignore_cleanup_errors=True) as tmp:
-        data = Path(tmp)
-        env = {
-            **os.environ,
+def child_env(data: Path) -> dict[str, str]:
+    """The environment of the temporary installation. Nothing of the developer's own
+    setup gets in: every SCM_ variable of the shell is dropped, and the database, which
+    a ``.env`` file could point elsewhere, is named outright."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("SCM_")}
+    env.update(
+        {
             "SCM_DATA_DIR": str(data),
+            "SCM_DATABASE_URL": f"sqlite:///{(data / 'scm.db').as_posix()}",
             "SCM_SECRET_KEY": "manual-" + "x" * 44,
             "SCM_ENV": "dev",
             "SCM_COOKIE_SECURE": "false",
             "SCM_TOURS_AUTO": "false",
             "SCM_BACKUP_ENABLED": "false",
+            "SCM_PUBLIC_URL": "",
             "PYTHONIOENCODING": "utf-8",
         }
+    )
+    return env
+
+
+def must_be_empty(data: Path) -> None:
+    """Refuse to go on when the database already has a club: it is not ours."""
+    with sqlite3.connect(data / "scm.db") as db:
+        if db.execute("select count(*) from club").fetchone()[0]:
+            raise RuntimeError("the temporary database is not empty: refusing to touch it")
+
+
+@contextmanager
+def demo_server(count: int) -> Iterator[tuple[str, Path]]:
+    with tempfile.TemporaryDirectory(prefix="scm-manual-", ignore_cleanup_errors=True) as tmp:
+        data = Path(tmp)
+        env = child_env(data)
 
         def cli(*args: str, stdin: bytes | None = None) -> None:
             subprocess.run(  # noqa: S603
@@ -194,6 +213,7 @@ def demo_server(count: int) -> Iterator[tuple[str, Path]]:
             )
 
         cli("db", "upgrade")
+        must_be_empty(data)
         cli(
             "create-admin",
             "--username",

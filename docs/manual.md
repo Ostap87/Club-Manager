@@ -91,7 +91,9 @@ The reader is a coach, a club manager or a parent, not a computer person.
 ## Pictures
 
 `python scripts/manual_shots.py` starts a temporary copy of the application with demo
-data, signs in and takes every picture listed in `scripts/manual_shots.py` (`SHOTS`):
+data (its own data directory and database; the `SCM_` variables of your shell are not
+passed on, and it refuses a database that already has a club), signs in and takes every
+picture listed in `scripts/manual_shots.py` (`SHOTS`):
 name, page, who is signed in, the size of the window, and what to click or which part of
 the page to cut out. It writes WebP files into `static/manual/uk/`. Run it after a
 change of the interface and commit what changed.
@@ -112,4 +114,6 @@ what.
 ## Another language
 
 Chapters of another language go next to `uk/` (`help/en/`), pictures into
-`static/manual/en/`. A language without chapters falls back to Ukrainian.
+`static/manual/en/`. A chapter (by its address) or a picture (by its file name) that the
+language does not have yet is taken from Ukrainian, so a translation can grow chapter by
+chapter.

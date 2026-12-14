@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,6 +53,10 @@ SECTIONS = ("start", "athletes", "competitions", "comms", "club", "data", "admin
 AUDIENCES = ("all", "staff", "admin", "cabinet")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _FILE = re.compile(r"^(?:\d+-)?(.+)\.md$")
+# A chapter is a page or two of text: a file much larger than that is a mistake.
+MAX_BYTES = 200_000
+# How long the assembled list of chapters is used before the files are looked at again.
+RECHECK_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -77,7 +82,12 @@ class BadChapter(ValueError):
 
 
 def parse(path: Path, module: str | None) -> Chapter:
-    raw = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    data = path.read_bytes()
+    if len(data) > MAX_BYTES:
+        raise BadChapter(f"{path}: larger than {MAX_BYTES} bytes")
+    # "utf-8-sig": a file saved with a byte order mark is still a chapter. Another
+    # encoding fails here with a ValueError, like every other fault of a chapter.
+    raw = data.decode("utf-8-sig").replace("\r\n", "\n")
     m = _FILE.match(path.name)
     slug = m.group(1) if m else ""
     if not SLUG.match(slug):
@@ -110,8 +120,8 @@ def parse(path: Path, module: str | None) -> Chapter:
     except ValueError as e:
         raise BadChapter(f"{path}: order must be a number") from e
     paths = tuple(p.strip() for p in meta.get("paths", "").split(",") if p.strip())
-    if any(not p.startswith("/") for p in paths):
-        raise BadChapter(f"{path}: paths must start with /")
+    if any(not p.startswith("/") or p.startswith("//") or "\\" in p for p in paths):
+        raise BadChapter(f"{path}: paths must be pages of the application (/athletes)")
     summary = meta.get("summary", "")
     text = " ".join([title, summary, plain(body)]).casefold()
     return Chapter(slug, title, summary, section, order, audience, module, body, paths, text)
@@ -123,35 +133,70 @@ def _dirs(lang: str) -> list[tuple[Path, str | None]]:
     return [(d, name) for d, name in out if d.is_dir()]
 
 
-# path -> (mtime, chapter): a changed file is read again, the others are not.
-_cache: dict[Path, tuple[float, Chapter]] = {}
+# path -> (mtime, chapter): a changed file is read again, the others are not. None: the
+# file cannot be read as a chapter (said in the log once, until the file changes).
+_cache: dict[Path, tuple[float, Chapter | None]] = {}
+# language -> (when it was put together, the chapters).
+_lists: dict[str, tuple[float, list[Chapter]]] = {}
+_told: set[str] = set()
 
 
-def all_chapters(lang: str = DEFAULT_LANG) -> list[Chapter]:
-    """Every chapter of the language, in reading order. A file that cannot be read as a
-    chapter is logged and left out, so that one bad file does not take the manual away
-    (the tests refuse such files)."""
+def _read(path: Path, module: str | None) -> Chapter | None:
+    mtime = path.stat().st_mtime
+    cached = _cache.get(path)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    try:
+        chapter: Chapter | None = parse(path, module)
+    except (OSError, ValueError):  # also a text that is not UTF-8
+        log.exception("Manual chapter %s cannot be read", path)
+        chapter = None
+    _cache[path] = (mtime, chapter)
+    return chapter
+
+
+def _scan(lang: str) -> list[Chapter]:
     found: list[Chapter] = []
     seen: dict[str, Path] = {}
     for directory, module in _dirs(lang):
         for path in sorted(directory.glob("*.md")):
             try:
-                mtime = path.stat().st_mtime
-                cached = _cache.get(path)
-                if cached is None or cached[0] != mtime:
-                    cached = (mtime, parse(path, module))
-                    _cache[path] = cached
-            except (OSError, BadChapter):
-                log.exception("Manual chapter %s cannot be read", path)
+                chapter = _read(path, module)
+            except OSError:
                 continue
-            chapter = cached[1]
+            if chapter is None:
+                continue
             if chapter.slug in seen:
-                log.error("Manual chapter %s repeats the address of %s", path, seen[chapter.slug])
+                message = f"Manual chapter {path} repeats the address of {seen[chapter.slug]}"
+                if message not in _told:
+                    _told.add(message)
+                    log.error(message)
                 continue
             seen[chapter.slug] = path
             found.append(chapter)
+    return found
+
+
+def all_chapters(lang: str = DEFAULT_LANG, *, fresh: bool = False) -> list[Chapter]:
+    """Every chapter in reading order: those of the language, and of the default language
+    where the language has no chapter with that address yet. A file that cannot be read
+    as a chapter is logged and left out, so that one bad file does not take the manual
+    (or, through the help button, every page) away; the tests refuse such files.
+
+    The list is put together at most once in ``RECHECK_SECONDS`` (every page asks for it);
+    ``fresh`` looks at the files now. Do not change the list: it is shared."""
+    now = time.monotonic()
+    cached = _lists.get(lang)
+    if cached is not None and not fresh and now - cached[0] < RECHECK_SECONDS:
+        return cached[1]
+    found = _scan(lang)
+    if lang != DEFAULT_LANG:
+        own = {c.slug for c in found}
+        found += [c for c in _scan(DEFAULT_LANG) if c.slug not in own]
     order = {key: i for i, key in enumerate(SECTIONS)}
-    return sorted(found, key=lambda c: (order[c.section], c.order, c.slug))
+    chapters = sorted(found, key=lambda c: (order[c.section], c.order, c.slug))
+    _lists[lang] = (now, chapters)
+    return chapters
 
 
 def audiences_of(actor: Actor) -> frozenset[str]:
@@ -173,7 +218,7 @@ def visible_chapters(
     # Imported here: the page helpers import this module for the help button.
     from app.core.web.templating import visible_nav_items
 
-    chapters = all_chapters(lang) or all_chapters(DEFAULT_LANG)
+    chapters = all_chapters(lang)
     audiences = audiences_of(actor)
     access = ModuleAccess(db, actor.club_id) if actor.club_id is not None else None
     role = actor.role.value if actor.role is not None else ""
