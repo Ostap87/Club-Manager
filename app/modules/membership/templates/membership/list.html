@@ -4,6 +4,7 @@
 {% block title %}{{ _("nav.membership") }}{% endblock %}
 {% block heading %}{{ _("nav.membership") }}{% endblock %}
 {% block actions %}
+{% if can_pay_read %}<a class="btn btn-secondary" href="/membership/summary" data-summary-link>{{ icon("chart", "size-4") }}{{ _("membership.summary.link") }}</a>{% endif %}
 {% if can_create %}<a class="btn btn-primary" href="/membership/new">{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
