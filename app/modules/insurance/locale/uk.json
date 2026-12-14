@@ -68,5 +68,6 @@
   "insurance.report.policy": "Страховий поліс",
   "entity.insurance_policy": "Страховий поліс",
   "insurance.sheet.policy": "Страховий поліс",
-  "insurance.sheet.for_tournament": "Страховка на турнір"
+  "insurance.sheet.for_tournament": "Страховка на турнір",
+  "insurance.page.empty_hint": "Страховий поліс додається в профілі спортсмена, на вкладці «Здоров'я й документи»."
 }

@@ -201,5 +201,12 @@
   "competitions.widget.weight": "Вага перед змаганнями",
   "competitions.widget.weight_days": "найближчі {days} днів",
   "competitions.widget.weight_more": "і ще {count}",
-  "competitions.widget.weight_unweighed": "Потрібне зважування: {count}"
+  "competitions.widget.weight_unweighed": "Потрібне зважування: {count}",
+  "competitions.tour.title": "Як створити турнір",
+  "competitions.tour.add.title": "Новий турнір",
+  "competitions.tour.add.text": "Вкажіть назву й дату; місце, федерацію та рівень можна додати пізніше. Турнір з'явиться в списку найближчих.",
+  "competitions.tour.list.title": "Сторінка турніру",
+  "competitions.tour.list.text": "Відкрийте турнір, щоб заявити спортсменів, перевірити вагу перед стартом і після змагань внести результати.",
+  "competitions.tournaments.empty_hint": "Додайте турнір, щоб заявляти на нього спортсменів і вносити результати.",
+  "competitions.results.empty_hint": "Результати вносяться на сторінці турніру або в профілі спортсмена."
 }

@@ -34,11 +34,13 @@ from app.modules.competitions.service import (
     tournament_label,
 )
 from app.modules.competitions.sheet import SHEET
+from app.modules.competitions.tours import TOURS
 
 api_router = APIRouter()
 api_router.include_router(api)
 
 module = ModuleSpec(
+    tours=list(TOURS),
     name="competitions",
     label_key="module.competitions",
     package_dir=Path(__file__).parent,

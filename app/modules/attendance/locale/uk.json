@@ -85,5 +85,13 @@
   "attendance.mark.source_off": "Показати весь клуб",
   "attendance.mark.source_back": "До розкладу",
   "attendance.home.mark": "Відмітити відвідуваність",
-  "attendance.home.today": "Тренувань сьогодні"
+  "attendance.home.today": "Тренувань сьогодні",
+  "attendance.tour.title": "Як відмітити відвідуваність",
+  "attendance.tour.pick.title": "Клуб, дата, дисципліна",
+  "attendance.tour.pick.text": "Оберіть, яке тренування відмічаєте. Якщо в клубі є групи, зручніше відкривати відмітку з розкладу: там буде список саме цієї групи.",
+  "attendance.tour.sheet.title": "Позначте присутніх",
+  "attendance.tour.sheet.text": "Галочка означає, що спортсмен був. «Поважна» ставиться тим, хто пропустив із поважної причини. Не забудьте зберегти.",
+  "attendance.tour.history.title": "Історія тренувань",
+  "attendance.tour.history.text": "Усі записані тренування: можна відкрити будь-яке й виправити відмітки.",
+  "attendance.sessions.empty_hint": "Тренування з'являється тут, щойно для нього збережено відмітки відвідуваності."
 }

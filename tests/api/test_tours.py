@@ -1,0 +1,145 @@
+"""Guided tours and the help dialog: which tour a page offers to whom, that it starts by
+itself once, switching the automatic start off and on, and the hints of empty lists."""
+
+from __future__ import annotations
+
+import re
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.core.i18n import get_translator
+from app.core.tours import all_tours
+from tests.api.conftest_b import club, disable_module
+from tests.api.test_admin import set_level
+from tests.conftest import Seed, page_csrf
+
+
+def _auto(html: str) -> str:
+    found = re.search(r'id="tour" hidden data-tour-auto="([^"]*)"', html)
+    return found.group(1) if found else ""
+
+
+def _offered(html: str) -> list[str]:
+    return re.findall(r'data-tour-start="([^"]+)"', html)
+
+
+def test_every_tour_is_translated_and_well_formed(app: FastAPI) -> None:
+    t = get_translator("uk")
+    tours = all_tours()
+    keys = [tour.key for tour in tours]
+    assert len(keys) == len(set(keys)) and len(keys) >= 6
+    for tour in tours:
+        assert tour.path.startswith("/") and tour.steps, tour.key
+        assert t.has(tour.title_key), tour.title_key
+        for step in tour.steps:
+            assert t.has(step.title_key), step.title_key
+            assert t.has(step.text_key), step.text_key
+            # The texts go into data attributes and are shown as plain text.
+            assert "<" not in t.gettext(step.text_key), step.text_key
+
+
+def test_home_tour_starts_once(admin_client: TestClient) -> None:
+    html = admin_client.get("/").text
+    assert _auto(html) == "home.admin" and _offered(html) == ["home.admin"]
+    # The help button is in the wide top bar and in the narrow one.
+    assert 'id="help-dialog"' in html and html.count("data-help-open aria-") == 2
+    steps = html.split('<ol data-tour="home.admin">')[1].split("</ol>")[0]
+    assert steps.count("<li ") == 8 and 'data-selector="[data-settings-gear]"' in steps
+    assert "Вітаємо в Sport Club Manager" in steps
+
+    # The page reports that the tour was shown: it does not start again, but stays on offer.
+    assert admin_client.post("/tours/seen", data={"key": "home.admin"}).status_code == 204
+    html = admin_client.get("/").text
+    assert _auto(html) == "" and _offered(html) == ["home.admin"]
+    assert admin_client.post("/tours/seen", data={"key": "nope"}).status_code == 404
+    # Another page has its own tour, still unseen.
+    assert _auto(admin_client.get("/athletes").text) == "athletes.list"
+    assert _auto(admin_client.get("/admin/users").text) == "admin.users"
+    # A page without tours: the dialog says so and leads to the welcome tour.
+    page = admin_client.get("/account/password").text
+    assert _offered(page) == [] and 'id="tour"' not in page
+    assert "Для цієї сторінки підказок немає" in page and 'href="/?tour=1"' in page
+
+
+def test_switching_off_and_showing_again(admin_client: TestClient) -> None:
+    token = page_csrf(admin_client, "/")
+    form = {"csrf_token": token, "next": "/athletes?view=table"}
+    off = admin_client.post("/tours/auto", data={**form, "on": "0"}, follow_redirects=False)
+    assert off.status_code == 303 and off.headers["location"] == "/athletes?view=table"
+    html = admin_client.get("/athletes").text
+    assert _auto(html) == "" and _offered(html) == ["athletes.list"]  # still on offer
+    assert "Показувати підказки на нових сторінках" in html
+    on = admin_client.post("/tours/auto", data={**form, "on": "1"}, follow_redirects=False)
+    assert on.status_code == 303
+    assert _auto(admin_client.get("/athletes").text) == "athletes.list"
+
+    admin_client.post("/tours/seen", data={"csrf_token": token, "key": "athletes.list"})
+    assert _auto(admin_client.get("/athletes").text) == ""
+    reset = admin_client.post("/tours/reset", data=form, follow_redirects=False)
+    assert reset.status_code == 303
+    assert _auto(admin_client.get("/athletes").text) == "athletes.list"
+    # The return address is a local path only.
+    away = admin_client.post(
+        "/tours/reset", data={**form, "next": "https://example.com/"}, follow_redirects=False
+    )
+    assert away.headers["location"] == "/"
+
+
+def test_tours_follow_the_role_and_access(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    club(admin_client, "Північ", [seed.coach.id])
+    html = coach_client.get("/").text
+    assert _auto(html) == "home.coach" and _offered(html) == ["home.coach"]
+    steps = html.split('<ol data-tour="home.coach">')[1].split("</ol>")[0]
+    assert "data-settings-gear" not in steps and "/account/password" in steps
+    # What one user saw says nothing about another.
+    token = page_csrf(admin_client, "/")
+    admin_client.post("/tours/seen", data={"csrf_token": token, "key": "home.admin"})
+    assert _auto(coach_client.get("/").text) == "home.coach"
+
+    set_level(admin_client, seed, "attendance", "write")
+    assert _auto(coach_client.get("/attendance").text) == "attendance.mark"
+    set_level(admin_client, seed, "training.group", "read")
+    assert _auto(coach_client.get("/schedule").text) == "groups.schedule"
+    # A page of a module that is switched off has nothing to offer.
+    disable_module(admin_client, "groups")
+    assert admin_client.get("/schedule").status_code == 404
+
+
+def test_automatic_start_can_be_switched_off_for_the_installation(
+    admin_client: TestClient, settings: Settings
+) -> None:
+    settings.tours_auto = False
+    html = admin_client.get("/").text
+    assert _auto(html) == "" and _offered(html) == ["home.admin"]
+
+
+def test_empty_lists_say_what_to_do(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    def actions(client: TestClient, url: str) -> str:
+        html = client.get(url).text
+        if "data-empty-actions" not in html:
+            return ""
+        start = html.index("data-empty-actions")
+        return html[max(0, start - 300) : start + 600]
+
+    both = actions(admin_client, "/athletes")
+    assert 'href="/athletes/new"' in both and 'href="/athletes/import"' in both
+    assert actions(admin_client, "/athletes?q=nobody") == ""  # a search that found nothing
+    assert 'href="#new-t"' in actions(admin_client, "/tournaments")
+    assert 'href="/attendance"' in actions(admin_client, "/attendance/sessions")
+    assert 'href="/membership/new"' in actions(admin_client, "/membership")
+    assert 'href="/medical/new"' in actions(admin_client, "/medical")
+    assert "на вкладці" in admin_client.get("/insurance").text
+    assert "на сторінці турніру" in admin_client.get("/results").text
+    # Somebody who may only read gets the explanation without the button.
+    club(admin_client, "Північ", [seed.coach.id])
+    for resource in ("athlete.core", "tournament", "membership", "medical"):
+        set_level(admin_client, seed, resource, "read")
+    for url in ("/athletes", "/tournaments", "/membership", "/medical"):
+        assert coach_client.get(url).status_code == 200
+        assert actions(coach_client, url) == "", url

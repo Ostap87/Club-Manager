@@ -125,7 +125,7 @@
   "athletes.list.count.one": "{n} спортсмен",
   "athletes.list.count.few": "{n} спортсмени",
   "athletes.list.count.many": "{n} спортсменів",
-  "athletes.list.empty": "Спортсменів ще немає. Додайте першого!",
+  "athletes.list.empty": "Спортсменів ще немає",
   "athletes.list.empty_filtered": "Нікого не знайдено. Спробуйте змінити фільтри.",
   "athletes.profile.deleted_notice": "Запис у кошику з {when}.",
   "athletes.profile.since": "у клубі з {date}",
@@ -460,5 +460,15 @@
   "athletes.invite.clubs": "Клуби тренера",
   "athletes.invite.clubs_hint": "Тренер бачитиме спортсменів лише вибраних клубів. Змінити це можна в налаштуваннях, у розділі «Клуби».",
   "athletes.home.new": "Додати спортсмена",
-  "athletes.home.birthdays": "День народження сьогодні"
+  "athletes.home.birthdays": "День народження сьогодні",
+  "athletes.tour.title": "Як додати спортсмена",
+  "athletes.tour.add.title": "Додати спортсмена",
+  "athletes.tour.add.text": "Досить прізвища, імені та дати народження. Фото, контакти, документи й клуб можна дописати пізніше в профілі.",
+  "athletes.tour.import.title": "Список уже є в таблиці?",
+  "athletes.tour.import.text": "Збережіть його з Excel як CSV і завантажте тут: програма покаже, кого додасть, ще до імпорту.",
+  "athletes.tour.find.title": "Пошук і фільтри",
+  "athletes.tour.find.text": "Шукайте за прізвищем або відберіть за клубом, дисципліною, віком чи статусом. Список оновлюється одразу.",
+  "athletes.tour.open.title": "Профіль спортсмена",
+  "athletes.tour.open.text": "Натисніть на спортсмена, щоб відкрити профіль: контакти, документи, пояси, результати, відвідуваність, абонементи.",
+  "athletes.list.empty_hint": "Внесіть спортсмена вручну або завантажте готовий список із таблиці (CSV)."
 }

@@ -5,8 +5,10 @@ from pathlib import Path
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.modules.dashboard import widgets
 from app.modules.dashboard.router import api, web
+from app.modules.dashboard.tours import TOURS
 
 module = ModuleSpec(
+    tours=list(TOURS),
     name="dashboard",
     label_key="module.dashboard",
     package_dir=Path(__file__).parent,

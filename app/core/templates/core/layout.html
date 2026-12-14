@@ -7,6 +7,7 @@
   {{ icon(item.icon) }}{% if item.count %}<span class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white tabular-nums" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
 </a>
 {% endfor %}
+{% if actor %}<button type="button" class="btn-icon" data-help-open aria-haspopup="dialog" aria-label="{{ _('help.title') }}" title="{{ _('help.title') }}">{{ icon("help") }}</button>{% endif %}
 {% if gear %}
 <a href="{{ gear.href }}" class="btn-icon{% if gear.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ gear.label }}" title="{{ gear.label }}" data-settings-gear{% if gear.active %} aria-current="page"{% endif %}>{{ icon(gear.icon) }}</a>
 {% endif %}
@@ -98,7 +99,7 @@
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {# Desktop: notifications and the settings gear in the top right corner. #}
-      {% if topbar or gear or qs_button %}
+      {% if actor or topbar or gear or qs_button %}
       <div class="-mt-2 mb-2 hidden items-center gap-1 lg:flex" data-topbar-row data-no-print>
         {{ qs_button }}
         <div class="ml-auto flex items-center gap-1">{{ topbar_items() }}</div>
@@ -121,4 +122,5 @@
   </main>
 </div>
 {% if qs_button %}{{ quick_search("dialog") }}{% endif %}
+{% if actor %}{% include "core/partials/_help.html" %}{% endif %}
 {% endblock %}

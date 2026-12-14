@@ -68,6 +68,9 @@
   </table>
 </div>
 {% else %}
-<div class="card empty-state">{{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p></div>
+<div class="card empty-state">
+  {{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p><p class="text-sm">{{ _("attendance.sessions.empty_hint") }}</p>
+  <a class="btn btn-primary mt-2" href="/attendance" data-empty-actions>{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
+</div>
 {% endif %}
 {% endblock %}

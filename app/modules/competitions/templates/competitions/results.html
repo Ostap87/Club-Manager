@@ -76,7 +76,7 @@
     </tbody>
   </table>
   {% else %}
-  <div class="empty-state">{{ icon("trophy") }}<p>{{ _("competitions.results.empty") }}</p></div>
+  <div class="empty-state">{{ icon("trophy") }}<p>{{ _("competitions.results.empty") }}</p><p class="text-sm">{{ _("competitions.results.empty_hint") }}</p></div>
   {% endif %}
 </section>
 {% endblock %}

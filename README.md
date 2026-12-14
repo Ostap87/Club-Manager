@@ -81,6 +81,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   administrator edits it (and renames the club there).
 - **Interface settings:** the administrator hides menu sections, widgets, filters and
   tabs for all coaches or for one coach (below).
+- **Hints:** short guided tours of the main pages for a new user (skippable, per role)
+  and a "?" button that shows them again; empty lists say what to do next.
 
 Planned: Phase 2 (see [Phase 2](#phase-2-extension-points)).
 
@@ -141,6 +143,15 @@ membership) and what matters today: the trainings on the schedule, trainings rec
 injuries and restrictions, birthdays, tournaments within a week, athletes above their weight class. Everything
 follows the user's permissions and member clubs. Below are a handful of blocks;
 "Налаштувати головну" lets each user choose their own set.
+
+The first time a user opens the home page, the athletes, the tournaments, attendance,
+the schedule or (an administrator) the users page, a short tour points at what is where:
+a ring around the element and a card with a few sentences, "Далі" / "Назад", and
+"Пропустити" or Esc at any step. Each role gets the steps for what it has on the page. A
+tour starts by itself once; the "?" button in the top bar starts the tours of the
+current page again, leads to the welcome tour, switches the automatic start off for the
+user ("Не показувати підказки автоматично") or shows everything again.
+`SCM_TOURS_AUTO=false` switches the automatic start off for the installation.
 
 ## Deployment
 

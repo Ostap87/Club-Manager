@@ -73,6 +73,9 @@
   </table>
 </div>
 {% else %}
-<div class="card empty-state">{{ icon("wallet") }}<p>{{ _("membership.empty") }}</p></div>
+<div class="card empty-state">
+  {{ icon("wallet") }}<p>{{ _("membership.empty") }}</p><p class="text-sm">{{ _("membership.empty_hint") }}</p>
+  {% if can_create %}<a class="btn btn-primary mt-2" href="/membership/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
+</div>
 {% endif %}
 {% endblock %}

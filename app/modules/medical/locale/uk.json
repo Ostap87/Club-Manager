@@ -71,5 +71,6 @@
   "medical.error.too_long": "Задовге значення.",
   "medical.sheet.until": "дійсна до {date}",
   "medical.sheet.warning": "Увага",
-  "medical.sheet.expires_before": "Довідка закінчується до кінця турніру"
+  "medical.sheet.expires_before": "Довідка закінчується до кінця турніру",
+  "medical.empty_hint": "Внесіть довідку спортсмена, і програма попередить, коли її строк добігатиме кінця."
 }

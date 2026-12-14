@@ -57,6 +57,9 @@
   </table>
 </div>
 {% else %}
-<div class="card empty-state">{{ icon("heart") }}<p>{{ _("medical.empty") }}</p></div>
+<div class="card empty-state">
+  {{ icon("heart") }}<p>{{ _("medical.empty") }}</p><p class="text-sm">{{ _("medical.empty_hint") }}</p>
+  {% if can_create %}<a class="btn btn-primary mt-2" href="/medical/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("medical.new") }}</a>{% endif %}
+</div>
 {% endif %}
 {% endblock %}

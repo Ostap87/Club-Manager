@@ -17,10 +17,12 @@ from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
 from app.modules.attendance.service import ATTENDANCE, trainings_since
+from app.modules.attendance.tours import TOURS
 
 __all__ = ["AttendanceRecorded", "module"]
 
 module = ModuleSpec(
+    tours=list(TOURS),
     name="attendance",
     label_key="module.attendance",
     package_dir=Path(__file__).parent,

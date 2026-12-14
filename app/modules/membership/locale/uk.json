@@ -144,5 +144,6 @@
   "membership.error.method": "Невідомий спосіб оплати.",
   "membership.error.deleted": "Абонемент видалено.",
   "membership.ui.plan_filter": "Фільтр за тарифом",
-  "membership.home.new": "Новий абонемент"
+  "membership.home.new": "Новий абонемент",
+  "membership.empty_hint": "Абонемент оформлюється спортсмену за одним із тарифів; оплати записуються до нього."
 }

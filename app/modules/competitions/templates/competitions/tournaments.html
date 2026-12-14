@@ -38,7 +38,10 @@
   <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
   <div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
     {% for t in upcoming %}{{ row(t, false) }}{% else %}
-    <div class="empty-state">{{ icon("calendar") }}<p>{{ _("competitions.tournaments.empty_upcoming") }}</p></div>
+    <div class="empty-state">
+      {{ icon("calendar") }}<p>{{ _("competitions.tournaments.empty_upcoming") }}</p>
+      {% if can_write %}<p class="text-sm">{{ _("competitions.tournaments.empty_hint") }}</p><a href="#new-t" class="btn btn-primary mt-2" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
+    </div>
     {% endfor %}
   </div>
 </section>
