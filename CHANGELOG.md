@@ -8,6 +8,16 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Video lessons (module `lessons`): links to videos on YouTube or Google Drive, in
+  sections, for all cabinets, a member club or a training group (`/lessons`). Only https
+  links to an exact list of YouTube and Google hosts are accepted and kept in a canonical
+  form; they open in a new tab, nothing is embedded and the Content Security Policy is
+  unchanged. "Додати кілька" adds many lessons from lines `Назва | посилання | розділ`
+  after a preview. The cabinet page `/my/lessons` and a card on `/my` show the lessons of
+  the chosen athlete; a person marks a lesson as watched (per account and athlete), the
+  staff sees the count only. New permission resource `lesson` (read / write), tables
+  `lesson`, `lesson_section`, `lesson_view`, API `/api/v1/lessons/...`,
+  `/api/v1/lesson-sections` and `/api/v1/my/athletes/{id}/lessons`.
 - Trash for administrators ("Налаштування → Система → Кошик", `/admin/trash`): the
   deleted records of the modules in one list (what it is, when and by whom it was
   deleted) with a "Відновити" button, a filter by kind and the number of records of every

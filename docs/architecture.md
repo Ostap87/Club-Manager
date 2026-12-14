@@ -312,6 +312,13 @@ guarded import, so messages does not depend on groups. `MessageSent` (ids only) 
 notifications module tell the staff who may read the thread; the text never leaves the
 application, and the audit trail excludes the body.
 
+Video lessons (`lessons`) keep a link, never a file: `app/modules/lessons/links.py`
+accepts https links to an exact list of YouTube and Google hosts and stores a canonical
+form. The audience (`all`, `club`, `group`) repeats the approach of the announcements
+(the group audience through a guarded import while groups are on) without importing
+messages. "Watched" is a row per account, athlete and lesson (`lesson_view`), so the
+staff's count is one query; the staff never gets the names.
+
 ### Edits from the cabinet
 
 An athlete's account writes nothing. `athletes.selfedit` cleans the submitted fields and
