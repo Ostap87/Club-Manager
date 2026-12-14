@@ -1,0 +1,84 @@
+"""Training groups: who trains together ("Kids 7-10") and when (weekly slots). Nothing
+here is deleted by a coach: an athlete leaves a group (``left_on``), a slot ends
+(``ended_on``), a group is switched off (``is_active``)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import Boolean, Date, ForeignKey, Index, SmallInteger, String, Text, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base, BusinessModel
+
+
+class TrainingGroup(BusinessModel, Base):
+    __tablename__ = "training_group"
+
+    # Not indexed: a club has a handful of groups, and the generated index name would
+    # be the one of training_group_member.club_id.
+    member_club_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    discipline_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("discipline.id", ondelete="SET NULL"), nullable=True
+    )
+    # The coach who leads the group; shown in the schedule and used for "my groups".
+    coach_user_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    color: Mapped[str] = mapped_column(String(16), default="sky")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class TrainingGroupMember(BusinessModel, Base):
+    """An athlete in a group from ``joined_on`` until ``left_on``."""
+
+    __tablename__ = "training_group_member"
+    __table_args__ = (
+        Index(
+            "ux_training_group_member_live",
+            "group_id",
+            "athlete_id",
+            unique=True,
+            sqlite_where=text("left_on IS NULL AND deleted_at IS NULL"),
+            postgresql_where=text("left_on IS NULL AND deleted_at IS NULL"),
+        ),
+    )
+
+    group_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("training_group.id", ondelete="CASCADE"), index=True
+    )
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+    joined_on: Mapped[date] = mapped_column(Date)
+    left_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class TrainingSlot(BusinessModel, Base):
+    """One weekly training of a group: weekday 1 (Monday) to 7, "HH:MM" to "HH:MM"."""
+
+    __tablename__ = "training_slot"
+
+    group_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("training_group.id", ondelete="CASCADE"), index=True
+    )
+    weekday: Mapped[int] = mapped_column(SmallInteger)
+    # Times are kept as "HH:MM" text: portable, sortable and readable in the audit log.
+    starts_at: Mapped[str] = mapped_column(String(5))
+    ends_at: Mapped[str] = mapped_column(String(5))
+    place: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # The slot is on the schedule from ``started_on`` to ``ended_on`` (None: still is).
+    started_on: Mapped[date] = mapped_column(Date)
+    ended_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    def live_on(self, day: date) -> bool:
+        """On the schedule that day."""
+        return self.started_on <= day and (self.ended_on is None or self.ended_on >= day)
+
+    def current(self, today: date) -> bool:
+        """Not taken off the schedule (it may start later)."""
+        return self.ended_on is None or self.ended_on >= today

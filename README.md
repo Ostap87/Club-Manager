@@ -71,6 +71,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   and broadcasts; a mail client for work mailboxes (below).
 - **Storage and cloud copies:** disk space monitor and an additional encrypted copy of
   files and backups in Google Drive (below).
+- **Groups and schedule:** training groups ("Діти 7–10") with their athletes, coach and
+  weekly hours; the week view opens the attendance sheet with the list of that group.
 - **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
   shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
@@ -134,8 +136,8 @@ next to an entry pins it to the top of the menu.
 
 The home page ("Сьогодні") opens with who is signed in (the photo and coach card of the
 profile), shortcuts for what the user may do (mark attendance, add an athlete, a new
-membership) and what matters today: trainings recorded, injuries and restrictions,
-birthdays, tournaments within a week, athletes above their weight class. Everything
+membership) and what matters today: the trainings on the schedule, trainings recorded,
+injuries and restrictions, birthdays, tournaments within a week, athletes above their weight class. Everything
 follows the user's permissions and member clubs. Below are a handful of blocks;
 "Налаштувати головну" lets each user choose their own set.
 
@@ -366,6 +368,37 @@ edit); access can be revoked at any time. Permission resource: `helper` (coaches
 at `none`; an admin grants `read`/`write` in the matrix). CSV export of your own list;
 API: `/api/v1/helpers`, `/api/v1/helpers/shares`. Details:
 [docs/helpers.md](docs/helpers.md).
+
+## Groups and schedule
+
+"Розклад" (`/schedule`) shows the week: every day with its trainings in time order, the
+group, the place, the coach and how many athletes train in it. Today's and past
+trainings have "Відмітити": it opens the attendance sheet with the athletes of that
+group only (whatever disciplines they are tagged with) and records the session with the
+group's discipline and start time, so two groups at the same hour keep separate sheets.
+A marked training shows the number of those present. A coach who leads groups can limit
+the week to "Лише мої групи"; the home page lists today's trainings.
+
+"Групи" (`/schedule/groups`) is where a group is made: a name, the member club, an optional
+discipline, the coach who leads it and a colour. On the group's page athletes of that
+club are added (with a search over the list) or taken out, and weekly hours are added
+(day, start, end, place, and "Діє з": the first day on the schedule, today unless an
+earlier date is given to mark trainings that already took place). Nothing is deleted:
+an athlete leaves the group and stays on the sheets of the trainings before that day, a
+training is taken off the schedule from today on (past weeks keep it), a group that no
+longer meets is switched off and its attendance records stay. An athlete who moves to
+another member club is no longer counted in the group. The athlete profile lists the groups
+the athlete trains in.
+
+Permission resource `training.group` (none / read / write; nothing to propose): a coach
+sees the groups of the member clubs they are assigned to. Marking still needs the
+attendance level. Module `groups`; API: `/api/v1/groups`, `/api/v1/groups/{id}`,
+`/api/v1/groups/{id}/members`, `/api/v1/groups/{id}/slots`, `/api/v1/schedule`;
+attendance takes `source=group:<id>` in `POST /api/v1/attendance/sessions` and
+`GET /api/v1/attendance/roster` (the group then decides the member club and the
+discipline). A recorded group session opened by somebody who cannot read the group
+(the module is switched off or hidden, no access to groups) lists only the people
+already marked.
 
 ## Injuries and restrictions
 

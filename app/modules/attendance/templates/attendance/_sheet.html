@@ -16,10 +16,13 @@
   <input type="hidden" name="member_club_id" value="{{ club_id }}">
   <input type="hidden" name="held_on" value="{{ day.isoformat() }}">
   <input type="hidden" name="discipline_id" value="{{ discipline_id }}">
+  <input type="hidden" name="start_time" value="{{ start_time }}">
+  <input type="hidden" name="source" value="{{ source }}">
   {% if existing %}<input type="hidden" name="session_id" value="{{ existing.id }}">{% endif %}
 
   <div class="flex flex-wrap items-center gap-3 border-b border-black/5 p-4 dark:border-white/8">
     <span class="badge badge-accent tabular-nums" aria-live="polite">{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
+    {% if source_label %}<span class="chip chip-{{ source_color }}" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
     {% if existing %}
     <a class="chip chip-muted hover:opacity-80" href="/attendance/sessions/{{ existing.id }}">{{ icon("history", "size-3.5") }}{{ _("attendance.mark.reopened") }}</a>
     {% endif %}

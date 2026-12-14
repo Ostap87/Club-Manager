@@ -26,15 +26,18 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import ChangeRequest
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
+from app.core.ui import module_hidden
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DisciplineService, MemberClubService
 from app.modules.attendance.events import AttendanceRecorded
+from app.modules.attendance.extensions import ROSTER_SOURCE, Roster, RosterSource
 from app.modules.attendance.models import AttendanceMark, AttendanceSession, MarkStatus
 
 ATTENDANCE = "attendance"
@@ -238,32 +241,83 @@ class AttendanceService:
         held_on: date,
         discipline_id: str | None,
         start_time: time | None = None,
+        source: str | None = None,
     ) -> AttendanceSession | None:
+        """The session of this training. A group's training (``source``) is its own
+        session, so two groups at the same hour do not share one sheet; it is found by
+        the group, its club, the date and the hour, whatever discipline the group has
+        now."""
         stmt = self.repo.query().where(
-            AttendanceSession.member_club_id == member_club_id,
             AttendanceSession.held_on == held_on,
-            AttendanceSession.discipline_id.is_(None)
-            if not discipline_id
-            else AttendanceSession.discipline_id == discipline_id,
             AttendanceSession.start_time.is_(None)
             if start_time is None
             else AttendanceSession.start_time == start_time,
         )
+        if source:
+            stmt = stmt.where(
+                AttendanceSession.source == source,
+                AttendanceSession.member_club_id == member_club_id,
+            )
+        else:
+            stmt = stmt.where(
+                AttendanceSession.source.is_(None),
+                AttendanceSession.member_club_id == member_club_id,
+                AttendanceSession.discipline_id.is_(None)
+                if not discipline_id
+                else AttendanceSession.discipline_id == discipline_id,
+            )
         found: AttendanceSession | None = self.session.scalars(stmt.limit(1)).first()  # type: ignore[assignment]
         return found
 
+    def source_roster(self, source: str | None, day: date | None = None) -> Roster | None:
+        """The roster of ``<key>:<value>`` on ``day`` (default: today) from a module that
+        is enabled and not hidden from the viewer, when the viewer may use it (a
+        training group of their member clubs)."""
+        key, _, value = (source or "").partition(":")
+        if not key or not value or len(source or "") > 64:
+            return None
+        actor = self.ctx.actor
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        for module, item in registry.extensions(ROSTER_SOURCE):
+            if (
+                isinstance(item, RosterSource)
+                and item.key == key
+                and access.is_enabled(module, actor.role)
+                and not module_hidden(self.session, actor, module)
+            ):
+                roster = item.resolve(self.session, self.ctx, value, day or date.today())
+                if roster is not None and roster.member_club_id in {c.id for c in self.clubs()}:
+                    return roster
+        return None
+
+    @staticmethod
+    def only_of(source: str | None, listed: Roster | None) -> Sequence[str] | None:
+        """Who the sheet is limited to. A session of a group whose list cannot be read
+        now (the module is off, the viewer has no access to groups) keeps to the people
+        already marked: it must not grow to the whole club."""
+        if listed is not None:
+            return listed.athlete_ids
+        return [] if source else None
+
     def roster(
-        self, member_club_id: str, discipline_id: str | None, existing: AttendanceSession | None
+        self,
+        member_club_id: str,
+        discipline_id: str | None,
+        existing: AttendanceSession | None,
+        only: Sequence[str] | None = None,
     ) -> list[Athlete]:
         """Active athletes of the club (training the discipline) plus anyone already
-        marked in the session, in the coach scope."""
+        marked in the session, in the coach scope. ``only``: the sheet is for these
+        athletes (a training group), whatever disciplines they are tagged with."""
         stmt = select(Athlete).where(
             Athlete.club_id == self.ctx.club_id,
             Athlete.deleted_at.is_(None),
             Athlete.status == AthleteStatus.ACTIVE.value,
             Athlete.member_club_id == member_club_id,
         )
-        if discipline_id:
+        if only is not None:
+            stmt = stmt.where(Athlete.id.in_(list(only)))
+        elif discipline_id:
             stmt = stmt.where(
                 Athlete.id.in_(select(ad.c.athlete_id).where(ad.c.discipline_id == discipline_id))
             )
@@ -287,23 +341,33 @@ class AttendanceService:
         """Validate a JSON-safe payload. Returns the normalised payload."""
         errors: dict[str, str] = {}
         club_id = str(raw.get("member_club_id") or (existing.member_club_id if existing else ""))
-        if club_id not in {c.id for c in self.clubs()}:
-            errors["member_club_id"] = "attendance.error.club"
         held_on = parse_date(raw.get("held_on")) or (existing.held_on if existing else None)
         if held_on is None:
             errors["held_on"] = "attendance.error.date"
         elif held_on > today:
             errors["held_on"] = "attendance.error.future"
+        source: str | None
         if existing is not None:
             discipline_id = existing.discipline_id
             start = existing.start_time
+            source = existing.source
+            listed = self.source_roster(source, existing.held_on)
         else:
             discipline_id = str(raw.get("discipline_id") or "") or None
             start = parse_time(raw.get("start_time"))
             if raw.get("start_time") and start is None:
                 errors["start_time"] = "attendance.error.time"
+            source = str(raw.get("source") or "") or None
+            listed = self.source_roster(source, held_on)
+            if source and listed is None:
+                errors["source"] = "attendance.error.source"
+            elif listed is not None:  # the group decides the club and the discipline
+                club_id, discipline_id = listed.member_club_id, listed.discipline_id
+        if club_id not in {c.id for c in self.clubs()}:
+            errors["member_club_id"] = "attendance.error.club"
         if (
             existing is None
+            and listed is None  # a group keeps its discipline even when it is switched off
             and discipline_id
             and discipline_id not in {d.id for d in self.disciplines()}
         ):
@@ -318,7 +382,8 @@ class AttendanceService:
             marks_raw = {}
         if errors:
             raise ValidationFailed(errors)
-        allowed = {a.id for a in self.roster(club_id, discipline_id, existing)}
+        only = self.only_of(source, listed)
+        allowed = {a.id for a in self.roster(club_id, discipline_id, existing, only)}
         marks: dict[str, str] = {}
         for aid, status in marks_raw.items():
             if str(status) not in STATUSES:
@@ -332,6 +397,7 @@ class AttendanceService:
             "held_on": held_on.isoformat(),
             "discipline_id": discipline_id,
             "start_time": start.strftime("%H:%M") if start else None,
+            "source": source,
             "note": note,
             "marks": marks,
         }
@@ -359,6 +425,7 @@ class AttendanceService:
                 date.fromisoformat(probe["held_on"]),
                 probe["discipline_id"],
                 parse_time(probe["start_time"]),
+                probe["source"],
             )
             if existing is not None:
                 decision = self.decision(existing)
@@ -393,6 +460,7 @@ class AttendanceService:
                 start_time=parse_time(data.get("start_time")),
                 coach_user_id=self.ctx.actor.user_id,
                 note=data.get("note"),
+                source=data.get("source"),
             )
             self.repo.add(s)
             self.session.flush()
@@ -502,6 +570,7 @@ def snapshot(s: AttendanceSession | None) -> dict[str, Any]:
         "held_on": s.held_on.isoformat(),
         "discipline_id": s.discipline_id,
         "start_time": s.start_time.strftime("%H:%M") if s.start_time else None,
+        "source": s.source,
         "note": s.note,
         "marks": {m.athlete_id: m.status for m in s.marks},
     }

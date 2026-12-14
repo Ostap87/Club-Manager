@@ -1,0 +1,553 @@
+"""Training groups and the weekly schedule: visibility, validation and the week view.
+
+Visibility: an administrator sees every group; a coach sees the groups of the member
+clubs they are assigned to. Writing needs the "write" level of ``training.group``; there
+is nothing to propose here. Nothing is deleted: an athlete leaves a group, a slot ends,
+a group is switched off.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, time, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.models import User, UserClub
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.permissions import Decision, Role
+from app.core.rbac.service import PermissionService
+from app.core.tenancy import NotFound, TenantRepository
+from app.core.ui import blocked_path
+from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
+from app.modules.athletes.queries import scoped
+from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
+from app.modules.attendance.extensions import Roster
+from app.modules.attendance.models import AttendanceSession
+from app.modules.attendance.service import ATTENDANCE, counts_by_session
+from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSlot
+
+GROUP = "training.group"
+SOURCE_KEY = "group"  # "group:<id>" names a group's roster on the attendance sheet
+WEEKDAYS = (1, 2, 3, 4, 5, 6, 7)
+COLORS = DISCIPLINE_COLORS
+NAME_MAX, PLACE_MAX, NOTE_MAX = 120, 120, 2000
+OPTIONAL = ("discipline_id", "coach_user_id", "note")  # "" clears them
+
+
+class _GroupRepo(TenantRepository[TrainingGroup]):
+    model = TrainingGroup
+
+
+class _MemberRepo(TenantRepository[TrainingGroupMember]):
+    model = TrainingGroupMember
+
+
+class _SlotRepo(TenantRepository[TrainingSlot]):
+    model = TrainingSlot
+
+
+def source_of(group_id: str) -> str:
+    return f"{SOURCE_KEY}:{group_id}"
+
+
+def parse_hhmm(raw: Any) -> str | None:
+    """ "18:00" (also "18:00:00" or "9:30") as "HH:MM"; None when it is not a time."""
+    text = str(raw or "").strip()
+    if len(text) == 4 and text[1] == ":":
+        text = "0" + text
+    if len(text) < 5:
+        return None
+    try:
+        return time.fromisoformat(text).strftime("%H:%M")
+    except ValueError:
+        return None
+
+
+def monday_of(day: date) -> date:
+    return day - timedelta(days=day.isoweekday() - 1)
+
+
+def sheet_href(group_id: str, day: date, starts_at: str) -> str:
+    query = urlencode({"source": source_of(group_id), "date": day.isoformat(), "time": starts_at})
+    return f"/attendance?{query}"
+
+
+@dataclass(frozen=True)
+class AttendanceAccess:
+    read: bool = False  # may see who was marked
+    mark: bool = False  # may open the marking sheet (write or propose)
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One training on one day of the week view."""
+
+    slot: TrainingSlot
+    group: TrainingGroup
+    day: date
+    members: int
+    session_id: str | None = None
+    present: int | None = None
+    href: str | None = None  # the marking sheet or the recorded session
+
+
+@dataclass
+class Day:
+    day: date
+    cells: list[Cell] = field(default_factory=list)
+
+
+def slot_summary(slots: Iterable[TrainingSlot]) -> list[tuple[tuple[int, ...], str, str]]:
+    """Slots as "Mon, Wed, Fri 18:00-19:30": (weekdays, start, end), earliest day first."""
+    by_time: dict[tuple[str, str], list[int]] = {}
+    for s in slots:
+        by_time.setdefault((s.starts_at, s.ends_at), []).append(s.weekday)
+    rows = [(tuple(sorted(set(days))), start, end) for (start, end), days in by_time.items()]
+    return sorted(rows, key=lambda r: (r[0][0], r[1]))
+
+
+class GroupService:
+    def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms
+        self.repo = _GroupRepo(session, ctx)
+        self.member_repo = _MemberRepo(session, ctx)
+        self.slot_repo = _SlotRepo(session, ctx)
+
+    # ---- reference data -----------------------------------------------------------------
+
+    def clubs(self) -> Sequence[MemberClub]:
+        return MemberClubService(self.session, self.ctx).visible()
+
+    def disciplines(self) -> Sequence[Discipline]:
+        return DisciplineService(self.session, self.ctx).list(active_only=True)
+
+    def coaches(self) -> list[User]:
+        """Coaches and administrators of the club: whoever may lead a group."""
+        stmt = (
+            select(User)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.ctx.club_id,
+                UserClub.role.in_((Role.COACH.value, Role.ADMIN.value)),
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+            .order_by(User.display_name)
+        )
+        return list(self.session.scalars(stmt))
+
+    def discipline_choices(self, group: TrainingGroup | None) -> list[Discipline]:
+        """Active disciplines plus the group's own one when it was switched off."""
+        items = list(self.disciplines())
+        if group is not None and group.discipline_id not in {d.id for d in items}:
+            own = self.session.get(Discipline, group.discipline_id or "")
+            if own is not None and own.club_id == self.ctx.club_id:
+                items.append(own)
+        return items
+
+    def coach_choices(self, group: TrainingGroup | None) -> list[User]:
+        """Who may lead a group plus the group's coach when that account is switched off."""
+        items = self.coaches()
+        if group is not None and group.coach_user_id not in {u.id for u in items}:
+            own = self.session.get(User, group.coach_user_id or "")
+            if own is not None:
+                items.append(own)
+        return items
+
+    def can_write(self) -> bool:
+        return self.perms.can(f"{GROUP}.update")
+
+    def attendance_access(self) -> AttendanceAccess:
+        """What the viewer may do with attendance: the schedule links to the marking
+        sheet only for those who can use it."""
+        actor = self.ctx.actor
+        enabled = ModuleAccess(self.session, self.ctx.club_id).is_enabled("attendance", actor.role)
+        if not enabled or blocked_path(self.session, actor, "/attendance"):
+            return AttendanceAccess()
+        return AttendanceAccess(
+            read=self.perms.can(f"{ATTENDANCE}.read"),
+            mark=self.perms.decision(f"{ATTENDANCE}.create") != Decision.DENY,
+        )
+
+    # ---- groups -------------------------------------------------------------------------
+
+    def groups(
+        self, *, member_club_id: str = "", mine: bool = False, include_inactive: bool = False
+    ) -> list[TrainingGroup]:
+        club_ids = [c.id for c in self.clubs()]
+        if member_club_id:
+            club_ids = [c for c in club_ids if c == member_club_id]
+        if not club_ids:
+            return []
+        stmt = self.repo.query().where(TrainingGroup.member_club_id.in_(club_ids))
+        if not include_inactive:
+            stmt = stmt.where(TrainingGroup.is_active.is_(True))
+        if mine:
+            stmt = stmt.where(TrainingGroup.coach_user_id == self.ctx.actor.user_id)
+        return list(self.repo.list(stmt.order_by(TrainingGroup.name)))
+
+    def leads_any(self) -> bool:
+        """Does the viewer lead a group? Then "today" is about their own groups."""
+        if not self.ctx.actor.user_id:
+            return False
+        return bool(self.groups(mine=True))
+
+    def get(self, group_id: str) -> TrainingGroup:
+        group = self.repo.get(group_id)
+        if group.member_club_id not in {c.id for c in self.clubs()}:
+            raise NotFound(f"TrainingGroup {group_id}")
+        return group
+
+    def _clean(self, raw: Mapping[str, Any], existing: TrainingGroup | None) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+
+        def value(key: str, default: Any = None) -> Any:
+            """What is sent; a key left out keeps the current value."""
+            if key in raw and (raw[key] is not None or key in OPTIONAL):
+                return raw[key]
+            return getattr(existing, key) if existing is not None else default
+
+        name = " ".join(str(value("name") or "").split())
+        if not name:
+            errors["name"] = "groups.error.name"
+        elif len(name) > NAME_MAX:
+            errors["name"] = "groups.error.name_long"
+        club_id = str(value("member_club_id") or "")
+        if club_id not in {c.id for c in self.clubs()}:
+            errors["member_club_id"] = "groups.error.club"
+        elif "name" not in errors:
+            # Compared in Python: SQLite lowers ASCII letters only.
+            others = self.repo.list(
+                self.repo.query().where(TrainingGroup.member_club_id == club_id)
+            )
+            if any(
+                g.name.casefold() == name.casefold() and (existing is None or g.id != existing.id)
+                for g in others
+            ):
+                errors["name"] = "groups.error.name_taken"
+        discipline_id = str(value("discipline_id") or "")
+        known = {d.id for d in self.disciplines()}
+        if existing is not None and existing.discipline_id:
+            known.add(existing.discipline_id)
+        if discipline_id and discipline_id not in known:
+            errors["discipline_id"] = "groups.error.discipline"
+        coach_id = str(value("coach_user_id") or "")
+        keeps_coach = existing is not None and existing.coach_user_id == coach_id
+        if coach_id and not keeps_coach and coach_id not in {u.id for u in self.coaches()}:
+            errors["coach_user_id"] = "groups.error.coach"
+        color = str(value("color", "sky") or "sky")
+        if color not in COLORS:
+            errors["color"] = "groups.error.color"
+        note = str(value("note") or "").strip()
+        if len(note) > NOTE_MAX:
+            errors["note"] = "groups.error.note_long"
+        active = value("is_active", True)
+        if isinstance(active, str):
+            active = active.lower() in ("1", "true", "on", "yes")
+        if errors:
+            raise ValidationFailed(errors)
+        return {
+            "name": name,
+            "member_club_id": club_id,
+            "discipline_id": discipline_id or None,
+            "coach_user_id": coach_id or None,
+            "color": color,
+            "note": note or None,
+            "is_active": bool(active),
+        }
+
+    def create(self, raw: Mapping[str, Any]) -> TrainingGroup:
+        self.perms.require(f"{GROUP}.create")
+        data = self._clean(raw, None)
+        group = self.repo.add(TrainingGroup(**data))
+        self.session.flush()
+        return group
+
+    def update(self, group: TrainingGroup, raw: Mapping[str, Any], today: date) -> TrainingGroup:
+        self.perms.require(f"{GROUP}.update")
+        data = self._clean(raw, group)
+        if data["member_club_id"] != group.member_club_id:
+            # The members belong to the old club; they would vanish from the sheet.
+            if self.session.execute(self._member_rows([group.id]).limit(1)).first():
+                raise ValidationFailed({"member_club_id": "groups.error.club_has_members"})
+            # Rows of people who left the old club must not come alive in the new one.
+            for stale in self.member_repo.list(
+                self._live_members().where(TrainingGroupMember.group_id == group.id)
+            ):
+                self.member_repo.update(stale, {"left_on": today})
+        return self.repo.update(group, data)
+
+    # ---- members ------------------------------------------------------------------------
+
+    def _live_members(self) -> Any:
+        return self.member_repo.query().where(TrainingGroupMember.left_on.is_(None))
+
+    def _member_rows(self, group_ids: Sequence[str], *columns: Any) -> Any:
+        """Current members whose athlete is still in the database and in the club."""
+        return (
+            select(*(columns or (TrainingGroupMember, Athlete)))
+            .join(Athlete, Athlete.id == TrainingGroupMember.athlete_id)
+            .join(TrainingGroup, TrainingGroup.id == TrainingGroupMember.group_id)
+            .where(
+                # Somebody who moved to another member club no longer trains here.
+                Athlete.member_club_id == TrainingGroup.member_club_id,
+                TrainingGroupMember.club_id == self.ctx.club_id,
+                TrainingGroupMember.group_id.in_(list(group_ids)),
+                TrainingGroupMember.deleted_at.is_(None),
+                TrainingGroupMember.left_on.is_(None),
+                Athlete.deleted_at.is_(None),
+            )
+        )
+
+    def members(self, group: TrainingGroup) -> list[tuple[TrainingGroupMember, Athlete]]:
+        """Current members the viewer may see, by name."""
+        stmt = self._member_rows([group.id]).order_by(Athlete.sort_name)
+        return [(m, a) for m, a in self.session.execute(scoped(stmt, self.ctx))]
+
+    def member_ids(self, group: TrainingGroup, day: date | None = None) -> list[str]:
+        """Who is in the group now, or who was on ``day``: people who left later are on
+        the sheets of the trainings before that. Whoever joined later is listed as
+        well, so a group made today can mark last week."""
+        stmt = self.member_repo.query().where(TrainingGroupMember.group_id == group.id)
+        if day is None:
+            stmt = stmt.where(TrainingGroupMember.left_on.is_(None))
+        else:
+            stmt = stmt.where(
+                or_(TrainingGroupMember.left_on.is_(None), TrainingGroupMember.left_on > day)
+            )
+        return list(dict.fromkeys(m.athlete_id for m in self.member_repo.list(stmt)))
+
+    def member_counts(self, group_ids: Sequence[str]) -> dict[str, int]:
+        """How many people train in each group now (those who left the club for good,
+        and are archived, are not counted)."""
+        if not group_ids:
+            return {}
+        stmt = (
+            self._member_rows(
+                group_ids, TrainingGroupMember.group_id, func.count(TrainingGroupMember.id)
+            )
+            .where(Athlete.status == AthleteStatus.ACTIVE.value)
+            .group_by(TrainingGroupMember.group_id)
+        )
+        return {gid: n for gid, n in self.session.execute(scoped(stmt, self.ctx))}
+
+    def candidates(self, group: TrainingGroup) -> list[Athlete]:
+        """Active athletes of the group's club who are not in the group yet."""
+        stmt = (
+            select(Athlete)
+            .where(
+                Athlete.club_id == self.ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                Athlete.status == AthleteStatus.ACTIVE.value,
+                Athlete.member_club_id == group.member_club_id,
+                Athlete.id.not_in(self.member_ids(group)),
+            )
+            .order_by(Athlete.sort_name)
+        )
+        return list(self.session.scalars(scoped(stmt, self.ctx)))
+
+    def add_members(self, group: TrainingGroup, athlete_ids: Iterable[str], today: date) -> int:
+        self.perms.require(f"{GROUP}.update")
+        wanted = list(dict.fromkeys(str(a) for a in athlete_ids if a))
+        if not wanted:
+            raise ValidationFailed({"athlete_ids": "groups.error.pick"})
+        already = set(self.member_ids(group))
+        allowed = {a.id for a in self.candidates(group)}
+        if any(a not in allowed and a not in already for a in wanted):
+            raise ValidationFailed({"athlete_ids": "groups.error.athlete"})
+        new = [a for a in wanted if a not in already]
+        for athlete_id in new:
+            self.member_repo.add(
+                TrainingGroupMember(group_id=group.id, athlete_id=athlete_id, joined_on=today)
+            )
+        self.session.flush()
+        return len(new)
+
+    def remove_member(self, group: TrainingGroup, athlete_id: str, today: date) -> None:
+        """The athlete leaves the group; the record of having trained in it stays."""
+        self.perms.require(f"{GROUP}.update")
+        stmt = self._live_members().where(
+            TrainingGroupMember.group_id == group.id,
+            TrainingGroupMember.athlete_id == athlete_id,
+        )
+        member = next(iter(self.member_repo.list(stmt)), None)
+        if member is None:
+            raise NotFound(f"TrainingGroupMember {athlete_id}")
+        self.member_repo.update(member, {"left_on": today})
+
+    # ---- slots --------------------------------------------------------------------------
+
+    def slots(self, groups: Sequence[TrainingGroup], today: date) -> list[TrainingSlot]:
+        """Slots that are not taken off the schedule, by weekday and time."""
+        if not groups:
+            return []
+        stmt = (
+            self.slot_repo.query()
+            .where(TrainingSlot.group_id.in_([g.id for g in groups]))
+            .order_by(TrainingSlot.weekday, TrainingSlot.starts_at)
+        )
+        return [s for s in self.slot_repo.list(stmt) if s.current(today)]
+
+    def add_slot(self, group: TrainingGroup, raw: Mapping[str, Any], today: date) -> TrainingSlot:
+        self.perms.require(f"{GROUP}.update")
+        errors: dict[str, str] = {}
+        try:
+            weekday = int(str(raw.get("weekday") or ""))
+        except ValueError:
+            weekday = 0
+        if weekday not in WEEKDAYS:
+            errors["weekday"] = "groups.error.weekday"
+        start, end = parse_hhmm(raw.get("starts_at")), parse_hhmm(raw.get("ends_at"))
+        if start is None:
+            errors["starts_at"] = "groups.error.time"
+        if end is None:
+            errors["ends_at"] = "groups.error.time"
+        elif start is not None and end <= start:
+            errors["ends_at"] = "groups.error.time_order"
+        place = " ".join(str(raw.get("place") or "").split())
+        if len(place) > PLACE_MAX:
+            errors["place"] = "groups.error.place_long"
+        started_on = today
+        if raw.get("started_on"):
+            try:
+                started_on = date.fromisoformat(str(raw["started_on"]))
+            except ValueError:
+                errors["started_on"] = "groups.error.date"
+        if not errors and any(
+            s.weekday == weekday and s.starts_at == start for s in self.slots([group], today)
+        ):
+            errors["starts_at"] = "groups.error.slot_taken"
+        if errors:
+            raise ValidationFailed(errors)
+        assert start is not None and end is not None
+        slot = self.slot_repo.add(
+            TrainingSlot(
+                group_id=group.id,
+                weekday=weekday,
+                starts_at=start,
+                ends_at=end,
+                place=place or None,
+                started_on=started_on,
+            )
+        )
+        self.session.flush()
+        return slot
+
+    def end_slot(self, group: TrainingGroup, slot_id: str, today: date) -> None:
+        """Take a slot off the schedule from today on. Past weeks keep it for the days
+        it was there; one that had not started yet is gone everywhere."""
+        self.perms.require(f"{GROUP}.update")
+        slot = self.slot_repo.get(slot_id)
+        if slot.group_id != group.id or not slot.current(today):
+            raise NotFound(f"TrainingSlot {slot_id}")
+        self.slot_repo.update(slot, {"ended_on": today - timedelta(days=1)})
+
+    # ---- the week -----------------------------------------------------------------------
+
+    def week(
+        self, monday: date, *, today: date, member_club_id: str = "", mine: bool = False
+    ) -> list[Day]:
+        """Seven days from ``monday`` with the trainings of the visible groups."""
+        groups = {g.id: g for g in self.groups(member_club_id=member_club_id, mine=mine)}
+        days = [Day(monday + timedelta(days=i)) for i in range(7)]
+        if not groups:
+            return days
+        stmt = (
+            self.slot_repo.query()
+            .where(TrainingSlot.group_id.in_(list(groups)))
+            .order_by(TrainingSlot.starts_at, TrainingSlot.ends_at)
+        )
+        slots = list(self.slot_repo.list(stmt))
+        counts = self.member_counts(list(groups))
+        access = self.attendance_access()
+        club_of = {source_of(g.id): g.member_club_id for g in groups.values()}
+        marked: dict[tuple[str | None, date, str], tuple[str, int]] = {}
+        if access.read:
+            sessions = list(
+                self.session.scalars(
+                    select(AttendanceSession).where(
+                        AttendanceSession.club_id == self.ctx.club_id,
+                        AttendanceSession.deleted_at.is_(None),
+                        AttendanceSession.held_on >= monday,
+                        AttendanceSession.held_on <= days[-1].day,
+                        AttendanceSession.source.in_([source_of(g) for g in groups]),
+                    )
+                )
+            )
+            present = counts_by_session(self.session, [s.id for s in sessions])
+            for s in sessions:
+                if club_of.get(s.source or "") != s.member_club_id:
+                    continue  # recorded before the group moved to another club
+                start = s.start_time.strftime("%H:%M") if s.start_time else ""
+                marked[(s.source, s.held_on, start)] = (s.id, present[s.id]["present"])
+        for d in days:
+            for slot in slots:
+                if slot.weekday != d.day.isoweekday() or not slot.live_on(d.day):
+                    continue
+                group = groups[slot.group_id]
+                hit = marked.get((source_of(group.id), d.day, slot.starts_at))
+                href = None
+                if access.mark and d.day <= today:
+                    href = sheet_href(group.id, d.day, slot.starts_at)
+                elif hit is not None:
+                    href = f"/attendance/sessions/{hit[0]}"
+                d.cells.append(
+                    Cell(
+                        slot=slot,
+                        group=group,
+                        day=d.day,
+                        members=counts.get(group.id, 0),
+                        session_id=hit[0] if hit else None,
+                        present=hit[1] if hit else None,
+                        href=href,
+                    )
+                )
+        return days
+
+    def today(self, today: date) -> list[Cell]:
+        """Today's trainings: the viewer's own groups when they lead any."""
+        days = self.week(monday_of(today), today=today, mine=self.leads_any())
+        return days[today.isoweekday() - 1].cells
+
+    def of_athlete(self, athlete: Athlete, today: date) -> list[tuple[TrainingGroup, Any]]:
+        """Groups the athlete trains in (visible to the viewer) with their weekly times."""
+        visible = {g.id: g for g in self.groups()}
+        stmt = self._live_members().where(TrainingGroupMember.athlete_id == athlete.id)
+        mine = [visible[m.group_id] for m in self.member_repo.list(stmt) if m.group_id in visible]
+        mine.sort(key=lambda g: g.name)
+        slots = self.slots(mine, today)
+        return [(g, slot_summary(s for s in slots if s.group_id == g.id)) for g in mine]
+
+
+def group_service(session: Session, ctx: ClubContext) -> GroupService:
+    return GroupService(session, ctx, PermissionService(session, ctx.actor))
+
+
+def resolve_roster(session: Session, ctx: ClubContext, value: str, day: date) -> Roster | None:
+    """``attendance.roster_source`` for "group:<id>": who was in the group on ``day``,
+    for a viewer who may see it (also a switched-off group, so its old sessions reopen
+    with the same people)."""
+    svc = group_service(session, ctx)
+    if not svc.perms.can(f"{GROUP}.read"):
+        return None
+    try:
+        group = svc.get(value)
+    except NotFound:
+        return None
+    return Roster(
+        label=group.name,
+        member_club_id=group.member_club_id,
+        discipline_id=group.discipline_id,
+        athlete_ids=svc.member_ids(group, day),
+        back_href="/schedule",
+        color=group.color,
+    )

@@ -69,6 +69,9 @@ class AttendanceChangeHandler(ChangeHandler):
         if field == "discipline_id":
             d = session.get(Discipline, str(value))
             return d.name if d else "?"
+        if field == "source":
+            listed = _service(session, ctx).source_roster(str(value))  # its name today
+            return listed.label if listed else "?"
         if field == "marks" and isinstance(value, dict):
             names = {
                 a.id: a.short_name
@@ -91,6 +94,7 @@ class AttendanceChangeHandler(ChangeHandler):
                 date.fromisoformat(str(raw.get("held_on"))),
                 raw.get("discipline_id"),
                 parse_time(raw.get("start_time")),
+                raw.get("source"),
             )
         else:
             existing = self._session(session, ctx, cr)

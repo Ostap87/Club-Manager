@@ -10,6 +10,7 @@
   "attendance.field.held_on": "Дата",
   "attendance.field.discipline_id": "Дисципліна",
   "attendance.field.start_time": "Час початку",
+  "attendance.field.source": "Група",
   "attendance.field.note": "Нотатка",
   "attendance.field.marks": "Відмітки",
 
@@ -79,6 +80,10 @@
   "attendance.error.marks": "Неправильні відмітки.",
   "attendance.error.status": "Невідомий статус відмітки.",
   "attendance.error.athlete": "Спортсмен не належить до цього тренування.",
+  "attendance.error.source": "Цю групу не знайдено або вона вам недоступна.",
+  "attendance.mark.source": "Список групи «{name}».",
+  "attendance.mark.source_off": "Показати весь клуб",
+  "attendance.mark.source_back": "До розкладу",
   "attendance.home.mark": "Відмітити відвідуваність",
   "attendance.home.today": "Тренувань сьогодні"
 }

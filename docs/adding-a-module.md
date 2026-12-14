@@ -285,14 +285,17 @@ module = ModuleSpec(
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
   the athlete's name in lists of other modules), `athlete.training_count` (trainings
-  attended since a date, answered by attendance), `report.dataset` / `report.extension`
+  attended since a date, answered by attendance), `attendance.roster_source` (the
+  marking sheet for a list of athletes of your own, as groups do), `report.dataset` /
+  `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),
   `change.handler`, `tournament.registration_check`, `tournament.section` (a card on the
   tournament page), `scheduler.job` (background jobs on
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
   `invitation.option` (a choice made when a person is invited, applied when they create
   the account) and `profile.tab` (a tab in the user's own area). See the dataclasses in
-  `app/modules/athletes/extensions.py`, `app/core/reports.py`,
+  `app/modules/athletes/extensions.py`, `app/modules/attendance/extensions.py`,
+  `app/core/reports.py`,
   `app/core/changes/handlers.py`, `app/core/jobs.py`, `app/core/modules/registry.py`,
   `app/core/invitations/service.py` and
   `app/modules/profiles/extensions.py`.
