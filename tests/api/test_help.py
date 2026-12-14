@@ -110,7 +110,7 @@ def test_search(admin_client: TestClient, coach_client: TestClient, seed: Seed) 
     assert 'href="/help/backups"' not in r.text
     assert "data-manual-hits" in admin_client.get("/help", params={"q": "qqqzzz"}).text
     assert CHAPTER.findall(admin_client.get("/help", params={"q": "qqqzzz"}).text) == []
-    assert admin_client.get("/help", params={"q": "x" * 101}).status_code == 422
+    assert admin_client.get("/help", params={"q": "x" * 101}).status_code == 400
 
 
 def test_print_page_has_every_visible_chapter_once(

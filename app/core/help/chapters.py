@@ -201,13 +201,13 @@ def visible_chapters(
 
 
 def chapter_for_path(chapters: list[Chapter], path: str) -> Chapter | None:
-    """The chapter that explains the page: the longest declared prefix wins."""
+    """The chapter that explains the page: the longest declared prefix wins. "/" is the
+    home page only, not a prefix of everything."""
     best: tuple[int, Chapter] | None = None
     for c in chapters:
         for p in c.paths:
-            if (path == p or path.startswith(p.rstrip("/") + "/")) and (
-                best is None or len(p) > best[0]
-            ):
+            under = p != "/" and path.startswith(p.rstrip("/") + "/")
+            if (path == p or under) and (best is None or len(p) > best[0]):
                 best = (len(p), c)
     return best[1] if best else None
 

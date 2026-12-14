@@ -176,6 +176,10 @@ def test_chapter_for_path_takes_the_longest_prefix() -> None:
     assert chapter_for_path([a, b], "/athletes/import/preview") is b
     assert chapter_for_path([a, b], "/athletes/01ABC") is a
     assert chapter_for_path([a, b], "/athletesx") is None
+    home = _chapter("home", "Home", "", ("/",))
+    assert chapter_for_path([a, home], "/") is home
+    assert chapter_for_path([a, home], "/athletes") is a
+    assert chapter_for_path([a, home], "/help") is None
 
 
 # ---- Every chapter of the manual ---------------------------------------------------------
