@@ -1,0 +1,40 @@
+{
+  "module.restrictions": "Травми та обмеження",
+  "perm.athlete.restriction": "Травми та обмеження спортсменів",
+  "entity.restriction": "Травма / обмеження",
+  "restrictions.entity.restriction": "Травма / обмеження",
+  "restrictions.section": "Травми та обмеження",
+
+  "restrictions.field.title": "Що сталося",
+  "restrictions.field.level": "Чи тренується",
+  "restrictions.field.since": "Від",
+  "restrictions.field.until": "До (включно)",
+  "restrictions.field.closed_on": "Повернувся",
+  "restrictions.field.note": "Що обмежено",
+  "restrictions.title_placeholder": "Наприклад: розтягнення коліна, після застуди",
+  "restrictions.note_placeholder": "Наприклад: без спарингів, без ударів ногами",
+
+  "restrictions.level.limited": "Тренується з обмеженнями",
+  "restrictions.level.no_training": "Не тренується",
+  "restrictions.flag.until": "{level} до {date}",
+
+  "restrictions.period": "{start} — {end}",
+  "restrictions.since": "від {date}, дата повернення невідома",
+  "restrictions.closed": "повернувся {date}",
+  "restrictions.none": "Зараз обмежень немає.",
+  "restrictions.past": "Минулі: {n}",
+  "restrictions.add": "Додати травму або обмеження",
+  "restrictions.close": "Повернувся до тренувань",
+  "restrictions.delete_confirm": "Видалити цей запис?",
+
+  "restrictions.flash.saved": "Збережено",
+  "restrictions.flash.deleted": "Запис видалено",
+  "restrictions.flash.closed": "Обмеження знято",
+
+  "restrictions.error.until_before_since": "Дата «до» не може бути раніше дати «від».",
+  "restrictions.error.closed_before_since": "Дата повернення не може бути раніше дати «від».",
+
+  "restrictions.widget.title": "Травми та обмеження",
+  "restrictions.widget.until": "до {date}",
+  "restrictions.widget.more": "та ще {count}"
+}

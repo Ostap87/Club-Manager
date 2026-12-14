@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import deque
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,6 +41,42 @@ def _seed_demo(db: Session, seed: Seed) -> None:
             db.commit()
 
 
+BOOLEAN_ATTRS = (
+    "checked",
+    "required",
+    "disabled",
+    "selected",
+    "readonly",
+    "multiple",
+    "autofocus",
+    "novalidate",
+)
+
+
+class _GluedAttrs(HTMLParser):
+    """Finds attributes that ran together: with ``trim_blocks`` the line break between
+    two ``{% if %}`` blocks inside a tag vanishes, so ``checked`` + ``@change="..."``
+    becomes one meaningless attribute ``checked@change`` and both are lost."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, _value in attrs:
+            glued = "@" in name[1:] or any(
+                name != b and name.startswith(b) and name[len(b)].isalpha() for b in BOOLEAN_ATTRS
+            )
+            if glued:
+                self.found.append(f"<{tag} {name}>")
+
+
+def glued_attributes(html: str) -> list[str]:
+    parser = _GluedAttrs()
+    parser.feed(html)
+    return parser.found
+
+
 def _crawl(client: TestClient) -> tuple[list[str], list[str]]:
     seen: set[str] = set()
     per_pattern: dict[str, int] = {}
@@ -56,6 +93,7 @@ def _crawl(client: TestClient) -> tuple[list[str], list[str]]:
             continue
         if "text/html" not in r.headers.get("content-type", ""):
             continue
+        errors += [f"glued attribute {g} on {path}" for g in glued_attributes(r.text)]
         for href in HREF_RE.findall(r.text):
             href = href.replace("&amp;", "&")
             if href.startswith(SKIP_PREFIXES) or href.split("?")[0].endswith(SKIP_SUFFIXES):

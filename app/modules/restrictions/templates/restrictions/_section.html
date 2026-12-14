@@ -1,0 +1,103 @@
+{# Restrictions section. ctx: active, past, levels, colors, today, decision, edit_decision. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+
+{% macro period(r) -%}
+{% if r.until %}{{ _("restrictions.period", start=fmt_date(r.since), end=fmt_date(r.until)) }}{% else %}{{ _("restrictions.since", date=fmt_date(r.since)) }}{% endif %}{% if r.closed_on %} · {{ _("restrictions.closed", date=fmt_date(r.closed_on)) }}{% endif %}
+{%- endmacro %}
+
+{% macro fields(r, prefix) -%}
+<div class="grid gap-3 sm:grid-cols-2">
+  <div class="sm:col-span-2">
+    <label class="label" for="{{ prefix }}-title">{{ _("restrictions.field.title") }}</label>
+    <input class="input" id="{{ prefix }}-title" name="title" maxlength="200" value="{{ r.title if r else '' }}" required placeholder="{{ _('restrictions.title_placeholder') }}">
+  </div>
+  <div>
+    <label class="label" for="{{ prefix }}-level">{{ _("restrictions.field.level") }}</label>
+    <select class="input" id="{{ prefix }}-level" name="level">
+      {% for lvl in ctx.levels %}<option value="{{ lvl }}"{% if r and r.level == lvl %} selected{% endif %}>{{ _("restrictions.level." ~ lvl) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="grid grid-cols-2 gap-3">
+    <div>
+      <label class="label" for="{{ prefix }}-since">{{ _("restrictions.field.since") }}</label>
+      <input class="input" id="{{ prefix }}-since" name="since" type="date" value="{{ r.since if r else ctx.today }}" required>
+    </div>
+    <div>
+      <label class="label" for="{{ prefix }}-until">{{ _("restrictions.field.until") }}</label>
+      <input class="input" id="{{ prefix }}-until" name="until" type="date" value="{{ r.until if r and r.until else '' }}">
+    </div>
+  </div>
+</div>
+<div>
+  <label class="label" for="{{ prefix }}-note">{{ _("restrictions.field.note") }}</label>
+  <input class="input" id="{{ prefix }}-note" name="note" maxlength="2000" value="{{ (r.note if r else '') or '' }}" placeholder="{{ _('restrictions.note_placeholder') }}">
+</div>
+{% if r and r.closed_on %}<input type="hidden" name="closed_on" value="{{ r.closed_on }}">{% endif %}
+{%- endmacro %}
+
+{% macro item(r, is_active) -%}
+<li data-restriction="{{ r.id }}"{% if is_active %} data-restriction-active{% endif %}>
+  <details class="group">
+    <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ r.title }}</span>
+        <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ period(r) }}{% if r.note %} · {{ r.note }}{% endif %}</span>
+      </span>
+      <span class="chip chip-{{ ctx.colors.get(r.level, 'amber') if is_active else 'muted' }}">{{ _("restrictions.level." ~ r.level) }}</span>
+      {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
+    </summary>
+    {% if ctx.edit_decision != "deny" and not a.deleted_at %}
+    <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+      {{ csrf() }}
+      {{ fields(r, "rs-" ~ r.id) }}
+      <div class="flex flex-wrap items-center gap-2">
+        {% if ctx.edit_decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+        <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if actor.is_admin %}
+    <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}/delete" data-confirm="{{ _('restrictions.delete_confirm') }}" class="mb-3 text-right print:hidden">
+      {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+    </form>
+    {% endif %}
+  </details>
+  {% if is_active and ctx.edit_decision != "deny" and not a.deleted_at %}
+  <form method="post" action="/athletes/{{ a.id }}/restrictions/{{ r.id }}/close" class="pb-2 print:hidden">
+    {{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit" data-restriction-close>{{ icon("check", "size-4") }}{{ _("restrictions.close") }}</button>
+  </form>
+  {% endif %}
+</li>
+{%- endmacro %}
+
+{% if ctx.active %}
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r in ctx.active %}{{ item(r, True) }}{% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("restrictions.none") }}</p>
+{% endif %}
+
+{% if ctx.past %}
+<details class="mt-3">
+  <summary class="cursor-pointer text-sm font-medium text-ink-600 dark:text-ink-300">{{ _("restrictions.past", n=ctx.past|length) }}</summary>
+  <ul class="mt-1 divide-y divide-black/5 dark:divide-white/8">
+    {% for r in ctx.past %}{{ item(r, False) }}{% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+{% if ctx.decision != "deny" and not a.deleted_at %}
+<details class="mt-3 print:hidden">
+  <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("restrictions.add") }}</summary>
+  <form method="post" action="/athletes/{{ a.id }}/restrictions" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+    {{ csrf() }}
+    {{ fields(none, "rs-new") }}
+    <div class="flex flex-wrap items-center gap-2">
+      {% if ctx.decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+      <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
+    </div>
+  </form>
+</details>
+{% endif %}

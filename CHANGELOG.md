@@ -8,6 +8,15 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Injuries and restrictions ("Травми та обмеження", module `restrictions`): a record on
+  the athlete profile with what happened, whether the athlete trains ("тренується з
+  обмеженнями" / "не тренується"), the dates and what is limited; "Повернувся до
+  тренувань" ends it. While it is active a warning appears in the profile header, next to
+  the name on the attendance sheet and in the team picker and roster, and a dashboard
+  block lists everyone restricted now. Permission `athlete.restriction` (none / read /
+  propose / write). API: `/api/v1/athletes/{id}/restrictions`,
+  `/api/v1/restrictions/active`. Other modules can add such warnings through the new
+  extension point `athlete.flags`.
 - Quick athlete search from any page: a search box in the top bar or Ctrl+K opens a
   dialog; typing part of a name, nickname or phone lists the first eight matches with
   photo, age and member club; arrows and Enter open the profile. It shows only athletes
@@ -58,6 +67,13 @@ All notable changes to Sport Club Manager. The format follows
   setup, change password, temporary passwords set by an administrator) show the rules as
   a checklist that ticks while typing, and a "Показати пароль" switch. Existing passwords
   keep working; the rules apply when a password is set.
+
+### Fixed
+
+- Attendance sheet: unticking the checkbox of an athlete who was marked present did not
+  change the mark (the sheet saved "present"); only the "Поважна причина" button and the
+  keyboard worked. The checkbox had lost its change handler because two attributes ran
+  together in the page. A test now checks every page for such attributes.
 
 ## [1.0.0] - 2026-12-13
 

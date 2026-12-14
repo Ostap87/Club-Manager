@@ -1,0 +1,79 @@
+"""Restrictions module: an athlete's injury or other restriction with an end date. Not a
+medical record: a flag the coach sees on the profile, on the attendance sheet and when
+picking a team, so an injured athlete is not entered for a tournament by mistake."""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from app.core.modules.registry import DashboardWidget, ModuleSpec
+from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import (
+    FLAGS,
+    HEADER_BADGES,
+    PROFILE_SECTION,
+    FlagProvider,
+    HeaderBadgeProvider,
+    ProfileSection,
+)
+from app.modules.athletes.records import RecordChangeHandler
+from app.modules.restrictions.router import api, profile_context, web, widget_context
+from app.modules.restrictions.seed import seed
+from app.modules.restrictions.service import (
+    RESTRICTION,
+    header_badges,
+    level_label,
+    list_flags,
+    restriction_service,
+)
+
+api_router = APIRouter()
+api_router.include_router(api)
+
+module = ModuleSpec(
+    name="restrictions",
+    label_key="module.restrictions",
+    package_dir=Path(__file__).parent,
+    resources=[Resource(RESTRICTION, "perm.athlete.restriction", "restrictions")],
+    widgets=[
+        DashboardWidget(
+            key="restrictions_active",
+            label_key="restrictions.widget.title",
+            template="restrictions/_widget.html",
+            context=widget_context,
+            permission=f"{RESTRICTION}.read",
+            order=25,
+        )
+    ],
+    api_router=api_router,
+    web_router=web,
+    models="app.modules.restrictions.models",
+    depends_on=["athletes"],
+    seed=seed,
+    extensions={
+        "change.handler": [
+            RecordChangeHandler(
+                restriction_service,
+                "restriction",
+                "restrictions.entity.restriction",
+                "restrictions.field",
+                "restrictions",
+                {"level": level_label},
+            )
+        ],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="restrictions",
+                tab="health",
+                label_key="restrictions.section",
+                template="restrictions/_section.html",
+                context=profile_context,
+                resource=RESTRICTION,
+                icon="alert",
+                order=55,
+            )
+        ],
+        HEADER_BADGES: [HeaderBadgeProvider(RESTRICTION, header_badges)],
+        FLAGS: [FlagProvider(RESTRICTION, list_flags)],
+    },
+)

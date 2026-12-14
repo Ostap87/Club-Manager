@@ -10,12 +10,15 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
+from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import get_translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.flags import athlete_flags
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
 from app.modules.attendance.models import AttendanceSession, MarkStatus
@@ -47,6 +50,10 @@ STATUS_BADGE = {"present": "badge-success", "absent": "badge-danger", "excused":
 
 def _svc(db: Any, ctx: ClubContext, perms: PermissionService) -> AttendanceService:
     return AttendanceService(db, ctx, perms)
+
+
+def _t() -> Any:
+    return get_translator(get_settings().default_locale)
 
 
 # ---- web: fast marking ----------------------------------------------------------------
@@ -90,6 +97,7 @@ def _sheet_context(
         "discipline_id": discipline_id,
         "existing": existing,
         "athletes": athletes,
+        "flags": athlete_flags(svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t()),
         "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
         "can_save": decision != Decision.DENY and day <= today,
         "will_propose": decision == Decision.PROPOSE and past,

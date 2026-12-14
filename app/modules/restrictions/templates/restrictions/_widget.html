@@ -1,0 +1,19 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("alert", "size-5") }}{{ _("restrictions.widget.title") }}</h2>
+  <span class="badge badge-warning tabular-nums">{{ ctx.total }}</span>
+</div>
+<ul class="divide-y divide-black/5 dark:divide-white/8">
+  {% for r, a in ctx.rows %}
+  <li>
+    <a href="/athletes/{{ a.id }}#restrictions" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ a.full_name }}</span>
+        <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ r.title }}</span>
+      </span>
+      <span class="chip chip-{{ ctx.colors.get(r.level, 'amber') }} tabular-nums">{% if r.until %}{{ _("restrictions.widget.until", date=fmt_date(r.until)) }}{% else %}{{ _("restrictions.level." ~ r.level) }}{% endif %}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if ctx.total > ctx.rows|length %}<p class="mt-2 text-xs text-ink-500">{{ _("restrictions.widget.more", count=ctx.total - ctx.rows|length) }}</p>{% endif %}

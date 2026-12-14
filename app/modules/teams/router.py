@@ -17,6 +17,7 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import to_cell
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.flags import athlete_flags
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import form_values
 from app.modules.athletes.service import AgeGroupService
@@ -249,6 +250,11 @@ def team_restore(
 # ---- team page ------------------------------------------------------------------------
 
 
+def _flags(svc: TeamService, athlete_ids: list[str]) -> dict[str, Any]:
+    """Warnings from other modules (an injury...) for athletes the viewer may see."""
+    return athlete_flags(svc.session, svc.ctx, svc.perms, [i for i in athlete_ids if i], svc.t)
+
+
 def _detail(
     page: Page,
     svc: TeamService,
@@ -291,6 +297,9 @@ def _detail(
         staff_users=svc.staff_users() if svc.can_write() else [],
         legs=svc.leg_view(team, roster),
         candidates=candidates,
+        aflags=_flags(
+            svc, [a.id for a, _name in candidates] + [r.member.athlete_id for r in roster.rows]
+        ),
         pick=pick,
         errors=errors or {},
         roster_text=svc.roster_text(team),
@@ -328,6 +337,7 @@ def team_page(
             candidates=[
                 (a, svc.display_name(a, access[a.id])) for a in found if a.id not in roster_ids
             ],
+            aflags=_flags(svc, [a.id for a in found]),
         )
     return _detail(page, svc, team, pick=pick)
 
@@ -402,6 +412,7 @@ def _member_row(page: Page, svc: TeamService, team: Team, member_id: str, saved:
         row_cells=cells,
         roster=roster,
         proposed=saved.proposed,
+        aflags=_flags(svc, [row.member.athlete_id]),
         **_common(svc),
     )
 
