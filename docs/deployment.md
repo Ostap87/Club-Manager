@@ -348,7 +348,9 @@ settings).
    ```
 
    In `.env` keep `SCM_ENV=prod` (secure cookies: Funnel serves HTTPS) and set
-   `SCM_NOTIFY_PUBLIC_URL=https://<machine>.<tailnet>.ts.net`. On a public address
+   `SCM_NOTIFY_PUBLIC_URL=https://<machine>.<tailnet>.ts.net` and
+   `SCM_PUBLIC_URL=https://<machine>.<tailnet>.ts.net` (invitation links; password reset
+   by e-mail stays off without it). On a public address
    consider `SCM_REQUIRE_2FA_FOR_ADMINS=true` and `SCM_API_DOCS_ENABLED=false`.
 
 2. Copy the scripts from [`deploy/windows/`](../deploy/windows/) to

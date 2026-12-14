@@ -31,6 +31,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   a coach in one step.
 - **Sessions:** every user sees the devices they are signed in on and can sign out
   everywhere else; an administrator can sign another user out on every device.
+- **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time
+  link (30 minutes) to the account's address; the club's outgoing mail is entered once
+  in Settings -> "Пошта клубу".
 - **Athletes:** profile with tabs and a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
@@ -343,10 +346,46 @@ up for the first time during sign-in). Disabling needs the password and a code;
 new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
 admins set it up right after signing in. Resets: the super-admin for anyone, a club
 admin for non-admin users of the club (`/admin/2fa`), and
-`python -m app.cli reset-2fa --username NAME` for a locked-out super-admin. Secrets are
+`python -m app.cli reset-2fa --username NAME` for a locked-out super-admin (and
+`reset-password --username NAME` for a lost password, see [Password reset](#password-reset)). Secrets are
 stored encrypted with a key derived from the app secret key: keep `data/.secret_key`
 when moving (see [backup-restore.md](docs/backup-restore.md#what-is-in-a-backup)). API:
 `/api/v1/auth/2fa` (status, setup, confirm, verify, recovery-codes, disable, users).
+
+## Password reset
+
+Every account may have its own e-mail address: the person sets it on "Пароль і безпека"
+(`/account/password`, confirmed with the current password; the old address is told of
+the change), an administrator on the user's page, an invited person when creating the
+account. The address is lower-cased and may belong to several accounts (a coach who is
+also a parent).
+
+"Забули пароль?" on `/login` asks for the login name or the address and always answers
+the same way, whether an account matched or not. Each matching active account gets a
+link to `/password/reset/<token>`: random, stored as a hash, valid for 30 minutes
+(`SCM_PASSWORD_RESET_MINUTES`), usable once; a newer request cancels the older link. One
+letter per address lists every account with its own link. At most 3 requests per
+account and 10 per network address in an hour (`SCM_PASSWORD_RESET_PER_ACCOUNT`,
+`SCM_PASSWORD_RESET_PER_IP`); beyond that nothing is sent. A reset sets the new password
+(the usual rules), signs the account out on every device, clears the lockout after
+wrong passwords, is audited (`password_reset_by_email`) and is confirmed by a letter.
+Two-step sign-in stays on. The token is kept out of the access log and the `Referer`.
+
+The feature is on only while both are true: `SCM_PUBLIC_URL` is set (links are never
+built from the request's `Host` header) and the club's mail is set up. The mail is
+entered once by an administrator in Settings -> "Зв'язок" -> "Пошта клубу"
+(`/admin/club-mail`): a provider preset (Gmail fills `smtp.gmail.com:587`, STARTTLS),
+the club's address, the app password and a sender name, plus "Надіслати пробний лист"
+to the administrator's own address. The password is write-only and stored encrypted
+with a key derived from the application secret. `SCM_NOTIFY_SMTP_*` on the server, when
+set, wins and the page is read-only. Reminders by e-mail use the same settings
+([docs/notifications.md](docs/notifications.md#e-mail-smtp)).
+
+Without mail, an administrator still sets a temporary password on the user's page, and
+`python -m app.cli reset-password --username NAME` gives a locked-out super-admin a
+temporary password (printed once, to be changed at the next sign-in; audited).
+API: `POST /api/v1/auth/password/forgot`, `POST /api/v1/auth/password/reset`,
+`PUT /api/v1/auth/email`, `GET|PUT /api/v1/notifications/club-mail`.
 
 ## Data exchange
 
@@ -377,8 +416,9 @@ bell in the top bar shows the unread count.
 
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
-Bot token and SMTP credentials are environment variables only (`SCM_NOTIFY_*`, see
-`.env.example`); in dev/test the module runs in dry run and writes to the log instead of
+The bot token is an environment variable (`SCM_NOTIFY_*`, see `.env.example`); the
+club's mail is entered on Settings -> "Пошта клубу" or given as `SCM_NOTIFY_SMTP_*`
+(the environment wins); in dev/test the module runs in dry run and writes to the log instead of
 sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
 notifications.dispatch`. API: `/api/v1/notifications`.
