@@ -10,6 +10,7 @@ Commands
   backup restore ZIP --yes            restore a backup (stop the server first)
   jobs list | run JOB_ID              list module scheduled jobs, or run one now
   reset-2fa --username NAME           switch 2FA off for a locked-out user
+  reset-password --username NAME      give a user a temporary password (printed once)
 """
 
 from __future__ import annotations
@@ -317,6 +318,39 @@ def cmd_reset_2fa(settings: Settings, args: argparse.Namespace) -> None:
     )
 
 
+# ---- reset-password (lost password, no mail; e.g. the only super-admin) --------------------
+
+
+def _add_reset_password_parser(sub: Any) -> None:
+    rp = sub.add_parser(
+        "reset-password", help="set a temporary password for a user who lost theirs"
+    )
+    rp.add_argument("--username", required=True)
+
+
+def cmd_reset_password(settings: Settings, args: argparse.Namespace) -> None:
+    from app.core.auth.service import AuthService
+
+    with _session(settings) as db:
+        user = db.scalar(
+            select(User).where(
+                User.username == normalize_username(args.username), User.deleted_at.is_(None)
+            )
+        )
+        if user is None:
+            raise SystemExit(f"No user {args.username!r}.")
+        password = generate_password()
+        user.password_hash = hash_password(password)
+        user.must_change_password = True
+        AuthService(db, settings).revoke_all(user.id)
+        club_id = user.memberships[0].club_id if user.memberships else None
+        record(db, "password_reset", "user", user.id, summary="cli", club_id=club_id)
+        db.commit()
+        username = user.username
+    print(f"Temporary password for {username} (shown once, they must change it):")
+    print(password)
+
+
 def main(argv: list[str] | None = None) -> None:
     settings = get_settings()
     parser = argparse.ArgumentParser(prog="python -m app.cli")
@@ -351,6 +385,7 @@ def main(argv: list[str] | None = None) -> None:
     br.add_argument("--yes", action="store_true", help="confirm: the server is stopped")
     _add_jobs_parser(sub)
     _add_reset_2fa_parser(sub)
+    _add_reset_password_parser(sub)
 
     args = parser.parse_args(argv)
     if args.cmd == "db":
@@ -370,6 +405,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_jobs(settings, args)
     elif args.cmd == "reset-2fa":
         cmd_reset_2fa(settings, args)
+    elif args.cmd == "reset-password":
+        cmd_reset_password(settings, args)
 
 
 if __name__ == "__main__":
