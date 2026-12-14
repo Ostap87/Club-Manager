@@ -49,7 +49,8 @@ RECORDS = {
     # Somebody under 15: the cabinet of such an athlete belongs to a parent.
     "child": "select id from athlete where deleted_at is null"
     " and birth_date > date('now', '-13 years') order by sort_name limit 1",
-    "tournament": "select id from tournament where deleted_at is null order by starts_on desc limit 1",
+    "tournament": "select id from tournament where deleted_at is null"
+    " order by starts_on desc limit 1",
     "group": "select id from training_group where deleted_at is null order by name limit 1",
     "team": "select id from team where deleted_at is null limit 1",
     "item": "select id from shop_item where deleted_at is null order by name limit 1",
