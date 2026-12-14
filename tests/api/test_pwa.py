@@ -16,6 +16,7 @@ from app.core.models import Club
 from app.core.web.templating import STATIC_DIR, NavEntry, bottom_nav
 from tests.api.test_admin import set_level
 from tests.api.test_portal import _athlete, _born, _invite, _join
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, make_settings, page_csrf
 
 BAR = re.compile(r'<nav class="bottom-nav".*?</nav>', re.S)
@@ -123,6 +124,8 @@ def test_pages_point_to_the_manifest_and_the_installer(client: TestClient, seed:
     assert '<link rel="manifest" href="/manifest.webmanifest">' in html
     assert 'rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=' in html
     assert 'name="theme-color"' in html and "viewport-fit=cover" in html
+    # htmx keeps no copies of pages in the browser's storage.
+    assert '"historyCacheSize": 0, "refreshOnHistoryMiss": true' in html
     assert re.search(r'<script src="/static/js/pwa\.js\?v=[^"]+" defer>', html)
     # The offer to install is a part of the layout: not on the sign-in page.
     assert "data-install" not in html
@@ -217,9 +220,32 @@ def test_athlete_filters_fold_on_a_phone(admin_client: TestClient) -> None:
     html = admin_client.get("/athletes").text
     # Open in the markup (a wide screen); static/js/app.js folds it on a narrow one.
     assert '<details class="fold" open data-fold-narrow="1" data-filters>' in html
-    assert "data-filter-count" not in html
+    assert re.search(r"data-filter-count hidden>0<", html)
+    assert re.search(r'id="filter-reset"[^>]* hidden>', html)
     html = admin_client.get("/athletes?status=active&minor=yes").text
     assert re.search(r"data-filter-count>2<", html)
+    assert not re.search(r'id="filter-reset"[^>]* hidden>', html)
+
+
+def test_filter_count_and_desk_actions_follow_a_filter_change(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """The list answers a filter change with the list only; what stands outside it (the
+    count on the folded panel, "reset", the export link) comes along out of band."""
+    headers = {"HX-Request": "true", "HX-Target": "results"}
+    part = admin_client.get("/athletes?status=active", headers=headers).text
+    assert "<html" not in part
+    assert re.search(r'id="filter-count"[^>]*hx-swap-oob="true">1<', part)
+    assert re.search(r'id="filter-reset"[^>]*hx-swap-oob="true">', part)
+    # The export link stays a desktop thing after the swap.
+    assert re.search(r'class="btn btn-secondary max-sm:hidden" id="export-link"', part)
+    part = admin_client.get("/athletes", headers=headers).text
+    assert re.search(r'id="filter-count"[^>]*hx-swap-oob="true" hidden>0<', part)
+    # A coach without the panel gets nothing to swap into it.
+    ui_set(admin_client, "ui:athletes.filters", False)
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    part = coach_client.get("/athletes", headers=headers).text
+    assert "filter-count" not in part and "data-filters" not in coach_client.get("/athletes").text
 
 
 def test_athlete_profile_keeps_desk_actions_off_a_phone(admin_client: TestClient) -> None:

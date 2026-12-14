@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {# The colour of the browser's bar; static/js/theme-init.js switches it with the theme. #}
   <meta name="theme-color" content="#f5f5f7" data-light="#f5f5f7" data-dark="#0c0c12">
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
+  {# historyCacheSize 0: htmx keeps no copies of pages in the browser's storage (they
+     would stay there after signing out); "back" asks the server for the page again. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <title>{% block title %}{{ _("app.name") }}{% endblock %}{% if club %} · {{ club.name }}{% endif %}</title>
   <link rel="icon" href="{{ static('img/favicon.svg') }}" type="image/svg+xml">
   {# The application on a home screen (see app/core/web/pwa.py). #}

@@ -1,0 +1,3 @@
+{# The number of active filters on the folded panel. The list answers a filter change
+   with this element again (out of band), so it follows the filters. #}
+<span id="filter-count" class="badge badge-accent tabular-nums" data-filter-count{% if oob %} hx-swap-oob="true"{% endif %}{% if not f.active_count %} hidden{% endif %}>{{ f.active_count }}</span>

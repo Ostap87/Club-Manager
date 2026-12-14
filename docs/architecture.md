@@ -85,6 +85,7 @@ redirect and say nothing about the club's data.
   whole application) handles two kinds of `GET` only. Files under `/static/` are kept in
   the cache `scm-static-v1`: a URL with `?v=` (see `static_url`) is taken from the device
   and replaces its older versions; one without is asked from the server first.
+  Only whole answers (200) are kept, and a failed write never costs the answer.
   Navigations go to the server, and the cached `/offline` page answers (with 503) when
   the server cannot be reached. Pages, API answers and uploads are **never** cached:
   they are private and already `Cache-Control: no-store`.

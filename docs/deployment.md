@@ -22,10 +22,13 @@ and explains every one of them. Copy it to `.env` and edit it.
 > work. Anything reachable from the internet must use HTTPS.
 
 > **Phones.** The application can be put on a phone's home screen and opened full
-> screen (README, "On a phone"). Browsers allow that only over HTTPS: use the
+> screen (README, "On a phone"). Android allows that only over HTTPS, and the "no
+> connection" page and the interface kept on the device need HTTPS everywhere: use the
 > [Caddy](#cloud-vps-with-caddy-https) or [Tailscale Funnel](#windows-pc-with-tailscale-funnel)
-> setup. Over plain HTTP on the local network the site works in the phone's browser, but
-> cannot be installed. `SCM_APP_NAME` sets the name under the icon.
+> setup. Over plain HTTP on the local network the site works in the phone's browser; an
+> iPhone can add the icon, Android only a shortcut. `SCM_APP_NAME` sets the name under
+> the icon; without it the icon carries the club's name, which `/manifest.webmanifest`
+> therefore tells anybody who can open the sign-in page.
 
 There are no default accounts. The first administrator is always created with the
 `create-admin` command shown in each section.

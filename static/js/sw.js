@@ -28,18 +28,24 @@ self.addEventListener("activate", (event) => {
 });
 
 // A file with a version in its address never changes: take it from the device. When a new
-// version arrives, the older copies of the same file are dropped.
+// version arrives, the older copies of the same file are dropped. Only a whole answer
+// (200) is kept: a part of a file (206) or an error is passed on as it is.
 async function versioned(request, url) {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) {
-    const old = await cache.keys();
-    await Promise.all(
-      old.filter((r) => new URL(r.url).pathname === url.pathname).map((r) => cache.delete(r))
-    );
-    await cache.put(request, response.clone());
+  if (response.status === 200) {
+    const copy = response.clone();
+    try {
+      const old = await cache.keys();
+      await Promise.all(
+        old.filter((r) => new URL(r.url).pathname === url.pathname).map((r) => cache.delete(r))
+      );
+      await cache.put(request, copy);
+    } catch (err) {
+      /* no room on the device: the file is simply not kept */
+    }
   }
   return response;
 }
@@ -48,15 +54,22 @@ async function versioned(request, url) {
 // device when the server does not answer.
 async function fresh(request) {
   const cache = await caches.open(CACHE);
+  let response;
   try {
-    const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
-    return response;
+    response = await fetch(request);
   } catch (err) {
     const hit = await cache.match(request);
     if (hit) return hit;
     throw err;
   }
+  if (response.status === 200) {
+    try {
+      await cache.put(request, response.clone());
+    } catch (err) {
+      /* no room on the device: the file is simply not kept */
+    }
+  }
+  return response;
 }
 
 async function page(request) {

@@ -85,10 +85,13 @@
       var prompt = deferred;
       deferred = null;
       prompt.prompt();
-      prompt.userChoice.then(function (choice) {
-        // Refused: the browser will offer again later; until then there is nothing to show.
-        if (choice && choice.outcome === "accepted") remember();
-        setKind("");
+      prompt.userChoice.then(function () {
+        // Installed or refused: the card does not come back by itself. The browser may
+        // have offered again meanwhile (the menu entry then stays); if not, there is
+        // nothing to show.
+        remember();
+        if (deferred) { var box = card(); if (box) box.hidden = true; }
+        else setKind("");
       }).catch(function () { /* ignore */ });
     }
   });

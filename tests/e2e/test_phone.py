@@ -3,6 +3,8 @@ that keeps the interface on the device and answers when the server cannot be rea
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import Browser, expect
 
@@ -13,6 +15,16 @@ pytestmark = pytest.mark.e2e
 PHONE = {"width": 390, "height": 844}
 OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 WORKER = "navigator.serviceWorker.ready.then((r) => r.active.state)"
+# What a browser sends when it can install; the user refuses its dialog.
+OFFER = """() => {
+  const e = new Event('beforeinstallprompt', { cancelable: true });
+  e.prompt = () => Promise.resolve();
+  e.userChoice = Promise.resolve({ outcome: 'dismissed' });
+  window.dispatchEvent(e);
+}"""
+PART = (
+    "fetch('/static/js/app.js?v=part', { headers: { Range: 'bytes=0-9' } }).then((r) => r.status)"
+)
 KEPT = (
     "caches.open('scm-static-v1').then((c) => c.keys())"
     ".then((keys) => keys.map((r) => new URL(r.url).pathname))"
@@ -36,13 +48,22 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     expect(page).to_have_url(f"{base_url}/athletes")
     expect(bar.locator("a[aria-current=page]")).to_have_attribute("href", "/athletes")
 
-    # The list comes first: filters are folded and open on a tap.
+    # The list comes first: filters are folded and open on a tap. The folded line
+    # says how many filters are on, without a reload.
     filters = page.locator("[data-filters]")
     expect(filters.locator("input[name=status]").first).not_to_be_visible()
+    expect(page.locator("[data-filter-count]")).not_to_be_visible()
     filters.locator("summary").tap()
-    expect(filters.locator("input[name=status]").first).to_be_attached()
     expect(filters).to_have_attribute("open", "")
+    filters.locator("label.pill:has(input[name=status][value=active])").tap()
+    expect(page).to_have_url(re.compile(r"/athletes\?.*status=active"))
+    expect(page.locator("[data-filter-count]")).to_have_text("1")
+    expect(page.locator("#filter-reset")).to_be_visible()
+    # Export stays on the desktop, also after the list was swapped.
+    expect(page.locator("#export-link")).not_to_be_visible()
     assert page.evaluate(OVERFLOW) <= 1
+    # No copy of the page is left in the browser's storage.
+    assert page.evaluate("localStorage.getItem('htmx-history-cache')") is None
 
     # The rest of the menu is one tap away, and closes on a choice.
     page.locator("[data-bottom-menu]").tap()
@@ -54,7 +75,23 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     assert page.evaluate(OVERFLOW) <= 1
 
     # The install offer waits for the browser to allow it: nothing is shown before.
-    expect(page.locator("[data-install]")).not_to_be_visible()
+    card = page.locator("[data-install]")
+    expect(card).not_to_be_visible()
+    # The browser offers (a stand-in for its event, which refuses the dialog): the card
+    # opens by itself, and a refusal is remembered, also on the next page.
+    page.evaluate(OFFER)
+    expect(card.locator("[data-install-go]")).to_be_visible()
+    card.locator("[data-install-go]").tap()
+    expect(card).not_to_be_visible()
+    page.evaluate(OFFER)
+    expect(card).not_to_be_visible()
+    # It stays in the menu, and opens above the page, not under the menu.
+    page.locator("[data-bottom-menu]").tap()
+    menu.locator("[data-install-open]").tap()
+    expect(menu).not_to_be_in_viewport()
+    expect(card.locator("[data-install-go]")).to_be_visible()
+    card.locator("[data-install-close]").tap()
+    expect(card).not_to_be_visible()
 
     # The worker keeps the interface, never a page.
     assert page.evaluate(WORKER) == "activated"
@@ -62,6 +99,9 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     kept = page.evaluate(KEPT)
     assert "/offline" in kept and "/static/css/app.css" in kept
     assert not [p for p in kept if p != "/offline" and not p.startswith("/static/")]
+    # A part of a file cannot be kept; asking for one (a version the device does not
+    # have) must still be answered.
+    assert page.evaluate(PART) == 206
 
     # No connection: the page says so in the club's language, and "again" brings the
     # wanted page back once the connection is there.

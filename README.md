@@ -221,12 +221,13 @@ no app store, the same address, the same sign-in.
   later it is in the menu as "Встановити на пристрій". *iPhone, iPad (Safari):* Share →
   "На початковий екран"; the offer explains it. The icon opens the club full screen. Its
   name is the club's name (one club in the installation), or `SCM_APP_NAME`.
-- **HTTPS.** Browsers install a web application only from an `https://` address (or
-  `localhost`). On plain `http://192.168...` inside the gym's Wi-Fi the site works the
-  same, Android can only add a shortcut that opens in the browser, and nothing is kept
-  on the device. Use the [Caddy](docs/deployment.md#cloud-vps-with-caddy-https) or
-  [Tailscale](docs/deployment.md#windows-pc-with-tailscale-funnel) setup for the full
-  thing.
+- **HTTPS.** The full thing needs an `https://` address (or `localhost`): Android
+  installs a web application only from one, and no browser keeps the interface on the
+  device or shows the "no connection" page without it. On plain `http://192.168...`
+  inside the gym's Wi-Fi the site works the same in the browser; an iPhone can still add
+  the icon and open it full screen, Android adds a shortcut that opens in the browser.
+  Use the [Caddy](docs/deployment.md#cloud-vps-with-caddy-https) or
+  [Tailscale](docs/deployment.md#windows-pc-with-tailscale-funnel) setup.
 - **Without a connection.** The device keeps the files of the interface only (styles,
   scripts, fonts, icons), so pages open fast on a weak connection. Data is never stored
   on the phone: when the server cannot be reached, a page says so and offers to try

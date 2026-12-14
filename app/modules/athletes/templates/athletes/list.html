@@ -31,11 +31,11 @@
     <details class="fold" open data-fold-narrow="1" data-filters>
     <summary class="fold-summary">
       {{ icon("filter", "size-4") }}<span class="min-w-0 flex-1">{{ _("athletes.filter.title") }}</span>
-      {% if f.active_count %}<span class="badge badge-accent tabular-nums" data-filter-count>{{ f.active_count }}</span>{% endif %}
+      {% include "athletes/_filter_count.html" %}
       <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
     </summary>
     <div class="space-y-5 px-5 pb-5 pt-2">
-    {% if f.active_count %}<a href="/athletes{{ '?deleted=1' if f.deleted else '' }}" class="block text-xs font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("athletes.filter.reset") }}</a>{% endif %}
+    {% include "athletes/_filter_reset.html" %}
 
     {% if "ui:athletes.filter.discipline" not in ui_hidden %}
     <fieldset>
