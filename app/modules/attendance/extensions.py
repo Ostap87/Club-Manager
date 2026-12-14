@@ -42,6 +42,7 @@ class Training:
     color: str = "slate"
     total: int = 0  # athletes on the list
     present: int | None = None  # None: not marked yet
+    own: bool = False  # the viewer leads it: listed first
 
 
 @dataclass(frozen=True)

@@ -525,13 +525,10 @@ class GroupService:
                 )
         return days
 
-    def on_day(self, day: date, today: date) -> list[Cell]:
-        """The trainings of ``day``: the viewer's own groups when they lead any."""
-        days = self.week(monday_of(day), today=today, mine=self.leads_any())
-        return days[day.isoweekday() - 1].cells
-
     def today(self, today: date) -> list[Cell]:
-        return self.on_day(today, today)
+        """Today's trainings: the viewer's own groups when they lead any."""
+        days = self.week(monday_of(today), today=today, mine=self.leads_any())
+        return days[today.isoweekday() - 1].cells
 
     def of_athlete(self, athlete: Athlete, today: date) -> list[tuple[TrainingGroup, Any]]:
         """Groups the athlete trains in (visible to the viewer) with their weekly times."""
@@ -554,7 +551,10 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
     svc = group_service(session, ctx)
     if not svc.perms.can(f"{GROUP}.read") or not in_range(day):
         return []
-    cells = [c for c in svc.on_day(day, date.today()) if c.href]
+    # Every group the viewer may see, not only the viewer's own: a coach covers for a
+    # colleague. The own ones come first.
+    week = svc.week(monday_of(day), today=date.today())
+    cells = [c for c in week[day.isoweekday() - 1].cells if c.href]
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}
     if len({c.group.member_club_id for c in cells}) < 2:
@@ -570,6 +570,7 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
             color=c.group.color,
             total=c.members,
             present=c.present,
+            own=bool(ctx.actor.user_id) and c.group.coach_user_id == ctx.actor.user_id,
         )
         for c in cells
     ]

@@ -232,6 +232,8 @@
   .pick-summary { @apply flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-medium sm:hidden; }
   .pick-summary::-webkit-details-marker { display: none; }
   .pick[open] > .pick-summary { @apply border-b border-black/5 dark:border-white/8; }
+  /* Folded on a phone and then turned on its side: the line must stay to open it. */
+  .pick:not([open]) > .pick-summary { display: flex; }
   /* A card that folds: its heading is the handle. */
   .fold-summary { @apply flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-ink-900 dark:text-ink-100; }
   .fold-summary::-webkit-details-marker { display: none; }
@@ -243,6 +245,10 @@
     @apply sticky bottom-0 z-10 flex items-center gap-3 rounded-b-[var(--radius-card)] border-t border-black/5 bg-white/95 p-3
       backdrop-blur sm:px-4 dark:border-white/8 dark:bg-surface-900/95;
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+  /* Toasts must not sit on the save button of a phone. */
+  @media (max-width: 639px) {
+    body:has([data-save-bar]) [data-toasts] { bottom: 5.5rem; }
   }
   .excuse[aria-pressed="true"] { @apply bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200; }
   .card-hover { @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)]; }

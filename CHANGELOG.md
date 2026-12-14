@@ -12,7 +12,8 @@ All notable changes to Sport Club Manager. The format follows
   schedule as one-tap shortcuts (with the count once marked); on a narrow screen the
   choice folds into one line, rows are large with full names, long lists get a search
   box, and the save bar with the count stays at the bottom. Unsaved marks are flagged
-  and the browser asks before leaving the page. `RosterSource.trainings` (extension
+  until the server confirms the save, and browsers that support it ask before the page
+  is left. `RosterSource.trainings` (extension
   point `attendance.roster_source`) lets a module name the trainings of a day.
 - Messages (module `messages`): a thread between the club and each personal cabinet and
   announcements. The athlete or a parent writes from the cabinet (`/my/messages`); the

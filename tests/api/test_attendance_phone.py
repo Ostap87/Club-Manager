@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
+from app.modules.attendance.router import name_key
 from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_groups import TODAY, WEEKDAY, _group, _members, _slot
@@ -70,6 +71,17 @@ def test_the_days_trainings_open_their_sheets(admin_client: TestClient, seed: Se
     whole = admin_client.get(f"/attendance?club={south}").text
     assert whole.count("<li data-row") == 2 and len(_shortcuts(whole)) == 2
     assert 'data-fold-narrow="1" data-trainings' in whole
+    # The only member club is chosen by itself: the trainings stay open above its sheet,
+    # also after somebody recorded the whole-club sheet of that day.
+    landing = admin_client.get("/attendance").text
+    assert 'data-fold-narrow="" data-trainings' in landing and "<li data-row" in landing
+    whole_club = {"member_club_id": south, "held_on": TODAY.isoformat(), **marks}
+    r = admin_client.post("/attendance", data=whole_club, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert len(_shortcuts(admin_client.get("/attendance").text)) == 2
+    # A session opened by its id is its own page: no shortcuts above it.
+    session_id = r.headers["location"].rsplit("=", 1)[-1]
+    assert "data-trainings" not in admin_client.get(f"/attendance?session={session_id}").text
 
     disable_module(admin_client, "groups")
     assert "data-trainings" not in admin_client.get("/attendance").text
@@ -93,10 +105,24 @@ def test_a_coach_gets_the_trainings_the_coach_may_see(
     assert set_level(admin_client, seed, "training.group", "read") == 204
     page = coach_client.get("/attendance").text
     assert len(_shortcuts(page)) == 1 and "Своя" in page and "Чужа" not in page
+    # Every group the coach may see is offered, the coach's own first: a colleague's
+    # training can be covered.
+    other = _group(admin_client, south, "Колеги")
+    _slot(admin_client, other["id"], start="06:00", end="07:00")
+    _slot(admin_client, mine["id"], start="20:00", end="21:00")
+    r = admin_client.patch(f"/api/v1/groups/{mine['id']}", json={"coach_user_id": seed.coach.id})
+    assert r.status_code == 200, r.text
+    page = coach_client.get("/attendance").text
+    assert len(_shortcuts(page)) == 3
+    assert page.index("18:00") < page.index("20:00") < page.index("06:00")
     # Read-only attendance: the shortcut leads nowhere to mark, so it is not offered
     # until the training is recorded.
     assert set_level(admin_client, seed, "attendance", "read") == 204
     assert "data-trainings" not in coach_client.get("/attendance").text
+    # ...and a reader keeps the status in words on a phone (there is no button to show it).
+    sheet = coach_client.get(f"/attendance?club={south}").text
+    assert "data-save-bar" not in sheet and '<span class="badge"' in sheet
+    assert '<span class="badge max-sm:hidden"' not in sheet
     # The schedule hidden from the coach hides its shortcuts too.
     assert set_level(admin_client, seed, "attendance", "write") == 204
     ui_set(admin_client, "nav:/schedule", False, seed.coach.id)
@@ -113,6 +139,11 @@ def test_a_long_list_gets_a_search_box(admin_client: TestClient) -> None:
     page = admin_client.get(f"/attendance?club={south}").text
     assert "data-sheet-filter" in page
     assert 'data-name="одинадцятий іван"' in page  # what the box searches in
+    # Apostrophes are folded to the plain one, as the box folds what is typed.
+    athlete(admin_client, "Дем\u2019яненко", south, first="Мар\u02bcяна")
+    page = admin_client.get(f"/attendance?club={south}").text
+    assert 'data-name="дем&#39;яненко мар&#39;яна"' in page
+    assert name_key("  ІВАН   Дем`ян ") == "іван дем'ян"
     # Nothing is chosen (with two member clubs none is picked by itself): the choice is
     # a plain form, not a folded line.
     club(admin_client, "Північ")

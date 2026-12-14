@@ -118,8 +118,9 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
     expect(page.locator("[data-save-bar]")).to_be_in_viewport()
     expect(page.locator("[data-unsaved]")).not_to_be_visible()
 
-    # The search box narrows the list; a tap on the row's name unticks the athlete.
-    page.fill("#att-q", "мобільний07")
+    # The search box narrows the list (any order of words); a tap on the row's name
+    # unticks the athlete.
+    page.fill("#att-q", "тест мобільний07")
     expect(page.locator("li[data-row]:visible")).to_have_count(1)
     page.locator(f"label[for='m-{ids[7]}']").tap()
     expect(page.locator(f"input[name='mark.{ids[7]}']")).to_have_value("absent")
@@ -130,9 +131,18 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
     expect(page.locator("[data-unsaved]")).to_be_visible()
     expect(page.locator("[data-save-bar]")).to_contain_text("10 / 12")
 
+    # A save that does not reach the server leaves the marks unsaved, and says so.
+    page.route("**/attendance", lambda route: route.abort())
     page.locator("[data-save-bar] button[type=submit]").tap()
-    page.wait_for_load_state("networkidle")
+    expect(page.locator("[data-toasts]")).to_contain_text("зв")
+    expect(page.locator("[data-unsaved]")).to_be_visible()
+    page.unroute("**/attendance")
+
+    page.locator("[data-save-bar] button[type=submit]").tap()
+    # The saved sheet is swapped in: it knows its session and starts clean.
+    expect(page.locator("#att-sheet input[name=session_id]")).to_have_count(1)
     expect(page.locator("[data-unsaved]")).not_to_be_visible()
+    expect(page.locator(f"input[name='mark.{ids[7]}']")).to_have_value("absent")
 
     # Saved: the shortcut shows the count, and the sheet reopens with the marks.
     page.goto("/attendance")

@@ -304,7 +304,7 @@ class AttendanceService:
                 and not module_hidden(self.session, actor, module)
             ):
                 found += item.trainings(self.session, self.ctx, day)
-        return sorted(found, key=lambda t: (t.time, t.label))
+        return sorted(found, key=lambda t: (not t.own, t.time, t.label))
 
     @staticmethod
     def only_of(source: str | None, listed: Roster | None) -> Sequence[str] | None:
