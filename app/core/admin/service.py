@@ -16,7 +16,7 @@ from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.models import AuditLog, PermissionGrant, Role, User, UserClub
+from app.core.models import AuditLog, Invitation, PermissionGrant, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
 from app.core.rbac.permissions import Level, Resource, resources
@@ -138,8 +138,23 @@ class UserAdminService:
         membership.role = role
         if not is_active:
             AuthService(self.db, self.settings).revoke_all(row.user.id)
+        if demoting or not is_active:
+            self._cancel_invitations(row.user.id)
         self.db.commit()
         return row.user
+
+    def _cancel_invitations(self, user_id: str) -> None:
+        """Invitations nobody used yet, issued by somebody who is no longer an active
+        administrator of the club, stop working."""
+        for inv in self.db.scalars(
+            select(Invitation).where(
+                Invitation.club_id == self.club_id,
+                Invitation.created_by == user_id,
+                Invitation.accepted_at.is_(None),
+                Invitation.revoked_at.is_(None),
+            )
+        ):
+            inv.revoked_at = utcnow()
 
     def reset_password(self, user_id: str, password: str) -> None:
         row = self.get(user_id)
@@ -180,6 +195,7 @@ class UserAdminService:
         row.user.deleted_at = utcnow()
         row.user.is_active = False
         AuthService(self.db, self.settings).revoke_all(row.user.id)
+        self._cancel_invitations(row.user.id)
         self.db.commit()
 
     def restore(self, user_id: str) -> None:

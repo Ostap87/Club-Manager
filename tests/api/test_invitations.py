@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -12,10 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
-from app.core.invitations.router import invite_link
-from app.core.models import AuditLog, Invitation, User
+from app.core.invitations.links import LINK_COOKIE, MaskInviteToken, invite_link
+from app.core.models import AuditLog, Invitation, PermissionGrant, User
+from app.modules.athletes.models import MemberClub
 from tests.api.conftest_b import athlete, club
-from tests.conftest import Seed, make_settings, page_csrf
+from tests.conftest import ADMIN_PASSWORD, Seed, make_settings, page_csrf, web_login
 
 PASSWORD = "Long-Enough-Pass-2026"
 
@@ -107,6 +109,22 @@ def test_coach_joins_by_link(
     assert user is not None and user.created_by == seed.admin.id
     accepted = db.scalars(select(AuditLog).where(AuditLog.action == "invitation_accepted")).all()
     assert [(a.entity_id, a.actor_id) for a in accepted] == [(user.id, user.id)]
+    assert "invited by" in (accepted[0].summary or "") and seed.admin.id in (
+        accepted[0].summary or ""
+    )
+    # The account row is the newcomer's own act in this club; the levels are the
+    # inviting administrator's.
+    created = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "user", AuditLog.entity_id == user.id)
+    ).all()
+    assert {(a.action, a.actor_id, a.club_id) for a in created} >= {
+        ("create", user.id, seed.club.id)
+    }
+    assert all(a.club_id == seed.club.id for a in created)
+    preset = db.scalars(select(AuditLog).where(AuditLog.action == "permission_preset")).all()
+    assert [(a.entity_id, a.actor_id) for a in preset] == [(user.id, seed.admin.id)]
+    grants = db.scalars(select(PermissionGrant).where(PermissionGrant.user_id == user.id)).all()
+    assert grants and all(g.updated_by == seed.admin.id for g in grants)
     assert token not in " ".join(
         str(a.changes) + str(a.summary) for a in db.scalars(select(AuditLog))
     )
@@ -164,21 +182,33 @@ def test_admin_side_pages_and_an_invited_administrator(
         data={"display_name": "Олена", "role": "admin", "preset": "coach"},
         follow_redirects=False,
     )
-    assert r.status_code == 200 and "data-invite-link" in r.text
-    url = r.text.split('id="invite-url" type="text" readonly value="')[1].split('"')[0]
+    assert r.status_code == 303 and r.headers["location"] == "/admin/users"
+    assert "httponly" in r.headers["set-cookie"].lower()
+
+    def shown() -> str:
+        page = admin_client.get("/admin/users").text
+        assert "data-invite-link" in page and 'data-invitation="pending"' in page
+        return page.split('id="invite-url" type="text" readonly value="')[1].split('"')[0]
+
+    url = shown()
     token = url.rsplit("/", 1)[1]
     assert url.startswith("http://testserver/invite/") and len(token) > 40
-    assert "localhost" not in r.text.split("data-invite-link")[1].split("</section>")[0]
+    assert shown() == url  # reloading neither repeats the request nor loses the link
     row = db.scalar(select(Invitation))
     assert row is not None and (row.role, row.preset, row.options) == ("admin", None, {})
+    assert len(_waiting(admin_client)) == 1
+    # Without the short-lived cookie the page has no link: it is not stored anywhere.
+    kept = admin_client.cookies.get(LINK_COOKIE)
+    admin_client.cookies.delete(LINK_COOKIE)
     page = admin_client.get("/admin/users").text
-    assert 'data-invitation="pending"' in page and "Олена" in page and token not in page
+    assert "data-invite-link" not in page and "Олена" in page and token not in page
+    assert kept is not None and kept.endswith(token)
 
     # A new link from the list, then the JSON API of the invited person.
     r = admin_client.post(f"/admin/invitations/{row.id}/renew", follow_redirects=False)
-    assert r.status_code == 200 and "data-invite-link" in r.text and token not in r.text
-    token = r.text.split('id="invite-url" type="text" readonly value="')[1].split('"')[0]
-    token = token.rsplit("/", 1)[1]
+    assert r.status_code == 303
+    old, token = token, shown().rsplit("/", 1)[1]
+    assert token != old
     with TestClient(app) as guest:
         body = {"token": token, "username": "olena", "display_name": "Олена", "password": "x"}
         r = guest.post("/api/v1/invitations/accept", json=body)
@@ -193,7 +223,12 @@ def test_admin_side_pages_and_an_invited_administrator(
         assert guest.get("/api/v1/auth/me").json()["role"] == "admin"
         assert guest.get("/admin/users").status_code == 200
         r = guest.post("/api/v1/invitations/accept", json={**body, "password": PASSWORD})
+        assert r.status_code == 409  # signed in now
+    with TestClient(app) as other_guest:
+        r = other_guest.post("/api/v1/invitations/accept", json={**body, "password": PASSWORD})
         assert r.status_code == 410
+    # Used: the page stops showing the link although the cookie is still there.
+    assert "data-invite-link" not in admin_client.get("/admin/users").text
 
     # Cancelling from the list.
     other = _invite(admin_client, role="coach", display_name="Зайвий")
@@ -234,8 +269,94 @@ def test_who_may_invite_and_what_is_refused(
         },
     )
     assert "data-invite-signed-in" in r.text
+    body = {"token": token, "username": "second", "display_name": "Я", "password": PASSWORD}
+    assert coach_client.post("/api/v1/invitations/accept", json=body).status_code == 409
     assert db.scalar(select(User).where(User.username == "second")) is None
     assert _waiting(admin_client)[0]["state"] == "pending"
+    # A form post needs the CSRF token of the page like any other.
+    with TestClient(app) as guest:
+        guest.get(f"/invite/{token}")
+        r = guest.post(f"/invite/{token}", data={"username": "second", "password": PASSWORD})
+        assert r.status_code == 403
+    # A role typed into the form by hand is not echoed into the page's script.
+    r = admin_client.post("/admin/invitations", data={"role": "x', evil: 1, z: '"})
+    assert r.status_code == 400 and "evil" not in r.text
+
+
+def test_an_invitation_is_worth_its_administrator(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь")
+    second = admin_client.post(
+        "/api/v1/admin/users",
+        json={
+            "username": "second",
+            "display_name": "Другий",
+            "role": "admin",
+            "password": PASSWORD,
+        },
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+    body = {"username": "late", "display_name": "Пізній", "password": PASSWORD}
+    with TestClient(app) as other:
+        web_login(other, "second", PASSWORD)
+        r = other.post(
+            "/api/v1/auth/password",
+            json={"current_password": PASSWORD, "new_password": PASSWORD + "-2"},
+        )
+        assert r.status_code == 204, r.text
+        web_login(other, "second", PASSWORD + "-2")
+        tokens = [_invite(other, role=role)["token"] for role in ("admin", "coach", "coach")]
+    with TestClient(app) as guest:
+        # Demoted: the invitations of that person stop working and leave the list.
+        r = admin_client.patch(
+            f"/api/v1/admin/users/{second_id}",
+            json={"display_name": "Другий", "role": "coach", "is_active": True},
+        )
+        assert r.status_code == 200, r.text
+        assert _waiting(admin_client) == []
+        assert guest.get(f"/invite/{tokens[0]}").status_code == 410
+        r = guest.post("/api/v1/invitations/accept", json={**body, "token": tokens[0]})
+        assert r.status_code == 410 and r.json()["detail"]["state"] == "revoked"
+        # Even a row that was not cancelled is refused when its author is gone.
+        row = db.scalar(select(Invitation).where(Invitation.created_by == second_id))
+        assert row is not None
+        row.revoked_at = None
+        db.commit()
+        assert guest.get(f"/api/v1/invitations/{tokens[0]}").status_code == 410
+        assert admin_client.delete(f"/api/v1/admin/users/{second_id}").status_code == 204
+        assert db.scalar(select(User).where(User.username == "late")) is None
+
+        # A member club switched off between the invitation and the acceptance is not
+        # assigned.
+        token = _invite(
+            admin_client, role="coach", preset="viewer", options={"member_clubs": [south]}
+        )["token"]
+        closed = db.get(MemberClub, south)
+        assert closed is not None
+        closed.is_active = False
+        db.commit()
+        r = guest.post("/api/v1/invitations/accept", json={**body, "token": token})
+        assert r.status_code == 201, r.text
+        assert guest.get("/api/v1/athletes").json()["items"] == []
+    assert seed.admin.username and ADMIN_PASSWORD
+
+
+def test_the_token_stays_out_of_the_access_log() -> None:
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", "/invite/SeCrEt-tok_en123?x=1", "1.1", 200),
+        None,
+    )
+    assert MaskInviteToken().filter(record) is True
+    line = record.getMessage()
+    assert "SeCrEt" not in line and '"GET /invite/***?x=1 HTTP/1.1" 200' in line
+    assert logging.getLogger("uvicorn.access").filters  # installed with the application
 
 
 def test_invite_link_address(tmp_path: Any) -> None:
@@ -247,7 +368,9 @@ def test_invite_link_address(tmp_path: Any) -> None:
         "http://localhost:8000/invite/t",
         True,
     )
-    assert invite_link(request("http://127.0.0.1:8000/"), plain, "t")[1] is True
+    any_address = "0.0.0.0"  # noqa: S104 (a host name in a test, nothing binds to it)
+    for host in ("127.0.0.1", "127.0.0.2", any_address, "[::1]", "LOCALHOST", "localhost."):
+        assert invite_link(request(f"http://{host}:8000/"), plain, "t")[1] is True, host
     assert invite_link(request("http://192.168.1.10:8000/"), plain, "t") == (
         "http://192.168.1.10:8000/invite/t",
         False,

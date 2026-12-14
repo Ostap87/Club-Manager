@@ -115,9 +115,11 @@ Settings → Users → **"Запросити"**: choose the role (coach or admin
 of permissions for a coach and the member clubs they work with, and the application
 shows a link. Send it by messenger or e-mail. The person opens it, picks their own
 username and password and is signed in at once; no temporary password changes hands. The
-link works once and for 72 hours (`SCM_INVITE_HOURS`). It is shown a single time (only a
-hash is stored): "Нове посилання" in the list of waiting invitations issues another one
-and cancels the previous, "Скасувати" withdraws the invitation.
+link works once and for 72 hours (`SCM_INVITE_HOURS`). It is shown right after it is
+made and for ten minutes on that page (only a hash is stored): "Нове посилання" in the
+list of waiting invitations issues another one and cancels the previous, "Скасувати"
+withdraws the invitation. Invitations of an administrator who is removed, switched off
+or made a coach stop working.
 
 The link starts with the address in the administrator's browser. Opened as `localhost`
 it works on that computer only (the page says so); open the application by its network

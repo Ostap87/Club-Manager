@@ -13,8 +13,10 @@ All notable changes to Sport Club Manager. The format follows
   with, and gets a link to send. The invited person opens it, chooses their own username
   and password (with the password checklist) and is signed in; the preset and the clubs
   are applied at that moment. A link works once and for 72 hours (`SCM_INVITE_HOURS`);
-  only its hash is stored, so it is shown a single time, and a new link can be issued or
-  the invitation cancelled from the list of waiting invitations. `SCM_PUBLIC_URL` sets
+  only its hash is stored, so it is shown only right after it is made, and a new link can
+  be issued or the invitation cancelled from the list of waiting invitations. The token
+  is masked in the access log, and an invitation stops working when the administrator
+  who issued it is removed, switched off or demoted. `SCM_PUBLIC_URL` sets
   the address used in links; a link made on `localhost` carries a warning. API:
   `GET` / `POST /api/v1/admin/invitations`, `POST .../{id}/renew`, `DELETE .../{id}`,
   `GET /api/v1/invitations/{token}`, `POST /api/v1/invitations/accept`. Migration
@@ -113,6 +115,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Signing in again while already signed in (a second `POST /api/v1/auth/login` with a
+  live session cookie) answered 500 on SQLite.
 - Attendance sheet: unticking the checkbox of an athlete who was marked present did not
   change the mark (the sheet saved "present"); only the "Поважна причина" button and the
   keyboard worked. The checkbox had lost its change handler because two attributes ran

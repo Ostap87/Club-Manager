@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,7 @@ from app.core.admin.service import (
     ValidationFailed,
 )
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
 from app.core.models import Role
 from app.core.rbac.permissions import Level, resources
@@ -80,9 +81,21 @@ def render_users(
 
 @web.get("/users")
 def users_page(
-    page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor, deleted: bool = False
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    deleted: bool = False,
 ) -> Response:
-    return render_users(page, db, settings, actor, show_deleted=deleted)
+    return render_users(
+        page,
+        db,
+        settings,
+        actor,
+        show_deleted=deleted,
+        new_link=stashed_link(request, db, settings, actor),
+    )
 
 
 @web.post("/users")

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -25,9 +24,11 @@ from app.core.auth.service import AuthService
 from app.core.auth.twofactor_router import pending_target
 from app.core.config import Settings
 from app.core.errors import ValidationFailed
+from app.core.invitations.links import forget_link, invite_link, stash_link
 from app.core.invitations.service import (
     InvitationGone,
     InvitationService,
+    aware,
     option_values,
     state_of,
 )
@@ -37,35 +38,17 @@ from app.core.web.templating import PageDep, redirect
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1", tags=["invitations"])
 
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # The token is in the address: keep it out of Referer headers and caches.
 PRIVATE = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
-
-
-def invite_link(request: Request, settings: Settings, token: str) -> tuple[str, bool]:
-    """The address to give to the invited person, and whether it only works on this
-    computer (the administrator opened the application as ``localhost``)."""
-    base = (settings.public_url or str(request.base_url)).rstrip("/")
-    return f"{base}/invite/{token}", (urlsplit(base).hostname or "") in LOCAL_HOSTS
 
 
 # ---- administrator: web -------------------------------------------------------------------
 
 
-def _link_page(
-    request: Request,
-    page: Any,
-    db: Session,
-    settings: Settings,
-    actor: Any,
-    inv: Invitation,
-    token: str,
-) -> Response:
-    url, local = invite_link(request, settings, token)
-    response: Response = render_users(
-        page, db, settings, actor, new_link={"url": url, "local": local, "invitation": inv}
-    )
-    response.headers.update(PRIVATE)
+def _show_link(settings: Settings, inv: Invitation, token: str) -> Response:
+    """Back to the users page, which shows the link (see ``links.stash_link``)."""
+    response = redirect("/admin/users")
+    stash_link(response, settings, inv, token)
     return response
 
 
@@ -96,24 +79,18 @@ async def invitation_create(
             invite_form=values,
             open_invite=True,
         )
-    # Rendered, not redirected: the link is known only now and must not go into a URL.
-    return _link_page(request, page, db, settings, actor, inv, token)
+    return _show_link(settings, inv, token)
 
 
 @web.post("/admin/invitations/{invitation_id}/renew")
 def invitation_renew(
-    invitation_id: str,
-    request: Request,
-    page: PageDep,
-    db: DbSession,
-    settings: SettingsDep,
-    actor: AdminActor,
+    invitation_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
     try:
         inv, token = InvitationService(db, settings).renew(actor, invitation_id)
     except LookupError as e:
         raise HTTPException(404) from e
-    return _link_page(request, page, db, settings, actor, inv, token)
+    return _show_link(settings, inv, token)
 
 
 @web.post("/admin/invitations/{invitation_id}/revoke")
@@ -124,7 +101,9 @@ def invitation_revoke(
         InvitationService(db, settings).revoke(actor, invitation_id)
     except LookupError as e:
         raise HTTPException(404) from e
-    return redirect("/admin/users", flash=("success", "invite.revoked"))
+    response = redirect("/admin/users", flash=("success", "invite.revoked"))
+    forget_link(response)
+    return response
 
 
 # ---- the invited person: web --------------------------------------------------------------
@@ -281,8 +260,8 @@ def _out(inv: Invitation) -> dict[str, Any]:
         "preset": inv.preset,
         "options": inv.options or {},
         "state": state_of(inv),
-        "created_at": inv.created_at,
-        "expires_at": inv.expires_at,
+        "created_at": aware(inv.created_at),
+        "expires_at": aware(inv.expires_at),
     }
 
 
@@ -355,7 +334,7 @@ def api_invitation_info(token: str, db: DbSession, settings: SettingsDep) -> Res
         club=club.name if club else "",
         role=inv.role,
         display_name=inv.display_name,
-        expires_at=inv.expires_at,
+        expires_at=aware(inv.expires_at),
     )
     return JSONResponse(body.model_dump(mode="json"), headers=PRIVATE)
 
@@ -364,12 +343,15 @@ def api_invitation_info(token: str, db: DbSession, settings: SettingsDep) -> Res
     "/invitations/accept",
     response_model=AcceptedOut,
     status_code=201,
-    responses={404: {}, 410: {}, 422: {}},
+    responses={404: {}, 409: {}, 410: {}, 422: {}},
 )
 def api_invitation_accept(
-    body: AcceptIn, request: Request, db: DbSession, settings: SettingsDep
+    body: AcceptIn, request: Request, db: DbSession, settings: SettingsDep, auth: OptionalAuth
 ) -> Response:
-    """Create the account of an invitation and sign in (the session cookie is set)."""
+    """Create the account of an invitation and sign in (the session cookie is set).
+    409 when the caller is already signed in: sign out first."""
+    if auth is not None:
+        raise HTTPException(409, detail={"error": "signed_in"})
     try:
         user, session_token = InvitationService(db, settings).accept(
             body.token,

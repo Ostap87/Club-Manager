@@ -126,7 +126,7 @@
 {% endif %}
 
 {# Invite modal #}
-<div x-data="{ open: {{ 'true' if open_invite else 'false' }}, role: '{{ invite_form.role or 'coach' }}' }" @open-invite.window="open = true" @keydown.escape.window="open = false">
+<div x-data="{ open: {{ 'true' if open_invite else 'false' }}, role: '{{ invite_form.role if invite_form.role in roles else 'coach' }}' }" @open-invite.window="open = true" @keydown.escape.window="open = false">
   <div class="modal-backdrop" x-show="open" x-transition.opacity x-cloak @click="open = false"></div>
   <div class="modal" x-show="open" x-transition x-cloak role="dialog" aria-modal="true" aria-labelledby="invite-title">
     <form method="post" action="/admin/invitations" class="space-y-4" novalidate>

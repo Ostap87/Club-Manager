@@ -31,6 +31,7 @@ from app.core.context import Actor
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
+from app.core.ids import new_id
 from app.core.models import Invitation, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
@@ -73,7 +74,7 @@ class InvitationGone(Exception):
         self.state = state
 
 
-def _aware(dt: datetime) -> datetime:
+def aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
@@ -82,7 +83,7 @@ def state_of(inv: Invitation, now: datetime | None = None) -> str:
         return "accepted"
     if inv.revoked_at is not None:
         return "revoked"
-    return "expired" if _aware(inv.expires_at) <= (now or utcnow()) else "pending"
+    return "expired" if aware(inv.expires_at) <= (now or utcnow()) else "pending"
 
 
 class InvitationService:
@@ -206,12 +207,35 @@ class InvitationService:
 
     # ---- the invited person -----------------------------------------------------------
 
+    def inviter(self, inv: Invitation) -> User | None:
+        """The administrator who issued the invitation, while they still are one."""
+        if not inv.created_by:
+            return None
+        return self.db.scalar(
+            select(User)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                User.id == inv.created_by,
+                User.deleted_at.is_(None),
+                User.is_active.is_(True),
+                UserClub.club_id == inv.club_id,
+                UserClub.role == Role.ADMIN.value,
+            )
+        )
+
     def lookup(self, token: str) -> tuple[Invitation | None, str]:
-        """The invitation of a token and its state (``missing`` when there is none)."""
+        """The invitation of a token and its state (``missing`` when there is none). An
+        invitation is worth as much as the administrator behind it: once they are
+        removed, switched off or no longer an administrator, it counts as cancelled."""
         if not token or len(token) > 200:
             return None, "missing"
         inv = self.db.scalar(select(Invitation).where(Invitation.token_hash == hash_token(token)))
-        return (inv, state_of(inv)) if inv is not None else (None, "missing")
+        if inv is None:
+            return None, "missing"
+        state = state_of(inv)
+        if state == "pending" and self.inviter(inv) is None:
+            state = "revoked"
+        return inv, state
 
     def _account_errors(self, uname: str, display_name: str, password: str) -> dict[str, str]:
         errors: dict[str, str] = {}
@@ -249,35 +273,46 @@ class InvitationService:
         errors = self._account_errors(uname, name, password)
         if errors:
             raise ValidationFailed(errors)
-        # Claim the invitation first: of two requests with the same link one wins.
+        inviter = self.inviter(inv)
+        if inviter is None:
+            raise InvitationGone("revoked")
+        # Claim the invitation first: of two requests with the same link one wins, and a
+        # link renewed or expired a moment ago loses.
+        now = utcnow()
         claimed = self.db.execute(
             update(Invitation)
             .where(
                 Invitation.id == inv.id,
+                Invitation.token_hash == hash_token(token),
+                Invitation.expires_at > now,
                 Invitation.accepted_at.is_(None),
                 Invitation.revoked_at.is_(None),
             )
-            .values(accepted_at=utcnow())
+            .values(accepted_at=now)
+            # In the database only: the loaded row has a naive date on SQLite.
+            .execution_options(synchronize_session=False)
         )
         if claimed.rowcount != 1:  # type: ignore[attr-defined]
             self.db.rollback()
             raise InvitationGone("accepted")
+        role = Role(inv.role)
         user = User(
+            id=new_id(),
             username=uname,
             display_name=name,
             password_hash=hash_password(password),
             must_change_password=False,
             created_by=inv.created_by,
         )
+        # The audit names the person who joined, from their own account row on.
+        joined = Actor(user.id, name, inv.club_id, role, ip=ip)
+        bind_actor(self.db, joined)
         self.db.add(user)
         try:
             self.db.flush()
         except IntegrityError as exc:  # the username was taken a moment ago
             self.db.rollback()
             raise ValidationFailed({"username": "admin.users.error.username_taken"}) from exc
-        role = Role(inv.role)
-        # From here on the audit names the person who joined.
-        bind_actor(self.db, Actor(user.id, user.display_name, inv.club_id, role, ip=ip))
         self.db.add(UserClub(user_id=user.id, club_id=inv.club_id, role=role.value))
         self.db.refresh(inv)
         inv.accepted_user_id = user.id
@@ -290,7 +325,8 @@ class InvitationService:
             "invitation_accepted",
             "user",
             user.id,
-            summary=f"role={role.value} preset={inv.preset or '-'} invited_by={inv.created_by}",
+            summary=f"role={role.value} preset={inv.preset or '-'} "
+            f"invited by {inviter.display_name} ({inviter.id})",
             club_id=inv.club_id,
         )
         bus.publish(
@@ -304,9 +340,12 @@ class InvitationService:
             ),
         )
         if role == Role.COACH and inv.preset and presets.get(inv.preset) is not None:
-            # The levels are the inviting administrator's decision (commits).
-            inviter = Actor(inv.created_by, None, inv.club_id, Role.ADMIN)
-            PermissionMatrixService(self.db, inviter).apply_preset(user.id, inv.preset)
+            # The levels are the inviting administrator's decision, and the audit says
+            # so (commits).
+            granting = Actor(inviter.id, inviter.display_name, inv.club_id, Role.ADMIN, ip=ip)
+            bind_actor(self.db, granting)
+            PermissionMatrixService(self.db, granting).apply_preset(user.id, inv.preset)
+            bind_actor(self.db, joined)
         self.db.commit()
         session_token = AuthService(self.db, self.settings).create_session(
             user, inv.club_id, ip, user_agent=user_agent

@@ -39,11 +39,19 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
     clubs = [c for c in _clubs(session, club_id) if c.id in wanted]  # still there
     if not clubs:
         return
-    session.execute(
-        insert(member_club_coach), [{"member_club_id": c.id, "user_id": user.id} for c in clubs]
-    )
     for c in clubs:
-        record(session, "update", "member_club", c.id, changes={"coaches": [[], [user.id]]})
+        before = sorted(
+            session.scalars(
+                select(member_club_coach.c.user_id).where(
+                    member_club_coach.c.member_club_id == c.id
+                )
+            )
+        )
+        if user.id in before:
+            continue
+        session.execute(insert(member_club_coach), [{"member_club_id": c.id, "user_id": user.id}])
+        after = sorted([*before, user.id])
+        record(session, "update", "member_club", c.id, changes={"coaches": [before, after]})
 
 
 def _describe(session: Session, club_id: str, value: Any) -> str:
