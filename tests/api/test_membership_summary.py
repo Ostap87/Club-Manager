@@ -1,0 +1,172 @@
+"""Monthly payments summary: totals, breakdowns, debtors, CSV, permissions and scope."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.models import AuditLog
+from app.modules.membership import domain
+from app.modules.membership.summary import month_key, parse_month
+from tests.api.conftest_b import athlete, club, set_level
+from tests.api.test_membership import _membership, _plan
+from tests.conftest import Seed
+
+TODAY = date.today()
+THIS = TODAY.replace(day=1)
+PREV = domain.add_months(THIS, -1)
+
+
+def _pay(
+    client: TestClient, membership_id: str, amount: str, on: date, method: str = "cash"
+) -> None:
+    body = {"amount": amount, "paid_on": on.isoformat(), "method": method}
+    r = client.post(f"/api/v1/membership/{membership_id}/payments", json=body)
+    assert r.status_code == 201, r.text
+
+
+def _summary(client: TestClient, month: str = "") -> dict:
+    r = client.get("/api/v1/membership/summary", params={"month": month} if month else None)
+    assert r.status_code == 200, r.text
+    return dict(r.json())
+
+
+def test_parse_month() -> None:
+    assert parse_month("2026-03", TODAY) == date(2026, 3, 1)
+    for bad in ("", "2026", "2026-13", "abc-de", "1800-01", "9999-01"):
+        assert parse_month(bad, TODAY) == THIS, bad
+    assert month_key(date(2026, 3, 1)) == "2026-03"
+
+
+def _world(admin: TestClient) -> dict[str, str]:
+    north = club(admin, "Північ")
+    south = club(admin, "Південь")
+    a1 = athlete(admin, "Перший", north)
+    a2 = athlete(admin, "Другий", south)
+    a3 = athlete(admin, "Третій", north)
+    month = _plan(admin, "Місячний", "1200")
+    kids = _plan(admin, "Дитячий", "800")
+    start = THIS.isoformat()
+    m1 = _membership(admin, a1, month, start_date=start)
+    m2 = _membership(admin, a2, kids, start_date=start)
+    m3 = _membership(admin, a3, month, start_date=start)
+    _pay(admin, m1["id"], "1200", THIS, "card")
+    _pay(admin, m2["id"], "300", THIS)
+    _pay(admin, m2["id"], "200", THIS, "card")
+    # Last month: only one payment, for an older membership of the first athlete.
+    old = _membership(admin, a1, month, start_date=PREV.isoformat())
+    _pay(admin, old["id"], "1000", PREV)
+    return {
+        "north": north,
+        "south": south,
+        "a1": a1,
+        "a2": a2,
+        "a3": a3,
+        "m2": m2["id"],
+        "m3": m3["id"],
+    }
+
+
+def test_totals_breakdowns_and_debtors(admin_client: TestClient) -> None:
+    w = _world(admin_client)
+    s = _summary(admin_client)
+    assert s["month"] == month_key(THIS)
+    assert Decimal(s["received"]) == Decimal("1700") and Decimal(s["previous"]) == Decimal("1000")
+    assert s["payments"] == 3 and s["payers"] == 2
+    assert {k: Decimal(v) for k, v in s["by_method"].items()} == {
+        "card": Decimal("1400"),
+        "cash": Decimal("300"),
+    }
+    assert [(p["label"], Decimal(p["amount"])) for p in s["by_club"]] == [
+        ("Північ", Decimal("1200")),
+        ("Південь", Decimal("500")),
+    ]
+    assert [(p["label"], Decimal(p["amount"])) for p in s["by_plan"]] == [
+        ("Місячний", Decimal("1200")),
+        ("Дитячий", Decimal("500")),
+    ]
+    # Who has not paid: the largest debt first.
+    assert [(d["athlete_id"], Decimal(d["debt"])) for d in s["debtors"]] == [
+        (w["a3"], Decimal("1200")),
+        (w["a2"], Decimal("300")),
+    ]
+    assert Decimal(s["debt"]) == Decimal("1500")
+    # The month before, and a month without payments.
+    prev = _summary(admin_client, month_key(PREV))
+    assert Decimal(prev["received"]) == Decimal("1000") and prev["payments"] == 1
+    empty = _summary(admin_client, month_key(domain.add_months(THIS, -5)))
+    assert Decimal(empty["received"]) == 0 and empty["by_club"] == []
+    assert Decimal(empty["debt"]) == Decimal("1500")  # debt is always "as of today"
+
+
+def test_page_and_csv(admin_client: TestClient, db: Session) -> None:
+    _world(admin_client)
+    assert "data-summary-link" in admin_client.get("/membership").text
+    page = admin_client.get("/membership/summary")
+    assert page.status_code == 200
+    html = page.text
+    assert "data-summary-debtors" in html and "data-summary-payments" in html
+    assert html.count("<tr>") >= 2 + 3 + 2  # debtors + payments + the two header rows
+    assert f'value="{month_key(THIS)}"' in html and "data-summary-csv" in html
+    # No "next month" arrow on the current month; there is one on the previous month.
+    assert f"month={month_key(domain.add_months(THIS, 1))}" not in html
+    assert (
+        f"month={month_key(THIS)}"
+        in admin_client.get("/membership/summary", params={"month": month_key(PREV)}).text
+    )
+    r = admin_client.get("/membership/summary.csv")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert f"payments-{month_key(THIS)}.csv" in r.headers["content-disposition"]
+    text = r.content.decode("utf-8-sig")
+    lines = text.strip().split("\r\n")
+    assert len(lines) == 4 and lines[0].startswith("Дата оплати;Спортсмен;Клуб;Тариф;Спосіб;Сума")
+    assert any("Перший" in line and "1200,00" in line and "Картка" in line for line in lines)
+    exported = db.scalars(
+        select(AuditLog.summary).where(
+            AuditLog.action == "export", AuditLog.entity_type == "membership_payment"
+        )
+    ).all()
+    assert exported == [f"payments.csv month={month_key(THIS)} rows=3"]
+
+
+def test_deleted_payment_and_membership_do_not_count(admin_client: TestClient) -> None:
+    w = _world(admin_client)
+    payments = admin_client.get(f"/api/v1/membership/{w['m2']}/payments").json()
+    assert (
+        admin_client.delete(f"/api/v1/membership/payments/{payments[0]['id']}").status_code == 204
+    )
+    s = _summary(admin_client)
+    assert s["payments"] == 2
+    assert admin_client.delete(f"/api/v1/membership/{w['m2']}").status_code == 204
+    s = _summary(admin_client)
+    assert s["payments"] == 1 and Decimal(s["received"]) == Decimal("1200")
+    assert [d["athlete_id"] for d in s["debtors"]] == [w["a3"]]
+
+
+def test_permissions_and_coach_scope(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    w = _world(admin_client)
+    # No access to payments: no link, no page, no API.
+    assert set_level(admin_client, seed, "membership", "read") == 204
+    assert "data-summary-link" not in coach_client.get("/membership").text
+    assert coach_client.get("/membership/summary").status_code == 403
+    assert coach_client.get("/api/v1/membership/summary").status_code == 403
+    # With access: only athletes of the coach's member clubs are counted.
+    assert set_level(admin_client, seed, "membership.payment", "read") == 204
+    r = admin_client.post(
+        f"/admin/member-clubs/{w['south']}",
+        data={"name": "Південь", "color": "blue", "sort_order": "1", "coaches": [seed.coach.id]},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    s = _summary(coach_client)
+    assert Decimal(s["received"]) == Decimal("500") and s["payers"] == 1
+    assert [d["athlete_id"] for d in s["debtors"]] == [w["a2"]]
+    assert "data-summary-csv" not in coach_client.get("/membership/summary").text
+    assert coach_client.get("/membership/summary.csv").status_code == 403
+    assert (TODAY - timedelta(days=0)) == TODAY

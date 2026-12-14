@@ -148,7 +148,9 @@ Plans (price, months or number of sessions) are managed in Settings -> Plans.
 `/membership` lists current memberships by tab (active, expiring within 7 days, expired,
 debtors) with club and plan filters, a payment dialog and "renew", which pre-fills the
 next period. Debt = price − sum of payments (cash, card, transfer, other; no payment
-gateway). Payments have their own permission (`membership.payment`). Reports get status,
+gateway). "Оплати за місяць" (`/membership/summary`) adds up one month: what came in by
+method, member club and plan, the change against the month before, today's debt and who
+has not paid, with a CSV of the payments for administrators. Payments have their own permission (`membership.payment`). Reports get status,
 valid-until and debt columns and a debtors / expired filter. API: `/api/v1/membership`.
 
 ## Medical certificates

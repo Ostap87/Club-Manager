@@ -8,6 +8,12 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Monthly payments summary ("Оплати за місяць", `/membership/summary`): how much came in
+  during the month (by payment method, member club and plan, compared with the month
+  before), how much is owed today and who has not paid, and the list of the month's
+  payments. Needs access to payments (`membership.payment`); a coach sees the summary of
+  their own member clubs. Administrators download the month's payments as CSV. API:
+  `GET /api/v1/membership/summary?month=YYYY-MM`.
 - Injuries and restrictions ("Травми та обмеження", module `restrictions`): a record on
   the athlete profile with what happened, whether the athlete trains ("тренується з
   обмеженнями" / "не тренується"), the dates and what is limited; "Повернувся до

@@ -16,7 +16,7 @@ from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
-from app.modules.membership import domain
+from app.modules.membership import domain, summary
 from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
 from app.modules.membership.schemas import (
     MembershipIn,
@@ -26,6 +26,7 @@ from app.modules.membership.schemas import (
     PlanIn,
     PlanOut,
     ProposalOut,
+    SummaryOut,
 )
 from app.modules.membership.service import (
     MEMBERSHIP,
@@ -224,6 +225,64 @@ def _detail(
         errors=errors or {},
         today=today,
         **_caps(perms),
+    )
+
+
+# ---- web: monthly payments summary -----------------------------------------------------
+
+
+def _summary(
+    db: Any, ctx: ClubContext, perms: PermissionService, settings: Any, page: Page, month: str
+) -> summary.Summary:
+    perms.require(f"{PAYMENT}.read")
+    svc = _svc(db, ctx, perms, settings.currency)
+    today = date.today()
+    return summary.build(svc, summary.parse_month(month, today), today, page.t)
+
+
+@web.get("/membership/summary")
+def summary_page(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+    month: str = "",
+) -> Response:
+    data = _summary(db, ctx, perms, settings, page, month)
+    today = date.today()
+    return page.render(
+        "membership/summary.html",
+        s=data,
+        month=summary.month_key(data.month),
+        prev=summary.month_key(data.prev_month),
+        next=summary.month_key(data.next_month) if data.next_month <= today else "",
+        this_month=summary.month_key(today.replace(day=1)),
+        money=domain.fmt_money,
+        methods=METHODS,
+        can_export=ctx.actor.is_admin,
+    )
+
+
+@web.get("/membership/summary.csv")
+def summary_csv(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+    _admin: AdminActor,
+    month: str = "",
+) -> Response:
+    data = _summary(db, ctx, perms, settings, page, month)
+    svc = _svc(db, ctx, perms, settings.currency)
+    body = summary.export_csv(svc, data, page.t)
+    db.commit()
+    name = f"payments-{summary.month_key(data.month)}.csv"
+    return Response(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
 
 
@@ -517,6 +576,40 @@ def api_plan_delete(plan_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCt
     svc.delete(svc.repo.get(plan_id))
     db.commit()
     return Response(status_code=204)
+
+
+@api.get("/summary", response_model=SummaryOut)
+def api_summary(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+    month: str = "",
+) -> SummaryOut:
+    """Payments of one month (``month=YYYY-MM``, default: this month) and today's debt."""
+    data = _summary(db, ctx, perms, settings, page, month)
+    return SummaryOut(
+        month=summary.month_key(data.month),
+        currency=data.currency,
+        received=data.received,
+        previous=data.previous,
+        payments=len(data.lines),
+        payers=data.payers,
+        by_method=data.by_method,
+        by_club=[{"label": label, "amount": amount} for label, amount in data.by_club],
+        by_plan=[{"label": label, "amount": amount} for label, amount in data.by_plan],
+        debt=data.debt,
+        debtors=[
+            {
+                "athlete_id": r.athlete.id,
+                "athlete_name": r.athlete.full_name,
+                "membership_id": r.membership.id,
+                "debt": r.debt,
+            }
+            for r in data.debtors
+        ],
+    )
 
 
 @api.get("", response_model=list[MembershipOut])

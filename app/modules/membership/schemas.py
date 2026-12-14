@@ -93,3 +93,31 @@ class MembershipOut(BaseModel):
 class ProposalOut(BaseModel):
     change_id: str
     status: str = "pending"
+
+
+class SummaryPart(BaseModel):
+    label: str
+    amount: Decimal
+
+
+class SummaryDebtor(BaseModel):
+    athlete_id: str
+    athlete_name: str
+    membership_id: str
+    debt: Decimal
+
+
+class SummaryOut(BaseModel):
+    """Payments received in one month and the debt outstanding today."""
+
+    month: str
+    currency: str
+    received: Decimal
+    previous: Decimal
+    payments: int
+    payers: int
+    by_method: dict[str, Decimal]
+    by_club: list[SummaryPart]
+    by_plan: list[SummaryPart]
+    debt: Decimal
+    debtors: list[SummaryDebtor]
