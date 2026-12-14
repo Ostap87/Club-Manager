@@ -8,6 +8,15 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Shop (module `shop`): "Магазин" (`/shop`) is a catalogue of gear and club merchandise
+  with categories, prices, sizes, availability and photos; an item is taken off the
+  catalogue instead of being deleted. A request to order an item is left on its page for
+  an athlete or a named person; "Замовлення" (`/shop/orders`) follows the requests from
+  new to handed over, with a "paid" mark. No payments and no stock counting. New
+  permission resources `shop.item` and `shop.order` (none / read / write); a coach sees
+  the orders of their athletes and their own. API `/api/v1/shop/items` and
+  `/api/v1/shop/orders`. The home page counts new requests; the event `OrderRequested`
+  is published for each one.
 - Hints for new users: short guided tours of the home page (one for administrators, one
   for coaches), the athletes, the tournaments, attendance, the schedule and the users
   page. A tour starts by itself the first time its page is opened, can be skipped at any

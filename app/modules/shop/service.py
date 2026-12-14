@@ -1,0 +1,392 @@
+"""The catalogue and the order requests: validation, who sees which orders, statuses.
+
+Catalogue: everybody with ``shop.item`` read sees the items on offer; the write level
+manages them. Nothing is deleted: an item is taken off the catalogue.
+
+Orders: an administrator sees all of them; a coach sees the orders they recorded and
+those of the athletes in their member clubs. ``shop.order`` write records an order and
+moves it along: new -> ordered -> ready -> issued (or cancelled).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.events.bus import bus
+from app.core.money import CURRENCIES, parse_money
+from app.core.rbac.service import PermissionService
+from app.core.storage import Storage, new_key
+from app.core.storage.images import square_photo
+from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.models import Athlete, AthleteStatus
+from app.modules.athletes.queries import scoped
+from app.modules.athletes.service import delete_after_commit
+from app.modules.shop.events import OrderRequested
+from app.modules.shop.models import ShopItem, ShopOrder
+
+ITEM = "shop.item"
+ORDER = "shop.order"
+CATEGORIES = (
+    "kimono",
+    "belt",
+    "rashguard",
+    "shorts",
+    "gloves",
+    "protection",
+    "merch",
+    "other",
+)
+AVAILABILITY = ("in_stock", "to_order", "out")
+STATUSES = ("new", "ordered", "ready", "issued", "cancelled")
+OPEN = ("new", "ordered", "ready")  # still to be handled
+NAME_MAX, DESCRIPTION_MAX, NOTE_MAX, SIZE_MAX, SIZES = 160, 2000, 500, 20, 20
+QUANTITY_MAX = 99
+PRICE_MAX = Decimal("9999999.99")
+
+
+class _ItemRepo(TenantRepository[ShopItem]):
+    model = ShopItem
+
+
+class _OrderRepo(TenantRepository[ShopOrder]):
+    model = ShopOrder
+
+
+@dataclass(frozen=True)
+class OrderRow:
+    order: ShopOrder
+    athlete: Athlete | None  # None: not an athlete, or one the viewer may not see
+
+
+def _flag(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.lower() in ("1", "true", "on", "yes")
+    return bool(value)
+
+
+class ShopService:
+    def __init__(
+        self,
+        session: Session,
+        ctx: ClubContext,
+        perms: PermissionService,
+        storage: Storage | None = None,
+        max_upload_mb: int = 15,
+    ) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms
+        self.storage = storage
+        self.max_upload_mb = max_upload_mb
+        self.items_repo = _ItemRepo(session, ctx)
+        self.orders_repo = _OrderRepo(session, ctx)
+
+    def can_manage(self) -> bool:
+        return self.perms.can(f"{ITEM}.update")
+
+    def can_order(self) -> bool:
+        return self.perms.can(f"{ORDER}.create")
+
+    # ---- catalogue ----------------------------------------------------------------------
+
+    def items(self, *, category: str = "", include_inactive: bool = False) -> list[ShopItem]:
+        stmt = self.items_repo.query()
+        if not include_inactive:
+            stmt = stmt.where(ShopItem.is_active.is_(True))
+        if category in CATEGORIES:
+            stmt = stmt.where(ShopItem.category == category)
+        return list(self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name)))
+
+    def categories(self, *, include_inactive: bool = False) -> list[str]:
+        """Categories that have something, in the catalogue's order."""
+        stmt = select(ShopItem.category).where(
+            ShopItem.club_id == self.ctx.club_id, ShopItem.deleted_at.is_(None)
+        )
+        if not include_inactive:
+            stmt = stmt.where(ShopItem.is_active.is_(True))
+        used = set(self.session.scalars(stmt.distinct()))
+        return [c for c in CATEGORIES if c in used]
+
+    def item(self, item_id: str) -> ShopItem:
+        return self.items_repo.get(item_id)
+
+    def _clean_item(self, raw: Mapping[str, Any], existing: ShopItem | None) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+
+        def value(key: str, default: Any = None) -> Any:
+            if key in raw and raw[key] is not None:
+                return raw[key]
+            return getattr(existing, key) if existing is not None else default
+
+        name = " ".join(str(value("name") or "").split())
+        if not name:
+            errors["name"] = "shop.error.name"
+        elif len(name) > NAME_MAX:
+            errors["name"] = "shop.error.name_long"
+        category = str(value("category", "other") or "other")
+        if category not in CATEGORIES:
+            errors["category"] = "shop.error.category"
+        description = str(value("description") or "").replace("\r\n", "\n").strip()
+        if len(description) > DESCRIPTION_MAX:
+            errors["description"] = "shop.error.description_long"
+        raw_price = value("price")
+        price = None
+        if raw_price not in (None, ""):
+            price = parse_money(raw_price)
+            if price is None or price < 0 or price > PRICE_MAX:
+                errors["price"] = "shop.error.price"
+        currency = str(value("currency", "UAH") or "UAH")
+        if currency not in CURRENCIES:
+            errors["currency"] = "shop.error.currency"
+        raw_sizes = value("sizes") or ""
+        if isinstance(raw_sizes, (list, tuple)):
+            raw_sizes = ",".join(str(s) for s in raw_sizes)
+        sizes = list(
+            dict.fromkeys(
+                " ".join(s.split())
+                for s in str(raw_sizes).replace(";", ",").split(",")
+                if s.strip()
+            )
+        )
+        if len(sizes) > SIZES or any(len(s) > SIZE_MAX for s in sizes):
+            errors["sizes"] = "shop.error.sizes"
+        availability = str(value("availability", "to_order") or "to_order")
+        if availability not in AVAILABILITY:
+            errors["availability"] = "shop.error.availability"
+        try:
+            sort_order = int(str(value("sort_order", 0) or 0))
+        except ValueError:
+            sort_order = -1
+        if not 0 <= sort_order <= 9999:
+            errors["sort_order"] = "shop.error.sort_order"
+        if errors:
+            raise ValidationFailed(errors)
+        return {
+            "name": name,
+            "category": category,
+            "description": description or None,
+            "price": price,
+            "currency": currency,
+            "sizes": ", ".join(sizes) or None,
+            "availability": availability,
+            "is_active": _flag(value("is_active", True)),
+            "sort_order": sort_order,
+        }
+
+    def save_item(
+        self,
+        raw: Mapping[str, Any],
+        existing: ShopItem | None = None,
+        *,
+        photo: bytes | None = None,
+        remove_photo: bool = False,
+    ) -> ShopItem:
+        self.perms.require(f"{ITEM}.{'update' if existing else 'create'}")
+        values = self._clean_item(raw, existing)
+        old_files: list[str | None] = []
+        if photo is not None:
+            assert self.storage is not None
+            processed = square_photo(photo, max_mb=self.max_upload_mb)
+            full = new_key(self.ctx.club_id, "shop", "jpg")
+            thumb = new_key(self.ctx.club_id, "shop", "jpg")
+            self.storage.put(full, processed.full)
+            self.storage.put(thumb, processed.thumb)
+            if existing is not None:
+                old_files = [existing.photo_key, existing.photo_thumb_key]
+            values["photo_key"], values["photo_thumb_key"] = full, thumb
+        elif remove_photo and existing is not None:
+            old_files = [existing.photo_key, existing.photo_thumb_key]
+            values["photo_key"] = values["photo_thumb_key"] = None
+        if existing is None:
+            item = self.items_repo.add(ShopItem(**values))
+        else:
+            item = self.items_repo.update(existing, values)
+        self.session.flush()
+        if self.storage is not None:
+            delete_after_commit(self.session, self.storage, old_files)
+        return item
+
+    # ---- orders -------------------------------------------------------------------------
+
+    def athletes(self) -> list[Athlete]:
+        """Active athletes the viewer may order for."""
+        stmt = (
+            select(Athlete)
+            .where(
+                Athlete.club_id == self.ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                Athlete.status == AthleteStatus.ACTIVE.value,
+            )
+            .order_by(Athlete.sort_name)
+        )
+        return list(self.session.scalars(scoped(stmt, self.ctx)))
+
+    def _visible_orders(self) -> Any:
+        stmt = self.orders_repo.query()
+        if self.ctx.actor.is_admin:
+            return stmt
+        mine = scoped(
+            select(Athlete.id).where(
+                Athlete.club_id == self.ctx.club_id, Athlete.deleted_at.is_(None)
+            ),
+            self.ctx,
+        )
+        return stmt.where(
+            or_(ShopOrder.created_by == self.ctx.actor.user_id, ShopOrder.athlete_id.in_(mine))
+        )
+
+    def orders(self, *, status: str = "", limit: int = 300) -> list[OrderRow]:
+        stmt = self._visible_orders()
+        if status == "open":
+            stmt = stmt.where(ShopOrder.status.in_(OPEN))
+        elif status in STATUSES:
+            stmt = stmt.where(ShopOrder.status == status)
+        found = self.orders_repo.list(stmt.order_by(ShopOrder.created_at.desc()).limit(limit))
+        ids = [o.athlete_id for o in found if o.athlete_id]
+        people: dict[str, Athlete] = {}
+        if ids:
+            names = select(Athlete).where(
+                Athlete.club_id == self.ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                Athlete.id.in_(ids),
+            )
+            people = {a.id: a for a in self.session.scalars(scoped(names, self.ctx))}
+        return [OrderRow(o, people.get(o.athlete_id or "")) for o in found]
+
+    def counts(self) -> dict[str, int]:
+        """Visible orders by status (also ``open`` and ``all``)."""
+        base = self._visible_orders().subquery()
+        rows = self.session.execute(
+            select(base.c.status, func.count()).group_by(base.c.status)
+        ).all()
+        by = {status: n for status, n in rows}
+        out = {s: by.get(s, 0) for s in STATUSES}
+        out["open"] = sum(out[s] for s in OPEN)
+        out["all"] = sum(by.values())
+        return out
+
+    def order(self, order_id: str) -> ShopOrder:
+        stmt = self._visible_orders().where(ShopOrder.id == order_id)
+        found = next(iter(self.orders_repo.list(stmt)), None)
+        if found is None:
+            raise NotFound(f"ShopOrder {order_id}")
+        return found
+
+    def row(self, order: ShopOrder) -> OrderRow:
+        """The order with its athlete, when the viewer may see that athlete."""
+        if not order.athlete_id:
+            return OrderRow(order, None)
+        stmt = select(Athlete).where(
+            Athlete.club_id == self.ctx.club_id,
+            Athlete.deleted_at.is_(None),
+            Athlete.id == order.athlete_id,
+        )
+        return OrderRow(order, self.session.scalars(scoped(stmt, self.ctx)).first())
+
+    def visible_item(self, item_id: str) -> ShopItem:
+        """An item for somebody looking at the catalogue: one taken off it is not found,
+        except by those who manage the catalogue."""
+        item = self.item(item_id)
+        if not item.is_active and not self.can_manage():
+            raise NotFound(f"ShopItem {item_id}")
+        return item
+
+    def create_order(self, item: ShopItem, raw: Mapping[str, Any]) -> ShopOrder:
+        self.perms.require(f"{ORDER}.create")
+        errors: dict[str, str] = {}
+        if not item.is_active or item.availability == "out":
+            errors["item_id"] = "shop.error.unavailable"
+        athlete_id = str(raw.get("athlete_id") or "") or None
+        customer = " ".join(str(raw.get("customer") or "").split())
+        if athlete_id and athlete_id not in {a.id for a in self.athletes()}:
+            errors["athlete_id"] = "shop.error.athlete"
+        if not athlete_id and not customer:
+            errors["athlete_id"] = "shop.error.who"
+        if len(customer) > NAME_MAX:
+            errors["customer"] = "shop.error.customer_long"
+        size = " ".join(str(raw.get("size") or "").split())
+        options = item.size_list
+        if options and size not in options:
+            errors["size"] = "shop.error.size"
+        elif not options and size:
+            errors["size"] = "shop.error.no_sizes"
+        asked = raw.get("quantity")
+        try:
+            quantity = 1 if asked in (None, "") else int(str(asked))
+        except ValueError:
+            quantity = 0
+        if not 1 <= quantity <= QUANTITY_MAX:
+            errors["quantity"] = "shop.error.quantity"
+        note = str(raw.get("note") or "").strip()
+        if len(note) > NOTE_MAX:
+            errors["note"] = "shop.error.note_long"
+        if errors:
+            raise ValidationFailed(errors)
+        order = self.orders_repo.add(
+            ShopOrder(
+                item_id=item.id,
+                item_name=item.name,
+                athlete_id=athlete_id,
+                customer=customer or None,
+                size=size or None,
+                quantity=quantity,
+                price=item.price,
+                currency=item.currency,
+                note=note or None,
+            )
+        )
+        self.session.flush()
+        bus.publish(
+            self.session,
+            OrderRequested(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                order_id=order.id,
+                item_id=item.id,
+                athlete_id=athlete_id,
+            ),
+        )
+        return order
+
+    def update_order(self, order: ShopOrder, raw: Mapping[str, Any]) -> ShopOrder:
+        """Move the order along, mark it paid, change the note."""
+        self.perms.require(f"{ORDER}.update")
+        values: dict[str, Any] = {}
+        if raw.get("status") is not None:
+            status = str(raw["status"])
+            if status not in STATUSES:
+                raise ValidationFailed({"status": "shop.error.status"})
+            values["status"] = status
+        if raw.get("paid") is not None:
+            values["paid"] = _flag(raw["paid"])
+        if raw.get("note") is not None:
+            note = str(raw["note"]).strip()
+            if len(note) > NOTE_MAX:
+                raise ValidationFailed({"note": "shop.error.note_long"})
+            values["note"] = note or None
+        return self.orders_repo.update(order, values) if values else order
+
+
+def shop_service(session: Session, ctx: ClubContext) -> ShopService:
+    return ShopService(session, ctx, PermissionService(session, ctx.actor))
+
+
+def new_orders(session: Session, ctx: ClubContext) -> int:
+    """Home page: order requests nobody has taken up yet."""
+    return shop_service(session, ctx).counts()["new"]
+
+
+def order_rows(rows: Sequence[OrderRow]) -> list[tuple[OrderRow, str]]:
+    """Rows with the name to show: the athlete's, else the customer's, else a dash."""
+    return [
+        (r, r.athlete.full_name if r.athlete is not None else (r.order.customer or ""))
+        for r in rows
+    ]

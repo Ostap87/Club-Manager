@@ -1,0 +1,7 @@
+{# Catalogue / orders switch. Needs: path, can_see_orders. #}
+{% if can_see_orders %}
+<nav class="tabs mb-4" aria-label="{{ _('shop.tabs') }}" data-guide="shop-tabs">
+  <a class="tab{% if not path.startswith('/shop/orders') %} tab-active{% endif %}" href="/shop"{% if not path.startswith('/shop/orders') %} aria-current="page"{% endif %}>{{ _("shop.tab.catalogue") }}</a>
+  <a class="tab{% if path.startswith('/shop/orders') %} tab-active{% endif %}" href="/shop/orders"{% if path.startswith('/shop/orders') %} aria-current="page"{% endif %}>{{ _("shop.tab.orders") }}</a>
+</nav>
+{% endif %}

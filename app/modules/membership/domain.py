@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import calendar
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING
+
+from app.core.money import CENT, NBSP, fmt_money, parse_money
 
 if TYPE_CHECKING:
     from app.modules.membership.models import Membership
 
 EXPIRING_DAYS = 7
 DEFAULT_MONTHS = 1
-CENT = Decimal("0.01")
-NBSP = chr(0xA0)
 
 
 class Status(StrEnum):
@@ -66,26 +66,4 @@ def period_end(start: date, months: int | None) -> date:
     return add_months(start, months or DEFAULT_MONTHS) - timedelta(days=1)
 
 
-def parse_money(raw: object) -> Decimal | None:
-    text = str(raw or "").replace(" ", "").replace(NBSP, "").replace(",", ".")
-    if not text:
-        return None
-    try:
-        value = Decimal(text)
-    except InvalidOperation:
-        return None
-    if not value.is_finite():
-        return None
-    return value.quantize(CENT, rounding=ROUND_HALF_UP)
-
-
-def fmt_money(value: Decimal | None, currency: str = "UAH") -> str:
-    if value is None:
-        return ""
-    q = Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
-    whole, _, frac = f"{q:,.2f}".partition(".")
-    text = whole.replace(",", NBSP)
-    if frac != "00":
-        text += "," + frac
-    symbol = {"UAH": "₴", "EUR": "€", "USD": "$"}.get(currency, currency)
-    return f"{text}{NBSP}{symbol}"
+__all__ = ["CENT", "NBSP", "fmt_money", "parse_money"]  # kept here for the module's callers

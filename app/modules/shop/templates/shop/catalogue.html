@@ -1,0 +1,57 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.shop") }}{% endblock %}
+{% block heading %}{{ _("nav.shop") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.lead") }}</p>{% endblock %}
+{% block actions %}
+{% if can_manage %}<a href="/shop/items/new" class="btn btn-primary" data-guide="shop-add">{{ icon("plus", "size-4") }}{{ _("shop.item.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% include "shop/_tabs.html" %}
+{% if categories|length > 1 or can_manage %}
+<div class="mb-4 flex flex-wrap items-center gap-2" data-guide="shop-categories">
+  {% set extra = "&amp;show=all" if show_all else "" %}
+  <a class="pill{% if not category %} ring-2 ring-accent-500{% endif %}" href="/shop{% if show_all %}?show=all{% endif %}"{% if not category %} aria-current="true"{% endif %}>{{ _("common.all") }}</a>
+  {% for c in categories %}
+  <a class="pill{% if c == category %} ring-2 ring-accent-500{% endif %}" href="/shop?category={{ c }}{{ extra|safe }}"{% if c == category %} aria-current="true"{% endif %}>{{ _("shop.category." ~ c) }}</a>
+  {% endfor %}
+  {% if can_manage %}
+  <form method="get" action="/shop" class="ml-auto" x-data @change="$el.requestSubmit()">
+    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+    <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="show" value="all"{% if show_all %} checked{% endif %}>{{ _("shop.show_inactive") }}</label>
+    <noscript><button class="btn btn-secondary btn-sm" type="submit">{{ _("common.filter") }}</button></noscript>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if items %}
+<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" data-shop-items data-guide="shop-items">
+  {% for i in items %}
+  <li>
+    <a href="/shop/items/{{ i.id }}" class="card card-hover flex h-full flex-col overflow-hidden p-0{% if not i.is_active %} opacity-60{% endif %}" data-shop-item="{{ i.id }}">
+      <div class="grid aspect-square place-items-center bg-black/[0.035] text-ink-300 dark:bg-white/[0.05] dark:text-ink-600">
+        {% if i.photo_key %}<img class="size-full object-cover" src="{{ photo_url(i, 'thumb') }}" alt="" loading="lazy">{% else %}{{ icon("package", "size-14") }}{% endif %}
+      </div>
+      <div class="flex flex-1 flex-col gap-2 p-4">
+        <p class="font-semibold">{{ i.name }}</p>
+        <p class="text-lg font-semibold tabular-nums">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-ink-500 dark:text-ink-400">{{ _("shop.price.ask") }}</span>{% endif %}</p>
+        <div class="mt-auto flex flex-wrap items-center gap-2 text-xs">
+          <span class="badge {{ availability_badge[i.availability] }}">{{ _("shop.availability." ~ i.availability) }}</span>
+          {% if not i.is_active %}<span class="badge badge-muted">{{ _("shop.item.inactive") }}</span>{% endif %}
+          {% if i.size_list %}<span class="text-ink-500 dark:text-ink-400">{{ i.size_list|join(", ") }}</span>{% endif %}
+        </div>
+      </div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty-state">
+  {{ icon("package") }}
+  {% if category %}<p>{{ _("shop.empty_category") }}</p>
+  {% else %}<p class="font-medium">{{ _("shop.empty") }}</p>
+  {% if can_manage %}<p class="text-sm">{{ _("shop.empty_hint") }}</p><a href="/shop/items/new" class="btn btn-primary mt-3" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("shop.item.new") }}</a>{% endif %}{% endif %}
+</div>
+{% endif %}
+{% endblock %}
