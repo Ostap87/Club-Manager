@@ -29,7 +29,7 @@
   </div>
   <div>
     <label class="label" for="{{ prefix }}-wc">{{ _("competitions.field.weight_class") }}</label>
-    <input class="input" id="{{ prefix }}-wc" name="weight_class" maxlength="60" value="{{ (r.weight_class if r else '') or '' }}">
+    <input class="input" id="{{ prefix }}-wc" name="weight_class" maxlength="60" list="weight-classes" value="{{ (r.weight_class if r else '') or '' }}">
   </div>
   <div>
     <label class="label" for="{{ prefix }}-age">{{ _("competitions.field.age_category") }}</label>
@@ -45,6 +45,8 @@
 {% macro propose_hint(decision) -%}
 {% if decision == "propose" %}<p class="field-hint mt-0">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
 {%- endmacro %}
+
+<datalist id="weight-classes">{% for name in ctx.weight_classes %}<option value="{{ name }}"></option>{% endfor %}</datalist>
 
 {# ---- summary + chart ---- #}
 {% if ctx.results %}
@@ -72,6 +74,7 @@
         </span>
         <span class="badge {% if r.status == 'confirmed' %}badge-success{% elif r.status == 'withdrawn' %}badge-muted{% else %}badge-accent{% endif %}">{{ _("competitions.status." ~ r.status) }}</span>
         {% for w in ctx.warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
+        {% if r.id in ctx.overweight %}<span class="badge badge-danger tabular-nums" data-overweight>{{ icon("scale") }}{{ _("competitions.weight.badge_over", kg=ctx.overweight[r.id]) }}</span>{% endif %}
         {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
       </summary>
       {% if ctx.edit_decision != "deny" and not a.deleted_at %}

@@ -1,0 +1,28 @@
+{% from "core/partials/_icons.html" import icon %}
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("scale", "size-5") }}{{ _("competitions.widget.weight") }}</h2>
+  <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("competitions.widget.weight_days", days=ctx.days) }}</span>
+</div>
+{% if ctx.rows %}
+<ul class="divide-y divide-black/5 dark:divide-white/8" data-weight-widget>
+  {% for c in ctx.rows %}
+  <li>
+    <a href="/tournaments/{{ c.registration.tournament_id }}#weight" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium">{{ c.athlete.full_name }}</span>
+        <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.registration.tournament.name }} · {{ c.registration.weight_class }}</span>
+      </span>
+      <span class="whitespace-nowrap text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">{{ _("competitions.weight.diff_over", kg=ctx.kg(c.diff)) }}</span>
+      <span class="badge {{ 'badge-warning' if ctx.left[c.registration.id] <= 7 else 'badge-muted' }} tabular-nums">{% if ctx.left[c.registration.id] <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", ctx.left[c.registration.id]) }}{% endif %}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if ctx.more %}<p class="mt-2 text-xs text-ink-500">{{ _("competitions.widget.weight_more", count=ctx.more) }}</p>{% endif %}
+{% endif %}
+{% if ctx.unweighed %}
+<p class="{{ 'mt-3 ' if ctx.rows else '' }}text-sm text-ink-600 dark:text-ink-300">
+  {{ icon("alert", "size-4 inline-block align-text-bottom text-amber-600 dark:text-amber-400") }}
+  {% if ctx.weigh_at %}<a class="hover:underline" href="/tournaments/{{ ctx.weigh_at }}#weight">{{ _("competitions.widget.weight_unweighed", count=ctx.unweighed) }}</a>{% else %}{{ _("competitions.widget.weight_unweighed", count=ctx.unweighed) }}{% endif %}
+</p>
+{% endif %}

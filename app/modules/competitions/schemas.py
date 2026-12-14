@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -62,6 +63,29 @@ class RegistrationOut(BaseModel):
     status: str
     notes: str | None
     warnings: list[str] = []
+
+
+class WeightCheckOut(BaseModel):
+    """The latest weigh-in of an entered athlete against the limit of their weight class.
+
+    ``state``: ``ok``, ``over`` (above the limit), ``far`` (above by more than 5% of the
+    body weight), ``under`` (below the class), ``no_weight`` (never weighed),
+    ``no_limit`` (the class does not say a limit), ``no_class``. ``diff_kg`` is the
+    distance to the upper limit (positive: above it), for ``under`` to the lower one.
+    """
+
+    registration_id: str
+    athlete_id: str
+    athlete_name: str
+    weight_class: str | None
+    limit_min_kg: Decimal | None
+    limit_max_kg: Decimal | None
+    weight_kg: Decimal | None
+    measured_on: date | None
+    diff_kg: Decimal | None
+    state: str
+    stale: bool
+    days_left: int
 
 
 class ResultIn(BaseModel):

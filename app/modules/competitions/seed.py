@@ -29,6 +29,14 @@ DEMO_TOURNAMENTS = (
 )
 DEMO_CITIES = ("Демоград", "Тестопіль", "Прикладне")
 WEIGHTS = ("-57", "-64", "-70", "-76", "-82", "-88", "-94", "+94")
+LIMITS = (57, 64, 70, 76, 82, 88, 94)
+
+
+def _class_index(a: Athlete) -> int | None:
+    """Index in WEIGHTS of the class the athlete's weight fits (None: never weighed)."""
+    if a.current_weight_kg is None:
+        return None
+    return next((i for i, kg in enumerate(LIMITS) if a.current_weight_kg <= kg), len(LIMITS))
 
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
@@ -60,9 +68,14 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         db.add(t)
         db.flush()
         team = rng.sample(athletes, k=min(len(athletes), rng.randint(4, 9)))
+        # Two of an upcoming team are entered a class below their weight, so the weight
+        # control card has something to show.
+        can_cut = [a.id for a in team if 0 < (_class_index(a) or 0) < len(LIMITS)]
+        cut = set(can_cut[:2]) if offset > 0 else set()
         for a in team:
             disc = rng.choice(a.disciplines) if a.disciplines else None
-            weight = rng.choice(WEIGHTS)
+            index = _class_index(a)
+            weight = rng.choice(WEIGHTS) if index is None else WEIGHTS[index - (a.id in cut)]
             if offset > 0:
                 db.add(
                     Registration(
