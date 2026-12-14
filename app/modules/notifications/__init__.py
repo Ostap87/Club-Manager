@@ -5,6 +5,7 @@ log with retries, and each user's own notification settings."""
 from pathlib import Path
 
 from app.core.jobs import JOB_EXTENSION_POINT
+from app.core.mailer import MAILER_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
@@ -17,6 +18,7 @@ from app.core.modules.registry import (
 from app.core.rbac.permissions import Resource
 from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER
 from app.modules.notifications.jobs import JOBS, on_startup
+from app.modules.notifications.outgoing import MAILER
 from app.modules.notifications.router import ME_TAB, PROFILE_TAB, api, web
 from app.modules.notifications.seed import seed
 from app.modules.notifications.service import NOTIFICATION, unread_for
@@ -54,7 +56,8 @@ module = ModuleSpec(
     admin_tabs=[
         AdminTab(
             "notifications", "notifications.admin.tab", "/admin/notifications", "bell", 65, "comms"
-        )
+        ),
+        AdminTab("club_mail", "notifications.mail.tab", "/admin/club-mail", "mail", 66, "comms"),
     ],
     api_router=api,
     web_router=web,
@@ -65,6 +68,8 @@ module = ModuleSpec(
         JOB_EXTENSION_POINT: JOBS,
         # The single getUpdates consumer hands every bot update to these handlers.
         TELEGRAM_UPDATE_HANDLER: [NOTIFICATIONS_HANDLER],
+        # The core's own letters (password reset) go out through the club's mail.
+        MAILER_EXTENSION_POINT: [MAILER],
         PROFILE_TAB: [ME_TAB],
         # Bell with the unread in-app count next to the user card.
         TOPBAR_EXTENSION_POINT: [

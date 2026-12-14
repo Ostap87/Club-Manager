@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
+from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.events.bus import bus
@@ -48,6 +49,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
+from app.modules.notifications.outgoing import config_for
 from app.modules.notifications.rules import KIND_RESOURCES, Item, due_items
 from app.modules.notifications.settings import NotifySettings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
@@ -341,6 +343,7 @@ def channels_for(
     env: str,
     telegram: TelegramChannel | None = None,
     email: EmailChannel | None = None,
+    app_settings: Settings | None = None,
 ) -> dict[str, NotificationChannel]:
     if settings.is_dry_run(env):
         return {
@@ -351,7 +354,11 @@ def channels_for(
     return {
         Channel.IN_APP.value: InAppChannel(session),
         Channel.TELEGRAM.value: telegram or TelegramChannel.from_settings(settings),
-        Channel.EMAIL.value: email or EmailChannel(settings),
+        Channel.EMAIL.value: email
+        or EmailChannel(
+            settings,
+            configs=lambda club_id: config_for(session, club_id, settings, app_settings),
+        ),
     }
 
 

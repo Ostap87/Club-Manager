@@ -1,0 +1,101 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("notifications.mail.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
+  <section class="card p-6" aria-labelledby="club-mail-h" data-club-mail>
+    <h2 id="club-mail-h" class="card-title">{{ icon("mail", "size-5") }}{{ _("notifications.mail.title") }}</h2>
+    <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.mail.intro") }}</p>
+    {% if errors.get("_") %}<div class="alert alert-error mt-4" role="alert">{{ _(errors["_"]) }}</div>{% endif %}
+
+    {% if state.from_env %}
+    <div class="alert alert-info mt-4" role="status" data-club-mail-env>
+      {{ icon("info") }}<p>{{ _("notifications.mail.from_env", host=state.env_host) }}</p>
+    </div>
+    {% else %}
+    <form method="post" action="/admin/club-mail" class="mt-4 space-y-4" x-data="{ preset: '{{ v.preset if v.preset in presets else 'gmail' }}' }" novalidate>
+      {{ csrf() }}
+      <div>
+        <label class="label" for="f-preset">{{ _("notifications.mail.preset") }}</label>
+        <select class="input" id="f-preset" name="preset" x-model="preset">
+          {% for key in presets %}<option value="{{ key }}"{% if v.preset == key %} selected{% endif %}>{{ _("notifications.mail.preset." ~ key) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "preset") }}
+      </div>
+      <div class="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]" x-show="preset === 'custom'" x-cloak>
+        <div>
+          <label class="label" for="f-host">{{ _("notifications.mail.host") }}</label>
+          <input class="input" id="f-host" name="host" type="text" maxlength="200" value="{{ v.host or '' }}" autocapitalize="none" spellcheck="false">
+          {{ field_error(errors, "host") }}
+        </div>
+        <div>
+          <label class="label" for="f-port">{{ _("notifications.mail.port") }}</label>
+          <input class="input" id="f-port" name="port" type="number" min="1" max="65535" value="{{ v.port or '' }}">
+          {{ field_error(errors, "port") }}
+        </div>
+        <div>
+          <label class="label" for="f-security">{{ _("notifications.mail.security") }}</label>
+          <select class="input" id="f-security" name="security">
+            {% for s in securities %}<option value="{{ s }}"{% if v.security == s %} selected{% endif %}>{{ _("notifications.mail.security." ~ s) }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="label" for="f-address">{{ _("notifications.mail.address") }}</label>
+        <input class="input" id="f-address" name="address" type="email" maxlength="254" value="{{ v.address or '' }}" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <p class="field-hint">{{ _("notifications.mail.address_hint") }}</p>
+        {{ field_error(errors, "address") }}
+      </div>
+      <div x-show="preset === 'custom'" x-cloak>
+        <label class="label" for="f-username">{{ _("notifications.mail.username") }}</label>
+        <input class="input" id="f-username" name="username" type="text" maxlength="254" value="{{ v.username or '' }}" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <p class="field-hint">{{ _("notifications.mail.username_hint") }}</p>
+        {{ field_error(errors, "username") }}
+      </div>
+      <div>
+        <label class="label" for="f-password">{{ _("notifications.mail.password") }}</label>
+        <input class="input" id="f-password" name="password" type="password" maxlength="256" autocomplete="new-password" value="">
+        <p class="field-hint">{% if state.has_password %}{{ _("notifications.mail.password_saved", n=state.password_length or 0) }}{% else %}{{ _("notifications.mail.password_hint") }}{% endif %}</p>
+        <p class="field-hint" x-show="preset === 'gmail'">{{ _("notifications.mail.gmail_hint") }}</p>
+        {{ field_error(errors, "password") }}
+      </div>
+      <div>
+        <label class="label" for="f-sender">{{ _("notifications.mail.sender_name") }}</label>
+        <input class="input" id="f-sender" name="sender_name" type="text" maxlength="120" value="{{ v.sender_name or '' }}">
+        {{ field_error(errors, "sender_name") }}
+      </div>
+      <div class="flex justify-end">
+        <button type="submit" class="btn btn-primary" data-club-mail-save>{{ _("common.save") }}</button>
+      </div>
+    </form>
+    {% endif %}
+  </section>
+
+  <aside class="space-y-6">
+    <section class="card p-5" aria-labelledby="club-mail-state-h">
+      <h2 id="club-mail-state-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("notifications.admin.status") }}</h2>
+      <ul class="grid gap-2 text-sm" data-club-mail-state="{{ 'on' if state.configured else 'off' }}">
+        <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if state.configured else 'badge-muted' }}">{{ icon("check" if state.configured else "x", "size-3.5") }}</span>{{ _("notifications.mail.state_on") if state.configured else _("notifications.mail.state_off") }}</li>
+        <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if state.public_url else 'badge-muted' }}">{{ icon("check" if state.public_url else "x", "size-3.5") }}</span>{{ _("notifications.mail.public_url_on") if state.public_url else _("notifications.mail.public_url_off") }}</li>
+      </ul>
+      {% if state.dry_run %}<div class="alert mt-3">{{ icon("info") }}<p>{{ _("notifications.mail.dry_run") }}</p></div>{% endif %}
+    </section>
+    <section class="card p-5" aria-labelledby="club-mail-test-h">
+      <h2 id="club-mail-test-h" class="card-title">{{ icon("send", "size-5") }}{{ _("notifications.mail.test") }}</h2>
+      {% if my_email %}
+      <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.mail.test_hint", address=my_email) }}</p>
+      <form method="post" action="/admin/club-mail/test" class="mt-3">
+        {{ csrf() }}
+        <button type="submit" class="btn btn-secondary" data-club-mail-test{% if not state.configured %} disabled{% endif %}>{{ icon("send", "size-4") }}{{ _("notifications.mail.test") }}</button>
+      </form>
+      {% else %}
+      <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.mail.test.no_address") }} <a href="/account/password#email" class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300">{{ _("notifications.mail.set_my_address") }}</a></p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

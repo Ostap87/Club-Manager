@@ -20,6 +20,8 @@ from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.notifications.mail_settings import api as club_mail_api
+from app.modules.notifications.mail_settings import web as club_mail_web
 from app.modules.notifications.models import (
     Channel,
     DestinationKind,
@@ -28,6 +30,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
+from app.modules.notifications.outgoing import config_for
 from app.modules.notifications.rules import KINDS
 from app.modules.notifications.schemas import (
     CountOut,
@@ -58,6 +61,9 @@ from app.modules.notifications.widgets import upcoming
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/notifications", tags=["notifications"])
+# Settings -> "Пошта клубу" (first: its fixed paths come before "/{notification_id}/...").
+web.include_router(club_mail_web)
+api.include_router(club_mail_api)
 
 # Contribution to the profiles module's "profile.tab" point (same attribute shape as
 # its ProfileTab), so this module never imports the profiles module.
@@ -389,7 +395,7 @@ def _admin_page(
         errors=errors or {},
         edit=edit,
         telegram_configured=s.telegram_configured,
-        smtp_configured=s.smtp_configured,
+        smtp_configured=config_for(db, ctx.club_id, s, settings) is not None,
         dry_run=s.is_dry_run(settings.env),
         public_url=bool(s.public_url),
     )
@@ -697,7 +703,7 @@ def api_status(db: DbSession, ctx: ClubCtx, settings: SettingsDep, _admin: Admin
     s = get_notify_settings()
     return StatusOut(
         telegram_configured=s.telegram_configured,
-        smtp_configured=s.smtp_configured,
+        smtp_configured=config_for(db, ctx.club_id, s, settings) is not None,
         dry_run=s.is_dry_run(settings.env),
         public_url_set=bool(s.public_url),
         deliveries=DeliveryLog(db, ctx).counts(),
