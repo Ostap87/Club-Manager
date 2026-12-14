@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -32,12 +32,23 @@ from app.modules.messages.service import (
     TITLE_MAX,
     MessageService,
     cabinet_unread,
+    cabinets_on,
     news_for,
 )
 from app.modules.portal.service import PortalService
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["messages"])
+
+
+def _cabinets_open(db: DbSession, ctx: ClubCtx) -> None:
+    """The cabinet's side exists only while the cabinets do: with the portal module
+    switched off nobody reads or writes from an athlete's account."""
+    if not cabinets_on(db, ctx.club_id):
+        raise HTTPException(status_code=404)
+
+
+CABINET = [Depends(_cabinets_open)]
 
 
 # ---- the staff ------------------------------------------------------------------------
@@ -67,8 +78,12 @@ def _staff_page(
     }
     if athlete is not None:
         context["thread"] = svc.thread(athlete)
+        # Who will really read it: live access of an account that can sign in, while the
+        # cabinets are open.
         context["holders"] = [
-            r for r in PortalService(svc.session, svc.ctx).links_of(athlete, today) if r.valid
+            r
+            for r in PortalService(svc.session, svc.ctx).links_of(athlete, today)
+            if r.valid and r.user.is_active and cabinets_on(svc.session, svc.ctx.club_id)
         ]
     return page.render(  # type: ignore[no-any-return]
         "messages/staff.html", status_code=422 if errors else 200, **context
@@ -239,14 +254,14 @@ def _cabinet_page(
     )
 
 
-@web.get("/my/messages")
+@web.get("/my/messages", dependencies=CABINET)
 def cabinet_messages(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
     if ctx.actor.role != Role.ATHLETE:
         return redirect("/messages")
     return _cabinet_page(page, db, ctx, a)
 
 
-@web.post("/my/messages")
+@web.post("/my/messages", dependencies=CABINET)
 async def cabinet_send(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, a: str = ""
 ) -> Response:
@@ -263,6 +278,8 @@ async def cabinet_send(
 
 def cabinet_count(session: Session, ctx: ClubContext) -> int:
     """Unread messages and announcements of every athlete of the account (the menu)."""
+    if not cabinets_on(session, ctx.club_id):
+        return 0
     today = date.today()
     svc = MessageService(session, ctx)
     return sum(
@@ -333,7 +350,8 @@ def api_send(
 def api_message_delete(
     message_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor
 ) -> Response:
-    """Take a message out of its thread (administrators; it stays in the recycle bin)."""
+    """Take a message out of its thread (administrators). It is kept in the database
+    and shown to nobody."""
     MessageService(db, ctx).remove(message_id)
     db.commit()
     return Response(status_code=204)
@@ -393,7 +411,9 @@ def api_news_delete(news_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActo
 # ---- API: the cabinet -----------------------------------------------------------------
 
 
-@api.get("/my/athletes/{athlete_id}/messages", response_model=list[MessageOut])
+@api.get(
+    "/my/athletes/{athlete_id}/messages", response_model=list[MessageOut], dependencies=CABINET
+)
 def api_my_messages(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[MessageOut]:
     """The thread of the account's athlete with the club, oldest first. Reading marks
     it as read."""
@@ -405,7 +425,12 @@ def api_my_messages(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[Messag
     return out
 
 
-@api.post("/my/athletes/{athlete_id}/messages", response_model=MessageOut, status_code=201)
+@api.post(
+    "/my/athletes/{athlete_id}/messages",
+    response_model=MessageOut,
+    status_code=201,
+    dependencies=CABINET,
+)
 def api_my_send(athlete_id: str, body: MessageIn, db: DbSession, ctx: ClubCtx) -> MessageOut:
     athlete = PortalService(db, ctx).my_athlete(athlete_id, date.today()).athlete
     message = MessageService(db, ctx).send(athlete, body.body, from_staff=False)
@@ -413,7 +438,11 @@ def api_my_send(athlete_id: str, body: MessageIn, db: DbSession, ctx: ClubCtx) -
     return _message_out(message)
 
 
-@api.get("/my/athletes/{athlete_id}/announcements", response_model=list[AnnouncementOut])
+@api.get(
+    "/my/athletes/{athlete_id}/announcements",
+    response_model=list[AnnouncementOut],
+    dependencies=CABINET,
+)
 def api_my_news(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[AnnouncementOut]:
     """Announcements addressed to the account's athlete that are still up."""
     today = date.today()

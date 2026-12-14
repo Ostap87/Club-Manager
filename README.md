@@ -532,13 +532,15 @@ the staff finds the athlete on the page or presses "Написати в кабі
 (tab "Зв'язок"). The page says who will read the message (the accounts that have the
 cabinet), or that nobody has access yet. Unread messages are counted in the menu, for
 each person separately; opening a thread reads it. A parent of several children
-switches between their threads. Only an administrator removes a message (it stays in
-the recycle bin); the audit trail keeps who wrote and when, not the text. One cabinet
+switches between their threads; everybody who has the athlete's cabinet sees the same
+thread. Only an administrator removes a message (it is kept in the database and shown
+to nobody); the audit trail keeps who wrote and when, not the text. One cabinet
 account sends at most 30 messages an hour.
 
 **Announcements** (`/messages/announcements`) are one text for many cabinets: all of
 them (administrators only), a member club, or a training group (while the groups module
-is on). A coach addresses the member clubs and groups the coach works with. The
+is on for the club; the athletes of the group get it even when the cabinets do not show
+the groups card). A coach addresses the member clubs and groups the coach works with. The
 cabinets show the latest ones as a card and all of them on the messages page; nobody
 answers an announcement. It can be taken down at any time ("Зняти"); an administrator
 can delete it.
@@ -550,7 +552,10 @@ The cabinets have no notifications yet: an answer is seen at the next visit.
 
 Permission resource `message`: read shows the threads of the coach's athletes and the
 announcements, write lets the coach answer and announce. Switching the module off for
-the role "Спортсмен або батьки" hides it from the cabinets. Module `messages` (needs
+the role "Спортсмен або батьки" hides it from the cabinets, and so does switching the
+personal cabinets off. Hiding "Чат" from a coach in "Інтерфейс" closes the messages to
+that coach: the pages, the block on the athlete's profile and the notices. The
+"Інтерфейс" settings arrange the staff's menu only; they do not change the cabinets. Module `messages` (needs
 `portal`); API: `/api/v1/messages/threads`, `/api/v1/messages/threads/{athlete_id}`,
 `/api/v1/messages/announcements`, `/api/v1/messages/audiences`,
 `/api/v1/my/athletes/{id}/messages`, `/api/v1/my/athletes/{id}/announcements`.

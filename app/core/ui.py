@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor
-from app.core.models import UiSetting
+from app.core.models import Role, UiSetting
 from app.core.modules.registry import ModuleAccess, UiElement, registry
 
 DEFAULT = "*"
@@ -72,8 +72,10 @@ def hidden_for(session: Session, club_id: str, user_id: str | None) -> frozenset
 
 
 def hidden_ui(session: Session, actor: Actor) -> frozenset[str]:
-    """Hidden element keys for the actor; cached on the database session (one request)."""
-    if actor.is_admin or actor.club_id is None or actor.is_system:
+    """Hidden element keys for the actor; cached on the database session (one request).
+    The settings arrange the staff's interface: an administrator sees everything, and an
+    account of an athlete has pages of its own that the club's defaults do not touch."""
+    if actor.is_admin or actor.club_id is None or actor.is_system or actor.role == Role.ATHLETE:
         return frozenset()
     cache: dict[tuple[str, str | None], frozenset[str]] = session.info.setdefault(_CACHE_KEY, {})
     key = (actor.club_id, actor.user_id)

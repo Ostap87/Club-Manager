@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -30,6 +30,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.prefs import get_pref, set_pref
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.core.ui import blocked_request
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped, search
 from app.modules.athletes.service import MemberClubService
@@ -46,6 +47,9 @@ NEWS_PAGE = 30
 HOURLY_LIMIT = 30  # messages one cabinet account may send in an hour
 UNREAD_DAYS = 90  # older incoming messages do not count as unread
 SEEN_PREF = "messages.seen"
+PORTAL = "portal"  # the module that owns the cabinets
+STAFF_PAGE = "/messages"
+NEWS_LIST = 200  # announcements the staff page lists
 ALL, CLUB, GROUP = "all", "club", "group"
 GROUPS = "groups"  # the module that owns training groups; used only while it is on
 GROUP_RESOURCE = "training.group"
@@ -61,6 +65,14 @@ class _NewsRepo(TenantRepository[CabinetAnnouncement]):
 
 def aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _mark(raw: Any) -> datetime | None:
+    """A stored "seen" mark as a moment; None when there is none (or it is damaged)."""
+    try:
+        return aware(datetime.fromisoformat(raw)) if raw else None
+    except (TypeError, ValueError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -94,6 +106,17 @@ class MessageService:
         self.messages = _MessageRepo(session, ctx)
         self.news = _NewsRepo(session, ctx)
 
+    def _cache(self) -> dict[tuple[str, str | None], dict[str, int]]:
+        """The staff's unread counts, kept for the request: the menu and the page both
+        ask for them."""
+        cache: dict[tuple[str, str | None], dict[str, int]] = self.session.info.setdefault(
+            "messages.unread", {}
+        )
+        return cache
+
+    def _cache_key(self) -> tuple[str, str | None]:
+        return (self.ctx.club_id, self.ctx.actor.user_id)
+
     # ---- what the account has seen ------------------------------------------------------
 
     def _seen(self) -> dict[str, str]:
@@ -104,11 +127,7 @@ class MessageService:
         return dict(value) if isinstance(value, dict) else {}
 
     def seen_at(self, kind: str, athlete_id: str) -> datetime | None:
-        raw = self._seen().get(f"{kind}:{athlete_id}")
-        try:
-            return aware(datetime.fromisoformat(raw)) if raw else None
-        except ValueError:
-            return None
+        return _mark(self._seen().get(f"{kind}:{athlete_id}"))
 
     def mark_seen(self, athlete_id: str, *kinds: str) -> None:
         """Everything in the athlete's thread ("t") or news ("n") up to now is read by
@@ -120,6 +139,7 @@ class MessageService:
         now = utcnow().isoformat()
         seen.update({f"{kind}:{athlete_id}": now for kind in kinds})
         set_pref(self.session, user_id, self.ctx.club_id, SEEN_PREF, seen)
+        self._cache().pop(self._cache_key(), None)
 
     # ---- threads ------------------------------------------------------------------------
 
@@ -164,6 +184,7 @@ class MessageService:
             )
         )
         self.session.flush()
+        self._cache().clear()
         self.mark_seen(athlete.id, "t")  # the author has read what was above
         bus.publish(
             self.session,
@@ -200,30 +221,51 @@ class MessageService:
             raise NotFound(f"Athlete {athlete_id}")
         return found
 
-    def _incoming(self) -> list[tuple[str, datetime]]:
-        """(athlete id, when) of the messages from the cabinets of the actor's athletes
-        that are recent enough to count as unread."""
-        since = utcnow() - timedelta(days=UNREAD_DAYS)
-        stmt = (
-            select(CabinetMessage.athlete_id, CabinetMessage.created_at)
-            .join(Athlete, Athlete.id == CabinetMessage.athlete_id)
-            .where(
-                CabinetMessage.club_id == self.ctx.club_id,
-                CabinetMessage.deleted_at.is_(None),
-                CabinetMessage.from_staff.is_(False),
-                CabinetMessage.created_at >= since,
-                Athlete.deleted_at.is_(None),
-            )
-        )
-        return [(a, aware(when)) for a, when in self.session.execute(scoped(stmt, self.ctx))]
-
     def _unread_by_athlete(self) -> dict[str, int]:
+        """Messages from the cabinets of the actor's athletes written after the actor
+        last opened the thread. The database counts per thread; single messages are
+        read only for the threads that were opened and have something newer."""
+        cached = self._cache().get(self._cache_key())
+        if cached is not None:
+            return cached
+        since = utcnow() - timedelta(days=UNREAD_DAYS)
+        incoming = (
+            CabinetMessage.club_id == self.ctx.club_id,
+            CabinetMessage.deleted_at.is_(None),
+            CabinetMessage.from_staff.is_(False),
+            CabinetMessage.created_at >= since,
+            Athlete.deleted_at.is_(None),
+        )
+        totals = scoped(
+            select(
+                CabinetMessage.athlete_id,
+                func.count(CabinetMessage.id),
+                func.max(CabinetMessage.created_at),
+            )
+            .join(Athlete, Athlete.id == CabinetMessage.athlete_id)
+            .where(*incoming)
+            .group_by(CabinetMessage.athlete_id),
+            self.ctx,
+        )
         seen = self._seen()
         counts: dict[str, int] = {}
-        for athlete_id, when in self._incoming():
-            mark = seen.get(f"t:{athlete_id}")
-            if not mark or when > aware(datetime.fromisoformat(mark)):
-                counts[athlete_id] = counts.get(athlete_id, 0) + 1
+        partly: dict[str, datetime] = {}
+        for athlete_id, total, last in self.session.execute(totals):
+            mark = _mark(seen.get(f"t:{athlete_id}"))
+            if mark is None:
+                counts[athlete_id] = int(total)
+            elif aware(last) > mark:
+                partly[athlete_id] = mark
+        if partly:
+            rows = self.session.execute(
+                select(CabinetMessage.athlete_id, CabinetMessage.created_at)
+                .join(Athlete, Athlete.id == CabinetMessage.athlete_id)
+                .where(*incoming, CabinetMessage.athlete_id.in_(partly))
+            )
+            for athlete_id, when in rows:
+                if aware(when) > partly[athlete_id]:
+                    counts[athlete_id] = counts.get(athlete_id, 0) + 1
+        self._cache()[self._cache_key()] = counts
         return counts
 
     def staff_unread(self) -> int:
@@ -300,6 +342,8 @@ class MessageService:
             ctx = ClubContext(club_id=self.ctx.club_id, actor=actor)
             if not access.is_enabled(MODULE, actor.role):
                 continue
+            if blocked_request(self.session, actor, MODULE, STAFF_PAGE):
+                continue  # the administrator hid the messages from this coach
             if not PermissionService(self.session, actor).can_read(MESSAGE):
                 continue
             mine = scoped(select(Athlete.id).where(Athlete.id == athlete.id), ctx)
@@ -312,15 +356,18 @@ class MessageService:
     def audience_choices(self) -> list[tuple[str, str, list[tuple[str, str]]]]:
         """(kind, label key, [(id, name)]) the actor may address; "all" has no ids and is
         the administrator's. Training groups are offered while the groups module is on
-        and the actor may see the groups."""
+        for the club and the actor may see the groups."""
         out: list[tuple[str, str, list[tuple[str, str]]]] = []
         if self.ctx.actor.is_admin:
             out.append((ALL, "messages.audience.all", []))
         clubs = [(c.id, c.label) for c in MemberClubService(self.session, self.ctx).visible()]
         if clubs:
             out.append((CLUB, "messages.audience.club", clubs))
-        if groups_on(self.session, self.ctx.club_id, self.ctx.actor.role) and self.perms.can_read(
-            GROUP_RESOURCE
+        role = self.ctx.actor.role
+        if (
+            groups_on(self.session, self.ctx.club_id)
+            and ModuleAccess(self.session, self.ctx.club_id).is_enabled(GROUPS, role)
+            and self.perms.can_read(GROUP_RESOURCE)
         ):
             from app.modules.groups.service import group_service
 
@@ -383,40 +430,51 @@ class MessageService:
         self.session.flush()
         return news
 
-    def _mine(self, news: CabinetAnnouncement, choices: set[tuple[str, str]]) -> bool:
-        """Is the announcement one the staff member could have addressed (so may see and
-        take down)? Announcements to everybody are shown to all the staff."""
-        return (
-            self.ctx.actor.is_admin
-            or news.audience == ALL
-            or (news.audience, news.audience_id or "") in choices
+    def _addressable(self) -> ColumnElement[bool] | None:
+        """Announcements the staff member could have addressed, as a condition (None:
+        all of them, for an administrator)."""
+        if self.ctx.actor.is_admin:
+            return None
+        by_kind: dict[str, list[str]] = {}
+        for kind, _label, options in self.audience_choices():
+            by_kind.setdefault(kind, []).extend(option_id for option_id, _name in options)
+        return or_(
+            CabinetAnnouncement.audience == ALL,
+            *(
+                and_(
+                    CabinetAnnouncement.audience == kind,
+                    CabinetAnnouncement.audience_id.in_(ids),
+                )
+                for kind, ids in by_kind.items()
+                if ids
+            ),
         )
 
     def announcements(self, t: Any, *, with_closed: bool = False) -> list[NewsRow]:
-        """Announcements the staff member may see, newest first."""
+        """Announcements the staff member may see (those for everybody, and those the
+        member could have addressed), newest first."""
         stmt = self.news.query().order_by(
             CabinetAnnouncement.created_at.desc(), CabinetAnnouncement.id.desc()
         )
         if not with_closed:
             stmt = stmt.where(CabinetAnnouncement.is_active.is_(True))
-        choices = {
-            (kind, option_id)
-            for kind, _label, options in self.audience_choices()
-            for option_id, _name in options
-        }
-        rows = self.session.scalars(stmt.limit(200)).all()
-        return [NewsRow(n, self._audience_name(n, t)) for n in rows if self._mine(n, choices)]
+        mine = self._addressable()
+        if mine is not None:
+            stmt = stmt.where(mine)
+        rows = self.session.scalars(stmt.limit(NEWS_LIST)).all()
+        return [NewsRow(n, self._audience_name(n, t)) for n in rows]
 
     def close(self, news_id: str) -> CabinetAnnouncement:
         """Take an announcement down: by an administrator, or by a coach who could have
         addressed it (not one for everybody). Does not commit."""
-        news = self.news.get(news_id)
-        choices = {
-            (kind, option_id)
-            for kind, _label, options in self.audience_choices()
-            for option_id, _name in options
-        }
-        if not self.ctx.actor.is_admin and (news.audience == ALL or not self._mine(news, choices)):
+        stmt = self.news.query().where(CabinetAnnouncement.id == news_id)
+        mine = self._addressable()
+        if mine is not None:
+            stmt = stmt.where(mine)
+        news = self.session.scalars(stmt).first()
+        if news is None:
+            raise NotFound(f"CabinetAnnouncement {news_id}")
+        if not self.ctx.actor.is_admin and news.audience == ALL:
             raise PermissionDenied(f"{MESSAGE}.update")
         self.news.update(news, {"is_active": False})
         return news
@@ -428,8 +486,15 @@ class MessageService:
 # ---- the cabinets: no viewer, the caller owns the athlete ---------------------------------
 
 
-def groups_on(session: Session, club_id: str, role: Role | None) -> bool:
-    return GROUPS in registry and ModuleAccess(session, club_id).is_enabled(GROUPS, role)
+def groups_on(session: Session, club_id: str) -> bool:
+    """Training groups exist for the club. An announcement to a group reaches its
+    athletes whether or not the cabinets show the groups' own card."""
+    return GROUPS in registry and ModuleAccess(session, club_id).is_enabled(GROUPS)
+
+
+def cabinets_on(session: Session, club_id: str) -> bool:
+    """The personal cabinets are open (the messages module lives inside them)."""
+    return PORTAL in registry and ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
 def _groups_of(session: Session, club_id: str, athlete: Athlete, today: date) -> set[str]:
@@ -454,48 +519,66 @@ def _groups_of(session: Session, club_id: str, athlete: Athlete, today: date) ->
     )
 
 
+def _addressed_to(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> list[ColumnElement[bool]]:
+    """Conditions selecting the announcements that are up and addressed to the athlete."""
+    audience = [CabinetAnnouncement.audience == ALL]
+    if athlete.member_club_id:
+        audience.append(
+            and_(
+                CabinetAnnouncement.audience == CLUB,
+                CabinetAnnouncement.audience_id == athlete.member_club_id,
+            )
+        )
+    if groups_on(session, club_id):
+        groups = _groups_of(session, club_id, athlete, today)
+        if groups:
+            audience.append(
+                and_(
+                    CabinetAnnouncement.audience == GROUP,
+                    CabinetAnnouncement.audience_id.in_(groups),
+                )
+            )
+    return [
+        CabinetAnnouncement.club_id == club_id,
+        CabinetAnnouncement.deleted_at.is_(None),
+        CabinetAnnouncement.is_active.is_(True),
+        or_(*audience),
+    ]
+
+
 def news_for(
     session: Session, club_id: str, athlete: Athlete, today: date
 ) -> Sequence[CabinetAnnouncement]:
     """Announcements addressed to the athlete that are still up, newest first."""
-    belongs: dict[str, set[str]] = {CLUB: {athlete.member_club_id or ""} - {""}}
-    if groups_on(session, club_id, Role.ATHLETE):
-        belongs[GROUP] = _groups_of(session, club_id, athlete, today)
-    rows = session.scalars(
+    return session.scalars(
         select(CabinetAnnouncement)
-        .where(
-            CabinetAnnouncement.club_id == club_id,
-            CabinetAnnouncement.deleted_at.is_(None),
-            CabinetAnnouncement.is_active.is_(True),
-        )
+        .where(*_addressed_to(session, club_id, athlete, today))
         .order_by(CabinetAnnouncement.created_at.desc(), CabinetAnnouncement.id.desc())
-        .limit(200)
+        .limit(NEWS_PAGE)
     ).all()
-    return [
-        n
-        for n in rows
-        if n.audience == ALL or (n.audience_id or "") in belongs.get(n.audience, set())
-    ][:NEWS_PAGE]
 
 
 def cabinet_unread(svc: MessageService, athlete: Athlete, today: date) -> tuple[int, int]:
-    """(messages from the club, announcements) the account has not seen for the athlete."""
+    """(messages from the club, announcements) the account has not seen for the athlete:
+    two counts in the database."""
     since = utcnow() - timedelta(days=UNREAD_DAYS)
-    seen_thread = svc.seen_at("t", athlete.id)
-    seen_news = svc.seen_at("n", athlete.id)
-    written = svc.session.scalars(
-        select(CabinetMessage.created_at).where(
+    after_thread = max(since, svc.seen_at("t", athlete.id) or since)
+    after_news = max(since, svc.seen_at("n", athlete.id) or since)
+    thread = svc.session.scalar(
+        select(func.count(CabinetMessage.id)).where(
             CabinetMessage.club_id == svc.ctx.club_id,
             CabinetMessage.athlete_id == athlete.id,
             CabinetMessage.deleted_at.is_(None),
             CabinetMessage.from_staff.is_(True),
-            CabinetMessage.created_at >= since,
+            CabinetMessage.created_at > after_thread,
         )
-    ).all()
-    thread = sum(1 for when in written if seen_thread is None or aware(when) > seen_thread)
-    news = sum(
-        1
-        for n in news_for(svc.session, svc.ctx.club_id, athlete, today)
-        if aware(n.created_at) >= since and (seen_news is None or aware(n.created_at) > seen_news)
     )
-    return thread, news
+    news = svc.session.scalar(
+        select(func.count(CabinetAnnouncement.id)).where(
+            *_addressed_to(svc.session, svc.ctx.club_id, athlete, today),
+            CabinetAnnouncement.created_at > after_news,
+        )
+    )
+    return int(thread or 0), int(news or 0)

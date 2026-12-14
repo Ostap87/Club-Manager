@@ -197,6 +197,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The "Інтерфейс" settings (hidden menu entries and blocks) apply to coaches only; the
+  club's defaults no longer hide pages of the personal cabinets.
 - `POST /api/v1/changes/{id}/approve` and `/reject` answer 404 instead of 403 for a
   request the user cannot see at all (somebody else's, not theirs to decide); 403 stays
   for the own proposal.

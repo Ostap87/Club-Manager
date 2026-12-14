@@ -47,6 +47,9 @@ module = ModuleSpec(
             "message",
             order=5,
             hideable=False,
+            # The staff's entry is the module's section: hiding it from a coach hides
+            # the messages from that coach, and leaves the cabinets alone.
+            section=False,
             roles=("athlete",),
             count=cabinet_count,
         ),

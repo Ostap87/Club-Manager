@@ -231,14 +231,20 @@ def build_nav(
         visible_nav_items(db, actor, perms), key=lambda i: (i.order_for(role.value), i.href)
     )
 
+    counted: dict[str, int] = {}
+
     def count(i: NavItem) -> int:
+        """The entry's number, asked once (a pinned entry is in the menu twice)."""
         if i.count is None or actor.club_id is None:
             return 0
-        try:
-            return int(i.count(db, ClubContext(club_id=actor.club_id, actor=actor)))
-        except Exception:  # a broken counter must not break every page
-            log.exception("Menu counter of %s failed", i.href)
-            return 0
+        if i.href not in counted:
+            try:
+                ctx = ClubContext(club_id=actor.club_id, actor=actor)
+                counted[i.href] = int(i.count(db, ctx))
+            except Exception:  # a broken counter must not break every page
+                log.exception("Menu counter of %s failed", i.href)
+                counted[i.href] = 0
+        return counted[i.href]
 
     def entry(i: NavItem, *, child: bool = False) -> NavEntry:
         label_key = i.child_label_key if child and i.child_label_key else i.label_key
