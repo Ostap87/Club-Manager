@@ -1,0 +1,17 @@
+{# The audience select of a lesson form; "choices" from LessonService.audience_choices. #}
+{% macro target_select(choices, selected, errors) -%}
+<label class="label" for="f-target">{{ _("lessons.field.target") }}</label>
+<select class="input{% if errors.target %} input-invalid{% endif %}" id="f-target" name="target" required data-lesson-target>
+  <option value="">{{ _("lessons.field.target_pick") }}</option>
+  {% for kind, label, options in choices %}
+  {% if options %}
+  <optgroup label="{{ _(label) }}">
+    {% for oid, name in options %}<option value="{{ kind }}:{{ oid }}"{% if selected == kind ~ ':' ~ oid %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </optgroup>
+  {% else %}
+  <option value="{{ kind }}"{% if selected == kind %} selected{% endif %}>{{ _(label) }}</option>
+  {% endif %}
+  {% endfor %}
+</select>
+<p class="field-hint">{{ _("lessons.field.target_hint") }}</p>
+{%- endmacro %}

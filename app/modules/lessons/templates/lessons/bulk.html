@@ -1,0 +1,48 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "lessons/_target.html" import target_select with context %}
+{% block title %}{{ _("lessons.bulk.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/lessons">{{ icon("chevron-left", "size-4") }}{{ _("nav.lessons") }}</a>{% endblock %}
+{% block heading %}{{ _("lessons.bulk.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("lessons.bulk.lead", n=bulk_max) }}</p>{% endblock %}
+{% block content %}
+<form method="post" action="/lessons/bulk" class="card grid max-w-4xl gap-4 p-6" data-bulk-form>
+  {{ csrf() }}
+  <div>
+    <label class="label" for="f-text">{{ _("lessons.bulk.text") }}</label>
+    <textarea class="input font-mono text-sm{% if errors.text %} input-invalid{% endif %}" id="f-text" name="text" rows="10" required placeholder="{{ _('lessons.bulk.placeholder') }}">{{ text }}</textarea>
+    <p class="field-hint">{{ _("lessons.bulk.hint") }}</p>
+    {{ field_error(errors, "text") }}
+  </div>
+  <div class="max-w-md">{{ target_select(choices, target, errors) }}{{ field_error(errors, "target") }}</div>
+  <div class="flex flex-wrap gap-2">
+    <button class="btn btn-secondary" type="submit" name="action" value="preview" data-bulk-preview>{{ icon("search", "size-4") }}{{ _("lessons.bulk.preview") }}</button>
+    {% if result and result.good and not result.created %}
+    <button class="btn btn-primary" type="submit" name="action" value="create" data-bulk-create>{{ icon("check", "size-4") }}{{ _("lessons.bulk.create", n=result.good|length) }}</button>
+    {% endif %}
+    <a class="btn btn-ghost" href="/lessons">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+
+{% if result %}
+<section class="card mt-6 max-w-4xl overflow-x-auto p-0" aria-labelledby="bulk-h" data-bulk-result>
+  <h2 id="bulk-h" class="card-title p-5 pb-2">
+    {% if result.created %}{{ _("lessons.bulk.created", n=result.created) }}{% else %}{{ _("lessons.bulk.summary", good=result.good|length, bad=result.refused|length) }}{% endif %}
+  </h2>
+  <table class="table">
+    <thead><tr><th class="w-12">#</th><th>{{ _("lessons.field.title") }}</th><th>{{ _("lessons.field.section") }}</th><th>{{ _("lessons.bulk.state") }}</th></tr></thead>
+    <tbody>
+      {% for r in result.rows %}
+      <tr data-bulk-row="{{ 'bad' if r.error else 'good' }}">
+        <td class="tabular-nums">{{ r.line }}</td>
+        <td><span class="font-medium">{{ r.title or "—" }}</span><span class="block max-w-md truncate text-xs text-ink-500 dark:text-ink-400">{{ r.url }}</span></td>
+        <td>{{ r.section or "—" }}{% if r.new_section %} <span class="badge badge-accent">{{ _("lessons.bulk.new_section") }}</span>{% endif %}</td>
+        <td>{% if r.error %}<span class="text-red-700 dark:text-red-400">{{ _(r.error) }}</span>{% elif result.created %}<span class="badge badge-success">{{ _("lessons.bulk.done") }}</span>{% else %}<span class="badge badge-success">{{ _("lessons.bulk.ok") }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

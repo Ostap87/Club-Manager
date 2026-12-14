@@ -37,6 +37,7 @@ DEFAULT_MODULES = [
     "app.modules.shop",
     "app.modules.portal",
     "app.modules.messages",
+    "app.modules.lessons",
 ]
 
 

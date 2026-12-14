@@ -1,0 +1,7 @@
+{# The personal cabinet: the newest lessons and the way to all of them. #}
+<ul class="grid gap-2 text-sm" data-portal-lessons>
+  {% for l in card.lessons %}
+  <li><a class="font-medium text-accent-700 hover:underline dark:text-accent-300" href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.title }}</a></li>
+  {% endfor %}
+</ul>
+<p class="mt-4"><a class="btn btn-secondary btn-sm" href="/my/lessons?a={{ card.athlete.id }}">{{ _("lessons.portal.open") }}</a></p>
