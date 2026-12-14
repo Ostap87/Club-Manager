@@ -57,7 +57,7 @@ def _cloud(db: Session, club: Club) -> dict[str, Any] | None:
 def _state(db: Session, settings: Settings, club: Club) -> dict[str, Any]:
     chosen = mirror.choice(club)
     data_dir = settings.data_dir.resolve()
-    target = mirror.target_dir(club, chosen.mirror_dir) if chosen.mirror_dir else None
+    target = Path(chosen.folder) if chosen.folder else None
     copies = mirror.mirrored(club)
     return {
         "choice": chosen,
@@ -99,17 +99,19 @@ def storage_step(
 
 
 def _save(db: Session, settings: Settings, club: Club, raw: str) -> Path | None:
-    before = mirror.choice(club).mirror_dir
+    before = mirror.choice(club).folder
     target = mirror.save_choice(settings, club, raw)
-    after = mirror.choice(club).mirror_dir
+    after = mirror.choice(club).folder
     if before != after:
+        # Without the path: the audit log is read by every administrator of the club,
+        # and where the copies are is the owner's business.
+        state = "off" if after is None else ("on" if before is None else "moved")
         record(
             db,
             "storage_location",
             "club",
             club.id,
-            summary=f"Second copy of backups: {after or 'off'}",
-            changes={"mirror_dir": [before, after]},
+            summary=f"Second copy of backups: {state}",
             club_id=club.id,
         )
     db.commit()
@@ -131,15 +133,10 @@ def storage_step_save(
         db.commit()
         return redirect("/")
     if action == "copy":
-        copied = mirror.mirror_all(settings)
-        db.expire_all()
-        failed = copied is None or mirror.choice(_club(db)).last_error is not None
-        flash = (
-            ("error", "setup.storage.copy_failed")
-            if failed
-            else ("success", "setup.storage.copied")
-        )
-        return redirect(PAGE, flash=flash)
+        if mirror.choice(club).folder is None:
+            return redirect(PAGE, flash=("error", "setup.storage.copy_failed"))
+        mirror.copy_all(settings)
+        return redirect(PAGE, flash=("info", "setup.storage.copying"))
     try:
         target = _save(db, settings, club, mirror_dir)
     except ValidationFailed as e:
@@ -147,7 +144,7 @@ def storage_step_save(
         return _page(page, db, settings, club, errors=e.errors, typed=mirror_dir)
     if target is None:
         return redirect(PAGE, flash=("success", "setup.storage.saved_off"))
-    mirror.mirror_all(settings)  # what there already is goes there at once
+    mirror.copy_all(settings)  # what there already is goes there, in the background
     return redirect(PAGE, flash=("success", "setup.storage.saved"))
 
 
@@ -166,7 +163,8 @@ class StorageLocationIn(BaseModel):
 
 class StorageLocationOut(BaseModel):
     """Where the data is. ``mirror_dir`` is the place the owner chose; the application
-    writes into ``folder`` inside it."""
+    writes into ``folder`` inside it. Copies are made in the background: ``copies``,
+    ``last_copy_at`` and ``last_error`` describe what is there right now."""
 
     data_dir: str
     free_bytes: int | None
@@ -209,7 +207,7 @@ def api_storage_location_save(
     body: StorageLocationIn, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
 ) -> StorageLocationOut:
     """Choose the folder for the second copy of backups. The application creates
-    ``<club> — Sport Club Manager`` in it and copies the existing backups at once."""
+    ``<club> — Sport Club Manager`` in it and starts copying the existing backups."""
     club = _club(db)
     try:
         target = _save(db, settings, club, body.mirror_dir)
@@ -217,17 +215,18 @@ def api_storage_location_save(
         db.rollback()
         raise HTTPException(422, detail={"errors": e.errors}) from e
     if target is not None:
-        mirror.mirror_all(settings)
-        db.expire_all()
-    return _out(db, settings, _club(db))
+        mirror.copy_all(settings)
+    return _out(db, settings, club)
 
 
 @api.post("/copy", response_model=StorageLocationOut, responses={409: {}})
 def api_storage_location_copy(
     db: DbSession, settings: SettingsDep, actor: SuperAdminActor
 ) -> StorageLocationOut:
-    """Copy the backups that are not in the second place yet."""
-    if mirror.mirror_all(settings) is None:
+    """Start copying the backups that are not in the second place yet. 409: no place
+    is chosen."""
+    club = _club(db)
+    if mirror.choice(club).folder is None:
         raise HTTPException(409, detail={"error": "no_place"})
-    db.expire_all()
-    return _out(db, settings, _club(db))
+    mirror.copy_all(settings)
+    return _out(db, settings, club)

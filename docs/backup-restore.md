@@ -180,10 +180,14 @@ place:
 2. The application creates `<club> — Sport Club Manager/backups` in it, copies the
    backups it already has and, from then on, every new backup right after it is made.
    It keeps as many copies there as locally (`SCM_BACKUP_RETENTION_COUNT`) and does not
-   touch other files in the folder.
+   touch other files in the folder. Copying runs in the background (in line for
+   `python -m app.cli backup create`), after the backup is finished, so a slow share
+   never delays or fails a backup.
 3. The page shows the folder, the number of copies and the time of the last one. If the
-   place is not reachable (the disk is unplugged), the backup itself still succeeds and
-   the page reports the failed copy; "Скопіювати зараз" brings the folder up to date.
+   folder is not there (the disk is unplugged, the share is not mounted), the backup
+   itself still succeeds and the page reports the failed copy; the folder is never made
+   again in another place by itself. "Скопіювати зараз" brings the folder up to date;
+   saving the path again creates the folder anew.
 
 Notes:
 
@@ -196,3 +200,7 @@ Notes:
 - Restore from a copy exactly like from a local backup:
   `python -m app.cli backup restore "<path to the zip>" --yes`.
 - An empty field switches the second copy off; files already there stay.
+- The folder keeps the name it was created with, also when the club is renamed.
+- A place inside the data directory or the application's own folder is refused.
+- The audit log records that the second copy was switched on, moved or off, not the
+  path: the path is shown only to the installation's owner.

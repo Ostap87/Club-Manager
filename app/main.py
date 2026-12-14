@@ -30,6 +30,7 @@ from app.core.auth.deps import (
     verify_csrf,
 )
 from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
+from app.core.backup import mirror as backup_mirror
 from app.core.changes import router as changes_router
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
@@ -103,11 +104,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 spec.on_startup()
         if setup_service.needs_setup_now():
             setup_service.ensure_code(settings)
+        backup_mirror.start_worker()
         backup_scheduler = start_backup_scheduler(settings)
         job_scheduler = start_job_scheduler(settings, registry)
         yield
         stop_job_scheduler(job_scheduler)
         stop_backup_scheduler(backup_scheduler)
+        backup_mirror.stop_worker()
 
     app = FastAPI(
         title="Sport Club Manager API",

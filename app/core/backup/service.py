@@ -85,7 +85,10 @@ def _after_backup(settings: Settings, info: BackupInfo) -> None:
     from app.core.backup import mirror
     from app.core.modules.registry import registry
 
-    mirror.on_backup_created(settings, info)  # the second copy; never raises
+    try:  # the second copy: handed to a worker thread while the application runs
+        mirror.on_backup_created(settings, info)
+    except Exception as e:
+        log.error("Second copy of the backup failed: %s", type(e).__name__)
     for _module, hook in registry.extensions(BACKUP_CREATED_EXTENSION_POINT):
         try:
             hook(settings, info)
