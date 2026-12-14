@@ -69,8 +69,11 @@
 </div>
 {% else %}
 <div class="card empty-state">
-  {{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p><p class="text-sm">{{ _("attendance.sessions.empty_hint") }}</p>
+  {{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p>
+  {% if not (f.member_club_id or f.discipline_id or f.date_from or f.date_to or f.deleted) %}
+  <p class="text-sm">{{ _("attendance.sessions.empty_hint") }}</p>
   <a class="btn btn-primary mt-2" href="/attendance" data-empty-actions>{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

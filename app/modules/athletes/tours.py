@@ -10,16 +10,14 @@ TOURS = (
         title_key="athletes.tour.title",
         permission=f"{CORE}.read",
         steps=(
-            TourStep(
-                "athletes.tour.add.title", "athletes.tour.add.text", 'a[href="/athletes/new"]'
-            ),
+            TourStep("athletes.tour.add.title", "athletes.tour.add.text", "athletes-add"),
             TourStep(
                 "athletes.tour.import.title",
                 "athletes.tour.import.text",
-                'a[href="/athletes/import"]',
+                "athletes-import",
             ),
-            TourStep("athletes.tour.find.title", "athletes.tour.find.text", "#q"),
-            TourStep("athletes.tour.open.title", "athletes.tour.open.text", "#results"),
+            TourStep("athletes.tour.find.title", "athletes.tour.find.text", "athletes-search"),
+            TourStep("athletes.tour.open.title", "athletes.tour.open.text", "athletes-results"),
         ),
     ),
 )

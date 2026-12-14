@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {# Marking sheet. Swapped in place after an HTMX save. #}
-<form id="att-sheet" method="post" action="/attendance" hx-post="/attendance" hx-target="#att-sheet" hx-swap="outerHTML"
+<form id="att-sheet" data-guide="attendance-sheet" method="post" action="/attendance" hx-post="/attendance" hx-target="#att-sheet" hx-swap="outerHTML"
       class="card p-0"
       x-data='{
         marks: {{ marks|tojson }},
@@ -71,7 +71,7 @@
       <input class="input" id="att-note" name="note" maxlength="500" value="{{ existing.note if existing and existing.note else '' }}">
     </div>
     <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("attendance.mark.keys") }}</p>
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <button class="btn btn-primary" type="submit" data-guide="attendance-save">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
   </div>
   {% endif %}
 </form>

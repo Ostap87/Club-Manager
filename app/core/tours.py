@@ -16,7 +16,7 @@ from app.core.context import Actor
 from app.core.modules.registry import ModuleAccess, Tour, TourStep, registry
 from app.core.prefs import get_pref, set_pref
 from app.core.rbac.service import PermissionService
-from app.core.ui import module_hidden
+from app.core.ui import blocked_path, module_hidden
 
 PREF = "tours"
 MAX_SEEN = 200
@@ -32,15 +32,13 @@ CORE_TOURS: tuple[Tour, ...] = (
             TourStep(
                 "tour.admin_users.invite.title",
                 "tour.admin_users.invite.text",
-                "[data-invite-open]",
+                "users-invite",
             ),
-            TourStep(
-                "tour.admin_users.list.title", "tour.admin_users.list.text", "[data-users-table]"
-            ),
+            TourStep("tour.admin_users.list.title", "tour.admin_users.list.text", "users-list"),
             TourStep(
                 "tour.admin_users.rights.title",
                 "tour.admin_users.rights.text",
-                'a[href="/admin/permissions"]',
+                "admin-tabs",
             ),
         ),
     ),
@@ -59,7 +57,7 @@ def all_tours() -> list[Tour]:
 
 def page_tours(db: Session, actor: Actor, perms: PermissionService, path: str) -> list[Tour]:
     """Tours of this page that the user may take, in their order."""
-    if actor.club_id is None:
+    if actor.club_id is None or blocked_path(db, actor, path):
         return []
     found = [t for t in CORE_TOURS if t.path == path]
     access = ModuleAccess(db, actor.club_id)

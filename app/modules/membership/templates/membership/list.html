@@ -74,8 +74,12 @@
 </div>
 {% else %}
 <div class="card empty-state">
-  {{ icon("wallet") }}<p>{{ _("membership.empty") }}</p><p class="text-sm">{{ _("membership.empty_hint") }}</p>
+  {{ icon("wallet") }}<p>{{ _("membership.empty") }}</p>
+  {# No filter and nothing current: most likely nothing was issued yet. #}
+  {% if tab in ("active", "all") and not club_id and not plan_id %}
+  <p class="text-sm">{{ _("membership.empty_hint") }}</p>
   {% if can_create %}<a class="btn btn-primary mt-2" href="/membership/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

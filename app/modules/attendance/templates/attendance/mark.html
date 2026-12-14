@@ -4,10 +4,10 @@
 {% block heading %}{{ _("nav.attendance") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.mark.subtitle") }}</p>{% endblock %}
 {% block actions %}
-<a class="btn btn-secondary" href="/attendance/sessions">{{ icon("history", "size-4") }}{{ _("attendance.sessions.title") }}</a>
+<a class="btn btn-secondary" href="/attendance/sessions" data-guide="attendance-history">{{ icon("history", "size-4") }}{{ _("attendance.sessions.title") }}</a>
 {% endblock %}
 {% block content %}
-<form method="get" action="/attendance" class="card mb-4 grid gap-3 p-4 sm:grid-cols-3" x-data @change="$el.requestSubmit()">
+<form method="get" action="/attendance" data-guide="attendance-pick" class="card mb-4 grid gap-3 p-4 sm:grid-cols-3" x-data @change="$el.requestSubmit()">
   <div>
     <label class="label" for="sel-club">{{ _("attendance.field.member_club_id") }}</label>
     <select class="input" id="sel-club" name="club"{% if source %} disabled{% endif %}>

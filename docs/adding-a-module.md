@@ -371,9 +371,10 @@ pairs that are named under the number. A fact that is zero is not shown; both fu
 must scope by `ctx` (tenant and the coach's member clubs).
 
 `ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
-title_key, steps)` with `TourStep(title_key, text_key, selector)` hints. `path` is the
-exact page; `selector` is the CSS selector of the element a step is about (a step whose
-element is not on the page for this user is left out; no selector: a card in the middle).
+title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the
+exact page; `target` names the element a step is about by its `data-guide` attribute in
+the template (`data-guide="athletes-add"`); a step whose element is not on the page for
+this user is left out, and a step without a target is a card in the middle.
 `roles`, `admin_only` and `permission` limit who is offered the tour. It starts by
 itself once per user and stays in the "?" dialog. Keep the texts short and plain: they
 are shown as text, not HTML.

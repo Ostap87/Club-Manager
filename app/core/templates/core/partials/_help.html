@@ -4,6 +4,8 @@
    of the confirm dialog: the last "button[type=submit]" of a page stays its own. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{# Back to this page without the "start the tour" parameter. #}
+{% set back = path if request.query_params.get("tour") else path_qs %}
 <dialog id="help-dialog" class="dialog" aria-labelledby="help-h" data-no-print>
   <div class="flex items-center gap-3">
     <h2 id="help-h" class="text-lg font-semibold">{{ _("help.title") }}</h2>
@@ -20,26 +22,29 @@
     {% endif %}
     {% if path != "/" %}<a class="btn btn-ghost justify-start" href="/?tour=1">{{ icon("home", "size-4") }}{{ _("help.welcome") }}</a>{% endif %}
   </div>
+  {# Without the automatic start there is nothing to switch off or to show again. #}
+  {% if settings.tours_auto %}
   <div class="mt-5 grid gap-2 border-t border-black/5 pt-4 dark:border-white/8">
     <form method="post" action="/tours/auto">
       {{ csrf() }}
-      <input type="hidden" name="next" value="{{ path_qs }}">
+      <input type="hidden" name="next" value="{{ back }}">
       <input type="hidden" name="on" value="{{ '1' if tours_off else '0' }}">
       <button class="btn btn-ghost btn-sm" data-tours-toggle>{{ _("help.auto_on") if tours_off else _("help.auto_off") }}</button>
     </form>
     <form method="post" action="/tours/reset">
       {{ csrf() }}
-      <input type="hidden" name="next" value="{{ path_qs }}">
+      <input type="hidden" name="next" value="{{ back }}">
       <button class="btn btn-ghost btn-sm" data-tours-reset>{{ _("help.reset") }}</button>
     </form>
   </div>
+  {% endif %}
 </dialog>
 {% if tours %}
 <div id="tour" hidden data-tour-auto="{{ tour_auto }}" data-no-print>
   {{ csrf() }}
   {% for t in tours %}
   <ol data-tour="{{ t.key }}">
-    {% for s in t.steps %}<li data-selector="{{ s.selector or '' }}" data-title="{{ _(s.title_key) }}" data-text="{{ _(s.text_key) }}"></li>{% endfor %}
+    {% for s in t.steps %}<li data-target="{{ s.target or '' }}" data-title="{{ _(s.title_key) }}" data-text="{{ _(s.text_key) }}"></li>{% endfor %}
   </ol>
   {% endfor %}
 </div>

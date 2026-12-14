@@ -10,11 +10,9 @@ TOURS = (
         title_key="groups.tour.title",
         permission=f"{GROUP}.read",
         steps=(
-            TourStep("groups.tour.tabs.title", "groups.tour.tabs.text", "main .tabs"),
-            TourStep(
-                "groups.tour.new.title", "groups.tour.new.text", 'a[href="/schedule/groups/new"]'
-            ),
-            TourStep("groups.tour.week.title", "groups.tour.week.text", "[data-schedule]"),
+            TourStep("groups.tour.tabs.title", "groups.tour.tabs.text", "schedule-tabs"),
+            TourStep("groups.tour.new.title", "groups.tour.new.text", "group-add"),
+            TourStep("groups.tour.week.title", "groups.tour.week.text", "schedule-week"),
         ),
     ),
 )

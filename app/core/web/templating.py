@@ -432,6 +432,7 @@ class Page:
             "tours": [],
             "tour_auto": "",
             "tours_off": False,
+            "show_help": False,
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
@@ -452,7 +453,11 @@ class Page:
                 open_groups=nav_open_groups(self.request),
                 pins=nav_pins(self.request),
             )
-            if actor.club_id is not None:
+            # Hints belong to whole pages of somebody who can already use the application
+            # (not to HTMX fragments, not while the password must be changed).
+            usable = not self.auth.user.must_change_password
+            if actor.club_id is not None and usable and not self.is_htmx:
+                ctx["show_help"] = True
                 found = page_tours(self.db, actor, perms, self.request.url.path)
                 state = tour_state(self.db, actor)
                 ctx["tours"] = found

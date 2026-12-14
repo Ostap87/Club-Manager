@@ -3,18 +3,12 @@
 from app.core.modules.registry import Tour, TourStep
 
 _START = TourStep("dashboard.tour.start.title", "dashboard.tour.start.text")
-_MENU = TourStep("dashboard.tour.menu.title", "dashboard.tour.menu.text", ".sidebar nav")
-_SEARCH = TourStep(
-    "dashboard.tour.search.title", "dashboard.tour.search.text", "[data-quick-search-open]"
-)
-_ACTIONS = TourStep(
-    "dashboard.tour.actions.title", "dashboard.tour.actions.text", "[data-home-actions]"
-)
-_FACTS = TourStep("dashboard.tour.facts.title", "dashboard.tour.facts.text", "[data-home-facts]")
-_BLOCKS = TourStep(
-    "dashboard.tour.blocks.title", "dashboard.tour.blocks.text", "[data-dashboard-customize]"
-)
-_HELP = TourStep("dashboard.tour.help.title", "dashboard.tour.help.text", "[data-help-open]")
+_MENU = TourStep("dashboard.tour.menu.title", "dashboard.tour.menu.text", "menu")
+_SEARCH = TourStep("dashboard.tour.search.title", "dashboard.tour.search.text", "search")
+_ACTIONS = TourStep("dashboard.tour.actions.title", "dashboard.tour.actions.text", "home-actions")
+_FACTS = TourStep("dashboard.tour.facts.title", "dashboard.tour.facts.text", "home-facts")
+_BLOCKS = TourStep("dashboard.tour.blocks.title", "dashboard.tour.blocks.text", "home-customize")
+_HELP = TourStep("dashboard.tour.help.title", "dashboard.tour.help.text", "help")
 
 TOURS = (
     # The same walk through the home page with what each role has on it.
@@ -30,9 +24,7 @@ TOURS = (
             _ACTIONS,
             _FACTS,
             _BLOCKS,
-            TourStep(
-                "dashboard.tour.gear.title", "dashboard.tour.gear.text", "[data-settings-gear]"
-            ),
+            TourStep("dashboard.tour.gear.title", "dashboard.tour.gear.text", "settings"),
             _HELP,
         ),
     ),
@@ -51,7 +43,7 @@ TOURS = (
             TourStep(
                 "dashboard.tour.account.title",
                 "dashboard.tour.account.text",
-                'a[href="/account/password"]',
+                "account",
             ),
             _HELP,
         ),

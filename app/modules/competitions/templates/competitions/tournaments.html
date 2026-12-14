@@ -31,10 +31,10 @@
 {% block heading %}{{ _("nav.tournaments") }}{% endblock %}
 {% block subheading %}{{ _("competitions.tournaments.hint") }}{% endblock %}
 {% block actions %}
-{% if can_write %}<a href="#new-t" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
+{% if can_write %}<a href="#new-t" class="btn btn-primary" data-guide="tournament-add">{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
-<section aria-labelledby="up-h">
+<section aria-labelledby="up-h" data-guide="tournament-list">
   <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
   <div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
     {% for t in upcoming %}{{ row(t, false) }}{% else %}

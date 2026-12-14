@@ -41,6 +41,7 @@ def mail_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "SCM_SECRET_KEY": "e2e-mail-" + "y" * 44,
         "SCM_ENV": "dev",
         "SCM_COOKIE_SECURE": "false",
+        "SCM_TOURS_AUTO": "false",  # a tour would cover the page the test clicks on
         "SCM_MAIL_FAKE_SERVER": "true",
         "PYTHONIOENCODING": "utf-8",
     }

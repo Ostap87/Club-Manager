@@ -4,16 +4,23 @@ itself once, switching the automatic start off and on, and the hints of empty li
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.i18n import get_translator
+from app.core.models import Role
 from app.core.tours import all_tours
-from tests.api.conftest_b import club, disable_module
+from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
-from tests.conftest import Seed, page_csrf
+from tests.api.test_medical import _cert
+from tests.api.test_ui_config import ui_set
+from tests.conftest import Seed, add_user, page_csrf, web_login
+
+TODAY = date.today()
 
 
 def _auto(html: str) -> str:
@@ -44,9 +51,9 @@ def test_home_tour_starts_once(admin_client: TestClient) -> None:
     html = admin_client.get("/").text
     assert _auto(html) == "home.admin" and _offered(html) == ["home.admin"]
     # The help button is in the wide top bar and in the narrow one.
-    assert 'id="help-dialog"' in html and html.count("data-help-open aria-") == 2
+    assert 'id="help-dialog"' in html and html.count('data-help-open data-guide="help"') == 2
     steps = html.split('<ol data-tour="home.admin">')[1].split("</ol>")[0]
-    assert steps.count("<li ") == 8 and 'data-selector="[data-settings-gear]"' in steps
+    assert steps.count("<li ") == 8 and 'data-target="settings"' in steps
     assert "Вітаємо в Sport Club Manager" in steps
 
     # The page reports that the tour was shown: it does not start again, but stays on offer.
@@ -61,6 +68,9 @@ def test_home_tour_starts_once(admin_client: TestClient) -> None:
     page = admin_client.get("/account/password").text
     assert _offered(page) == [] and 'id="tour"' not in page
     assert "Для цієї сторінки підказок немає" in page and 'href="/?tour=1"' in page
+    # Asked for by address: the forms of the dialog return to the page without the request.
+    asked = admin_client.get("/?tour=1").text
+    assert 'name="next" value="/"' in asked and "tour=1" not in asked.split('id="help-dialog"')[1]
 
 
 def test_switching_off_and_showing_again(admin_client: TestClient) -> None:
@@ -94,7 +104,7 @@ def test_tours_follow_the_role_and_access(
     html = coach_client.get("/").text
     assert _auto(html) == "home.coach" and _offered(html) == ["home.coach"]
     steps = html.split('<ol data-tour="home.coach">')[1].split("</ol>")[0]
-    assert "data-settings-gear" not in steps and "/account/password" in steps
+    assert 'data-target="settings"' not in steps and 'data-target="account"' in steps
     # What one user saw says nothing about another.
     token = page_csrf(admin_client, "/")
     admin_client.post("/tours/seen", data={"csrf_token": token, "key": "home.admin"})
@@ -105,16 +115,36 @@ def test_tours_follow_the_role_and_access(
     set_level(admin_client, seed, "training.group", "read")
     assert _auto(coach_client.get("/schedule").text) == "groups.schedule"
     # A page of a module that is switched off has nothing to offer.
+    # A section hidden from the coach, and a module that is switched off: their pages
+    # answer 404 and offer no tour.
+    ui_set(admin_client, "nav:/attendance", False, seed.coach.id)
+    hidden = coach_client.get("/attendance")
+    assert hidden.status_code == 404 and _auto(hidden.text) == "" and _offered(hidden.text) == []
     disable_module(admin_client, "groups")
-    assert admin_client.get("/schedule").status_code == 404
+    gone = admin_client.get("/schedule")
+    assert gone.status_code == 404 and _auto(gone.text) == "" and _offered(gone.text) == []
 
 
 def test_automatic_start_can_be_switched_off_for_the_installation(
     admin_client: TestClient, settings: Settings
 ) -> None:
+    assert "data-tours-toggle" in admin_client.get("/").text
     settings.tours_auto = False
     html = admin_client.get("/").text
     assert _auto(html) == "" and _offered(html) == ["home.admin"]
+    # Nothing starts by itself, so there is nothing to switch off or to show again.
+    assert "data-tours-toggle" not in html and "data-tours-reset" not in html
+
+
+def test_who_gets_no_hints(client: TestClient, seed: Seed, db: Session) -> None:
+    # Not signed in: the routes are not for them.
+    assert client.post("/tours/seen", data={"key": "home.admin"}).status_code in (303, 401, 403)
+    # Somebody who must change the password first sees no help button on that page.
+    add_user(db, seed.club, "newbie", "Temporary-Pass-2026", Role.COACH, must_change=True)
+    web_login(client, "newbie", "Temporary-Pass-2026")
+    page = client.get("/account/password")
+    assert page.status_code == 200
+    assert "data-help-open" not in page.text and 'id="help-dialog"' not in page.text
 
 
 def test_empty_lists_say_what_to_do(
@@ -134,12 +164,21 @@ def test_empty_lists_say_what_to_do(
     assert 'href="/attendance"' in actions(admin_client, "/attendance/sessions")
     assert 'href="/membership/new"' in actions(admin_client, "/membership")
     assert 'href="/medical/new"' in actions(admin_client, "/medical")
+    # A filter that found nothing is not "nothing yet": no first-record button there.
+    assert actions(admin_client, "/membership?tab=debtors") == ""
+    assert actions(admin_client, "/attendance/sessions?from=2020-01-01&to=2020-01-31") == ""
+    assert actions(admin_client, "/attendance/sessions?deleted=1") == ""
     assert "на вкладці" in admin_client.get("/insurance").text
     assert "на сторінці турніру" in admin_client.get("/results").text
     # Somebody who may only read gets the explanation without the button.
-    club(admin_client, "Північ", [seed.coach.id])
+    home = club(admin_client, "Північ", [seed.coach.id])
     for resource in ("athlete.core", "tournament", "membership", "medical"):
         set_level(admin_client, seed, resource, "read")
     for url in ("/athletes", "/tournaments", "/membership", "/medical"):
         assert coach_client.get(url).status_code == 200
         assert actions(coach_client, url) == "", url
+    # Everybody has a valid certificate: the list of expiring ones is simply empty.
+    a = athlete(admin_client, "Здоровий", home)
+    assert 'href="/medical/new"' in actions(admin_client, "/medical")  # nobody has one yet
+    _cert(admin_client, a, TODAY + timedelta(days=300))
+    assert actions(admin_client, "/medical") == ""

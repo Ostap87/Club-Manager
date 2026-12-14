@@ -5,7 +5,7 @@
 {% block heading %}{{ _("nav.admin") }}{% endblock %}
 {% block actions %}
 <button type="button" class="btn btn-secondary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
-<button type="button" class="btn btn-primary" @click="$dispatch('open-invite')" data-invite-open>{{ icon("user-plus", "size-4") }}{{ _("invite.admin.button") }}</button>
+<button type="button" class="btn btn-primary" @click="$dispatch('open-invite')" data-invite-open data-guide="users-invite">{{ icon("user-plus", "size-4") }}{{ _("invite.admin.button") }}</button>
 {% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
@@ -31,7 +31,7 @@
 </div>
 
 <div class="card overflow-x-auto">
-  <table class="table" data-users-table>
+  <table class="table" data-guide="users-list">
     <thead>
       <tr>
         <th scope="col">{{ _("admin.users.name") }}</th>

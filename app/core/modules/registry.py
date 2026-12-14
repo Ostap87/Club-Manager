@@ -140,13 +140,14 @@ class HomeFact:
 
 @dataclass(frozen=True)
 class TourStep:
-    """One hint of a guided tour. ``selector``: the element it is about (CSS); a step
+    """One hint of a guided tour. ``target``: the element it is about, named by its
+    ``data-guide`` attribute in the template (``data-guide="athletes-add"``); a step
     whose element is not on the page for this user is left out. None: a card in the
     middle of the page."""
 
     title_key: str
     text_key: str
-    selector: str | None = None
+    target: str | None = None
 
 
 @dataclass(frozen=True)

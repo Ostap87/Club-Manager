@@ -13,13 +13,17 @@ TOURS = (
             TourStep(
                 "attendance.tour.pick.title",
                 "attendance.tour.pick.text",
-                'form[method="get"][action="/attendance"]',
+                "attendance-pick",
             ),
-            TourStep("attendance.tour.sheet.title", "attendance.tour.sheet.text", "#att-sheet"),
+            TourStep(
+                "attendance.tour.sheet.title", "attendance.tour.sheet.text", "attendance-sheet"
+            ),
+            # Only for those who may save: a reader has no button to point at.
+            TourStep("attendance.tour.save.title", "attendance.tour.save.text", "attendance-save"),
             TourStep(
                 "attendance.tour.history.title",
                 "attendance.tour.history.text",
-                'a[href="/attendance/sessions"]',
+                "attendance-history",
             ),
         ),
     ),
