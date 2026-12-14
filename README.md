@@ -65,6 +65,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   and broadcasts; a mail client for work mailboxes (below).
 - **Storage and cloud copies:** disk space monitor and an additional encrypted copy of
   files and backups in Google Drive (below).
+- **Injuries and restrictions:** a dated flag on the athlete ("не тренується до 20.12")
+  shown on the profile, the attendance sheet and when a team is picked.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
   site, Telegram, Viber, Instagram and the people to contact; every user reads it, an
   administrator edits it (and renames the club there).
@@ -324,6 +326,18 @@ edit); access can be revoked at any time. Permission resource: `helper` (coaches
 at `none`; an admin grants `read`/`write` in the matrix). CSV export of your own list;
 API: `/api/v1/helpers`, `/api/v1/helpers/shares`. Details:
 [docs/helpers.md](docs/helpers.md).
+
+## Injuries and restrictions
+
+The "Травми та обмеження" block on the profile tab "Здоров'я й документи" records what
+happened, whether the athlete trains with limits or not at all, from when and until
+when, and what is limited. It is a flag for the coach, not a medical record. While a
+record is active the athlete has a warning in the profile header, next to the name on the
+attendance sheet and in the team picker and roster, and the home page lists everyone
+restricted now. "Повернувся до тренувань" ends a record early; a record with an end date
+ends by itself. Permission resource `athlete.restriction`; a coach with *propose* sends
+changes for approval. Module `restrictions`; API:
+`/api/v1/athletes/{id}/restrictions`, `/api/v1/restrictions/active`.
 
 ## Club page
 

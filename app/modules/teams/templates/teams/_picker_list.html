@@ -12,6 +12,7 @@
       <label class="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
         <input type="checkbox" class="size-4" name="athlete_ids" value="{{ a.id }}" @change="count = $root.querySelectorAll('[name=athlete_ids]:checked').length" data-candidate="{{ a.id }}">
         <span class="min-w-0 flex-1 truncate">{{ name }}</span>
+        {% for f in (aflags or {}).get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}
       </label>
     </li>
     {% endfor %}

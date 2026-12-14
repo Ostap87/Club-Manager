@@ -32,6 +32,7 @@ DEFAULT_MODULES = [
     "app.modules.cloud",
     "app.modules.telegram_hub",
     "app.modules.clubinfo",
+    "app.modules.restrictions",
 ]
 
 

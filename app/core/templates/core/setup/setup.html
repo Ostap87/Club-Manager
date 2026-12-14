@@ -5,8 +5,7 @@
 <div>
   <label class="label" for="f-{{ name }}">{{ _(label) }}</label>
   <input class="input" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" autocomplete="{{ autocomplete }}" required
-         maxlength="{{ maxlength }}" value="{{ value }}"{% if autofocus %} autofocus{% endif %}
-         {% if errors.get(name) %}aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+         maxlength="{{ maxlength }}" value="{{ value }}"{% if autofocus %} autofocus{% endif %}{% if errors.get(name) %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
   {% if errors.get(name) %}<p class="mt-1 text-sm text-red-600 dark:text-red-400" id="e-{{ name }}">{{ _(errors[name], min=settings.password_min_length) }}</p>
   {% elif hint %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _(hint) }}</p>{% endif %}
   {% if rules %}{{ password_rules("f-" ~ name, rules) }}{% endif %}

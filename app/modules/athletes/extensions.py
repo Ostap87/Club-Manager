@@ -14,6 +14,10 @@ the development timeline on the profile. A provider receives the athlete and ret
 on the profile and in the progress dialog. The athletes module adds the weight block and
 the timeline itself.
 
+``athlete.flags``: short warnings next to an athlete's name in lists other modules show
+(the attendance sheet, the team picker and roster), for example an injury. A provider
+receives many athlete ids at once.
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 """
@@ -37,6 +41,7 @@ TIMELINE = "athlete.timeline"
 HEADER_BADGES = "athlete.header_badges"
 SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
+FLAGS = "athlete.flags"
 
 
 @dataclass(frozen=True)
@@ -87,6 +92,23 @@ class HeaderBadge:
 class HeaderBadgeProvider:
     resource: str
     badges: Callable[[Session, ClubContext, Athlete], list[HeaderBadge]]
+
+
+@dataclass(frozen=True)
+class AthleteFlag:
+    """A short warning shown next to the athlete's name in lists."""
+
+    label: str
+    color: str = "amber"
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class FlagProvider:
+    resource: str  # read permission needed to see the flags
+    # (session, ctx, ids of athletes the viewer may see, translator, the day the list is
+    # about) -> {athlete id: flags}
+    flags: Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
 
 
 @dataclass(frozen=True)

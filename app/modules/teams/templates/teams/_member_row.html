@@ -28,6 +28,7 @@
   {% endfor %}
   <td class="whitespace-nowrap text-right">
     {% if can_edit %}<input type="hidden" name="flags" value="1">{% endif %}
+    {% for f in (aflags or {}).get(m.athlete_id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}
     {% if proposed %}<span class="badge badge-warning">{{ _("teams.proposed_note") }}</span>{% endif %}
     {% if is_admin %}
     <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}/delete" class="inline" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost px-2 py-1" type="submit" title="{{ _('teams.remove') }}" aria-label="{{ _('teams.remove') }}: {{ r.name }}">{{ icon("trash", "size-4") }}</button></form>
