@@ -437,6 +437,25 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Reminders of a deleted or switched-off member club are no longer sent (requirement
+  2.5). A rule limited to such a club queues nothing, its group, channel or address
+  receives nothing, a rule for all clubs skips the athletes and teams of a switched-off
+  club, and the medal congratulation follows the same rule. Personal cabinets hear
+  nothing on behalf of a deleted club either: its athletes are still reported to
+  administrators as athletes without a club, but not to parents and athletes, and
+  deleting a switched-off club does not restart their reminders.
+  - What was queued before the club was deleted or switched off is checked again right
+    before sending and gets the status "Скасовано" with the reason (`Member club deleted`
+    / `Member club switched off`) in the delivery log, including Telegram and e-mail
+    notices that waited for the end of the quiet hours; it is not retried and not sent
+    again when the club comes back. Restoring the club or switching it on brings its
+    reminders back from the next scan.
+  - An announcement addressed to a deleted or switched-off member club sends no notices
+    to cabinets; one queued earlier is cancelled with the club's reason.
+  - The rules page, the rule form and the notification settings show "Клуб вимкнено:
+    нагадування не надсилаються" / "Клуб видалено: …" next to a rule or destination of
+    such a club; the forms keep the club selected instead of silently turning the rule
+    into one for all clubs.
 - Two-factor sign-in step on a phone: "Немає доступу до телефону? Використати резервний
   код" no longer stretches the card past the screen; it wraps inside it.
 - Mailbox check: "Перевірка з'єднання не вдалася" (was the ungrammatical "Перевірка

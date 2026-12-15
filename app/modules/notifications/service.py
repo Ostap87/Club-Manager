@@ -189,7 +189,11 @@ class RuleService:
 
         club = str(get("member_club_id") or "").strip() or None
         allowed_clubs = self.my_clubs()
-        if club is not None and club not in allowed_clubs:
+        # A rule keeps the member club it has while that club lies in the trash (the
+        # rule is silent meanwhile, see .clubs): its other fields stay editable, and
+        # saving the form does not quietly turn it into a rule for all clubs.
+        kept = existing is not None and club == existing.member_club_id
+        if club is not None and club not in allowed_clubs and not kept:
             errors["member_club_id"] = "notifications.error.choice"
         if club is None and not self.is_admin:
             errors["member_club_id"] = "notifications.error.coach_club"
@@ -322,7 +326,9 @@ class DestinationService:
             errors["address"] = "notifications.error.chat_id"
         v["address"] = address
         club = str(get("member_club_id") or "").strip() or None
-        if club and MemberClubService(self.session, self.ctx).find(club) is None:
+        # The member club it already has may lie in the trash (see RuleService.clean).
+        kept = existing is not None and club == existing.member_club_id
+        if club and not kept and MemberClubService(self.session, self.ctx).find(club) is None:
             errors["member_club_id"] = "notifications.error.choice"
         v["member_club_id"] = club
         active = get("is_active", True)

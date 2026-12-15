@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete, AthleteStatus
-from app.modules.athletes.queries import has_disciplines, live_clubs
+from app.modules.athletes.queries import has_disciplines
+from app.modules.notifications import clubs
 from app.modules.notifications.models import ReminderRule, RuleKind
 
 # Kind -> module that must be installed and enabled for the club.
@@ -88,18 +89,15 @@ def birthday_on(birth: date, day: date) -> bool:
 
 
 def _athletes(rule: ReminderRule) -> Select[Any]:
+    # A rule limited to a member club reports on nobody while that club is deleted or
+    # switched off; a rule for all clubs skips the athletes of a switched-off club and
+    # keeps those of a deleted one, who are "without a club" (see :mod:`.clubs`).
     stmt = select(Athlete).where(
         Athlete.club_id == rule.club_id,
         Athlete.deleted_at.is_(None),
         Athlete.status != AthleteStatus.LEFT.value,
+        clubs.scope(Athlete.member_club_id, rule.member_club_id),
     )
-    if rule.member_club_id:
-        # A deleted member club counts as none: its athletes are "without a club", so a
-        # rule limited to it reports on nobody until the club is restored.
-        stmt = stmt.where(
-            Athlete.member_club_id == rule.member_club_id,
-            Athlete.member_club_id.in_(live_clubs()),
-        )
     if rule.discipline_id:
         stmt = stmt.where(has_disciplines([rule.discipline_id]))
     return stmt
@@ -190,10 +188,13 @@ def _tournaments(session: Session, rule: ReminderRule, today: date, target: date
         regs = (
             select(Registration.tournament_id)
             .join(Athlete, Athlete.id == Registration.athlete_id)
-            .where(Registration.deleted_at.is_(None), Athlete.deleted_at.is_(None))
+            .where(
+                Registration.deleted_at.is_(None),
+                Athlete.deleted_at.is_(None),
+                # Whose entries make a tournament the rule's business: as in _athletes.
+                clubs.scope(Athlete.member_club_id, rule.member_club_id),
+            )
         )
-        if rule.member_club_id:
-            regs = regs.where(Athlete.member_club_id == rule.member_club_id)
         if rule.discipline_id:
             regs = regs.where(Registration.discipline_id == rule.discipline_id)
         stmt = stmt.where(Tournament.id.in_(regs))
@@ -344,9 +345,10 @@ def _team_departure(session: Session, rule: ReminderRule, today: date, target: d
         Team.deleted_at.is_(None),
         Team.starts_on == target,
         Team.status.not_in((TeamStatus.CANCELLED.value, TeamStatus.FINISHED.value)),
+        # The team of a switched-off member club departs without a reminder; the team of
+        # a deleted one is a team without a club (administrators still hear of it).
+        clubs.scope(Team.member_club_id, rule.member_club_id),
     )
-    if rule.member_club_id:
-        stmt = stmt.where(Team.member_club_id == rule.member_club_id)
     if rule.discipline_id:
         stmt = stmt.where(Team.discipline_id == rule.discipline_id)
     items = []
@@ -418,8 +420,12 @@ EVALUATORS: dict[str, Callable[[Session, ReminderRule, date, date], list[Item]]]
 
 
 def due_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
-    """Occasions the rule reports on ``today`` (``days_before`` days ahead)."""
+    """Occasions the rule reports on ``today`` (``days_before`` days ahead). A rule
+    limited to a member club that is deleted or switched off reports on nothing, whatever
+    its kind (a custom date has no athlete to filter by)."""
     evaluate = EVALUATORS.get(rule.kind)
     if evaluate is None or not source_available(session, rule.club_id, rule.kind):
+        return []
+    if clubs.club_problem(session, rule.member_club_id) is not None:
         return []
     return evaluate(session, rule, today, today + timedelta(days=rule.days_before))

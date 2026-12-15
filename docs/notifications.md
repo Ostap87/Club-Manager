@@ -63,6 +63,53 @@ loop does not answer it a second time.
   a rule is disabled or deleted after queueing, or a user recipient left the club or lost
   access. A rule saved by an admin is not affected; an admin who edits a coach's rule
   becomes its author.
+- **A deleted or switched-off member club is silent.** A member club (a branch) that
+  lies in the trash or has "Активний" unticked produces no scheduled reminders:
+  - a rule limited to it queues nothing, for staff recipients and for cabinets alike;
+  - a group, channel or address that belongs to it receives nothing, from any rule;
+  - a rule for all clubs does not report on the athletes and teams of a switched-off
+    club. The athletes of a deleted club count as athletes without a club, as everywhere
+    else, and such a rule still reports on them to the staff: to administrators and to
+    the rule's general groups and addresses, not to the coaches of the deleted club;
+  - the personal cabinets hear nothing on behalf of a deleted or a switched-off club:
+    a rule for all clubs with the cabinets switch on does not remind the parents and
+    athletes of a club that is in the trash, although administrators still get the
+    report;
+  - a club that is both switched off and deleted counts as deleted. Deleting a
+    switched-off club therefore brings its athletes back into the administrators'
+    reports of a rule for all clubs (as athletes without a club); the cabinets stay
+    silent, and so do the club's own rules and destinations. Restored, it is switched
+    off again until "Активний" is ticked;
+  - the congratulation on a medal follows the same rule as the staff's reports.
+
+  What was queued before is checked again right before sending. If the rule's member
+  club, the member club of the destination or, for a cabinet's reminder, the member club
+  of the athlete was deleted or switched off meanwhile, the delivery gets the status
+  "Скасовано" with the reason `Member club deleted` or `Member club switched off` in the
+  delivery log; it is not sent and not retried. The notice of an announcement addressed
+  to such a club is cancelled with the same reason. Restoring the club from the trash or
+  switching it on makes its rules work again from the next scan: what is due that day
+  and was not queued is queued, what was cancelled is not sent again. The rules page,
+  the rule form and Settings -> Notifications show "Клуб вимкнено: нагадування не
+  надсилаються" (or "Клуб видалено: …") next to such a rule or destination (on the rules
+  page also under a rule for all clubs that sends to a group or address of such a
+  club), and the form keeps the club selected. Not scheduled reminders, so not affected:
+  the test message of a destination, the notice about a message from a cabinet or a
+  waiting change request, the club's answer and a decision on a change request. The
+  decision is one helper, `app/modules/notifications/clubs.py`; the rest of the
+  application keeps its own meaning of a switched-off club (its athletes and coaches
+  stay).
+
+  **Limit.** A delivery that a rule for all clubs has already queued for a staff
+  recipient (a user, a general group or an address) is not checked again against the
+  member club of the athlete it is about: the delivery does not record that club. If
+  the club is switched off after the scan, such a reminder still goes out, normally at
+  the next dispatch (within about 2 minutes), but also later: while it is being retried
+  after a failed attempt (the retries of one delivery span up to about 2.6 hours with
+  the default 5 attempts) or when the notifications module is switched on again after
+  it was off for the club (queued deliveries wait while it is off). The same holds for
+  the items of a team departure and for congratulations on a medal. Cabinet reminders
+  are not affected: they record the athlete and are re-checked.
 - **Bell.** The bell in the top right corner (in the header on narrow screens) shows the
   number of unread in-app notifications and opens the inbox. It disappears when the
   module is turned off.
@@ -227,12 +274,18 @@ on themselves, in Telegram and by e-mail.
   the reminder today (**Сьогодні отримають**), not counting those who unticked the kind.
   Such a rule needs no staff recipient. Birthdays, medals and team departures are not
   sent to cabinets. A rule limited to a member club reports on nobody while that club
-  is deleted: its athletes count as athletes without a club.
+  is deleted or switched off, and a rule for all clubs does not remind the cabinets of
+  the athletes of a deleted or switched-off club (for the staff the athletes of a
+  deleted club count as athletes without a club and are still reported).
 - **Events.** The club answers in the cabinet's messages (one notice per thread in a
   ten-minute window, without the text), a new announcement for the athlete's club, group
   or everybody, a decision on the account's own change request. Who an announcement is
   for is decided by the condition the cabinet itself uses to show it; an athlete of a
-  deleted member club gets no announcement addressed to that club.
+  deleted member club gets no announcement addressed to that club. An announcement
+  addressed to a switched-off member club stays on the pages of its athletes and sends
+  no notice; one that was queued before the club was deleted or switched off is
+  cancelled with the club's reason. The other events do not depend on the state of the
+  member club.
 - **Who.** Only accounts with a live link to the athlete (a parent only while the child is
   under 18). A membership debt goes to parents, not to an athlete's own account under 18.
   A parent of several children gets one notice per child, named by first name.
@@ -258,8 +311,10 @@ on themselves, in Telegram and by e-mail.
   cap. E-mails carry a line on how to stop them.
 - **Checked again before sending.** A link that ended, an 18th birthday, a deactivated
   account, a kind unticked, a channel switched off, an announcement taken down or
-  deleted, a rule switched off or the module off for the role cancel what is still
-  queued (status "Скасовано").
+  deleted, a rule switched off, a member club deleted or switched off (the rule's own
+  or the athlete's) or the module off for the role cancel what is still queued (status
+  "Скасовано"). This holds for Telegram and e-mail notices that wait for the end of the
+  quiet hours as well: a club that dies overnight cancels them in the morning.
 - **Off.** With the portal or the notifications module off for the role "Спортсмен або
   батьки", nothing is queued, what is queued is cancelled, and the page answers 404.
 - **Installation.** The module needs the `portal` module: an `SCM_MODULES` list with
@@ -284,7 +339,8 @@ All problems show up in **Settings -> Notifications -> Delivery log**, in the
 | `SMTP authentication failed (535)` | Wrong user or password. For Gmail use an app password. |
 | `SMTP server is unreachable (...)` | Wrong host or port, or port 587/465 blocked by the hosting provider. Check `SMTP_TLS` (465 needs `ssl`, 587 needs `starttls`). |
 | `SMTP: recipient refused` | The server rejected the address. Fix the address. Not retried. |
-| Reminders do not appear at all | The rule is disabled, its time has not come yet (the scan runs every 15 min), the source module (e.g. Medical) is off for the club, or the recipient switched this kind off in their settings. |
+| Reminders do not appear at all | The rule is disabled, its time has not come yet (the scan runs every 15 min), the source module (e.g. Medical) is off for the club, the recipient switched this kind off in their settings, or the member club of the rule, of its group or of the athlete is switched off or deleted (the rules page and Settings -> Notifications say so next to the rule or the destination). |
+| `Member club deleted` / `Member club switched off` (status "Скасовано") | The member club was deleted or switched off after the reminder was queued. Restore the club from the trash or tick "Активний" on Settings -> "Клуби"; the next occasions are sent as usual. |
 
 Reading the server log is safe: notification log lines contain only ids, no names,
 addresses or message texts.

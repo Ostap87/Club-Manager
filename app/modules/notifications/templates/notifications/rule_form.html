@@ -8,7 +8,7 @@
 {% if errors %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}{% if errors.recipients %} {{ _(errors.recipients) }}{% endif %}</p></div>{% endif %}
 {% if not is_admin %}<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.coach_hint") }}</p>{% endif %}
 <form method="post" action="{{ '/notifications/rules/' ~ rule.id if rule else '/notifications/rules/new' }}" novalidate
-      class="grid gap-6 lg:grid-cols-2" x-data='{ kind: {{ (v.get("kind") or "birthday")|tojson }} }'>
+      class="grid gap-6 lg:grid-cols-2" x-data='{ kind: {{ (v.get("kind") or "birthday")|tojson }}, mc: {{ (v.get("member_club_id") or "")|tojson }} }'>
   {{ csrf() }}
   <section class="card grid content-start gap-4 p-5">
     <div>
@@ -52,10 +52,11 @@
     <div class="grid grid-cols-2 gap-3">
       <div>
         <label class="label" for="member_club_id">{{ _("notifications.field.member_club") }}</label>
-        <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="member_club_id" name="member_club_id">
+        <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="member_club_id" name="member_club_id" x-model="mc">
           {% if is_admin %}<option value="">{{ _("notifications.rules.all_clubs") }}</option>{% else %}<option value="">—</option>{% endif %}
           {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
         </select>
+        {% for c in clubs %}{% if club_notes.get(c.id) %}<p class="field-hint" data-club-note x-show="mc === '{{ c.id }}'"{% if v.get("member_club_id") != c.id %} x-cloak{% endif %}>{{ _("notifications.club." ~ club_notes[c.id]) }}</p>{% endif %}{% endfor %}
         {{ field_error(errors, "member_club_id") }}
       </div>
       <div>
@@ -87,7 +88,7 @@
       {% if destinations %}
       <div class="grid gap-2">
         {% for d in destinations %}
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="destination_ids" value="{{ d.id }}"{% if d.id in (v.get("destination_ids") or []) %} checked{% endif %}>{{ icon("send" if d.kind == "telegram" else "mail", "size-4") }}{{ d.name }}</label>
+        <label class="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="destination_ids" value="{{ d.id }}"{% if d.id in (v.get("destination_ids") or []) %} checked{% endif %}>{{ icon("send" if d.kind == "telegram" else "mail", "size-4") }}{{ d.name }}{% if club_notes.get(d.member_club_id) %}<span class="text-xs text-ink-500 dark:text-ink-400" data-club-note>{{ _("notifications.club." ~ club_notes[d.member_club_id]) }}</span>{% endif %}</label>
         {% endfor %}
       </div>
       {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.hint.no_destinations") }}</p>{% endif %}
