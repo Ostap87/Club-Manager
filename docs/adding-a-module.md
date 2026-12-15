@@ -294,11 +294,12 @@ module = ModuleSpec(
   tournament page), `scheduler.job` (background jobs on
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
   `invitation.option` (a choice made when a person is invited, applied when they create
-  the account; with `usable` it can declare a waiting invitation void) and `profile.tab` (a tab in the user's own area). See the dataclasses in
+  the account; with `usable` it can declare a waiting invitation void), `club.option` (a
+  setting of the whole club, see "A setting of the club" below) and `profile.tab` (a tab in the user's own area). See the dataclasses in
   `app/modules/athletes/extensions.py`, `app/modules/attendance/extensions.py`,
   `app/core/reports.py`,
   `app/core/changes/handlers.py`, `app/core/jobs.py`, `app/core/modules/registry.py`,
-  `app/core/invitations/service.py` and
+  `app/core/invitations/service.py`, `app/core/options.py` and
   `app/modules/profiles/extensions.py`.
 * A daily job, for example, is one line in `extensions`:
   `{JOB_EXTENSION_POINT: [ScheduledJob("injuries.daily_check", session_job(daily_check),
@@ -348,6 +349,8 @@ switched off the routes return 404.
 - [ ] files go through `app.core.storage` and authorized endpoints only
 - [ ] events for things other modules may care about
 - [ ] what an administrator can delete is in the trash (`trash.kind`), or has a restore of its own
+- [ ] "today" and "now" come from the club's clock (`ctx.today()`, `club_today(...)`), never from `date.today()` or `datetime.now()`
+- [ ] a setting of the whole club is a club option (`club.option`), not a column or an environment variable
 - [ ] migration branch with correct `depends_on`; works from scratch
 - [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
 
@@ -406,6 +409,70 @@ own instead of a unique index: repeat the check there and raise `TrashError` (or
 usual `ValidationFailed`), else the trash brings back a second copy. The trash is opt-in on purpose: do not list tables that are private
 to one user or hold secrets. `tests/api/test_trash.py` puts one record of every kind into
 the trash and restores it, so the demo data (`seed`) should have a record of yours.
+
+## Time: the club's today
+
+Never call `date.today()` or `datetime.now()` in a module: they answer by the server's
+clock, and a club lives by its own time zone (the club option `core.timezone`, see
+[architecture.md](architecture.md), "Time: the club's today"). Ask the club:
+
+```python
+# A route, a service, a widget: you have a ClubContext.
+today = ctx.today()  # a date
+now = ctx.now()  # an aware datetime in the club's zone
+
+# A background job or an event subscriber: a session and a club id.
+from app.core.clock import club_now, club_today
+
+for club_id in club_ids:
+    today = club_today(session, club_id)
+
+# A route that hands "today" to its template.
+return page.render("injuries/list.html", today=page.today)
+```
+
+A function that takes `today: date | None = None` so that tests can pass a day keeps
+the parameter and asks the club when it is empty: `today = today or ctx.today()`. In
+tests the time is set by replacing `app.core.clock._utcnow`
+(`monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2026, 3, 1, 22, 30, tzinfo=UTC))`).
+A moment that is stored (`created_at`) stays in UTC: `app.core.db.utcnow()`.
+
+## A setting of the club
+
+Something an administrator switches or sets for the whole club (a function of the
+module on or off, a number of days, a price) is a **club option**: declared in code,
+shown on "Налаштування → Система → Параметри клубу" with the other settings of the
+club, stored and audited by core. In `app/modules/<name>/options.py`:
+
+```python
+from app.core.options import ClubOption, OptionKind
+
+FREEZE = "injuries.freeze"
+
+OPTIONS = [
+    ClubOption(
+        key=FREEZE,  # starts with the module's name
+        kind=OptionKind.BOOL,  # BOOL, INT (min, max), CHOICE (choices), TEXT (max_length)
+        default=True,
+        label_key="injuries.options.freeze.label",
+        hint_key="injuries.options.freeze.hint",  # one sentence: what it does and whom it affects
+        group="injuries.options.group",  # the heading on the page (a label key)
+        order=60,
+    ),
+]
+```
+
+and in the module spec `extensions={CLUB_OPTION_EXTENSION_POINT: OPTIONS}`. Read it
+where it matters: `ClubOptions(session, ctx.club_id).get(FREEZE)` in a service,
+`page.option(FREEZE)` in a route, `{% if option("injuries.freeze") %}` in a template.
+Reading costs no query on most requests (the values are cached per club). A key nobody
+declared raises `KeyError`. Enforce the option in the service, not only in the template:
+a hidden button does not stop a request. While the module is switched off for a club
+its options are not shown and cannot be set; the stored value is kept. The hint says
+whom the option affects ("Діє на всіх тренерів"), because the page is read by an
+administrator who decides for other people. `tests/api/test_club_options.py` checks
+every declared option: translated texts, a default the option itself accepts, unique
+keys.
 
 ## Profile tab and dashboard default
 
