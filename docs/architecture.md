@@ -183,29 +183,46 @@ A setting of the whole club is a declared **option** (`app/core/options.py`): a
 affects. Core lists its own in `CORE_OPTIONS`; a module contributes through the extension
 point `club.option`. A key starts with `core.` or with the name of the module that
 declares it and is unique: `declared()` raises on a duplicate, on a key outside its
-owner's namespace and on a contribution of another type.
+owner's namespace and on a contribution of another type, and `create_app` calls it, so
+such an application does not start. Options are settings, never secrets: values are
+written to the audit log and, when invalid, to the server log.
 
 - **Values.** Table `club_option`: one row per club and key with the typed JSON value;
   no row means the default. `ClubOptions(session, club_id).get(key)` returns the club's
   value or the default, and raises `KeyError` for a key nobody declared (a mistake in
   the code). `set(key, raw, actor)` and `reset(key, actor)` are for administrators of
   that club (`PermissionDenied` otherwise), check the value by its kind
-  (`OptionInvalid`), write through the ORM, so the audit log has the value before and
-  after, and leave the commit to the caller. A value equal to the default removes the
-  row. A stored value the option does not accept (a row edited by hand, a choice that
-  was removed) reads as the default and is reported once in the log.
+  (`OptionInvalid`; no value at all is refused), write through the ORM, so the audit log
+  has the value before and after, and leave the commit to the caller. A stored value the
+  option does not accept (a row edited by hand, a choice that was removed) reads as the
+  default and is reported once in the log.
+- **The default and a pin.** A club without a row follows the default. For a fixed
+  default, choosing the default's own value removes the row. A default that is computed
+  when asked (the time zone: the installation's `SCM_TIMEZONE`) may change later, so
+  choosing its value of today is kept as a row: the club pinned the value and no longer
+  follows the installation. `reset` removes the row in both cases.
+- **Two first saves at once.** Both find no row; the unique index refuses the second
+  insert (inside a savepoint), and that request changes the row of the first instead.
+  `app.core.db.savepoint(session)` is the savepoint to use: on SQLite a plain
+  `begin_nested()` that is the first write of its transaction is committed for good when
+  it is released.
 - **Cache.** The values of a club are kept in the process for 30 seconds
   (`CACHE_SECONDS`), read with one query per club, so an option costs no query on most
-  requests. A change drops the club's entry when it is committed; until then the
+  requests. A change drops the club's entry when its transaction ends; until then the
   session that made it reads its own values from the database and nobody else sees
-  them. A change made by another process (a second worker, the command line) is seen
-  after 30 seconds at the latest. `options.reset_cache()` forgets everything (tests).
+  them, and afterwards that session uses the cache again. A change made by another
+  process (a second worker, the command line) is seen after 30 seconds at the latest.
+  `options.reset_cache()` forgets everything (tests, and `create_app` for a new
+  application).
 - **A module that is off for the club.** Its options are not listed and cannot be set
   (the API answers 404); what was stored stays and counts again when the module is back.
 - **Page and API.** *Settings → Система → Параметри клубу* (`/admin/options`): options
-  under the headings of their `group`, each saved on change, with a mark of the default
-  or a reset. `GET` and `PUT /api/v1/admin/options`, `DELETE
-  /api/v1/admin/options/{key}`. Administrators of the club only.
+  under the headings of their `group`, with a mark of the default ("типово") or a
+  reset. A switch is saved when it is flipped; a list, a number and a text have a save
+  button, so that nothing is stored, audited and applied to the club while the
+  administrator is still going through the list. After a save or a reset the option's
+  control has the focus. `GET` and `PUT /api/v1/admin/options` (`value` is required),
+  `DELETE /api/v1/admin/options/{key}`. Administrators of the club only.
 - **Reading.** In a template `option("membership.freeze")`, in a route
   `page.option(key)`, in a service `ClubOptions(session, ctx.club_id).get(key)`.
 
@@ -267,17 +284,27 @@ Every club has a time zone: the club option `core.timezone`, chosen on *Settings
 
 | Where the code runs | What it asks |
 | --- | --- |
-| a route, a service, a widget, a counter: anything that has a `ClubContext` | `ctx.today()`, `ctx.now()` |
-| a background job or an event subscriber: a session and a club id, no request | `club_today(session, club_id)`, `club_now(session, club_id)`, `club_timezone(session, club_id)` |
-| a route that hands "today" to its template | `page.today`, `page.now` |
+| a route, a service, a widget, a counter: anything that has a `ClubContext` | `ctx.today()`, `ctx.local_now()` |
+| a background job or an event subscriber: a session and a club id, no request | `club_today(session, club_id)`, `club_local_now(session, club_id)`, `club_timezone(session, club_id)` |
+| a route that hands "today" to its template, or the template itself | `page.today()`, `page.local_now()` |
 
-`now` is an aware `datetime` in the club's zone, `today` its date. The zone comes from
-the options cache, so asking costs no query on most calls.
+`today` is the club's date. `local_now` is the club's wall clock: an aware `datetime`
+in the club's zone, **for display and for taking the date or the time of day only**.
+It is never stored, bound into a query or compared with a column. SQLite's `DateTime`
+drops the offset without converting, so `row.sent_at = ctx.local_now()` or
+`Model.sent_at <= ctx.local_now()` would be wrong by two or three hours, silently, and a
+comparison in Python with a loaded (naive) value raises. A moment that is stored or
+compared is `app.core.db.utcnow()`.
+`tests/unit/test_club_options.py::test_local_now_is_never_stored_or_compared_with_a_column`
+shows the trap. The zone comes from the options cache, so asking costs no query on most
+calls.
 
-- The `ClubCtx` dependency finds the zone once and keeps it on the context
-  (`ctx.zone`): a request has one zone and one "today" from start to end. A context
-  built by hand (`ClubContext(club_id, actor)`) looks the zone up when it is asked: in
-  the options cache, else through a short database session of its own.
+- The `ClubCtx` dependency finds the zone once per request and keeps it on the context
+  (`ctx.zone`). The clock itself is read at each call: a request that runs over
+  midnight sees the new day. Whoever has a session builds a context with
+  `app.core.clock.club_context(session, club_id, actor)`, which does the same. A
+  context built without the zone (`ClubContext(club_id, actor)`) looks it up when it is
+  asked: in the options cache, else through a short database session of its own.
 - A job that goes over the clubs asks per club; the reminder scan and the quiet hours
   of the notifications do (`app/modules/notifications/delivery.py`).
 - A stored zone that is not a zone falls back to the installation's, with a warning in

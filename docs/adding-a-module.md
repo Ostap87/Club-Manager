@@ -349,8 +349,8 @@ switched off the routes return 404.
 - [ ] files go through `app.core.storage` and authorized endpoints only
 - [ ] events for things other modules may care about
 - [ ] what an administrator can delete is in the trash (`trash.kind`), or has a restore of its own
-- [ ] "today" and "now" come from the club's clock (`ctx.today()`, `club_today(...)`), never from `date.today()` or `datetime.now()`
-- [ ] a setting of the whole club is a club option (`club.option`), not a column or an environment variable
+- [ ] "today" and "now" come from the club's clock (`ctx.today()`, `ctx.local_now()`, `club_today(...)`), never from `date.today()` or `datetime.now()`; `local_now()` is never stored or compared with a column (that is `utcnow()`)
+- [ ] a setting of the whole club is a club option (`club.option`), not a column or an environment variable; never a secret
 - [ ] migration branch with correct `depends_on`; works from scratch
 - [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
 
@@ -419,23 +419,34 @@ clock, and a club lives by its own time zone (the club option `core.timezone`, s
 ```python
 # A route, a service, a widget: you have a ClubContext.
 today = ctx.today()  # a date
-now = ctx.now()  # an aware datetime in the club's zone
+hour = ctx.local_now().hour  # the club's wall clock: to show, or for the time of day
 
 # A background job or an event subscriber: a session and a club id.
-from app.core.clock import club_now, club_today
+from app.core.clock import club_local_now, club_today
 
 for club_id in club_ids:
     today = club_today(session, club_id)
 
-# A route that hands "today" to its template.
-return page.render("injuries/list.html", today=page.today)
+# A route that hands "today" to its template (a template may call page.today() itself).
+return page.render("injuries/list.html", today=page.today())
 ```
+
+**Never store `local_now()`, bind it into a query or compare it with a column.** It is
+an aware datetime in the club's zone, and SQLite's `DateTime` drops the offset without
+converting: `injury.seen_at = ctx.local_now()` or `Injury.seen_at <= ctx.local_now()`
+would be wrong by two or three hours, silently, and comparing it in Python with a
+loaded value raises. A moment that is stored or compared is `app.core.db.utcnow()`
+(`created_at` and the like stay in UTC); `local_now()` is for showing the time and for
+taking the date or the time of day from it.
 
 A function that takes `today: date | None = None` so that tests can pass a day keeps
 the parameter and asks the club when it is empty: `today = today or ctx.today()`. In
 tests the time is set by replacing `app.core.clock._utcnow`
 (`monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2026, 3, 1, 22, 30, tzinfo=UTC))`).
-A moment that is stored (`created_at`) stays in UTC: `app.core.db.utcnow()`.
+When you build a context yourself and have a session, use
+`app.core.clock.club_context(session, club_id, actor)` (or
+`dataclasses.replace(ctx, actor=...)` from an existing one): it knows the club's zone
+and needs no lookup of its own later.
 
 ## A setting of the club
 
@@ -470,9 +481,15 @@ declared raises `KeyError`. Enforce the option in the service, not only in the t
 a hidden button does not stop a request. While the module is switched off for a club
 its options are not shown and cannot be set; the stored value is kept. The hint says
 whom the option affects ("Діє на всіх тренерів"), because the page is read by an
-administrator who decides for other people. `tests/api/test_club_options.py` checks
-every declared option: translated texts, a default the option itself accepts, unique
-keys.
+administrator who decides for other people. An option is never a secret (a password, a
+token, a key of an outside service): its values are written to the audit log, which
+every administrator of the club reads, and an invalid stored value is written to the
+server log. A club that did not choose follows the default; when the default is a
+function (it may change while the application lives), a club that chooses the
+default's value of today keeps it as its own, and "Скинути" makes it follow again.
+`create_app` refuses to start with a duplicate key or a key outside your module's
+namespace. `tests/api/test_club_options.py` checks every declared option: translated
+texts, a default the option itself accepts, unique keys.
 
 ## Profile tab and dashboard default
 

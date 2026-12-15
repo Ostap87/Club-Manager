@@ -38,8 +38,9 @@ class NotifySettings(BaseSettings):
     dry_run: bool | None = None
     max_attempts: int = 5
     batch_size: int = 50
-    # Personal cabinets: nothing goes to Telegram or e-mail between these two times (club
-    # time, SCM_TIMEZONE); queued notices wait. At most this many per account per day
+    # Personal cabinets: nothing goes to Telegram or e-mail between these two times by
+    # the club's own clock (its time zone is a club option; SCM_TIMEZONE is only the
+    # default); queued notices wait. At most this many per account per day
     # and channel; the rest stay in the application only.
     quiet_from: str = "21:00"
     quiet_until: str = "08:00"
