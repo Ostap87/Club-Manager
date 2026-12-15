@@ -69,13 +69,16 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         )
     ).all()
     showcase = _showcase(db, ctx, list(athletes), plans, today, rng)
+    frozen = False  # the first athlete is frozen, so the demo always has a freeze period
     for a in athletes:
         if a.id in showcase:
             continue
-        if rng.random() < 0.12:
+        if frozen and rng.random() < 0.12:
             continue  # no membership at all
         plan = rng.choice(plans)
         scenario = rng.choices(["active", "expiring", "expired", "frozen"], [55, 15, 22, 8])[0]
+        if not frozen:
+            scenario, frozen = "frozen", True
         months = plan.duration_months or 1
         if scenario == "expiring":
             end = today + timedelta(days=rng.randint(0, 7))

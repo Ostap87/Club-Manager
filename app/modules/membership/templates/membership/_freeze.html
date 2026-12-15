@@ -41,6 +41,10 @@
 
 {% set editable = can_update and freeze_on and not m.deleted_at %}
 {% set refused = freeze_form or {} %}
+{# A form that is not on the page (freezing was switched off meanwhile) was refused. #}
+{% if refused.get("errors", {}).get("_") and not editable %}
+<div class="alert alert-error" role="alert" data-freeze-refused>{{ icon("alert") }}<span>{{ _(refused["errors"]["_"]) }}</span></div>
+{% endif %}
 {% if freeze_on or fz.periods %}
 <section class="card p-5" aria-labelledby="freeze-h" data-freeze-card>
   <h2 id="freeze-h" class="card-title mb-3">{{ icon("clock", "size-5") }}{{ _("membership.freeze.title") }}</h2>

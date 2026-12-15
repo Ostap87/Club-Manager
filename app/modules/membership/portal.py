@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from app.modules.athletes.extensions import PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, freezes, trainings
@@ -16,6 +17,9 @@ from app.modules.membership.service import current_by_athlete
 
 
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+    # The last day and "frozen now" depend on what day it is in the club: the club's own
+    # clock is asked rather than the caller's day (the cabinet still passes the server's).
+    today = club_today(session, club_id)
     own = session.scalars(
         select(Membership).where(
             Membership.club_id == club_id,
