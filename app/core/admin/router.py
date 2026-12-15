@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core import ui
-from app.core.admin import backups, trash
+from app.core.admin import backups, options, trash
 from app.core.admin.service import (
     AuditFilter,
     AuditQueryService,
@@ -708,6 +708,11 @@ api.include_router(backups.api)
 
 web.include_router(trash.web)
 api.include_router(trash.api)
+
+# ---- club options (routes live in app/core/admin/options.py) ----------------------------
+
+web.include_router(options.web)
+api.include_router(options.api)
 
 
 # ---- interface visibility (Settings -> Interface) -------------------------------

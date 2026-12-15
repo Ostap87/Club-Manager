@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
+from app.core import clock, options, timezones
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
@@ -359,6 +360,7 @@ CORE_ADMIN_TABS = [
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20, "people"),
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30, "people"),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40, "system"),
+    AdminTab("options", "admin.tabs.options", "/admin/options", "settings", 42, "system"),
     AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45, "people"),
     AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
@@ -441,6 +443,34 @@ class Page:
     def fmt_date(value: date | None) -> str:
         return value.strftime("%d.%m.%Y") if value else ""
 
+    @property
+    def _club_id(self) -> str | None:
+        return self.auth.session.club_id if self.auth is not None else None
+
+    def option(self, key: str) -> Any:
+        """The value of a club option (``app.core.options``) for the club of the
+        signed-in user; the declared default when nobody is signed in. Templates call
+        it as ``option("membership.freeze")``."""
+        club_id = self._club_id
+        if club_id is None:
+            return options.find(key).option.default_value()
+        return options.ClubOptions(self.db, club_id).get(key)
+
+    @property
+    def now(self) -> datetime:
+        """The current moment in the club's time zone (the installation's when nobody is
+        signed in)."""
+        club_id = self._club_id
+        if club_id is None:
+            return clock.now_in(timezones.installation_zone())
+        return clock.club_now(self.db, club_id)
+
+    @property
+    def today(self) -> date:
+        """Which day it is in the club: what a route hands to its template as "today"
+        instead of ``date.today()``."""
+        return self.now.date()
+
     def _flash(self) -> dict[str, str] | None:
         raw = self.request.cookies.get(FLASH_COOKIE)
         if not raw or ":" not in raw:
@@ -476,6 +506,7 @@ class Page:
             "has_t": self.t.has,
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
+            "option": self.option,
             "ui_hidden": frozenset(),
             "enabled_modules": frozenset(),
             "tours": [],

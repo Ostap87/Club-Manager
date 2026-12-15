@@ -1,0 +1,20 @@
+{% extends "core/layout.html" %}
+{% block title %}{{ _("admin.options.title") }}{% endblock %}
+{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("admin.options.hint") }}</p>
+
+<div class="grid max-w-3xl gap-4">
+  {% for g in option_groups %}
+  <section class="card" data-option-group>
+    <h2 class="text-base font-semibold">{{ g.label }}</h2>
+    <ul class="divide-y divide-ink-100 dark:divide-ink-800">
+      {% for opt in g.rows %}
+      {% include "core/admin/_option.html" %}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
