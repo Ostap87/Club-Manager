@@ -1233,6 +1233,26 @@ def test_an_e_mail_says_how_to_switch_it_off(
         assert how + "«Сповіщення» в особистому кабінеті" in text
 
 
+# ---- The manual ----------------------------------------------------------------------------------
+
+
+def test_the_manual_has_a_chapter_about_the_page(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    parent, *_ = _family(app, admin_client, db)
+    assert 'href="/help/my-notifications"' in parent.get("/help").text
+    chapter = parent.get("/help/my-notifications")
+    assert (
+        chapter.status_code == 200 and 'href="/my/notifications" data-manual-open' in chapter.text
+    )
+    # The staff reads it to help the parents; it has no such page of its own to open.
+    chapter = admin_client.get("/help/my-notifications")
+    assert chapter.status_code == 200 and "data-manual-open" not in chapter.text
+    # The chapter goes away with the module.
+    disable_module(admin_client, "notifications", "athlete")
+    assert parent.get("/help/my-notifications").status_code == 404
+
+
 # ---- Quiet hours after midnight ----------------------------------------------------------------
 
 
