@@ -88,6 +88,44 @@ The reader is a coach, a club manager or a parent, not a computer person.
 - Nothing about installation, Docker or environment variables: that is `docs/` in
   English. The manual may say "зверніться до того, хто встановлював програму".
 
+## Glossary of interface terms
+
+One thing has one Ukrainian name: in the locale files (`locale/uk.json`,
+`app/core/setup/locale/uk.json`, `app/modules/*/locale/uk.json`) and in the chapters of the
+manual. A new text uses the term of this table; a new concept gets a row here first.
+`tests/unit/test_terms.py` fails when a variant of the "not to use" column appears in a
+locale value or in a chapter; a legitimate exception is added to the rule's allow-list
+there, with a comment. The test knows the variants that mean nothing else in the
+interface; where a word is also the right name of another thing («план» of a week,
+«сайт» of the club, «поштовий сервіс»), the writer and the reviewer keep to the table.
+
+| Concept | Term to use | Not to use | Note |
+|---------|-------------|------------|------|
+| Backup | «Резервна копія», plural «Резервні копії» | «бекап» | After the full name was used, a plain «копія» is fine («Створити копію»). «Хмарні копії» are the copies of files in Google Drive. |
+| E-mail | «Електронна пошта» as a field label or a heading; «електронна пошта» or «пошта» in a sentence | «e-mail», «E-mail», «Email», «імейл», «мейл» | An address somebody types (`name@example.com`) and the technical words SMTP / IMAP stay. «Пошта» is also the section with mailboxes, «Пошта клубу» the address the application sends from, «скринька» a connected mailbox, «лист» one message of the mail. |
+| The application itself | «програма» | «застосунок», «додаток», «система», «сервіс», «сайт», «платформа» | The manual already said «програма» (about 160 times against 30 «застосунок» in the locale files), so the locale files follow it. «Застосунок» stays for two things that are not this application: «застосунок-автентифікатор» on the phone and «пароль застосунку» of a mail service. «Система» stays as the author of automatic entries in the change log and as the name of a group of tabs in the settings. |
+| Password a mail service gives to programs | «пароль застосунку» | «пароль додатка», «пароль програми» | Not the password of the mailbox and not the password of this application. |
+| Sign-in name | «Логін» | «ім'я користувача», «юзернейм» | |
+| Account | «обліковий запис» | «акаунт» | «Профіль» is something else: the coach's page about themselves and the athlete's card. |
+| Sign-in on one device | «сеанс» | «сесія» | |
+| Second step of the sign-in | «Двофакторна автентифікація», short «2FA» | «двофакторний вхід» | «Двоетапна перевірка» is what Google calls its own; it is used only about a Google account. |
+| The first administrator | «головний адміністратор» | «суперадміністратор» | |
+| Default | «типово», «типовий» («Типовий клуб») | «за замовчуванням», «за умовчанням» | |
+| Settings | «Налаштування» (the section behind the gear and anything one sets up) | «параметри», «опції», «адміністрування» | «з кошика в налаштуваннях». |
+| Athlete | «спортсмен» | «атлет», «учень», «вихованець» | «Дитина» only where the text speaks to a parent. |
+| Training session | «тренування» | «заняття» | «Урок» is a video lesson («Відеоуроки»). |
+| Attendance | «Відвідуваність»: the section and the record of who was present | «присутність», «відвідування» | The mark of one athlete is «Присутній» / «Відсутній» / «Поважна причина». |
+| Membership (paid pass) | «Абонемент» | «членство», «підписка» | «Членство у федерації» and «членство в клубі» are different things and keep their names. |
+| Membership plan | «Тариф» («Тариф абонемента») | «план», «тарифний план» | «План» is what a group trains («План тижня») or the route of a team's trip. |
+| Notice | «сповіщення»: what the bell shows and what goes to Telegram or by mail | «нотифікація», «оповіщення» | Written by the application, not by a person: «Тестове сповіщення». |
+| Reminder | «нагадування»: a notice a rule sends on a schedule | | «Правила нагадувань», «Власне нагадування». |
+| Message | «повідомлення»: a text a person wrote | | The cabinet's «Повідомлення», a message in Telegram. An «оголошення» is a message for many cabinets. |
+| Trash | «Кошик» | «корзина», «смітник» | |
+| Delete | «Видалити»: the record goes away (to the trash where there is one) | «вилучити» | «Прибрати» takes something out of a list, a group or the timetable and the thing itself stays. «Зняти» clears a mark or withdraws something from the cabinets or from sale. |
+| The user manual | «Довідка» | «посібник», «мануал» | «Інструкція користувача» is only the title on the cover of the printed manual. «Підказки» are the short tours of a page. |
+| Medical certificate | «Медична довідка» | | Written in full wherever the reader could think of the manual; inside the section itself «довідка» is enough. |
+| Block of the home page | «блок» | «віджет» | |
+
 ## Pictures
 
 `python scripts/manual_shots.py` starts a temporary copy of the application with demo
@@ -108,8 +146,9 @@ administrator sees it, into a PDF file.
 
 `tests/unit/test_manual.py` reads every chapter: the header is complete, the address is
 unique, links between chapters lead to chapters that exist, pictures exist, `paths` point
-to real pages, and the text has no raw HTML. `tests/api/test_help.py` covers who sees
-what.
+to real pages, and the text has no raw HTML. `tests/unit/test_terms.py` keeps the words of
+the chapters and of the locale files to the glossary above. `tests/api/test_help.py` covers
+who sees what.
 
 ## Another language
 
