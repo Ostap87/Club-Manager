@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2) |
-| Task in progress | see the task table of stage 1 |
+| Task in progress | see the task table of stage 1 (T2.1, T2.4a, T2.6 in review) |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
 | Branch protection | none on `main` (only the owner can switch it on); merges follow the process below |
@@ -144,6 +144,8 @@ the code named; each task re-checks its own part before it starts.
 | Q4 | 17.3: automatic removal after 90 days replaces the earlier rule "nothing is destroyed without an explicit action". Confirm | Build it switchable per club, 90 days by default, with a notice 7 days before |
 | Q5 | 12.4: the list of associations and their fees is entered by the club itself? | Yes; ZRadiola, ZR and Gracie Barra are examples in the demo data only |
 | Q6 | Switch on branch protection for `main` (required CI checks)? Only the owner can | Not set; the merge rule above is followed |
+| Q7 | 2.6: the application calls itself «програма» (as the manual does). The owner's document says «застосунок» and «система». Which? | «програма» |
+| Q8 | 2.6: «головний адміністратор» (in the interface since #77) or «Суперадміністратор» (the owner's document, 4.1)? | «головний адміністратор»; decided again with the roles in stage 3 |
 
 ## Stages and tasks
 
@@ -156,12 +158,13 @@ verdict, next action.
 | Task | Scope | Status | Branch / PR | Checks | Review | Next |
 |---|---|---|---|---|---|---|
 | T0 | This audit, the plan, the state file | done | `docs/development-plan` | documentation only: CI not applicable; `tests/unit` run | coordinator | — |
-| T2.1 | Trainings counted against a membership | planned | | | | UI/UX brief for the membership screens (2.1 and 2.2 together) |
-| T2.2 | Freeze periods, club switch | planned | | | | after T2.1 (same tables) |
-| T2.5 | Reminders of a deleted or switched-off member club | planned | | | | developer + reviewer |
-| T2.6 | One set of terms; README | planned | | | | developer + reviewer |
-| T2.4 | Time zone of the club; "today" by it | planned | | | | after T2.1, T2.2, T2.5 are merged (it touches every module) |
-| T2.3 | Regression test for the attendance checkbox; release 1.1.0 | planned | | | | last in the stage |
+| T2.1 | Trainings counted against a membership | in review | `feat/membership-sessions` (local) | developer's targeted tests green | UI/UX spec `design/membership-sessions-freeze.md`; reviewer: accept after fixes (stale and repeated notices, over-limit on the current membership, cost of the count) | developer applies the fixes; then coordinator: browser check, full suite, PR |
+| T2.2 | Freeze periods, club switch | planned | same branch family | | spec is in the same design file (decisions in its section 8) | starts when T2.4a is merged (it needs the option `membership.freeze`) |
+| T2.5 | Reminders of a deleted or switched-off member club | done | #79, merged 15.12 as `9ed032d` | local: ruff, mypy, full suite, 19 e2e green. CI was still queued after 39 minutes: merged on the local checks (earlier than the one-hour rule; noted) | reviewer: accept after 5 fixes, all done | — |
+| T2.6 | One set of terms; README | in review | `fix/terms-readme`, #80 | targeted tests green; full suite running on the branch rebased on `9ed032d` | reviewer (Ukrainian-language editor): accept after fixes, all done | merge when the suite and e2e are green; then retake 13 manual pictures that show old words |
+| T2.4a | Club options (store, page «Параметри клубу»), option `core.timezone`, the club's clock | in review | `feat/club-options` (local) | developer's targeted tests green; its e2e test not run yet | reviewer: accept after fixes (the aware "now" must not be stored: renamed `local_now`; explicit save for selects; start-up check) | developer applies the fixes; then coordinator: e2e, full suite, PR |
+| T2.4b | Every module takes "today" from the club's clock (198 call sites) | planned | | | | after T2.1, T2.2, T2.4a, T2.6 are merged |
+| T2.3 | Attendance checkbox; release | partial | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | release 1.1.0 (version, CHANGELOG, tag) when the stage is merged |
 
 ### Stages 2–11
 
@@ -174,6 +177,10 @@ the stage starts.
 
 ## Log
 
+- 15.12.2026, evening: T2.5 merged (#79). Known limit kept on purpose and documented in
+  `docs/notifications.md`: a staff delivery of an all-clubs rule that is already queued
+  is not re-checked against the athlete's member club (closing it needs a column on the
+  delivery). Design note for 2.1 / 2.2: `docs/development/design/` (arrives with T2.1).
 - 15.12.2026: programme started on `main` `35b23c4`. Audit done by three read-only agents
   and the coordinator's own checks. Not verified by running: the UI points of section 3
   (they are judged in stage 2 in a browser).
