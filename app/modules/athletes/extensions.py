@@ -21,6 +21,11 @@ receives many athlete ids at once.
 ``athlete.training_count``: how many trainings athletes attended since a date of their
 own (the attendance module answers; grading readiness asks).
 
+``athlete.training_visits``: the single trainings athletes attended between two days (the
+attendance module answers; memberships count them against a number of trainings). The
+answer is for the asking module's own arithmetic and takes no viewer: what a person is
+shown of it is decided by :mod:`app.modules.athletes.training`.
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 
@@ -32,7 +37,7 @@ itself what is fit for the athlete's eyes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -51,6 +56,7 @@ SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
 FLAGS = "athlete.flags"
 TRAINING_COUNT = "athlete.training_count"
+TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
 
 
@@ -119,6 +125,9 @@ class FlagProvider:
     # (session, ctx, ids of athletes the viewer may see, translator, the day the list is
     # about) -> {athlete id: flags}
     flags: Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
+    # Only on the list of one training (the attendance sheet), not in other lists: a
+    # warning about the trainings left on a membership means nothing in a team picker.
+    training_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -126,6 +135,27 @@ class TrainingCounter:
     resource: str  # read permission needed to learn the counts
     # (session, ctx, {athlete id: date}) -> {athlete id: trainings attended after the date}
     count: Callable[[Session, ClubContext, Mapping[str, date]], dict[str, int]]
+
+
+@dataclass(frozen=True)
+class TrainingVisit:
+    """One training an athlete attended (was marked present at)."""
+
+    athlete_id: str
+    on: date
+    training_id: str
+    member_club_id: str  # whose training it was: the coach scope of the page behind href
+    label: str = ""  # what the training was: the member club, the discipline, the hour
+    href: str = ""  # the page of the training, for those who may read it
+
+
+@dataclass(frozen=True)
+class VisitSource:
+    resource: str  # read permission needed to be shown single visits (not their number)
+    # (session, club id, athlete ids, first day, last day) -> visits, both days included,
+    # oldest first. No viewer: the caller counts with it and shows nobody the visits
+    # without athletes.training.may_read_visits.
+    visits: Callable[[Session, str, Sequence[str], date, date], list[TrainingVisit]]
 
 
 @dataclass(frozen=True)
