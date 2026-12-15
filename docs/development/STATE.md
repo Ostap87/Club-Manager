@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2) |
-| Task in progress | see the task table of stage 1 (T2.1, T2.4a, T2.6 in review) |
+| Task in progress | see the task table of stage 1 (T2.2 and T2.7 in development; then T2.4b, T2.8, T2.3) |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
 | Branch protection | none on `main` (only the owner can switch it on); merges follow the process below |
@@ -49,12 +49,12 @@ the code named; each task re-checks its own part before it starts.
 
 | ID | Requirement | Status | What exists, what is missing |
 |---|---|---|---|
-| 2.1 | Memberships for a number of trainings | absent | `MembershipPlan.sessions_count` is stored and shown; no link between an attendance mark and a membership, no used / left count, no "used up" state |
+| 2.1 | Memberships for a number of trainings | done (#83) | Each membership has its own number of trainings and "used before"; what is used is counted from the attendance marks every time; state «Вичерпаний», over-limit visits shown, reminders "two left" / "used up" |
 | 2.2 | Freezing a membership | absent | `Membership.frozen` is a flag: no dates, the end date is not extended, no history, no club switch |
 | 2.3 | Version and attendance | partial | The checkbox defect of 1.0.0 was fixed on `main` (`ace6445`, 14.12); no test names it; the version is still 1.0.0 (`pyproject.toml`) |
-| 2.4 | Club time zone | partial | One `SCM_TIMEZONE` for the whole installation, used by the notification jobs; no time zone on `Club`; 198 uses of `date.today()` (the server's clock) |
-| 2.5 | Reminders of a deleted club | partial | Cabinet reminders and coach scope ignore a deleted member club (#69, #73); staff rules still read the raw club in `rules._tournaments`, `rules._team_departure`, `delivery.on_result_added`; a switched-off club (`is_active`) is not looked at; the tenant club itself cannot be deleted or switched off |
-| 2.6 | Terms and README | partial | "Бекапи" (1 place) next to "Резервна копія"; "e-mail" / "E-mail" / "Електронна пошта" mixed (20 places); README "Designed for, not built yet" is stale |
+| 2.4 | Club time zone | partial | Done (#82): club options with `core.timezone`, the club's clock (`app/core/clock.py`), the home page date and the notification jobs follow it. Missing (T2.4b): the other modules still call `date.today()` |
+| 2.5 | Reminders of a deleted club | done (#79) | A deleted or switched-off member club is silent in rules, destinations and cabinets; queued deliveries are cancelled before sending. Kept limit: see the log |
+| 2.6 | Terms and README | done (#80) | One set of terms enforced by `tests/unit/test_terms.py`, glossary in `docs/manual.md`; README brought up to date. Manual pictures with old words: T2.8 |
 
 ### 3. UI/UX and navigation
 
@@ -158,12 +158,14 @@ verdict, next action.
 | Task | Scope | Status | Branch / PR | Checks | Review | Next |
 |---|---|---|---|---|---|---|
 | T0 | This audit, the plan, the state file | done | `docs/development-plan` | documentation only: CI not applicable; `tests/unit` run | coordinator | — |
-| T2.1 | Trainings counted against a membership | in review | `feat/membership-sessions` (local) | developer's targeted tests green | UI/UX spec `design/membership-sessions-freeze.md`; reviewer: accept after fixes (stale and repeated notices, over-limit on the current membership, cost of the count) | developer applies the fixes; then coordinator: browser check, full suite, PR |
-| T2.2 | Freeze periods, club switch | planned | same branch family | | spec is in the same design file (decisions in its section 8) | starts when T2.4a is merged (it needs the option `membership.freeze`) |
+| T2.1 | Trainings counted against a membership | done | #83, merged 15.12 as `2fb4b37` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e green. CI queued for more than an hour (the Actions queue started no run since 18:59 UTC): merged on the local checks | UI/UX spec `design/membership-sessions-freeze.md`; reviewer: accept after 10 fixes, all done; coordinator looked at the list, page, profile, sheet chips at 1280 and 390 px | pictures of the manual: T2.8 |
+| T2.2 | Freeze periods, club switch `membership.freeze` | in development | `feat/membership-freeze` (local, worktree `scm-dev-freeze`) | | spec is in the same design file (decisions in its section 8) | independent review; then coordinator: browser check, full suite, PR |
 | T2.5 | Reminders of a deleted or switched-off member club | done | #79, merged 15.12 as `9ed032d` | local: ruff, mypy, full suite, 19 e2e green. CI was still queued after 39 minutes: merged on the local checks (earlier than the one-hour rule; noted) | reviewer: accept after 5 fixes, all done | — |
-| T2.6 | One set of terms; README | in review | `fix/terms-readme`, #80 | targeted tests green; full suite running on the branch rebased on `9ed032d` | reviewer (Ukrainian-language editor): accept after fixes, all done | merge when the suite and e2e are green; then retake 13 manual pictures that show old words |
-| T2.4a | Club options (store, page «Параметри клубу»), option `core.timezone`, the club's clock | in review | `feat/club-options` (local) | developer's targeted tests green; its e2e test not run yet | reviewer: accept after fixes (the aware "now" must not be stored: renamed `local_now`; explicit save for selects; start-up check) | developer applies the fixes; then coordinator: e2e, full suite, PR |
-| T2.4b | Every module takes "today" from the club's clock (198 call sites) | planned | | | | after T2.1, T2.2, T2.4a, T2.6 are merged |
+| T2.6 | One set of terms; README | done | #80, merged 15.12 as `636867c` | local: ruff, mypy, full suite, 19 e2e green; CI queued for an hour: merged on the local checks | reviewer (Ukrainian-language editor): accept after fixes, all done | pictures of the manual: T2.8 |
+| T2.4a | Club options (store, page «Параметри клубу»), option `core.timezone`, the club's clock | done | #82, merged 15.12 as `33feaa7` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e (with `test_club_options.py`) green; CI queued for more than an hour: merged on the local checks | reviewer: accept after 11 fixes, all done; coordinator looked at the page at 1280 and 390 px | T2.4b widens the hint of the option and removes the manual sentence about the server's clock |
+| T2.4b | Every module takes "today" from the club's clock (198 call sites) | planned | | | | after T2.2 and T2.7 are merged |
+| T2.7 | All savepoints through `app.core.db.savepoint` (six `begin_nested()` sites; on SQLite a savepoint that is the first write commits on release) | in review | `fix/savepoints` (local, worktree `scm-dev-savepoint`) | developer's targeted tests green (253) | independent reviewer at work | fixes; coordinator: full suite, PR. Changes behaviour: an exchange import that breaks on a row imports nothing |
+| T2.8 | Retake the pictures of the manual changed by stage 1 (13 with old words after T2.6; memberships; «Параметри клубу») | planned | | | | once, after T2.2 and T2.4b, before the release |
 | T2.3 | Attendance checkbox; release | partial | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | release 1.1.0 (version, CHANGELOG, tag) when the stage is merged |
 
 ### Stages 2–11
@@ -177,6 +179,15 @@ the stage starts.
 
 ## Log
 
+- 15.12.2026, 21:25: T2.6 (#80), T2.4a (#82), T2.1 (#83) merged; `main` is `2fb4b37`.
+  GitHub Actions started no run for the whole evening (everything queued; the last
+  finished run is of 18:59 UTC and was cancelled), so all three were merged on the local
+  checks: each branch was rebased on the state it would be merged into, the full suite
+  and the e2e tests were run on exactly that tree (the tree hash of `main` after each
+  merge equals the tested one). To do when the queue moves: look at the runs of `main`.
+  Noticed for stage 3 (9.2): exchange packages can carry scans of medical certificates
+  and insurance policies. Noticed for the docs: `docs/deployment.md` and
+  `docs/synology.md` describe only `create-admin`, not the `/setup` wizard.
 - 15.12.2026, evening: T2.5 merged (#79). Known limit kept on purpose and documented in
   `docs/notifications.md`: a staff delivery of an all-clubs rule that is already queued
   is not re-checked against the athlete's member club (closing it needs a column on the
