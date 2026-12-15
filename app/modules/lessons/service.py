@@ -4,6 +4,10 @@ cabinet sees.
 The staff: ``lesson`` read shows the whole library (it is the club's teaching material,
 not data about people); write adds and changes lessons addressed to the member clubs and
 the training groups the coach works with. Lessons for everybody are the administrator's.
+A section is shared by everybody's lessons, so a coach renames, reorders or takes off a
+section only while every lesson in it is one the coach may change (an empty section
+too); any other section is the administrator's. Deleting is the administrator's and
+goes to the trash (``trash.py``).
 
 The cabinets: an account sees the active lessons addressed to its athlete (everybody,
 the athlete's member club, the athlete's training groups today) and may mark one as
@@ -11,6 +15,12 @@ watched. The caller checks the ownership through the portal.
 
 The audiences follow the announcements of the messages module (all / club / group); the
 approach is repeated here rather than imported, the lessons do not depend on messages.
+As there, a member club or a group that is **deleted** counts as none: its lessons leave
+the cabinets and come back when it is restored from the trash. One that is only
+**switched off** still gets its lessons, like its announcements; it is no longer offered
+for a new lesson, but whoever works with it may still change or take off the lessons
+already addressed to it. The name of a club or a group is shown to those who work with
+it; a coach who reads the library sees only the kind of audience for the others.
 """
 
 from __future__ import annotations
@@ -20,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -47,6 +57,8 @@ DESCRIPTION_MAX = 1000
 SECTION_MAX = 80
 DURATION_MAX = 600  # minutes
 BULK_MAX = 200  # lines in one bulk add
+BULK_TEXT_MAX = 100_000  # characters in one bulk add: 200 honest lines are far shorter
+ECHO_MAX = 300  # of a pasted field shown back in the preview; a kept value is shorter
 LIBRARY_MAX = 1000
 CARD_COUNT = 3
 
@@ -60,9 +72,18 @@ class _SectionRepo(TenantRepository[LessonSection]):
 
 
 @dataclass(frozen=True)
+class Scope:
+    """The member clubs and the training groups the actor works with, by id: the live
+    ones, switched off or not (the administrator: all of the club)."""
+
+    clubs: Mapping[str, str]
+    groups: Mapping[str, str]
+
+
+@dataclass(frozen=True)
 class LibraryRow:
     lesson: Lesson
-    audience: str  # in words: everybody, a member club or a group with its name
+    audience: str  # in words: everybody, or a member club / a group (see audience_name)
     watched: int  # athletes whose cabinet marked it as watched
     can_manage: bool
 
@@ -99,6 +120,11 @@ def _text(raw: Any) -> str:
     return str(raw or "").replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
+def _short(text: str) -> str:
+    """What is shown back of a pasted field: a very long one is cut."""
+    return text if len(text) <= ECHO_MAX else text[: ECHO_MAX - 1] + "\u2026"
+
+
 def _int(raw: Any) -> int | None:
     text = str(raw if raw is not None else "").strip()
     if not text:
@@ -126,6 +152,7 @@ class LessonService:
         self.perms = PermissionService(session, ctx.actor)
         self.lessons = _LessonRepo(session, ctx)
         self.sections = _SectionRepo(session, ctx)
+        self._scope: Scope | None = None
 
     def can_write(self) -> bool:
         return self.perms.can(f"{LESSON}.update")
@@ -162,32 +189,88 @@ class LessonService:
             for option_id in ([o[0] for o in options] or [""])
         }
 
-    def may_manage(self, lesson: Lesson, allowed: set[tuple[str, str]] | None = None) -> bool:
-        """The actor may change this lesson: write, and the lesson is addressed to an
-        audience the actor may address (the administrator: any)."""
+    def scope(self) -> Scope:
+        """Whose lessons the actor works with (read once for the request). Wider than
+        ``audience_choices``: a club or a group that is switched off is not offered for a
+        new lesson, but its lessons are still shown in the cabinets, so they must stay
+        manageable."""
+        if self._scope is None:
+            admin = self.ctx.actor.is_admin
+            service = MemberClubService(self.session, self.ctx)
+            mine = None if admin else service.coach_clubs(self.ctx.actor.user_id)
+            clubs = {
+                c.id: c.label
+                for c in service.list()
+                if c.deleted_at is None and (mine is None or c.id in mine)
+            }
+            self._scope = Scope(clubs, self._groups_of_clubs(None if admin else set(clubs)))
+        return self._scope
+
+    def _groups_of_clubs(self, club_ids: set[str] | None) -> dict[str, str]:
+        """Live training groups by id: of the member clubs given, or all of them (None,
+        the administrator). A coach gets them while the groups module is on for the
+        coach's role and the coach may see the groups."""
+        if GROUPS not in registry:
+            return {}
+        if club_ids is not None:
+            access = ModuleAccess(self.session, self.ctx.club_id)
+            if not (
+                club_ids
+                and access.is_enabled(GROUPS, self.ctx.actor.role)
+                and self.perms.can_read(GROUP_RESOURCE)
+            ):
+                return {}
+        from app.modules.groups.models import TrainingGroup
+
+        repo: TenantRepository[Any] = TenantRepository(self.session, self.ctx)
+        repo.model = TrainingGroup
+        stmt = repo.query(include_deleted=False)
+        if club_ids is not None:
+            stmt = stmt.where(TrainingGroup.member_club_id.in_(club_ids))
+        return {g.id: g.name for g in repo.list(stmt)}
+
+    def _in_scope(self, audience: str, audience_id: str | None) -> bool:
+        scope = self.scope()
+        if audience == CLUB:
+            return (audience_id or "") in scope.clubs
+        if audience == GROUP:
+            return (audience_id or "") in scope.groups
+        return False  # everybody: the administrator's
+
+    def may_manage(self, lesson: Lesson) -> bool:
+        """The actor may change this lesson: write, and the lesson is addressed to a
+        member club or a group the actor works with (the administrator: any)."""
         if not self.can_write():
             return False
-        if self.ctx.actor.is_admin:
-            return True
-        targets = allowed if allowed is not None else self._allowed_targets()
-        return (lesson.audience, lesson.audience_id or "") in targets
+        return self.ctx.actor.is_admin or self._in_scope(lesson.audience, lesson.audience_id)
 
     def audience_name(self, lesson: Lesson, t: Any) -> str:
-        label = f"lessons.audience.{lesson.audience}"
-        name = ""
+        """Whom the lesson is for, in words. A club or a group is named for those who
+        work with it; the others see the kind only. The administrator works with all of
+        them, so a missing name means the club or the group is deleted."""
         if lesson.audience == ALL:
-            return str(t.gettext(label))
-        if lesson.audience == CLUB:
-            club = MemberClubService(self.session, self.ctx).find(lesson.audience_id or "")
-            name = club.label if club is not None else ""
-        elif lesson.audience == GROUP and GROUPS in registry:
-            from app.modules.groups.models import TrainingGroup
+            return str(t.gettext("lessons.audience.all"))
+        scope = self.scope()
+        names = {CLUB: scope.clubs, GROUP: scope.groups}.get(lesson.audience)
+        name = names.get(lesson.audience_id or "") if names is not None else None
+        if name:
+            return f"{t.gettext(f'lessons.audience.{lesson.audience}')}: {name}"
+        if names is None or self.ctx.actor.is_admin:
+            return str(t.gettext("lessons.audience.gone"))
+        return str(t.gettext(f"lessons.audience.{lesson.audience}"))
 
-            group = self.session.get(TrainingGroup, lesson.audience_id or "")
-            name = group.name if group is not None and group.club_id == self.ctx.club_id else ""
-        else:
-            label = "lessons.audience.gone"
-        return f"{t.gettext(label)}: {name}" if name else str(t.gettext(label))
+    def target_of(self, lesson: Lesson) -> str:
+        """The lesson's audience as the forms and the API send it."""
+        return f"{lesson.audience}:{lesson.audience_id}" if lesson.audience_id else lesson.audience
+
+    def kept_target(self, lesson: Lesson, t: Any) -> tuple[str, str] | None:
+        """The lesson's own audience as an extra choice of the edit form, when it is not
+        among those offered any more (a group while the groups module is off, a club
+        that is switched off or deleted): the form can be saved without changing it."""
+        target = (lesson.audience, lesson.audience_id or "")
+        if target in self._allowed_targets():
+            return None
+        return self.target_of(lesson), self.audience_name(lesson, t)
 
     # ---- the library ----------------------------------------------------------------------
 
@@ -230,11 +313,8 @@ class LessonService:
         if needle:  # SQLite's lower() knows no Cyrillic: the title is matched here
             rows = [r for r in rows if needle in r.title.casefold()]
         counts = self.watched_counts([r.id for r in rows])
-        allowed = self._allowed_targets()
         return [
-            LibraryRow(
-                r, self.audience_name(r, t), counts.get(r.id, 0), self.may_manage(r, allowed)
-            )
+            LibraryRow(r, self.audience_name(r, t), counts.get(r.id, 0), self.may_manage(r))
             for r in rows
         ]
 
@@ -373,9 +453,7 @@ class LessonService:
             "sort_order": str(lesson.sort_order),
             "discipline_id": lesson.discipline_id or "",
             "section_id": lesson.section_id or "",
-            "target": f"{lesson.audience}:{lesson.audience_id}"
-            if lesson.audience_id
-            else lesson.audience,
+            "target": self.target_of(lesson),
             "is_active": lesson.is_active,
         }
 
@@ -414,6 +492,40 @@ class LessonService:
     def section(self, section_id: str) -> LessonSection:
         return self.sections.get(section_id)
 
+    def shared_sections(self) -> set[str]:
+        """Sections that hold a lesson the actor may not change: renaming, reordering or
+        taking off such a section would change what other people's athletes see."""
+        if self.ctx.actor.is_admin:
+            return set()
+        rows = self.session.execute(
+            select(Lesson.section_id, Lesson.audience, Lesson.audience_id)
+            .where(
+                Lesson.club_id == self.ctx.club_id,
+                Lesson.deleted_at.is_(None),
+                Lesson.section_id.is_not(None),
+            )
+            .distinct()
+        )
+        return {
+            str(section_id)
+            for section_id, audience, audience_id in rows
+            if not self._in_scope(audience, audience_id)
+        }
+
+    def may_manage_section(self, section: LessonSection, shared: set[str] | None = None) -> bool:
+        """The actor may rename, reorder, take off or put back the section: write, and
+        every lesson in it is the actor's to change (the administrator: any section)."""
+        if not self.can_write():
+            return False
+        return section.id not in (self.shared_sections() if shared is None else shared)
+
+    def managed_section(self, section_id: str) -> LessonSection:
+        """A section the actor may change (403 when it holds somebody else's lessons)."""
+        section = self.section(section_id)
+        if not self.may_manage_section(section):
+            raise PermissionDenied(f"{LESSON}.update")
+        return section
+
     def update_section(self, section: LessonSection, raw: Mapping[str, Any]) -> LessonSection:
         """Change the fields that are sent: name, sort_order, is_active."""
         errors: dict[str, str] = {}
@@ -434,30 +546,38 @@ class LessonService:
         return section
 
     def remove_section(self, section: LessonSection) -> None:
-        """Delete (soft) a section, the administrator's; its lessons stay without one."""
-        self.session.execute(
-            update(Lesson)
-            .where(Lesson.club_id == self.ctx.club_id, Lesson.section_id == section.id)
-            .values(section_id=None)
-        )
-        self.sections.soft_delete(section)
+        """Delete (soft) a section, the administrator's; its lessons stay without one.
+        The lessons are changed one by one as objects, so the audit log has each of
+        them, and the deleted ones too: a lesson restored from the trash later must not
+        point to a section that is not there."""
+        self.sections.soft_delete(section)  # refuses anybody but an administrator
+        in_section = self.lessons.query(include_deleted=True).where(Lesson.section_id == section.id)
+        for lesson in self.lessons.list(in_section):
+            self.lessons.update(lesson, {"section_id": None})
 
     # ---- many at once ---------------------------------------------------------------------
 
     def bulk(self, text: Any, target: Any, *, dry_run: bool) -> BulkResult:
         """Lessons from lines "title | link | section" for one audience. Lines that are
         wrong are reported and skipped; with ``dry_run`` nothing is created. A section
-        that does not exist yet is created with the first lesson in it. Does not commit."""
+        that does not exist yet is created with the first lesson in it. A text that is
+        too long is refused whole, and what is shown back of a refused line is cut, so
+        the answer stays small whatever was pasted. Does not commit."""
         errors: dict[str, str] = {}
-        lines = [
-            (n, line.strip())
-            for n, line in enumerate(str(text or "").splitlines(), start=1)
-            if line.strip()
-        ]
-        if not lines:
-            errors["text"] = "lessons.error.bulk_empty"
-        elif len(lines) > BULK_MAX:
-            errors["text"] = "lessons.error.bulk_many"
+        pasted = str(text or "")
+        lines: list[tuple[int, str]] = []
+        if len(pasted) > BULK_TEXT_MAX:  # before any work on it
+            errors["text"] = "lessons.error.bulk_long"
+        else:
+            lines = [
+                (n, line.strip())
+                for n, line in enumerate(pasted.splitlines(), start=1)
+                if line.strip()
+            ]
+            if not lines:
+                errors["text"] = "lessons.error.bulk_empty"
+            elif len(lines) > BULK_MAX:
+                errors["text"] = "lessons.error.bulk_many"
         audience, audience_id = self._target(target, errors, None)
         if errors:
             raise ValidationFailed(errors)
@@ -474,7 +594,7 @@ class LessonService:
             title = _words(parts[0]) if parts else ""
             raw_url = parts[1] if len(parts) > 1 else ""
             section_name = _words(parts[2]) if len(parts) > 2 else ""
-            row = BulkLine(number, title, raw_url, section_name)
+            row = BulkLine(number, _short(title), _short(raw_url), _short(section_name))
             result.rows.append(row)
             if len(parts) > 3:
                 row.error = "lessons.error.bulk_parts"
@@ -559,10 +679,14 @@ def _groups_of(session: Session, club_id: str, athlete: Athlete, today: date) ->
 def _addressed_to(
     session: Session, club_id: str, athlete: Athlete, today: date
 ) -> list[ColumnElement[bool]]:
-    """Conditions selecting the active lessons addressed to the athlete."""
+    """Conditions selecting the active lessons addressed to the athlete. A deleted
+    member club counts as none (``Athlete.live_club``) and a deleted group is not a
+    group, so their lessons wait in the library until the club or the group is restored;
+    one that is only switched off still gets them."""
     audience = [Lesson.audience == ALL]
-    if athlete.member_club_id:
-        audience.append(and_(Lesson.audience == CLUB, Lesson.audience_id == athlete.member_club_id))
+    club = athlete.live_club
+    if club is not None:
+        audience.append(and_(Lesson.audience == CLUB, Lesson.audience_id == club.id))
     if groups_on(session, club_id):
         groups = _groups_of(session, club_id, athlete, today)
         if groups:

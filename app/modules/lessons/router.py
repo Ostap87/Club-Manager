@@ -35,6 +35,7 @@ from app.modules.lessons.schemas import (
 )
 from app.modules.lessons.service import (
     BULK_MAX,
+    BULK_TEXT_MAX,
     DESCRIPTION_MAX,
     LESSON,
     LEVELS,
@@ -86,6 +87,7 @@ def _library(page: Any, svc: LessonService, *, q: str = "", show_all: bool = Fal
         by_section.setdefault(row.lesson.section_id, []).append(row)
     known = {s.id for s in sections}
     loose = [r for sid, items in by_section.items() if sid not in known for r in items]
+    shared = svc.shared_sections()
     return page.render(  # type: ignore[no-any-return]
         "lessons/library.html",
         rows=rows,
@@ -96,6 +98,8 @@ def _library(page: Any, svc: LessonService, *, q: str = "", show_all: bool = Fal
         show_all=show_all,
         can_write=svc.can_write(),
         is_admin=svc.ctx.actor.is_admin,
+        # Sections the viewer may rename, reorder and take off (see the service).
+        own_sections={s.id for s in sections if svc.may_manage_section(s, shared)},
     )
 
 
@@ -125,6 +129,7 @@ def _form(
         disciplines=svc.disciplines(),
         levels=LEVELS,
         choices=svc.audience_choices(),
+        kept=svc.kept_target(lesson, page.t) if lesson is not None else None,
         title_max=TITLE_MAX,
         description_max=DESCRIPTION_MAX,
     )
@@ -200,7 +205,9 @@ async def bulk_send(
         result = svc.bulk(text, target, dry_run=dry_run)
     except ValidationFailed as exc:
         db.rollback()
-        return _bulk_page(page, svc, text=text, target=target, errors=exc.errors)
+        # A text refused for its length is not sent back: the answer stays small.
+        kept = text if len(text) <= BULK_TEXT_MAX else ""
+        return _bulk_page(page, svc, text=kept, target=target, errors=exc.errors)
     if dry_run:
         db.rollback()
         return _bulk_page(page, svc, text=text, target=target, result=result)
@@ -282,10 +289,11 @@ async def section_create(
 async def section_update(
     section_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
-    """Rename or reorder a section, or take it off / put it back (the field sent)."""
+    """Rename or reorder a section, or take it off / put it back (the field sent). A
+    section with somebody else's lessons in it is the administrator's (403)."""
     perms.require(f"{LESSON}.update")
     svc = LessonService(db, ctx)
-    section = svc.section(section_id)
+    section = svc.managed_section(section_id)
     form = await request.form()
     raw: dict[str, Any] = {k: form.get(k) for k in ("name", "sort_order") if k in form}
     if "active" in form:
@@ -368,8 +376,14 @@ def _out(lesson: Lesson) -> LessonOut:
     return LessonOut.model_validate(lesson, from_attributes=True)
 
 
-def _section_out(section: LessonSection) -> SectionOut:
-    return SectionOut.model_validate(section, from_attributes=True)
+def _section_out(section: LessonSection, can_manage: bool) -> SectionOut:
+    return SectionOut(
+        id=section.id,
+        name=section.name,
+        sort_order=section.sort_order,
+        is_active=section.is_active,
+        can_manage=can_manage,
+    )
 
 
 @api.get("/lessons", response_model=list[StaffLessonOut])
@@ -463,7 +477,8 @@ def api_update(
 
 @api.delete("/lessons/{lesson_id}", status_code=204)
 def api_delete(lesson_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor) -> Response:
-    """Delete a lesson (administrators; a coach takes it off instead)."""
+    """Delete a lesson (administrators; a coach takes it off instead). It goes to the
+    trash, the "watched" marks stay with it."""
     svc = LessonService(db, ctx)
     svc.remove(svc.get(lesson_id))
     db.commit()
@@ -475,34 +490,44 @@ def api_sections(
     db: DbSession, ctx: ClubCtx, perms: Perms, inactive: bool = False
 ) -> list[SectionOut]:
     perms.require(f"{LESSON}.read")
-    sections = LessonService(db, ctx).section_list(include_inactive=inactive)
-    return [_section_out(s) for s in sections]
+    svc = LessonService(db, ctx)
+    shared = svc.shared_sections()
+    return [
+        _section_out(s, svc.may_manage_section(s, shared))
+        for s in svc.section_list(include_inactive=inactive)
+    ]
 
 
 @api.post("/lesson-sections", response_model=SectionOut, status_code=201)
 def api_section_create(body: SectionIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> SectionOut:
     perms.require(f"{LESSON}.create")
-    section = LessonService(db, ctx).add_section(body.name, body.sort_order)
+    svc = LessonService(db, ctx)
+    section = svc.add_section(body.name, body.sort_order)
     db.commit()
-    return _section_out(section)
+    return _section_out(section, svc.may_manage_section(section))
 
 
 @api.patch("/lesson-sections/{section_id}", response_model=SectionOut)
 def api_section_update(
     section_id: str, body: SectionPatch, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> SectionOut:
+    """Rename or reorder a section, or take it off / put it back. A coach may do it
+    while every lesson in the section is one the coach may change; otherwise 403."""
     perms.require(f"{LESSON}.update")
     svc = LessonService(db, ctx)
-    section = svc.update_section(svc.section(section_id), body.model_dump(exclude_unset=True))
+    section = svc.update_section(
+        svc.managed_section(section_id), body.model_dump(exclude_unset=True)
+    )
     db.commit()
-    return _section_out(section)
+    return _section_out(section, True)
 
 
 @api.delete("/lesson-sections/{section_id}", status_code=204)
 def api_section_delete(
     section_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor
 ) -> Response:
-    """Delete a section (administrators); its lessons stay, without a section."""
+    """Delete a section (administrators); its lessons stay, without a section. The
+    section goes to the trash and comes back from it empty."""
     svc = LessonService(db, ctx)
     svc.remove_section(svc.section(section_id))
     db.commit()

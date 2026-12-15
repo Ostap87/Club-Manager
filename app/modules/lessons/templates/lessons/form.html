@@ -32,7 +32,7 @@
       </select>
       {{ field_error(errors, "section_id") }}
     </div>
-    <div>{{ target_select(choices, v.get("target") or "", errors) }}{{ field_error(errors, "target") }}</div>
+    <div>{{ target_select(choices, v.get("target") or "", errors, kept) }}{{ field_error(errors, "target") }}</div>
     <div>
       <label class="label" for="f-level">{{ _("lessons.field.level") }}</label>
       <select class="input{% if errors.level %} input-invalid{% endif %}" id="f-level" name="level">
