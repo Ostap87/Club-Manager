@@ -1,4 +1,5 @@
-"""Membership module: plans, athletes' memberships, payments and debts."""
+"""Membership module: plans, athletes' memberships with their freeze periods, payments
+and debts."""
 
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from app.core.modules.registry import (
     NavItem,
     UiElement,
 )
+from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
@@ -22,8 +24,12 @@ from app.modules.athletes.extensions import (
 )
 from app.modules.membership import widgets
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
-from app.modules.membership.handlers import MembershipChangeHandler
+from app.modules.membership.handlers import (
+    MembershipChangeHandler,
+    MembershipFreezeChangeHandler,
+)
 from app.modules.membership.jobs import daily_check
+from app.modules.membership.options import OPTIONS
 from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
@@ -99,7 +105,8 @@ module = ModuleSpec(
                 min_interval_seconds=3600,
             )
         ],
-        "change.handler": [MembershipChangeHandler()],
+        "change.handler": [MembershipChangeHandler(), MembershipFreezeChangeHandler()],
+        CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         "report.extension": [EXTENSION],
         # Trainings left, on the attendance sheet only.
         FLAGS: [FlagProvider(MEMBERSHIP, sheet_flags, training_only=True)],

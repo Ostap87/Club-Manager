@@ -8,8 +8,13 @@ term show up at once, and a training cannot be charged twice.
 The rules:
 
 * One training is used by every "present" mark of the athlete on a training that is not
-  deleted and whose date is inside the membership's term (both days included), plus
-  ``sessions_before``: the trainings used before the club started to count them here.
+  deleted and whose date is inside the membership's term (both days included) and not
+  inside one of its freeze periods, plus ``sessions_before``: the trainings used before
+  the club started to count them here.
+* The term is the one the freeze periods make: it ends as many days after the entered
+  end date as were frozen. A training on a frozen day is not charged to the frozen
+  membership at all, not even as one over its limit: another membership of the athlete
+  valid on that day takes it, or nobody does. The mark itself is never refused.
 * Two memberships of one athlete with numbers of trainings and terms that overlap: a
   training is taken from the one that ends earlier (then starts earlier, then was issued
   earlier) while it has trainings left, then from the next one valid on that day. A
@@ -19,8 +24,8 @@ The rules:
   is only shown.
 * A membership by time only takes no part in the count: it uses nothing and does not
   shield a counted membership of the same days from being used.
-* The "frozen" flag of a membership has no dates, so it excludes no training from the
-  count (freeze periods with dates will).
+* An open freeze period (no last day yet) freezes every day from its first one, so the
+  count does not depend on what day it is today.
 
 The marks come through ``athlete.training_visits`` (the attendance module answers), so
 this module never imports attendance. With no module recording trainings switched on in
@@ -38,15 +43,15 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.modules.athletes.extensions import AthleteFlag, TrainingVisit
 from app.modules.athletes.training import training_visits
 from app.modules.membership import domain
-from app.modules.membership.domain import LOW_SESSIONS, Status, running_low
-from app.modules.membership.models import Membership, MembershipPlan
+from app.modules.membership.domain import LOW_SESSIONS, Span, Status, running_low
+from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan
 
 LOW = "low"  # running low: see domain.running_low
 USED_UP = "used_up"
@@ -60,7 +65,9 @@ SPAN_DAYS = 92
 
 @dataclass(frozen=True)
 class Counted:
-    """What the count needs to know of a membership with a number of trainings."""
+    """What the count needs to know of a membership with a number of trainings. ``end``
+    is the last day with the freeze periods that have an end (``domain.known_end``);
+    ``frozen`` are the periods themselves."""
 
     id: str
     start: date
@@ -68,6 +75,11 @@ class Counted:
     total: int
     before: int = 0
     created: datetime | None = None
+    frozen: tuple[Span, ...] = ()
+
+    def covers(self, day: date) -> bool:
+        """A training of this day can be charged: the day is in the term and not frozen."""
+        return self.start <= day <= self.end and not any(s.covers(day) for s in self.frozen)
 
     @property
     def order(self) -> tuple[date, date, str, str]:
@@ -127,7 +139,7 @@ def allocate(
     room = {m.id: max(m.total - m.before, 0) for m in order}
     out: dict[str, list[Taken]] = {m.id: [] for m in order}
     for visit in sorted(visits, key=lambda v: v.on):  # stable: keeps the order of a day
-        valid = [m for m in order if m.start <= visit.on <= m.end]
+        valid = [m for m in order if m.covers(visit.on)]
         if not valid:
             continue
         taker = next((m for m in valid if room[m.id] > 0), None)
@@ -140,14 +152,22 @@ def allocate(
 
 
 def _counted(m: Membership) -> Counted:
+    periods = tuple(domain.spans(m))
     return Counted(
-        m.id, m.start_date, m.end_date, m.sessions_total or 0, m.sessions_before, m.created_at
+        m.id,
+        m.start_date,
+        domain.known_end(m.end_date, periods),
+        m.sessions_total or 0,
+        m.sessions_before,
+        m.created_at,
+        periods,
     )
 
 
 def _pool(session: Session, club_id: str, athlete_ids: Sequence[str]) -> dict[str, list[Counted]]:
     """Every live membership with a number of trainings of these athletes (not only the
-    ones a page shows: an older one may still take the trainings)."""
+    ones a page shows: an older one may still take the trainings), with its freeze
+    periods: two queries per 500 athletes."""
     pool: dict[str, list[Counted]] = {}
     for i in range(0, len(athlete_ids), 500):
         rows = session.execute(
@@ -165,10 +185,33 @@ def _pool(session: Session, club_id: str, athlete_ids: Sequence[str]) -> dict[st
                 Membership.sessions_total.is_not(None),
                 Membership.athlete_id.in_(athlete_ids[i : i + 500]),
             )
+        ).all()
+        if not rows:
+            continue
+        frozen: dict[str, list[Span]] = {}
+        periods = session.execute(
+            select(
+                MembershipFreeze.membership_id,
+                MembershipFreeze.start_date,
+                MembershipFreeze.end_date,
+            )
+            .join(Membership, Membership.id == MembershipFreeze.membership_id)
+            .where(
+                MembershipFreeze.club_id == club_id,
+                MembershipFreeze.deleted_at.is_(None),
+                Membership.deleted_at.is_(None),
+                Membership.sessions_total.is_not(None),
+                Membership.athlete_id.in_(athlete_ids[i : i + 500]),
+            )
         )
+        for membership_id, first, last in periods:
+            frozen.setdefault(membership_id, []).append(Span(first, last))
         for athlete_id, mid, start, end, total, before, created in rows:
+            spans = tuple(frozen.get(mid, ()))
             pool.setdefault(athlete_id, []).append(
-                Counted(mid, start, end, total or 0, before, created)
+                Counted(
+                    mid, start, domain.known_end(end, spans), total or 0, before, created, spans
+                )
             )
     return pool
 
@@ -287,62 +330,99 @@ def has_sessions(session: Session, club_id: str) -> bool:
 # ---- the attendance sheet ---------------------------------------------------------------
 
 
+def _frozen_on(session: Session, club_id: str, athlete_ids: Sequence[str], day: date) -> set[str]:
+    """The athletes who have a membership (of any kind) frozen on ``day``."""
+    found: set[str] = set()
+    for i in range(0, len(athlete_ids), 500):
+        found.update(
+            session.scalars(
+                select(Membership.athlete_id)
+                .join(MembershipFreeze, MembershipFreeze.membership_id == Membership.id)
+                .where(
+                    Membership.club_id == club_id,
+                    Membership.deleted_at.is_(None),
+                    Membership.athlete_id.in_(athlete_ids[i : i + 500]),
+                    MembershipFreeze.deleted_at.is_(None),
+                    MembershipFreeze.start_date <= day,
+                    or_(MembershipFreeze.end_date.is_(None), MembershipFreeze.end_date >= day),
+                )
+            )
+        )
+    return found
+
+
 def sheet_flags(
     session: Session, ctx: ClubContext, athlete_ids: list[str], t: Any, day: date
 ) -> dict[str, list[AthleteFlag]]:
     """``athlete.flags`` for the sheet of a training on ``day``: who has one or two
-    trainings left, whose membership is used up and whose mark of that day is over the
-    limit. It tells what is saved, about the memberships valid on that day; an athlete
-    with several of them is told about all of them together."""
+    trainings left, whose membership is used up, whose mark of that day is over the
+    limit and whose membership is frozen that day. It tells what is saved, about the
+    memberships valid on that day; an athlete with several of them is told about all of
+    them together. "Frozen" is said only when no membership with a number of trainings
+    can be charged that day: then a present mark uses nothing, which the coach should
+    know before the athlete trains."""
+    frozen = _frozen_on(session, ctx.club_id, athlete_ids, day)
     pool = {
         athlete_id: ms
         for athlete_id, ms in _pool(session, ctx.club_id, athlete_ids).items()
-        if any(m.start <= day <= m.end for m in ms)
+        if any(m.covers(day) for m in ms)
     }
-    if not pool:
-        return {}
-    visits = _visits(
-        session,
-        ctx.club_id,
-        {
-            athlete_id: overlapping(ms, {m.id for m in ms if m.start <= day <= m.end})
-            for athlete_id, ms in pool.items()
-        },
+    visits = (
+        _visits(
+            session,
+            ctx.club_id,
+            {
+                athlete_id: overlapping(ms, {m.id for m in ms if m.covers(day)})
+                for athlete_id, ms in pool.items()
+            },
+        )
+        if pool
+        else {}
     )
-    if visits is None:
-        return {}
     out: dict[str, list[AthleteFlag]] = {}
-    for athlete_id, ms in pool.items():
-        taken = allocate(ms, visits.get(athlete_id, []))
-        valid = [
-            Usage(m.total, m.before, tuple(taken[m.id])) for m in ms if m.start <= day <= m.end
+    if visits is not None:  # None: trainings are not counted in the club
+        for athlete_id, ms in pool.items():
+            taken = allocate(ms, visits.get(athlete_id, []))
+            flag = _count_flag(
+                [Usage(m.total, m.before, tuple(taken[m.id])) for m in ms if m.covers(day)], t, day
+            )
+            if flag is not None:
+                out[athlete_id] = [flag]
+    for athlete_id in frozen - set(pool):
+        out[athlete_id] = [
+            AthleteFlag(
+                t.gettext("membership.flag.frozen"),
+                "sky",
+                t.gettext("membership.flag.frozen_title"),
+            )
         ]
-        total = sum(u.total for u in valid)
-        used = sum(u.used for u in valid)
-        left = sum(u.left for u in valid)
-        over = sum(u.over for u in valid)
-        if any(x.over and x.visit.on == day for u in valid for x in u.taken):
-            flag = AthleteFlag(
-                t.gettext("membership.flag.over"),
-                "red",
-                t.gettext("membership.flag.used_title", used=used + over, total=total),
-            )
-        elif left == 0:
-            flag = AthleteFlag(
-                t.gettext("membership.flag.used_up"),
-                "red",
-                t.gettext("membership.flag.used_up_title", used=used, total=total),
-            )
-        elif running_low(left, total):
-            flag = AthleteFlag(
-                t.ngettext("membership.flag.left", left),
-                "amber",
-                t.gettext("membership.flag.used_title", used=used, total=total),
-            )
-        else:
-            continue
-        out[athlete_id] = [flag]
     return out
+
+
+def _count_flag(valid: Sequence[Usage], t: Any, day: date) -> AthleteFlag | None:
+    total = sum(u.total for u in valid)
+    used = sum(u.used for u in valid)
+    left = sum(u.left for u in valid)
+    over = sum(u.over for u in valid)
+    if any(x.over and x.visit.on == day for u in valid for x in u.taken):
+        return AthleteFlag(
+            t.gettext("membership.flag.over"),
+            "red",
+            t.gettext("membership.flag.used_title", used=used + over, total=total),
+        )
+    if left == 0:
+        return AthleteFlag(
+            t.gettext("membership.flag.used_up"),
+            "red",
+            t.gettext("membership.flag.used_up_title", used=used, total=total),
+        )
+    if running_low(left, total):
+        return AthleteFlag(
+            t.ngettext("membership.flag.left", left),
+            "amber",
+            t.gettext("membership.flag.used_title", used=used, total=total),
+        )
+    return None
 
 
 # ---- reminders --------------------------------------------------------------------------
@@ -376,7 +456,9 @@ def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None
     :attr:`Occasion.key` is sent once. ``on`` only says how fresh the news is: the day of
     the training that took the membership there, or the first training charged when the
     trainings used before had done it already."""
-    if usage is None or not usage.counted or m.frozen or m.end_date < today:
+    if usage is None or not usage.counted:
+        return None
+    if domain.frozen_now(m, today) is not None or domain.ends_on(m, today) < today:
         return None
     if usage.spent:
         kind, threshold = USED_UP, usage.total

@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
-from app.modules.membership.models import Membership, MembershipPlan, Payment
+from app.modules.membership.freezes import restore as restore_freeze
+from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan, Payment
 
 
 def _plan_name(session: Session, plan_id: str | None) -> str:
@@ -31,6 +32,15 @@ def _payment(session: Session, p: Payment) -> str:
     )
 
 
+def _freeze(session: Session, f: MembershipFreeze) -> str:
+    membership = session.get(Membership, f.membership_id)
+    return join(
+        athlete_name(session, membership.athlete_id) if membership is not None else "",
+        f"{day(f.start_date)}-{day(f.end_date)}",
+        f.reason,
+    )
+
+
 def _plan(session: Session, plan: MembershipPlan) -> str:
     return join(plan.name, f"{plan.price} {plan.currency}")
 
@@ -51,6 +61,16 @@ KINDS = [
         _payment,
         parents=(("athlete_id", Athlete), ("membership_id", Membership)),
         order=72,
+    ),
+    TrashKind(
+        "membership_freeze",
+        MembershipFreeze,
+        "membership.trash.freeze",
+        _freeze,
+        parents=(("membership_id", Membership),),
+        # The period must still fit between the other periods of the membership.
+        restore=restore_freeze,
+        order=73,
     ),
     TrashKind("membership_plan", MembershipPlan, "membership.trash.plan", _plan, order=74),
 ]

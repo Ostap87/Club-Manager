@@ -56,7 +56,7 @@
           {% if r.athlete.live_club %}<span class="chip chip-{{ r.athlete.live_club.color }} ml-1">{{ r.athlete.live_club.label }}</span>{% endif %}
         </td>
         <td>{{ r.membership.plan.name }}</td>
-        <td class="tabular-nums">{{ fmt_date(r.membership.end_date) }}</td>
+        <td class="tabular-nums" data-ends>{{ fmt_date(r.ends) }}{% if r.frozen_days %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.freeze.extended", r.frozen_days) }}</span>{% endif %}</td>
         {% if has_sessions %}
         <td class="tabular-nums" data-sessions-cell>
           {% set u = r.usage %}

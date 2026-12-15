@@ -21,7 +21,8 @@ class PaymentRecorded(DomainEvent):
 @dataclass(frozen=True, kw_only=True)
 class MembershipExpiring(DomainEvent):
     """Published by :func:`app.modules.membership.jobs.daily_check` once per membership,
-    ``EXPIRING_DAYS`` before its last day."""
+    ``EXPIRING_DAYS`` before its last day. ``end_date`` is that last day: the entered
+    end date plus the frozen days."""
 
     membership_id: str
     athlete_id: str

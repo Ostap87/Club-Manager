@@ -1,4 +1,5 @@
-"""Membership tables: plans (price list), memberships of athletes and their payments."""
+"""Membership tables: plans (price list), memberships of athletes, their payments and
+their freeze periods."""
 
 from __future__ import annotations
 
@@ -45,7 +46,6 @@ class Membership(BusinessModel, Base):
     end_date: Mapped[date] = mapped_column(Date)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     currency: Mapped[str] = mapped_column(String(3), default="UAH")
-    frozen: Mapped[bool] = mapped_column(Boolean, default=False)
     # The number of trainings this membership is for: copied from the plan when it is
     # issued (a snapshot, like the price) and editable here; None: by time only. How many
     # of them are used is never stored: it is counted from the attendance marks every
@@ -58,6 +58,12 @@ class Membership(BusinessModel, Base):
     plan: Mapped[MembershipPlan] = relationship(lazy="selectin")
     payments: Mapped[list[Payment]] = relationship(
         back_populates="membership", lazy="selectin", order_by="Payment.paid_on"
+    )
+    # Every period, the deleted ones too: read them through ``domain.spans`` or
+    # ``freezes.live``. ``end_date`` above stays the date that was entered; how far the
+    # periods move it is computed (``domain.ends_on``), never stored.
+    freezes: Mapped[list[MembershipFreeze]] = relationship(
+        back_populates="membership", lazy="selectin", order_by="MembershipFreeze.start_date"
     )
 
 
@@ -77,3 +83,22 @@ class Payment(BusinessModel, Base):
     note: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     membership: Mapped[Membership] = relationship(back_populates="payments")
+
+
+class MembershipFreeze(BusinessModel, Base):
+    """A period in which a membership is frozen: its days are not days of the term (the
+    membership is valid that many days longer) and no training of those days is charged
+    to it. ``end_date`` is the last frozen day; None: frozen until somebody ends it.
+    The periods of one membership never overlap, so at most one is open."""
+
+    __tablename__ = "membership_freeze"
+    __table_args__ = (Index("ix_membership_freeze_membership", "membership_id", "start_date"),)
+
+    membership_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("membership.id", ondelete="CASCADE")
+    )
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+    membership: Mapped[Membership] = relationship(back_populates="freezes")

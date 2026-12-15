@@ -8,44 +8,59 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from app.core.events.bus import bus
+from app.modules.membership import domain
 from app.modules.membership.domain import EXPIRING_DAYS
 from app.modules.membership.events import MembershipExpiring
-from app.modules.membership.models import Membership
+from app.modules.membership.models import Membership, MembershipFreeze
 from app.modules.membership.service import current_by_athlete
 from app.modules.membership.trainings import usage_of
 
 
 def daily_check(session: Session, today: date | None = None) -> int:
-    """Publish ``MembershipExpiring`` for every athlete's current membership that ends
-    exactly ``EXPIRING_DAYS`` from ``today`` (so each fires once), across all clubs. A
-    membership whose trainings are used up is over already and is not announced by its
-    date. Commits the session (events are dispatched after commit). Returns the count."""
-    today = today or date.today()
-    target = today + timedelta(days=EXPIRING_DAYS)
-    rows = session.scalars(
-        select(Membership).where(Membership.deleted_at.is_(None), Membership.end_date >= today)
-    ).all()
+    """Publish ``MembershipExpiring`` for every athlete's current membership whose last
+    day (with its freeze periods) is exactly ``EXPIRING_DAYS`` from today, so each fires
+    once, across all clubs. "Today" is each club's own day (``today`` names one day for
+    all of them: tests, a run by hand). A membership whose trainings are used up is over
+    already and is not announced by its date; neither is one that is frozen today (its
+    state says "frozen", not "expiring"). Commits the session (events are dispatched
+    after commit). Returns the count."""
     n = 0
-    due = [m for m in current_by_athlete(rows).values() if m.end_date == target and not m.frozen]
-    spent: set[str] = set()
-    for club_id in {m.club_id for m in due}:
-        usage = usage_of(session, club_id, [m for m in due if m.club_id == club_id])
-        spent |= {mid for mid, u in usage.items() if u.spent}
-    for m in due:
-        if m.id not in spent:
-            bus.publish(
-                session,
-                MembershipExpiring(
-                    club_id=m.club_id,
-                    membership_id=m.id,
-                    athlete_id=m.athlete_id,
-                    end_date=m.end_date,
-                ),
+    for club_id in session.scalars(select(Membership.club_id).distinct()).all():
+        day = today or club_today(session, club_id)
+        target = day + timedelta(days=EXPIRING_DAYS)
+        frozen = select(MembershipFreeze.membership_id).where(
+            MembershipFreeze.club_id == club_id, MembershipFreeze.deleted_at.is_(None)
+        )
+        rows = session.scalars(
+            select(Membership).where(
+                Membership.club_id == club_id,
+                Membership.deleted_at.is_(None),
+                # Not over by the entered date, or made longer by a freeze.
+                or_(Membership.end_date >= day, Membership.id.in_(frozen)),
             )
-            n += 1
+        ).all()
+        due = [
+            m
+            for m in current_by_athlete(rows, day).values()
+            if domain.ends_on(m, day) == target and domain.frozen_now(m, day) is None
+        ]
+        spent = {mid for mid, u in usage_of(session, club_id, due).items() if u.spent}
+        for m in due:
+            if m.id not in spent:
+                bus.publish(
+                    session,
+                    MembershipExpiring(
+                        club_id=m.club_id,
+                        membership_id=m.id,
+                        athlete_id=m.athlete_id,
+                        end_date=target,
+                    ),
+                )
+                n += 1
     session.commit()
     return n

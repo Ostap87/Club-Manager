@@ -3,7 +3,8 @@
    The two fields about trainings are shown when the chosen plan has a number of
    trainings or the membership has one already; hidden, they are not sent. Without
    JavaScript they are always shown. An empty number means the plan's number, except
-   for a membership that is by time only: it stays one until a number is entered. #}
+   for a membership that is by time only: it stays one until a number is entered.
+   A membership is frozen on its page (the freeze periods), not here. #}
 {% from "core/partials/_form.html" import field_error with context %}
 {% set plan_now = v.get("plan_id") or (m.plan_id if m else "") or (plans[0].id if plans else "") %}
 {% set keeps = (m is not none and m.sessions_total is not none) or v.get("sessions_total") or v.get("sessions_before") or "sessions_total" in errors or "sessions_before" in errors %}
@@ -28,6 +29,7 @@
     <label class="label" for="ms-end">{{ _("membership.field.end_date") }}</label>
     <input class="input tabular-nums" id="ms-end" type="date" name="end_date" value="{{ v.get('end_date') or (m.end_date.isoformat() if m else '') }}">
     <p class="field-hint">{{ _("membership.form.end_hint") }}</p>
+    {% if m and fz is defined and fz.periods %}<p class="field-hint" data-end-freeze-hint>{{ _("membership.form.end_freeze_hint", date=fmt_date(fz.end)) }}</p>{% endif %}
     {{ field_error(errors, "end_date") }}
   </div>
   <div>
@@ -35,12 +37,6 @@
     <input class="input tabular-nums" id="ms-price" name="price" inputmode="decimal" value="{{ v.get('price') or (m.price if m else '') }}">
     <p class="field-hint">{{ _("membership.form.price_hint") }}</p>
     {{ field_error(errors, "price") }}
-  </div>
-  <div class="flex items-end">
-    <label class="flex items-center gap-2 text-sm">
-      <span class="switch"><input type="checkbox" class="peer sr-only" name="frozen" value="true"{% if v.get("frozen") or (m and m.frozen) %} checked{% endif %}><span class="switch-track"></span></span>
-      {{ _("membership.field.frozen") }}
-    </label>
   </div>
   <div x-show="counted">
     <label class="label" for="ms-sessions">{{ _("membership.field.sessions_total") }}</label>

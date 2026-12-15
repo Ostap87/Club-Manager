@@ -1,9 +1,12 @@
-"""Pure membership rules (no I/O): status, paid/debt, period arithmetic, money format.
-Counting trainings against a membership is in ``membership.trainings``."""
+"""Pure membership rules (no I/O): status, freeze periods and the end date they give,
+paid/debt, period arithmetic, money format. Counting trainings against a membership is
+in ``membership.trainings``."""
 
 from __future__ import annotations
 
 import calendar
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -43,17 +46,98 @@ def running_low(left: int | None, total: int | None) -> bool:
     return left is not None and total is not None and 0 < left <= LOW_SESSIONS and left < total
 
 
+@dataclass(frozen=True)
+class Span:
+    """A freeze period as the arithmetic sees it: the first and the last frozen day
+    (``end`` None: open, frozen until somebody ends it)."""
+
+    start: date
+    end: date | None = None
+
+    def covers(self, day: date) -> bool:
+        return self.start <= day and (self.end is None or day <= self.end)
+
+    def days(self, today: date) -> int:
+        """Frozen days so far. A period with an end counts whole, a planned one too: its
+        days are known and the term is longer by them at once. An open period counts
+        from its first day through yesterday: today is not over, so the end date moves
+        by one day each day, and ending the freeze today (yesterday becomes the last
+        frozen day) leaves the end date where it is."""
+        if self.end is not None:
+            return (self.end - self.start).days + 1
+        return max((today - self.start).days, 0)
+
+
+def frozen_days(spans: Iterable[Span], today: date) -> int:
+    return sum(s.days(today) for s in spans)
+
+
+def effective_end(end: date, spans: Iterable[Span], today: date) -> date:
+    """The last day of a membership: the date that was entered plus the frozen days so
+    far. Nothing of it is stored, so a corrected or removed period moves it at once and
+    a period is never counted twice."""
+    return end + timedelta(days=frozen_days(spans, today))
+
+
+def known_end(end: date, spans: Iterable[Span]) -> date:
+    """The last day as far as it does not depend on today: the periods with an end
+    only. The trainings count uses it (an open period freezes every day from its start
+    on, so nothing after it is counted anyway), and it keeps "which of two memberships
+    ends earlier" from changing by itself from one day to the next."""
+    return end + timedelta(days=sum(s.days(end) for s in spans if s.end is not None))
+
+
+def frozen_on(spans: Iterable[Span], day: date) -> Span | None:
+    return next((s for s in spans if s.covers(day)), None)
+
+
+def check_spans(spans: Iterable[Span], start: date, end: date) -> str | None:
+    """Do these periods fit a membership of ``start``..``end`` together? None, or which
+    rule is broken: ``order`` (a period ends before it starts), ``overlap`` (two periods
+    share a day; an open one shares every day after its start), ``outside`` (a period
+    does not start inside the term). The term is the one already made longer by the
+    periods before: only the start of a period must lie in it, its end may pass the
+    entered end date, since the term moves with it."""
+    last = end
+    before: Span | None = None
+    for span in sorted(spans, key=lambda s: s.start):
+        if span.end is not None and span.end < span.start:
+            return "order"
+        if before is not None and (before.end is None or before.end >= span.start):
+            return "overlap"
+        if not start <= span.start <= last:
+            return "outside"
+        if span.end is not None:
+            last += timedelta(days=span.days(end))
+        before = span
+    return None
+
+
+def spans(m: Membership) -> list[Span]:
+    """The freeze periods of a membership that count (not the deleted ones)."""
+    return [Span(f.start_date, f.end_date) for f in m.freezes if f.deleted_at is None]
+
+
+def ends_on(m: Membership, today: date) -> date:
+    """The last day of the membership with its freeze periods: what every screen, the
+    state and the reminders go by. ``m.end_date`` is only the date that was entered."""
+    return effective_end(m.end_date, spans(m), today)
+
+
+def frozen_now(m: Membership, today: date) -> Span | None:
+    """The period that freezes the membership today, if any."""
+    return frozen_on(spans(m), today)
+
+
 def status_of(
     end: date, frozen: bool, today: date, left: int | None = None, total: int | None = None
 ) -> Status:
     """The state of a membership; the first match wins: expired, used up, frozen,
-    expiring, active. ``left`` of ``total`` trainings are left; both None for a
-    membership by time only (or when trainings are not counted in the club).
-
-    The "frozen" flag has no dates, so it stops the term as it always did: a frozen
-    membership does not expire by its date while the flag is set. Freeze periods with
-    dates, which move the end date instead, replace the flag later."""
-    if end < today and not frozen:
+    expiring, active. ``end`` is the last day with the freeze periods (``ends_on``),
+    ``frozen``: a period covers today. ``left`` of ``total`` trainings are left; both
+    None for a membership by time only (or when trainings are not counted in the club).
+    """
+    if end < today:
         return Status.EXPIRED
     if left is not None and left <= 0:
         return Status.USED_UP
@@ -65,7 +149,14 @@ def status_of(
 
 
 def status(m: Membership, today: date, left: int | None = None) -> Status:
-    return status_of(m.end_date, m.frozen, today, left, m.sessions_total)
+    periods = spans(m)
+    return status_of(
+        effective_end(m.end_date, periods, today),
+        frozen_on(periods, today) is not None,
+        today,
+        left,
+        m.sessions_total,
+    )
 
 
 def paid(m: Membership) -> Decimal:

@@ -174,7 +174,7 @@ def test_usage_numbers() -> None:
         (20, True, 0, 8, Status.USED_UP),  # used up wins over frozen
         (20, True, 1, 8, Status.FROZEN),  # frozen wins over "few left"
         (3, True, None, None, Status.FROZEN),
-        (-5, True, 5, 8, Status.FROZEN),  # the flag has no dates: it stops the term, as before
+        (-5, True, 5, 8, Status.EXPIRED),  # a freeze does not hide that the term is over
         (20, False, 2, 8, Status.EXPIRING),
         (20, False, 1, 8, Status.EXPIRING),
         (20, False, 3, 8, Status.ACTIVE),
@@ -196,7 +196,11 @@ def test_state_precedence(
 
 
 def membership(end: int = 20, frozen: bool = False) -> Any:
-    return SimpleNamespace(id="M", start_date=day(-10), end_date=day(end), frozen=frozen)
+    """A membership as ``occasion`` reads it; ``frozen``: an open freeze since day -5."""
+    period = SimpleNamespace(start_date=day(-5), end_date=None, deleted_at=None)
+    return SimpleNamespace(
+        id="M", start_date=day(-10), end_date=day(end), freezes=[period] if frozen else []
+    )
 
 
 TOLD = day(6)  # the day the reminders look: trainings are on days 0..7 at most

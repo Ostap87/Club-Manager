@@ -1,4 +1,4 @@
-"""Change-request handler for proposed memberships."""
+"""Change-request handlers for proposed memberships and their freeze periods."""
 
 from __future__ import annotations
 
@@ -10,13 +10,16 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
 from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete
+from app.modules.membership import freezes
 from app.modules.membership.domain import fmt_money
-from app.modules.membership.models import Membership, MembershipPlan
+from app.modules.membership.freezes import FreezeService
+from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan
 from app.modules.membership.service import ENTITY, MembershipService, snapshot
 
 
@@ -71,6 +74,10 @@ class MembershipChangeHandler(ChangeHandler):
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        if "frozen" in cr.payload:
+            # Asked for before freezes became periods with dates: there is no flag to
+            # set any more. The administrator rejects it and freezes on the page.
+            raise ValidationFailed({"_": "membership.error.freeze_old_request"})
         svc = _service(session, ctx)
         existing = None
         if cr.action == "update":
@@ -82,3 +89,84 @@ class MembershipChangeHandler(ChangeHandler):
 
     def url(self, cr: ChangeRequest) -> str | None:
         return f"/membership/{cr.entity_id}" if cr.entity_id else None
+
+
+def _day(value: Any) -> str:
+    try:
+        return date.fromisoformat(str(value)).strftime("%d.%m.%Y")
+    except ValueError:
+        return str(value)
+
+
+class MembershipFreezeChangeHandler(ChangeHandler):
+    """A freeze period proposed by a coach: a new one (``create``), a corrected one
+    (``update``) or the end of a running one (``end``: the payload names the last frozen
+    day)."""
+
+    entity_type = freezes.ENTITY
+    label_key = "entity.membership_freeze"
+    LABELS = {
+        "membership_id": "membership.entity",
+        "start_date": "membership.freeze.field.start",
+        "end_date": "membership.freeze.field.end",
+        "reason": "membership.freeze.field.reason",
+    }
+
+    def _freeze(self, session: Session, cr: ChangeRequest) -> MembershipFreeze | None:
+        f = session.get(MembershipFreeze, cr.entity_id) if cr.entity_id else None
+        return f if f is not None and f.club_id == cr.club_id else None
+
+    def _membership_id(self, cr: ChangeRequest) -> str:
+        return str(cr.payload.get("membership_id") or cr.before.get("membership_id") or "")
+
+    def _membership(self, session: Session, cr: ChangeRequest) -> Membership | None:
+        m = session.get(Membership, self._membership_id(cr))
+        return m if m is not None and m.club_id == cr.club_id else None
+
+    def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        m = self._membership(session, cr)
+        a = session.get(Athlete, m.athlete_id) if m is not None else None
+        return a.full_name if a else "—"
+
+    def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
+        return freezes.snapshot(self._freeze(session, cr))
+
+    def field_label_key(self, field: str) -> str:
+        return self.LABELS.get(field, f"membership.freeze.field.{field}")
+
+    def format_value(
+        self, session: Session, ctx: ClubContext, field: str, value: Any, t: Translator
+    ) -> str:
+        if value in (None, ""):
+            return "—"
+        if field in ("start_date", "end_date"):
+            return _day(value)
+        if field == "membership_id":
+            m = session.get(Membership, str(value))
+            if m is None:
+                return "?"
+            return f"{m.plan.name}, {_day(m.start_date)}-{_day(m.end_date)}"
+        return super().format_value(session, ctx, field, value, t)
+
+    def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        """Apply as the deciding administrator, by today's rules: the club option, the
+        other periods of the membership and its dates are checked again."""
+        svc = FreezeService(session, ctx, PermissionService(session, ctx.actor))
+        m = self._membership(session, cr)
+        if m is None or m.deleted_at is not None:
+            raise NotFound(f"Membership {self._membership_id(cr)}")
+        existing = self._freeze(session, cr)
+        if cr.action != "create" and (existing is None or existing.deleted_at is not None):
+            raise NotFound(f"MembershipFreeze {cr.entity_id}")
+        if cr.action == freezes.END:
+            assert existing is not None
+            svc.finish(existing, date.fromisoformat(str(cr.payload["end_date"])))
+            return existing.id
+        if not svc.enabled():
+            raise ValidationFailed({"_": freezes.OFF})
+        fields = {k: v for k, v in cr.payload.items() if k != "membership_id"}
+        return svc.apply(m, svc.clean(m, fields, existing), existing).id
+
+    def url(self, cr: ChangeRequest) -> str | None:
+        membership_id = self._membership_id(cr)
+        return f"/membership/{membership_id}" if membership_id else None
