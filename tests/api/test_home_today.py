@@ -7,7 +7,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from tests.api.conftest_b import club, disable_module, set_level
 from tests.api.test_attendance import _session
 from tests.api.test_profiles import _assign, _png
@@ -70,11 +72,14 @@ def _not_born_today(client: TestClient, last: str, member_club: str) -> str:
     return _new(client, last, member_club, date(1995, TODAY.month % 12 + 1, 15))
 
 
-def test_header_shortcuts_and_a_quiet_day(admin_client: TestClient, seed: Seed) -> None:
+def test_header_shortcuts_and_a_quiet_day(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
     html = _home(admin_client)
     assert "<h1" in html and "Сьогодні" in html
-    assert f'<time datetime="{TODAY.isoformat()}">' in html
-    assert MONTHS.split()[TODAY.month - 1] in _block(html, "<time datetime", "time")
+    today = club_today(db, seed.club.id)  # the club's day, not the server's
+    assert f'<time datetime="{today.isoformat()}">' in html
+    assert MONTHS.split()[today.month - 1] in _block(html, "<time datetime", "time")
     header = _block(html, "data-home-header", "section")
     assert f"Вітаємо, {seed.admin.display_name}" in header and "Адміністратор" in header
     assert 'href="/me"' in header and "Додати фото" in header and "data-home-photo" not in header

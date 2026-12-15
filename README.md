@@ -39,6 +39,12 @@ what of it exists already, what is missing and in which order it is being built.
   records of all sections in one list ("Налаштування → Система → Кошик") with a
   "Відновити" button. A record of a deleted athlete or team waits for its owner to be
   restored first. API: `/api/v1/admin/trash`.
+- **Club options:** the settings of the whole club in one place ("Налаштування → Система
+  → Параметри клубу"), each with a line that says whom it affects, every change in the
+  audit log. The first one is the club's time zone: the club's clock, not the server's,
+  decides which day it is on the home page, when reminders go out and when the quiet
+  hours are (the other sections follow). `SCM_TIMEZONE` is the zone of a club that did
+  not choose one, and of the schedule of background jobs. API: `/api/v1/admin/options`.
 - **Sessions:** every user sees the devices they are signed in on and can sign out
   everywhere else; an administrator can sign another user out on every device.
 - **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time
@@ -330,7 +336,8 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
 `MembershipExpiring` / `MedicalCertExpiring` once per item. Both run as scheduled jobs
-every day in `SCM_TIMEZONE`: `membership.daily_check` at 06:10 and
+every day in `SCM_TIMEZONE` (the installation's time zone; a club may choose its own in
+"Параметри клубу"): `membership.daily_check` at 06:10 and
 `medical.daily_check` at 06:15. To run one by hand: `python -m app.cli jobs run
 membership.daily_check` (see `jobs list` for all jobs).
 

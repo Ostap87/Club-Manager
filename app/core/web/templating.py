@@ -17,11 +17,12 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
+from app.core import clock, options, timezones
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
-from app.core.context import Actor, ClubContext
+from app.core.context import Actor
 from app.core.help.chapters import page_help
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
@@ -147,7 +148,7 @@ ADMIN_CHANGES = "/admin/changes"
 def _pending_changes(db: Session, actor: Actor) -> tuple[int, int]:
     """Pending change requests: (waiting for the actor's decision, the actor's own)."""
     assert actor.club_id is not None
-    return ChangeRequestService(db, ClubContext(club_id=actor.club_id, actor=actor)).waiting()
+    return ChangeRequestService(db, clock.club_context(db, actor.club_id, actor)).waiting()
 
 
 def nav_active(path: str, href: str) -> bool:
@@ -242,7 +243,7 @@ def build_nav(
             return 0
         if i.href not in counted:
             try:
-                ctx = ClubContext(club_id=actor.club_id, actor=actor)
+                ctx = clock.club_context(db, actor.club_id, actor)
                 counted[i.href] = int(i.count(db, ctx))
             except Exception:  # a broken counter must not break every page
                 log.exception("Menu counter of %s failed", i.href)
@@ -333,7 +334,7 @@ def settings_gear(actor: Actor, t: Translator, path: str) -> NavEntry | None:
 def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[NavEntry]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
-    ctx = ClubContext(club_id=actor.club_id, actor=actor)
+    ctx = clock.club_context(db, actor.club_id, actor)
     items: list[TopbarItem] = [
         item
         for name, item in registry.extensions(TOPBAR_EXTENSION_POINT)
@@ -359,6 +360,7 @@ CORE_ADMIN_TABS = [
     AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20, "people"),
     AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30, "people"),
     AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40, "system"),
+    AdminTab("options", "admin.tabs.options", "/admin/options", "settings", 42, "system"),
     AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45, "people"),
     AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
@@ -441,6 +443,34 @@ class Page:
     def fmt_date(value: date | None) -> str:
         return value.strftime("%d.%m.%Y") if value else ""
 
+    @property
+    def _club_id(self) -> str | None:
+        return self.auth.session.club_id if self.auth is not None else None
+
+    def option(self, key: str) -> Any:
+        """The value of a club option (``app.core.options``) for the club of the
+        signed-in user; the declared default when nobody is signed in. Templates call
+        it as ``option("membership.freeze")``."""
+        club_id = self._club_id
+        if club_id is None:
+            return options.find(key).option.default_value()
+        return options.ClubOptions(self.db, club_id).get(key)
+
+    def local_now(self) -> datetime:
+        """The club's wall clock (the installation's when nobody is signed in): an aware
+        datetime in the club's zone, for display and for taking the date or the time of
+        day. Never store it, bind it into a query or compare it with a column: a stored
+        moment is ``app.core.db.utcnow()``."""
+        club_id = self._club_id
+        if club_id is None:
+            return clock.local_now_in(timezones.installation_zone())
+        return clock.club_local_now(self.db, club_id)
+
+    def today(self) -> date:
+        """Which day it is in the club: what a route hands to its template as "today"
+        instead of ``date.today()``; a template may call ``page.today()`` itself."""
+        return self.local_now().date()
+
     def _flash(self) -> dict[str, str] | None:
         raw = self.request.cookies.get(FLASH_COOKIE)
         if not raw or ":" not in raw:
@@ -476,6 +506,9 @@ class Page:
             "has_t": self.t.has,
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
+            "option": self.option,
+            # The helper itself: ``page.today()``, ``page.local_now()``.
+            "page": self,
             "ui_hidden": frozenset(),
             "enabled_modules": frozenset(),
             "tours": [],

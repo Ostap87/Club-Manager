@@ -140,7 +140,8 @@ routes, menu items, permissions or widgets. Installed modules can still be switc
 per club, and per role, in *Settings → Modules* (`module_setting` table).
 Parts of the interface (menu entries, widgets, filters, list tabs) can be hidden from
 non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/core/ui.py`,
-`ModuleSpec.ui_elements`); see [interface.md](interface.md).
+`ModuleSpec.ui_elements`); see [interface.md](interface.md). Settings of the whole club
+(its time zone, switches of single functions) are club options, below.
 
 ### Extension points
 
@@ -169,9 +170,61 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`; `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
+| `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Параметри клубу*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
+
+### Club options
+
+A setting of the whole club is a declared **option** (`app/core/options.py`): a
+`ClubOption` with a key (`core.timezone`, `membership.freeze`), a kind (`bool`, `int`,
+`choice`, `text`), a default, a label and a one-sentence hint that says whom the option
+affects. Core lists its own in `CORE_OPTIONS`; a module contributes through the extension
+point `club.option`. A key starts with `core.` or with the name of the module that
+declares it and is unique: `declared()` raises on a duplicate, on a key outside its
+owner's namespace and on a contribution of another type, and `create_app` calls it, so
+such an application does not start. Options are settings, never secrets: values are
+written to the audit log and, when invalid, to the server log.
+
+- **Values.** Table `club_option`: one row per club and key with the typed JSON value;
+  no row means the default. `ClubOptions(session, club_id).get(key)` returns the club's
+  value or the default, and raises `KeyError` for a key nobody declared (a mistake in
+  the code). `set(key, raw, actor)` and `reset(key, actor)` are for administrators of
+  that club (`PermissionDenied` otherwise), check the value by its kind
+  (`OptionInvalid`; no value at all is refused), write through the ORM, so the audit log
+  has the value before and after, and leave the commit to the caller. A stored value the
+  option does not accept (a row edited by hand, a choice that was removed) reads as the
+  default and is reported once in the log.
+- **The default and a pin.** A club without a row follows the default. For a fixed
+  default, choosing the default's own value removes the row. A default that is computed
+  when asked (the time zone: the installation's `SCM_TIMEZONE`) may change later, so
+  choosing its value of today is kept as a row: the club pinned the value and no longer
+  follows the installation. `reset` removes the row in both cases.
+- **Two first saves at once.** Both find no row; the unique index refuses the second
+  insert (inside a savepoint), and that request changes the row of the first instead.
+  `app.core.db.savepoint(session)` is the savepoint to use: on SQLite a plain
+  `begin_nested()` that is the first write of its transaction is committed for good when
+  it is released.
+- **Cache.** The values of a club are kept in the process for 30 seconds
+  (`CACHE_SECONDS`), read with one query per club, so an option costs no query on most
+  requests. A change drops the club's entry when its transaction ends; until then the
+  session that made it reads its own values from the database and nobody else sees
+  them, and afterwards that session uses the cache again. A change made by another
+  process (a second worker, the command line) is seen after 30 seconds at the latest.
+  `options.reset_cache()` forgets everything (tests, and `create_app` for a new
+  application).
+- **A module that is off for the club.** Its options are not listed and cannot be set
+  (the API answers 404); what was stored stays and counts again when the module is back.
+- **Page and API.** *Settings → Система → Параметри клубу* (`/admin/options`): options
+  under the headings of their `group`, with a mark of the default ("типово") or a
+  reset. A switch is saved when it is flipped; a list, a number and a text have a save
+  button, so that nothing is stored, audited and applied to the club while the
+  administrator is still going through the list. After a save or a reset the option's
+  control has the focus. `GET` and `PUT /api/v1/admin/options` (`value` is required),
+  `DELETE /api/v1/admin/options/{key}`. Administrators of the club only.
+- **Reading.** In a template `option("membership.freeze")`, in a route
+  `page.option(key)`, in a service `ClubOptions(session, ctx.club_id).get(key)`.
 
 ## Domain events
 
@@ -209,7 +262,9 @@ access rules.
 
 `app/core/jobs.py` runs the `ScheduledJob` contributions of all installed modules
 (extension point `scheduler.job`) in one APScheduler background scheduler, using cron
-fields in `SCM_TIMEZONE`. A job does not run twice at once: `max_instances=1` inside a
+fields in `SCM_TIMEZONE` (the installation's zone; what "today" is inside a job is each
+club's own, see "Time: the club's today"). A job does not run twice at once:
+`max_instances=1` inside a
 process and a file lock in `data/jobs/` across workers. Errors are logged and do not stop
 the scheduler. The scheduler is not started when `SCM_ENV=test`. Jobs can also be run
 by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
@@ -219,6 +274,52 @@ Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15
 `notifications.telegram_poll` (every minute) and `shop.import_cleanup` (every 30 min: photo
 archives of an import nobody applied). Backups keep their own scheduler (see
 [backup-restore.md](backup-restore.md)).
+
+## Time: the club's today
+
+Every club has a time zone: the club option `core.timezone`, chosen on *Settings →
+Параметри клубу*. A club that did not choose has the installation's zone,
+`SCM_TIMEZONE`. Which day it is, and what time, is the club's and never the server's
+(`app/core/clock.py`), so code does not call `date.today()` or `datetime.now()`:
+
+| Where the code runs | What it asks |
+| --- | --- |
+| a route, a service, a widget, a counter: anything that has a `ClubContext` | `ctx.today()`, `ctx.local_now()` |
+| a background job or an event subscriber: a session and a club id, no request | `club_today(session, club_id)`, `club_local_now(session, club_id)`, `club_timezone(session, club_id)` |
+| a route that hands "today" to its template, or the template itself | `page.today()`, `page.local_now()` |
+
+`today` is the club's date. `local_now` is the club's wall clock: an aware `datetime`
+in the club's zone, **for display and for taking the date or the time of day only**.
+It is never stored, bound into a query or compared with a column. SQLite's `DateTime`
+drops the offset without converting, so `row.sent_at = ctx.local_now()` or
+`Model.sent_at <= ctx.local_now()` would be wrong by two or three hours, silently, and a
+comparison in Python with a loaded (naive) value raises. A moment that is stored or
+compared is `app.core.db.utcnow()`.
+`tests/unit/test_club_options.py::test_local_now_is_never_stored_or_compared_with_a_column`
+shows the trap. The zone comes from the options cache, so asking costs no query on most
+calls.
+
+- The `ClubCtx` dependency finds the zone once per request and keeps it on the context
+  (`ctx.zone`). The clock itself is read at each call: a request that runs over
+  midnight sees the new day. Whoever has a session builds a context with
+  `app.core.clock.club_context(session, club_id, actor)`, which does the same. A
+  context built without the zone (`ClubContext(club_id, actor)`) looks it up when it is
+  asked: in the options cache, else through a short database session of its own.
+- A job that goes over the clubs asks per club; the reminder scan and the quiet hours
+  of the notifications do (`app/modules/notifications/delivery.py`).
+- A stored zone that is not a zone falls back to the installation's, with a warning in
+  the log; an `SCM_TIMEZONE` that is not a zone is read as UTC by the clock.
+- `clock._utcnow` is the only reader of the system clock for all of this; tests replace
+  it to stand just before or after midnight.
+
+`SCM_TIMEZONE` stays the zone of what belongs to the installation rather than to a club:
+the cron schedule of the jobs and the hour of the daily backup.
+
+Today the club's clock decides the date on the home page and, in the notifications, the
+reminder scan (send time and "today"), the quiet hours and the daily cap of the
+cabinets. The other modules still call `date.today()`, and times printed on pages
+(`fmt_dt`) are still in `SCM_TIMEZONE`; they are moved over in one sweep. New code
+follows the table above from the start.
 
 ## Tenancy
 
@@ -394,7 +495,7 @@ Designed for, not built yet:
 | Feature | What already exists |
 | --- | --- |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
-| More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
+| More clubs | every table has `club_id`; module toggles, club options and the time zone are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
 | S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |
 

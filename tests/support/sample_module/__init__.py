@@ -1,4 +1,5 @@
-"""A minimal pluggable module used only by tests (resources, nav, API, toggles)."""
+"""A minimal pluggable module used only by tests (resources, nav, API, toggles, club
+options of every kind)."""
 
 from pathlib import Path
 
@@ -6,6 +7,12 @@ from fastapi import APIRouter, Depends
 
 from app.core.auth.deps import Perms, require_permission
 from app.core.modules.registry import ModuleSpec, NavItem
+from app.core.options import (
+    CLUB_OPTION_EXTENSION_POINT,
+    ClubOption,
+    OptionChoice,
+    OptionKind,
+)
 from app.core.rbac.permissions import Resource
 
 api = APIRouter(prefix="/sample", tags=["sample"])
@@ -27,6 +34,53 @@ def delete_item(item_id: str, perms: Perms) -> None:
     perms.require("sample.item.delete")
 
 
+GROUP = "sample.options.group"
+OPTIONS = [
+    ClubOption(
+        key="sample.flag",
+        kind=OptionKind.BOOL,
+        default=False,
+        label_key="sample.options.flag.label",
+        hint_key="sample.options.flag.hint",
+        group=GROUP,
+        order=10,
+    ),
+    ClubOption(
+        key="sample.limit",
+        kind=OptionKind.INT,
+        default=5,
+        label_key="sample.options.limit.label",
+        hint_key="sample.options.limit.hint",
+        group=GROUP,
+        order=20,
+        min=1,
+        max=10,
+    ),
+    ClubOption(
+        key="sample.mode",
+        kind=OptionKind.CHOICE,
+        default="list",
+        label_key="sample.options.mode.label",
+        hint_key="sample.options.mode.hint",
+        group=GROUP,
+        order=30,
+        choices=(
+            OptionChoice("list", "sample.options.mode.list"),
+            OptionChoice("cards", "sample.options.mode.cards"),
+        ),
+    ),
+    ClubOption(
+        key="sample.note",
+        kind=OptionKind.TEXT,
+        default="",
+        label_key="sample.options.note.label",
+        hint_key="sample.options.note.hint",
+        group=GROUP,
+        order=40,
+        max_length=20,
+    ),
+]
+
 module = ModuleSpec(
     name="sample",
     label_key="module.sample",
@@ -38,4 +92,5 @@ module = ModuleSpec(
     ],
     nav=[NavItem("nav.sample", "/sample", "home", permission="sample.item.read", order=50)],
     api_router=api,
+    extensions={CLUB_OPTION_EXTENSION_POINT: OPTIONS},
 )

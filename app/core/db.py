@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -103,6 +104,24 @@ def get_db() -> Database:
     if _db is None:
         raise RuntimeError("Database not initialised")
     return _db
+
+
+@contextmanager
+def savepoint(session: Session) -> Iterator[None]:
+    """``session.begin_nested()`` that keeps its promise on SQLite too.
+
+    The SQLite driver begins a transaction only before the first write. A savepoint that
+    comes before any write then stands alone, and releasing it commits for good: what
+    was written inside is visible to everybody and survives the caller's rollback. So a
+    transaction is begun first, and the caller's commit or rollback decides, as on
+    PostgreSQL. An exception inside rolls back to the savepoint only."""
+    connection = session.connection()
+    if connection.dialect.name == "sqlite":
+        raw = connection.connection.dbapi_connection
+        if raw is not None and not raw.in_transaction:
+            connection.exec_driver_sql("BEGIN")
+    with session.begin_nested():
+        yield
 
 
 def get_session() -> Iterator[Session]:

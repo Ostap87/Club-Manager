@@ -47,6 +47,14 @@ loop does not answer it a second time.
 
 - **Once only.** Each reminder has a de-duplication key (rule, item, date, channel,
   recipient), so it is sent once even though the scan runs many times a day.
+- **The club's clock.** A rule's send time and "today" are counted in the club's own
+  time zone: the club option "Часовий пояс клубу" (Settings -> Система -> Параметри
+  клубу); `SCM_TIMEZONE` is only the zone of a club that did not choose one. Changing
+  the zone in the middle of a day sends nothing twice (the key above). Moving the club
+  east can send the next day's reminders earlier than usual (the new day has already
+  begun there) or, rarely, skip a day whose send time had not come before the move and
+  is over after it. Notices of the cabinets that already wait for the end of the quiet
+  hours keep the wake-up time counted in the old zone.
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
@@ -304,11 +312,12 @@ on themselves, in Telegram and by e-mail.
   bare `/start` does not do it). When the Telegram module is on for the club it also
   answers for its own mailings ("no broadcasts"), so such a chat gets two short answers.
 - **Limits.** Telegram and e-mail wait between `SCM_NOTIFY_QUIET_FROM` (default 21:00)
-  and `SCM_NOTIFY_QUIET_UNTIL` (default 08:00) in the club's time zone (`SCM_TIMEZONE`):
+  and `SCM_NOTIFY_QUIET_UNTIL` (default 08:00) by the club's own clock (the club option
+  "Часовий пояс клубу"; `SCM_TIMEZONE` only while the club has not chosen a zone):
   a notice queued at 21:30 or at 00:30 goes out at 08:00. Equal values switch the quiet
-  hours off. At most `SCM_NOTIFY_CABINET_DAILY_CAP` (default 10) a day per account and
-  channel, the rest stay in the application. The page shows the configured hours and
-  cap. E-mails carry a line on how to stop them.
+  hours off. At most `SCM_NOTIFY_CABINET_DAILY_CAP` (default 10) a day (the club's day) per
+  account and channel, the rest stay in the application. The page shows the configured
+  hours and cap. E-mails carry a line on how to stop them.
 - **Checked again before sending.** A link that ended, an 18th birthday, a deactivated
   account, a kind unticked, a channel switched off, an announcement taken down or
   deleted, a rule switched off, a member club deleted or switched off (the rule's own

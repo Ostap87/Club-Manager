@@ -227,6 +227,27 @@ class UiSetting(IdMixin, Base):
     visible: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class ClubOptionValue(IdMixin, Base):
+    """The value a club chose for one declared option (see ``app.core.options``).
+
+    One row per club and option key; no row means the declared default. The value is the
+    typed JSON value (true / false, a number, a string). Written only through
+    ``ClubOptions``, so every change is in the audit log with the value before and after.
+    """
+
+    __tablename__ = "club_option"
+    __table_args__ = (UniqueConstraint("club_id", "key"),)
+    __audited__ = True
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(String(64))
+    value: Mapped[Any] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+
+
 class UserPref(IdMixin, Base):
     """A small preference of one user in one club (see ``app.core.prefs``), for example
     which dashboard widgets are switched on. Not audited: it changes only the user's own

@@ -14,7 +14,7 @@ person's own.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -339,7 +339,7 @@ class MessageService:
         found = []
         for user_id, name, role in rows:
             actor = Actor(user_id, name, self.ctx.club_id, Role(role))
-            ctx = ClubContext(club_id=self.ctx.club_id, actor=actor)
+            ctx = replace(self.ctx, actor=actor)  # the same club and time zone
             if not access.is_enabled(MODULE, actor.role):
                 continue
             if blocked_request(self.session, actor, MODULE, STAFF_PAGE):
