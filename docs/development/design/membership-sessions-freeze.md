@@ -285,3 +285,26 @@ Order of work: T2.1 builds the trainings count and leaves the «Замороже
 The flag has no dates, so it excludes no training from the count: marks made while it is
 set are counted like any other. T2.2 replaces the flag by periods, which do exclude the
 frozen days, and adds the club switch (option `membership.freeze`, default on).
+
+## 9. Notes from the implementation of T2.2 (15.12.2026)
+
+Where the code differs from the sections above, the code is right:
+
+- **«Завершити заморожування»** is shown under every period that covers today, also one
+  that started today and one with an end date that is still to come (section 2.2 says
+  "started before today"). Ending a freeze that has frozen no day yet takes the period
+  away (it goes to the trash) instead of storing an end before its start; for such a
+  period the button asks «Скасувати заморожування? Воно почалося сьогодні, тож жодного
+  дня не буде заморожено.» (`membership.freeze.cancel_confirm`).
+- **«Видалити»** is for administrators only (section 1 lists it for a coach with write
+  rights): deletes are administrators' everywhere. The confirmation ends with the
+  sentence about the trash, where the period goes.
+- **The cabinet** adds since when the membership is frozen: «Заморожено до 18.03.2026
+  включно · з 05.03.2026» (`membership.portal.frozen_since`).
+- **The attendance sheet** shows «Абонемент заморожено» only when no membership with
+  trainings of the athlete can be charged that day.
+- **The reminder** "membership expiring" is not sent for a membership that is frozen on
+  the day of sending.
+- `membership.field.frozen` stays in the locale: change requests and audit entries made
+  before the periods still name the field.
+- New texts: `membership.error.freeze_old_request`, `membership.trash.freeze`.

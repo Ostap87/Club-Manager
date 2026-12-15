@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.core import timezones
-from app.core.db import new_id
+from app.core.ids import new_id
 
 revision: str = "membership_0003"
 down_revision: str | Sequence[str] | None = "membership_0002"

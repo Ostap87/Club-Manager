@@ -92,7 +92,7 @@
         <tr>
           <td><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ r.membership.id }}">{{ r.athlete.full_name }}</a></td>
           <td>{{ r.membership.plan.name }}</td>
-          <td class="whitespace-nowrap tabular-nums">{{ fmt_date(r.membership.start_date) }} — {{ fmt_date(r.membership.end_date) }}</td>
+          <td class="whitespace-nowrap tabular-nums">{{ fmt_date(r.membership.start_date) }} — {{ fmt_date(r.ends) }}</td>
           <td class="text-right tabular-nums">{{ money(r.membership.price, r.membership.currency) }}</td>
           <td class="text-right tabular-nums">{{ money(r.paid, r.membership.currency) }}</td>
           <td class="text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">{{ money(r.debt, r.membership.currency) }}</td>

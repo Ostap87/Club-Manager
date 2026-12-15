@@ -36,7 +36,7 @@ def _freeze(session: Session, f: MembershipFreeze) -> str:
     membership = session.get(Membership, f.membership_id)
     return join(
         athlete_name(session, membership.athlete_id) if membership is not None else "",
-        f"{day(f.start_date)}-{day(f.end_date)}",
+        f"{day(f.start_date)}-{day(f.end_date)}" if f.end_date else day(f.start_date),
         f.reason,
     )
 
