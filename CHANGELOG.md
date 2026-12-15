@@ -133,7 +133,7 @@ All notable changes to Sport Club Manager. The format follows
   `POST /api/v1/admin/trash/{kind}/{id}/restore`. New chapter "Кошик" in the manual.
 - User manual in Ukrainian inside the application ("Довідка", `/help`): what the program
   is and how to start, a chapter with steps, examples and pictures for every section
-  (46 chapters), a search, and the whole manual on one page for printing or saving as PDF
+  (51 chapters), a search, and the whole manual on one page for printing or saving as PDF
   (`/help/print`). Readers get the chapters of their role (administrator, coach, athlete
   or parent) and of the sections they can use; the "?" button of a page opens the chapter
   about that page. Chapters are Markdown files next to the code
