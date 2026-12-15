@@ -124,8 +124,10 @@ def test_connect_read_reply_and_see_it_in_sent(page: Page, mail_server: str) -> 
     page.fill("#f-imap_host", "imap.example.org")
     page.fill("#f-smtp_host", "smtp.example.org")
     page.locator("[data-mailbox-form] button[type=submit]").click()
-    expect(page).to_have_url(re.compile(r"/mail/mailboxes/[0-9A-Z]{26}$"))
+    # One status after the save: "saved, checking", then "saved, the connection works".
+    expect(page).to_have_url(re.compile(r"/mail/mailboxes/[0-9A-Z]{26}\?saved=1$"))
     expect(page.locator("[data-test-status=ok]")).to_be_visible(timeout=15_000)
+    expect(page.locator("#mail-test")).to_contain_text("Збережено. З'єднання працює")
 
     page.goto(f"{base}/mail")
     _wait_for(page, "[data-message]", "Питання щодо тренування")

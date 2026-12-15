@@ -58,14 +58,15 @@
       </div>
       <div>
         <label class="label" for="f-password">{{ _("notifications.mail.password") }}</label>
-        <input class="input" id="f-password" name="password" type="password" maxlength="256" autocomplete="new-password" value="">
+        <input class="input" id="f-password" name="password" type="password" maxlength="256" autocomplete="new-password" spellcheck="false" value="">
         <p class="field-hint">{% if state.has_password %}{{ _("notifications.mail.password_saved", n=state.password_length or 0) }}{% else %}{{ _("notifications.mail.password_hint") }}{% endif %}</p>
-        <p class="field-hint" x-show="preset === 'gmail'">{{ _("notifications.mail.gmail_hint") }}</p>
+        <p class="field-hint" x-show="preset === 'gmail'" data-gmail-password-hint>{{ _("notifications.mail.gmail_hint") }} <a class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" href="/help/club-mail#s2">{{ _("notifications.mail.how_to") }}</a></p>
         {{ field_error(errors, "password") }}
       </div>
       <div>
         <label class="label" for="f-sender">{{ _("notifications.mail.sender_name") }}</label>
         <input class="input" id="f-sender" name="sender_name" type="text" maxlength="120" value="{{ v.sender_name or '' }}">
+        <p class="field-hint">{{ _("notifications.mail.sender_hint") }}</p>
         {{ field_error(errors, "sender_name") }}
       </div>
       <div class="flex justify-end">

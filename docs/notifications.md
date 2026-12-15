@@ -135,7 +135,9 @@ The simplest way: Settings -> "Зв'язок" -> "Пошта клубу". Choose
 fills `smtp.gmail.com`, port 587, STARTTLS), type the club's address, the app password
 and a sender name, save, then "Надіслати пробний лист" (it goes to your own account
 address, set on "Пароль і безпека"). In dry run the page says so and writes to the log.
-The password is never shown again; leave the field empty to keep it. After a restore
+For Gmail the whitespace of a pasted app password is removed and anything that is not
+16 characters is refused at the save (the normal account password would only fail at the
+first letter). The password is never shown again; leave the field empty to keep it. After a restore
 without the original `data/.secret_key` the stored password cannot be read: type it
 again.
 

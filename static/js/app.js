@@ -100,7 +100,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // ---- Password rules: live checklist and show / hide (core/partials/_password.html) ----
+  // ---- Password rules: live checklist (core/partials/_password.html) ------------------
   // The same classes as password_policy_errors() in app/core/auth/passwords.py.
   function checkPasswordRules(box) {
     var input = document.getElementById(box.dataset.pwRules);
@@ -122,17 +122,69 @@ document.addEventListener("DOMContentLoaded", function () {
       if (box.dataset.pwRules === e.target.id) checkPasswordRules(box);
     });
   });
-  document.addEventListener("click", function (e) {
-    var btn = e.target.closest("[data-pw-toggle]");
-    if (!btn) return;
-    var show = btn.getAttribute("aria-pressed") !== "true";
-    btn.dataset.pwToggle.split(" ").forEach(function (id) {
-      var el = document.getElementById(id);
-      if (el) el.type = show ? "text" : "password";
-    });
+
+  // ---- An eye button inside every password field: show / hide what was typed ---------
+  // Added here for every <input type="password"> (also in HTMX swaps); the labels come
+  // from <html data-password-show / data-password-hide>. Opt out with data-no-reveal.
+  var EYE = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z";
+  var EYE_OFF = "M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-2.6 3.2M6.6 6.6C4.1 8.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4.4-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2";
+  function eyeIcon(d) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+    return svg;
+  }
+  function setReveal(btn, input, show) {
+    var root = document.documentElement.dataset;
+    input.type = show ? "text" : "password";
     btn.setAttribute("aria-pressed", show ? "true" : "false");
-    btn.textContent = show ? btn.dataset.hide : btn.dataset.show;
+    btn.setAttribute("aria-label", (show ? root.passwordHide : root.passwordShow) || "");
+    btn.title = btn.getAttribute("aria-label");
+    btn.replaceChildren(eyeIcon(show ? EYE_OFF : EYE));
+  }
+  function addReveal(input) {
+    if (input.dataset.revealReady || input.hasAttribute("data-no-reveal")) return;
+    input.dataset.revealReady = "1";
+    var wrap = document.createElement("span");
+    wrap.className = "pw-reveal";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pw-reveal-btn";
+    btn.setAttribute("data-pw-reveal", "");
+    if (input.id) btn.setAttribute("aria-controls", input.id);
+    setReveal(btn, input, false);
+    wrap.appendChild(btn);
+  }
+  function addReveals(root) {
+    if (root && root.querySelectorAll) root.querySelectorAll("input[type=password]").forEach(addReveal);
+  }
+  document.addEventListener("DOMContentLoaded", function () { addReveals(document); });
+  document.addEventListener("htmx:load", function (e) { addReveals(e.detail && e.detail.elt); });
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-pw-reveal]");
+    if (!btn) return;
+    var input = btn.parentNode.querySelector("input");
+    if (input) setReveal(btn, input, input.type === "password");
   });
+  // Back to a password field before the form is sent, so that the browser treats the
+  // value as a password and does not keep it with ordinary form entries.
+  document.addEventListener("submit", function (e) {
+    e.target.querySelectorAll("[data-pw-reveal][aria-pressed=true]").forEach(function (btn) {
+      var input = btn.parentNode.querySelector("input");
+      if (input) setReveal(btn, input, false);
+    });
+  }, true);
 
   // ---- "Select all / none" for a group of checkboxes: <button data-check-all="name" data-checked="1|0">
   document.addEventListener("click", function (e) {

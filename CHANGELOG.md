@@ -367,6 +367,33 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- UX fixes after the owner's own test:
+  - Every password field has an eye button inside it to show or hide what was typed
+    (`static/js/app.js`, labels from `auth.password.show` / `auth.password.hide`): login,
+    password change, invitation, first-run setup, password reset, both mail pages and the
+    rest. It replaces the "Показати пароль" text switch under the password rules.
+  - The club name (and the logo in the sidebar) at the top left links to the home page.
+  - "Налаштування → Користувачі": one compact card per person with the name and the
+    position ("Головний адміністратор" for the super-admin, else the role); a tap opens
+    login, status, last sign-in and "Відкрити й змінити". No table to scroll sideways on
+    a phone.
+  - "Пошта" → mailbox settings: the fields in the order they are filled in, each with a
+    one-line hint (address, app password with "Як створити →" to the manual, sender
+    name, signature with an example); the login and the servers are hidden for Gmail
+    (the hidden server fields are disabled, so nothing typed there earlier replaces the
+    Gmail servers); the servers block is "Додатково: сервери (для інших поштових служб)".
+  - Mailbox save: one status at the top instead of a "saved" toast next to a failed
+    check: "Збережено. Перевіряємо…", then "Збережено. З'єднання працює" or "Збережено,
+    але перевірка з'єднання не вдалася" with the next step; for Gmail "Gmail не прийняв
+    пароль. Потрібен пароль застосунку Google (16 символів)…" and a link to the steps.
+  - Gmail app passwords (mail module and "Пошта клубу"): whitespace is removed, and a
+    password that is not 16 characters is refused at the save with an explanation (the
+    usual mistake is the normal Gmail password, which Gmail refuses only later).
+  - "Пошта клубу": hints for the address, the app password (with a link to the new
+    manual section) and the sender name.
+  - Manual: "Як створити пароль застосунку Gmail" in the chapters "Пошта" and "Пошта
+    клубу"; the users chapter describes the cards. Pictures `login` and `admin-users`
+    refreshed.
 - The "Інтерфейс" settings (hidden menu entries and blocks) apply to coaches only; the
   club's defaults no longer hide pages of the personal cabinets.
 - `POST /api/v1/changes/{id}/approve` and `/reject` answer 404 instead of 403 for a
@@ -410,6 +437,10 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Two-factor sign-in step on a phone: "Немає доступу до телефону? Використати резервний
+  код" no longer stretches the card past the screen; it wraps inside it.
+- Mailbox check: "Перевірка з'єднання не вдалася" (was the ungrammatical "Перевірка
+  з'єднання — Не вдалося").
 - Uploaded pictures: the 40-megapixel limit is now checked from the file's header,
   before anything is decoded. Pillow only warned between the limit and twice the limit,
   so a PNG of a few hundred kilobytes could take seconds and hundreds of megabytes of

@@ -14,9 +14,17 @@ The module talks to the mail server with the Python standard library (`imaplib`,
 
 "Пошта" → "Підключити скриньку" (`/mail/mailboxes/new`). Choose the provider; the server
 names, ports and security are filled in from the preset. Enter the address and the
-password, save. The application checks the connection in the background (the result is
-shown on the settings page; "Перевірити з'єднання" runs it again) and starts the first
-sync at once.
+password, save. The application checks the connection in the background and starts the
+first sync at once.
+
+The settings page then shows one status at the top (`mail/_test.html`): after a save
+(`?saved=1`, no "saved" toast) "Збережено. Перевіряємо…", then "Збережено. З'єднання
+працює" or "Збережено, але перевірка з'єднання не вдалася" with the reason; for Gmail and
+an authentication error, "Gmail не прийняв пароль…" with a link to the manual section on
+app passwords (`/help/mail#s2`). "Перевірити з'єднання" runs the check again. The login
+and the server fields are shown only where they are needed: the login for "Інший
+сервер", the servers for every provider but Gmail (hidden server fields are disabled, so
+they are not sent).
 
 ### Gmail: an app password, step by step
 
@@ -33,8 +41,11 @@ password**:
    `https://myaccount.google.com/apppasswords`). Google asks you to confirm it is you
    (a prompt on your phone or a passkey) before it shows the page.
 4. Enter a name, for example "Sport Club Manager", and create the password.
-5. Google shows a 16-character password once. Copy it into the "Пароль застосунку"
-   field (spaces do not matter) and save.
+5. Google shows a 16-character password once. Copy it into the "Пароль застосунку від
+   пошти" field (spaces do not matter: whitespace is removed) and save. For the Gmail
+   preset a password of any other length is refused at the save ("Пароль застосунку
+   Google має рівно 16 символів…"): it is the normal account password or a typo, which
+   Gmail would only refuse at the connection check.
 
 Notes:
 

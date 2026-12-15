@@ -70,6 +70,8 @@ MAX_RECIPIENTS = 100
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 ROLE_ORDER = {r.value: i for i, r in enumerate(FolderRole)}
 MOVE_TARGETS = (FolderRole.INBOX.value, FolderRole.ARCHIVE.value, FolderRole.TRASH.value)
+# Google app passwords are 16 characters (shown as four groups of four).
+GMAIL_APP_PASSWORD_LENGTH = 16
 
 
 def _text(raw: Any, limit: int) -> str:
@@ -257,6 +259,13 @@ class MailService:
         elif current is None:
             values["append_sent"] = not preset.saves_sent
         password = str(raw.get("password") or "")
+        if password and provider == "gmail":
+            # Google shows an app password in groups of four: the spaces are not part of it.
+            # It is always 16 characters, so anything else is the normal account password
+            # or a typo, which Gmail would only refuse later, after the save.
+            password = "".join(password.split())
+            if len(password) != GMAIL_APP_PASSWORD_LENGTH:
+                errors["password"] = "mail.error.gmail_app_password"  # noqa: S105 - i18n key
         if password:
             if len(password) > 512:
                 errors["password"] = "mail.error.password"  # noqa: S105 - i18n key

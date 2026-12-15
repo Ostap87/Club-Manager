@@ -23,7 +23,7 @@
                :inputmode="recovery ? 'text' : 'numeric'" inputmode="numeric">
       </div>
       <button type="submit" class="btn btn-primary w-full">{{ _("auth.2fa.verify") }}</button>
-      <button type="button" class="btn btn-ghost w-full text-sm" @click="recovery = !recovery; $nextTick(() => document.getElementById('f-code').focus())">
+      <button type="button" class="btn btn-ghost w-full whitespace-normal text-center text-sm" @click="recovery = !recovery; $nextTick(() => document.getElementById('f-code').focus())">
         <span x-show="!recovery">{{ _("auth.2fa.use_recovery") }}</span><span x-show="recovery" x-cloak>{{ _("auth.2fa.use_app") }}</span>
       </button>
     </form>

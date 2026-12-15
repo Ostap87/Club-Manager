@@ -1,17 +1,35 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-<div data-test-status="{{ mb.test_status or 'none' }}"{% if mb.test_status in ("requested", "running") %} hx-get="/mail/mailboxes/{{ mb.id }}/test" hx-trigger="every 2s" hx-target="#mail-test" hx-swap="innerHTML"{% endif %}>
+{# The one status of the mailbox. Right after a save it starts with "saved", so that a
+   saved form and a failed check never read as two different answers. The link goes to
+   the manual's section about the Gmail app password (the second heading of 30-mail.md). #}
+{% set raw = mb.test_result or "unknown" %}
+{% set head = raw.split("_", 1) %}
+{% set stage = head[0] if head|length == 2 and head[0] in ("imap", "smtp") else "" %}
+{% set reason = head[1] if stage else raw %}
+<div data-test-status="{{ mb.test_status or 'none' }}"{% if mb.test_status in ("requested", "running") %} hx-get="/mail/mailboxes/{{ mb.id }}/test{{ '?saved=1' if just_saved else '' }}" hx-trigger="every 2s" hx-target="#mail-test" hx-swap="innerHTML"{% endif %}>
   {% if mb.test_status in ("requested", "running") %}
-  <p class="text-sm text-ink-600 dark:text-ink-300" role="status">{{ icon("refresh", "size-4 inline animate-spin") }} {{ _("mail.test.running") }}</p>
+  <div class="alert alert-info">{{ icon("refresh", "animate-spin") }}<p>{{ _("mail.test.saved_running") if just_saved else _("mail.test.running") }}</p></div>
   {% else %}
     {% if mb.test_status == "ok" %}
-    <p class="text-sm text-emerald-700 dark:text-emerald-400" role="status">{{ icon("check", "size-4 inline") }} {{ _("mail.test.ok") }}</p>
+    <div class="alert alert-success">{{ icon("check") }}<p>{{ _("mail.test.saved_ok") if just_saved else _("mail.test.ok") }}</p></div>
     {% elif mb.test_status == "error" %}
-    <p class="text-sm text-rose-600 dark:text-rose-400" role="status">{{ icon("alert", "size-4 inline") }} {% set parts = (mb.test_result or "unknown").split("_", 1) %}{{ _("mail.test.failed") }}: {% if parts|length == 2 %}{{ _("mail.test.stage." ~ parts[0]) }} — {{ _("mail.error.code." ~ parts[1]) }}{% else %}{{ _("mail.error.code." ~ parts[0]) }}{% endif %}</p>
+    <div class="alert alert-error" data-test-error="{{ reason }}">{{ icon("alert") }}
+      <div class="min-w-0 space-y-1">
+        <p class="font-semibold">{{ _("mail.test.saved_failed") if just_saved else _("mail.test.failed") }}</p>
+        {% if reason == "auth" and mb.provider == "gmail" %}
+        <p>{{ _("mail.test.gmail_auth") }} <a class="font-medium underline underline-offset-4" href="/help/mail#s2" data-gmail-help>{{ _("mail.test.how_to") }}</a></p>
+        {% elif reason == "auth" %}
+        <p>{{ _("mail.test.auth") }}</p>
+        {% else %}
+        <p>{% if stage %}{{ _("mail.test.stage." ~ stage) }}: {% endif %}{{ _("mail.error.code." ~ reason) }}.</p>
+        {% endif %}
+      </div>
+    </div>
     {% else %}
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.test.hint") }}</p>
     {% endif %}
-  <form method="post" action="/mail/mailboxes/{{ mb.id }}/test" hx-post="/mail/mailboxes/{{ mb.id }}/test" hx-target="#mail-test" hx-swap="innerHTML" class="mt-2">
+  <form method="post" action="/mail/mailboxes/{{ mb.id }}/test" hx-post="/mail/mailboxes/{{ mb.id }}/test" hx-target="#mail-test" hx-swap="innerHTML" class="mt-3">
     {{ csrf() }}
     <button class="btn btn-secondary btn-sm" type="submit" data-test-connection>{{ icon("refresh", "size-4") }}{{ _("mail.test.submit") }}</button>
   </form>
