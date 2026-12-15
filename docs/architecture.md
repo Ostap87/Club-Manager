@@ -389,11 +389,16 @@ this directory. See [deployment.md](deployment.md) and
 
 ## Phase 2 extension points
 
+Designed for, not built yet:
+
 | Feature | What already exists |
 | --- | --- |
-| Athlete self-service | the personal cabinet (module `portal`, below) shows the own data; edits of the name and contacts are change requests, decided by a coach or an administrator. |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
-| More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code. An onboarding UI only needs to create the `club` row and its first admin. |
-| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; set `SCM_DATABASE_URL`. Backups then use `pg_dump`. |
-| S3-compatible storage | implement the `Storage` protocol and select it in `configure_storage`. |
-| Phone UI | HTMX partials, the JSON API and Tailwind responsive utilities; the attendance screen already uses large tap targets. A phone layout is new templates over the same services. |
+| More clubs | every table has `club_id`; module toggles are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
+| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
+| S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |
+
+Built since this list was first written: athlete self-service is the personal cabinet
+(module `portal`, "Accounts of athletes and parents" above, with the messages, the edits
+through change requests and the reminders), and the phone UI is the same templates made
+responsive plus the PWA ("Installed on a phone" above), not a second set of templates.

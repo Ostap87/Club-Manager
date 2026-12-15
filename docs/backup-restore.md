@@ -65,14 +65,14 @@ disk work too. See [deployment.md](deployment.md).
 ## Who can see backups
 
 A backup contains the whole instance: every club and all personal documents. The
-Backups tab, the API, downloads and the dashboard widget are therefore available to the
+"Резервні копії" tab, the API, downloads and the dashboard widget are therefore available to the
 **super-admin only** (the first administrator created with `create-admin`). Club admins
 and coaches get 403 and do not see the tab. The CLI is available to whoever has shell
 access to the host.
 
 ## Manual backup
 
-- **Web:** Settings -> Backups -> "Create backup now". The same page lists all
+- **Web:** Settings → Система → "Резервні копії" → "Створити копію зараз". The same page lists all
   backups with a download link.
 - **API:** `POST /api/v1/admin/backups` (super-admin session + CSRF header);
   `GET /api/v1/admin/backups` returns the status and the list;

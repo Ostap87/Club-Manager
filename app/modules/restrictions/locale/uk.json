@@ -27,7 +27,7 @@
   "restrictions.close": "Повернувся до тренувань",
   "restrictions.close_confirm": "Зняти обмеження сьогоднішньою датою?",
   "restrictions.reopen": "Скасувати повернення",
-  "restrictions.delete_confirm": "Видалити цей запис? Відновити його можна з кошика в адмініструванні.",
+  "restrictions.delete_confirm": "Видалити цей запис? Відновити його можна з кошика в налаштуваннях.",
 
   "restrictions.flash.saved": "Збережено",
   "restrictions.flash.deleted": "Запис видалено",

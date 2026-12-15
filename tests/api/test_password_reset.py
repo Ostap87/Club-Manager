@@ -421,7 +421,7 @@ def test_the_normal_gmail_password_is_refused_at_once(admin_client: TestClient) 
 
 def test_club_mail_help_link_points_at_the_app_password_section(admin_client: TestClient) -> None:
     html = admin_client.get("/help/club-mail").text
-    assert '<h2 id="s2">Як створити пароль застосунку Gmail</h2>' in html
+    assert '<h2 id="s2">Як створити пароль додатка Gmail</h2>' in html
 
 
 def test_coach_cannot_open_the_mail_settings(

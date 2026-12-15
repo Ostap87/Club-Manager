@@ -15,8 +15,14 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 [data exchange](docs/exchange.md) · [competition teams](docs/teams.md) ·
 [notifications](docs/notifications.md) · [Telegram](docs/telegram.md) ·
 [mail](docs/mail.md) · [contacts](docs/helpers.md) ·
-[interface settings](docs/interface.md) · [release checklist](docs/release-checklist.md) ·
-[changelog](CHANGELOG.md).
+[interface settings](docs/interface.md) · [writing the user manual](docs/manual.md) ·
+[release checklist](docs/release-checklist.md) · [changelog](CHANGELOG.md).
+
+**Where the project is going.** This file describes what the application does today. What
+the club's owner asked for next is in
+[docs/development/REQUIREMENTS.md](docs/development/REQUIREMENTS.md) (in Ukrainian);
+[docs/development/STATE.md](docs/development/STATE.md) says, requirement by requirement,
+what of it exists already, what is missing and in which order it is being built.
 
 ## Features
 
@@ -89,7 +95,9 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 - **Personal cabinet:** an athlete from 15, or a parent of a minor, gets an account by
   an invitation and sees their own data only: trainings and the plan of the week,
   attendance, membership, belts, tournaments, medical certificate, insurance. They can
-  ask to change their name and contacts; a coach or an administrator confirms.
+  ask to change their name and contacts; a coach or an administrator confirms. The
+  club's reminders reach the cabinet, and Telegram or e-mail when the person switches
+  them on there.
 - **Messages:** a thread between the club and each personal cabinet (a parent writes,
   the coaches of that athlete answer) and announcements for a training group, a member
   club or everybody.
@@ -113,7 +121,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   a layout for a narrow screen: a bar at the bottom, finger-sized controls, folded
   filters. See [On a phone](#on-a-phone).
 
-Planned: Phase 2 (see [Phase 2](#phase-2-extension-points)).
+Not built yet: see [Phase 2](#phase-2-extension-points) and the
+[state of the requirements](docs/development/STATE.md).
 
 ## Quick start (no Docker)
 
@@ -194,10 +203,37 @@ docker compose up -d
 docker compose logs app | grep "setup code"   # then open /setup in the browser
 ```
 
+## Configuration
+
+Everything is set by environment variables with the `SCM_` prefix: in a `.env` file next
+to `docker-compose.yml` (or in the directory the application is started from), or in the
+environment itself. [.env.example](.env.example) lists the variables an installation
+normally sets, each with a comment; a commented line there shows an example value, not
+always the default. Nothing has to be changed for a first start. The ones most often
+touched:
+
+| Variable | Default | What it is for |
+| --- | --- | --- |
+| `SCM_ENV` | `prod` | `dev`, `test` or `prod`; `prod` marks the session cookies `Secure` |
+| `SCM_DATA_DIR` | `data` | the one directory with the database, uploads, backups and the generated secret key (`/data` inside the Docker image) |
+| `SCM_COOKIE_SECURE` | follows `SCM_ENV` | `false` only for plain HTTP on a trusted local network, otherwise nobody can sign in there |
+| `SCM_PUBLIC_URL` | unset | the address other people open the application at: used in invitation links, required for the password reset by e-mail |
+| `SCM_TIMEZONE` | `Europe/Kyiv` | the clock of the scheduled jobs (backups, reminders, daily checks) |
+| `SCM_BACKUP_ENABLED`, `SCM_BACKUP_CRON_HOUR`, `SCM_BACKUP_RETENTION_COUNT` | `true`, `3`, `14` | the nightly backup and how many of them are kept |
+| `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | administrators must set up two-factor authentication after signing in |
+| `SCM_MODULES` | every shipped module | the installed modules; one left out has no routes, menu or API at all |
+| `SCM_NOTIFY_TELEGRAM_BOT_TOKEN`, `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` | unset | the Telegram bot of the reminders and of the "Telegram" section |
+| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> "Пошта клубу" instead |
+| `SCM_CLOUD_GOOGLE_CLIENT_ID`, `SCM_CLOUD_GOOGLE_CLIENT_SECRET` | unset | the OAuth client for the copies in Google Drive |
+
+What a club changes in everyday work (modules per club and role, permissions, the
+interface, reminder rules, the club's mail, the second copy of the data) is set in the
+application, behind the gear, not in the environment.
+
 ## Backups
 
 Daily automatic backup of `data/` (SQLite snapshot + uploads) into `data/backups/`,
-manual backups from Settings -> Backups or `python -m app.cli backup create`,
+manual backups from Settings → Система → "Резервні копії" or `python -m app.cli backup create`,
 and restore with `python -m app.cli backup restore <zip> --yes`. See
 [docs/backup-restore.md](docs/backup-restore.md).
 
@@ -697,8 +733,8 @@ family's athlete, an athlete whose link ended or who grew out of a parent's acce
 cannot be chosen, and their requests leave the list (they stay with the staff and no
 longer count against the account). The pages are gone when the shop is switched
 off for the role or the cabinets are off; the staff's shop pages stay closed to the
-cabinet. A notice to the staff about a new request is a follow-up (it goes through the
-notifications module once its cabinet part is in). API: `/api/v1/my/shop/items`,
+cabinet. A notice to the staff about a new request is not built yet: the event
+`OrderRequested` is published, and nothing sends a notification on it. API: `/api/v1/my/shop/items`,
 `/api/v1/my/shop/items/{id}`, `/api/v1/my/shop/orders` (GET, POST),
 `/api/v1/my/shop/orders/{id}/cancel` (POST).
 
@@ -706,9 +742,9 @@ notifications module once its cabinet part is in). API: `/api/v1/my/shop/items`,
 
 An athlete or a parent gets an account of their own and sees the athlete's data, nothing
 else of the club. The account has the role "Спортсмен або батьки": it has no permissions
-at all and can open only the cabinet (`/my`), the club page, its own password and
-two-step sign-in. Every other page and API route answers 403 for this role, whatever
-the route itself checks.
+at all and can open only the cabinet (`/my` and the pages under it), the club page, the
+manual, its own password and two-step sign-in. Every other page and API route answers
+403 for this role, whatever the route itself checks.
 
 Who can have the cabinet of an athlete:
 
@@ -948,7 +984,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run pytest                              # unit + API tests
 uv run playwright install chromium         # once
-uv run pytest -m e2e tests/e2e             # browser smoke tests (login, 2FA, athlete, result, import)
+uv run pytest -m e2e tests/e2e             # browser tests (sign-in, 2FA, password reset, athletes, attendance, a phone, mail, Telegram, the manual)
 python scripts/tailwind.py watch
 ```
 
@@ -956,27 +992,41 @@ python scripts/tailwind.py watch
 
 Designed for, not built yet (details in [architecture.md](docs/architecture.md#phase-2-extension-points)):
 
-- **Athlete self-service:** the [personal cabinet](#personal-cabinet) shows the own data
-  and sends edits of the name and contacts through the change-request flow, and has
-  [messages](#messages) with the club and [reminders](#reminders-in-the-cabinet). Still
-  to come: a phone layout.
 - **Telegram surveys:** reminders, conversations, posts and group commands already work
   (see [Telegram](#telegram)); a bot that collects answers (surveys, attendance
   confirmations) can use `/api/v1` and send edits through the change-request flow.
 - **More clubs:** every table has `club_id` and module toggles are per club, so a new
-  club is data; an onboarding UI only creates the club and its first admin.
-- **PostgreSQL / S3:** set `SCM_DATABASE_URL`; implement the `Storage` interface for S3.
-- **Phone UI:** the JSON API and HTMX partials allow phone-specific templates over the
-  same services.
+  club is data. Today it is added from a terminal (`python -m app.cli create-club --name
+  NAME`, then `create-admin --club SLUG`); there is no page for it, and an onboarding UI
+  only has to create the club and its first admin.
+- **PostgreSQL:** the models and migrations are written to be portable and
+  `SCM_DATABASE_URL` chooses the database, but only SQLite is shipped and tested: the
+  PostgreSQL driver is not among the dependencies, and the built-in backups work for
+  SQLite only (with PostgreSQL use `pg_dump`).
+- **S3-compatible storage:** files go through the `Storage` interface
+  (`app/core/storage`); only the local disk implements it.
+
+Two items of the earlier list are built: the [personal cabinet](#personal-cabinet) (own
+data, edits through change requests, [messages](#messages),
+[reminders](#reminders-in-the-cabinet), [video lessons](#video-lessons), the
+[shop](#the-shop-in-the-personal-cabinet)) and the [phone layout](#on-a-phone) with the
+icon on the home screen. What the owner asked for and is still missing is tracked in
+[docs/development/STATE.md](docs/development/STATE.md).
 
 ## Layout
 
 ```
-app/core/        framework: config, db, auth, rbac, audit, events, i18n, module registry, admin
-app/modules/     pluggable feature modules (each: models, service, router, templates, locale, migrations)
+app/core/        framework: config, db, auth, rbac, audit, events, i18n, module registry, admin,
+                 first-run setup, backups, the user manual
+app/modules/     pluggable feature modules (each: models, service, router, templates, locale,
+                 migrations, manual chapters in help/)
 locale/          core UI strings (Ukrainian); modules ship their own locale/ folders
 migrations/      Alembic (core branch; modules add their own version dirs)
-static/          CSS source/build, JS, vendored htmx/Alpine/Swagger, fonts
+static/          CSS source/build, JS, vendored htmx/Alpine/Swagger, fonts, pictures of the manual
+scripts/         Tailwind build, pictures of the manual, application icons
+deploy/          Caddyfile, container entrypoint, Windows scripts
+docs/            documentation for those who install, run and develop the application
+tests/           unit, API and browser (e2e) tests
 data/            ALL runtime state (DB, uploads, backups) — the only thing to back up / move
 ```
 

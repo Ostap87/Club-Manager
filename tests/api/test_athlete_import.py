@@ -92,6 +92,29 @@ def test_export_round_trip_and_duplicates(admin_client: TestClient) -> None:
     )
 
 
+def test_old_and_new_header_of_the_address_column(admin_client: TestClient) -> None:
+    """The column was "Email" before the label became «Електронна пошта»: a file exported
+    then still brings the address, and so does one exported now."""
+    files = {
+        "Email": ("Старенко", "old@example.com"),
+        "E-mail": ("Дефісенко", "hyphen@example.com"),
+        "Електронна пошта": ("Новенко", "new@example.com"),
+    }
+    for header, (last_name, address) in files.items():
+        data = _csv(
+            f"Прізвище;Ім'я;Дата народження;{header}",
+            f"{last_name};Олег;02.02.1990;{address}",
+        )
+        body = _import(admin_client, data, dry_run="false")
+        assert {c["header"]: c["field"] for c in body["columns"]}[header] == "email", header
+        assert body["summary"]["create"] == 1, body
+        athlete = admin_client.get(f"/api/v1/athletes/{body['rows'][0]['athlete_id']}").json()
+        assert athlete["email"] == address, header
+    # What the export writes today is read back as the same column.
+    export = admin_client.get("/athletes/export.csv").content.decode("utf-8-sig")
+    assert "Електронна пошта" in export.splitlines()[0].split(";")
+
+
 def test_minor_needs_emergency_contact(admin_client: TestClient) -> None:
     data = _csv(
         "last_name;first_name;birth_date;emergency_name;emergency_phone",

@@ -41,7 +41,7 @@
           {% set tg_off = not pref.telegram_chat_id %}
           <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if tg_off }}"><input type="checkbox" class="checkbox" name="channels" value="telegram"{% if "telegram" in v.channels %} checked{% endif %}{% if tg_off %} disabled{% endif %}>{{ icon("send", "size-4") }}{{ _("notifications.channel.telegram") }}</label>
           {% set mail_off = not address %}
-          <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if mail_off }}"><input type="checkbox" class="checkbox" name="channels" value="email"{% if "email" in v.channels %} checked{% endif %}{% if mail_off %} disabled{% endif %}>{{ icon("mail", "size-4") }}{{ _("notifications.channel.email") }}{% if address %} <span class="text-ink-500 dark:text-ink-400">({{ address }})</span>{% endif %}</label>
+          <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if mail_off }}"><input type="checkbox" class="checkbox" name="channels" value="email"{% if "email" in v.channels %} checked{% endif %}{% if mail_off %} disabled{% endif %}>{{ icon("mail", "size-4") }}{{ _("notifications.channel.email") }}{% if address %} <span class="min-w-0 break-all text-ink-500 dark:text-ink-400">({{ address }})</span>{% endif %}</label>
         </div>
         <p class="field-hint">{{ _("notifications.my.channels_hint") }}{% if quiet %} <span data-quiet>{{ _("notifications.my.quiet_hint", start=quiet[0], end=quiet[1]) }}</span>{% endif %} {{ _("notifications.my.cap_hint", n=daily_cap) }}</p>
         {% if not address %}<p class="field-hint">{{ _("notifications.my.no_address") }} <a class="link" href="/account/password">{{ _("notifications.my.set_address") }}</a></p>{% endif %}

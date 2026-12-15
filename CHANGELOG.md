@@ -367,6 +367,26 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- One Ukrainian word for one thing in the interface and the manual (requirement 2.6):
+  "Резервні копії" (the settings tab was "Бекапи"), "Електронна пошта" (was "Email",
+  "E-mail", "e-mail"), "програма" for the application itself (was also "застосунок",
+  "система"), "обліковий запис", "сеанс", "типово", "блок" of the home page,
+  "Двофакторна автентифікація", "Клуб" for a club of the installation (was also "Клуб /
+  філія", "Клуб членства"); a deleted record is restored "з кошика в налаштуваннях". What
+  the application writes by itself is a "сповіщення" ("Тестове сповіщення"). Keys of the
+  locale files are unchanged.
+  - Gmail set-up uses Google's own names: "Паролі додатків" and "двохетапна перевірка";
+    the field is "Пароль додатка від пошти". Shorter labels: "Адреса скриньки", "Адреса
+    електронної пошти клубу", "Клуб, якщо у файлі не вказано" in the athlete import.
+  - The column "Email" of athlete reports and of the contacts CSV is now "Електронна
+    пошта"; the athlete import accepts files with either header.
+  - In the cabinet's "Сповіщення" a long address next to the mail channel wraps instead
+    of running past the card on a phone.
+  - `docs/manual.md` has a glossary of interface terms; `tests/unit/test_terms.py` fails
+    when a phrase it bans appears in a locale value or a manual chapter.
+  - README: a paragraph on where the project is going, a "Configuration" section, and
+    the list of what is not built yet brought up to date; `docs/architecture.md`
+    likewise.
 - UX fixes after the owner's own test:
   - Every password field has an eye button inside it to show or hide what was typed
     (`static/js/app.js`, labels from `auth.password.show` / `auth.password.hide`): login,

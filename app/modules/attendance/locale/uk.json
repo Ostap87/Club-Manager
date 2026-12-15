@@ -30,7 +30,7 @@
   "attendance.mark.no_athletes": "У цьому клубі немає активних спортсменів цієї дисципліни.",
   "attendance.mark.pick_club": "Оберіть клуб, щоб побачити список спортсменів.",
   "attendance.mark.no_clubs": "Вам не призначено жодного клубу. Зверніться до адміністратора.",
-  "attendance.mark.keys": "Клавіші: ↑ ↓ — рядок, пробіл — присутність, E — поважна причина.",
+  "attendance.mark.keys": "Клавіші: ↑ ↓ — рядок, пробіл — присутній, E — поважна причина.",
 
   "attendance.sessions.title": "Історія тренувань",
   "attendance.sessions.mark": "Відмітити",
@@ -45,7 +45,7 @@
   "attendance.session.no_marks": "Відміток немає.",
   "attendance.session.info": "Тренування",
   "attendance.session.danger": "Небезпечна зона",
-  "attendance.session.delete_confirm": "Видалити це тренування? Відновити його можна з кошика в адмініструванні.",
+  "attendance.session.delete_confirm": "Видалити це тренування? Відновити його можна з кошика в налаштуваннях.",
 
   "attendance.profile.title": "Відвідуваність",
   "attendance.profile.present": "Відвідав",
@@ -53,7 +53,7 @@
   "attendance.profile.last_visit": "Останній візит",
   "attendance.profile.period_hint": "За останні 3 місяці: {total} тренувань з відміткою, поважних причин: {excused}.",
   "attendance.profile.recent": "Останні тренування",
-  "attendance.profile.chart_label": "Відвідування за місяцями",
+  "attendance.profile.chart_label": "Відвідуваність за місяцями",
   "attendance.profile.empty": "За останні 3 місяці відміток немає.",
 
   "attendance.widget.title": "Відвідуваність",

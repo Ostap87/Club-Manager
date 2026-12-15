@@ -103,7 +103,7 @@
   "telegram_hub.chat.all.coach": "Усі тренери",
   "telegram_hub.chat.team": "Команда цієї групи",
   "telegram_hub.chat.store_messages": "Зберігати повідомлення групи",
-  "telegram_hub.chat.store_hint": "Вимкнено за замовчуванням. Увімкніть лише якщо учасники групи знають, що клуб зберігає листування.",
+  "telegram_hub.chat.store_hint": "Типово вимкнено. Увімкніть лише якщо учасники групи знають, що клуб зберігає листування.",
   "telegram_hub.chat.remove": "Прибрати чат",
   "telegram_hub.chat.remove_confirm": "Прибрати чат із клубу? Заплановані публікації буде скасовано. Бот залишиться в чаті, доки його не видалять у Telegram.",
 
@@ -210,7 +210,7 @@
   "telegram_hub.recipient_status.error": "Не доставлено",
   "telegram_hub.recipient_status.skipped": "Відписався",
   "telegram_hub.recipient_status.cancelled": "Скасовано",
-  "telegram_hub.selection.member_club": "Клуб членства",
+  "telegram_hub.selection.member_club": "Клуб",
   "telegram_hub.selection.discipline": "Дисципліна",
   "telegram_hub.selection.team": "Команда",
   "telegram_hub.selection.helpers": "Список контактів",
