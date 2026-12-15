@@ -34,7 +34,7 @@ from app.core.ui import blocked_request
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped, search
 from app.modules.athletes.service import MemberClubService
-from app.modules.messages.events import MessageSent
+from app.modules.messages.events import AnnouncementPublished, MessageSent
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
 
 MODULE = "messages"
@@ -428,6 +428,12 @@ class MessageService:
             )
         )
         self.session.flush()
+        bus.publish(
+            self.session,
+            AnnouncementPublished(
+                club_id=self.ctx.club_id, actor_id=self.ctx.actor.user_id, announcement_id=news.id
+            ),
+        )
         return news
 
     def _addressable(self) -> ColumnElement[bool] | None:

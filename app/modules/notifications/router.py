@@ -7,6 +7,7 @@ Web requests never send anything: they only queue deliveries; the dispatch job s
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -20,6 +21,9 @@ from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.notifications.cabinet import RULE_KINDS as CABINET_KINDS
+from app.modules.notifications.cabinet import cabinets_ready
+from app.modules.notifications.cabinet import reach_today as cabinet_reach
 from app.modules.notifications.mail_settings import api as club_mail_api
 from app.modules.notifications.mail_settings import web as club_mail_web
 from app.modules.notifications.models import (
@@ -185,6 +189,7 @@ def _rule_form(
                 "destination_ids": rule.destination_ids or [],
                 "user_ids": rule.user_ids or [],
                 "emails": "\n".join(rule.emails or []),
+                "to_cabinets": rule.to_cabinets,
             }
             if rule is not None
             else {
@@ -208,12 +213,16 @@ def _rule_form(
         destinations=svc.destinations(),
         users=svc.users(),
         is_admin=svc.is_admin,
+        cabinet_kinds=CABINET_KINDS,
+        cabinets=cabinets_ready(svc.session, svc.ctx.club_id),
+        reach=cabinet_reach(svc.session, rule, date.today()) if rule is not None else None,
     )
 
 
 def _rule_values(form: FormData) -> dict[str, Any]:
     values = _form_values(form, ("destination_ids", "user_ids"))
     values["enabled"] = form.get("enabled") == "true"
+    values["to_cabinets"] = form.get("to_cabinets") == "true"
     return values
 
 

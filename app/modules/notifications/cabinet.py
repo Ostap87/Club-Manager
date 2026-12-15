@@ -1,0 +1,582 @@
+"""Notices for the personal cabinets: the athlete from 15 and the parents.
+
+The access rule: an account is told only about the athletes it owns today (a live
+:class:`~app.modules.portal.models.PortalLink` that is valid on the day of sending, see
+:func:`app.modules.portal.service.link_valid`), never about another athlete, the staff's
+notes or other people's names. It is applied when a notice is queued and again right
+before it is sent (:func:`still_allowed`): the link may have ended, the child may have
+turned 18, the account may be deactivated, or the module may be off for the role.
+
+Channels: in the application always; Telegram and e-mail only after the person switched
+them on in "Сповіщення" (``/my/notifications``). E-mail goes to the account's own address
+(B24). Quiet hours and a daily cap apply to Telegram and e-mail (settings
+``SCM_NOTIFY_QUIET_FROM`` / ``_UNTIL`` and ``SCM_NOTIFY_CABINET_DAILY_CAP``); over the cap
+a notice stays in the application only.
+
+A self account of a 15-17-year-old gets the same notices as a parent, except the debt of
+a membership: money is the parents' business.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.db import utcnow
+from app.core.models import ChangeRequest, Role, User, UserClub
+from app.core.modules.registry import ModuleAccess, registry
+from app.modules.athletes.domain import age_on
+from app.modules.athletes.models import Athlete
+from app.modules.notifications.messages import render
+from app.modules.notifications.models import (
+    Channel,
+    Delivery,
+    DeliveryStatus,
+    NotificationPref,
+    ReminderRule,
+    RuleKind,
+)
+from app.modules.notifications.rules import Item, _athletes, due_items, source_available
+
+log = logging.getLogger("scm.notifications")
+
+MODULE = "notifications"
+PORTAL = "portal"
+PREFIX = "my."  # Delivery.kind of a cabinet notice: "my.<kind>"
+ADULT_AGE = 18
+BATCH = 100  # commit every this many queued notices (an announcement to everybody)
+
+# Rule kinds a rule may also send to the cabinets.
+RULE_KINDS: tuple[str, ...] = (
+    RuleKind.MEMBERSHIP_EXPIRING.value,
+    RuleKind.MEMBERSHIP_DEBT.value,
+    RuleKind.MEDICAL_EXPIRING.value,
+    RuleKind.INSURANCE_EXPIRING.value,
+    RuleKind.TOURNAMENT_UPCOMING.value,
+    RuleKind.CUSTOM.value,
+)
+CLUB_REPLY = "club_reply"
+ANNOUNCEMENT = "announcement"
+CHANGE_DECIDED = "change_decided"
+EVENT_KINDS: tuple[str, ...] = (CLUB_REPLY, ANNOUNCEMENT, CHANGE_DECIDED)
+# What a cabinet account may choose on its settings page (all on by default).
+KINDS: tuple[str, ...] = RULE_KINDS + EVENT_KINDS
+PARENTS_ONLY = frozenset({RuleKind.MEMBERSHIP_DEBT.value})
+REPLY_WINDOW_MINUTES = 10
+
+
+# ---- is it on -----------------------------------------------------------------------------
+
+
+def cabinets_ready(session: Session, club_id: str) -> bool:
+    """The cabinets are open and this module is on for them."""
+    if PORTAL not in registry:
+        return False
+    access = ModuleAccess(session, club_id)
+    return access.is_enabled(PORTAL, Role.ATHLETE) and access.is_enabled(MODULE, Role.ATHLETE)
+
+
+# ---- who owns an athlete today ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Owner:
+    """An account that may be told about ``athlete`` today."""
+
+    user_id: str
+    relation: str  # self | parent
+    athlete: Athlete
+    athletes_owned: int  # how many athletes the account has (the name is shown when > 1)
+
+    def may_hear(self, kind: str, today: date) -> bool:
+        if kind in PARENTS_ONLY and self.relation == "self":
+            return age_on(self.athlete.birth_date, today) >= ADULT_AGE
+        return True
+
+
+def _live_links(session: Session, club_id: str) -> Any:
+    from app.modules.portal.models import PortalLink
+
+    return (
+        select(PortalLink, Athlete)
+        .join(Athlete, Athlete.id == PortalLink.athlete_id)
+        .join(User, User.id == PortalLink.user_id)
+        .join(UserClub, (UserClub.user_id == User.id) & (UserClub.club_id == club_id))
+        .where(
+            PortalLink.club_id == club_id,
+            PortalLink.deleted_at.is_(None),
+            PortalLink.ended_at.is_(None),
+            Athlete.club_id == club_id,
+            Athlete.deleted_at.is_(None),
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+            UserClub.role == Role.ATHLETE.value,
+        )
+    )
+
+
+def owners_of(
+    session: Session, club_id: str, athlete_ids: Iterable[str], today: date
+) -> dict[str, list[Owner]]:
+    """Athlete id -> the accounts that own the athlete today."""
+    from app.modules.portal.models import PortalLink
+    from app.modules.portal.service import link_valid
+
+    ids = list(dict.fromkeys(athlete_ids))
+    if not ids:
+        return {}
+    rows = [
+        (link, a)
+        for link, a in session.execute(
+            _live_links(session, club_id).where(PortalLink.athlete_id.in_(ids))
+        ).all()
+        if link_valid(link, a, today)
+    ]
+    users = {link.user_id for link, _ in rows}
+    counts = _owned_counts(session, club_id, users, today)
+    out: dict[str, list[Owner]] = {}
+    for link, a in rows:
+        out.setdefault(a.id, []).append(
+            Owner(link.user_id, link.relation, a, counts.get(link.user_id, 1))
+        )
+    return out
+
+
+def _owned_counts(
+    session: Session, club_id: str, user_ids: set[str], today: date
+) -> dict[str, int]:
+    from app.modules.portal.models import PortalLink
+    from app.modules.portal.service import link_valid
+
+    if not user_ids:
+        return {}
+    counts: dict[str, int] = {}
+    for link, a in session.execute(
+        _live_links(session, club_id).where(PortalLink.user_id.in_(user_ids))
+    ).all():
+        if link_valid(link, a, today):
+            counts[link.user_id] = counts.get(link.user_id, 0) + 1
+    return counts
+
+
+def owner(
+    session: Session, club_id: str, user_id: str, athlete_id: str, today: date
+) -> Owner | None:
+    """The account's ownership of the athlete today, or None."""
+    return next(
+        (
+            o
+            for o in owners_of(session, club_id, [athlete_id], today).get(athlete_id, [])
+            if o.user_id == user_id
+        ),
+        None,
+    )
+
+
+# ---- channels, consent and the cap ----------------------------------------------------------
+
+
+def pref_of(session: Session, user_id: str) -> NotificationPref | None:
+    return session.scalar(select(NotificationPref).where(NotificationPref.user_id == user_id))
+
+
+def wants(pref: NotificationPref | None, kind: str) -> bool:
+    return pref is None or not pref.kinds or kind in pref.kinds
+
+
+def channels_of(
+    session: Session, user_id: str, pref: NotificationPref | None
+) -> list[tuple[str, str]]:
+    """(channel, address): the application always; Telegram and e-mail only when the
+    person switched them on (and, for Telegram, linked a chat; for e-mail, the account
+    has an address)."""
+    out = [(Channel.IN_APP.value, user_id)]
+    chosen = set(pref.channels or []) if pref is not None else set()
+    if Channel.TELEGRAM.value in chosen and pref is not None and pref.telegram_chat_id:
+        out.append((Channel.TELEGRAM.value, pref.telegram_chat_id))
+    if Channel.EMAIL.value in chosen:
+        user = session.get(User, user_id)
+        if user is not None and user.email:
+            out.append((Channel.EMAIL.value, user.email))
+    return out
+
+
+def _day_start(now: datetime, timezone: str) -> datetime:
+    local = now.astimezone(ZoneInfo(timezone))
+    start = datetime.combine(local.date(), time(0, 0), tzinfo=ZoneInfo(timezone))
+    return start.astimezone(UTC)
+
+
+def over_cap(
+    session: Session, user_id: str, channel: str, cap: int, now: datetime, timezone: str
+) -> bool:
+    """The account already got ``cap`` cabinet notices on this channel today."""
+    if channel == Channel.IN_APP.value:
+        return False
+    count = session.scalar(
+        select(func.count(Delivery.id)).where(
+            Delivery.recipient_user_id == user_id,
+            Delivery.channel == channel,
+            Delivery.athlete_id.is_not(None),
+            Delivery.status != DeliveryStatus.CANCELLED.value,
+            Delivery.created_at >= _day_start(now, timezone),
+        )
+    )
+    return int(count or 0) >= cap
+
+
+def _hhmm(value: str) -> time:
+    hours, _, minutes = value.partition(":")
+    return time(int(hours), int(minutes))
+
+
+def quiet_until(now: datetime, timezone: str, start: str, end: str) -> datetime | None:
+    """When the quiet hours end, if ``now`` falls inside them (club time); else None."""
+    zone = ZoneInfo(timezone)
+    local = now.astimezone(zone)
+    begin, finish = _hhmm(start), _hhmm(end)
+    if begin == finish:
+        return None
+    t = local.time()
+    inside = (begin <= t or t < finish) if begin > finish else (begin <= t < finish)
+    if not inside:
+        return None
+    day = local.date() if t < finish else local.date() + timedelta(days=1)
+    return datetime.combine(day, finish, tzinfo=zone).astimezone(UTC)
+
+
+# ---- queueing -------------------------------------------------------------------------------
+
+
+@dataclass
+class Notice:
+    """One notice about one athlete for its owners."""
+
+    kind: str  # a cabinet kind (KINDS)
+    athlete_id: str
+    key: tuple[object, ...]  # dedup parts, without the account and the channel
+    context: dict[str, Any]
+    path: str
+    rule_id: str | None = None
+
+
+class Queuer:
+    """Queues cabinet notices with the consent, the cap and the dedup key applied."""
+
+    def __init__(self, session: Session, club_id: str, today: date, *, cap: int, timezone: str):
+        from app.modules.notifications import delivery
+
+        self.session = session
+        self.club_id = club_id
+        self.today = today
+        self.cap = cap
+        self.timezone = timezone
+        self.now = utcnow()
+        self._delivery = delivery
+        self._prefs: dict[str, NotificationPref | None] = {}
+        self.queued = 0
+        self.over_cap = 0
+
+    def _pref(self, user_id: str) -> NotificationPref | None:
+        if user_id not in self._prefs:
+            self._prefs[user_id] = pref_of(self.session, user_id)
+        return self._prefs[user_id]
+
+    def add(self, notice: Notice, owners: Iterable[Owner]) -> int:
+        d = self._delivery
+        n = 0
+        for o in owners:
+            if not o.may_hear(notice.kind, self.today):
+                continue
+            pref = self._pref(o.user_id)
+            if not wants(pref, notice.kind):
+                continue
+            who = o.athlete.first_name if o.athletes_owned > 1 else ""
+            rendered = render(f"my_{notice.kind}", who=who, **notice.context)
+            for channel, address in channels_of(self.session, o.user_id, pref):
+                if over_cap(self.session, o.user_id, channel, self.cap, self.now, self.timezone):
+                    self.over_cap += 1  # it stays in the application only
+                    continue
+                recipient = d.Recipient(channel, address, user_id=o.user_id, role=Role.ATHLETE)
+                delivery = d.queue(
+                    self.session,
+                    club_id=self.club_id,
+                    kind=PREFIX + notice.kind,
+                    recipient=recipient,
+                    rendered=rendered,
+                    key=d.dedup_key(PREFIX, *notice.key, notice.athlete_id, channel, o.user_id),
+                    rule_id=notice.rule_id,
+                    path=notice.path,
+                )
+                if delivery is not None:
+                    delivery.athlete_id = notice.athlete_id
+                    n += 1
+                    self.queued += 1
+                    if self.queued % BATCH == 0:
+                        self.session.commit()
+        return n
+
+
+# ---- rule-driven ----------------------------------------------------------------------------
+
+
+def _tournament_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+    """One item per athlete entered for a tournament that starts on the rule's day."""
+    from app.modules.competitions.models import Registration, Tournament
+
+    target = today + timedelta(days=rule.days_before)
+    athletes = select(_athletes(rule).subquery().c.id)
+    rows = session.execute(
+        select(Registration, Tournament)
+        .join(Tournament, Tournament.id == Registration.tournament_id)
+        .where(
+            Tournament.club_id == rule.club_id,
+            Tournament.deleted_at.is_(None),
+            Tournament.starts_on == target,
+            Registration.deleted_at.is_(None),
+            Registration.athlete_id.in_(athletes),
+        )
+    ).all()
+    seen: set[tuple[str, str]] = set()
+    items = []
+    for reg, t in rows:
+        if (t.id, reg.athlete_id) in seen:
+            continue
+        seen.add((t.id, reg.athlete_id))
+        items.append(
+            Item(
+                entity_type="tournament",
+                entity_id=t.id,
+                occasion=t.starts_on,
+                context={
+                    "event": t.name,
+                    "on": t.starts_on,
+                    "location": t.location or "",
+                    "days": (t.starts_on - today).days,
+                },
+                athlete_id=reg.athlete_id,
+            )
+        )
+    return items
+
+
+def _custom_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+    target = today + timedelta(days=rule.days_before)
+    if rule.custom_date is None or rule.custom_date != target:
+        return []
+    return [
+        Item(
+            entity_type="reminder_rule",
+            entity_id=rule.id,
+            occasion=rule.custom_date,
+            context={"text": rule.custom_text or rule.name, "on": rule.custom_date},
+            athlete_id=a.id,
+        )
+        for a in session.scalars(_athletes(rule))
+    ]
+
+
+def rule_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+    """The rule's occasions on ``today``, each about one athlete."""
+    if rule.kind not in RULE_KINDS or not source_available(session, rule.club_id, rule.kind):
+        return []
+    if rule.kind == RuleKind.TOURNAMENT_UPCOMING:
+        return _tournament_items(session, rule, today)
+    if rule.kind == RuleKind.CUSTOM:
+        return _custom_items(session, rule, today)
+    return [i for i in due_items(session, rule, today) if i.athlete_id is not None]
+
+
+_CONTEXT_KEYS = ("until", "days", "plan", "debt", "provider", "event", "on", "location", "text")
+
+
+def queue_rule(
+    session: Session, rule: ReminderRule, today: date, *, cap: int, timezone: str
+) -> int:
+    """Queue the cabinet notices of a rule that has ``to_cabinets`` on. Does not commit
+    (except every :data:`BATCH` notices)."""
+    if not rule.to_cabinets or not cabinets_ready(session, rule.club_id):
+        return 0
+    items = rule_items(session, rule, today)
+    owners = owners_of(session, rule.club_id, [i.athlete_id for i in items if i.athlete_id], today)
+    q = Queuer(session, rule.club_id, today, cap=cap, timezone=timezone)
+    for item in items:
+        assert item.athlete_id is not None
+        found = owners.get(item.athlete_id)
+        if not found:
+            continue
+        notice = Notice(
+            kind=rule.kind,
+            athlete_id=item.athlete_id,
+            key=(rule.id, item.entity_type, item.entity_id, item.occasion),
+            context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
+            path="/my",
+            rule_id=rule.id,
+        )
+        q.add(notice, found)
+    return q.queued
+
+
+def reach_today(session: Session, rule: ReminderRule, today: date) -> int:
+    """How many cabinet accounts the rule would reach today ("сьогодні отримають: N")."""
+    if rule.kind not in RULE_KINDS or not cabinets_ready(session, rule.club_id):
+        return 0
+    items = rule_items(session, rule, today)
+    owners = owners_of(session, rule.club_id, [i.athlete_id for i in items if i.athlete_id], today)
+    accounts = {
+        o.user_id
+        for i in items
+        for o in owners.get(i.athlete_id or "", [])
+        if o.may_hear(rule.kind, today)
+    }
+    return len(accounts)
+
+
+# ---- event-driven ---------------------------------------------------------------------------
+
+
+def on_club_reply(
+    session: Session, club_id: str, message_id: str, *, cap: int, timezone: str
+) -> int:
+    """The club answered in an athlete's thread: tell the accounts that own the athlete,
+    without the text. Several answers within ten minutes make one notice."""
+    from app.modules.messages.models import CabinetMessage
+
+    if not cabinets_ready(session, club_id):
+        return 0
+    message = session.get(CabinetMessage, message_id)
+    if (
+        message is None
+        or message.club_id != club_id
+        or message.deleted_at is not None
+        or not message.from_staff
+    ):
+        return 0
+    today = date.today()
+    owners = owners_of(session, club_id, [message.athlete_id], today).get(message.athlete_id, [])
+    when = (
+        message.created_at if message.created_at.tzinfo else message.created_at.replace(tzinfo=UTC)
+    )
+    window = int(when.timestamp() // (REPLY_WINDOW_MINUTES * 60))
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    q.add(
+        Notice(
+            kind=CLUB_REPLY,
+            athlete_id=message.athlete_id,
+            key=(CLUB_REPLY, message.athlete_id, window),
+            context={},
+            path=f"/my/messages?a={message.athlete_id}",
+        ),
+        owners,
+    )
+    session.commit()
+    return q.queued
+
+
+def on_announcement(
+    session: Session, club_id: str, announcement_id: str, *, cap: int, timezone: str
+) -> int:
+    """A new announcement: tell the accounts of the athletes it is addressed to. The
+    audience is decided by the condition the cabinet itself uses to show it
+    (:func:`app.modules.messages.service._addressed_to`), so the two never disagree."""
+    from app.modules.messages.models import CabinetAnnouncement
+    from app.modules.messages.service import _addressed_to
+
+    if not cabinets_ready(session, club_id):
+        return 0
+    news = session.get(CabinetAnnouncement, announcement_id)
+    if news is None or news.club_id != club_id or news.deleted_at is not None:
+        return 0
+    today = date.today()
+    candidates = list(
+        dict.fromkeys(a.id for _link, a in session.execute(_live_links(session, club_id)).all())
+    )
+    owners = owners_of(session, club_id, candidates, today)
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    for athlete_id, found in owners.items():
+        athlete = found[0].athlete
+        addressed = session.scalar(
+            select(CabinetAnnouncement.id).where(
+                *_addressed_to(session, club_id, athlete, today),
+                CabinetAnnouncement.id == news.id,
+            )
+        )
+        if addressed is None:
+            continue
+        q.add(
+            Notice(
+                kind=ANNOUNCEMENT,
+                athlete_id=athlete_id,
+                key=(ANNOUNCEMENT, news.id),
+                context={"title": news.title},
+                path=f"/my/messages?a={athlete_id}",
+            ),
+            found,
+        )
+    session.commit()
+    return q.queued
+
+
+def on_change_decided(
+    session: Session, club_id: str, change_id: str, *, cap: int, timezone: str
+) -> int:
+    """A change asked for from a cabinet was approved or rejected: tell its author, with
+    the decision note."""
+    if not cabinets_ready(session, club_id):
+        return 0
+    cr = session.get(ChangeRequest, change_id)
+    if cr is None or cr.club_id != club_id or not cr.requested_by or not cr.entity_id:
+        return 0
+    today = date.today()
+    found = owner(session, club_id, cr.requested_by, cr.entity_id, today)
+    if found is None:
+        return 0  # not filed from a cabinet, or the account no longer owns the athlete
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    q.add(
+        Notice(
+            kind=CHANGE_DECIDED,
+            athlete_id=cr.entity_id,
+            key=(CHANGE_DECIDED, cr.id, cr.status),
+            context={"approved": cr.status == "approved", "note": cr.decision_note or ""},
+            path="/my",
+        ),
+        [found],
+    )
+    session.commit()
+    return q.queued
+
+
+# ---- right before sending -------------------------------------------------------------------
+
+
+def still_allowed(session: Session, d: Delivery, today: date | None = None) -> bool:
+    """A queued cabinet notice may still go out: the cabinets are on, the account still
+    owns the athlete today, may hear this kind, and still has the channel switched on."""
+    if d.athlete_id is None or d.recipient_user_id is None:
+        return False
+    if not cabinets_ready(session, d.club_id):
+        return False
+    today = today or date.today()
+    found = owner(session, d.club_id, d.recipient_user_id, d.athlete_id, today)
+    if found is None or not found.may_hear(d.kind.removeprefix(PREFIX), today):
+        return False
+    if d.rule_id is not None:
+        rule = session.get(ReminderRule, d.rule_id)
+        if rule is None or not rule.to_cabinets:
+            return False
+    if d.channel == Channel.IN_APP.value:
+        return True
+    pref = pref_of(session, d.recipient_user_id)
+    if pref is None or d.channel not in (pref.channels or []):
+        return False
+    if d.channel == Channel.TELEGRAM.value:
+        return pref.telegram_chat_id == d.recipient
+    user = session.get(User, d.recipient_user_id)
+    return user is not None and user.email == d.recipient

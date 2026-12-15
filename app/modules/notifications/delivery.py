@@ -29,6 +29,7 @@ from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import member_club_coach
 from app.modules.athletes.queries import live_clubs
+from app.modules.notifications import cabinet
 from app.modules.notifications.channels import (
     EmailChannel,
     InAppChannel,
@@ -52,7 +53,7 @@ from app.modules.notifications.models import (
 )
 from app.modules.notifications.outgoing import config_for
 from app.modules.notifications.rules import KIND_RESOURCES, Item, due_items
-from app.modules.notifications.settings import NotifySettings
+from app.modules.notifications.settings import NotifySettings, get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 
 log = logging.getLogger("scm.notifications")
@@ -306,7 +307,12 @@ def enabled_for(session: Session, club_id: str, cache: dict[str, bool]) -> bool:
     return cache[club_id]
 
 
-def daily_scan(session: Session, timezone: str, now: datetime | None = None) -> int:
+def daily_scan(
+    session: Session,
+    timezone: str,
+    now: datetime | None = None,
+    settings: NotifySettings | None = None,
+) -> int:
     """Queue today's due reminders of every enabled rule whose send time has come.
 
     Runs every few minutes; the dedup key makes it idempotent, so a rule fires once per
@@ -323,6 +329,7 @@ def daily_scan(session: Session, timezone: str, now: datetime | None = None) -> 
         )
     ).all()
     cache: dict[str, bool] = {}
+    cap = (settings or get_notify_settings()).cabinet_daily_cap
     n = 0
     for rule in rules:
         if not enabled_for(session, rule.club_id, cache):
@@ -331,6 +338,8 @@ def daily_scan(session: Session, timezone: str, now: datetime | None = None) -> 
             n += queue_items(
                 session, rule, due_items(session, rule, today), recipients_for(session, rule)
             )
+            if rule.to_cabinets and rule_owner_ok(session, rule):
+                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=timezone)
             session.commit()
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()
@@ -370,17 +379,22 @@ def backoff(attempts: int) -> timedelta:
     return timedelta(minutes=BACKOFF_MINUTES[min(attempts, len(BACKOFF_MINUTES)) - 1])
 
 
-def _message(d: Delivery, settings: NotifySettings, label: str) -> OutgoingMessage:
+def _message(
+    d: Delivery, settings: NotifySettings, label: str, footer: str = ""
+) -> OutgoingMessage:
     link = d.link
     if link and d.channel != Channel.IN_APP:
         link = f"{settings.public_url}{link}" if settings.public_url else None
+    body = d.body
+    if footer and d.channel == Channel.EMAIL and d.kind.startswith(cabinet.PREFIX):
+        body = f"{body}\n\n{footer}" if body else footer  # how to switch it off
     return OutgoingMessage(
         delivery_id=d.id,
         club_id=d.club_id,
         kind=d.kind,
         to=d.recipient,
         title=d.title,
-        body=d.body,
+        body=body,
         link=link,
         link_label=label,
     )
@@ -407,7 +421,10 @@ def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool
             session, d.club_id, d.recipient_user_id, role, d.kind
         ):
             return False
-    return True
+        if role == Role.ATHLETE and d.athlete_id is None:
+            return False  # a cabinet account hears only about its own athletes
+    # A personal cabinet's notice: the ownership, the kind and the channel, again.
+    return d.athlete_id is None or cabinet.still_allowed(session, d)
 
 
 def dispatch(
@@ -418,13 +435,22 @@ def dispatch(
     channels: dict[str, NotificationChannel] | None = None,
     now: datetime | None = None,
     lang: str = "uk",
+    timezone: str = "UTC",
 ) -> dict[str, int]:
     """Send due deliveries (queued, or failed with a retry due). Each delivery is claimed
     with a conditional UPDATE, so two workers never send the same one."""
     now = now or utcnow()
     channels = channels or channels_for(session, settings, env)
-    label = get_translator(lang).gettext("notifications.msg.open")
+    t = get_translator(lang)
+    label = t.gettext("notifications.msg.open")
+    where = (
+        f"{settings.public_url}/my/notifications"
+        if settings.public_url
+        else t.gettext("notifications.my.mail_footer_place")
+    )
+    footer = t.gettext("notifications.my.mail_footer", where=where)
     stats = {"sent": 0, "failed": 0, "cancelled": 0}
+    quiet = cabinet.quiet_until(now, timezone, settings.quiet_from, settings.quiet_until)
     # Recover deliveries left "sending" by a crashed worker.
     session.execute(
         update(Delivery)
@@ -458,6 +484,12 @@ def dispatch(
             session.commit()
             stats["cancelled"] += 1
             continue
+        if quiet is not None and d.athlete_id is not None and d.channel != Channel.IN_APP:
+            # A cabinet's Telegram and e-mail wait for the end of the quiet hours.
+            d.next_attempt_at = quiet
+            session.commit()
+            stats["deferred"] = stats.get("deferred", 0) + 1
+            continue
         claimed = session.execute(
             update(Delivery)
             .where(
@@ -477,7 +509,9 @@ def dispatch(
         session.refresh(d)
         channel = channels.get(d.channel)
         try:
-            result = channel.send(_message(d, settings, label)) if channel is not None else None
+            result = (
+                channel.send(_message(d, settings, label, footer)) if channel is not None else None
+            )
         except Exception as e:  # a channel bug must not stop the batch
             log.error("Delivery %s: channel error %s", d.id, type(e).__name__)
             result = None
@@ -587,6 +621,9 @@ def _handle_update(upd: TelegramUpdate) -> None:
         return
     command, arg = cmd
     t = upd.t
+    if command == "/stop":
+        _stop(upd, chat_id)
+        return
     if command == "/chatid":
         upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.chat_id", id=chat_id))
         upd.handled = True
@@ -611,6 +648,28 @@ def _handle_update(upd: TelegramUpdate) -> None:
     session.commit()
     upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.linked"))
     upd.notes["notifications_linked"] = 1
+
+
+def _stop(upd: TelegramUpdate, chat_id: int) -> None:
+    """``/stop`` from the chat of a personal cabinet switches its Telegram channel off.
+    The Telegram hub keeps its own meaning of ``/stop`` (no broadcasts) and answers; this
+    handler answers only when the hub is not installed."""
+    from app.core.modules.registry import registry
+
+    session = upd.session
+    pref = session.scalar(
+        select(NotificationPref).where(NotificationPref.telegram_chat_id == str(chat_id))
+    )
+    if pref is None or pref.club_id is None:
+        return
+    if member_role(session, pref.club_id, pref.user_id) != Role.ATHLETE:
+        return
+    if Channel.TELEGRAM.value in (pref.channels or []):
+        pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
+        session.commit()
+    if "telegram_hub" not in registry:
+        upd.telegram.send_plain(chat_id, upd.t.gettext("notifications.telegram.stopped"))
+    upd.notes["notifications_stopped"] = 1
 
 
 NOTIFICATIONS_HANDLER = UpdateHandler("notifications", _handle_update, order=10)
@@ -713,6 +772,39 @@ def on_change_proposed(session: Session, club_id: str, change_id: str) -> int:
                 n += 1
     session.commit()
     return n
+
+
+def on_club_reply(session: Session, club_id: str, message_id: str) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_club_reply(
+        session, club_id, message_id, cap=s.cabinet_daily_cap, timezone=_timezone()
+    )
+
+
+def on_announcement(session: Session, club_id: str, announcement_id: str) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_announcement(
+        session, club_id, announcement_id, cap=s.cabinet_daily_cap, timezone=_timezone()
+    )
+
+
+def on_change_decided(session: Session, club_id: str, change_id: str) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_change_decided(
+        session, club_id, change_id, cap=s.cabinet_daily_cap, timezone=_timezone()
+    )
+
+
+def _timezone() -> str:
+    from app.core.config import get_settings
+
+    return get_settings().timezone
 
 
 MESSAGE_KIND = "cabinet_message"

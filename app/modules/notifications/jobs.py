@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from app.core.changes.service import ChangeProposed
+from app.core.changes.service import ChangeDecided, ChangeProposed
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.events.bus import bus
@@ -20,7 +20,7 @@ log = logging.getLogger("scm.notifications")
 def scan_job() -> None:
     settings = get_settings()
     with get_db().session() as session:
-        n = delivery.daily_scan(session, settings.timezone)
+        n = delivery.daily_scan(session, settings.timezone, settings=get_notify_settings())
     if n:
         log.info("Reminder scan queued %d deliveries", n)
 
@@ -29,7 +29,11 @@ def dispatch_job() -> None:
     settings = get_settings()
     with get_db().session() as session:
         stats = delivery.dispatch(
-            session, get_notify_settings(), settings.env, lang=settings.default_locale
+            session,
+            get_notify_settings(),
+            settings.env,
+            lang=settings.default_locale,
+            timezone=settings.timezone,
         )
     if stats["sent"] or stats["failed"]:
         log.info("Dispatch: %d sent, %d failed", stats["sent"], stats["failed"])
@@ -94,8 +98,15 @@ def _on_change_proposed(evt: ChangeProposed) -> None:
 
 
 def _on_message_sent(evt: object) -> None:
-    """A message from a personal cabinet -> tell the staff of that athlete."""
+    """A message from a personal cabinet -> tell the staff of that athlete; the club's
+    answer -> tell the cabinets that own the athlete."""
     if evt.from_staff:  # type: ignore[attr-defined]
+        with get_db().session() as session:
+            delivery.on_club_reply(
+                session,
+                evt.club_id,  # type: ignore[attr-defined]
+                evt.message_id,  # type: ignore[attr-defined]
+            )
         return
     with get_db().session() as session:
         delivery.on_cabinet_message(
@@ -105,12 +116,30 @@ def _on_message_sent(evt: object) -> None:
         )
 
 
+def _on_announcement(evt: object) -> None:
+    """A new announcement -> tell the cabinets of the athletes it is addressed to."""
+    with get_db().session() as session:
+        delivery.on_announcement(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.announcement_id,  # type: ignore[attr-defined]
+        )
+
+
+def _on_change_decided(evt: ChangeDecided) -> None:
+    """A change asked for from a cabinet was decided -> tell its author."""
+    with get_db().session() as session:
+        delivery.on_change_decided(session, evt.club_id, evt.change_id)
+
+
 def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
+    bus.subscribe(ChangeDecided, _on_change_decided)
     if "messages" in registry:
-        from app.modules.messages.events import MessageSent
+        from app.modules.messages.events import AnnouncementPublished, MessageSent
 
         bus.subscribe(MessageSent, _on_message_sent)
+        bus.subscribe(AnnouncementPublished, _on_announcement)
     if "competitions" in registry:
         from app.modules.competitions.service import ResultAdded
 

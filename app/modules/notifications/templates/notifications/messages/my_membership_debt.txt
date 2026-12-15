@@ -1,0 +1,2 @@
+{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.debt.title") }}
+{{ _("notifications.my.debt.body", plan=plan, debt=debt) }}

@@ -70,6 +70,14 @@
     <label class="flex items-center gap-2 text-sm">
       <input type="checkbox" class="checkbox" name="enabled" value="true"{% if v.get("enabled") %} checked{% endif %}>{{ _("notifications.field.enabled") }}
     </label>
+    {% if cabinets %}
+    <div data-to-cabinets>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" class="checkbox" name="to_cabinets" value="true"{% if v.get("to_cabinets") %} checked{% endif %}>{{ _("notifications.field.to_cabinets") }}
+      </label>
+      <p class="field-hint">{{ _("notifications.hint.to_cabinets") }}{% if reach is not none and v.get("kind") in cabinet_kinds %} <span data-reach>{{ _("notifications.hint.reach_today", n=reach) }}</span>{% endif %}</p>
+    </div>
+    {% endif %}
   </section>
 
   <section class="card grid content-start gap-4 p-5">

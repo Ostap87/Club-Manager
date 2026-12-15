@@ -4,6 +4,8 @@ log with retries, and each user's own notification settings."""
 
 from pathlib import Path
 
+from fastapi import APIRouter
+
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.mailer import MAILER_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
@@ -16,6 +18,9 @@ from app.core.modules.registry import (
     TopbarItem,
 )
 from app.core.rbac.permissions import Resource
+from app.modules.notifications.cabinet_router import api as cabinet_api
+from app.modules.notifications.cabinet_router import cabinet_unread
+from app.modules.notifications.cabinet_router import web as cabinet_web
 from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER
 from app.modules.notifications.jobs import JOBS, on_startup
 from app.modules.notifications.outgoing import MAILER
@@ -25,11 +30,19 @@ from app.modules.notifications.service import NOTIFICATION, unread_for
 from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
 from app.modules.notifications.widgets import upcoming
 
+web_router = APIRouter()
+web_router.include_router(cabinet_web)  # "/my/notifications" before the staff's routes
+web_router.include_router(web)
+api_router = APIRouter()
+api_router.include_router(cabinet_api)
+api_router.include_router(api)
+
 module = ModuleSpec(
     name="notifications",
     label_key="module.notifications",
     package_dir=Path(__file__).parent,
-    depends_on=["athletes"],
+    # portal: the personal cabinets, whose accounts get their own notices (ownership).
+    depends_on=["athletes", "portal"],
     resources=[
         # Reminder rules. Every user always sees their own inbox and settings.
         Resource(NOTIFICATION, "perm.notification", "notifications", supports_propose=False),
@@ -42,7 +55,18 @@ module = ModuleSpec(
             order=80,
             group="comms",
             roles=STAFF_ROLES,
-        )
+        ),
+        NavItem(
+            "nav.my_notifications",
+            "/my/notifications",
+            "bell",
+            order=8,
+            hideable=False,
+            section=False,
+            roles=("athlete",),
+            paths=("/api/v1/my/notifications",),
+            count=cabinet_unread,
+        ),
     ],
     widgets=[
         DashboardWidget(
@@ -59,8 +83,8 @@ module = ModuleSpec(
         ),
         AdminTab("club_mail", "notifications.mail.tab", "/admin/club-mail", "mail", 66, "comms"),
     ],
-    api_router=api,
-    web_router=web,
+    api_router=api_router,
+    web_router=web_router,
     models="app.modules.notifications.models",
     on_startup=on_startup,
     seed=seed,

@@ -208,6 +208,35 @@ and e-mail messages then end with an "Open in the app" link to the athlete, tour
 coach page. Without it, messages are sent without links. In-app notifications always
 link inside the app.
 
+## Personal cabinets
+
+Athletes and parents with a personal cabinet (`/my`) get reminders about their own
+athletes only, on the page **Сповіщення** (`/my/notifications`) and, if they switch it
+on themselves, in Telegram and by e-mail.
+
+- **Rules.** A rule about memberships (expiring, debt), medical certificates, insurance,
+  tournaments (the athletes entered) or a custom date has the switch **Також нагадувати
+  спортсменові та батькам**. The form shows how many cabinets get the reminder today.
+  Such a rule needs no staff recipient. Birthdays and medals are not sent to cabinets.
+- **Events.** The club answers in the cabinet's messages (one notice per thread in ten
+  minutes, without the text), a new announcement for the athlete's club, group or
+  everybody, a decision on the account's own change request.
+- **Who.** Only accounts with a live link to the athlete (a parent only while the child is
+  under 18). A membership debt goes to parents, not to an athlete's own account under 18.
+  A parent of several children gets one notice per child, named by first name.
+- **Channels.** In the application always; Telegram after linking on the page (or `/start
+  <code>` in the bot) and choosing it; e-mail to the account's own address. `/stop` in the
+  bot switches Telegram off. Texts link only to the cabinet (`/my...`).
+- **Limits.** Telegram and e-mail wait for the morning between `SCM_NOTIFY_QUIET_FROM`
+  (21:00) and `SCM_NOTIFY_QUIET_UNTIL` (08:00) in the club's time zone; at most
+  `SCM_NOTIFY_CABINET_DAILY_CAP` (10) a day per account and channel, the rest stay in the
+  application. E-mails end with a line on how to stop them.
+- **Checked again before sending.** A link that ended, an 18th birthday, a deactivated
+  account, a channel switched off, a rule switched off or the module off for the role
+  cancel what is still queued.
+- **Off.** With the portal or the notifications module off for the role "Спортсмен або
+  батьки", nothing is queued and the page answers 404.
+
 ## Troubleshooting
 
 All problems show up in **Settings -> Notifications -> Delivery log**, in the
