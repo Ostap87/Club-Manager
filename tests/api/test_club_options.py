@@ -293,6 +293,10 @@ def test_every_change_is_in_the_audit_log(
     assert changed == {"value": ["Europe/Warsaw", "Europe/Berlin"]}
     assert removed["key"] == [ZONE, None] and removed["value"] == ["Europe/Berlin", None]
     assert len({r.entity_id for r in rows}) == 1  # one row of the store all along
+    # The administrator reads it on the audit page, under a name in plain words.
+    journal = admin_client.get("/admin/audit?entity_type=club_option").text
+    assert "Параметр клубу" in journal
+    assert "Europe/Warsaw" in journal and "Europe/Berlin" in journal
 
 
 # ---- options of a module that is switched off -----------------------------------------------

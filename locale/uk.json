@@ -306,6 +306,7 @@
   "entity.club": "Клуб",
   "entity.permission_grant": "Право доступу",
   "entity.module_setting": "Налаштування модуля",
+  "entity.club_option": "Параметр клубу",
   "admin.tabs.changes": "Запити на зміни",
   "audit.action.propose": "Запропоновано",
 "audit.action.withdraw": "Запит скасовано",
