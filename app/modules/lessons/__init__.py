@@ -7,11 +7,13 @@ from pathlib import Path
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, PortalCard
 from app.modules.lessons.router import api, portal_card, web
 from app.modules.lessons.seed import seed
 from app.modules.lessons.service import LESSON
 from app.modules.lessons.tours import TOURS
+from app.modules.lessons.trash import KINDS as TRASH_KINDS
 
 module = ModuleSpec(
     name="lessons",
@@ -46,6 +48,7 @@ module = ModuleSpec(
     depends_on=["athletes", "portal"],
     seed=seed,
     extensions={
+        TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [
             PortalCard(
                 key="lessons",

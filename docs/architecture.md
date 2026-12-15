@@ -314,10 +314,16 @@ application, and the audit trail excludes the body.
 
 Video lessons (`lessons`) keep a link, never a file: `app/modules/lessons/links.py`
 accepts https links to an exact list of YouTube and Google hosts and stores a canonical
-form. The audience (`all`, `club`, `group`) repeats the approach of the announcements
-(the group audience through a guarded import while groups are on) without importing
-messages. "Watched" is a row per account, athlete and lesson (`lesson_view`), so the
-staff's count is one query; the staff never gets the names.
+form built from a constant and the checked ids. The audience (`all`, `club`, `group`)
+repeats the approach of the announcements (the group audience through a guarded import
+while groups are on) without importing messages, including `Athlete.live_club`: a
+deleted member club counts as none. A coach manages the lessons of the member clubs and
+groups the coach works with, switched off or not; a section is shared, so a coach
+changes it only while every lesson in it is the coach's. "Watched" is a row per account,
+athlete and lesson (`lesson_view`), so the staff's count is one query; the staff never
+gets the names. The trash kinds `lesson` and `lesson_section` have a `restore` of their
+own: a section is refused while a live one has its name (no unique index), a lesson
+comes back without a section that is deleted.
 
 ### Edits from the cabinet
 

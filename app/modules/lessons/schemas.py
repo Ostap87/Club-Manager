@@ -63,6 +63,10 @@ class SectionOut(BaseModel):
     name: str
     sort_order: int
     is_active: bool
+    can_manage: bool = Field(
+        description="The caller may rename, reorder and take it off: an administrator, "
+        "or a coach while every lesson in it is the coach's to change"
+    )
 
 
 class SectionIn(BaseModel):
@@ -83,14 +87,17 @@ class SectionPatch(BaseModel):
 class BulkIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(description='One lesson per line: "title | link | section"')
+    text: str = Field(
+        description='One lesson per line: "title | link | section"; at most 200 lines '
+        "and 100 000 characters"
+    )
     target: str = Field(description="Whom all the lessons are for, as in LessonIn")
 
 
 class BulkLineOut(BaseModel):
     line: int
-    title: str
-    url: str
+    title: str = Field(description="As it will be kept; of a refused line, cut when very long")
+    url: str = Field(description="The canonical link; of a refused line, what was pasted (cut)")
     section: str
     new_section: bool
     error: str | None = Field(description="Why the line is refused (a message key), or null")

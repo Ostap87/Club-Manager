@@ -62,7 +62,8 @@ class LessonView(IdMixin, TenantMixin, Base):
     """The "watched" mark: an account marked the lesson as watched for one of its athletes. Kept
     so the cabinet shows the mark and the staff sees how many athletes watched a lesson
     (a number, not who). Removed when the person takes the mark back; goes with the
-    lesson, the account or the athlete."""
+    lesson, the account or the athlete when those are removed for good. A lesson in the
+    trash keeps its marks: they are there again when it is restored."""
 
     __tablename__ = "lesson_view"
     __table_args__ = (
