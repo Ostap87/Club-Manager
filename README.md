@@ -593,36 +593,60 @@ KIM-A-WHITE;Кімоно BJJ, біле;kimono;2400;UAH;A1, A2, A3;to_order;Щі�
 MERCH-TEE;Клубна футболка;merch;;UAH;S, M, L, XL;in_stock;;;yes
 ```
 
-* The file is UTF-8 (Excel's "CSV UTF-8" with its BOM is fine; an older Windows-1251
-  file is read too), separated by `;` or `,`, with a header row. Columns are matched by
-  their key or by the label on the item form ("Код", "Назва", "Категорія"...); unknown
-  columns are listed and skipped. `code`, `name` and `category` are required.
+* The file is UTF-8 (Excel's "CSV UTF-8" with its BOM is fine), separated by `;` or
+  `,`, with a header row. A Windows-1251 file of an older Excel is read too, but only
+  when it is clearly such a file: UTF-8 with a few damaged bytes, or a file where no
+  known column is found, is refused ("збережіть його як CSV UTF-8") instead of being
+  imported with garbled names. Columns are matched by their key or by the label on the
+  item form ("Код", "Назва", "Категорія"...); unknown columns are listed and skipped.
+  `code`, `name` and `category` are required. Up to 512 KB and 1000 rows.
 * `code` is the club's own short code of an item (`KIM-A-WHITE`: Latin letters, digits,
   `.`, `_`, `-`, kept in upper case, unique in the club). It is what makes a second
   import update the same item instead of creating a twin; it is also on the item form.
 * `category` and `availability` take the key (`kimono`, `in_stock`) or the label
-  ("Кімоно", "Є в наявності"); `price` takes `1200` or `1200,50`, empty for "Ціну
-  уточнюйте"; `sizes` is a comma-separated list; `active` is yes / no (так / ні), empty
-  is yes. An unknown value refuses the row; nothing is guessed.
-* `photo` is the file name of the item's photo in the zip (JPEG, PNG or WebP). The photo
-  goes through the same check as the form (cut to a square, re-encoded); a bad or missing
-  photo refuses its row only. The same photo imported again is no change (its SHA-256 is
-  kept). Without a zip the item keeps the photo it has.
-* The zip is refused as a whole if a name climbs out of it (`..`, an absolute path, a
-  drive), if it holds anything but images, a link, an encrypted entry, two files of the
-  same name, more than 500 files, more than 200 MB packed or 600 MB unpacked. Between the
-  preview and "Застосувати" the zip waits in `<data>/.shop-import/` (not in backups),
-  is removed when applied and at the latest after two hours.
+  ("Кімоно", "Є в наявності"); `price` takes `1200` or `1200,50`; `sizes` is a
+  comma-separated list; `active` is yes / no (так / ні). An unknown value refuses the
+  row; nothing is guessed.
+* Empty cells: an empty `currency`, `availability` or `active` leaves an existing item
+  as it is (a new item gets UAH, "Під замовлення" and "shown"), so a file with new
+  prices only does not put a hidden item back on sale. An empty `price`, `sizes` or
+  `description` means "none" and clears the value (no price is "Ціну уточнюйте").
+* `photo` is the file name of the item's photo in the zip (JPEG, PNG or WebP), compared
+  without case and after Unicode normalisation (a zip made on macOS stores names
+  decomposed; Cyrillic names written in cp866 by an older Windows are found too). The
+  photo goes through the same check as the form (type, size, the pixel limit, cut to a
+  square, re-encoded); a bad, damaged or missing photo refuses its row only. The same
+  photo imported again is no change (its SHA-256 is kept). Without a zip the item keeps
+  the photo it has. A photo file is read and decoded once per request, however many
+  rows name it.
+* The zip is at most 20 MB (so the request passes the 25 MB limit of the shipped
+  reverse proxy), 500 photos and 100 MB unpacked. It is refused as a whole if a name
+  climbs out of it (`..`, an absolute path, a drive), if it holds anything but images, a
+  link, an encrypted entry or two files of the same name. What Finder and Explorer add
+  by themselves (`__MACOSX/`, `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`) is
+  skipped. The number of entries is read from the end of the archive before its table
+  of contents is parsed.
+* Between the preview and "Застосувати" the zip waits in `<data>/.shop-import/` (not in
+  backups, not copied to the cloud; the free-space guard of uploads applies). There is
+  one such archive per user and club: a new upload replaces it; "Скасувати", an applied
+  import and a refused file remove it. An archive left behind stops working two hours
+  after its upload and is removed by the job `shop.import_cleanup` (every 30 minutes)
+  or when anybody opens the import page.
 * Preview first: per row of the file (with its line number) "Новий", "Зміниться" with
   the old and new value of every field, "Без змін" or "Відхилено" with the reason.
   Nothing is written before "Застосувати"; refused rows are skipped.
 * An import deletes nothing: an item missing from the file stays as it is, `active` =
   no takes it off the catalogue. Past orders keep the name and price they were made at.
+  When an apply fails half-way (a full disk, for example) nothing of it stays: the rows
+  are rolled back and the photo files written for them are removed.
 * Every created or changed item is in the audit log, plus one "import" entry with the
   counts.
+* The import does its work in the thread pool, not on the event loop: the application
+  keeps answering while a catalogue is checked.
 
 The same from a terminal, for an operator, with the same code and the same report
-(photos from a folder instead of a zip):
+(photos from a folder instead of a zip; the report is printed as UTF-8, also into a
+file or a pipe):
 
 ```
 python -m app.modules.shop import catalogue.csv --photos C:\SCM-content\photos --club my-club --dry-run
@@ -641,16 +665,26 @@ account's own athletes (a parent with several children chooses the child): the s
 quantity of 1 to 5 and a note. It becomes an ordinary order with the status "new" and
 the item's name and price copied, recorded as made by that account (`created_by`); the
 staff sees it in "Замовлення" and in the home page fact as any other, and the event
-`OrderRequested` is published. "Ваші замовлення" (`/my/shop/orders`) lists the account's
-requests for the athletes it owns today with their status; a request that is still new
-can be cancelled there. Nothing else can be changed from the cabinet: no prices, no
-statuses, no payments, no stock.
+`OrderRequested` is published. In the staff's list such a request says "З кабінету:" and
+the name of the account that asked (`from_cabinet` in the API), so two parents asking
+for the same thing are told apart. "Ваші замовлення" (`/my/shop/orders`) lists the
+account's requests for the athletes it owns today with their status; a request that is
+still new can be cancelled there. The cancel is one conditional update: when the staff
+takes the request up at the same moment, it is refused and nothing of the staff's change
+is overwritten. Nothing else can be changed from the cabinet: no prices, no statuses, no
+payments, no stock. The note of a request made from a cabinet is that account's own
+text and is shown to it, so the staff cannot change it (`PATCH` with another `note` is
+refused); notes of orders the staff recorded stay editable.
 
-Limits: at most 10 open requests (new, ordered, ready) per account; the same item, size
-and athlete while such a request is still new is refused ("Такий запит уже є"). Items
-taken off the catalogue are not shown and cannot be asked for. Another family's
-athlete, an athlete whose link ended or who grew out of a parent's access cannot be
-chosen, and their requests leave the list. The pages are gone when the shop is switched
+Limits: at most 10 open requests (new, ordered, ready) per account, counted among the
+requests the account can see (those it filed for the athletes it owns today); at most
+20 requests in 24 hours, cancelled ones included; the same item, size and athlete while
+such a request is still new is refused ("Такий запит уже є"). A request can be made
+only for an athlete who trains now (status "active"), the same rule as on the staff's
+pages. Items taken off the catalogue are not shown and cannot be asked for. Another
+family's athlete, an athlete whose link ended or who grew out of a parent's access
+cannot be chosen, and their requests leave the list (they stay with the staff and no
+longer count against the account). The pages are gone when the shop is switched
 off for the role or the cabinets are off; the staff's shop pages stay closed to the
 cabinet. A notice to the staff about a new request is a follow-up (it goes through the
 notifications module once its cabinet part is in). API: `/api/v1/my/shop/items`,
