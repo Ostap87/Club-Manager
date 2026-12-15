@@ -13,6 +13,28 @@ All notable changes to Sport Club Manager. The format follows
   батькам" with today's reach; notices on the club's answers, announcements and change
   decisions; Telegram (linking, `/stop`) and e-mail by the person's own choice; quiet hours
   and a daily cap; everything checked again before sending.
+  - Kinds: until a person saves a choice every kind arrives; after that exactly the
+    ticked ones, so with nothing ticked nothing arrives. `PUT
+    /api/v1/my/notifications/settings`: `kinds: []` means none, `kinds` left out keeps
+    the stored choice. A kind unticked while a notice waits cancels it; unlinking
+    Telegram on an account without stored settings keeps every kind.
+  - `/stop` switches off every cabinet account linked to the chat (a coach who is also a
+    parent keeps the staff settings) and is always answered with where to switch the
+    notices on again, also when the Telegram module is off for the club.
+  - A tournament reminder skips withdrawn entries; an announcement closed or deleted
+    during the quiet hours is not announced in the morning; a rule limited to a deleted
+    member club reminds nobody.
+  - The rule form offers the cabinets switch only for the kinds that support it, and
+    saving a rule while the cabinets are off keeps it; "Сьогодні отримають" does not
+    count accounts that switched the kind off.
+  - The page shows the configured quiet hours and daily cap (`SCM_NOTIFY_QUIET_FROM` /
+    `_UNTIL`, `SCM_NOTIFY_CABINET_DAILY_CAP`). An announcement to 300 cabinets is queued
+    in about 0.4 s.
+  - The notifications module now depends on `portal`: an `SCM_MODULES` list with
+    `app.modules.notifications` and without `app.modules.portal` no longer starts. Add
+    portal to the list; it can stay switched off for the club.
+  - Manual: chapter "Сповіщення в кабінеті" (`/help/my-notifications`) and the cabinets
+    switch in "Сповіщення й нагадування".
 - The shop in the personal cabinet: "Магазин" (`/my/shop`) shows the active catalogue to
   athletes and parents; "Залишити запит" files an ordinary order with the status "new"
   for one of the account's own athletes (size, quantity 1–5, a note; name and price

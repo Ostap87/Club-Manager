@@ -602,7 +602,6 @@ def telegram_poll(
         last = max(last or upd.update_id, upd.update_id)
         dispatch(upd, handlers)
         linked += int(upd.notes.get("notifications_linked", 0))
-        _answer_stop(upd)
         cmd = upd.command()
         unknown_code = cmd is not None and cmd[0] == "/start" and bool(cmd[1])
         if unknown_code and not upd.handled and upd.chat_id is not None:
@@ -662,9 +661,10 @@ def _stop(upd: TelegramUpdate, chat_id: int) -> None:
 
     One chat may be linked to several accounts (a coach who is also a parent has a staff
     account and a cabinet account): every cabinet account of the chat is switched off,
-    and a staff account keeps its own settings. The Telegram hub keeps its own meaning
-    of ``/stop`` (no broadcasts) and answers for itself; the cabinet's answer is sent
-    after all handlers ran (:func:`_answer_stop`)."""
+    and a staff account keeps its own settings. The person is always told, with the way
+    to switch it on again (in the cabinet: a bare ``/start`` does not do it). The
+    Telegram hub keeps its own meaning of ``/stop`` (no broadcasts) and, when it is on
+    for the club, answers for itself as well."""
     session = upd.session
     prefs = session.scalars(
         select(NotificationPref)
@@ -682,15 +682,8 @@ def _stop(upd: TelegramUpdate, chat_id: int) -> None:
         if Channel.TELEGRAM.value in (pref.channels or []):
             pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
     session.commit()
+    upd.telegram.send_plain(chat_id, upd.t.gettext("notifications.telegram.stopped"))
     upd.notes[STOPPED_NOTE] = len(cabinets)
-
-
-def _answer_stop(upd: TelegramUpdate) -> None:
-    """After every handler saw a ``/stop`` that switched a cabinet's Telegram channel
-    off: tell the person, with the way to switch it on again, unless another handler
-    answered the command (the Telegram hub, when it is on for the club)."""
-    if upd.notes.get(STOPPED_NOTE) and not upd.handled and upd.chat_id is not None:
-        upd.telegram.send_plain(upd.chat_id, upd.t.gettext("notifications.telegram.stopped"))
 
 
 NOTIFICATIONS_HANDLER = UpdateHandler("notifications", _handle_update, order=10)

@@ -244,10 +244,10 @@ on themselves, in Telegram and by e-mail.
   Telegram keeps the chosen kinds. Texts link only to the cabinet (`/my...`).
 - **`/stop`.** `/stop` in the bot switches the Telegram channel off for every cabinet
   account linked to that chat and keeps the link; a staff account linked to the same chat
-  (a coach who is also a parent) keeps its own settings. The person is answered once:
-  by the Telegram module when it is on for the club (its own "no broadcasts" answer),
-  otherwise with the cabinet's own text, which says where to switch Telegram on again
-  (the page; a bare `/start` does not do it).
+  (a coach who is also a parent) keeps its own settings. The person is always answered
+  with the cabinet's own text, which says where to switch Telegram on again (the page; a
+  bare `/start` does not do it). When the Telegram module is on for the club it also
+  answers for its own mailings ("no broadcasts"), so such a chat gets two short answers.
 - **Limits.** Telegram and e-mail wait between `SCM_NOTIFY_QUIET_FROM` (default 21:00)
   and `SCM_NOTIFY_QUIET_UNTIL` (default 08:00) in the club's time zone (`SCM_TIMEZONE`):
   a notice queued at 21:30 or at 00:30 goes out at 08:00. Equal values switch the quiet

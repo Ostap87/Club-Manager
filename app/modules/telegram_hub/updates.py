@@ -357,7 +357,6 @@ def _receive(
             conv.opted_out = True
             session.commit()
             upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.stopped"))
-            upd.handled = True  # answered: notifications adds no answer of its own
         elif cmd[0] == "/start":
             conv.opted_out = False
             session.commit()

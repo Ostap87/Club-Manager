@@ -895,7 +895,8 @@ def test_stop_in_a_chat_shared_by_a_staff_and_a_cabinet_account(
 ) -> None:
     """A coach who is also a parent: one Telegram chat, a staff account and a cabinet
     account. Whichever row the database gives first, ``/stop`` switches the cabinet off
-    and leaves the staff's settings alone. The Telegram hub is on here: it answers, once."""
+    and leaves the staff's settings alone. The Telegram hub is on here and answers for
+    its own mailings; the cabinet's answer says where to switch the notices on again."""
     parent, _first, _second, user = _family(app, admin_client, db)
     if staff_first:
         _staff_pref(db, seed, 7200)
@@ -910,7 +911,7 @@ def test_stop_in_a_chat_shared_by_a_staff_and_a_cabinet_account(
     assert "telegram" not in _pref(db, user).channels
     assert _pref(db, user).telegram_chat_id == "7200"  # still linked
     assert _pref(db, seed.coach).channels == ["in_app", "telegram"]
-    assert answers == [HUB_STOPPED]
+    assert sorted(answers) == sorted([CABINET_STOPPED, HUB_STOPPED])
 
 
 def test_stop_is_answered_by_the_cabinet_when_the_hub_is_off_for_the_club(
