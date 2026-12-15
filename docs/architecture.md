@@ -166,6 +166,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 | `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
+| `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`; `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
 
@@ -195,10 +196,14 @@ by an outbox table or a broker. Published today:
 `AthleteCreated`, `AthleteUpdated`, `AthleteDeleted`, `AthleteRestored`,
 `WeightRecorded`, `RankAwarded`, `AthleteRegistered`, `ResultAdded`,
 `AttendanceRecorded`, `PaymentRecorded`, `MembershipExpiring`, `MedicalCertExpiring`,
-`ChangeProposed`, `ChangeDecided`, `NotificationSent`.
+`ChangeProposed`, `ChangeDecided`, `MessageSent`, `AnnouncementPublished`,
+`NotificationSent`.
 
 Other modules subscribe to these in `on_startup` without changing the publishing modules;
-for example, notifications subscribes to `ResultAdded` to send medal congratulations.
+for example, notifications subscribes to `ResultAdded` to send medal congratulations, and
+to `MessageSent`, `AnnouncementPublished` and `ChangeDecided` to tell the personal
+cabinets (below). Events carry ids only; a subscriber reads the rows itself, with its own
+access rules.
 
 ## Scheduled jobs
 
@@ -309,8 +314,10 @@ permission (`message`) plus the coach's member clubs; the cabinet's access is ow
 announcements) was last opened. An announcement stores its audience (`all`, `club`,
 `group`); the group audience is used only while the groups module is on, through a
 guarded import, so messages does not depend on groups. `MessageSent` (ids only) lets the
-notifications module tell the staff who may read the thread; the text never leaves the
-application, and the audit trail excludes the body.
+notifications module tell the staff who may read the thread, or, for the club's answer,
+the accounts that own the athlete; `AnnouncementPublished` (ids only) lets it tell the
+cabinets the announcement is addressed to. The text never leaves the application, and
+the audit trail excludes the body.
 
 Video lessons (`lessons`) keep a link, never a file: `app/modules/lessons/links.py`
 accepts https links to an exact list of YouTube and Google hosts and stores a canonical
@@ -329,8 +336,28 @@ have made the edit directly), and the handler's `decidable(session, ctx)` condit
 selects the request (for athletes: the record is in the coach's member clubs), and the
 handler's module is on for the coach and its `section` is not hidden from them. Nobody
 decides their own request. `ChangeProposed` makes the notifications module tell everybody
-who may decide (`app.core.changes.service.deciders`). The author may withdraw a pending
-request; a new edit from the cabinet withdraws the earlier ones first.
+who may decide (`app.core.changes.service.deciders`); `ChangeDecided` makes it tell the
+author of a request filed from a cabinet, with the decision note. The author may withdraw
+a pending request; a new edit from the cabinet withdraws the earlier ones first.
+
+### Reminders for the cabinets
+
+The notifications module depends on `portal` (`depends_on`: it does not load without
+it): an account of the role `athlete` is told only about the athletes it owns, and
+ownership is the portal's (`portal_link`, `app.modules.portal.service.link_valid`). The
+rule is applied twice: when a notice is queued and again right before it is sent
+(`app/modules/notifications/cabinet.py::still_allowed`), together with the person's own
+choice of kinds and channels. Three sources feed it:
+
+| Source | What the cabinets are told |
+| --- | --- |
+| a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, tournaments the athlete is entered for, custom dates |
+| `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
+| `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
+
+Notifications does not depend on `messages`: it subscribes to its events only when the
+module is installed, and reads its tables through guarded imports. Neither `messages`
+nor the core knows about notifications. Details: [notifications.md](notifications.md#personal-cabinets).
 
 ## Audit log
 

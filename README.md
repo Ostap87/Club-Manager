@@ -458,7 +458,9 @@ button and the delivery log), chosen users and extra e-mail addresses. Admins ma
 all rules; a coach with `notification: write` manages rules of their own clubs and gets
 data only about athletes they may see. Each user chooses kinds and channels and links
 Telegram at `/me/notifications`; in-app notifications are at `/notifications`, and the
-bell in the top bar shows the unread count.
+bell in the top bar shows the unread count. A rule may also remind the personal cabinets
+of the athletes it is about (see [Reminders in the cabinet](#reminders-in-the-cabinet));
+the module therefore needs the `portal` module to be installed.
 
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
@@ -727,12 +729,14 @@ Accounts of athletes are listed with the other users in "Налаштуванн�
 
 The page **Сповіщення** (`/my/notifications`) shows the account's own reminders and lets
 the person choose what and where: always in the application, Telegram (linked on the
-page) and e-mail to the account's address, if they switch it on. A reminder rule
+page) and e-mail to the account's address, if they switch it on. Exactly the ticked
+kinds arrive (all at first; none when every box is unticked). A reminder rule
 (memberships, medical certificates, insurance, tournaments, custom) with **Також
 нагадувати спортсменові та батькам** reaches the cabinets of the athletes it is about;
 the club's answers in the messages, new announcements and decisions on change requests
-reach them too. Quiet hours (21:00-08:00) and a daily cap apply to Telegram and e-mail.
-Details: [docs/notifications.md](docs/notifications.md#personal-cabinets).
+reach them too. `/stop` to the bot switches the Telegram channel off. Quiet hours
+(21:00-08:00 by default) and a daily cap apply to Telegram and e-mail; the page shows
+the configured values. Details: [docs/notifications.md](docs/notifications.md#personal-cabinets).
 
 ## Messages
 
@@ -764,7 +768,9 @@ can delete it.
 **Notifications.** When somebody writes from a cabinet, the staff who may read that
 thread get a notice "Повідомлення з кабінету" on the channels they chose (in the
 application, Telegram, e-mail), one for several messages in a row, without the text.
-The cabinets have no notifications yet: an answer is seen at the next visit.
+The cabinets are told about the club's answer and about a new announcement the same
+way (see [Reminders in the cabinet](#reminders-in-the-cabinet)); an announcement taken
+down before the notice went out is not announced.
 
 Permission resource `message`: read shows the threads of the coach's athletes and the
 announcements, write lets the coach answer and announce. Switching the module off for
@@ -895,8 +901,8 @@ Designed for, not built yet (details in [architecture.md](docs/architecture.md#p
 
 - **Athlete self-service:** the [personal cabinet](#personal-cabinet) shows the own data
   and sends edits of the name and contacts through the change-request flow, and has
-  [messages](#messages) with the club. Still to come: a phone layout, notifications
-  for the cabinets.
+  [messages](#messages) with the club and [reminders](#reminders-in-the-cabinet). Still
+  to come: a phone layout.
 - **Telegram surveys:** reminders, conversations, posts and group commands already work
   (see [Telegram](#telegram)); a bot that collects answers (surveys, attendance
   confirmations) can use `/api/v1` and send edits through the change-request flow.
