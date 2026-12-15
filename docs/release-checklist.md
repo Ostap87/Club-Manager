@@ -47,7 +47,7 @@ Clean folder, Windows PowerShell, Docker Desktop running.
 - [ ] `http://localhost:8000` → login works.
 - [ ] `docker compose exec app python -m app.cli seed-demo --count 40` → 40 athletes listed.
 - [ ] Upload a photo to an athlete; it shows on the profile and in the list.
-- [ ] Settings → Backups → **Create backup now**; the zip appears in `data\backups`.
+- [ ] Settings → Система → "Резервні копії" → **"Створити копію зараз"**; the zip appears in `data\backups`.
 - [ ] Turn on 2FA for the admin, sign out, sign in with the app code.
 - [ ] Exchange: export two athletes with a passphrase, download the `.gce`.
 

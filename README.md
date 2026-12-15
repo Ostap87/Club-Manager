@@ -207,9 +207,10 @@ docker compose logs app | grep "setup code"   # then open /setup in the browser
 
 Everything is set by environment variables with the `SCM_` prefix: in a `.env` file next
 to `docker-compose.yml` (or in the directory the application is started from), or in the
-environment itself. [.env.example](.env.example) lists every variable with its default
-and a comment and is the reference; nothing has to be changed for a first start. The
-ones most often touched:
+environment itself. [.env.example](.env.example) lists the variables an installation
+normally sets, each with a comment; a commented line there shows an example value, not
+always the default. Nothing has to be changed for a first start. The ones most often
+touched:
 
 | Variable | Default | What it is for |
 | --- | --- | --- |
