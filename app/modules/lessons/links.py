@@ -4,8 +4,23 @@ canonical form.
 The host is compared exactly against a short list (no suffix matching, so
 ``youtube.com.evil.example`` is refused), a link with a user name, a password, a port
 other than 443 or any blank or backslash inside is refused, and the parameters that only
-track where the link came from are dropped. What is kept is enough to open the video:
-YouTube's video or playlist id (and the start time), Drive's file or folder id.
+track where the link came from (``si``, ``usp``, ``utm_*``, ``feature``...) are dropped.
+What is kept is enough to open the video: YouTube's video or playlist id (and the start
+time), Drive's file, folder or document id with its ``resourcekey``. The stored address
+is always built here from a constant and the checked pieces, never copied from the input.
+
+Decisions about the forms people paste:
+
+* A video opened inside a playlist (``watch?v=X&list=PL...``, ``youtu.be/X?list=...``)
+  is the lesson of that one video: the list is dropped. It is often a private one
+  ("watch later", a mix) that others cannot open, and a lesson names one thing to watch.
+  A whole playlist is a lesson by its own address, ``playlist?list=PL...``; the embed
+  form of a playlist, ``embed/videoseries?list=PL...``, is read as the same.
+* Google's ``resourcekey`` is a part of the address, not tracking: files shared before
+  Google's 2021 security update open for other people only with it. It is kept when it
+  looks like a key and dropped otherwise.
+* The account number of whoever copied the link (``/u/1/``) is not a part of it,
+  wherever it stands in the path.
 """
 
 from __future__ import annotations
@@ -22,6 +37,7 @@ HOSTS = YOUTUBE_HOSTS | GOOGLE_HOSTS
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _LIST_ID = re.compile(r"[A-Za-z0-9_-]{10,64}")
 _FILE_ID = re.compile(r"[A-Za-z0-9_-]{10,128}")
+_RESOURCE_KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _START = re.compile(r"(?:(\d{1,2})h)?(?:(\d{1,3})m)?(?:(\d{1,5})s?)?")
 _DOC_KINDS = ("document", "presentation", "spreadsheets")
 
@@ -58,9 +74,7 @@ def _youtube(host: str, path: str, query: dict[str, list[str]]) -> LessonLink:
         video = parts[0] if len(parts) == 1 else None
     elif parts == ["watch"]:
         video = (query.get("v") or [""])[0]
-    elif len(parts) == 2 and parts[0] in ("shorts", "live", "embed", "v"):
-        video = parts[1]
-    elif parts == ["playlist"]:
+    elif parts in (["playlist"], ["embed", "videoseries"]):
         playlist = (query.get("list") or [""])[0]
         if _LIST_ID.fullmatch(playlist):
             return LessonLink(
@@ -69,6 +83,8 @@ def _youtube(host: str, path: str, query: dict[str, list[str]]) -> LessonLink:
                 f"playlist:{playlist}",
             )
         raise LinkRefused("lessons.error.url_form")
+    elif len(parts) == 2 and parts[0] in ("shorts", "live", "embed", "v"):
+        video = parts[1]
     if not video or not _VIDEO_ID.fullmatch(video):
         raise LinkRefused("lessons.error.url_form")
     url = f"https://www.youtube.com/watch?v={video}"
@@ -78,35 +94,52 @@ def _youtube(host: str, path: str, query: dict[str, list[str]]) -> LessonLink:
     return LessonLink(url, "youtube", f"video:{video}")
 
 
+def _without_account(parts: list[str]) -> list[str]:
+    """The path without "u/<number>", the account of whoever copied the link:
+    drive.google.com/u/0/file/..., drive.google.com/drive/u/1/folders/...,
+    docs.google.com/document/u/1/d/... No id is one letter, so nothing else is lost."""
+    out: list[str] = []
+    skip = False
+    for i, part in enumerate(parts):
+        if skip:
+            skip = False
+        elif part == "u" and i + 1 < len(parts) and parts[i + 1].isdigit():
+            skip = True
+        else:
+            out.append(part)
+    return out
+
+
+def _with_key(url: str, query: dict[str, list[str]]) -> str:
+    """The address with Google's resource key when the link has one."""
+    key = (query.get("resourcekey") or [""])[0]
+    return f"{url}?resourcekey={key}" if _RESOURCE_KEY.fullmatch(key) else url
+
+
 def _google(host: str, path: str, query: dict[str, list[str]]) -> LessonLink:
-    parts = [p for p in path.split("/") if p]
-    # drive.google.com/u/0/... and docs.google.com/.../u/1/...: the account number of
-    # whoever copied the link is not a part of it.
-    if len(parts) >= 2 and parts[0] == "u" and parts[1].isdigit():
-        parts = parts[2:]
+    parts = _without_account([p for p in path.split("/") if p])
     if len(parts) >= 3 and parts[0] == "file" and parts[1] == "d":
-        return _drive_file(parts[2])
+        return _drive_file(parts[2], query)
     if parts in (["open"], ["uc"]) and host == "drive.google.com":
-        return _drive_file((query.get("id") or [""])[0])
+        return _drive_file((query.get("id") or [""])[0], query)
     if host == "drive.google.com" and len(parts) >= 3 and parts[:2] == ["drive", "folders"]:
         folder = parts[2]
         if _FILE_ID.fullmatch(folder):
-            return LessonLink(
-                f"https://drive.google.com/drive/folders/{folder}", "drive", f"folder:{folder}"
-            )
+            url = f"https://drive.google.com/drive/folders/{folder}"
+            return LessonLink(_with_key(url, query), "drive", f"folder:{folder}")
     if host == "docs.google.com" and len(parts) >= 3 and parts[0] in _DOC_KINDS and parts[1] == "d":
         doc = parts[2]
         if _FILE_ID.fullmatch(doc):
-            return LessonLink(
-                f"https://docs.google.com/{parts[0]}/d/{doc}", "drive", f"{parts[0]}:{doc}"
-            )
+            url = f"https://docs.google.com/{parts[0]}/d/{doc}"
+            return LessonLink(_with_key(url, query), "drive", f"{parts[0]}:{doc}")
     raise LinkRefused("lessons.error.url_form")
 
 
-def _drive_file(file_id: str) -> LessonLink:
+def _drive_file(file_id: str, query: dict[str, list[str]]) -> LessonLink:
     if not _FILE_ID.fullmatch(file_id):
         raise LinkRefused("lessons.error.url_form")
-    return LessonLink(f"https://drive.google.com/file/d/{file_id}/view", "drive", f"file:{file_id}")
+    url = f"https://drive.google.com/file/d/{file_id}/view"
+    return LessonLink(_with_key(url, query), "drive", f"file:{file_id}")
 
 
 def parse_link(raw: object) -> LessonLink:

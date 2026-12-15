@@ -32,9 +32,19 @@ YV, DF = ("youtube", f"video:{VIDEO}"), ("drive", f"file:{FILE}")
             ("youtube", "playlist:PLabcdefghij0123"),
         ),
         (f"{F}?usp=sharing", F, DF),
-        (f"{F}?usp=drive_link&resourcekey=x", F, DF),
+        # Google's resource key is a part of the address: without it other people get
+        # "request access". What only tracks is dropped; a key that is not one too.
+        (f"{F}?usp=drive_link&resourcekey=0-AbCdEf_123", f"{F}?resourcekey=0-AbCdEf_123", DF),
+        (f"{F}?resourcekey=0-abc%22onmouseover%3Dx&usp=sharing", F, DF),
+        (f"{F}?resourcekey={'k' * 65}", F, DF),
+        (
+            f"https://drive.google.com/open?id={FILE}&resourcekey=0-key",
+            f"{F}?resourcekey=0-key",
+            DF,
+        ),
         (f"https://drive.google.com/open?id={FILE}", F, DF),
         (f"https://drive.google.com/u/0/file/d/{FILE}/view", F, DF),
+        (f"https://drive.google.com/file/u/2/d/{FILE}/view", F, DF),
         (f"https://docs.google.com/file/d/{FILE}/edit", F, DF),
         (
             f"https://drive.google.com/drive/folders/{FILE}?usp=sharing",
@@ -42,10 +52,30 @@ YV, DF = ("youtube", f"video:{VIDEO}"), ("drive", f"file:{FILE}")
             ("drive", f"folder:{FILE}"),
         ),
         (
+            f"https://drive.google.com/drive/u/1/folders/{FILE}?resourcekey=0-key&usp=sharing",
+            f"https://drive.google.com/drive/folders/{FILE}?resourcekey=0-key",
+            ("drive", f"folder:{FILE}"),
+        ),
+        (
             f"https://docs.google.com/presentation/d/{FILE}/edit#slide=1",
             f"https://docs.google.com/presentation/d/{FILE}",
             ("drive", f"presentation:{FILE}"),
         ),
+        (
+            f"https://docs.google.com/document/u/1/d/{FILE}/edit?resourcekey=0-key",
+            f"https://docs.google.com/document/d/{FILE}?resourcekey=0-key",
+            ("drive", f"document:{FILE}"),
+        ),
+        # A playlist by its embed address is the playlist, not a video called "videoseries".
+        (
+            "https://www.youtube.com/embed/videoseries?list=PLabcdefghij0123&si=x",
+            "https://www.youtube.com/playlist?list=PLabcdefghij0123",
+            ("youtube", "playlist:PLabcdefghij0123"),
+        ),
+        (f"https://www.youtube.com/embed/{VIDEO}", W, YV),
+        # A video opened inside a playlist is the lesson of that one video.
+        (f"{W}&list=PLabcdefghij0123&index=3", W, YV),
+        (f"https://youtu.be/{VIDEO}?list=PLabcdefghij0123&t=30", f"{W}&t=30s", YV),
     ],
 )
 def test_accepted_links_are_kept_canonical(raw: str, url: str, kind: tuple[str, str]) -> None:
@@ -76,6 +106,9 @@ def test_accepted_links_are_kept_canonical(raw: str, url: str, kind: tuple[str, 
         ("https://www.youtube.com/watch?v=short", "lessons.error.url_form"),
         ("https://www.youtube.com/@club", "lessons.error.url_form"),
         ("https://www.youtube.com/", "lessons.error.url_form"),
+        ("https://www.youtube.com/embed/videoseries", "lessons.error.url_form"),
+        ("https://www.youtube.com/embed/videoseries?list=x", "lessons.error.url_form"),
+        ("https://drive.google.com/drive/u/x/folders/" + FILE, "lessons.error.url_form"),
         ("https://drive.google.com/drive/my-drive", "lessons.error.url_form"),
         ("https://docs.google.com/forms/d/abcdefghijklmnop/viewform", "lessons.error.url_form"),
         ("https://www.youtube.com/watch?v=" + "a" * 2000, "lessons.error.url_long"),
