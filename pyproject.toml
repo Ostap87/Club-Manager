@@ -73,4 +73,8 @@ disallow_untyped_decorators = false
 testpaths = ["tests"]
 addopts = "-q -m 'not e2e'"
 markers = ["e2e: Playwright end-to-end tests (run with -m e2e)"]
-filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient`",
+    # The pixel limit is checked by app.core.storage.images itself.
+    "ignore::PIL.Image.DecompressionBombWarning",
+]

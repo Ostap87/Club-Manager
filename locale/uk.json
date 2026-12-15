@@ -336,6 +336,7 @@
   "error.upload.empty": "Файл порожній",
   "error.upload.too_large": "Файл завеликий",
   "error.upload.not_image": "Файл не є зображенням (JPEG, PNG або WebP)",
+  "error.upload.too_many_pixels": "Зображення завелике за розмірами в пікселях. Зменште його (наприклад, збережіть меншим у редакторі фото) й завантажте знову.",
   "error.upload.bad_type": "Непідтримуваний тип файлу (JPEG, PNG, WebP або PDF)",
   "nav.my_changes": "Мої пропозиції",
   "admin.tabs.backups": "Бекапи",
