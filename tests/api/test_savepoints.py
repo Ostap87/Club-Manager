@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -29,11 +30,12 @@ from app.core.audit.service import bind_actor
 from app.core.context import Actor, ClubContext
 from app.core.db import get_db
 from app.core.errors import ValidationFailed
-from app.core.models import Role, User
+from app.core.models import ChangeRequest, ChangeStatus, Role, User
 from app.core.rbac.service import PermissionService
 from app.core.trash import TrashError, TrashService
 from app.modules.athletes.models import Athlete
 from app.modules.competitions.models import Tournament
+from app.modules.exchange.extensions import Applied, FieldHandler
 from app.modules.exchange.models import ExchangeLink, ImportRecord
 from app.modules.exchange.service import ExchangeService
 from app.modules.groups.models import TrainingGroup, TrainingPlan
@@ -47,6 +49,8 @@ from app.modules.notifications.models import Channel, Delivery
 from app.modules.portal.models import PortalLink
 from app.modules.portal.service import PortalService
 from tests.api.conftest_b import athlete, club
+from tests.api.test_admin import set_level
+from tests.api.test_athletes import ADULT
 from tests.api.test_competitions import _tournament
 from tests.api.test_exchange import _export, _preview, _rich_athlete, other_installation
 from tests.api.test_groups import _group
@@ -179,6 +183,81 @@ def test_an_import_that_breaks_on_a_later_row_imports_nothing(
         assert _values(Athlete.last_name) == sorted(["Другий", "Перший"])
         assert _count(ExchangeLink) == 2 and _count(ImportRecord) == 1
         session.rollback()
+
+
+def test_a_refused_row_of_an_import_gives_up_what_it_wrote(
+    admin_client: TestClient, tmp_path: Path, template_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row whose athlete the handler refuses after writing counts as an error and
+    leaves nothing behind; the rows around it are imported, and so is the record."""
+    ids = [_rich_athlete(admin_client, last) for last in ("Перший", "Другий", "Третій")]
+    data = _export(admin_client, ids)
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Філія")
+        prev = _preview(b, data)
+        handlers = ExchangeService.handlers
+        applied: list[str | None] = []
+
+        def refusing_the_second(self: ExchangeService) -> list[FieldHandler]:
+            found = list(handlers(self))
+            core = next(h for h in found if h.creates_athlete)
+
+            def apply(*args: Any) -> Applied:
+                result = core.apply(*args)  # the athlete is written...
+                applied.append(result.athlete_id)
+                if len(applied) == 2:  # ...and then the row is refused
+                    return Applied("error", None, "exchange.error.field")
+                return result
+
+            return [replace(h, apply=apply) if h is core else h for h in found]
+
+        monkeypatch.setattr(ExchangeService, "handlers", refusing_the_second)
+        r = b.post(
+            "/api/v1/exchange/import/commit",
+            json={
+                "token": prev["token"],
+                "actions": {row["source_id"]: "create" for row in prev["rows"]},
+                "columns": prev["importable_columns"],
+                "target_member_club_id": target,
+            },
+        )
+        assert r.status_code == 200, r.text
+        counts = r.json()
+        assert (counts["created"], counts["errors"]) == (2, 1)
+        assert len(applied) == 3 and all(applied)  # each athlete was written by the handler
+        kept = _values(Athlete.id)
+        assert kept == sorted([applied[0], applied[2]])  # the refused one is gone
+        assert _count(MedicalCertificate) == 2 and _count(ExchangeLink) == 2
+        assert _count(ImportRecord) == 1
+        session.rollback()
+
+
+def test_a_proposed_row_of_an_import_keeps_its_proposal(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """A coach who may only propose: the row leaves its savepoint early, and what it
+    wrote (the change request) stays."""
+    mine = _club(admin_client, "Моя", [seed.coach.id])
+    aid = admin_client.post("/api/v1/athletes", json={**ADULT, "member_club": mine}).json()["id"]
+    data = _export(
+        admin_client, [aid], columns=["full_name", "birth_date"], files=[], passphrase=None
+    )
+    db.execute(Athlete.__table__.update().values(deleted_at=TODAY))  # gone locally
+    db.commit()
+    set_level(admin_client, seed, "exchange", "write")
+    set_level(admin_client, seed, "athlete.core", "propose")
+    prev = _preview(coach_client, data, "")
+    body = {
+        "token": prev["token"],
+        "actions": {prev["rows"][0]["source_id"]: "create"},
+        "columns": [],
+        "target_member_club_id": mine,
+    }
+    r = coach_client.post("/api/v1/exchange/import/commit", json=body)
+    assert r.status_code == 200 and r.json()["proposed"] == 1, r.text
+    waiting = ChangeRequest.status == ChangeStatus.PENDING.value
+    assert _count(ChangeRequest, waiting, ChangeRequest.requested_by == seed.coach.id) == 1
+    assert _count(Athlete, Athlete.deleted_at.is_(None)) == 0 and _count(ImportRecord) == 1
 
 
 # ---- training plans -----------------------------------------------------------------------
