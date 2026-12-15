@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.athletes.extensions import PortalCard
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain
+from app.modules.membership import domain, trainings
 from app.modules.membership.models import Membership
 
 
@@ -27,10 +27,13 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     ).first()
     if current is None:
         return None
-    status = domain.status(current, today)
+    # Only this athlete's own membership and its own numbers: no list of trainings.
+    usage = trainings.usage_of(session, club_id, [current]).get(current.id)
+    status = trainings.state(current, today, usage)
     debt = domain.debt(current)
     return {
         "m": current,
+        "usage": usage,
         "status": status.value,
         "badge": domain.STATUS_BADGE[status],
         "debt": domain.fmt_money(debt, current.currency) if debt > 0 else "",

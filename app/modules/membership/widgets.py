@@ -11,17 +11,22 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain
+from app.modules.membership import domain, trainings
 from app.modules.membership.domain import Status
 from app.modules.membership.service import PAYMENT, MembershipService
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
     perms = PermissionService(db, ctx.actor)
-    rows = MembershipService(db, ctx, perms).rows(date.today())
+    svc = MembershipService(db, ctx, perms)
+    rows = svc.rows(date.today())
     debt = sum((r.debt for r in rows), Decimal("0"))
     return {
         "expired": sum(1 for r in rows if r.status == Status.EXPIRED),
+        # Shown only in a club that counts trainings; "expiring" then also counts the
+        # memberships with one or two trainings left.
+        "has_sessions": svc.has_sessions(),
+        "used_up": sum(1 for r in rows if r.status == Status.USED_UP),
         "expiring": sum(1 for r in rows if r.status == Status.EXPIRING),
         "debtors": sum(1 for r in rows if r.debt > 0),
         "debt": domain.fmt_money(debt),
@@ -35,6 +40,7 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     today = date.today()
     history = svc.history(athlete.id)
     current = history[0] if history else None
+    usage = svc.usage([current]).get(current.id) if current else None
     payments = (
         sorted(
             (p for m in history for p in m.payments if p.deleted_at is None),
@@ -47,7 +53,8 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     return {
         "athlete": athlete,
         "m": current,
-        "status": domain.status(current, today) if current else None,
+        "status": trainings.state(current, today, usage) if current else None,
+        "usage": usage,
         "badge": domain.STATUS_BADGE,
         "paid": domain.fmt_money(domain.paid(current), current.currency) if current else "",
         "debt": domain.debt(current) if current else Decimal("0"),

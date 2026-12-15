@@ -46,6 +46,13 @@ class Membership(BusinessModel, Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     currency: Mapped[str] = mapped_column(String(3), default="UAH")
     frozen: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The number of trainings this membership is for: copied from the plan when it is
+    # issued (a snapshot, like the price) and editable here; None: by time only. How many
+    # of them are used is never stored: it is counted from the attendance marks every
+    # time (``membership.trainings``). ``sessions_before`` are the trainings used before
+    # the club started to count them here.
+    sessions_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sessions_before: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     plan: Mapped[MembershipPlan] = relationship(lazy="selectin")

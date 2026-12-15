@@ -13,7 +13,13 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
-from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    FLAGS,
+    PORTAL_CARD,
+    PROFILE_SECTION,
+    FlagProvider,
+    ProfileSection,
+)
 from app.modules.membership import widgets
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
 from app.modules.membership.handlers import MembershipChangeHandler
@@ -23,6 +29,7 @@ from app.modules.membership.reports import EXTENSION
 from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
 from app.modules.membership.seed import seed
 from app.modules.membership.service import MEMBERSHIP, PAYMENT
+from app.modules.membership.trainings import sheet_flags
 from app.modules.membership.trash import KINDS as TRASH_KINDS
 
 __all__ = ["MembershipExpiring", "PaymentRecorded", "daily_check", "module"]
@@ -71,7 +78,7 @@ module = ModuleSpec(
     ui_elements=[
         *(
             UiElement(UI_TAB + t, f"membership.tab.{t}")
-            for t in ("expiring", "expired", "debtors", "all")
+            for t in ("expiring", "expired", "used_up", "debtors", "all")
         ),
         UiElement(UI_FILTER_CLUB, "membership.filter.club"),
         UiElement(UI_FILTER_PLAN, "membership.ui.plan_filter"),
@@ -94,6 +101,8 @@ module = ModuleSpec(
         ],
         "change.handler": [MembershipChangeHandler()],
         "report.extension": [EXTENSION],
+        # Trainings left, on the attendance sheet only.
+        FLAGS: [FlagProvider(MEMBERSHIP, sheet_flags, training_only=True)],
         PROFILE_SECTION: [
             ProfileSection(
                 key="membership",

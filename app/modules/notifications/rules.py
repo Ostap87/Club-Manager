@@ -297,20 +297,34 @@ def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlet
 def _membership_expiring(
     session: Session, rule: ReminderRule, today: date, target: date
 ) -> list[Item]:
+    """A membership ends on the rule's day, or runs out of trainings: two or fewer are
+    left, or none. The last two do not wait for the rule's day: each is an occasion of
+    its own (the day of the training that brought the membership there), so it is told
+    once, whenever the rule is checked next. A membership that is used up is not also
+    reported by its date."""
+    from app.modules.membership.trainings import occasion, usage_of
+
     athletes, current = _memberships(session, rule)
-    return [
-        _athlete_item(
-            athletes[aid],
-            "membership",
-            m.id,
-            m.end_date,
-            until=m.end_date,
-            days=(m.end_date - today).days,
-            plan=m.plan.name,
-        )
-        for aid, m in current.items()
-        if m.end_date == target and not m.frozen
-    ]
+    usage = usage_of(session, rule.club_id, current.values())
+    items = []
+    for aid, m in current.items():
+        used = usage.get(m.id)
+        about = {"until": m.end_date, "days": (m.end_date - today).days, "plan": m.plan.name}
+        if m.end_date == target and not m.frozen and not (used is not None and used.spent):
+            items.append(_athlete_item(athletes[aid], "membership", m.id, m.end_date, **about))
+        found = occasion(m, used, today)
+        if found is not None:
+            items.append(
+                _athlete_item(
+                    athletes[aid],
+                    f"membership_{found.kind}",
+                    m.id,
+                    found.on,
+                    left=found.left,
+                    **about,
+                )
+            )
+    return items
 
 
 def _membership_debt(

@@ -1,5 +1,7 @@
 """Demo memberships: fake plans and a mix of active, expiring, expired and frozen
-memberships with full, partial and missing payments."""
+memberships with full, partial and missing payments. A few athletes get a membership for
+eight trainings in each state of the count: some trainings left, one or two left, used
+up and one training over the limit."""
 
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.modules.athletes.models import Athlete, AthleteStatus
+from app.modules.athletes.training import training_visits
 from app.modules.membership.domain import period_end
 from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
 
@@ -21,6 +24,9 @@ DEMO_PLANS = [
     ("8 тренувань", Decimal("900"), 1, 8),
     ("Дитячий місячний", Decimal("950"), 1, None),
 ]
+# The states of the count to show: (trainings used on the day of seeding, days since the
+# membership started). One over the number means "over the limit".
+SHOWCASE = ((9, 14), (8, 14), (6, 14), (3, 7))
 
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
@@ -54,7 +60,10 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             Athlete.status != AthleteStatus.LEFT.value,
         )
     ).all()
+    showcase = _showcase(db, ctx, list(athletes), plans, today, rng)
     for a in athletes:
+        if a.id in showcase:
+            continue
         if rng.random() < 0.12:
             continue  # no membership at all
         plan = rng.choice(plans)
@@ -80,6 +89,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                 end_date=prev_end,
                 price=plan.price,
                 currency=plan.currency,
+                sessions_total=plan.sessions_count,
             )
             db.add(prev)
             db.flush()
@@ -93,6 +103,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             price=plan.price,
             currency=plan.currency,
             frozen=scenario == "frozen",
+            sessions_total=plan.sessions_count,
             note="Травма, пауза" if scenario == "frozen" else None,
         )
         db.add(m)
@@ -103,6 +114,48 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         elif roll < 0.85:
             _pay(db, ctx, m, (plan.price / 2).quantize(Decimal("1")), min(start, today), rng)
     db.flush()
+
+
+def _showcase(
+    db: Session,
+    ctx: ClubContext,
+    athletes: list[Athlete],
+    plans: list[MembershipPlan],
+    today: date,
+    rng: random.Random,
+) -> set[str]:
+    """Give the athletes who train most a membership for a number of trainings in each
+    state of the count. What is used comes from the demo attendance (seeded before this
+    module); "used before" fills the rest, so the picture is the same on every run. A
+    training over the limit needs a real mark: without attendance that membership is
+    only used up."""
+    plan = next((p for p in plans if p.sessions_count), None)
+    if plan is None or plan.sessions_count is None or not athletes:
+        return set()
+    total = plan.sessions_count
+    since = today - timedelta(days=max(days for _used, days in SHOWCASE))
+    visits = training_visits(db, ctx.club_id, [a.id for a in athletes], since, today) or []
+    regulars = sorted(athletes, key=lambda a: -sum(1 for v in visits if v.athlete_id == a.id))
+    done: set[str] = set()
+    for a, (used, days) in zip(regulars, SHOWCASE, strict=False):
+        start = today - timedelta(days=days)
+        marks = sum(1 for v in visits if v.athlete_id == a.id and v.on >= start)
+        m = Membership(
+            club_id=ctx.club_id,
+            athlete_id=a.id,
+            plan_id=plan.id,
+            start_date=start,
+            end_date=today + timedelta(days=21),
+            price=plan.price,
+            currency=plan.currency,
+            sessions_total=total,
+            sessions_before=min(max(used - marks, 0), total),
+        )
+        db.add(m)
+        db.flush()
+        _pay(db, ctx, m, plan.price, start, rng)
+        done.add(a.id)
+    return done
 
 
 def _pay(

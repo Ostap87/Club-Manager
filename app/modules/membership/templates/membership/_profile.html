@@ -1,4 +1,5 @@
 {% from "core/partials/_icons.html" import icon %}
+{% from "membership/_macros.html" import sessions_line with context %}
 {% if ctx.m %}
 {% set m = ctx.m %}
 <div class="grid gap-5">
@@ -9,6 +10,7 @@
     </div>
     <dl class="grid grid-cols-2 gap-3 text-sm">
       <div class="col-span-2"><dt class="stat-label">{{ _("membership.field.valid") }}</dt><dd class="tabular-nums">{{ fmt_date(m.start_date) }} — {{ fmt_date(m.end_date) }}</dd></div>
+      {% if ctx.usage %}<div class="col-span-2"><dt class="stat-label">{{ _("membership.field.sessions") }}</dt><dd>{{ sessions_line(ctx.usage) }}</dd></div>{% endif %}
       <div><dt class="stat-label">{{ _("membership.field.price") }}</dt><dd class="tabular-nums">{{ ctx.price }}</dd></div>
       {% if ctx.can_pay %}
       <div><dt class="stat-label">{{ _("membership.field.paid") }}</dt><dd class="tabular-nums">{{ ctx.paid }}</dd></div>
