@@ -38,6 +38,7 @@
               {% if d.member_club_id and clubs.get(d.member_club_id) %}{% set c = clubs[d.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endif %}
               {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% elif not d.is_active %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
             </div>
+            {% if club_notes.get(d.member_club_id) %}<p class="mt-1 text-xs font-normal text-ink-500 dark:text-ink-400" data-club-note>{{ _("notifications.club." ~ club_notes[d.member_club_id]) }}</p>{% endif %}
           </td>
           <td class="font-mono text-xs">{{ d.address }}</td>
           <td class="whitespace-nowrap text-right">
@@ -82,12 +83,13 @@
         <p class="field-hint">{{ _("notifications.admin.address_hint") }}</p>
         {{ field_error(errors, "address") }}
       </div>
-      <div>
+      <div x-data='{ mc: {{ (v.get("member_club_id") or "")|tojson }} }'>
         <label class="label" for="d-club">{{ _("notifications.field.member_club") }}</label>
-        <select class="input" id="d-club" name="member_club_id">
+        <select class="input" id="d-club" name="member_club_id" x-model="mc">
           <option value="">{{ _("notifications.rules.all_clubs") }}</option>
-          {% for c in clubs.values() %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+          {% for c in club_choices %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
         </select>
+        {% for c in club_choices %}{% if club_notes.get(c.id) %}<p class="field-hint" data-club-note x-show="mc === '{{ c.id }}'"{% if v.get("member_club_id") != c.id %} x-cloak{% endif %}>{{ _("notifications.club." ~ club_notes[c.id]) }}</p>{% endif %}{% endfor %}
         <p class="field-hint">{{ _("notifications.admin.club_hint") }}</p>
         {{ field_error(errors, "member_club_id") }}
       </div>

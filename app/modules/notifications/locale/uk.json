@@ -73,6 +73,9 @@
   "notifications.rules.delete_confirm": "Видалити правило? Адміністратор зможе його відновити.",
   "notifications.rules.coach_hint": "Як тренер ви створюєте правила лише для своїх клубів і обираєте лише тих адресатів, які вам доступні.",
 
+  "notifications.club.off": "Клуб вимкнено: нагадування не надсилаються",
+  "notifications.club.deleted": "Клуб видалено: нагадування не надсилаються",
+
   "notifications.field.name": "Назва",
   "notifications.field.kind": "Тип",
   "notifications.field.days_before": "Днів до події",

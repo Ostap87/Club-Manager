@@ -24,6 +24,8 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.cabinet import RULE_KINDS as CABINET_KINDS
 from app.modules.notifications.cabinet import cabinets_ready
 from app.modules.notifications.cabinet import reach_today as cabinet_reach
+from app.modules.notifications.clubs import named as clubs_named
+from app.modules.notifications.clubs import problems as club_problems
 from app.modules.notifications.mail_settings import api as club_mail_api
 from app.modules.notifications.mail_settings import web as club_mail_web
 from app.modules.notifications.models import (
@@ -155,10 +157,14 @@ def _rules(db: Session, ctx: ClubContext, perms: PermissionService) -> RuleServi
 def rules_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     svc = _rules(db, ctx, perms)
     rules = svc.list(include_deleted=ctx.actor.is_admin)
+    # Every rule names its member club, also one that is switched off or in the trash:
+    # such a rule is silent and must not look like a rule for all clubs.
+    club_ids = [r.member_club_id for r in rules]
     return page.render(
         "notifications/rules.html",
         rules=rules,
-        clubs={c.id: c for c in svc.clubs()},
+        clubs={c.id: c for c in clubs_named(db, ctx.club_id, club_ids)},
+        club_notes=club_problems(db, club_ids),
         dests={d.id: d for d in svc.destinations()},
         users={u.id: u for u in svc.users()},
         can_write=svc.can_write,
@@ -201,6 +207,14 @@ def _rule_form(
                 "user_ids": [],
             }
         )
+    # The form offers the active member clubs; the club the rule already has stays among
+    # them when it is switched off or in the trash, with a note, so that saving the form
+    # does not quietly make it a rule for all clubs.
+    choices = list(svc.clubs())
+    stored = rule.member_club_id if rule is not None else None
+    if stored and stored not in {c.id for c in choices}:
+        choices += clubs_named(svc.session, svc.ctx.club_id, [stored])
+    destinations = svc.destinations()
     return page.render(
         "notifications/rule_form.html",
         status_code=status,
@@ -208,9 +222,10 @@ def _rule_form(
         v=values,
         errors=errors or {},
         kinds=svc.allowed_kinds(),
-        clubs=svc.clubs(),
+        clubs=choices,
+        club_notes=club_problems(svc.session, [stored, *(d.member_club_id for d in destinations)]),
         disciplines=svc.disciplines(),
-        destinations=svc.destinations(),
+        destinations=destinations,
         users=svc.users(),
         is_admin=svc.is_admin,
         cabinet_kinds=CABINET_KINDS,
@@ -393,16 +408,28 @@ def _admin_page(
             if edit
             else {"kind": DestinationKind.TELEGRAM.value, "is_active": True}
         )
+    destinations = dests.list()
+    live = list(MemberClubService(db, ctx).list())
+    # Names for the list: also a member club in the trash (its destination is silent).
+    in_use = clubs_named(db, ctx.club_id, [d.member_club_id for d in destinations])
+    labels = {c.id: c for c in [*live, *in_use]}
+    # The form offers the live clubs, plus the one the edited destination already has.
+    choices = list(live)
+    stored = edit.member_club_id if edit is not None else None
+    if stored and stored in labels and stored not in {c.id for c in live}:
+        choices.append(labels[stored])
     return page.render(
         "notifications/admin.html",
         status_code=status,
         tab="notifications",
-        destinations=dests.list(),
+        destinations=destinations,
         deliveries=log_.list(status_filter),
         counts=log_.counts(),
         status_filter=status_filter,
         statuses=DeliveryLog.STATUSES,
-        clubs={c.id: c for c in MemberClubService(db, ctx).list()},
+        clubs=labels,
+        club_choices=choices,
+        club_notes=club_problems(db, labels),
         v=v,
         errors=errors or {},
         edit=edit,

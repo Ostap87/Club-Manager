@@ -41,7 +41,7 @@
             {% else %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
           </div>
         </td>
-        <td>{% if r.member_club_id and clubs.get(r.member_club_id) %}{% set c = clubs[r.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.all_clubs") }}</span>{% endif %}</td>
+        <td>{% if r.member_club_id and clubs.get(r.member_club_id) %}{% set c = clubs[r.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% if club_notes.get(c.id) %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-club-note>{{ _("notifications.club." ~ club_notes[c.id]) }}</p>{% endif %}{% else %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.all_clubs") }}</span>{% endif %}</td>
         <td class="text-sm">
           <div class="flex flex-wrap gap-1">
             {% for d in r.destination_ids %}{% if dests.get(d) %}<span class="pill">{{ icon("send" if dests[d].kind == "telegram" else "mail", "size-3.5") }}{{ dests[d].name }}</span>{% endif %}{% endfor %}
