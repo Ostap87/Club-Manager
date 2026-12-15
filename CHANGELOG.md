@@ -8,6 +8,24 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Club options (requirements 2.4, 16.1, 16.2): "Налаштування → Система → Параметри
+  клубу" gathers the settings of the whole club, each with a line that says whom it
+  affects. Modules declare their own through the new extension point `club.option`;
+  every change is in the audit log, and an application with a duplicate option key does
+  not start. A switch is saved when it is flipped; lists, numbers and texts have a
+  "Зберегти" button. API: `GET`/`PUT /api/v1/admin/options` (`value` is required),
+  `DELETE /api/v1/admin/options/{key}`. New migration `core_0010`.
+- The club's time zone (requirement 2.4, first part): the first club option. The club's
+  clock, not the server's, decides the date on the home page, when reminders are sent
+  and when the quiet hours are. `SCM_TIMEZONE` is now the zone of a club that did not
+  choose one ("типово": the club follows it; choosing a zone, even the same one, pins
+  it), and of the schedule of background jobs and backups. The other sections follow in
+  the next step.
+  - For developers: `ctx.today()` / `ctx.local_now()` on `ClubContext`,
+    `club_today(session, club_id)` / `club_local_now(session, club_id)` for jobs,
+    `page.today()` and `option("key")` for templates. `local_now()` is for display and
+    the time of day only, never stored or compared with a column (`utcnow()` is).
+    `app.core.db.savepoint(session)` is a savepoint that is safe on SQLite.
 - Reminders for the personal cabinets: page "Сповіщення" (`/my/notifications`) with the
   account's own notices and settings; a rule switch "Також нагадувати спортсменові та
   батькам" with today's reach; notices on the club's answers, announcements and change
