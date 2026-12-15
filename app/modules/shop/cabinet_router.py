@@ -18,7 +18,8 @@ from app.core.models import Role
 from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
-from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop, cabinets_on
+from app.modules.portal.service import cabinets_on
+from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE
 
