@@ -785,7 +785,11 @@ group works on now. A lesson is a **link**, nothing is uploaded to the club's di
 `m.youtube.com`, `youtu.be`) and Google Drive (`drive.google.com`, `docs.google.com`) are
 accepted; the host is compared exactly, a link with a user name, a password or another
 port is refused. The link is kept in one form (the video, playlist, file or folder id,
-plus a YouTube start time); tracking parameters are dropped. A link opens in a new tab
+plus a YouTube start time and Google's `resourcekey`, without which an older shared
+file answers "request access"); tracking parameters and the account number (`/u/1/`) are
+dropped. A video copied while a playlist was playing (`watch?v=…&list=…`) is the lesson
+of that one video; a whole playlist is added by its own address (`playlist?list=…`, or
+its embed form `embed/videoseries?list=…`). A link opens in a new tab
 (`rel="noopener noreferrer"`); the pages embed no player and load no thumbnails, so the
 Content Security Policy is unchanged and nothing is loaded from Google until the person
 clicks. Upload a video to YouTube as "Не для всіх" (unlisted) or share a Drive file with
@@ -793,15 +797,25 @@ clicks. Upload a video to YouTube as "Не для всіх" (unlisted) or share 
 
 **The library** (`/lessons`, group "Спортсмени"): lessons by section with a search,
 level, duration and "Переглянули: N". Sections ("Розминка", "Захисти", "Проходи в ноги")
-are created, renamed, ordered and taken off on the same page. "Додати кілька" takes one
-lesson per line, `Назва | посилання | розділ`, shows what will be created and what is
-refused and why, and creates only after "Створити"; a new section is created on the way.
-A lesson or a section is taken off ("Зняти") instead of deleted; an administrator can
-delete.
+are created, renamed, ordered and taken off on the same page. A section is shared, so a
+coach renames, reorders or takes off a section only while every lesson in it is one the
+coach may change (an empty section too); otherwise it is the administrator's. "Додати
+кілька" takes one lesson per line, `Назва | посилання | розділ` (up to 200 lines and
+100 000 characters), shows what will be created and what is refused and why, and creates
+only after "Створити"; a new section is created on the way. A lesson or a section is
+taken off ("Зняти") instead of deleted; an administrator can delete, and finds both in
+the trash ("Налаштування → Система → Кошик"). A restored lesson has its "watched" marks;
+a deleted section leaves its lessons in the library without a section, comes back empty,
+and is not restored while a live section has its name.
 
 **Who sees a lesson.** Each lesson is for all cabinets (administrators only), a member
 club, or a training group (while the groups module is on). A coach adds and changes
-lessons for the member clubs and groups the coach works with. The cabinet page
+lessons for the member clubs and groups the coach works with, and sees the names of
+those only: for the rest the library says just "Клуб" or "Група". As with the
+announcements, a deleted member club counts as none, so its lessons leave the cabinets
+until it is restored from the trash; a club or a group that is only switched off is not
+offered for a new lesson but keeps the lessons it has, and its coach can still change
+them or take them off. The cabinet page
 "Відеоуроки" (`/my/lessons`) lists the lessons for the chosen athlete by section, with a
 search; the cabinet's home shows a card with the three newest.
 
