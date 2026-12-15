@@ -3,5 +3,16 @@
   "nav.sample": "Тест",
   "perm.sample.item": "Тестові записи",
   "perm.sample.secret": "Секрет",
-  "perm.sample.flag": "Прапорець"
+  "perm.sample.flag": "Прапорець",
+  "sample.options.group": "Тестовий модуль",
+  "sample.options.flag.label": "Тестовий перемикач",
+  "sample.options.flag.hint": "Вмикає тестову функцію. Діє на всіх тренерів.",
+  "sample.options.limit.label": "Тестове число",
+  "sample.options.limit.hint": "Скільки записів показувати. Діє на всіх користувачів клубу.",
+  "sample.options.mode.label": "Тестовий вибір",
+  "sample.options.mode.hint": "Як показувати записи. Діє на всіх користувачів клубу.",
+  "sample.options.mode.list": "Списком",
+  "sample.options.mode.cards": "Картками",
+  "sample.options.note.label": "Тестовий текст",
+  "sample.options.note.hint": "Підпис під записами. Його бачать усі користувачі клубу."
 }

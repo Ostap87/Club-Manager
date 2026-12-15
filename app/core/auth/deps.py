@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import bind_actor
 from app.core.auth.service import AuthService, ResolvedSession, sign, tokens_equal
+from app.core.clock import club_timezone
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import get_session
@@ -137,9 +138,12 @@ def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
 ActorDep = Annotated[Actor, Depends(get_actor)]
 
 
-def get_club_ctx(actor: ActorDep) -> ClubContext:
+def get_club_ctx(actor: ActorDep, db: DbSession) -> ClubContext:
     assert actor.club_id is not None
-    return ClubContext(club_id=actor.club_id, actor=actor)
+    # The club's time zone is found once here (from the options cache, as a rule), so
+    # ``ctx.today()`` asks nothing later and the whole request has one "today".
+    zone = club_timezone(db, actor.club_id)
+    return ClubContext(club_id=actor.club_id, actor=actor, zone=zone)
 
 
 ClubCtx = Annotated[ClubContext, Depends(get_club_ctx)]
