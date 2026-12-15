@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
+from app.core.models import Role, User, UserClub
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, new_key
@@ -103,6 +104,12 @@ def discard_on_rollback(
     return discard
 
 
+def can_be_ordered_for(athlete: Athlete) -> bool:
+    """Whom an order can be made for, on the staff's pages and in the cabinet alike: an
+    athlete who trains now (not one who paused or left)."""
+    return athlete.status == AthleteStatus.ACTIVE.value
+
+
 class _ItemRepo(TenantRepository[ShopItem]):
     model = ShopItem
 
@@ -116,6 +123,8 @@ class OrderRow:
     order: ShopOrder
     athlete: Athlete | None  # None: not an athlete, or one the viewer may not see
     item_open: bool = False  # the viewer can open the item's page
+    # The name of the account that asked from a personal cabinet; None: recorded by the staff.
+    from_cabinet: str | None = None
 
 
 def _flag(value: Any) -> bool:
@@ -355,10 +364,32 @@ class ShopService:
             if not self.can_manage():
                 on_offer = on_offer.where(ShopItem.is_active.is_(True))
             open_items = {i.id for i in self.items_repo.list(on_offer)}
+        cabinets = self.cabinet_accounts({o.created_by for o in found if o.created_by})
         return [
-            OrderRow(o, people.get(o.athlete_id or ""), (o.item_id or "") in open_items)
+            OrderRow(
+                o,
+                people.get(o.athlete_id or ""),
+                (o.item_id or "") in open_items,
+                cabinets.get(o.created_by or ""),
+            )
             for o in found
         ]
+
+    def cabinet_accounts(self, user_ids: set[str]) -> dict[str, str]:
+        """Which of these users are accounts of a personal cabinet in this club (an
+        athlete or a parent), with the name the staff knows them by."""
+        if not user_ids:
+            return {}
+        rows = self.session.execute(
+            select(User.id, User.display_name, User.username)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                User.id.in_(user_ids),
+                UserClub.club_id == self.ctx.club_id,
+                UserClub.role == Role.ATHLETE.value,
+            )
+        )
+        return {uid: name or username for uid, name, username in rows}
 
     def orders(self, *, status: str = "", limit: int = PAGE, offset: int = 0) -> list[OrderRow]:
         """Visible orders, the newest first. ``status``: one status, ``open`` (still to
@@ -475,7 +506,12 @@ class ShopService:
             note = str(raw["note"]).strip()
             if len(note) > NOTE_MAX:
                 raise ValidationFailed({"note": "shop.error.note_long"})
-            values["note"] = note or None
+            if (note or None) != order.note:
+                # The note of a request made from a cabinet is that account's own text
+                # and is shown to it: the staff does not write there.
+                if order.created_by and self.cabinet_accounts({order.created_by}):
+                    raise ValidationFailed({"note": "shop.error.note_from_cabinet"})
+                values["note"] = note or None
         return self.orders_repo.update(order, values) if values else order
 
 

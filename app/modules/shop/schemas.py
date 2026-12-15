@@ -64,7 +64,10 @@ class OrderPatch(BaseModel):
         default=None, description="new | ordered | ready | issued | cancelled"
     )
     paid: bool | None = None
-    note: str | None = None
+    note: str | None = Field(
+        default=None,
+        description="Not for a request made from a cabinet: its note is the account's own",
+    )
 
 
 class OrderOut(BaseModel):
@@ -82,4 +85,8 @@ class OrderOut(BaseModel):
     status: str
     paid: bool
     note: str | None
+    from_cabinet: str | None = Field(
+        default=None,
+        description="The account that asked from a personal cabinet; null: recorded by the staff",
+    )
     created_at: datetime
