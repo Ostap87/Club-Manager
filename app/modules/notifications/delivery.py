@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
+from app.core.clock import club_timezone
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
@@ -314,33 +315,43 @@ def enabled_for(session: Session, club_id: str, cache: dict[str, bool]) -> bool:
 
 def daily_scan(
     session: Session,
-    timezone: str,
+    timezone: str | None = None,
     now: datetime | None = None,
     settings: NotifySettings | None = None,
 ) -> int:
     """Queue today's due reminders of every enabled rule whose send time has come.
+
+    "Today" and the send time are the club's own: each club is asked by its time zone
+    (the club option ``core.timezone``). ``timezone`` names one zone for every club
+    instead (tests).
 
     Runs every few minutes; the dedup key makes it idempotent, so a rule fires once per
     occasion even when the scan runs many times a day. A rule limited to a member club
     that is deleted or switched off is skipped (:mod:`.clubs`); once the club is back,
     the next scan queues what is due that day. Commits; returns the count.
     """
-    local = (now or datetime.now(UTC)).astimezone(ZoneInfo(timezone))
-    today, hhmm = local.date(), local.strftime("%H:%M")
+    moment = now or datetime.now(UTC)
     rules = session.scalars(
         select(ReminderRule).where(
             ReminderRule.deleted_at.is_(None),
             ReminderRule.enabled.is_(True),
             ReminderRule.kind != RuleKind.RESULT_ADDED.value,
-            ReminderRule.send_time <= hhmm,
         )
     ).all()
     cache: dict[str, bool] = {}
+    zones: dict[str, str] = {}
     cap = (settings or get_notify_settings()).cabinet_daily_cap
     n = 0
     for rule in rules:
         if not enabled_for(session, rule.club_id, cache):
             continue
+        if rule.club_id not in zones:
+            zones[rule.club_id] = timezone or _timezone(session, rule.club_id)
+        zone = zones[rule.club_id]
+        local = moment.astimezone(ZoneInfo(zone))
+        if rule.send_time > local.strftime("%H:%M"):
+            continue
+        today = local.date()
         try:
             if clubs.club_problem(session, rule.member_club_id) is not None:
                 continue  # its member club is deleted or switched off: silent until it is back
@@ -348,7 +359,7 @@ def daily_scan(
                 session, rule, due_items(session, rule, today), recipients_for(session, rule)
             )
             if rule.to_cabinets and rule_owner_ok(session, rule):
-                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=timezone)
+                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=zone)
             session.commit()
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()
@@ -481,10 +492,14 @@ def dispatch(
     channels: dict[str, NotificationChannel] | None = None,
     now: datetime | None = None,
     lang: str = "uk",
-    timezone: str = "UTC",
+    timezone: str | None = None,
 ) -> dict[str, int]:
     """Send due deliveries (queued, or failed with a retry due). Each delivery is claimed
-    with a conditional UPDATE, so two workers never send the same one."""
+    with a conditional UPDATE, so two workers never send the same one.
+
+    The quiet hours of the cabinets are counted by each club's own time zone (the club
+    option ``core.timezone``); ``timezone`` names one zone for every club instead (tests).
+    """
     now = now or utcnow()
     channels = channels or channels_for(session, settings, env)
     t = get_translator(lang)
@@ -496,7 +511,7 @@ def dispatch(
     )
     footer = t.gettext("notifications.my.mail_footer", where=where)
     stats = {"sent": 0, "failed": 0, "cancelled": 0}
-    quiet = cabinet.quiet_until(now, timezone, settings.quiet_from, settings.quiet_until)
+    quiet: dict[str, datetime | None] = {}
     # Recover deliveries left "sending" by a crashed worker.
     session.execute(
         update(Delivery)
@@ -536,12 +551,20 @@ def dispatch(
             session.commit()
             stats["cancelled"] += 1
             continue
-        if quiet is not None and d.athlete_id is not None and d.channel != Channel.IN_APP:
-            # A cabinet's Telegram and e-mail wait for the end of the quiet hours.
-            d.next_attempt_at = quiet
-            session.commit()
-            stats["deferred"] = stats.get("deferred", 0) + 1
-            continue
+        if d.athlete_id is not None and d.channel != Channel.IN_APP:
+            if d.club_id not in quiet:
+                quiet[d.club_id] = cabinet.quiet_until(
+                    now,
+                    timezone or _timezone(session, d.club_id),
+                    settings.quiet_from,
+                    settings.quiet_until,
+                )
+            if quiet[d.club_id] is not None:
+                # A cabinet's Telegram and e-mail wait for the end of the quiet hours.
+                d.next_attempt_at = quiet[d.club_id]
+                session.commit()
+                stats["deferred"] = stats.get("deferred", 0) + 1
+                continue
         claimed = session.execute(
             update(Delivery)
             .where(
@@ -848,7 +871,7 @@ def on_club_reply(session: Session, club_id: str, message_id: str) -> int:
         return 0
     s = get_notify_settings()
     return cabinet.on_club_reply(
-        session, club_id, message_id, cap=s.cabinet_daily_cap, timezone=_timezone()
+        session, club_id, message_id, cap=s.cabinet_daily_cap, timezone=_timezone(session, club_id)
     )
 
 
@@ -857,7 +880,11 @@ def on_announcement(session: Session, club_id: str, announcement_id: str) -> int
         return 0
     s = get_notify_settings()
     return cabinet.on_announcement(
-        session, club_id, announcement_id, cap=s.cabinet_daily_cap, timezone=_timezone()
+        session,
+        club_id,
+        announcement_id,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
     )
 
 
@@ -866,14 +893,13 @@ def on_change_decided(session: Session, club_id: str, change_id: str) -> int:
         return 0
     s = get_notify_settings()
     return cabinet.on_change_decided(
-        session, club_id, change_id, cap=s.cabinet_daily_cap, timezone=_timezone()
+        session, club_id, change_id, cap=s.cabinet_daily_cap, timezone=_timezone(session, club_id)
     )
 
 
-def _timezone() -> str:
-    from app.core.config import get_settings
-
-    return get_settings().timezone
+def _timezone(session: Session, club_id: str) -> str:
+    """The name of the club's time zone (``app.core.clock``)."""
+    return club_timezone(session, club_id).key
 
 
 MESSAGE_KIND = "cabinet_message"

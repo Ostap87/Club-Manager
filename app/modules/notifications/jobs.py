@@ -18,9 +18,8 @@ log = logging.getLogger("scm.notifications")
 
 
 def scan_job() -> None:
-    settings = get_settings()
-    with get_db().session() as session:
-        n = delivery.daily_scan(session, settings.timezone, settings=get_notify_settings())
+    with get_db().session() as session:  # each club by its own time zone
+        n = delivery.daily_scan(session, settings=get_notify_settings())
     if n:
         log.info("Reminder scan queued %d deliveries", n)
 
@@ -33,7 +32,6 @@ def dispatch_job() -> None:
             get_notify_settings(),
             settings.env,
             lang=settings.default_locale,
-            timezone=settings.timezone,
         )
     if stats["sent"] or stats["failed"]:
         log.info("Dispatch: %d sent, %d failed", stats["sent"], stats["failed"])

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -227,7 +226,7 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
         "dashboard/index.html",
         widgets=widgets,
         can_customize=selectable > 0,
-        today=date.today(),
+        today=page.today,
         header=home_header(db, ctx),
         actions=home_actions(db, ctx, perms),
         facts=home_facts(db, ctx, perms),
