@@ -339,14 +339,16 @@ show up at once and nothing can be charged twice.
 * Two memberships of one athlete with numbers of trainings and overlapping terms: a
   training is taken from the one that ends earlier (then starts earlier, then was issued
   earlier) while it has trainings left, then from the next one valid that day. A training
-  nobody can take is "понад абонемент" (over the limit) of the earliest-ending one. A
-  present mark is never refused because of a membership.
+  nobody can take is "понад абонемент" (over the limit) of the latest-ending one valid
+  that day, so after a renewal the excess shows on the current membership. A present
+  mark is never refused because of a membership.
 * A membership by time only takes no part in the count and looks as before; it stays by
   time until a number is entered on it, also when its plan gets a number later. A club
   with no plan and no membership with a number of trainings sees no new tab, column or
   widget row.
 * States, first match wins: expired (by date), used up ("Вичерпаний": nothing left),
-  frozen, expiring (7 days or fewer, or 1-2 trainings left), active. The "Заморожений"
+  frozen, expiring (7 days or fewer, or 1-2 trainings left of a membership somebody has
+  trained on: a fresh pass for one or two trainings is not "expiring"), active. The "Заморожений"
   flag has no dates: as before it keeps a membership from expiring by its date, and it
   excludes no training from the count.
 * The numbers are on the list (column "Залишилось тренувань", tab "Вичерпані"), the
@@ -354,8 +356,17 @@ show up at once and nothing can be charged twice.
   attendance), the athlete profile, the cabinet card, the dashboard widget and, as chips,
   on the attendance sheet (one or two left; used up; this day's mark is over the limit).
   Reports get total / used / left columns and a "used up" filter value. The reminder
-  "membership expiring" also tells, once each, that two or fewer trainings are left and
-  that the membership is used up.
+  "membership expiring" also tells, once each, that a membership is running low and that
+  it is used up: once per membership, kind and number of trainings (raising the number
+  lets it run low again; a sheet filled in late does not repeat the notice), whichever
+  rule finds it, and only while it is news (within three days of the training that did
+  it), so a recipient added later is not told about last month.
+* "Продовжити" starts the next membership the day after the old one ends. For one used
+  up before its last day it starts on the day of the first training over the limit (the
+  new membership is then charged with the excess), or today when there was none.
+* A count reads the attendance of the days covered by the memberships asked about and
+  by those overlapping them, not the athlete's whole history; the reminder rules of one
+  scan share one count.
 * Reading the numbers needs `membership.read`; changing the number or "used before"
   needs `membership.update` (a coach with *propose* sends a change request). The number
   cannot be lowered below what is used.

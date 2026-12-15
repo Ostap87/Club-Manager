@@ -281,6 +281,7 @@ The manual chapter `help/uk/40-membership.md` must follow: the tabs table (new �
 5. Accepted: a membership marked «Заморожений» today becomes a period without an end date that
    starts on the day of the update; nothing is extended for the past.
 
-Order of work: T2.1 builds the trainings count and leaves the «Заморожений» flag as it is
-(a frozen membership uses no trainings while the flag is set). T2.2 replaces the flag by
-periods and adds the club switch (option `membership.freeze`, default on).
+Order of work: T2.1 builds the trainings count and leaves the «Заморожений» flag as it is.
+The flag has no dates, so it excludes no training from the count: marks made while it is
+set are counted like any other. T2.2 replaces the flag by periods, which do exclude the
+frozen days, and adds the club switch (option `membership.freeze`, default on).
