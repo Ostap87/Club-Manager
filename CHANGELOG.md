@@ -42,6 +42,17 @@ All notable changes to Sport Club Manager. The format follows
   still new. At most 10 open requests per account; the same item, size and athlete twice
   while new is refused. Closed when the shop is off for the role or the cabinets are
   off. The shop module now depends on `portal`. API under `/api/v1/my/shop/...`.
+  - The limit of 10 open requests counts only the requests the account can see (not
+    those for an athlete whose link ended or who turned 18); at most 20 requests per
+    account in 24 hours, cancelled ones included. Cancelling a request cannot overwrite a
+    change the staff made at the same moment.
+  - A request can be made only for an athlete who trains now (the staff's own rule). The
+    staff's order list and API (`from_cabinet`) say which account asked; the staff
+    cannot change the note of a request made from a cabinet (it is the account's own
+    text, shown to it).
+  - Manual: chapter "Магазин" for the cabinets (`/help/my-shop`); the shop chapter
+    describes the "Код" field, requests from the cabinets and how to switch the cabinet
+    shop off.
 - Shop catalogue import: "Магазин" → "Імпорт" (`/shop/import`) loads the catalogue
   from a CSV (`code; name; category; price; currency; sizes; availability; description;
   photo; active`, `;` or `,`, with or without a BOM) and a zip of photos, with a preview
@@ -52,6 +63,27 @@ All notable changes to Sport Club Manager. The format follows
   re-encoding; a hostile zip is refused whole. The same from a terminal:
   `python -m app.modules.shop import <file.csv> --photos <dir> --club <slug> [--dry-run]`;
   API `POST /api/v1/shop/import`. Migration `shop_0002`.
+  - Limits: the photo archive is at most 20 MB, 500 photos and 100 MB unpacked, so it
+    passes the 25 MB request limit of the shipped Caddy configuration; the number of
+    entries is checked before the archive's table of contents is read.
+  - The import runs in the thread pool and does not block the application; each photo
+    file is read and decoded once per request however many rows name it (also on
+    "Застосувати"); the archive is read from disk. A damaged zip entry or a picture over
+    the pixel limit is an error of its rows, not a server error.
+  - What macOS and Windows add by themselves (`__MACOSX/`, `._*`, `.DS_Store`,
+    `Thumbs.db`, `desktop.ini`) is skipped; photo names are matched without case and
+    after Unicode normalisation (also cp866 names of an older Windows).
+  - An empty `currency`, `availability` or `active` cell leaves an existing item as it is
+    (defaults apply to new items only). A UTF-8 file with damaged bytes is refused
+    instead of being read as Windows-1251 with garbled names.
+  - The archive kept between the preview and "Застосувати": one per user and club,
+    under the free-space guard, removed by "Скасувати", by a new upload, after the
+    import, and two hours after its upload (new job `shop.import_cleanup`, every 30
+    minutes, and whenever the import page is opened). A failed apply (a full disk, for
+    example) leaves neither rows nor photo files.
+  - `python -m app.modules.shop import` prints its report as UTF-8, so a redirected
+    output on Windows no longer fails after the import was committed.
+  - Manual: chapter "Імпорт каталогу" (`/help/shop-import`).
 - Video lessons (module `lessons`): links to videos on YouTube or Google Drive, in
   sections, for all cabinets, a member club or a training group (`/lessons`). Only https
   links to an exact list of YouTube and Google hosts are accepted and kept in a canonical

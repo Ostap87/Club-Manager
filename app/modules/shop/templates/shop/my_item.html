@@ -28,16 +28,17 @@
       <form method="post" action="/my/shop/items/{{ item.id }}/order" class="grid gap-4" data-my-order-form>
         {{ csrf() }}
         <div class="grid gap-4 sm:grid-cols-2">
-          {% if mine|length > 1 %}
+          {% if for_whom|length > 1 %}
           <div>
             <label class="label" for="o-athlete">{{ _("shop.cabinet.for_whom") }}</label>
             <select class="input{% if errors.athlete_id %} input-invalid{% endif %}" id="o-athlete" name="athlete_id" required>
-              {% for m in mine %}<option value="{{ m.athlete.id }}"{% if v.get("athlete_id") == m.athlete.id %} selected{% endif %}>{{ m.athlete.first_name }}</option>{% endfor %}
+              {% for m in for_whom %}<option value="{{ m.athlete.id }}"{% if v.get("athlete_id") == m.athlete.id %} selected{% endif %}>{{ m.athlete.first_name }}</option>{% endfor %}
             </select>
             {{ field_error(errors, "athlete_id") }}
           </div>
           {% else %}
-          <input type="hidden" name="athlete_id" value="{{ mine[0].athlete.id }}">
+          <input type="hidden" name="athlete_id" value="{{ for_whom[0].athlete.id }}">
+          {{ field_error(errors, "athlete_id") }}
           {% endif %}
           {% if item.size_list %}
           <div>
@@ -65,6 +66,8 @@
     </section>
     {% elif item.availability == "out" %}
     <p class="card p-5 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.order.out") }}</p>
+    {% elif mine and not for_whom %}
+    <p class="card p-5 text-sm text-ink-500 dark:text-ink-400" data-not-training>{{ _("shop.cabinet.not_training") }}</p>
     {% endif %}
   </div>
 </div>

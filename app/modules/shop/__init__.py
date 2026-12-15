@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.shop.cabinet_router import api as cabinet_api
@@ -14,6 +15,7 @@ from app.modules.shop.import_router import web as import_web
 from app.modules.shop.router import api, web
 from app.modules.shop.seed import seed
 from app.modules.shop.service import ITEM, ORDER, new_orders
+from app.modules.shop.staging import cleanup_job
 from app.modules.shop.tours import TOURS
 
 api_router = APIRouter()
@@ -70,4 +72,14 @@ module = ModuleSpec(
     models="app.modules.shop.models",
     depends_on=["athletes", "portal"],
     seed=seed,
+    extensions={
+        JOB_EXTENSION_POINT: [
+            ScheduledJob(
+                "shop.import_cleanup",
+                cleanup_job,
+                {"minute": "*/30"},
+                description="Remove photo archives of catalogue imports left for over two hours",
+            )
+        ]
+    },
 )

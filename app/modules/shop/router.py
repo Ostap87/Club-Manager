@@ -350,6 +350,7 @@ def _order_out(row: OrderRow) -> OrderOut:
         status=o.status,
         paid=o.paid,
         note=o.note,
+        from_cabinet=row.from_cabinet,
         created_at=o.created_at,
     )
 

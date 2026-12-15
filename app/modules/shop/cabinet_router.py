@@ -73,11 +73,13 @@ def my_catalogue(page: PageDep, db: DbSession, ctx: ClubCtx, category: str = "")
 def _item_page(
     page: Any, shop: CabinetShop, item: ShopItem, values: dict[str, Any], errors: dict
 ) -> Response:
+    for_whom = shop.for_whom()
     return page.render(  # type: ignore[no-any-return]
         "shop/my_item.html",
         status_code=422 if errors else 200,
         item=item,
-        orderable=item.availability != "out" and bool(shop.mine()),
+        orderable=item.availability != "out" and bool(for_whom),
+        for_whom=for_whom,
         v=values,
         errors=errors,
         quantity_max=QUANTITY_MAX,
@@ -234,8 +236,9 @@ def api_my_orders(db: DbSession, ctx: ClubCtx) -> list[MyOrderOut]:
 
 @api.post("/orders", status_code=201, dependencies=CABINET)
 def api_my_order_create(body: MyOrderIn, db: DbSession, ctx: ClubCtx) -> MyOrderOut:
-    """Ask for an item for one of the account's athletes (at most 10 open requests; the
-    same item, size and athlete while a request is still new is refused)."""
+    """Ask for an item for one of the account's athletes who trains now (at most 10
+    open requests and 20 requests in 24 hours; the same item, size and athlete while a
+    request is still new is refused)."""
     shop = CabinetShop(db, ctx)
     order = shop.request(shop.item(body.item_id), body.model_dump(exclude={"item_id"}))
     db.commit()

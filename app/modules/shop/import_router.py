@@ -1,13 +1,20 @@
-"""Catalogue import pages ("/shop/import": upload, preview, apply) and its API."""
+"""Catalogue import pages ("/shop/import": upload, preview, apply) and its API.
+
+The work of an import (unpacking, hashing, decoding photos, the database) never runs on
+the event loop: the handlers hand it to the thread pool, so the rest of the application
+keeps answering while a catalogue is checked.
+"""
 
 from __future__ import annotations
 
 import base64
 import binascii
-from typing import Annotated, Any
+from typing import Annotated, Any, BinaryIO
 
 from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
+from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
 
 from app.core.audit.service import record
@@ -17,22 +24,12 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
-from app.core.storage import StorageDep
-from app.core.web.templating import PageDep
-from app.modules.shop.importer import (
-    COLUMNS,
-    MAX_CSV_BYTES,
-    ZIP_MAX_BYTES,
-    CatalogueImporter,
-    ImportReport,
-    NoPhotos,
-    Photos,
-    ZipRefused,
-    drop_staged,
-    stage_zip,
-    staged_zip,
-)
+from app.core.storage import StorageDep, StorageFull
+from app.core.web.templating import PageDep, redirect
+from app.modules.shop.importer import COLUMNS, MAX_CSV_BYTES, CatalogueImporter, ImportReport
+from app.modules.shop.photos import MB, ZIP_MAX_BYTES, NoPhotos, Photos, ZipRefused
 from app.modules.shop.service import ITEM, ShopService
+from app.modules.shop.staging import drop_staged, purge_staged, stage_zip, staged_zip
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["shop"])
@@ -72,21 +69,29 @@ def audit(db: Any, report: ImportReport, source: str) -> None:
 def run(
     importer: CatalogueImporter, db: Any, data: bytes, photos: Photos, commit: bool, source: str
 ) -> ImportReport:
-    """Preview, and with ``commit`` apply and commit; a dry run writes nothing."""
-    report = importer.preview(data, photos)
-    if commit and (report.count("create") or report.count("update")):
-        importer.apply(report)
-        audit(db, report, source)
-        db.commit()
-    else:
+    """Check the file, and with ``commit`` write what it creates or changes and commit;
+    a dry run writes nothing. Whatever fails, the transaction is rolled back here: that
+    is also what removes the photo files written for it."""
+    try:
+        report = importer.run(data, photos, write=commit)
+        if report.applied:
+            audit(db, report, source)
+            db.commit()
+            report.committed = True
+        else:
+            db.rollback()
+    except BaseException:
         db.rollback()
+        raise
     return report
 
 
-async def _upload(form: Any, name: str, limit: int) -> bytes | None:
+def _stream(form: FormData, name: str) -> BinaryIO | None:
+    """The uploaded file of a form field as a file to read from (it is on the disk or
+    in memory already; reading it does not need the event loop), None when none came."""
     f = form.get(name)
     if isinstance(f, StarletteUpload) and f.filename:
-        return (await f.read(limit + 1)) or None
+        return f.file
     return None
 
 
@@ -108,13 +113,14 @@ def _page(
         token=token,
         columns=COLUMNS,
         max_kb=MAX_CSV_BYTES // 1024,
-        zip_mb=ZIP_MAX_BYTES // (1024 * 1024),
+        zip_mb=ZIP_MAX_BYTES // MB,
     )
 
 
 @web.get("/shop/import")
-def import_form(page: PageDep, perms: Perms) -> Response:
+def import_form(page: PageDep, perms: Perms, settings: SettingsDep) -> Response:
     require_import(perms)
+    purge_staged(settings.data_dir)
     return _page(page)
 
 
@@ -131,6 +137,81 @@ def import_template(
     )
 
 
+def _import_page(
+    page: Any,
+    db: Any,
+    ctx: ClubContext,
+    importer: CatalogueImporter,
+    settings: Settings,
+    *,
+    table: BinaryIO | None,
+    archive: BinaryIO | None,
+    payload: str,
+    token: str,
+    commit: bool,
+) -> Response:
+    """One step of the page: a preview, a preview with photos, or "apply". The archive
+    of photos waits between the steps under a token; this user's previous archive never
+    outlives the step that no longer refers to it."""
+    data_dir, club, user = settings.data_dir, ctx.club_id, ctx.actor.user_id
+    purge_staged(data_dir)
+    if table is not None:
+        data = table.read(MAX_CSV_BYTES + 1)
+    else:
+        try:
+            data = base64.b64decode(payload, validate=True)
+        except (binascii.Error, ValueError):
+            data = b""
+    if not data:
+        drop_staged(data_dir, club, user)
+        return _page(page, errors={"file": "shop.import.error.missing"}, status_code=422)
+    payload = base64.b64encode(data).decode("ascii")
+    photos: Photos = NoPhotos()
+    refused = ""
+    try:
+        if archive is not None:
+            token = ""
+            drop_staged(data_dir, club, user)  # a new archive replaces the one kept
+            photos = Photos.from_zip(archive)
+            token = stage_zip(settings, club, user, archive, archive.seek(0, 2))
+        elif token:
+            kept = staged_zip(data_dir, club, user, token)
+            if kept is None:
+                errors = {"photos": "shop.import.zip.expired"}
+                return _page(page, errors=errors, payload=payload, status_code=422)
+            photos = Photos.from_zip(kept)
+        else:
+            drop_staged(data_dir, club, user)  # a preview from the start: nothing is kept
+    except ZipRefused as exc:
+        refused = exc.key
+    except StorageFull:
+        refused = "storage.error.disk_full"
+    if refused:
+        # The table is still shown, without the photos, next to what is wrong with them.
+        photos.close()
+        photos, token, commit = NoPhotos(), "", False
+        drop_staged(data_dir, club, user)
+    try:
+        report = run(importer, db, data, photos, commit, "page")
+    except ValidationFailed as exc:
+        photos.close()
+        drop_staged(data_dir, club, user)
+        return _page(page, errors=exc.errors, status_code=422)
+    finally:
+        photos.close()
+    if report.committed:
+        drop_staged(data_dir, club, user)
+        payload = token = ""
+    return _page(
+        page,
+        report=report,
+        errors={"photos": refused} if refused else None,
+        payload=payload,
+        token=token,
+        status_code=422 if refused else 200,
+    )
+
+
 @web.post("/shop/import")
 async def import_post(
     request: Request,
@@ -144,55 +225,31 @@ async def import_post(
     require_import(perms)
     importer = _importer(db, ctx, perms, storage, settings, page.t)
     form = await request.form()
-    commit = form.get("commit") == "1"
-    user = ctx.actor.user_id
-    data = await _upload(form, "file", MAX_CSV_BYTES)
-    if data is None:
-        try:
-            data = base64.b64decode(str(form.get("payload") or ""), validate=True)
-        except (binascii.Error, ValueError):
-            data = b""
-    if not data:
-        return _page(page, errors={"file": "shop.import.error.missing"}, status_code=422)
-    payload = base64.b64encode(data).decode("ascii")
-    token = str(form.get("token") or "")
-    archive = await _upload(form, "photos", ZIP_MAX_BYTES)
-    photos: Photos = NoPhotos()
-    try:
-        if archive is not None:
-            photos = Photos.from_zip(archive)
-            token = stage_zip(settings.data_dir, ctx.club_id, user, archive)
-        elif token:
-            kept = staged_zip(settings.data_dir, ctx.club_id, user, token)
-            if kept is None:
-                return _page(
-                    page,
-                    errors={"photos": "shop.import.zip.expired"},
-                    payload=payload,
-                    status_code=422,
-                )
-            photos = Photos.from_zip(kept)
-    except ZipRefused as exc:
-        db.rollback()
-        try:
-            report = importer.preview(data)
-        except ValidationFailed as err:
-            return _page(page, errors=err.errors, status_code=422)
-        return _page(
-            page, report=report, errors={"photos": exc.key}, payload=payload, status_code=422
-        )
-    try:
-        report = run(importer, db, data, photos, commit, "page")
-    except ValidationFailed as exc:
-        db.rollback()
-        return _page(page, errors=exc.errors, status_code=422)
-    if report.committed and token:
-        drop_staged(settings.data_dir, ctx.club_id, user, token)
-    return _page(page, report=report, payload="" if report.committed else payload, token=token)
+    return await run_in_threadpool(  # type: ignore[no-any-return]
+        _import_page,
+        page,
+        db,
+        ctx,
+        importer,
+        settings,
+        table=_stream(form, "file"),
+        archive=_stream(form, "photos"),
+        payload=str(form.get("payload") or ""),
+        token=str(form.get("token") or ""),
+        commit=form.get("commit") == "1",
+    )
+
+
+@web.post("/shop/import/cancel")
+def import_cancel(ctx: ClubCtx, perms: Perms, settings: SettingsDep) -> Response:
+    """ "Cancel" on the preview: the archive kept for "apply" is removed at once."""
+    require_import(perms)
+    drop_staged(settings.data_dir, ctx.club_id, ctx.actor.user_id)
+    return redirect("/shop/import")
 
 
 @api.post("/shop/import")
-async def api_import(
+def api_import(
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
@@ -204,15 +261,19 @@ async def api_import(
 ) -> Response:
     """Import the catalogue from a CSV (and a zip of photos). ``dry_run=true`` (the
     default) only checks and reports what would change."""
+    # Not ``async``: FastAPI runs it in the thread pool, and the uploads are read from
+    # the files they were received into.
     require_import(perms)
     importer = _importer(db, ctx, perms, storage, settings, get_translator(settings.default_locale))
-    data = await file.read(MAX_CSV_BYTES + 1)
-    archive = await photos.read(ZIP_MAX_BYTES + 1) if photos is not None else b""
-    try:
-        source = Photos.from_zip(archive) if archive else NoPhotos()
-    except ZipRefused as exc:
-        raise ValidationFailed({"photos": exc.key}) from None
-    report = run(importer, db, data, source, not dry_run, "api")
+    data = file.file.read(MAX_CSV_BYTES + 1)
+    source: Photos = NoPhotos()
+    if photos is not None and photos.file.seek(0, 2) > 0:
+        try:
+            source = Photos.from_zip(photos.file)
+        except ZipRefused as exc:
+            raise ValidationFailed({"photos": exc.key}) from None
+    with source:
+        report = run(importer, db, data, source, not dry_run, "api")
     return JSONResponse(
         {
             "dry_run": dry_run,

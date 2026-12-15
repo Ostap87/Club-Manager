@@ -114,14 +114,19 @@
   </table>
 </div>
 
-<form method="post" action="/shop/import" class="flex flex-wrap items-center gap-3">
-  {{ csrf() }}
-  <input type="hidden" name="commit" value="1">
-  <input type="hidden" name="payload" value="{{ payload }}">
-  <input type="hidden" name="token" value="{{ token }}">
-  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s["update"]) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("shop.import.commit", n=s.create + s["update"]) }}</button>
-  <a class="btn btn-ghost" href="/shop/import">{{ _("common.cancel") }}</a>
+<div class="flex flex-wrap items-center gap-3">
+  <form method="post" action="/shop/import">
+    {{ csrf() }}
+    <input type="hidden" name="commit" value="1">
+    <input type="hidden" name="payload" value="{{ payload }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s["update"]) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("shop.import.commit", n=s.create + s["update"]) }}</button>
+  </form>
+  <form method="post" action="/shop/import/cancel">
+    {{ csrf() }}
+    <button class="btn btn-ghost" type="submit" id="import-cancel">{{ _("common.cancel") }}</button>
+  </form>
   {% if s.error %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.skip_note") }}</p>{% endif %}
-</form>
+</div>
 {% endif %}
 {% endblock %}
