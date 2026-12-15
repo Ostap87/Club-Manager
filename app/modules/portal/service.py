@@ -20,7 +20,7 @@ from app.core.changes.handlers import handlers
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import InvitationService, InviteOption, state_of
@@ -268,7 +268,7 @@ class PortalService:
             club_id=self.ctx.club_id, user_id=user.id, athlete_id=athlete.id, relation=relation
         )
         try:
-            with self.session.begin_nested():
+            with savepoint(self.session):
                 self.links.add(link)
                 self.session.flush()
         except IntegrityError as exc:  # the same form sent twice

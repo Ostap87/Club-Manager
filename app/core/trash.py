@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import BusinessModel
+from app.core.db import BusinessModel, savepoint
 from app.core.errors import ValidationFailed
 from app.core.models import User
 from app.core.modules.registry import ModuleAccess, registry
@@ -185,7 +185,7 @@ class TrashService:
         item = TrashItem(kind, row.id, self._title(kind, row), deleted_at, None)
         try:
             # A savepoint: a refused restore must not take the caller's transaction along.
-            with self.session.begin_nested():
+            with savepoint(self.session):
                 if kind.restore is not None:
                     kind.restore(self.session, self.ctx, row)
                 else:

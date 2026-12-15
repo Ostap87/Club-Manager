@@ -8,7 +8,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import DateTime, Engine, ForeignKey, MetaData, String, create_engine, event
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    SessionTransaction,
+    mapped_column,
+    sessionmaker,
+)
 
 from app.core.ids import new_id
 
@@ -107,21 +114,27 @@ def get_db() -> Database:
 
 
 @contextmanager
-def savepoint(session: Session) -> Iterator[None]:
-    """``session.begin_nested()`` that keeps its promise on SQLite too.
+def savepoint(session: Session) -> Iterator[SessionTransaction]:
+    """``session.begin_nested()`` that keeps its promise on SQLite too. The only way to
+    open a savepoint in the application (``tests/unit/test_architecture.py`` checks).
 
     The SQLite driver begins a transaction only before the first write. A savepoint that
     comes before any write then stands alone, and releasing it commits for good: what
     was written inside is visible to everybody and survives the caller's rollback. So a
     transaction is begun first, and the caller's commit or rollback decides, as on
-    PostgreSQL. An exception inside rolls back to the savepoint only."""
+    PostgreSQL.
+
+    Leaving the block keeps what it wrote (inside the caller's transaction); an
+    exception inside rolls back to the savepoint only and goes on to the caller. The
+    block gets the savepoint itself, to give its writes up without an exception:
+    ``nested.rollback()``, then leave the block as usual."""
     connection = session.connection()
     if connection.dialect.name == "sqlite":
         raw = connection.connection.dbapi_connection
         if raw is not None and not raw.in_transaction:
             connection.exec_driver_sql("BEGIN")
-    with session.begin_nested():
-        yield
+    with session.begin_nested() as nested:
+        yield nested
 
 
 def get_session() -> Iterator[Session]:

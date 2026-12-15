@@ -204,9 +204,12 @@ written to the audit log and, when invalid, to the server log.
   follows the installation. `reset` removes the row in both cases.
 - **Two first saves at once.** Both find no row; the unique index refuses the second
   insert (inside a savepoint), and that request changes the row of the first instead.
-  `app.core.db.savepoint(session)` is the savepoint to use: on SQLite a plain
-  `begin_nested()` that is the first write of its transaction is committed for good when
-  it is released.
+  `app.core.db.savepoint(session)` is the only way a savepoint is opened in the
+  application (the trash, the rows of an import, plans, "watched" marks, the
+  notification queue and cabinet links use it too, and `tests/unit/test_architecture.py`
+  refuses a `begin_nested()` anywhere else): on SQLite a plain `begin_nested()` that is
+  the first write of its transaction is committed for good when it is released, so the
+  caller's rollback no longer undoes it.
 - **Cache.** The values of a club are kept in the process for 30 seconds
   (`CACHE_SECONDS`), read with one query per club, so an option costs no query on most
   requests. A change drops the club's entry when its transaction ends; until then the

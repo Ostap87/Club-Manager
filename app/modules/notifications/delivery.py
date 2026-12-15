@@ -22,7 +22,7 @@ from app.core.changes.service import deciders
 from app.core.clock import club_timezone, local_now_in
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import savepoint, utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
@@ -274,7 +274,7 @@ def queue(
         attempts=0,
     )
     try:
-        with session.begin_nested():
+        with savepoint(session):
             session.add(d)
     except IntegrityError:  # another worker queued it at the same moment
         return None

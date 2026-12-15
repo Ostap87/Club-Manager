@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import TenantRepository
@@ -118,7 +119,7 @@ class PlanService:
         if not theme and not content:
             return None
         try:
-            with self.session.begin_nested():
+            with savepoint(self.session):
                 plan = self.repo.add(TrainingPlan(group_id=group.id, week_start=monday, **values))
                 self.session.flush()
         except IntegrityError:  # somebody wrote this week's plan at the same moment

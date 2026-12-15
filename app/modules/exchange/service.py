@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.core.audit.service import record
 from app.core.config import Settings
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import Club
@@ -641,8 +641,10 @@ class ExchangeService:
         file_refs = entry.get("files") or {}
         created = athlete is None
         outcomes: list[str] = []
-        nested = self.session.begin_nested()
-        try:
+        # The row in a savepoint of the import's transaction: a row that fails gives up
+        # its own writes only, and nothing is committed before the whole import is. An
+        # exception rolls the row back and goes on to the caller.
+        with savepoint(self.session) as nested:
             for h in handlers:
                 if h.key not in data and h.key not in file_refs:
                     continue
@@ -664,18 +666,13 @@ class ExchangeService:
                     if result.outcome == "applied" and result.athlete_id:
                         athlete = self.session.get(Athlete, result.athlete_id)
                     elif result.outcome == "proposed":
-                        nested.commit()
-                        return "proposed"
+                        return "proposed"  # leaving the block keeps the proposal
                     else:
                         nested.rollback()
                         return "errors"
                 outcomes.append(result.outcome)
             if athlete is not None and (created or any(o == "applied" for o in outcomes)):
                 self._link(source, str(entry.get("source_id") or ""), athlete.id)
-            nested.commit()
-        except Exception:
-            nested.rollback()
-            raise
         if created:
             return "created" if athlete is not None else "errors"
         if "applied" in outcomes:

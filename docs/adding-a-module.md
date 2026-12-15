@@ -354,6 +354,7 @@ switched off the routes return 404.
 - [ ] what an administrator can delete is in the trash (`trash.kind`), or has a restore of its own
 - [ ] "today" and "now" come from the club's clock (`ctx.today()`, `ctx.local_now()`, `club_today(...)`), never from `date.today()` or `datetime.now()`; `local_now()` is never stored or compared with a column (that is `utcnow()`)
 - [ ] a setting of the whole club is a club option (`club.option`), not a column or an environment variable; never a secret
+- [ ] a savepoint is `with savepoint(session):` from `app.core.db`, never `session.begin_nested()` (see "Two first saves at once" in [architecture.md](architecture.md))
 - [ ] migration branch with correct `depends_on`; works from scratch
 - [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
 
