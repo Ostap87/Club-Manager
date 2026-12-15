@@ -4,12 +4,13 @@ zones and the clock of a context that knows its zone."""
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import Column, DateTime, MetaData, Table, create_engine, func, select
 
 from app.core import clock, options, timezones
 from app.core.context import SYSTEM, ClubContext
@@ -105,7 +106,6 @@ def test_a_key_belongs_to_its_owner_and_a_contribution_is_an_option(
         (FLAG, 1, True),
         (FLAG, False, False),
         (FLAG, "", False),  # an unticked box sends nothing
-        (FLAG, None, False),
         (FLAG, "false", False),
         (LIMIT, 7, 7),
         (LIMIT, " 10 ", 10),
@@ -114,7 +114,6 @@ def test_a_key_belongs_to_its_owner_and_a_contribution_is_an_option(
         (MODE, " list ", "list"),
         (NOTE, "  abc  ", "abc"),
         (NOTE, "", ""),
-        (NOTE, None, ""),
     ],
 )
 def test_a_good_value_is_typed(option: ClubOption, raw: object, value: object) -> None:
@@ -136,10 +135,13 @@ def test_a_good_value_is_typed(option: ClubOption, raw: object, value: object) -
         (LIMIT, 2.5, "admin.options.error.int", {"min": 1, "max": 10}),
         (LIMIT, "2.0", "admin.options.error.int", {"min": 1, "max": 10}),
         (LIMIT, True, "admin.options.error.int", {"min": 1, "max": 10}),
-        (LIMIT, None, "admin.options.error.int", {"min": 1, "max": 10}),
+        (LIMIT, None, "validation.required", {}),
         (MODE, "grid", "admin.options.error.choice", {}),
         (MODE, "", "admin.options.error.choice", {}),
-        (MODE, None, "admin.options.error.choice", {}),
+        (MODE, None, "validation.required", {}),
+        # No value at all is not "off" and not an empty text: a form sends "".
+        (FLAG, None, "validation.required", {}),
+        (NOTE, None, "validation.required", {}),
         (MODE, 1, "admin.options.error.choice", {}),
         (NOTE, "abcdef", "admin.options.error.text", {"max": 5}),
         (NOTE, 5, "validation.invalid_choice", {}),
@@ -167,6 +169,7 @@ def test_default_and_choices_may_be_known_only_at_run_time() -> None:
         OptionKind.CHOICE, lambda: "b", choices=lambda: (OptionChoice("a"), OptionChoice("b"))
     )
     assert late.default_value() == "b"
+    assert late.computed_default and not MODE.computed_default
     assert [c.value for c in late.choice_list()] == ["a", "b"]
     assert late.clean("a") == "a"
 
@@ -249,6 +252,44 @@ def test_a_context_that_knows_its_zone_answers_by_it(monkeypatch: pytest.MonkeyP
     tokyo = ClubContext("club", SYSTEM, zone=ZoneInfo("Asia/Tokyo"))
     new_york = ClubContext("club", SYSTEM, zone=ZoneInfo("America/New_York"))
     assert tokyo.today() == date(2024, 7, 2) and new_york.today() == date(2024, 7, 1)
-    assert tokyo.now().isoformat() == "2024-07-02T07:30:00+09:00"
-    assert new_york.now().isoformat() == "2024-07-01T18:30:00-04:00"
+    assert tokyo.local_now().isoformat() == "2024-07-02T07:30:00+09:00"
+    assert new_york.local_now().isoformat() == "2024-07-01T18:30:00-04:00"
     assert tokyo == new_york  # the zone is not a part of the scope
+
+
+def test_local_now_is_never_stored_or_compared_with_a_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Why the name says "local" and the docstrings forbid storing it. Do not "fix" this
+    test by storing local time: SQLite's DateTime keeps the digits of the wall clock and
+    drops the offset, without converting to UTC. The same instant written as UTC and as
+    the club's local time reads back as two different moments, three hours apart here,
+    and a query compares those digits. A stored moment is ``app.core.db.utcnow()``."""
+    moment = datetime(2024, 7, 1, 22, 30, tzinfo=UTC)
+    monkeypatch.setattr(clock, "_utcnow", lambda: moment)
+    local = ClubContext("club", SYSTEM, zone=ZoneInfo("Europe/Kyiv")).local_now()
+    assert local == moment  # one instant, as Python sees the two values
+
+    table = Table("moment", MetaData(), Column("at", DateTime(timezone=True)))
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as conn:
+            table.create(conn)
+            conn.execute(table.insert(), [{"at": moment}, {"at": local}])
+            stored_utc, stored_local = conn.scalars(select(table.c.at).order_by(table.c.at))
+            # What came back has no zone, and the two are no longer the same moment.
+            assert stored_utc.tzinfo is None and stored_local.tzinfo is None
+            assert stored_utc == datetime(2024, 7, 1, 22, 30)
+            assert stored_local == datetime(2024, 7, 2, 1, 30)
+            # A query bound to the local value compares the wall-clock digits: a row
+            # written an hour later (in UTC, as rows are) counts as "not after now".
+            later = moment + timedelta(hours=1)
+            conn.execute(table.delete())
+            conn.execute(table.insert(), [{"at": later}])
+            assert conn.scalar(select(func.count()).where(table.c.at <= local)) == 1  # wrong
+            assert conn.scalar(select(func.count()).where(table.c.at <= moment)) == 0  # right
+    finally:
+        engine.dispose()
+    # And in Python a loaded value cannot even be compared with the aware one.
+    with pytest.raises(TypeError):
+        _ = stored_utc <= local

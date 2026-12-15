@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.changes.handlers import ChangeHandler, DiffRow, handlers
+from app.core.clock import club_timezone
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.events.bus import DomainEvent, bus
@@ -352,9 +353,11 @@ def deciders(session: Session, cr: ChangeRequest) -> list[str]:
         )
         .order_by(User.id)
     ).all()
+    zone = club_timezone(session, cr.club_id)
     found = []
     for user_id, name, role in rows:
         actor = Actor(user_id, name, cr.club_id, Role(role))
-        if ChangeRequestService(session, ClubContext(cr.club_id, actor)).can_decide(cr):
+        ctx = ClubContext(cr.club_id, actor, zone=zone)
+        if ChangeRequestService(session, ctx).can_decide(cr):
             found.append(user_id)
     return found

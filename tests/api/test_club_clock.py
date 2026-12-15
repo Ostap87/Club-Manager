@@ -5,24 +5,26 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core import clock, options, timezones
-from app.core.auth.deps import ClubCtx
-from app.core.clock import club_now, club_timezone, club_today
+from app.core.auth.deps import ActorDep, ClubCtx
+from app.core.clock import club_local_now, club_timezone, club_today
 from app.core.context import SYSTEM, Actor, ClubContext
 from app.core.db import get_db, utcnow
 from app.core.ids import new_id
 from app.core.models import Club, ClubOptionValue, Role
 from app.core.options import ClubOptions
+from app.core.web.templating import PageDep, templates
 from app.modules.notifications import delivery, jobs
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import athlete
@@ -99,13 +101,13 @@ def test_today_is_each_clubs_own_around_midnight(
     # 15 December, a second before midnight in Kyiv (UTC+2): afternoon in New York.
     at(_utc(2025, 12, 15, 21, 59, 59))
     assert club_today(db, kyiv) == date(2025, 12, 15)
-    assert club_now(db, kyiv).isoformat() == "2025-12-15T23:59:59+02:00"
+    assert club_local_now(db, kyiv).isoformat() == "2025-12-15T23:59:59+02:00"
     assert club_today(db, new_york) == date(2025, 12, 15)
-    assert club_now(db, new_york).isoformat() == "2025-12-15T16:59:59-05:00"
+    assert club_local_now(db, new_york).isoformat() == "2025-12-15T16:59:59-05:00"
     # Midnight in Kyiv: a new day there, the same day in New York.
     at(_utc(2025, 12, 15, 22, 0, 0))
     assert club_today(db, kyiv) == date(2025, 12, 16)
-    assert club_now(db, kyiv).isoformat() == "2025-12-16T00:00:00+02:00"
+    assert club_local_now(db, kyiv).isoformat() == "2025-12-16T00:00:00+02:00"
     assert club_today(db, new_york) == date(2025, 12, 15)
     # A second before midnight in New York (UTC-5), then midnight.
     at(_utc(2025, 12, 16, 4, 59, 59))
@@ -113,7 +115,7 @@ def test_today_is_each_clubs_own_around_midnight(
     assert club_today(db, kyiv) == date(2025, 12, 16)
     at(_utc(2025, 12, 16, 5, 0, 0))
     assert club_today(db, new_york) == date(2025, 12, 16)
-    assert club_now(db, new_york).isoformat() == "2025-12-16T00:00:00-05:00"
+    assert club_local_now(db, new_york).isoformat() == "2025-12-16T00:00:00-05:00"
 
     # The same for a background job (its own session) and for a context built by hand,
     # which has no session at all.
@@ -122,7 +124,7 @@ def test_today_is_each_clubs_own_around_midnight(
     assert _fresh_today(new_york) == date(2025, 12, 15)
     assert ClubContext(kyiv, SYSTEM).today() == date(2025, 12, 16)
     assert ClubContext(new_york, SYSTEM).today() == date(2025, 12, 15)
-    assert ClubContext(new_york, SYSTEM).now().isoformat() == "2025-12-15T18:00:00-05:00"
+    assert ClubContext(new_york, SYSTEM).local_now().isoformat() == "2025-12-15T18:00:00-05:00"
 
 
 def test_a_context_built_by_hand_finds_the_zone_itself(
@@ -157,8 +159,14 @@ def test_a_request_gets_the_clubs_clock_in_its_context(
         return {
             "zone": str(ctx.zone),
             "today": ctx.today().isoformat(),
-            "now": ctx.now().isoformat(),
+            "now": ctx.local_now().isoformat(),
         }
+
+    @app.get("/probe-page-clock")  # the same from the page helper, in a route and a template
+    def page_probe(page: PageDep, actor: ActorDep) -> HTMLResponse:
+        source = "{{ page.today().isoformat() }}|{{ page.local_now().isoformat() }}"
+        html = templates().env.from_string(source).render(page.context())
+        return HTMLResponse(f"{html}|{page.today().isoformat()}")
 
     at(_utc(2024, 7, 1, 22, 30))
     assert admin_client.get("/probe-clock").json() == {
@@ -166,6 +174,8 @@ def test_a_request_gets_the_clubs_clock_in_its_context(
         "today": "2024-07-02",
         "now": "2024-07-02T01:30:00+03:00",
     }
+    shown = "2024-07-02|2024-07-02T01:30:00+03:00|2024-07-02"
+    assert admin_client.get("/probe-page-clock").text == shown
     r = admin_client.put(API, json={"key": ZONE, "value": "America/New_York"})
     assert r.status_code == 200, r.text
     # The next request of anybody in the club has the new zone.
@@ -174,6 +184,8 @@ def test_a_request_gets_the_clubs_clock_in_its_context(
         "today": "2024-07-01",
         "now": "2024-07-01T18:30:00-04:00",
     }
+    shown = "2024-07-01|2024-07-01T18:30:00-04:00|2024-07-01"
+    assert coach_client.get("/probe-page-clock").text == shown
 
 
 def test_kyiv_daylight_saving_changes(app: FastAPI, seed: Seed, db: Session, at: SetClock) -> None:
@@ -183,8 +195,8 @@ def test_kyiv_daylight_saving_changes(app: FastAPI, seed: Seed, db: Session, at:
 
     def shown(moment: datetime) -> str:
         at(moment)
-        assert club_today(db, club) == club_now(db, club).date()
-        return club_now(db, club).isoformat()
+        assert club_today(db, club) == club_local_now(db, club).date()
+        return club_local_now(db, club).isoformat()
 
     # 31 March 2024: 03:00 becomes 04:00 (UTC+2 -> UTC+3).
     assert shown(_utc(2024, 3, 30, 21, 59, 59)) == "2024-03-30T23:59:59+02:00"
@@ -294,8 +306,8 @@ def test_quiet_hours_are_the_clubs_night(
     """21:00-08:00 by the club's clock: a cabinet's Telegram waits for the club's morning."""
     parent, _first, _second, user = _family(app, admin_client, db)
     _link_telegram(db, parent, 7100)
-    evening = datetime.combine(date.today(), time(19, 30), tzinfo=UTC)  # 21:30 or 22:30 in Kyiv
-    morning = datetime.combine(evening.astimezone(KYIV).date() + timedelta(days=1), time(8), KYIV)
+    evening = _utc(2024, 12, 10, 19, 30)  # 21:30 in Kyiv, 14:30 in New York
+    morning = datetime(2024, 12, 11, 8, 0, tzinfo=KYIV)  # the end of that night in Kyiv
 
     _set_zone(db, seed.club.id, seed.admin.id, "America/New_York")  # the afternoon there
     _announce(admin_client, "Удень")
@@ -323,18 +335,20 @@ def test_the_jobs_ask_each_club_and_no_installation_zone(
     seed: Seed,
     db: Session,
     installation: Callable[[str], None],
+    at: SetClock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The scheduled jobs themselves (no request, a session of their own). The
-    installation is in Pago Pago (UTC-11) and the club on Kiritimati (UTC+14): 25 hours
-    apart, so they never have the same date, whenever the test runs."""
+    installation is in Pago Pago (UTC-11) and the club on Kiritimati (UTC+14): the 2nd
+    of July on the island while the server still has the 1st."""
+    at(_utc(2024, 7, 1, 22, 30))
     installation("Pacific/Pago_Pago")
     server = SimpleNamespace(timezone="Pacific/Pago_Pago", env="test", default_locale="uk")
     monkeypatch.setattr(jobs, "get_settings", lambda: server)
     _set_zone(db, seed.club.id, seed.admin.id, "Pacific/Kiritimati")
     today = club_today(db, seed.club.id)
-    assert today == datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
-    assert today != datetime.now(ZoneInfo("Pacific/Pago_Pago")).date()
+    assert today == date(2024, 7, 2)
+    assert clock.local_now_in(ZoneInfo("Pacific/Pago_Pago")).date() == date(2024, 7, 1)
     _set_birthday(db, athlete(admin_client, "Іменинник", None), today.replace(year=2012))
     _rule(db, seed, user_ids=[seed.admin.id], send_time="00:00")
     jobs.scan_job()

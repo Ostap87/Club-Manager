@@ -1,5 +1,5 @@
-"""Club options in a browser: on a phone the time zone is chosen from the list, saved at
-once and reset with one button."""
+"""Club options in a browser: on a phone the time zone is chosen from the list, saved
+with its button and reset with one more; the focus stays on the option."""
 
 from __future__ import annotations
 
@@ -29,10 +29,14 @@ def test_the_time_zone_is_chosen_and_reset_on_a_phone(browser: Browser, base_url
     usual = row.locator("select").input_value()
     other = "Europe/Lisbon" if usual != "Europe/Lisbon" else "Europe/Warsaw"
     try:
-        # Chosen in the list: saved without a button, only this option is redrawn.
+        # Going through the list stores nothing: the choice is saved with the button.
         row.locator("select").select_option(other)
+        expect(row.locator("[data-option-default]")).to_be_visible()
+        row.locator("[data-option-save]").tap()
+        # Only this option is redrawn, and its control has the focus again.
         expect(row.locator("[data-option-reset]")).to_be_visible()
         expect(row.locator("[data-option-default]")).to_have_count(0)
+        expect(row.locator("select")).to_be_focused()
         assert page.evaluate(OVERFLOW) <= 1
         page.reload()
         expect(row.locator("select")).to_have_value(other)
@@ -40,7 +44,8 @@ def test_the_time_zone_is_chosen_and_reset_on_a_phone(browser: Browser, base_url
         # The club is shared by the tests of the session: back to the default.
         page.goto("/admin/options")
         if page.locator(f"{ZONE} [data-option-reset]").count():
-            page.locator(f"{ZONE} [data-option-reset]").click()
+            page.locator(f"{ZONE} [data-option-reset]").tap()
     expect(row.locator("[data-option-default]")).to_be_visible()
     expect(row.locator("select")).to_have_value(usual)
+    expect(row.locator("select")).to_be_focused()
     context.close()

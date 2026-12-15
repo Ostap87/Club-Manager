@@ -53,23 +53,27 @@ def acting_as(actor: Actor) -> Iterator[Actor]:
 class ClubContext:
     """Tenant scope passed to repositories. Every business query is filtered by club_id.
 
-    It is also the club's clock: ``ctx.today()`` and ``ctx.now()`` answer in the club's
-    time zone (see ``app.core.clock``); use them instead of ``date.today()`` and
+    It is also the club's clock: ``ctx.today()`` and ``ctx.local_now()`` answer in the
+    club's time zone (see ``app.core.clock``); use them instead of ``date.today()`` and
     ``datetime.now()``."""
 
     club_id: str
     actor: Actor
     include_deleted: bool = field(default=False)
     # The club's time zone when whoever built the context already knows it (the request's
-    # ``ClubCtx`` dependency does, so a request keeps one zone); else it is looked up.
+    # ``ClubCtx`` dependency and ``app.core.clock.club_context`` do, so the zone is found
+    # once); else it is looked up at each call.
     zone: ZoneInfo | None = field(default=None, repr=False, compare=False)
 
-    def now(self) -> datetime:
-        """The current moment as the club's wall clock shows it (an aware datetime)."""
-        from app.core import clock  # the clock reads the options, which need this module
+    def local_now(self) -> datetime:
+        """The club's wall clock: an aware datetime in the club's zone, for display and
+        for taking the date or the time of day. Never store it, bind it into a query or
+        compare it with a column (SQLite would keep the local digits as if they were
+        UTC): a stored moment is ``app.core.db.utcnow()``."""
+        from app.core import clock  # the clock builds contexts, so it imports this module
 
-        return clock.now_in(self.zone or clock.zone_of(self.club_id))
+        return clock.local_now_in(self.zone or clock.zone_of(self.club_id))
 
     def today(self) -> date:
         """Which day it is in the club."""
-        return self.now().date()
+        return self.local_now().date()

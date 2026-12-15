@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.auth.deps import AdminActor, DbSession
-from app.core.context import ClubContext
+from app.core.clock import club_context
 from app.core.tenancy import NotFound
 from app.core.trash import PAGE_SIZE, TrashError, TrashItem, TrashService
 from app.core.web.templating import PageDep, redirect
@@ -42,7 +42,7 @@ class TrashOut(BaseModel):
 
 def _service(db: DbSession, actor: AdminActor) -> TrashService:
     assert actor.club_id is not None
-    return TrashService(db, ClubContext(club_id=actor.club_id, actor=actor))
+    return TrashService(db, club_context(db, actor.club_id, actor))
 
 
 def _item_out(item: TrashItem) -> TrashItemOut:

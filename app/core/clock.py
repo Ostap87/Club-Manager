@@ -5,10 +5,19 @@ installation's (``SCM_TIMEZONE``). Which day it is decides attendance, the terms
 memberships, schedules and reminders, so code never asks the server's clock
 (``date.today()``, ``datetime.now()``) for it:
 
-* with a ``ClubContext`` (routes, services, widgets): ``ctx.today()``, ``ctx.now()``;
+* with a ``ClubContext`` (routes, services, widgets): ``ctx.today()``,
+  ``ctx.local_now()``;
 * with a session and a club id (background jobs, event subscribers):
-  ``club_today(session, club_id)``, ``club_now(session, club_id)``;
-* in a route that renders a page: ``page.today``.
+  ``club_today(session, club_id)``, ``club_local_now(session, club_id)``;
+* in a route that renders a page, and in its template: ``page.today()``,
+  ``page.local_now()``.
+
+"Local now" is the club's wall clock: an aware datetime in the club's zone, for showing
+and for taking the date or the time of day from. It is **never stored, bound into a
+query or compared with a column**: the SQLite ``DateTime`` type drops the offset
+without converting, so the value would land two or three hours off, silently, and a
+comparison in Python with a loaded (naive) value raises. A moment that is stored or
+compared is ``app.core.db.utcnow()``.
 
 The zone comes from the options cache, so asking costs no query on most calls. Tests set
 the time by replacing ``_utcnow``.
@@ -24,6 +33,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core import options, timezones
+from app.core.context import Actor, ClubContext
 from app.core.db import get_db
 
 log = logging.getLogger(__name__)
@@ -34,7 +44,9 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def now_in(zone: tzinfo) -> datetime:
+def local_now_in(zone: tzinfo) -> datetime:
+    """The wall clock of a zone: for display and for the date or the time of day, never
+    to store or to compare with a column (see the module's docstring)."""
     return _utcnow().astimezone(zone)
 
 
@@ -48,14 +60,24 @@ def club_timezone(session: Session, club_id: str) -> ZoneInfo:
     return _zone(options.ClubOptions(session, club_id).get(options.TIMEZONE))
 
 
-def club_now(session: Session, club_id: str) -> datetime:
-    """The current moment as the club's wall clock shows it (an aware datetime)."""
-    return now_in(club_timezone(session, club_id))
+def club_local_now(session: Session, club_id: str) -> datetime:
+    """The club's wall clock: an aware datetime in the club's zone, for display and for
+    taking the date or the time of day. Never store it, bind it into a query or compare
+    it with a column (SQLite would keep the local digits as if they were UTC): a stored
+    moment is ``app.core.db.utcnow()``."""
+    return local_now_in(club_timezone(session, club_id))
 
 
 def club_today(session: Session, club_id: str) -> date:
     """Which day it is in the club."""
-    return club_now(session, club_id).date()
+    return club_local_now(session, club_id).date()
+
+
+def club_context(session: Session, club_id: str, actor: Actor) -> ClubContext:
+    """A context that already knows the club's zone. Whoever has a session builds
+    contexts with this, so that asking the context for the time needs no session of its
+    own later."""
+    return ClubContext(club_id=club_id, actor=actor, zone=club_timezone(session, club_id))
 
 
 def zone_of(club_id: str) -> ZoneInfo:

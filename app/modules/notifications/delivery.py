@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
-from app.core.clock import club_timezone
+from app.core.clock import club_timezone, local_now_in
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
@@ -323,14 +323,13 @@ def daily_scan(
 
     "Today" and the send time are the club's own: each club is asked by its time zone
     (the club option ``core.timezone``). ``timezone`` names one zone for every club
-    instead (tests).
+    instead and ``now`` the moment (tests); without it the clock is ``app.core.clock``.
 
     Runs every few minutes; the dedup key makes it idempotent, so a rule fires once per
     occasion even when the scan runs many times a day. A rule limited to a member club
     that is deleted or switched off is skipped (:mod:`.clubs`); once the club is back,
     the next scan queues what is due that day. Commits; returns the count.
     """
-    moment = now or datetime.now(UTC)
     rules = session.scalars(
         select(ReminderRule).where(
             ReminderRule.deleted_at.is_(None),
@@ -347,8 +346,8 @@ def daily_scan(
             continue
         if rule.club_id not in zones:
             zones[rule.club_id] = timezone or _timezone(session, rule.club_id)
-        zone = zones[rule.club_id]
-        local = moment.astimezone(ZoneInfo(zone))
+        zone = ZoneInfo(zones[rule.club_id])
+        local = now.astimezone(zone) if now is not None else local_now_in(zone)
         if rule.send_time > local.strftime("%H:%M"):
             continue
         today = local.date()
@@ -359,7 +358,7 @@ def daily_scan(
                 session, rule, due_items(session, rule, today), recipients_for(session, rule)
             )
             if rule.to_cabinets and rule_owner_ok(session, rule):
-                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=zone)
+                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=zone.key)
             session.commit()
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()

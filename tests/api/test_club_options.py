@@ -18,11 +18,12 @@ from sqlalchemy.orm import Session
 
 from app.core import i18n, options, timezones
 from app.core.auth.deps import ActorDep
+from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import get_db, utcnow
 from app.core.ids import new_id
 from app.core.models import AuditLog, Club, ClubOptionValue, Role, User
-from app.core.options import ClubOptions, OptionKind
+from app.core.options import ClubOption, ClubOptions, OptionKind
 from app.core.rbac.service import PermissionDenied
 from app.core.web.templating import PageDep, templates
 from tests.api.conftest_b import disable_module
@@ -112,6 +113,34 @@ def test_every_declared_option_is_complete(app: FastAPI) -> None:
                 assert all(t.has(k) for k in (c.label_key, c.group_key) if k), (o.key, c.value)
 
 
+def test_an_application_with_a_clashing_option_does_not_start(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A duplicate key, or a module's option in the namespace of another owner, stops
+    ``create_app``; otherwise every request that reads an option would fail."""
+    from app.main import create_app
+    from tests.support import sample_module
+
+    contributed = sample_module.module.extensions
+    twice = [*sample_module.OPTIONS, sample_module.OPTIONS[0]]
+    monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, twice)
+    with pytest.raises(RuntimeError, match=r"Duplicate club option sample\.flag"):
+        create_app(settings)
+
+    foreign = ClubOption(
+        key="core.secret", kind=OptionKind.BOOL, default=False, label_key="l", hint_key="h"
+    )
+    monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, [foreign])
+    with pytest.raises(RuntimeError, match=r"must start with 'sample\.'"):
+        create_app(settings)
+
+    monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, sample_module.OPTIONS)
+    try:
+        assert create_app(settings) is not None  # the same application without the clash
+    finally:
+        get_db().engine.dispose()
+
+
 # ---- reading and writing --------------------------------------------------------------------
 
 
@@ -174,10 +203,17 @@ def test_bad_values_are_refused_with_the_reason(
         ("sample.note", "x" * 21, "admin.options.error.text", "Текст задовгий (до 20 символів)."),
         ("sample.note", ["a"], "validation.invalid_choice", "Недопустиме значення."),
         ("sample.flag", "maybe", "validation.invalid_choice", "Недопустиме значення."),
+        # null is not "off", not zero and not an empty text: back to the default is DELETE.
+        ("sample.flag", None, "validation.required", "Обов'язкове поле."),
+        ("sample.note", None, "validation.required", "Обов'язкове поле."),
+        (ZONE, None, "validation.required", "Обов'язкове поле."),
     ]
     for key, value, error, message in cases:
         detail = _put(admin_client, key, value, expect=422)["detail"]
         assert detail == {"errors": {"value": error}, "message": message}, (key, value)
+    # The value is a required part of the body.
+    for key in ("sample.flag", "sample.note", "sample.limit", ZONE):
+        assert admin_client.put(API, json={"key": key}).status_code == 422
     assert _stored(db, seed.club.id) == {}
     # A key nobody declared is not a bad value: there is no such option.
     _put(admin_client, "sample.nothing", 1, expect=404)
@@ -198,6 +234,37 @@ def test_the_default_is_no_row(admin_client: TestClient, seed: Seed, db: Session
     assert _stored(db, club) == {}
     assert _read(club, ZONE) == "Europe/Kyiv" and _listed(admin_client)[ZONE]["is_default"]
     assert admin_client.delete(f"{API}/{ZONE}").status_code == 204  # nothing to remove: fine
+
+
+def test_choosing_todays_default_of_the_time_zone_pins_it(
+    admin_client: TestClient, seed: Seed, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The default of the time zone is the installation's setting and may change. A club
+    that did not choose follows it; a club that chose keeps its zone, also when what it
+    chose is the installation's zone of that day."""
+    club = seed.club.id
+
+    def move_installation(name: str) -> None:
+        monkeypatch.setattr(timezones, "get_settings", lambda: SimpleNamespace(timezone=name))
+        options.reset_cache()
+
+    assert _listed(admin_client)[ZONE]["is_default"] is True
+    move_installation("Europe/Warsaw")
+    assert _read(club, ZONE) == "Europe/Warsaw"  # not chosen: follows the installation
+    move_installation("Europe/Kyiv")
+
+    answer = _put(admin_client, ZONE, "Europe/Kyiv")  # the default itself, chosen
+    assert answer["value"] == "Europe/Kyiv" and answer["is_default"] is False
+    assert _stored(db, club) == {ZONE: "Europe/Kyiv"}
+    assert "data-option-reset" in _row(admin_client.get(PAGE).text, ZONE)
+    move_installation("Europe/Warsaw")
+    assert _read(club, ZONE) == "Europe/Kyiv"  # pinned
+    # The reset removes the pin: the club follows the installation again.
+    assert admin_client.delete(f"{API}/{ZONE}").status_code == 204
+    assert _stored(db, club) == {} and _read(club, ZONE) == "Europe/Warsaw"
+    # A fixed default cannot move, so its own value needs no row (see the test above).
+    assert _put(admin_client, "sample.mode", "list")["is_default"] is True
+    assert _stored(db, club) == {}
 
 
 # ---- who may ------------------------------------------------------------------------------
@@ -362,7 +429,8 @@ def test_a_change_is_seen_at_once_and_only_when_committed(app: FastAPI, seed: Se
     with get_db().session() as writer:
         ClubOptions(writer, club).set("sample.limit", 7, _admin(seed))
         # Not committed yet: the writer reads its own value, nobody else does, and the
-        # cache does not learn it.
+        # cache does not learn it. (The first value of an option is an insert inside a
+        # savepoint: it must not be committed by the savepoint's release.)
         assert ClubOptions(writer, club).get("sample.limit") == 7
         assert _read(club, "sample.limit") == 5
         writer.rollback()
@@ -375,6 +443,81 @@ def test_a_change_is_seen_at_once_and_only_when_committed(app: FastAPI, seed: Se
         # The commit drops what was cached: no waiting for the 30 seconds.
         assert _read(club, "sample.limit") == 8
         assert ClubOptions(writer, club).get("sample.limit") == 8
+
+
+def test_a_session_that_changed_an_option_goes_back_to_the_cache(app: FastAPI, seed: Seed) -> None:
+    """A job or the command line keeps one session for long: after its commit (or
+    rollback) reading costs no query again."""
+    club = seed.club.id
+    seen: list[str] = []
+
+    def watch(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if statement.startswith("SELECT") and "club_option" in statement:
+            seen.append(statement)
+
+    engine = get_db().engine
+    with get_db().session() as writer:
+        svc = ClubOptions(writer, club)
+        event.listen(engine, "before_cursor_execute", watch)
+        try:
+            for finish in (writer.rollback, writer.commit):
+                svc.set("sample.limit", 7, _admin(seed))
+                seen.clear()
+                assert svc.get("sample.limit") == 7 and svc.get("sample.limit") == 7
+                assert len(seen) == 2  # its own, uncommitted values: from the database
+                finish()
+                seen.clear()
+                expected = 5 if finish == writer.rollback else 7
+                assert svc.get("sample.limit") == expected  # read once after the change...
+                assert svc.get("sample.limit") == expected and svc.get(ZONE) == "Europe/Kyiv"
+                assert len(seen) == 1  # ...and then the cache answers
+        finally:
+            event.remove(engine, "before_cursor_execute", watch)
+
+
+def test_two_first_saves_at_the_same_moment(
+    app: FastAPI, seed: Seed, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both requests found no row; the second insert is refused by the unique index and
+    changes the row of the first instead of failing."""
+    club = seed.club.id
+    lookup = ClubOptions._row
+    theirs = {"sample.limit": 7, "sample.mode": "cards"}  # what the other request stores
+    raced: list[str] = []
+
+    def racing(self: ClubOptions, key: str) -> ClubOptionValue | None:
+        found = lookup(self, key)
+        if not raced:  # right after this lookup another request stores its own value
+            raced.append(key)
+            with get_db().session() as other:
+                ClubOptions(other, club).set(key, theirs[key], _admin(seed))
+                other.commit()
+        return found
+
+    monkeypatch.setattr(ClubOptions, "_row", racing)
+    with get_db().session() as mine:
+        assert ClubOptions(mine, club).set("sample.limit", 8, _admin(seed)) == 8
+        assert ClubOptions(mine, club).get("sample.limit") == 8
+        mine.commit()
+    assert raced == ["sample.limit"]
+    assert _stored(db, club) == {"sample.limit": 8} and _read(club, "sample.limit") == 8
+    rows = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "club_option").order_by(AuditLog.created_at)
+    ).all()
+    # One row of the store: made by the first, changed by the second; the refused insert
+    # left nothing in the audit log.
+    assert [(r.action, (r.changes or {})["value"]) for r in rows] == [
+        ("create", [None, 7]),
+        ("update", [7, 8]),
+    ]
+
+    # The same value from both: the second has nothing to change.
+    raced.clear()
+    with get_db().session() as mine:
+        assert ClubOptions(mine, club).set("sample.mode", "cards", _admin(seed)) == "cards"
+        mine.commit()
+    assert raced == ["sample.mode"]
+    assert _stored(db, club) == {"sample.limit": 8, "sample.mode": "cards"}
 
 
 def test_a_change_from_another_process_is_seen_after_30_seconds(
@@ -444,11 +587,26 @@ def test_the_page_lists_and_saves_through_the_form(
     assert offered[0] == "Europe/Kyiv" and "Europe/Warsaw" in offered[:20]
     assert len(offered) == len(set(offered)) > 300
     assert re.findall(r'<optgroup label="([^"]+)"', zone) == ["Найближчі", "Усі часові пояси"]
-    assert "за замовчуванням" in zone and "data-option-reset" not in zone
+    assert "типово" in zone and "data-option-reset" not in zone
     assert 'type="checkbox"' in _row(html, "sample.flag")
     assert 'type="number"' in _row(html, "sample.limit")
     assert 'type="text"' in _row(html, "sample.note")
     assert f'href="{PAGE}"' in html  # the tab
+    # A list, a number and a text are saved with a button (nothing is stored while the
+    # administrator goes through the list); a switch is saved when it is flipped.
+    for key in (ZONE, "sample.limit", "sample.mode", "sample.note"):
+        row = _row(html, key)
+        assert "data-option-save" in row and "<noscript>" not in row, key
+        assert 'hx-trigger="change"' not in row, key
+    flag = _row(html, "sample.flag")
+    assert 'hx-trigger="change"' in flag and "data-option-save" not in flag
+    assert "<noscript>" in flag  # without scripts the switch has a button too
+
+    def focused(html: str) -> list[str]:
+        """Ids of the controls that take the focus when the page opens."""
+        return re.findall(r'<(?:select|input)[^>]* id="([^"]+)"[^>]* autofocus', html)
+
+    assert focused(html) == []  # nothing was changed yet: no control takes the focus
 
     # A form needs the CSRF token.
     token = page_csrf(admin_client, PAGE)
@@ -461,11 +619,15 @@ def test_the_page_lists_and_saves_through_the_form(
     assert admin_client.post(PAGE, data=form, follow_redirects=False).status_code == 403
     assert _stored(db, club) == {}
     r = post(**form)
-    assert r.status_code == 303 and r.headers["location"] == PAGE
+    # Back to the page, to the option that was saved: its control has the focus.
+    back = f"{PAGE}?focus={ZONE}#option-core-timezone"
+    assert r.status_code == 303 and r.headers["location"] == back
     assert _stored(db, club) == {ZONE: "Europe/Warsaw"}
-    zone = _row(admin_client.get(PAGE).text, ZONE)
+    html = admin_client.get(back).text
+    zone = _row(html, ZONE)
     assert '<option value="Europe/Warsaw" selected>' in zone and zone.count(" selected>") == 1
     assert "data-option-reset" in zone and "data-option-default" not in zone
+    assert focused(html) == ["option-core-timezone"]
 
     # A switch: a ticked box sends its value, an unticked one sends nothing.
     assert post(key="sample.flag", value="true").status_code == 303
@@ -474,33 +636,49 @@ def test_the_page_lists_and_saves_through_the_form(
     assert post(key="sample.flag").status_code == 303
     assert _read(club, "sample.flag") is False and "sample.flag" not in _stored(db, club)
 
-    # A refused value: the page again, the reason under the field, what was typed in it.
+    # A refused value: the page again, the reason under the field, what was typed in it,
+    # and the focus on that field.
     r = post(key="sample.limit", value="99")
     assert r.status_code == 422
     limit = _row(r.text, "sample.limit")
     assert "Введіть ціле число від 1 до 10." in limit and 'value="99"' in limit
     assert "Введіть ціле число" not in _row(r.text, "sample.note")
+    assert focused(r.text) == ["option-sample-limit"]
     assert "sample.limit" not in _stored(db, club)
     assert post(key="sample.nothing", value="1").status_code == 404
 
-    # The reset brings the default back.
+    # The reset brings the default back, and the focus to the option's control.
     r = post(f"{PAGE}/reset", key=ZONE)
-    assert r.status_code == 303 and r.headers["location"] == PAGE
+    assert r.status_code == 303 and r.headers["location"] == back
     assert _stored(db, club) == {}
-    assert "data-option-default" in _row(admin_client.get(PAGE).text, ZONE)
+    html = admin_client.get(back).text
+    assert "data-option-default" in _row(html, ZONE)
+    assert focused(html) == ["option-core-timezone"]
     assert post(f"{PAGE}/reset", key="sample.nothing").status_code == 404
 
 
 def test_a_change_on_the_page_answers_with_the_option_alone(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:
-    """With scripts the form is sent on change and only the changed option is redrawn."""
+    """With scripts the form is sent (a switch: on change) and only that option is
+    redrawn, with the focus back on its control."""
     htmx = {"HX-Request": "true"}
     r = admin_client.post(PAGE, data={"key": "sample.limit", "value": "8"}, headers=htmx)
     assert r.status_code == 200 and "<html" not in r.text
     assert r.text.lstrip().startswith("<li") and r.text.count("data-option=") == 1
     assert 'value="8"' in r.text and "data-option-reset" in r.text
+    assert re.findall(r'<input[^>]* id="([^"]+)"[^>]* autofocus', r.text) == ["option-sample-limit"]
     assert "toast" in r.headers["HX-Trigger"] and r.headers["HX-Trigger"].isascii()
+    assert _stored(db, seed.club.id) == {"sample.limit": 8}
+
+    r = admin_client.post(PAGE, data={"key": "sample.flag", "value": "true"}, headers=htmx)
+    assert r.status_code == 200 and r.text.count("data-option=") == 1
+    assert re.search(
+        r'<input type="checkbox" id="option-sample-flag"[^>]* checked autofocus', r.text
+    )
+    assert _stored(db, seed.club.id) == {"sample.limit": 8, "sample.flag": True}
+    r = admin_client.post(PAGE, data={"key": "sample.flag"}, headers=htmx)
+    assert r.status_code == 200 and " checked" not in r.text
     assert _stored(db, seed.club.id) == {"sample.limit": 8}
 
     r = admin_client.post(PAGE, data={"key": "sample.note", "value": "x" * 21}, headers=htmx)

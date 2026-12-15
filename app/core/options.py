@@ -3,7 +3,9 @@
 An option is declared in code as a ``ClubOption``: core lists its own in
 ``CORE_OPTIONS``, a module contributes through the ``club.option`` extension point
 (``extensions={CLUB_OPTION_EXTENSION_POINT: [...]}``). The value a club chose is one row
-of ``club_option``; no row means the declared default. Reading goes through
+of ``club_option``; no row means the declared default. Values are settings, never
+secrets: they are written to the audit log and, when invalid, to the server log. Reading
+goes through
 ``ClubOptions(session, club_id).get(key)`` (``option(key)`` in templates) and costs no
 query on most requests: the values of a club are kept in the process for
 ``CACHE_SECONDS``.
@@ -25,10 +27,12 @@ from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core import timezones
 from app.core.context import Actor
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.models import ClubOptionValue
 from app.core.modules.registry import ModuleAccess, registry
@@ -40,6 +44,7 @@ CLUB_OPTION_EXTENSION_POINT = "club.option"
 CORE = "core"  # the first part of the key of a core option
 
 GENERAL_GROUP = "admin.options.group.general"
+ERROR_REQUIRED = "validation.required"
 ERROR_INVALID = "validation.invalid_choice"
 ERROR_CHOICE = "admin.options.error.choice"
 ERROR_INT = "admin.options.error.int"
@@ -48,7 +53,7 @@ ERROR_TEXT = "admin.options.error.text"
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
 _INT_RE = re.compile(r"^[+-]?\d{1,18}$")
 _TRUE = frozenset({"true", "1", "on", "yes"})
-_FALSE = frozenset({"false", "0", "off", "no", ""})
+_FALSE = frozenset({"false", "0", "off", "no", ""})  # "": an unticked box sends nothing
 
 OptionValue = bool | int | str
 
@@ -93,6 +98,11 @@ class ClubOption:
     option does and whom it affects. ``default`` and ``choices`` may be functions
     without arguments, for what is known only when the application runs. ``group`` is the
     label key of the heading the option stands under on the page.
+
+    A club that did not choose follows the default. With a fixed default, choosing the
+    default's own value is the same as not choosing (no row is kept). With a computed
+    default (the installation's time zone) the two differ: the default may change
+    later, so an explicit choice of today's default is kept and pins the value.
     """
 
     key: str
@@ -125,6 +135,11 @@ class ClubOption:
     def default_value(self) -> OptionValue:
         return self.default() if callable(self.default) else self.default
 
+    @property
+    def computed_default(self) -> bool:
+        """The default is found when asked and may change while the application lives."""
+        return callable(self.default)
+
     def choice_list(self) -> Sequence[OptionChoice]:
         return self.choices() if callable(self.choices) else self.choices
 
@@ -145,7 +160,10 @@ class ClubOption:
 
     def clean(self, raw: object) -> OptionValue:
         """The typed value out of what a form or the API sent; ``OptionInvalid``
-        otherwise."""
+        otherwise. No value at all (``None``) is refused for every kind: a form sends
+        an empty string for an unticked box or an empty field."""
+        if raw is None:
+            raise OptionInvalid(ERROR_REQUIRED)
         if self.kind is OptionKind.BOOL:
             return _clean_bool(raw)
         if self.kind is OptionKind.INT:
@@ -159,8 +177,6 @@ class ClubOption:
             if chosen is None or not self.accepts(chosen):
                 raise OptionInvalid(ERROR_CHOICE)
             return chosen
-        if raw is None:
-            return ""
         if not isinstance(raw, str):
             raise OptionInvalid(ERROR_INVALID)
         text = raw.strip()
@@ -174,8 +190,6 @@ def _clean_bool(raw: object) -> bool:
     an empty one."""
     if isinstance(raw, bool):
         return raw
-    if raw is None:
-        return False
     if isinstance(raw, int) and raw in (0, 1):
         return bool(raw)
     if isinstance(raw, str):
@@ -242,7 +256,8 @@ class Declared:
 def declared() -> dict[str, Declared]:
     """Every option of core and of the installed modules, by key. A duplicate key, a key
     outside its owner's namespace or a contribution of another type is a programming
-    error; the application factory calls this, so it fails at startup."""
+    error: the application factory calls this (``create_app``), so such an
+    application does not start."""
     out: dict[str, Declared] = {}
     contributed = registry.extensions(CLUB_OPTION_EXTENSION_POINT)
     for module, option in [*((None, o) for o in CORE_OPTIONS), *contributed]:
@@ -270,9 +285,9 @@ def find(key: str) -> Declared:
 # drops them when it is committed; one made by another process (a second worker, the
 # command line) is seen after this many seconds at the latest.
 CACHE_SECONDS = 30.0
-# The session changed options of these clubs: from then on it reads them from the
-# database (its own values, committed or not) and never from the cache, and each of its
-# commits drops what the cache has about them.
+# The session changed options of these clubs and has not ended its transaction: until
+# then it reads them from the database (its own, uncommitted values), never from the
+# cache. When the transaction ends the cache forgets the clubs and the mark is cleared.
 _CHANGED = "scm.club_options.changed"
 
 _monotonic = time.monotonic  # tests replace it to let the cache expire
@@ -292,7 +307,8 @@ _warned: set[tuple[str, str, str]] = set()
 
 
 def reset_cache(club_id: str | None = None) -> None:
-    """Forget what is cached: of one club, or everything (tests, a new application)."""
+    """Forget what is cached: of one club, or everything (tests; ``create_app`` for a
+    new application)."""
     global _generation
     with _lock:
         _generation += 1
@@ -366,14 +382,17 @@ def cached_value(club_id: str, key: str) -> OptionValue | None:
     return _value(club_id, entry, key)
 
 
-def _committed(session: Session) -> None:
-    """The session's change of an option is committed: what other sessions read and
-    cached while it waited is the old value, so the club is read again."""
-    for club_id in session.info.get(_CHANGED, ()):
-        reset_cache(club_id)
+def _transaction_ended(session: Session, transaction: SessionTransaction) -> None:
+    """The transaction in which a session changed options is over. Committed: what other
+    sessions read and cached while the change waited is the old value, so the clubs are
+    read again. Rolled back: nothing changed. Either way the session, which may live
+    long (a job, the command line), goes back to the cache. Savepoints do not count."""
+    if transaction.parent is None and not transaction.nested:
+        for club_id in session.info.pop(_CHANGED, ()):
+            reset_cache(club_id)
 
 
-event.listen(Session, "after_commit", _committed)
+event.listen(Session, "after_transaction_end", _transaction_ended)
 
 
 # ---- the service --------------------------------------------------------------------------
@@ -432,14 +451,16 @@ class ClubOptions:
         return next(s for s in self.states() if s.option.key == key)
 
     def set(self, key: str, raw: object, actor: Actor) -> OptionValue:
-        """Check ``raw`` (a form value or a JSON value) and store it; a value equal to
-        the default removes the row. ``PermissionDenied`` unless ``actor`` is an
+        """Check ``raw`` (a form value or a JSON value) and store it. A value equal to a
+        fixed default removes the row; one equal to a computed default is kept (it pins
+        the value, see ``ClubOption``). ``PermissionDenied`` unless ``actor`` is an
         administrator of this club, ``UnknownOption`` for a key that is not declared or
         whose module is off for the club, ``OptionInvalid`` for a bad value."""
         self._require_admin(actor)
         option = self._settable(key)
         value = option.clean(raw)
-        self._store(option, value)
+        pins = option.computed_default or not _same(value, option.default_value())
+        self._store(option, value if pins else None)
         return value
 
     def reset(self, key: str, actor: Actor) -> None:
@@ -457,29 +478,48 @@ class ClubOptions:
             raise UnknownOption(key)
         return found.option
 
-    def _store(self, option: ClubOption, value: OptionValue | None) -> None:
-        """Through the ORM, row by row, so the audit log records the value before and
-        after. ``None`` or the default: no row."""
-        row = self.session.scalar(
+    def _row(self, key: str) -> ClubOptionValue | None:
+        return self.session.scalar(
             select(ClubOptionValue).where(
-                ClubOptionValue.club_id == self.club_id, ClubOptionValue.key == option.key
+                ClubOptionValue.club_id == self.club_id, ClubOptionValue.key == key
             )
         )
-        if value is None or _same(value, option.default_value()):
+
+    def _store(self, option: ClubOption, value: OptionValue | None) -> None:
+        """Through the ORM, row by row, so the audit log records the value before and
+        after. ``None``: no row, the default applies."""
+        row = self._row(option.key)
+        if value is None:
             if row is None:
                 return
+        elif row is not None and _same(row.value, value):
+            return
+        # Until the transaction ends the session reads the club's values from the
+        # database; then the cache forgets the club (``_transaction_ended``).
+        self.session.info.setdefault(_CHANGED, set()).add(self.club_id)
+        if value is None:
             self.session.delete(row)
         elif row is None:
-            self.session.add(ClubOptionValue(club_id=self.club_id, key=option.key, value=value))
-        elif _same(row.value, value):
-            return
+            self._insert(option.key, value)
         else:
             row.value = value
-        # The cache forgets the club now and again when this is committed (``_committed``);
-        # meanwhile the session reads its own values from the database.
-        self.session.info.setdefault(_CHANGED, set()).add(self.club_id)
         self.session.flush()
         reset_cache(self.club_id)
+
+    def _insert(self, key: str, value: OptionValue) -> None:
+        """The club's first value of the option. Two requests may come here at the same
+        moment, both having found no row: the unique index refuses the insert of the
+        second, which then changes the row the first one made."""
+        try:
+            with savepoint(self.session):
+                self.session.add(ClubOptionValue(club_id=self.club_id, key=key, value=value))
+                self.session.flush()
+        except IntegrityError:
+            row = self._row(key)
+            if row is None:  # not that race: let the error be seen
+                raise
+            if not _same(row.value, value):
+                row.value = value
 
 
 def _offered(found: Declared, access: ModuleAccess) -> bool:

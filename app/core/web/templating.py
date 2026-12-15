@@ -22,7 +22,7 @@ from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
-from app.core.context import Actor, ClubContext
+from app.core.context import Actor
 from app.core.help.chapters import page_help
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
@@ -148,7 +148,7 @@ ADMIN_CHANGES = "/admin/changes"
 def _pending_changes(db: Session, actor: Actor) -> tuple[int, int]:
     """Pending change requests: (waiting for the actor's decision, the actor's own)."""
     assert actor.club_id is not None
-    return ChangeRequestService(db, ClubContext(club_id=actor.club_id, actor=actor)).waiting()
+    return ChangeRequestService(db, clock.club_context(db, actor.club_id, actor)).waiting()
 
 
 def nav_active(path: str, href: str) -> bool:
@@ -243,7 +243,7 @@ def build_nav(
             return 0
         if i.href not in counted:
             try:
-                ctx = ClubContext(club_id=actor.club_id, actor=actor)
+                ctx = clock.club_context(db, actor.club_id, actor)
                 counted[i.href] = int(i.count(db, ctx))
             except Exception:  # a broken counter must not break every page
                 log.exception("Menu counter of %s failed", i.href)
@@ -334,7 +334,7 @@ def settings_gear(actor: Actor, t: Translator, path: str) -> NavEntry | None:
 def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[NavEntry]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
-    ctx = ClubContext(club_id=actor.club_id, actor=actor)
+    ctx = clock.club_context(db, actor.club_id, actor)
     items: list[TopbarItem] = [
         item
         for name, item in registry.extensions(TOPBAR_EXTENSION_POINT)
@@ -456,20 +456,20 @@ class Page:
             return options.find(key).option.default_value()
         return options.ClubOptions(self.db, club_id).get(key)
 
-    @property
-    def now(self) -> datetime:
-        """The current moment in the club's time zone (the installation's when nobody is
-        signed in)."""
+    def local_now(self) -> datetime:
+        """The club's wall clock (the installation's when nobody is signed in): an aware
+        datetime in the club's zone, for display and for taking the date or the time of
+        day. Never store it, bind it into a query or compare it with a column: a stored
+        moment is ``app.core.db.utcnow()``."""
         club_id = self._club_id
         if club_id is None:
-            return clock.now_in(timezones.installation_zone())
-        return clock.club_now(self.db, club_id)
+            return clock.local_now_in(timezones.installation_zone())
+        return clock.club_local_now(self.db, club_id)
 
-    @property
     def today(self) -> date:
         """Which day it is in the club: what a route hands to its template as "today"
-        instead of ``date.today()``."""
-        return self.now.date()
+        instead of ``date.today()``; a template may call ``page.today()`` itself."""
+        return self.local_now().date()
 
     def _flash(self) -> dict[str, str] | None:
         raw = self.request.cookies.get(FLASH_COOKIE)
@@ -507,6 +507,8 @@ class Page:
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
             "option": self.option,
+            # The helper itself: ``page.today()``, ``page.local_now()``.
+            "page": self,
             "ui_hidden": frozenset(),
             "enabled_modules": frozenset(),
             "tours": [],

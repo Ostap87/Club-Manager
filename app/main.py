@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core import i18n
+from app.core import i18n, options
 from app.core.admin import router as admin_router
 from app.core.audit.service import install_audit_hooks
 from app.core.auth import router as auth_router
@@ -94,6 +94,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_event_hooks()
     bus.clear()
     registry.load(settings.modules)
+    # A new application: nothing cached about the clubs of another one, and a duplicate
+    # or misplaced club option stops the start instead of failing every request.
+    options.reset_cache()
+    options.declared()
     i18n.setup(
         [settings.default_locale],
         [setup_service.LOCALE_DIR, *(m.locale_dir for m in registry.all() if m.locale_dir)],

@@ -33,10 +33,16 @@ def _service(db: DbSession, actor: AdminActor) -> ClubOptions:
 
 
 def describe(
-    state: OptionState, t: Translator, *, error: OptionInvalid | None = None, raw: str | None = None
+    state: OptionState,
+    t: Translator,
+    *,
+    error: OptionInvalid | None = None,
+    raw: str | None = None,
+    focus: bool = False,
 ) -> dict[str, Any]:
     """An option in the words of the interface: what the page shows and the API returns.
-    After a refused value, ``error`` is the reason and ``shown`` what was typed."""
+    After a refused value, ``error`` is the reason and ``shown`` what was typed.
+    ``focus``: the option was just saved or reset, its control takes the focus."""
     option = state.option
     choice_groups: list[dict[str, Any]] = []
     for c in state.choices:
@@ -47,7 +53,7 @@ def describe(
         choice_groups[-1]["choices"].append({"value": c.value, "label": label})
     return {
         "key": option.key,
-        "dom_id": option.key.replace(".", "-"),
+        "dom_id": _dom_id(option.key),
         "kind": option.kind.value,
         "label": t.gettext(option.label_key),
         "hint": t.gettext(option.hint_key),
@@ -61,6 +67,7 @@ def describe(
         "max_length": option.max_length if option.kind is OptionKind.TEXT else None,
         "error": t.gettext(error.key, **error.params) if error is not None else "",
         "shown": state.value if raw is None else raw,
+        "focus": focus,
     }
 
 
@@ -72,28 +79,35 @@ def _grouped(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"label": label, "rows": members} for label, members in out.items()]
 
 
+def _dom_id(key: str) -> str:
+    return "option-" + key.replace(".", "-")
+
+
 def _render_page(
     page: Page,
     svc: ClubOptions,
     *,
-    failed: str | None = None,
+    focus: str = "",
     error: OptionInvalid | None = None,
     raw: str | None = None,
 ) -> Response:
-    """The whole page; after a refused value ``failed`` is the key of its option."""
+    """The whole page. ``focus`` is the key of the option that was just saved, reset
+    or, with ``error``, refused: its control takes the focus."""
     rows = [
-        describe(s, page.t, error=error, raw=raw) if s.option.key == failed else describe(s, page.t)
+        describe(s, page.t, error=error, raw=raw, focus=True)
+        if s.option.key == focus
+        else describe(s, page.t)
         for s in svc.states()
     ]
     return page.render(
         "core/admin/options.html",
-        status_code=422 if failed else 200,
+        status_code=422 if error is not None else 200,
         option_groups=_grouped(rows),
         tab="options",
     )
 
 
-def _render_row(
+def _answer(
     page: Page,
     svc: ClubOptions,
     key: str,
@@ -101,18 +115,25 @@ def _render_row(
     error: OptionInvalid | None = None,
     raw: str | None = None,
 ) -> Response:
-    """One option, for the HTMX swap after a change."""
-    row = describe(svc.state(key), page.t, error=error, raw=raw)
-    status_code = 422 if error is not None else 200
-    return page.render("core/admin/_option.html", status_code=status_code, opt=row)
+    """After a save or a reset. With scripts: the option alone, to replace its row.
+    Without: back to the page (a refused value: the page itself, with the reason). In
+    both the option's control has the focus again."""
+    if page.is_htmx:
+        row = describe(svc.state(key), page.t, error=error, raw=raw, focus=True)
+        status_code = 422 if error is not None else 200
+        response = page.render("core/admin/_option.html", status_code=status_code, opt=row)
+        return response if error is not None else page.toast(response, "common.saved")
+    if error is not None:
+        return _render_page(page, svc, focus=key, error=error, raw=raw)
+    return redirect(f"{PAGE}?focus={key}#{_dom_id(key)}", flash=("success", "common.saved"))
 
 
 # ---- web ------------------------------------------------------------------------------
 
 
 @web.get("")
-def options_page(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
-    return _render_page(page, _service(db, actor))
+def options_page(page: PageDep, db: DbSession, actor: AdminActor, focus: str = "") -> Response:
+    return _render_page(page, _service(db, actor), focus=focus)
 
 
 @web.post("")
@@ -131,13 +152,9 @@ def options_set(
         raise HTTPException(404) from e
     except OptionInvalid as e:
         db.rollback()
-        if page.is_htmx:
-            return _render_row(page, svc, key, error=e, raw=value)
-        return _render_page(page, svc, failed=key, error=e, raw=value)
+        return _answer(page, svc, key, error=e, raw=value)
     db.commit()
-    if page.is_htmx:
-        return page.toast(_render_row(page, svc, key), "common.saved")
-    return redirect(PAGE, flash=("success", "common.saved"))
+    return _answer(page, svc, key)
 
 
 @web.post("/reset")
@@ -150,9 +167,7 @@ def options_reset(
     except UnknownOption as e:
         raise HTTPException(404) from e
     db.commit()
-    if page.is_htmx:
-        return page.toast(_render_row(page, svc, key), "common.saved")
-    return redirect(PAGE, flash=("success", "common.saved"))
+    return _answer(page, svc, key)
 
 
 # ---- API ------------------------------------------------------------------------------
@@ -183,8 +198,9 @@ class OptionOut(BaseModel):
 
 class OptionIn(BaseModel):
     key: str = Field(max_length=64)
-    # A boolean, a whole number or a string, as the option's kind asks.
-    value: Any = None
+    # Required: a boolean, a whole number or a string, as the option's kind asks. No
+    # value (or null) is refused; back to the default is the DELETE.
+    value: Any
 
 
 def _out(state: OptionState, t: Translator) -> OptionOut:
@@ -210,7 +226,9 @@ def api_option_set(
     body: OptionIn, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> OptionOut:
     """Set one option. 404: no such option, or its module is off for the club; 422: the
-    value is refused (``errors.value`` has the reason's key, ``message`` its text)."""
+    value is refused (``errors.value`` has the reason's key, ``message`` its text) or
+    is missing: ``value`` is required and ``null`` is not a value. For the time zone a
+    choice equal to the installation's zone is kept: it pins the zone of the club."""
     svc = _service(db, actor)
     t = get_translator(settings.default_locale)
     try:
