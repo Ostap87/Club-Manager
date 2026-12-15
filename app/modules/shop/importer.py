@@ -8,7 +8,9 @@ missing from the file stays, ``active=no`` takes it off the catalogue).
 
 Photos come from a zip (the page) or a folder (the command line), matched by file name.
 A zip that is not a plain set of images is refused whole; a single bad photo refuses its
-row only.
+row only. A photo file is read and decoded at most once in a run, however many rows name
+it, and nothing of it is kept on the rows: the memory a run needs does not grow with the
+file.
 """
 
 from __future__ import annotations
@@ -16,28 +18,29 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import logging
 import re
-import secrets
-import time
-import zipfile
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from pathlib import Path, PurePosixPath
 from typing import Any
 
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.storage.images import square_photo
 from app.modules.shop.models import ShopItem
-from app.modules.shop.service import AVAILABILITY, CATEGORIES, ShopService, clean_code
+from app.modules.shop.photos import MB, NoPhotos, PhotoRefused, Photos, photo_key, photo_name_ok
+from app.modules.shop.service import (
+    AVAILABILITY,
+    CATEGORIES,
+    PreparedPhoto,
+    ShopService,
+    clean_code,
+)
+
+log = logging.getLogger("scm.shop.import")
 
 MAX_CSV_BYTES = 512 * 1024
 MAX_ROWS = 1000
-ZIP_MAX_BYTES = 200 * 1024 * 1024  # the archive as uploaded
-ZIP_MAX_FILES = 500
-ZIP_MAX_TOTAL = 600 * 1024 * 1024  # all photos unpacked
-PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".webp")
 COLUMNS = (
     "code",
     "name",
@@ -108,114 +111,70 @@ def _norm(text: str) -> str:
     return re.sub("[\\s_\\-.()'`\u2019\u02bc]+", "", text.casefold())
 
 
-class ZipRefused(Exception):
-    """The archive as a whole is refused; ``key`` says why (an i18n key)."""
+@dataclass
+class _Use:
+    """Who needs a photo file in this run."""
 
-    def __init__(self, key: str) -> None:
-        super().__init__(key)
-        self.key = key
-
-
-def _photo_name_ok(name: str) -> bool:
-    return (
-        bool(name)
-        and "/" not in name
-        and "\\" not in name
-        and name not in (".", "..")
-        and not name.startswith(".")
-        and name.casefold().endswith(PHOTO_TYPES)
-    )
+    left: int = 0  # rows that still wait for it
+    # The photos (their SHA-256, None: no photo) the items of those rows have now.
+    have: set[str | None] = field(default_factory=set)
 
 
-class Photos:
-    """Photo files by name (case-insensitive). ``get`` returns the bytes read up to the
-    size limit plus one, or None when there is no such file."""
+@dataclass
+class _File:
+    """What is known about a photo file once it was read."""
 
-    def __init__(self, reader: Mapping[str, Callable[[int], bytes]]) -> None:
-        self._reader = {k.casefold(): v for k, v in reader.items()}
+    digest: str = ""
+    error: str = ""  # an i18n key: the file cannot be used
+    prepared: PreparedPhoto | None = None  # kept while rows wait for it, when writing
 
-    @property
-    def supplied(self) -> bool:
-        return True
 
-    def __len__(self) -> int:
-        return len(self._reader)
+class _PhotoFiles:
+    """The photo files of one run: each is read and decoded once, when the first row
+    that names it comes up; the rows after it get what was found then. The processed
+    picture is kept only when the run writes, and only until the last row that names the
+    file took it."""
 
-    def get(self, name: str, limit: int) -> bytes | None:
-        read = self._reader.get(name.casefold())
-        return None if read is None else read(limit + 1)
+    def __init__(self, photos: Photos, uses: dict[str, _Use], max_mb: int, keep: bool) -> None:
+        self.photos = photos
+        self.uses = uses
+        self.max_mb = max_mb
+        self.keep = keep
+        self._files: dict[str, _File] = {}
 
-    @classmethod
-    def from_zip(cls, data: bytes) -> Photos:
-        """Read a zip safely: plain file names only (folders inside are allowed, the
-        names must not climb out of it), images only, a cap on the count and the size."""
-        if len(data) > ZIP_MAX_BYTES:
-            raise ZipRefused("shop.import.zip.too_large")
+    def take(self, name: str) -> _File:
+        key = photo_key(name)
+        use = self.uses[key]
+        use.left -= 1
+        found = self._files.get(key)
+        if found is None:
+            found = self._files[key] = self._load(key, use)
+        out = replace(found)
+        if use.left <= 0:
+            found.prepared = None
+        return out
+
+    def _load(self, key: str, use: _Use) -> _File:
         try:
-            archive = zipfile.ZipFile(io.BytesIO(data))
-            infos = archive.infolist()
-        except (zipfile.BadZipFile, OSError, ValueError):
-            raise ZipRefused("shop.import.zip.bad") from None
-        files = [i for i in infos if not i.is_dir()]
-        if len(files) > ZIP_MAX_FILES:
-            raise ZipRefused("shop.import.zip.too_many")
-        if sum(i.file_size for i in files) > ZIP_MAX_TOTAL:
-            raise ZipRefused("shop.import.zip.too_large")
-        readers: dict[str, Callable[[int], bytes]] = {}
-        for info in infos:
-            raw = info.filename
-            path = PurePosixPath(raw.replace("\\", "/"))
-            if (
-                raw.startswith(("/", "\\"))
-                or ":" in raw
-                or ".." in path.parts
-                or "\x00" in raw
-                or info.flag_bits & 0x1  # encrypted
-                or (info.external_attr >> 16) & 0o170000 == 0o120000  # a symbolic link
-            ):
-                raise ZipRefused("shop.import.zip.unsafe")
-            if info.is_dir():
-                continue
-            name = path.name
-            if not _photo_name_ok(name):
-                raise ZipRefused("shop.import.zip.not_images")
-            if name.casefold() in {k.casefold() for k in readers}:
-                raise ZipRefused("shop.import.zip.duplicate")
-
-            def read(limit: int, info: zipfile.ZipInfo = info) -> bytes:
-                try:
-                    with archive.open(info) as handle:
-                        return handle.read(limit)
-                except (zipfile.BadZipFile, OSError, ValueError, RuntimeError):
-                    return b""  # damaged: the image check refuses the row
-
-            readers[name] = read
-        return cls(readers)
-
-    @classmethod
-    def from_dir(cls, folder: Path) -> Photos:
-        """The photos of a folder (the command line): its image files, not subfolders."""
-        readers: dict[str, Callable[[int], bytes]] = {}
-        for p in sorted(folder.iterdir()):
-            if p.is_file() and not p.is_symlink() and _photo_name_ok(p.name):
-
-                def read(limit: int, p: Path = p) -> bytes:
-                    with p.open("rb") as handle:
-                        return handle.read(limit)
-
-                readers[p.name] = read
-        return cls(readers)
-
-
-class NoPhotos(Photos):
-    """No archive was given: rows keep the photo they have."""
-
-    def __init__(self) -> None:
-        super().__init__({})
-
-    @property
-    def supplied(self) -> bool:
-        return False
+            data = self.photos.read(key, self.max_mb * MB)
+        except PhotoRefused as exc:
+            return _File(error=exc.key)
+        if data is None:
+            return _File(error="shop.import.error.photo_missing")
+        digest = hashlib.sha256(data).hexdigest()
+        if use.have == {digest}:
+            # Every row that names the file has this very photo already: these bytes
+            # were accepted once, there is nothing to decode.
+            return _File(digest)
+        try:
+            image = square_photo(data, max_mb=self.max_mb, field="photo")
+        except ValidationFailed as exc:
+            return _File(digest, next(iter(exc.errors.values())))
+        except Exception as exc:
+            # A decoder can fail in ways of its own on a damaged file: a row error.
+            log.warning("Photo refused, the decoder failed: %s", type(exc).__name__)
+            return _File(digest, "error.upload.not_image")
+        return _File(digest, prepared=PreparedPhoto(image, digest) if self.keep else None)
 
 
 @dataclass
@@ -236,8 +195,6 @@ class ImportRow:
     photo: str = ""  # the file named in the row
     photo_state: str = ""  # "" | new | same | not_supplied
     item_id: str | None = None
-    raw: dict[str, Any] = field(default_factory=dict, repr=False)
-    photo_bytes: bytes | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -245,6 +202,7 @@ class ImportReport:
     rows: list[ImportRow]
     ignored: list[str]  # headers that are not columns of the import
     photos: int | None  # files in the archive; None: no archive
+    applied: int = 0  # rows written by this run (still to be committed by the caller)
     committed: bool = False
 
     def count(self, outcome: str) -> int:
@@ -255,13 +213,28 @@ class ImportReport:
         return {k: self.count(k) for k in ("create", "update", "same", "error")}
 
 
-def _text(raw: bytes) -> str:
-    for enc in ("utf-8-sig", "cp1251"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    raise ValidationFailed({"file": "shop.import.error.encoding"})
+def _text(raw: bytes) -> tuple[str, bool]:
+    """The file as text, and whether it had to be read as Windows-1251 (an older Excel).
+    UTF-8 is tried first and strictly. Windows-1251 is taken only for a file that does
+    not look like UTF-8 with a few damaged bytes: read as 1251 such a file would give
+    garbled names that import without a complaint."""
+    try:
+        return raw.decode("utf-8-sig"), False
+    except UnicodeDecodeError:
+        pass
+    refused = ValidationFailed({"file": "shop.import.error.encoding"})
+    loose = raw.decode("utf-8", errors="replace")
+    damaged = loose.count("\ufffd")
+    whole = sum(1 for ch in loose if ord(ch) > 127) - damaged
+    if whole > damaged:
+        raise refused
+    try:
+        text = raw.decode("cp1251")
+    except UnicodeDecodeError:
+        raise refused from None
+    if any(ord(ch) < 32 and ch not in "\t\r\n" for ch in text):
+        raise refused  # not a text file at all
+    return text, True
 
 
 def _display(field_name: str, value: Any, t: Translator) -> str:
@@ -303,7 +276,7 @@ class CatalogueImporter:
         writer.writerows(SAMPLE_ROWS)
         return buf.getvalue()
 
-    def _headers(self, header: list[str]) -> tuple[dict[int, str], list[str]]:
+    def _headers(self, header: list[str], legacy: bool) -> tuple[dict[int, str], list[str]]:
         lookup: dict[str, str] = {}
         for col in COLUMNS:
             lookup[_norm(col)] = col
@@ -318,6 +291,9 @@ class CatalogueImporter:
                     ignored.append(h.strip())
                 continue
             mapping[i] = col
+        if legacy and not mapping:
+            # Read as Windows-1251 and not one known column: it is not such a file.
+            raise ValidationFailed({"file": "shop.import.error.encoding"})
         missing = [c for c in REQUIRED if c not in mapping.values()]
         if missing:
             raise ValidationFailed({"file": "shop.import.error.columns"})
@@ -326,7 +302,7 @@ class CatalogueImporter:
     def _records(self, data: bytes) -> tuple[list[tuple[int, dict[str, str]]], list[str]]:
         if len(data) > MAX_CSV_BYTES:
             raise ValidationFailed({"file": "shop.import.error.too_large"})
-        text = _text(data)
+        text, legacy = _text(data)
         if not text.strip():
             raise ValidationFailed({"file": "shop.import.error.empty"})
         first = text.splitlines()[0]
@@ -336,7 +312,7 @@ class CatalogueImporter:
             header = next(reader)
         except (StopIteration, csv.Error):
             raise ValidationFailed({"file": "shop.import.error.empty"}) from None
-        mapping, ignored = self._headers(header)
+        mapping, ignored = self._headers(header, legacy)
         records: list[tuple[int, dict[str, str]]] = []
         try:
             for cells in reader:
@@ -358,20 +334,22 @@ class CatalogueImporter:
 
     def _raw(self, rec: dict[str, str], errors: dict[str, str]) -> dict[str, Any]:
         """The row as ``ShopService.save_item`` takes it. A column that is not in the file
-        is left out: an update keeps what the item has."""
+        is left out: an update keeps what the item has. So does an empty cell of
+        ``currency``, ``availability`` and ``active`` (a new item gets the form's
+        defaults); an empty ``price``, ``sizes`` or ``description`` says "none"."""
         raw: dict[str, Any] = {}
-        for col in ("code", "name", "price", "currency", "sizes", "description"):
+        for col in ("code", "name", "price", "sizes", "description"):
             if col in rec:
                 raw[col] = rec[col]
-        if "currency" in raw:
-            raw["currency"] = raw["currency"].upper()
+        if rec.get("currency"):
+            raw["currency"] = rec["currency"].upper()
         for col in ("category", "availability"):
             if col not in rec:
                 continue
             if not rec[col]:
                 if col == "category":
                     errors[col] = "shop.import.error.category_required"
-                continue  # availability: the form's default
+                continue  # availability: what the item has, or the form's default
             key = self._choices[col].get(_norm(rec[col]))
             if key is None:
                 errors[col] = f"shop.error.{col}"
@@ -379,7 +357,9 @@ class CatalogueImporter:
                 raw[col] = key
         if "active" in rec:
             word = rec["active"].casefold()
-            if not word or word in YES:
+            if not word:
+                pass  # what the item has; a new item is shown
+            elif word in YES:
                 raw["is_active"] = True
             elif word in NO:
                 raw["is_active"] = False
@@ -387,31 +367,50 @@ class CatalogueImporter:
                 errors["active"] = "shop.import.error.active"
         return raw
 
-    def _photo(self, row: ImportRow, existing: ShopItem | None, photos: Photos) -> None:
+    def _photo(
+        self, row: ImportRow, existing: ShopItem | None, files: _PhotoFiles
+    ) -> PreparedPhoto | None:
         if not row.photo:
-            return
-        if not _photo_name_ok(row.photo):
+            return None
+        if not photo_name_ok(row.photo):
             row.errors["photo"] = "shop.import.error.photo_name"
-            return
-        if not photos.supplied:
+            return None
+        if not files.photos.supplied:
             row.photo_state = "not_supplied"
-            return
-        max_mb = self.svc.max_upload_mb
-        data = photos.get(row.photo, max_mb * 1024 * 1024)
-        if data is None:
-            row.errors["photo"] = "shop.import.error.photo_missing"
-            return
-        digest = hashlib.sha256(data).hexdigest()
-        if existing is not None and existing.photo_key and existing.photo_sha256 == digest:
+            return None
+        found = files.take(row.photo)
+        if found.error:
+            row.errors["photo"] = found.error
+            return None
+        if existing is not None and existing.photo_key and existing.photo_sha256 == found.digest:
             row.photo_state = "same"
-            return
-        try:
-            square_photo(data, max_mb=max_mb, field="photo")
-        except ValidationFailed as exc:
-            row.errors["photo"] = next(iter(exc.errors.values()))
-            return
+            return None
         row.photo_state = "new"
-        row.photo_bytes = data
+        return found.prepared
+
+    @staticmethod
+    def _code(rec: dict[str, str]) -> str | None:
+        try:
+            return clean_code(rec.get("code"))
+        except ValueError:
+            return None
+
+    def _uses(
+        self, records: list[tuple[int, dict[str, str]]], known: dict[str, ShopItem]
+    ) -> dict[str, _Use]:
+        """Which photo files the rows name, how many rows each, and which photo the items
+        of those rows have now."""
+        uses: dict[str, _Use] = {}
+        for _line, rec in records:
+            name = rec.get("photo", "")
+            if not photo_name_ok(name):
+                continue
+            use = uses.setdefault(photo_key(name), _Use())
+            use.left += 1
+            existing = known.get(self._code(rec) or "")
+            has_photo = existing is not None and existing.photo_key
+            use.have.add(existing.photo_sha256 if existing is not None and has_photo else None)
+        return uses
 
     def _row(
         self,
@@ -419,8 +418,10 @@ class CatalogueImporter:
         rec: dict[str, str],
         known: dict[str, ShopItem],
         seen: set[str],
-        photos: Photos,
-    ) -> ImportRow:
+        files: _PhotoFiles,
+    ) -> tuple[ImportRow, dict[str, Any], ShopItem | None, PreparedPhoto | None]:
+        """The row for the report, and what saving it takes: the values, the item it
+        updates and its new photo."""
         row = ImportRow(line=line, code=rec.get("code", ""), name=rec.get("name", ""))
         row.photo = rec.get("photo", "")
         try:
@@ -453,8 +454,7 @@ class CatalogueImporter:
                             row.changes.append(
                                 Change(f, _display(f, old, self.t), _display(f, new, self.t))
                             )
-        self._photo(row, existing, photos)
-        row.raw = raw
+        prepared = self._photo(row, existing, files)
         if row.errors:
             row.outcome = "error"
         elif existing is None:
@@ -463,70 +463,29 @@ class CatalogueImporter:
             row.outcome = "update"
         else:
             row.outcome = "same"
-        return row
+        return row, raw, existing, prepared
 
-    def preview(self, data: bytes, photos: Photos | None = None) -> ImportReport:
+    def run(
+        self, data: bytes, photos: Photos | None = None, *, write: bool = False
+    ) -> ImportReport:
+        """Check the file row by row and report what each row does. With ``write`` a row
+        that is to be created or updated is saved as soon as it was checked (so one
+        photo is in memory at a time); the caller commits, or rolls back when anything
+        fails. Without it nothing is written."""
         photos = photos if photos is not None else NoPhotos()
         records, ignored = self._records(data)
         known = self.svc.by_code()
+        files = _PhotoFiles(photos, self._uses(records, known), self.svc.max_upload_mb, write)
         seen: set[str] = set()
-        rows = [self._row(line, rec, known, seen, photos) for line, rec in records]
-        return ImportReport(rows, ignored, len(photos) if photos.supplied else None)
+        report = ImportReport([], ignored, len(photos) if photos.supplied else None)
+        for line, rec in records:
+            row, raw, existing, prepared = self._row(line, rec, known, seen, files)
+            if write and row.outcome in ("create", "update"):
+                item = self.svc.save_item(raw, existing, prepared=prepared)
+                row.item_id = item.id
+                report.applied += 1
+            report.rows.append(row)
+        return report
 
-    def apply(self, report: ImportReport) -> None:
-        """Write the rows that are to be created or updated. The caller commits."""
-        known = self.svc.by_code()
-        for row in report.rows:
-            if row.outcome not in ("create", "update"):
-                continue
-            photo = row.photo_bytes if row.photo_state == "new" else None
-            item = self.svc.save_item(row.raw, known.get(row.code), photo=photo)
-            row.item_id = item.id
-        report.committed = True
-
-
-# ---- the photo archive between preview and apply --------------------------------------
-
-STAGE_DIR = ".shop-import"  # under the data directory; not in backups, not in the cloud
-STAGE_HOURS = 2
-TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
-
-
-def _stage_path(data_dir: Path, club_id: str, user_id: str | None, token: str) -> Path | None:
-    if not TOKEN.fullmatch(token):
-        return None
-    owner = hashlib.sha256(f"{club_id}:{user_id}".encode()).hexdigest()[:16]
-    return data_dir / STAGE_DIR / f"{owner}-{token}.zip"
-
-
-def stage_zip(data_dir: Path, club_id: str, user_id: str | None, data: bytes) -> str:
-    """Keep an uploaded archive until "Застосувати" (the page sends only its token back).
-    Archives older than two hours are removed on the way."""
-    folder = data_dir / STAGE_DIR
-    folder.mkdir(parents=True, exist_ok=True)
-    limit = time.time() - STAGE_HOURS * 3600
-    for old in folder.glob("*.zip"):
-        try:
-            if old.stat().st_mtime < limit:
-                old.unlink()
-        except OSError:
-            pass
-    token = secrets.token_urlsafe(24)
-    path = _stage_path(data_dir, club_id, user_id, token)
-    assert path is not None
-    path.write_bytes(data)
-    return token
-
-
-def staged_zip(data_dir: Path, club_id: str, user_id: str | None, token: str) -> bytes | None:
-    """The archive kept by ``stage_zip`` for this user in this club, or None."""
-    path = _stage_path(data_dir, club_id, user_id, token)
-    if path is None or not path.is_file():
-        return None
-    return path.read_bytes()
-
-
-def drop_staged(data_dir: Path, club_id: str, user_id: str | None, token: str) -> None:
-    path = _stage_path(data_dir, club_id, user_id, token)
-    if path is not None:
-        path.unlink(missing_ok=True)
+    def preview(self, data: bytes, photos: Photos | None = None) -> ImportReport:
+        return self.run(data, photos)

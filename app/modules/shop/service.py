@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import event, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -26,7 +26,7 @@ from app.core.events.bus import bus
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, new_key
-from app.core.storage.images import square_photo
+from app.core.storage.images import ProcessedImage, square_photo
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
@@ -66,6 +66,41 @@ def clean_code(raw: Any) -> str | None:
     if not CODE.fullmatch(code):
         raise ValueError(code)
     return code
+
+
+@dataclass(frozen=True)
+class PreparedPhoto:
+    """A photo that went through ``square_photo`` already, with the SHA-256 of the file
+    it was made from: the import checks a file once and saves what it got."""
+
+    image: ProcessedImage
+    sha256: str
+
+
+def discard_on_rollback(
+    session: Session, storage: Storage, keys: Sequence[str]
+) -> Callable[[], None]:
+    """Remove files written for rows that never made it into the database: when the
+    transaction they belong to is rolled back. After its commit they stay. The returned
+    function removes them at once (for a failure the caller sees itself)."""
+    state = {"settled": False}
+
+    def discard() -> None:
+        if state["settled"]:
+            return
+        state["settled"] = True
+        for key in keys:
+            storage.delete(key)
+
+    def _rolled_back(_session: Session) -> None:
+        discard()
+
+    def _committed(_session: Session) -> None:
+        state["settled"] = True
+
+    event.listen(session, "after_rollback", _rolled_back, once=True)
+    event.listen(session, "after_commit", _committed, once=True)
+    return discard
 
 
 class _ItemRepo(TenantRepository[ShopItem]):
@@ -230,29 +265,45 @@ class ShopService:
         *,
         photo: bytes | None = None,
         remove_photo: bool = False,
+        prepared: PreparedPhoto | None = None,
     ) -> ShopItem:
+        """``photo`` is a file as uploaded; ``prepared`` is one that was checked and
+        processed by the caller (the import), so it is not decoded a second time."""
         self.perms.require(f"{ITEM}.{'update' if existing else 'create'}")
         values = self.clean_item(raw, existing)
         old_files: list[str | None] = []
         if photo is not None:
+            prepared = PreparedPhoto(
+                square_photo(photo, max_mb=self.max_upload_mb), hashlib.sha256(photo).hexdigest()
+            )
+        discard: Callable[[], None] | None = None
+        if prepared is not None:
             assert self.storage is not None
-            processed = square_photo(photo, max_mb=self.max_upload_mb)
             full = new_key(self.ctx.club_id, "shop", "jpg")
             thumb = new_key(self.ctx.club_id, "shop", "jpg")
-            self.storage.put(full, processed.full)
-            self.storage.put(thumb, processed.thumb)
             if existing is not None:
                 old_files = [existing.photo_key, existing.photo_thumb_key]
             values["photo_key"], values["photo_thumb_key"] = full, thumb
-            values["photo_sha256"] = hashlib.sha256(photo).hexdigest()
+            values["photo_sha256"] = prepared.sha256
+            # The new files must not outlive a failure: not one here (the second file,
+            # the row itself), not a later one in the same transaction (an import).
+            discard = discard_on_rollback(self.session, self.storage, (full, thumb))
         elif remove_photo and existing is not None:
             old_files = [existing.photo_key, existing.photo_thumb_key]
             values["photo_key"] = values["photo_thumb_key"] = values["photo_sha256"] = None
-        if existing is None:
-            item = self.items_repo.add(ShopItem(**values))
-        else:
-            item = self.items_repo.update(existing, values)
-        self.session.flush()
+        try:
+            if prepared is not None and self.storage is not None:
+                self.storage.put(values["photo_key"], prepared.image.full)
+                self.storage.put(values["photo_thumb_key"], prepared.image.thumb)
+            if existing is None:
+                item = self.items_repo.add(ShopItem(**values))
+            else:
+                item = self.items_repo.update(existing, values)
+            self.session.flush()
+        except BaseException:
+            if discard is not None:
+                discard()
+            raise
         if self.storage is not None:
             delete_after_commit(self.session, self.storage, old_files)
         return item

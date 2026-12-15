@@ -10,6 +10,7 @@ are recorded in the audit log as done from the command line.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from sqlalchemy import select
@@ -55,7 +56,18 @@ def _print(report: object, t: object, dry_run: bool) -> None:
     )
 
 
+def _utf8_output() -> None:
+    """Item names are Ukrainian; a redirected or piped output on Windows is in a code
+    page that has no such letters, and the report would die on the first of them (after
+    the import was committed). UTF-8 always, and never an error for a character."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> None:
+    _utf8_output()
     parser = argparse.ArgumentParser(prog="python -m app.modules.shop")
     sub = parser.add_subparsers(dest="cmd", required=True)
     imp = sub.add_parser("import", help="import the catalogue from a CSV file")
@@ -81,7 +93,8 @@ def main(argv: list[str] | None = None) -> None:
     i18n.setup([settings.default_locale], [m.locale_dir for m in registry.all() if m.locale_dir])
     from app.core.errors import ValidationFailed
     from app.modules.shop.import_router import run
-    from app.modules.shop.importer import CatalogueImporter, NoPhotos, Photos
+    from app.modules.shop.importer import CatalogueImporter
+    from app.modules.shop.photos import NoPhotos, Photos
     from app.modules.shop.service import ShopService
 
     session = db.session()
