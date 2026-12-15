@@ -210,8 +210,9 @@ the scheduler. The scheduler is not started when `SCM_ENV=test`. Jobs can also b
 by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
 Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),
-`notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min) and
-`notifications.telegram_poll` (every minute). Backups keep their own scheduler (see
+`notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min),
+`notifications.telegram_poll` (every minute) and `shop.import_cleanup` (every 30 min: photo
+archives of an import nobody applied). Backups keep their own scheduler (see
 [backup-restore.md](backup-restore.md)).
 
 ## Tenancy
