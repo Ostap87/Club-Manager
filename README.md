@@ -317,13 +317,67 @@ no app store, the same address, the same sign-in.
 ## Memberships
 
 Plans (price, months or number of sessions) are managed in Settings -> Plans.
-`/membership` lists current memberships by tab (active, expiring within 7 days, expired,
+`/membership` lists current memberships by tab (active, expiring, expired, used up,
 debtors) with club and plan filters, a payment dialog and "renew", which pre-fills the
 next period. Debt = price − sum of payments (cash, card, transfer, other; no payment
 gateway). "Оплати за місяць" (`/membership/summary`) adds up one month: what came in by
 method, member club and plan, the change against the month before, today's debt and who
 has not paid, with a CSV of the payments for administrators. Payments have their own permission (`membership.payment`). Reports get status,
 valid-until and debt columns and a debtors / expired filter. API: `/api/v1/membership`.
+
+**Trainings counted against a membership.** A plan may have a number of trainings; a
+membership issued from it gets its own number (a snapshot, like the price: changing the
+plan later does not change memberships that exist) which can be corrected on the
+membership, together with "Використано раніше" (trainings used before the club started
+to count them here). What is used is never stored: it is counted every time from the
+attendance marks, so a corrected mark, a deleted or restored training and a changed term
+show up at once and nothing can be charged twice.
+
+* One training is used by every "Присутній" mark of the athlete on a training (not
+  deleted) whose date is inside the membership's term, both days included. "Відсутній"
+  and "Поважна причина" use nothing.
+* Two memberships of one athlete with numbers of trainings and overlapping terms: a
+  training is taken from the one that ends earlier (then starts earlier, then was issued
+  earlier) while it has trainings left, then from the next one valid that day. A training
+  nobody can take is "понад абонемент" (over the limit) of the latest-ending one valid
+  that day, so after a renewal the excess shows on the current membership. A present
+  mark is never refused because of a membership.
+* A membership by time only takes no part in the count and looks as before; it stays by
+  time until a number is entered on it, also when its plan gets a number later. A club
+  with no plan and no membership with a number of trainings sees no new tab, column or
+  widget row.
+* States, first match wins: expired (by date), used up ("Вичерпаний": nothing left),
+  frozen, expiring (7 days or fewer, or 1-2 trainings left of a membership somebody has
+  trained on: a fresh pass for one or two trainings is not "expiring"), active. The "Заморожений"
+  flag has no dates: as before it keeps a membership from expiring by its date, and it
+  excludes no training from the count.
+* The numbers are on the list (column "Залишилось тренувань", tab "Вичерпані"), the
+  membership page (with the list of the trainings used, for those who may also read
+  attendance), the athlete profile, the cabinet card, the dashboard widget and, as chips,
+  on the attendance sheet (one or two left; used up; this day's mark is over the limit).
+  Reports get total / used / left columns and a "used up" filter value. The reminder
+  "membership expiring" also tells, once each, that a membership is running low and that
+  it is used up: once per membership, kind and number of trainings (raising the number
+  lets it run low again; a sheet filled in late does not repeat the notice), whichever
+  rule finds it, and only while it is news (within three days of the training that did
+  it), so a recipient added later is not told about last month.
+* "Продовжити" starts the next membership the day after the old one ends. For one used
+  up before its last day it starts on the day of the first training over the limit (the
+  new membership is then charged with the excess), or today when there was none.
+* A count reads the attendance of the days covered by the memberships asked about and
+  by those overlapping them, not the athlete's whole history; the reminder rules of one
+  scan share one count.
+* Reading the numbers needs `membership.read`; changing the number or "used before"
+  needs `membership.update` (a coach with *propose* sends a change request). The number
+  cannot be lowered below what is used.
+* With the attendance module switched off for the club nothing is counted: a membership
+  shows its number and a note.
+* API: a membership has `sessions_total`, `sessions_before`, `sessions_used`,
+  `sessions_left`, `sessions_over` (all null for a membership by time only; the last
+  three null while attendance is off) and the state `used_up`; `POST` / `PATCH` accept
+  `sessions_total` and `sessions_before`.
+* Upgrade: memberships that exist get the number of their plan with nothing used before;
+  the count for them starts from the attendance marks already recorded inside their term.
 
 ## Medical certificates
 

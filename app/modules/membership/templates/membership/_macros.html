@@ -1,6 +1,19 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 
+{# The trainings of a membership in full: "8 trainings: used 5, left 3", the trainings
+   over the limit under it. `u` is a trainings.Usage; with nothing counted in the club
+   (the attendance module is off) only the number and a note. #}
+{% macro sessions_line(u) -%}
+{% if u.counted %}
+<span class="tabular-nums" data-sessions-line>{{ ngettext("membership.sessions.line", u.total, used=u.used, left=u.left) }}</span>
+{% if u.over %}<span class="mt-0.5 flex items-center gap-1 text-sm text-rose-600 dark:text-rose-400" data-sessions-over>{{ icon("alert", "size-4") }}{{ ngettext("membership.sessions.over", u.over) }}</span>{% endif %}
+{% else %}
+<span class="tabular-nums" data-sessions-line>{{ ngettext("membership.sessions.total", u.total) }}</span>
+<span class="block text-xs text-ink-500 dark:text-ink-400" data-sessions-off>{{ _("membership.sessions.not_counted") }}</span>
+{% endif %}
+{%- endmacro %}
+
 {# Payment dialog. `back` is where to return after saving. #}
 {% macro pay_dialog(m, methods, today, back, label) -%}
 <div x-data="{ open: false }" class="inline-block">

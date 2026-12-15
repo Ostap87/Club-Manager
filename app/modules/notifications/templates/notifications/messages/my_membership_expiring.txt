@@ -1,2 +1,7 @@
+{% if left is defined %}
+{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.membership.used_up.title") if left == 0 else _("notifications.my.membership.low.title") }}
+{{ _("notifications.my.membership.used_up", plan=plan) if left == 0 else ngettext("notifications.my.membership.left", left, plan=plan) }}
+{% else %}
 {% if who %}{{ who }}: {% endif %}{{ _("notifications.my.membership.title", date=until|d) }}
 {{ _("notifications.my.membership.body", plan=plan) }} ({% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %})
+{% endif %}

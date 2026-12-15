@@ -9,8 +9,10 @@ from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PROFILE_SECTION,
     TRAINING_COUNT,
+    TRAINING_VISITS,
     ProfileSection,
     TrainingCounter,
+    VisitSource,
 )
 from app.modules.attendance import widgets
 from app.modules.attendance.events import AttendanceRecorded
@@ -19,7 +21,7 @@ from app.modules.attendance.portal import CARD as PORTAL
 from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
-from app.modules.attendance.service import ATTENDANCE, trainings_since
+from app.modules.attendance.service import ATTENDANCE, present_visits, trainings_since
 from app.modules.attendance.tours import TOURS
 from app.modules.attendance.trash import KINDS as TRASH_KINDS
 
@@ -79,6 +81,7 @@ module = ModuleSpec(
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
         TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],
+        TRAINING_VISITS: [VisitSource(ATTENDANCE, present_visits)],
         PROFILE_SECTION: [
             ProfileSection(
                 key="attendance",

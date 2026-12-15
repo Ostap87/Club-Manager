@@ -13,12 +13,13 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, RunContext
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain
+from app.modules.membership import domain, trainings
 from app.modules.membership.models import Membership
 from app.modules.membership.service import MEMBERSHIP, PAYMENT, current_by_athlete
+from app.modules.membership.trainings import Usage
 
 GROUP = "membership.report.group"
-STATES = ("debtors", "expired", "expiring", "active", "frozen", "none")
+STATES = ("debtors", "expired", "used_up", "expiring", "active", "frozen", "none")
 
 
 def _current(session: Session, club_id: str) -> dict[str, Membership]:
@@ -38,15 +39,22 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
         return stmt.where(Athlete.id.not_in(list(current)))
     if value == "debtors":
         ids = [a for a, m in current.items() if domain.debt(m) > 0]
-    elif value in ("expired", "expiring", "active", "frozen"):
-        ids = [a for a, m in current.items() if domain.status(m, rc.today) == value]
+    elif value in ("expired", "used_up", "expiring", "active", "frozen"):
+        usage = trainings.usage_of(rc.session, rc.ctx.club_id, current.values())
+        ids = [
+            a for a, m in current.items() if trainings.state(m, rc.today, usage.get(m.id)) == value
+        ]
     else:
         return stmt
     return stmt.where(Athlete.id.in_(ids))
 
 
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
-    return {"membership": _current(session, ctx.club_id) if rows else {}}
+    current = _current(session, ctx.club_id) if rows else {}
+    return {
+        "membership": current,
+        "membership_usage": trainings.usage_of(session, ctx.club_id, current.values()),
+    }
 
 
 def _m(a: Athlete, rc: RunContext) -> Membership | None:
@@ -54,9 +62,33 @@ def _m(a: Athlete, rc: RunContext) -> Membership | None:
     return m
 
 
+def _usage(a: Athlete, rc: RunContext) -> Usage | None:
+    m = _m(a, rc)
+    usage: Usage | None = rc.data.get("membership_usage", {}).get(m.id) if m else None
+    return usage
+
+
 def _status(a: Athlete, rc: RunContext) -> str | None:
     m = _m(a, rc)
-    return rc.t.gettext(f"membership.status.{domain.status(m, rc.today)}") if m else None
+    if m is None:
+        return None
+    return rc.t.gettext(f"membership.status.{trainings.state(m, rc.today, _usage(a, rc))}")
+
+
+def _sessions_total(a: Athlete, rc: RunContext) -> int | None:
+    m = _m(a, rc)
+    return m.sessions_total if m else None
+
+
+def _sessions_used(a: Athlete, rc: RunContext) -> int | None:
+    """Used with the trainings over the limit: what the athlete really attended."""
+    usage = _usage(a, rc)
+    return usage.used + usage.over if usage is not None and usage.counted else None
+
+
+def _sessions_left(a: Athlete, rc: RunContext) -> int | None:
+    usage = _usage(a, rc)
+    return usage.left if usage is not None and usage.counted else None
 
 
 def _until(a: Athlete, rc: RunContext) -> date | None:
@@ -97,6 +129,30 @@ EXTENSION = DatasetExtension(
         ),
         ReportColumn(
             "membership_debt", "membership.report.debt", PAYMENT, _debt, kind="number", order=302
+        ),
+        ReportColumn(
+            "membership_sessions",
+            "membership.report.sessions",
+            MEMBERSHIP,
+            _sessions_total,
+            kind="number",
+            order=303,
+        ),
+        ReportColumn(
+            "membership_sessions_used",
+            "membership.report.sessions_used",
+            MEMBERSHIP,
+            _sessions_used,
+            kind="number",
+            order=304,
+        ),
+        ReportColumn(
+            "membership_sessions_left",
+            "membership.report.sessions_left",
+            MEMBERSHIP,
+            _sessions_left,
+            kind="number",
+            order=305,
         ),
     ],
     prepare=_prepare,

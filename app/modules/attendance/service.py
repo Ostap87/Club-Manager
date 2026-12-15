@@ -31,6 +31,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
 from app.core.ui import module_hidden
+from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
@@ -149,6 +150,54 @@ def trainings_since(
         )
         out.update({athlete_id: int(n) for athlete_id, n in rows})
     return out
+
+
+def present_visits(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, last: date
+) -> list[TrainingVisit]:
+    """The trainings the athletes were marked present at from ``first`` to ``last``
+    (``athlete.training_visits``), oldest first; deleted trainings are not counted. It is
+    asked for another module's arithmetic and takes no viewer."""
+    found: list[tuple[tuple[date, str, str], TrainingVisit]] = []
+    ids = list(athlete_ids)
+    for i in range(0, len(ids), 500):
+        rows = session.execute(
+            select(
+                AttendanceMark.athlete_id,
+                AttendanceSession.held_on,
+                AttendanceSession.id,
+                AttendanceSession.member_club_id,
+                AttendanceSession.start_time,
+                MemberClub.short_name,
+                MemberClub.name,
+                Discipline.name,
+            )
+            .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+            .outerjoin(MemberClub, MemberClub.id == AttendanceSession.member_club_id)
+            .outerjoin(Discipline, Discipline.id == AttendanceSession.discipline_id)
+            .where(
+                AttendanceSession.club_id == club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceSession.held_on >= first,
+                AttendanceSession.held_on <= last,
+                AttendanceMark.athlete_id.in_(ids[i : i + 500]),
+                AttendanceMark.status == MarkStatus.PRESENT.value,
+            )
+        )
+        for athlete_id, held_on, sid, member_club_id, start, short, name, discipline in rows:
+            hour = start.strftime("%H:%M") if start else ""
+            visit = TrainingVisit(
+                athlete_id=athlete_id,
+                on=held_on,
+                training_id=sid,
+                member_club_id=member_club_id,
+                label=" · ".join(p for p in (short or name, discipline, hour) if p),
+                href=f"/attendance/sessions/{sid}",
+            )
+            found.append(((held_on, hour, sid), visit))
+    # A stable order: of two trainings of one day the later one is the one over a limit.
+    found.sort(key=lambda pair: pair[0])
+    return [visit for _key, visit in found]
 
 
 class SessionRepository(TenantRepository[AttendanceSession]):

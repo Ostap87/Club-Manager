@@ -62,6 +62,12 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
 }
 
 
+# The "day" of an occasion that has none of its own: it is told once, whenever it is found.
+ONCE = date.min
+# What one look at the rules keeps between them (see due_items).
+Memo = dict[Any, Any]
+
+
 @dataclass
 class Item:
     entity_type: str
@@ -72,6 +78,13 @@ class Item:
     member_club_id: str | None = None  # of the athlete; None = not athlete data
     path: str | None = None  # deep link inside the app
     admins_only: bool = False  # no member club to check a coach against
+    # The occasion does not depend on the rule's "days before": every rule of the kind
+    # finds it, so a recipient is told once, whichever rule comes first.
+    any_rule: bool = False
+
+    def once_per(self, rule: ReminderRule) -> str:
+        """What a recipient is told once per: the rule, or the kind of rule."""
+        return rule.kind if self.any_rule else rule.id
 
 
 def source_available(session: Session, club_id: str, kind: str) -> bool:
@@ -103,7 +116,9 @@ def _athletes(rule: ReminderRule) -> Select[Any]:
     return stmt
 
 
-def _athlete_item(a: Athlete, entity_type: str, entity_id: str, occasion: date, **ctx: Any) -> Item:
+def _athlete_item(
+    a: Athlete, entity_type: str, entity_id: str, occasion: date, any_rule: bool = False, **ctx: Any
+) -> Item:
     return Item(
         entity_type=entity_type,
         entity_id=entity_id,
@@ -112,6 +127,7 @@ def _athlete_item(a: Athlete, entity_type: str, entity_id: str, occasion: date, 
         athlete_id=a.id,
         member_club_id=a.member_club_id,
         path=f"/athletes/{a.id}",
+        any_rule=any_rule,
     )
 
 
@@ -295,22 +311,46 @@ def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlet
 
 
 def _membership_expiring(
-    session: Session, rule: ReminderRule, today: date, target: date
+    session: Session, rule: ReminderRule, today: date, target: date, memo: Memo | None = None
 ) -> list[Item]:
+    """A membership ends on the rule's day, or runs out of trainings: two or fewer are
+    left, or none. The last two do not wait for the rule's day: each is an occasion of
+    its own, told once (per membership, kind and number of trainings: no day that a
+    sheet filled in late could move) by whichever rule of this kind is checked next,
+    while it is fresh. A membership that is used up is not also reported by its date.
+
+    Counting the trainings reads attendance, so rules with the same athletes share the
+    count through ``memo``."""
+    from app.modules.membership.trainings import occasion, usage_of
+
     athletes, current = _memberships(session, rule)
-    return [
-        _athlete_item(
-            athletes[aid],
-            "membership",
-            m.id,
-            m.end_date,
-            until=m.end_date,
-            days=(m.end_date - today).days,
-            plan=m.plan.name,
-        )
-        for aid, m in current.items()
-        if m.end_date == target and not m.frozen
-    ]
+    shared = ("membership.usage", rule.club_id, rule.member_club_id, rule.discipline_id)
+    if memo is not None and shared in memo:
+        usage = memo[shared]
+    else:
+        usage = usage_of(session, rule.club_id, current.values())
+        if memo is not None:
+            memo[shared] = usage
+    items = []
+    for aid, m in current.items():
+        used = usage.get(m.id)
+        about = {"until": m.end_date, "days": (m.end_date - today).days, "plan": m.plan.name}
+        if m.end_date == target and not m.frozen and not (used is not None and used.spent):
+            items.append(_athlete_item(athletes[aid], "membership", m.id, m.end_date, **about))
+        found = occasion(m, used, today)
+        if found is not None:
+            items.append(
+                _athlete_item(
+                    athletes[aid],
+                    f"membership_{found.key}",
+                    m.id,
+                    ONCE,
+                    any_rule=True,
+                    left=found.left,
+                    **about,
+                )
+            )
+    return items
 
 
 def _membership_debt(
@@ -419,13 +459,20 @@ EVALUATORS: dict[str, Callable[[Session, ReminderRule, date, date], list[Item]]]
 }
 
 
-def due_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+def due_items(
+    session: Session, rule: ReminderRule, today: date, memo: Memo | None = None
+) -> list[Item]:
     """Occasions the rule reports on ``today`` (``days_before`` days ahead). A rule
     limited to a member club that is deleted or switched off reports on nothing, whatever
-    its kind (a custom date has no athlete to filter by)."""
+    its kind (a custom date has no athlete to filter by). ``memo``: a dictionary that
+    lives for one look at all the rules (a scan), in which a kind may keep what is costly
+    to work out and the same for several rules."""
     evaluate = EVALUATORS.get(rule.kind)
     if evaluate is None or not source_available(session, rule.club_id, rule.kind):
         return []
     if clubs.club_problem(session, rule.member_club_id) is not None:
         return []
-    return evaluate(session, rule, today, today + timedelta(days=rule.days_before))
+    target = today + timedelta(days=rule.days_before)
+    if rule.kind == RuleKind.MEMBERSHIP_EXPIRING:
+        return _membership_expiring(session, rule, today, target, memo)
+    return evaluate(session, rule, today, target)

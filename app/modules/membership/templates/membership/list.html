@@ -42,6 +42,7 @@
         <th>{{ _("membership.field.athlete_id") }}</th>
         <th>{{ _("membership.field.plan_id") }}</th>
         <th>{{ _("membership.field.end_date") }}</th>
+        {% if has_sessions %}<th>{{ _("membership.field.sessions_left") }}</th>{% endif %}
         <th>{{ _("membership.field.status") }}</th>
         {% if can_pay_read %}<th class="text-right">{{ _("membership.field.debt") }}</th>{% endif %}
         <th class="text-right">{{ _("common.actions") }}</th>
@@ -56,6 +57,17 @@
         </td>
         <td>{{ r.membership.plan.name }}</td>
         <td class="tabular-nums">{{ fmt_date(r.membership.end_date) }}</td>
+        {% if has_sessions %}
+        <td class="tabular-nums" data-sessions-cell>
+          {% set u = r.usage %}
+          {% if not u %}<span class="text-ink-400">—</span>
+          {% elif not u.counted %}<span class="text-ink-500 dark:text-ink-400" title="{{ _('membership.sessions.not_counted') }}">{{ u.total }}</span>
+          {% else %}
+          <span class="{{ 'text-rose-600 dark:text-rose-400' if u.left == 0 else ('font-semibold text-amber-700 dark:text-amber-300' if u.low else '') }}">{{ _("membership.sessions.short", left=u.left, total=u.total) }}</span>
+          {% if u.over %}<span class="block text-xs text-rose-600 dark:text-rose-400">{{ ngettext("membership.sessions.over", u.over) }}</span>{% endif %}
+          {% endif %}
+        </td>
+        {% endif %}
         <td><span class="badge {{ badge[r.status] }}">{{ _("membership.status." ~ r.status) }}</span></td>
         {% if can_pay_read %}
         <td class="text-right tabular-nums">{% if r.debt > 0 %}<span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(r.debt, r.membership.currency) }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>

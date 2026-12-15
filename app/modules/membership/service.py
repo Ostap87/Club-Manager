@@ -22,15 +22,17 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import MemberClubService
-from app.modules.membership import domain
+from app.modules.membership import domain, trainings
 from app.modules.membership.domain import Status
 from app.modules.membership.events import PaymentRecorded
 from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
+from app.modules.membership.trainings import Usage
 
 MEMBERSHIP = "membership"
 PAYMENT = "membership.payment"
 ENTITY = "membership"
-TABS = ("active", "expiring", "expired", "debtors", "all")
+TABS = ("active", "expiring", "expired", "used_up", "debtors", "all")
+SESSIONS_TAB = "used_up"  # offered only in a club that counts trainings
 METHODS = tuple(m.value for m in PaymentMethod)
 
 
@@ -78,6 +80,7 @@ class Row:
     status: Status
     paid: Decimal
     debt: Decimal
+    usage: Usage | None = None  # the trainings; None: a membership by time only
 
 
 @dataclass
@@ -97,6 +100,8 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
         "end_date": m.end_date.isoformat(),
         "price": str(m.price),
         "frozen": m.frozen,
+        "sessions_total": m.sessions_total,
+        "sessions_before": m.sessions_before,
         "note": m.note,
     }
 
@@ -198,6 +203,7 @@ class MembershipService:
         self.repo = MembershipRepository(session, ctx)
         self.payments = PaymentRepository(session, ctx)
         self.plans = PlanService(session, ctx)
+        self.member_clubs = MemberClubService(session, ctx)
 
     # ---- lookups ------------------------------------------------------------------------
 
@@ -232,7 +238,7 @@ class MembershipService:
         return list(self.repo.list(stmt.order_by(Membership.end_date.desc())))
 
     def clubs(self) -> Sequence[MemberClub]:
-        return MemberClubService(self.session, self.ctx).visible()
+        return self.member_clubs.visible()
 
     def rows(
         self,
@@ -254,24 +260,53 @@ class MembershipService:
         )
         if member_club_id:
             astmt = astmt.where(Athlete.member_club_id == member_club_id)
+        athletes = list(self.session.scalars(astmt))
+        usage = self.usage(current[a.id] for a in athletes)
         rows = []
-        for a in self.session.scalars(astmt):
+        for a in athletes:
             m = current[a.id]
-            rows.append(Row(a, m, domain.status(m, today), domain.paid(m), domain.debt(m)))
+            u = usage.get(m.id)
+            rows.append(Row(a, m, trainings.state(m, today, u), domain.paid(m), domain.debt(m), u))
         rows = [r for r in rows if _in_tab(r, tab)]
         return sorted(rows, key=lambda r: (r.membership.end_date, r.athlete.sort_name))
 
+    # ---- trainings ----------------------------------------------------------------------
+
+    def usage(self, memberships: Iterable[Membership]) -> dict[str, Usage]:
+        """The trainings of the memberships that have a number of them, by id."""
+        return trainings.usage_of(self.session, self.ctx.club_id, memberships)
+
+    def has_sessions(self) -> bool:
+        return trainings.has_sessions(self.session, self.ctx.club_id)
+
     # ---- memberships --------------------------------------------------------------------
 
-    def renew_defaults(self, m: Membership) -> dict[str, Any]:
+    def renew_defaults(self, m: Membership, today: date | None = None) -> dict[str, Any]:
+        """What the form of the next membership starts with: the plan's price and, the
+        field being left empty, the plan's number of trainings with nothing used. It
+        follows the old one. A membership whose trainings are used up before its last
+        day is followed from the first training over its limit (clubs take the excess
+        off the next one: starting there, the new membership is charged with it), or
+        from today when there was none. ``used_up`` in the answer tells the form to say
+        so."""
         plan = m.plan
         start = m.end_date + timedelta(days=1)
+        today = today or date.today()
+        usage = self.usage([m]).get(m.id)
+        early = False
+        if usage is not None and usage.spent:
+            over = [x.visit.on for x in usage.taken if x.over]
+            if over:
+                start, early = min(over), True
+            elif m.start_date <= today < start:
+                start, early = today, True
         return {
             "athlete_id": m.athlete_id,
             "plan_id": plan.id,
             "start_date": start.isoformat(),
             "end_date": domain.period_end(start, plan.duration_months).isoformat(),
             "price": str(plan.price),
+            "used_up": early,
         }
 
     def clean(self, raw: Mapping[str, Any], existing: Membership | None) -> dict[str, Any]:
@@ -305,6 +340,7 @@ class MembershipService:
             price = plan.price if plan else None
         if price is None or price < 0 or price > Decimal("1000000"):
             errors["price"] = "membership.error.price"
+        total, before = self._clean_sessions(raw, existing, plan, errors)
         if errors:
             raise ValidationFailed(errors)
         assert start and end and price is not None and plan is not None
@@ -321,8 +357,64 @@ class MembershipService:
             "end_date": end.isoformat(),
             "price": str(price),
             "frozen": frozen,
+            "sessions_total": total,
+            "sessions_before": before,
             "note": note,
         }
+
+    def _clean_sessions(
+        self,
+        raw: Mapping[str, Any],
+        existing: Membership | None,
+        plan: MembershipPlan | None,
+        errors: dict[str, str],
+    ) -> tuple[int | None, int]:
+        """The number of trainings and the trainings used before the count started. An
+        empty number means the plan's number (None for a plan by time only); a field that
+        was not sent keeps what the membership has. A membership that is by time only
+        stays one until a number is entered: saving it for another reason must not start
+        a count because its plan got a number meanwhile."""
+        total: int | None
+        if "sessions_total" in raw:
+            if raw["sessions_total"] in (None, ""):
+                by_time = existing is not None and existing.sessions_total is None
+                total = None if by_time or plan is None else plan.sessions_count
+            else:
+                total = _int(raw["sessions_total"])
+                if total is None or not 1 <= total <= 500:
+                    errors["sessions_total"] = "membership.error.sessions"
+        elif existing is not None:
+            total = existing.sessions_total
+        else:
+            total = plan.sessions_count if plan is not None else None
+        before: int | None
+        if "sessions_before" in raw:
+            before = 0 if raw["sessions_before"] in (None, "") else _int(raw["sessions_before"])
+            if before is None or before < 0:
+                errors["sessions_before"] = "membership.error.sessions_before"
+        else:
+            # Trainings used before mean nothing without a number of trainings.
+            before = existing.sessions_before if existing is not None and total is not None else 0
+        if "sessions_total" in errors or "sessions_before" in errors:
+            return None, 0
+        assert before is not None
+        if total is None:
+            if before > 0:
+                errors["sessions_before"] = "membership.error.sessions_before_no_total"
+        elif before > total:
+            errors["sessions_before"] = "membership.error.sessions_before_over"
+        elif (
+            existing is not None
+            and existing.sessions_total is not None
+            and total < existing.sessions_total
+        ):
+            # The number is being lowered: not below what is used already. Trainings over
+            # the limit count too, or lowering would only make more of them.
+            usage = self.usage([existing]).get(existing.id)
+            marks = len(usage.taken) if usage is not None else 0
+            if total < before + marks:
+                errors["sessions_total"] = "membership.error.sessions_below_used"
+        return total, before
 
     def save(self, raw: Mapping[str, Any], existing: Membership | None = None) -> SaveResult:
         action = "update" if existing else "create"
@@ -354,6 +446,8 @@ class MembershipService:
             "end_date": date.fromisoformat(data["end_date"]),
             "price": Decimal(str(data["price"])),
             "frozen": bool(data.get("frozen")),
+            "sessions_total": data.get("sessions_total"),
+            "sessions_before": int(data.get("sessions_before") or 0),
             "note": data.get("note"),
         }
         if existing is None:
@@ -428,6 +522,8 @@ def _in_tab(r: Row, tab: str) -> bool:
         return r.status == Status.EXPIRING
     if tab == "expired":
         return r.status == Status.EXPIRED
+    if tab == "used_up":
+        return r.status == Status.USED_UP
     if tab == "debtors":
         return r.debt > 0
     return True

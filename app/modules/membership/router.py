@@ -16,7 +16,8 @@ from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
-from app.modules.membership import domain, summary
+from app.modules.athletes.training import may_read_visits
+from app.modules.membership import domain, summary, trainings
 from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
 from app.modules.membership.schemas import (
     MembershipIn,
@@ -32,11 +33,13 @@ from app.modules.membership.service import (
     MEMBERSHIP,
     METHODS,
     PAYMENT,
+    SESSIONS_TAB,
     TABS,
     MembershipService,
     PlanService,
     SaveResult,
 )
+from app.modules.membership.trainings import Usage
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/membership", tags=["membership"])
@@ -67,8 +70,14 @@ UI_FILTER_CLUB = "ui:membership.filter.club"
 UI_FILTER_PLAN = "ui:membership.filter.plan"
 
 
-def visible_tabs(hidden: frozenset[str]) -> tuple[str, ...]:
-    return tuple(t for t in TABS if t == "active" or UI_TAB + t not in hidden)
+def visible_tabs(hidden: frozenset[str], sessions: bool = True) -> tuple[str, ...]:
+    """The tabs offered to the viewer. ``sessions``: the club counts trainings (without
+    it there is nothing to be used up, so that tab is not offered)."""
+    return tuple(
+        t
+        for t in TABS
+        if (t == "active" or UI_TAB + t not in hidden) and (sessions or t != SESSIONS_TAB)
+    )
 
 
 def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str, str]:
@@ -95,7 +104,8 @@ def list_page(
     svc = _svc(db, ctx, perms, settings.currency)
     q = request.query_params
     hidden = hidden_ui(db, ctx.actor)
-    tabs = visible_tabs(hidden)
+    has_sessions = svc.has_sessions()
+    tabs = visible_tabs(hidden, has_sessions)
     tab = str(q.get("tab")) if q.get("tab") in tabs else "active"
     club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
     today = date.today()
@@ -103,6 +113,7 @@ def list_page(
     return page.render(
         "membership/list.html",
         rows=rows,
+        has_sessions=has_sessions,
         tab=tab,
         tabs=tabs,
         club_id=club_id,
@@ -163,7 +174,7 @@ def new_page(
     q = request.query_params
     values: dict[str, Any] = {"athlete_id": q.get("athlete") or ""}
     if q.get("renew"):
-        values = svc.renew_defaults(svc.get(q["renew"]))
+        values = svc.renew_defaults(svc.get(q["renew"]), date.today())
     else:
         values["start_date"] = date.today().isoformat()
     return _form_page(page, svc, perms, values)
@@ -200,6 +211,29 @@ async def new_save(
 # ---- web: detail / edit / payments -------------------------------------------------------
 
 
+def _used_trainings(
+    svc: MembershipService, perms: PermissionService, usage: Usage | None
+) -> list[dict[str, Any]] | None:
+    """The single trainings a membership was charged with, for a viewer who may read
+    trainings; None for everybody else (they see the numbers only). A coach gets the
+    label and the link of the trainings of the coach's member clubs (switched-off ones
+    too: their history stays readable) and the date alone of the others; an
+    administrator gets them all."""
+    if usage is None or not usage.counted or not may_read_visits(svc.session, svc.ctx, perms):
+        return None
+    actor = svc.ctx.actor
+    own = None if actor.is_admin else svc.member_clubs.coach_clubs(actor.user_id)
+    return [
+        {
+            "on": x.visit.on,
+            "label": x.visit.label if own is None or x.visit.member_club_id in own else "",
+            "href": x.visit.href if own is None or x.visit.member_club_id in own else "",
+            "over": x.over,
+        }
+        for x in usage.taken
+    ]
+
+
 def _detail(
     page: Page,
     svc: MembershipService,
@@ -207,14 +241,19 @@ def _detail(
     m: Membership,
     errors: dict[str, str] | None = None,
     status: int = 200,
+    values: dict[str, Any] | None = None,
 ) -> Response:
     today = date.today()
+    usage = svc.usage([m]).get(m.id)
     return page.render(
         "membership/detail.html",
         status_code=status,
         m=m,
+        v=values or {},
         athlete=svc.athlete(m.athlete_id),
-        st=domain.status(m, today),
+        st=trainings.state(m, today, usage),
+        usage=usage,
+        used_trainings=_used_trainings(svc, perms, usage),
         badge=domain.STATUS_BADGE,
         paid=domain.paid(m),
         debt=domain.debt(m),
@@ -326,7 +365,7 @@ async def detail_save(
         result = svc.save(values, m)
     except ValidationFailed as exc:
         db.rollback()
-        return _detail(page, svc, perms, svc.get(membership_id), exc.errors, 422)
+        return _detail(page, svc, perms, svc.get(membership_id), exc.errors, 422, values)
     db.commit()
     if result.change:
         return redirect(f"/membership/{m.id}", flash=("info", "membership.flash.proposed"))
@@ -511,10 +550,17 @@ def _payment_out(p: Payment) -> PaymentOut:
 
 
 def _out(
-    svc: MembershipService, perms: PermissionService, m: Membership, *, details: bool = False
+    svc: MembershipService,
+    perms: PermissionService,
+    m: Membership,
+    usage: Usage | None,
+    *,
+    details: bool = False,
 ) -> MembershipOut:
+    """``usage``: the membership's trainings (``svc.usage``), None for one by time only."""
     a = svc.athlete(m.athlete_id)
     money = perms.can_read(PAYMENT)
+    counted = usage is not None and usage.counted
     return MembershipOut(
         id=m.id,
         athlete_id=m.athlete_id,
@@ -527,7 +573,12 @@ def _out(
         currency=m.currency,
         frozen=m.frozen,
         note=m.note,
-        status=domain.status(m, date.today()),
+        status=trainings.state(m, date.today(), usage),
+        sessions_total=m.sessions_total,
+        sessions_before=m.sessions_before if m.sessions_total is not None else None,
+        sessions_used=usage.used if usage is not None and counted else None,
+        sessions_left=usage.left if usage is not None and counted else None,
+        sessions_over=usage.over if usage is not None and counted else None,
         paid=domain.paid(m) if money else None,
         debt=domain.debt(m) if money else None,
         deleted=m.deleted_at is not None,
@@ -541,7 +592,8 @@ def _api_result(svc: MembershipService, perms: PermissionService, result: SaveRe
     if result.change is not None:
         return JSONResponse(ProposalOut(change_id=result.change.id).model_dump(), 202)
     assert result.membership is not None
-    body = _out(svc, perms, result.membership, details=True).model_dump(mode="json")
+    m = result.membership
+    body = _out(svc, perms, m, svc.usage([m]).get(m.id), details=True).model_dump(mode="json")
     return JSONResponse(body, 201 if result.created else 200)
 
 
@@ -635,12 +687,12 @@ def api_list(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     hidden = hidden_ui(db, ctx.actor)
-    tabs = visible_tabs(hidden)
+    tabs = visible_tabs(hidden, svc.has_sessions())
     tab = tab if tab in TABS else "all"
     tab = tab if tab in tabs else "active"
     club, plan = _visible_filters(hidden, club, plan)
     rows = svc.rows(date.today(), tab=tab, member_club_id=club, plan_id=plan)
-    return [_out(svc, perms, r.membership) for r in rows]
+    return [_out(svc, perms, r.membership, r.usage) for r in rows]
 
 
 @api.get("/athletes/{athlete_id}", response_model=list[MembershipOut])
@@ -650,7 +702,9 @@ def api_athlete(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     svc.athlete(athlete_id)
-    return [_out(svc, perms, m, details=True) for m in svc.history(athlete_id)]
+    history = svc.history(athlete_id)
+    usage = svc.usage(history)
+    return [_out(svc, perms, m, usage.get(m.id), details=True) for m in history]
 
 
 @api.get("/{membership_id}", response_model=MembershipOut)
@@ -660,7 +714,7 @@ def api_get(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id, include_deleted=ctx.actor.is_admin)
-    return _out(svc, perms, m, details=True)
+    return _out(svc, perms, m, svc.usage([m]).get(m.id), details=True)
 
 
 @api.post(
@@ -715,7 +769,7 @@ def api_restore(
     m = svc.get(membership_id, include_deleted=True)
     svc.restore(m)
     db.commit()
-    return _out(svc, perms, m, details=True)
+    return _out(svc, perms, m, svc.usage([m]).get(m.id), details=True)
 
 
 @api.get("/{membership_id}/payments", response_model=list[PaymentOut])

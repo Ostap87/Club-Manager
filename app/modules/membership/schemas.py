@@ -47,6 +47,10 @@ class MembershipIn(BaseModel):
     end_date: date | None = None
     price: Decimal | None = None
     frozen: bool | None = None
+    # The number of trainings (null: the plan's number) and the trainings used before
+    # the count started. Ranges are checked by the service, as for the money fields.
+    sessions_total: int | None = None
+    sessions_before: int | None = None
     note: str | None = Field(default=None, max_length=500)
 
 
@@ -83,6 +87,15 @@ class MembershipOut(BaseModel):
     frozen: bool
     note: str | None
     status: Status
+    # Trainings: all null for a membership by time only. ``sessions_used`` (within the
+    # number, with ``sessions_before``), ``sessions_left`` and ``sessions_over`` (present
+    # marks beyond the number) are counted from the attendance marks on every request
+    # and are null when the attendance module is off in the club.
+    sessions_total: int | None = None
+    sessions_before: int | None = None
+    sessions_used: int | None = None
+    sessions_left: int | None = None
+    sessions_over: int | None = None
     # Money details need the membership.payment read permission (null otherwise).
     paid: Decimal | None
     debt: Decimal | None

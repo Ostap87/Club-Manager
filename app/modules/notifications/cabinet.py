@@ -421,10 +421,13 @@ def _heard(session: Session, items: list[Item]) -> list[Item]:
     return [i for i in items if i.athlete_id in heard]
 
 
-def rule_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+def rule_items(
+    session: Session, rule: ReminderRule, today: date, due: list[Item] | None = None
+) -> list[Item]:
     """The rule's occasions on ``today``, each about one athlete. None while the rule's
     member club is deleted or switched off, and none about an athlete whose own member
-    club is deleted or switched off (:func:`_heard`)."""
+    club is deleted or switched off (:func:`_heard`). ``due``: what :func:`due_items`
+    gave for this rule and day, when the caller has it already."""
     if rule.kind not in RULE_KINDS or not source_available(session, rule.club_id, rule.kind):
         return []
     if clubs.club_problem(session, rule.member_club_id) is not None:
@@ -434,21 +437,30 @@ def rule_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
     elif rule.kind == RuleKind.CUSTOM:
         items = _custom_items(session, rule, today)
     else:
-        items = due_items(session, rule, today)
+        items = due if due is not None else due_items(session, rule, today)
     return _heard(session, items)
 
 
-_CONTEXT_KEYS = ("until", "days", "plan", "debt", "provider", "event", "on", "location", "text")
+_CONTEXT_KEYS = (
+    *("until", "days", "plan", "debt", "provider", "event", "on", "location", "text"),
+    "left",  # trainings left on a membership
+)
 
 
 def queue_rule(
-    session: Session, rule: ReminderRule, today: date, *, cap: int, timezone: str
+    session: Session,
+    rule: ReminderRule,
+    today: date,
+    *,
+    cap: int,
+    timezone: str,
+    due: list[Item] | None = None,
 ) -> int:
     """Queue the cabinet notices of a rule that has ``to_cabinets`` on. Does not commit
-    (except every :data:`BATCH` notices)."""
+    (except every :data:`BATCH` notices). ``due``: see :func:`rule_items`."""
     if not rule.to_cabinets or not cabinets_ready(session, rule.club_id):
         return 0
-    items = rule_items(session, rule, today)
+    items = rule_items(session, rule, today, due)
     owners = owners_of(session, rule.club_id, [i.athlete_id for i in items if i.athlete_id], today)
     q = Queuer(session, rule.club_id, today, cap=cap, timezone=timezone)
     for item in items:
@@ -459,7 +471,7 @@ def queue_rule(
         notice = Notice(
             kind=rule.kind,
             athlete_id=item.athlete_id,
-            key=(rule.id, item.entity_type, item.entity_id, item.occasion),
+            key=(item.once_per(rule), item.entity_type, item.entity_id, item.occasion),
             context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
             path="/my",
             rule_id=rule.id,

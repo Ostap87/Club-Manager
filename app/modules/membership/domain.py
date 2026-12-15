@@ -1,4 +1,5 @@
-"""Pure membership rules (no I/O): status, paid/debt, period arithmetic, money format."""
+"""Pure membership rules (no I/O): status, paid/debt, period arithmetic, money format.
+Counting trainings against a membership is in ``membership.trainings``."""
 
 from __future__ import annotations
 
@@ -14,13 +15,16 @@ if TYPE_CHECKING:
     from app.modules.membership.models import Membership
 
 EXPIRING_DAYS = 7
+LOW_SESSIONS = 2  # this many trainings left (or fewer): the membership is running low
 DEFAULT_MONTHS = 1
 
 
 class Status(StrEnum):
     ACTIVE = "active"
-    EXPIRING = "expiring"  # ends within EXPIRING_DAYS (today included)
+    # Ends within EXPIRING_DAYS (today included) or is running low on trainings.
+    EXPIRING = "expiring"
     EXPIRED = "expired"
+    USED_UP = "used_up"  # every training of the membership is used
     FROZEN = "frozen"
 
 
@@ -28,22 +32,40 @@ STATUS_BADGE = {
     Status.ACTIVE: "badge-success",
     Status.EXPIRING: "badge-warning",
     Status.EXPIRED: "badge-danger",
+    Status.USED_UP: "badge-danger",
     Status.FROZEN: "badge-muted",
 }
 
 
-def status_of(end: date, frozen: bool, today: date) -> Status:
+def running_low(left: int | None, total: int | None) -> bool:
+    """One or two trainings are left of a membership somebody has trained on. A fresh
+    pass for one or two trainings is not running out on the day it is issued."""
+    return left is not None and total is not None and 0 < left <= LOW_SESSIONS and left < total
+
+
+def status_of(
+    end: date, frozen: bool, today: date, left: int | None = None, total: int | None = None
+) -> Status:
+    """The state of a membership; the first match wins: expired, used up, frozen,
+    expiring, active. ``left`` of ``total`` trainings are left; both None for a
+    membership by time only (or when trainings are not counted in the club).
+
+    The "frozen" flag has no dates, so it stops the term as it always did: a frozen
+    membership does not expire by its date while the flag is set. Freeze periods with
+    dates, which move the end date instead, replace the flag later."""
+    if end < today and not frozen:
+        return Status.EXPIRED
+    if left is not None and left <= 0:
+        return Status.USED_UP
     if frozen:
         return Status.FROZEN
-    if end < today:
-        return Status.EXPIRED
-    if (end - today).days <= EXPIRING_DAYS:
+    if (end - today).days <= EXPIRING_DAYS or running_low(left, total):
         return Status.EXPIRING
     return Status.ACTIVE
 
 
-def status(m: Membership, today: date) -> Status:
-    return status_of(m.end_date, m.frozen, today)
+def status(m: Membership, today: date, left: int | None = None) -> Status:
+    return status_of(m.end_date, m.frozen, today, left, m.sessions_total)
 
 
 def paid(m: Membership) -> Decimal:

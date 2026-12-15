@@ -131,7 +131,7 @@ def _sheet_context(
         "existing": existing,
         "athletes": athletes,
         "flags": athlete_flags(
-            svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day
+            svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day, training=True
         ),
         "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
         # Shortcuts into the sheet, while no training is chosen: the phone's way in.
