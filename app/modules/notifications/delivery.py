@@ -418,11 +418,15 @@ def club_block(session: Session, d: Delivery, cache: dict[str, str | None]) -> s
 
     Only what a rule queued is a scheduled reminder: the rule's own member club, the
     member club of the destination it goes to and, for a cabinet's notice, the member
-    club of the athlete it is about (see :mod:`.clubs`). A test message and the notices
-    of an event (the club's answer, a decision on a change request) carry no rule and
-    are not stopped here."""
+    club of the athlete it is about (see :mod:`.clubs`). A cabinet hears nothing on
+    behalf of a club that is deleted or switched off, though the staff still hears of
+    the athletes of a deleted club as athletes without a club. Without a rule only the
+    notice of an announcement addressed to such a club is stopped here; a test message
+    and the other notices of an event (the club's answer, a decision on a change
+    request) are not."""
     if d.rule_id is None:
-        return None
+        gone = cabinet.announcement_club(session, d)
+        return clubs.CANCEL_REASON[gone] if gone is not None else None
 
     def problem(member_club_id: str | None) -> str | None:
         if member_club_id is None:
@@ -438,10 +442,7 @@ def club_block(session: Session, d: Delivery, cache: dict[str, str | None]) -> s
         found = problem(destination.member_club_id) if destination is not None else None
     if found is None and d.athlete_id is not None:
         athlete = session.get(Athlete, d.athlete_id)
-        # A deleted club leaves the athlete "without a club": a rule for all clubs still
-        # reminds; only a switched-off club silences its athletes.
-        if athlete is not None and problem(athlete.member_club_id) == clubs.OFF:
-            found = clubs.OFF
+        found = problem(athlete.member_club_id) if athlete is not None else None
     return clubs.CANCEL_REASON[found] if found is not None else None
 
 

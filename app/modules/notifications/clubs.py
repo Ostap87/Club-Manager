@@ -11,11 +11,14 @@ of the application uses (coach scope, lists): there a switched-off club keeps it
 athletes and coaches. The two differ only for a switched-off club:
 
 - deleted: its athletes are "without a club", as everywhere else. A rule limited to it
-  reports on nobody; a rule for all clubs still reports on them (to administrators);
+  reports on nobody; a rule for all clubs still reports on them to the staff (to
+  administrators and the rule's general groups and addresses), but not to their
+  cabinets: parents and athletes hear nothing on behalf of a club that is gone;
 - switched off: its athletes stay in the club, and nothing about them is reminded.
 
 In both cases a rule limited to the club queues nothing and a destination that belongs
-to the club receives nothing.
+to the club receives nothing. A club that is both switched off and deleted counts as
+deleted.
 """
 
 from __future__ import annotations
@@ -68,16 +71,18 @@ def muted(session: Session, member_club_id: str | None) -> bool:
 
 
 def alive(column: Any) -> ColumnElement[bool]:
-    """Rows (destinations) that belong to no member club or to one that reminds."""
+    """Rows that belong to no member club or to one that reminds: the destinations a
+    rule sends to, and the athletes whose cabinets it reminds."""
     return or_(column.is_(None), column.in_(reminder_clubs()))
 
 
 def scope(column: Any, member_club_id: str | None) -> ColumnElement[bool]:
-    """The rows (athletes, teams) a rule reports on, by their member club ``column``.
+    """The rows (athletes, teams) a rule reports on to the staff, by their member club
+    ``column``.
 
     A rule limited to a member club: the rows of that club while it reminds. A rule for
     all clubs: every row except those of a switched-off club; rows of a deleted club
-    count as rows without a club and stay."""
+    count as rows without a club and stay (the cabinets are narrower: :func:`alive`)."""
     if member_club_id:
         return and_(column == member_club_id, column.in_(reminder_clubs()))
     return or_(alive(column), column.not_in(live_clubs()))

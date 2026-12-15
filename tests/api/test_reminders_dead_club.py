@@ -2,8 +2,9 @@
 
 A member club that lies in the trash or has "Активний" unticked produces no scheduled
 reminders: a rule limited to it queues nothing, its group or address receives nothing, a
-rule for all clubs skips the athletes of a switched-off club, and what was queued before
-is cancelled right before sending, with the reason in the delivery log. Restoring the
+rule for all clubs skips the athletes of a switched-off club and never reminds the
+cabinets of a deleted one, and what was queued before is cancelled right before sending,
+with the reason in the delivery log. Restoring the
 club or switching it on again brings the reminders back from the next scan. Notices of
 an event (the club's answer, a decision, a test message) do not depend on it.
 
@@ -23,18 +24,21 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.modules.athletes.models import Athlete
-from app.modules.notifications import cabinet, delivery
+from app.modules.notifications import cabinet, clubs, delivery
 from app.modules.notifications.models import Delivery, NotificationDestination, ReminderRule
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_cabinet_reminders import (
     TODAY,
     _all,
     _announce,
+    _choose,
+    _link_telegram,
     _membership,
     _mine,
     _now,
     _plan,
     _scan,
+    _set_email,
     _settings,
     _user,
 )
@@ -304,6 +308,49 @@ def test_a_rule_for_all_clubs_skips_a_switched_off_member_club(
     assert cabinet.reach_today(db, rule, TODAY) == 2 * cabinets
 
 
+@pytest.mark.parametrize("kind", ["membership_expiring", "tournament_upcoming", "custom"])
+def test_a_rule_for_all_clubs_never_reminds_the_cabinets_of_a_deleted_member_club(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, kind: str
+) -> None:
+    """The three ways a cabinet's reminder is built (an athlete's document, the entries
+    of a tournament, a custom date). The administrator's report follows the documented
+    rule: silent about a switched-off club, and about the athletes of a deleted club as
+    athletes without a club. The cabinet is silent in every dead state, also when a
+    switched-off club is then deleted."""
+    south = club(admin_client, "Південь")
+    kid = _athlete(admin_client, "Південний", _born(10), member_club=south)
+    _join(app, _invite(admin_client, kid, "parent")["url"], "parent1")
+    parent = _user(db, "parent1")
+    rule = _rule(
+        db,
+        seed,
+        kind=kind,
+        user_ids=[seed.admin.id],
+        to_cabinets=True,
+        **_occasion(kind, admin_client, db, seed, [(south, kid)]),
+    )
+    # A tournament and a custom date are reported to the staff whatever the club.
+    staff_while_off = 0 if kind in OF_A_CLUB else 1
+
+    def told() -> tuple[int, int, int]:
+        _forget(db)
+        _scan(db)
+        reach = cabinet.reach_today(db, rule, TODAY)
+        return len(_mine(db, seed.admin)), len(_mine(db, parent)), reach
+
+    assert told() == (1, 1, 1)
+    _switch(admin_client, south, "Південь", on=False)
+    assert told() == (staff_while_off, 0, 0)
+    _delete(admin_client, south)  # switched off, then deleted
+    assert told() == (1, 0, 0)
+    _restore(admin_client, south)  # back from the trash, still switched off
+    assert told() == (staff_while_off, 0, 0)
+    _switch(admin_client, south, "Південь", on=True)
+    assert told() == (1, 1, 1)
+    _delete(admin_client, south)  # deleted while it was switched on
+    assert told() == (1, 0, 0)
+
+
 # ---- destinations ------------------------------------------------------------------------------
 
 
@@ -433,13 +480,10 @@ def test_what_is_queued_is_cancelled_when_the_member_club_dies(
     assert status(own, recipient_user_id=parent.id) == ("cancelled", reason)
     assert status(shared, recipient="south@example.com") == ("cancelled", reason)
     assert status(shared, recipient="all@example.com") == ("sent", None)
-    if how == "delete":
-        # The athlete is "without a club" now: a rule for all clubs still reminds.
-        assert status(for_all, recipient_user_id=parent.id) == ("sent", None)
-        assert stats == {"sent": 2, "failed": 0, "cancelled": 3}
-    else:
-        assert status(for_all, recipient_user_id=parent.id) == ("cancelled", reason)
-        assert stats == {"sent": 1, "failed": 0, "cancelled": 4}
+    # The cabinet hears nothing on behalf of a dead club, from a rule for all clubs
+    # either: also when the club is deleted and the athlete is "without a club".
+    assert status(for_all, recipient_user_id=parent.id) == ("cancelled", reason)
+    assert stats == {"sent": 1, "failed": 0, "cancelled": 4}
     # Not sent and not tried again: nothing reached the cabinet's page, no attempt made.
     cancelled = [d for d in _all(db) if d.status == "cancelled"]
     assert all((d.attempts, d.next_attempt_at, d.sent_at) == (0, None, None) for d in cancelled)
@@ -492,6 +536,37 @@ def test_a_failed_delivery_is_not_retried_once_the_member_club_is_switched_off(
     assert len(bot.sent()) == 1  # the one attempt made while the club was alive
 
 
+@pytest.mark.parametrize(("how", "reason"), [("delete", DELETED), ("off", OFF)])
+def test_a_notice_waiting_for_the_morning_is_cancelled_when_the_member_club_dies_overnight(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, how: str, reason: str
+) -> None:
+    """Queued in the evening: the application shows it at once, Telegram and e-mail wait
+    for the end of the quiet hours. The club dies in the night."""
+    south = club(admin_client, "Південь")
+    kid = _athlete(admin_client, "Південний", _born(10), member_club=south)
+    parent = _join(app, _invite(admin_client, kid, "parent")["url"], "parent1")
+    user = _user(db, "parent1")
+    _link_telegram(db, parent, 7001)
+    _set_email(db, user, "parent@example.com")
+    _choose(parent, "in_app", "telegram", "email")
+    _membership(admin_client, _plan(admin_client), kid, _in(-27), _in(3))
+    _rule(db, seed, kind="membership_expiring", days_before=3, to_cabinets=True)
+    evening = _now("21:30")
+    assert delivery.daily_scan(db, "Europe/Kyiv", evening, settings=_settings()) == 3
+    stats = delivery.dispatch(db, _settings(), "dev", now=evening, timezone="Europe/Kyiv")
+    assert stats["sent"] == 1 and stats["deferred"] == 2
+
+    _kill(admin_client, south, "Південь", how)
+    morning = _now("08:01", TODAY + timedelta(days=1))
+    stats = delivery.dispatch(db, _settings(), "dev", now=morning, timezone="Europe/Kyiv")
+    assert stats["sent"] == 0 and stats["cancelled"] == 2
+    assert sorted((d.channel, d.status, d.last_error) for d in _mine(db, user)) == [
+        ("email", "cancelled", reason),
+        ("in_app", "sent", None),
+        ("telegram", "cancelled", reason),
+    ]
+
+
 # ---- notices of an event are not scheduled reminders -------------------------------------------
 
 
@@ -530,8 +605,9 @@ def test_notices_of_an_event_still_arrive_for_a_dead_member_club(
     assert parent.get("/api/v1/my/notifications").json() != []
 
 
-def test_an_announcement_to_a_switched_off_member_club_reaches_no_cabinet(
-    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+@pytest.mark.parametrize(("how", "reason"), [("delete", DELETED), ("off", OFF)])
+def test_an_announcement_to_a_dead_member_club_reaches_no_cabinet(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, how: str, reason: str
 ) -> None:
     from app.modules.messages.models import CabinetAnnouncement
 
@@ -548,18 +624,21 @@ def test_an_announcement_to_a_switched_off_member_club_reaches_no_cabinet(
         db.commit()
         return cabinet.on_announcement(db, seed.club.id, news.id, cap=10, timezone="Europe/Kyiv")
 
-    # Published while the club was switched on: queued for its cabinet.
+    # Published while the club was alive: queued for its cabinet.
     assert announce("Збори клубу") == 1
-    _switch(admin_client, south, "Південь", on=False)
-    # What was queued is not sent, and a new one to the club reaches nobody...
+    _kill(admin_client, south, "Південь", how)
+    # What was queued is not sent, and the delivery log names the club...
     stats = _dispatch(db)
     assert stats["cancelled"] == 1 and stats["sent"] == 0
+    assert [(d.status, d.last_error) for d in _mine(db, user)] == [("cancelled", reason)]
+    # ...a new one to the club reaches nobody...
     assert announce("Після") == 0
-    # ...while an announcement to everybody still does.
+    # ...while an announcement to everybody still does, and is sent.
     _announce(admin_client, "Для всіх")
-    assert [d.title for d in _mine(db, user, status="queued")] != []
+    assert [d.body for d in _mine(db, user, status="queued")] == ["Для всіх"]
+    assert _dispatch(db, "10:20") == {"sent": 1, "failed": 0, "cancelled": 0}
     _forget(db)
-    _switch(admin_client, south, "Південь", on=True)
+    _revive(admin_client, south, "Південь", how)
     assert announce("Знову") == 1
 
 
@@ -662,3 +741,76 @@ def test_the_settings_pages_say_that_the_member_club_is_dead(
     )
     assert r.status_code == 422
     assert stored() == (south, south)
+
+
+def test_the_rules_page_marks_a_destination_of_a_dead_member_club(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """A rule for all clubs is not silent itself, but one of its groups is."""
+    south = club(admin_client, "Південь")
+    group = _destination(admin_client, "Група Півдня", "telegram", "-100123", south)
+    common = _destination(admin_client, "Спільна пошта", "email", "all@example.com", None)
+    _rule(db, seed, name="Спільне правило", destination_ids=[group, common])
+
+    def notes() -> list[str]:
+        page = admin_client.get("/notifications/rules").text
+        return re.findall(r"data-club-note>([^<]+)<", page)
+
+    assert notes() == []
+    _switch(admin_client, south, "Південь", on=False)
+    assert notes() == [f"Група Півдня: {OFF_NOTE}"]
+    _switch(admin_client, south, "Південь", on=True)
+    _delete(admin_client, south)
+    assert notes() == [f"Група Півдня: {DELETED_NOTE}"]
+    _restore(admin_client, south)
+    assert notes() == []
+
+
+def test_a_member_club_both_switched_off_and_deleted_counts_as_deleted(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь")
+    _birthday_today(db, athlete(admin_client, "Сирота", south))
+    group = _destination(admin_client, "Група Півдня", "telegram", "-100123", south)
+    _rule(db, seed, member_club_id=south, user_ids=[seed.admin.id], destination_ids=[group])
+
+    def state() -> tuple[int, str | None, list[str]]:
+        _forget(db)
+        queued = _scan(db)
+        page = admin_client.get("/notifications/rules").text
+        shown = [note for note in (OFF_NOTE, DELETED_NOTE) if note in page]
+        return queued, clubs.club_problem(db, south), shown
+
+    assert state() == (2, None, [])
+    _switch(admin_client, south, "Південь", on=False)
+    _delete(admin_client, south)
+    assert state() == (0, clubs.DELETED, [DELETED_NOTE])
+    # Back from the trash it is still switched off: silent until it is switched on.
+    _restore(admin_client, south)
+    assert state() == (0, clubs.OFF, [OFF_NOTE])
+    _switch(admin_client, south, "Південь", on=True)
+    assert state() == (2, None, [])
+
+
+def test_a_coach_of_another_club_sees_neither_the_rule_nor_the_note(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    set_level(admin_client, seed, "notification", "read")
+    north = club(admin_client, "Північ", [seed.coach.id])
+    south = club(admin_client, "Південь")
+    group = _destination(admin_client, "Група Півдня", "telegram", "-100123", south)
+    foreign = _rule(db, seed, name="Правило Півдня", member_club_id=south, emails=["s@example.com"])
+    _rule(db, seed, name="Спільне правило", destination_ids=[group])
+    own = _rule(db, seed, name="Правило Півночі", member_club_id=north, emails=["n@example.com"])
+    _switch(admin_client, south, "Південь", on=False)
+
+    page = admin_client.get("/notifications/rules").text
+    assert page.count("data-club-note") == 2  # the club's own rule, the group of the other
+    page = coach_client.get("/notifications/rules").text
+    assert "Правило Півночі" in page
+    assert "Правило Півдня" not in page and "Спільне правило" not in page
+    assert "data-club-note" not in page and "Південь" not in page and "Півдня" not in page
+    assert coach_client.get(f"/notifications/rules/{foreign.id}").status_code == 404
+    form = coach_client.get(f"/notifications/rules/{own.id}")
+    assert form.status_code == 200
+    assert "data-club-note" not in form.text and "Півдня" not in form.text

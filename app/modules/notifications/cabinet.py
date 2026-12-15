@@ -10,10 +10,10 @@ person's own choice is re-checked there too (the kind unticked, the channel swit
 off), and so is an announcement that was taken down while its notice waited.
 
 A rule's notices also follow the member club (:mod:`.clubs`): none while the rule's
-club is deleted or switched off, none about an athlete of a switched-off club, and what
-was queued before is cancelled by :func:`.delivery.club_block`. The notices of an event
-(the club's answer, a decision) do not depend on it; an announcement addressed to a
-switched-off club sends no notice.
+club is deleted or switched off, none about an athlete whose own club is deleted or
+switched off, and what was queued before is cancelled by :func:`.delivery.club_block`.
+The notices of an event (the club's answer, a decision) do not depend on it; an
+announcement addressed to a deleted or switched-off club sends no notice.
 
 Kinds: every kind until the person saves a choice; then exactly the ticked ones, so
 with nothing ticked nothing arrives (:func:`wants`).
@@ -406,19 +406,36 @@ def _custom_items(session: Session, rule: ReminderRule, today: date) -> list[Ite
     ]
 
 
+def _heard(session: Session, items: list[Item]) -> list[Item]:
+    """Without the athletes of a deleted or switched-off member club. A rule for all
+    clubs still reports on an athlete of a deleted club to the staff (he is "without a
+    club" there); to the cabinets nothing is sent on behalf of a club that is gone."""
+    ids = {i.athlete_id for i in items if i.athlete_id}
+    if not ids:
+        return []
+    heard = set(
+        session.scalars(
+            select(Athlete.id).where(Athlete.id.in_(ids), clubs.alive(Athlete.member_club_id))
+        )
+    )
+    return [i for i in items if i.athlete_id in heard]
+
+
 def rule_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
     """The rule's occasions on ``today``, each about one athlete. None while the rule's
-    member club is deleted or switched off; a rule for all clubs skips the athletes of a
-    switched-off club (:func:`.rules._athletes`)."""
+    member club is deleted or switched off, and none about an athlete whose own member
+    club is deleted or switched off (:func:`_heard`)."""
     if rule.kind not in RULE_KINDS or not source_available(session, rule.club_id, rule.kind):
         return []
     if clubs.club_problem(session, rule.member_club_id) is not None:
         return []
     if rule.kind == RuleKind.TOURNAMENT_UPCOMING:
-        return _tournament_items(session, rule, today)
-    if rule.kind == RuleKind.CUSTOM:
-        return _custom_items(session, rule, today)
-    return [i for i in due_items(session, rule, today) if i.athlete_id is not None]
+        items = _tournament_items(session, rule, today)
+    elif rule.kind == RuleKind.CUSTOM:
+        items = _custom_items(session, rule, today)
+    else:
+        items = due_items(session, rule, today)
+    return _heard(session, items)
 
 
 _CONTEXT_KEYS = ("until", "days", "plan", "debt", "provider", "event", "on", "location", "text")
@@ -661,6 +678,36 @@ def _announcement_up(session: Session, d: Delivery, athlete: Athlete, today: dat
         == d.dedup_key
         for news_id in session.scalars(_shown(session, d.club_id, athlete, today))
     )
+
+
+def announcement_club(session: Session, d: Delivery) -> str | None:
+    """Why the member club a queued announcement notice was addressed to no longer
+    reminds (:data:`.clubs.DELETED` or :data:`.clubs.OFF`), or None: for the delivery
+    log, which then names the club instead of "access revoked". A notice keeps no id of
+    its announcement, so its dedup key is compared with the keys of the announcements
+    addressed to such clubs (usually there are none)."""
+    if (
+        d.kind != PREFIX + ANNOUNCEMENT
+        or "messages" not in registry
+        or d.athlete_id is None
+        or d.recipient_user_id is None
+    ):
+        return None
+    from app.modules.messages.models import CabinetAnnouncement
+    from app.modules.messages.service import CLUB
+
+    rows = session.execute(
+        select(CabinetAnnouncement.id, CabinetAnnouncement.audience_id).where(
+            CabinetAnnouncement.club_id == d.club_id,
+            CabinetAnnouncement.audience == CLUB,
+            CabinetAnnouncement.audience_id.not_in(clubs.reminder_clubs()),
+        )
+    )
+    for news_id, member_club_id in rows:
+        key = notice_key((ANNOUNCEMENT, news_id), d.athlete_id, d.channel, d.recipient_user_id)
+        if key == d.dedup_key:
+            return clubs.club_problem(session, member_club_id)
+    return None
 
 
 def still_allowed(session: Session, d: Delivery, today: date | None = None) -> bool:
