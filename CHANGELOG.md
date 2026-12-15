@@ -8,6 +8,37 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Memberships for a number of trainings (requirement 2.1). A membership takes the
+  number from its plan when issued (a snapshot, like the price); the number can be
+  corrected on the membership, together with "Використано раніше". What is used is
+  counted from the attendance marks every time, so a corrected mark, a deleted or
+  restored training and a changed term show at once and nothing is charged twice.
+  - New state "Вичерпаний" with its own list tab and dashboard row; "Закінчується" also
+    means one or two trainings left (once something has been used). A present mark
+    beyond the number is never refused: it is shown as "Понад абонемент" on the
+    latest-ending membership valid that day, so after a renewal the excess is on the
+    current one.
+  - Trainings left are shown in the list, on the membership page (with the list of
+    trainings used, for those who may read attendance), on the athlete profile, in the
+    cabinet and as chips on the attendance sheet. Reports get total / used / left
+    columns and a "Вичерпаний" filter value.
+  - "Продовжити" for a membership used up before its last day starts the next one at
+    the first training over the limit (which is then charged to it), or today.
+  - The reminder "Абонемент закінчується" also tells, once per membership and number of
+    trainings, that two or fewer are left and that it is used up, and only within three
+    days of the training that did it: a sheet filled in late does not repeat the notice
+    and a recipient added later is not told old news.
+  - A count reads only the attendance of the terms asked about and of those overlapping
+    them; the rules of one reminder scan share one count.
+  - API: a membership has `sessions_total`, `sessions_before`, `sessions_used`,
+    `sessions_left`, `sessions_over` and the state `used_up`; `POST` / `PATCH
+    /api/v1/membership` accept `sessions_total` and `sessions_before`. New extension
+    point `athlete.training_visits`; `FlagProvider.training_only`.
+  - Upgrade: migration `membership_0002` adds two columns and gives existing
+    memberships the number of their plan with nothing used before. The count for them
+    starts from the attendance marks already recorded inside their term, so some may
+    show as used up or over the limit right after the upgrade; no reminders are sent
+    about what happened more than three days before.
 - Club options (requirements 2.4, 16.1, 16.2): "Налаштування → Система → Параметри
   клубу" gathers the settings of the whole club, each with a line that says whom it
   affects. Modules declare their own through the new extension point `club.option`;
