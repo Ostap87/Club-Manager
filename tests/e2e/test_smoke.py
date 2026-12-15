@@ -64,11 +64,26 @@ def test_password_rules_checklist(page: Page) -> None:
     expect(rules.locator("[data-rule=upper]")).not_to_have_class(re.compile("pw-rule-ok"))
     page.fill("#f-new", "Мій-пароль-2026")
     expect(rules.locator(".pw-rule-ok")).to_have_count(4)
-    page.click("[data-pw-toggle]")
+    # Every password field has its own eye button.
+    eye = page.locator("[data-pw-reveal][aria-controls=f-new]")
+    expect(eye).to_have_attribute("aria-label", "Показати пароль")
+    eye.click()
     expect(page.locator("#f-new")).to_have_attribute("type", "text")
-    expect(page.locator("#f-confirm")).to_have_attribute("type", "text")
-    page.click("[data-pw-toggle]")
+    expect(page.locator("#f-confirm")).to_have_attribute("type", "password")
+    expect(eye).to_have_attribute("aria-label", "Сховати пароль")
+    eye.click()
     expect(page.locator("#f-new")).to_have_attribute("type", "password")
+    # current, new, repeat, and the password that confirms a new e-mail address
+    expect(page.locator("[data-pw-reveal]")).to_have_count(4)
+
+
+def test_password_eye_on_login(page: Page) -> None:
+    page.goto("/login")
+    eye = page.locator("[data-pw-reveal][aria-controls=f-password]")
+    page.fill("#f-password", "typo-check")
+    eye.click()
+    expect(page.locator("#f-password")).to_have_attribute("type", "text")
+    expect(page.locator("#f-password")).to_have_value("typo-check")
 
 
 def test_add_athlete(page: Page) -> None:
@@ -138,3 +153,14 @@ def test_import_csv(page: Page, tmp_path: Path) -> None:
     expect(page.locator("#import-done")).to_be_visible()
     page.goto("/athletes?q=Імпортенко")
     expect(page.get_by_text("Імпортенко").first).to_be_visible()
+
+
+def test_users_fit_a_phone_screen(page: Page) -> None:
+    login(page)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/admin/users")
+    card = page.locator(f"[data-user-card={ADMIN_USER}]")
+    expect(card.locator("[data-user-position]")).to_have_text("Головний адміністратор")
+    card.locator("summary").click()
+    expect(card.get_by_role("link", name="Відкрити й змінити")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390

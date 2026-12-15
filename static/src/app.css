@@ -179,9 +179,14 @@
   .pw-rule::before { content: "\25CB"; @apply inline-block w-3 text-center; }
   .pw-rule-ok { @apply text-emerald-600 dark:text-emerald-400; }
   .pw-rule-ok::before { content: "\2713"; }
-  .pw-toggle {
-    @apply mt-1.5 text-xs font-medium text-accent-600 hover:underline focus-visible:outline-2 focus-visible:outline-accent-500 dark:text-accent-300;
+  /* The eye button that static/js/app.js puts into every password field. */
+  .pw-reveal { @apply relative block; }
+  .pw-reveal > .input { padding-right: 2.75rem; }
+  .pw-reveal-btn {
+    @apply absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-ink-400 hover:text-ink-700
+      focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 dark:hover:text-ink-100;
   }
+  .pw-reveal-btn svg { @apply size-5; }
   .checkbox {
     @apply size-4 rounded border-surface-300 text-accent-600 accent-accent-600 focus:ring-accent-500 dark:border-surface-600;
   }
@@ -359,6 +364,7 @@
   .alert svg { @apply mt-0.5 size-5 shrink-0; }
   .alert-error { @apply border-rose-200 bg-rose-50/90 text-rose-800 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-200; }
   .alert-warning { @apply border-amber-200 bg-amber-50/90 text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200; }
+  .alert-success { @apply border-emerald-200 bg-emerald-50/90 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200; }
   .alert-info { @apply border-accent-200 bg-accent-50/90 text-accent-900 dark:border-accent-500/25 dark:bg-accent-500/10 dark:text-accent-200; }
 
   /* Audit action colours */

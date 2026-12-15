@@ -301,3 +301,21 @@ def test_role_switch_of_a_module_that_is_off_for_the_club_is_disabled(
     html = admin_client.get("/admin/modules").text
     assert "checkeddisabled" not in html and " checked disabled" in html
     assert glued_attributes(html) == []
+
+
+def test_users_are_compact_cards_with_their_position(admin_client: TestClient) -> None:
+    """One card per person, name and position; the details open on a tap. No table that
+    must be scrolled sideways on a phone."""
+    page = admin_client.get("/admin/users").text
+    assert (
+        "data-users-list" in page
+        and "<table" not in page.split("data-users-list", 1)[1].split("</ul>", 1)[0]
+    )
+    card = page.split('data-user-card="admin"', 1)[1].split("</details>", 1)[0]
+    assert "Головний адміністратор" in card.split("</summary>", 1)[0]
+    assert "Останній вхід" in card and "Відкрити й змінити" in card
+
+
+def test_the_club_name_leads_home(admin_client: TestClient) -> None:
+    page = admin_client.get("/admin/users").text
+    assert page.count('<a href="/" class=') >= 2 and page.count("data-home-link") == 2

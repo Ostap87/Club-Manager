@@ -39,6 +39,8 @@ api = APIRouter()  # mounted inside the module's "/notifications" API router
 
 PAGE = "/admin/club-mail"
 TEXT_LIMIT = {"host": 200, "username": 254, "sender_name": 120}
+# Google app passwords are 16 characters (shown as four groups of four).
+GMAIL_APP_PASSWORD_LENGTH = 16
 
 
 class ClubMailService:
@@ -97,6 +99,13 @@ class ClubMailService:
             if value and len(value) > TEXT_LIMIT[key]:
                 errors[key] = "validation.too_long"
         password = str(values.get("password") or "")
+        if password and preset == "gmail":
+            # Google shows an app password as four groups of four: the spaces (or a line
+            # break from copying) are not part of it. Any other length is the normal
+            # account password or a typo, which Gmail would only refuse at the first letter.
+            password = "".join(password.split())
+            if len(password) != GMAIL_APP_PASSWORD_LENGTH:
+                errors["password"] = "notifications.mail.error.gmail_app_password"  # noqa: S105
         if len(password) > 256:
             errors["password"] = "validation.too_long"  # noqa: S105 - a message key
         row = self.row()
@@ -134,10 +143,8 @@ class ClubMailService:
             row.password_sealed = None
             row.password_length = None
         if password:
-            # App passwords are shown by Google in groups of four: spaces are not part of it.
-            clean = password.replace(" ", "") if preset == "gmail" else password
-            row.password_sealed = seal(clean, self.settings.resolved_secret_key())
-            row.password_length = len(clean)
+            row.password_sealed = seal(password, self.settings.resolved_secret_key())
+            row.password_length = len(password)
         self.db.flush()
         return row
 

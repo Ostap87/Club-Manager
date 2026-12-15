@@ -5,6 +5,7 @@ links to people respect the viewer's own visibility, and the web pages."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -25,6 +26,7 @@ from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, me
 from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, page_csrf, web_login
 
 OTHER_PASSWORD = "Other-Pass-2026!"
+GMAIL_APP_PASSWORD = "abcd efgh ijkl mnop"  # what Google shows: four groups of four
 
 
 def _grant(db: Session, seed: Seed, user: User, resource: str, level: str) -> None:
@@ -316,21 +318,28 @@ def test_web_compose_and_mailbox_forms(
     token = page_csrf(c, "/mail/mailboxes/new")
     bad = c.post("/mail/mailboxes", data={"csrf_token": token, "provider": "gmail", "address": "x"})
     assert bad.status_code == 422 and "mail.error" not in bad.text
+    gmail = {"csrf_token": token, "provider": "gmail", "address": "club@gmail.com"}
+    # The normal account password (not 16 characters) is refused before anything is saved.
+    normal = c.post("/mail/mailboxes", data={**gmail, "password": "My-Gmail-Pass-1"})
+    assert normal.status_code == 422 and "рівно 16 символів" in normal.text
+    assert "My-Gmail-Pass-1" not in normal.text
     ok = c.post(
         "/mail/mailboxes",
-        data={
-            "csrf_token": token,
-            "provider": "gmail",
-            "address": "club@gmail.com",
-            "password": PASSWORD,
-        },
+        data={**gmail, "password": GMAIL_APP_PASSWORD},
         follow_redirects=False,
     )
     assert ok.status_code == 303, ok.text
     mb = c.get("/api/v1/mail/mailboxes").json()[0]
+    # No "saved" toast: the page shows one status, "saved, checking", then the result.
+    assert ok.headers["location"] == f"/mail/mailboxes/{mb['id']}?saved=1"
     assert mb["imap_host"] == "imap.gmail.com" and mb["append_sent"] is False
-    form = c.get(f"/mail/mailboxes/{mb['id']}").text
-    assert PASSWORD not in form and 'name="password"' in form
+    form = c.get(ok.headers["location"]).text
+    assert GMAIL_APP_PASSWORD not in form and 'name="password"' in form
+    assert "Збережено. Перевіряємо" in form
+    # Gmail needs no login and no servers: they stay hidden (and switched off) for it.
+    assert "data-username-field" in form and "x-show=\"p === 'other'\"" in form
+    # Stored without the spaces Google shows: the server gets the 16 characters only.
+    server.password = GMAIL_APP_PASSWORD.replace(" ", "")
     token = page_csrf(c, "/mail/compose")
     sent = c.post(
         "/mail/compose",
@@ -426,3 +435,35 @@ def test_profile_section_hides_auto_links_without_contacts_permission(
     assert "Private subject" not in page.text and "taras@example.org" not in page.text
     _grant(db, seed, seed.coach, "athlete.contacts", "read")
     assert "Private subject" in coach.get(f"/athletes/{athlete_id}").text
+
+
+def test_saved_and_refused_by_gmail_is_one_clear_status(
+    clients: dict[str, TestClient], server: FakeServer, jobs: list
+) -> None:
+    """A save whose check then fails must not read as a success: one status, "saved, but
+    Gmail did not take the password", with the next step and no "saved" toast."""
+    c = clients["coach"]
+    token = page_csrf(c, "/mail/mailboxes/new")
+    data = {"csrf_token": token, "provider": "gmail", "address": "club@gmail.com"}
+    r = c.post("/mail/mailboxes", data={**data, "password": GMAIL_APP_PASSWORD})
+    assert r.status_code == 200 and "Збережено" in r.text  # followed: the status
+    assert "toast" not in r.headers.get("hx-trigger", "")
+    mb = c.get("/api/v1/mail/mailboxes").json()[0]
+    run_jobs(jobs)  # the fake server knows another password: Gmail says no
+    page = c.get(f"/mail/mailboxes/{mb['id']}?saved=1").text
+    assert 'data-test-error="auth"' in page
+    assert "Збережено, але перевірка" in page and "Gmail не прийняв пароль" in page
+    assert 'href="/help/mail#s2" data-gmail-help' in page
+    assert "data-password-needed" not in page  # the same news is not told twice
+    # Later, without "saved": the same answer, still with the way out.
+    later = c.get(f"/mail/mailboxes/{mb['id']}/test").text
+    assert "Перевірка з&#39;єднання не вдалася." in later and "Збережено" not in later
+    assert GMAIL_APP_PASSWORD not in page + later
+
+
+def test_gmail_help_link_points_at_the_app_password_section(
+    clients: dict[str, TestClient],
+) -> None:
+    # "#s2" in mail/_test.html and mail/mailbox_form.html: the second heading of the chapter.
+    html = clients["coach"].get("/help/mail").text
+    assert re.search(r'<h2 id="s2">Як створити пароль застосунку Gmail</h2>', html)

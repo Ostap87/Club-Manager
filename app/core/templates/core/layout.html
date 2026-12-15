@@ -40,7 +40,7 @@
   <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-white/60 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden dark:border-white/8 dark:bg-surface-900/75">
     {# A phone has the menu button in the bar at the bottom. #}
     <button type="button" class="btn-icon{% if bottom_nav %} max-md:hidden{% endif %}" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
-    <span class="min-w-0 truncate font-semibold">{{ club.name if club else _("app.name") }}</span>
+    <a href="/" class="min-w-0 truncate font-semibold" data-home-link title="{{ _('nav.home_link') }}">{{ club.name if club else _("app.name") }}</a>
     <div class="ml-auto flex shrink-0 items-center">
       {% if qs_button %}<button type="button" class="btn-icon" data-quick-search-open data-guide="search" aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>{% endif %}
       {{ topbar_items() }}
@@ -51,13 +51,15 @@
   <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" x-show="navOpen" x-transition.opacity @click="navOpen = false" x-cloak></div>
   <aside class="sidebar" :class="navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'">
     <div class="flex shrink-0 items-center gap-3 px-5 pb-6 pt-5">
-      <span class="bg-brand grid size-10 place-items-center rounded-2xl text-white shadow-[var(--shadow-glow)]">
-        {{ icon("shield", "size-5") }}
-      </span>
-      <div class="min-w-0">
-        <p class="truncate text-sm font-semibold leading-tight">{{ club.name if club else _("app.name") }}</p>
-        <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ _("app.tagline") }}</p>
-      </div>
+      <a href="/" class="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500" data-home-link title="{{ _('nav.home_link') }}">
+        <span class="bg-brand grid size-10 shrink-0 place-items-center rounded-2xl text-white shadow-[var(--shadow-glow)]">
+          {{ icon("shield", "size-5") }}
+        </span>
+        <span class="min-w-0">
+          <span class="block truncate text-sm font-semibold leading-tight">{{ club.name if club else _("app.name") }}</span>
+          <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ _("app.tagline") }}</span>
+        </span>
+      </a>
       <button type="button" class="btn-icon ml-auto lg:hidden" @click="navOpen = false" aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
     </div>
 

@@ -403,6 +403,27 @@ def test_app_password_is_nowhere_readable(
     assert config is not None and config.password == secret and secret not in repr(config)
 
 
+def test_the_normal_gmail_password_is_refused_at_once(admin_client: TestClient) -> None:
+    """Not 16 characters: the normal account password (or a typo). Gmail would refuse it
+    only at the first letter, so the page says it at the save, and keeps nothing."""
+    r = admin_client.post(
+        "/admin/club-mail",
+        data={"preset": "gmail", "address": "club@example.com", "password": "My-Gmail-Pass-1"},
+    )
+    assert r.status_code == 422 and "рівно 16 символів" in r.text
+    assert "My-Gmail-Pass-1" not in r.text
+    assert admin_client.get("/api/v1/notifications/club-mail").json()["has_password"] is False
+    # Another provider has its own rules: no length check there.
+    _mail_on(admin_client, preset="ukrnet", password="short-pass")
+    page = admin_client.get("/admin/club-mail").text
+    assert 'href="/help/club-mail#s2"' in page  # "how to create" an app password
+
+
+def test_club_mail_help_link_points_at_the_app_password_section(admin_client: TestClient) -> None:
+    html = admin_client.get("/help/club-mail").text
+    assert '<h2 id="s2">Як створити пароль застосунку Gmail</h2>' in html
+
+
 def test_coach_cannot_open_the_mail_settings(
     coach_client: TestClient, admin_client: TestClient
 ) -> None:

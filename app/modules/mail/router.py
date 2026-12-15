@@ -465,12 +465,15 @@ def _mailbox_form(
     values: dict[str, Any],
     errors: dict[str, str] | None = None,
     status: int = 200,
+    *,
+    just_saved: bool = False,
 ) -> Response:
     return _render(
         page,
         "mail/mailbox_form.html",
         status_code=status,
         mb=mb,
+        just_saved=just_saved,
         v=values,
         errors=errors or {},
         presets=list(PRESETS.values()),
@@ -533,28 +536,39 @@ async def mailbox_create(
         return _mailbox_form(page, None, values, exc.errors, 422)
     db.commit()
     _kick(mb.id, settings)
-    return redirect(f"/mail/mailboxes/{mb.id}", flash=("success", "mail.flash.connected"))
+    # No "saved" toast: the page shows one status, "saved, checking", then the result.
+    return redirect(f"/mail/mailboxes/{mb.id}?saved=1")
 
 
 @web.get("/mail/mailboxes/{mailbox_id}")
 def mailbox_settings(
-    mailbox_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+    mailbox_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    saved: bool = False,
 ) -> Response:
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
     svc.require_owner(mb.id)
-    return _mailbox_form(page, mb, _mailbox_values(mb))
+    return _mailbox_form(page, mb, _mailbox_values(mb), just_saved=saved)
 
 
 @web.get("/mail/mailboxes/{mailbox_id}/test")
 def mailbox_test_state(
-    mailbox_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+    mailbox_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    saved: bool = False,
 ) -> Response:
     """Polled partial with the result of "Test connection"."""
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
     svc.require_owner(mb.id)
-    return _render(page, "mail/_test.html", mb=mb)
+    return _render(page, "mail/_test.html", mb=mb, just_saved=saved)
 
 
 @web.post("/mail/mailboxes/{mailbox_id}/test")
@@ -593,6 +607,10 @@ async def mailbox_update(
     db.commit()
     svc.purge_files(storage)
     _kick(mb.id, settings)
+    if mb.test_status == "requested":
+        # A new password or server: the page shows "saved, checking" and then the result,
+        # instead of a "saved" toast next to a failed check.
+        return redirect(f"/mail/mailboxes/{mb.id}?saved=1")
     return redirect(f"/mail/mailboxes/{mb.id}", flash=("success", "mail.flash.saved"))
 
 
