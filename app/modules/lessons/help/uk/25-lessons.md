@@ -1,8 +1,8 @@
 ---
 title: Відеоуроки
 summary: Бібліотека посилань на навчальні відео з YouTube і Google Диска для кабінетів спортсменів.
-section: club
-order: 45
+section: athletes
+order: 25
 audience: staff
 paths: /lessons
 ---

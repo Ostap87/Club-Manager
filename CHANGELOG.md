@@ -40,6 +40,28 @@ All notable changes to Sport Club Manager. The format follows
   staff sees the count only. New permission resource `lesson` (read / write), tables
   `lesson`, `lesson_section`, `lesson_view`, API `/api/v1/lessons/...`,
   `/api/v1/lesson-sections` and `/api/v1/my/athletes/{id}/lessons`.
+  - A coach renames, reorders or takes off a section only while every lesson in it is
+    one the coach may change (an empty section too); other sections are the
+    administrator's (`can_manage` in the answers of `/api/v1/lesson-sections`).
+  - A Google Drive or Docs link keeps its `resourcekey` (without it files shared before
+    Google's 2021 update answer "request access" to athletes);
+    `youtube.com/embed/videoseries?list=...` is kept as the playlist; Google links with
+    the account number inside the path (`drive/u/1/folders/...`) are accepted.
+  - A deleted member club counts as none, so its lessons leave the cabinets until the
+    club is restored from the trash. A club or a group that is only switched off keeps
+    its lessons and is not offered for a new one; its coach can still change them or
+    take them off, and the edit form can be saved with such an audience.
+  - The library names a member club or a group only to those who work with it; for the
+    rest it says "Клуб" or "Група". The library and `GET /api/v1/lessons` read the
+    audiences once, not per lesson.
+  - "Додати кілька" refuses a text over 100 000 characters and shortens what it shows
+    back of a refused line.
+  - Deleted lessons and sections are in the administrator's trash (kinds `lesson` and
+    `lesson_section`): a lesson comes back with its "Переглянуто" marks; a section comes
+    back empty and is not restored while a live section has its name. Deleting a section
+    records the change of each of its lessons in the audit log.
+  - Manual chapters "Відеоуроки" (staff, `/help/lessons`) and "Відеоуроки від тренера"
+    (personal cabinet, `/help/my-lessons`).
 - Trash for administrators ("Налаштування → Система → Кошик", `/admin/trash`): the
   deleted records of the modules in one list (what it is, when and by whom it was
   deleted) with a "Відновити" button, a filter by kind and the number of records of every
