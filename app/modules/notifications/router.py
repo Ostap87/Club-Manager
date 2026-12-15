@@ -219,10 +219,13 @@ def _rule_form(
     )
 
 
-def _rule_values(form: FormData) -> dict[str, Any]:
+def _rule_values(form: FormData, *, cabinets: bool) -> dict[str, Any]:
     values = _form_values(form, ("destination_ids", "user_ids"))
     values["enabled"] = form.get("enabled") == "true"
-    values["to_cabinets"] = form.get("to_cabinets") == "true"
+    if cabinets:
+        # The switch is on the form only while the cabinets are on; without it the
+        # stored value stays (an unticked box and a missing one post the same).
+        values["to_cabinets"] = form.get("to_cabinets") == "true"
     return values
 
 
@@ -237,7 +240,7 @@ async def rule_create(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     svc = _rules(db, ctx, perms)
-    values = _rule_values(await request.form())
+    values = _rule_values(await request.form(), cabinets=cabinets_ready(db, ctx.club_id))
     try:
         svc.create(values)
     except ValidationFailed as exc:
@@ -259,7 +262,7 @@ async def rule_update(
 ) -> Response:
     svc = _rules(db, ctx, perms)
     rule = svc.get(rule_id)
-    values = _rule_values(await request.form())
+    values = _rule_values(await request.form(), cabinets=cabinets_ready(db, ctx.club_id))
     try:
         svc.update(rule, values)
     except ValidationFailed as exc:

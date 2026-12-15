@@ -43,7 +43,8 @@
           {% set mail_off = not address %}
           <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if mail_off }}"><input type="checkbox" class="checkbox" name="channels" value="email"{% if "email" in v.channels %} checked{% endif %}{% if mail_off %} disabled{% endif %}>{{ icon("mail", "size-4") }}{{ _("notifications.channel.email") }}{% if address %} <span class="text-ink-500 dark:text-ink-400">({{ address }})</span>{% endif %}</label>
         </div>
-        <p class="field-hint">{% if address %}{{ _("notifications.my.channels_hint") }}{% else %}{{ _("notifications.my.no_address") }} <a class="link" href="/account/password">{{ _("notifications.my.set_address") }}</a>{% endif %}</p>
+        <p class="field-hint">{{ _("notifications.my.channels_hint") }}{% if quiet %} <span data-quiet>{{ _("notifications.my.quiet_hint", start=quiet[0], end=quiet[1]) }}</span>{% endif %} {{ _("notifications.my.cap_hint", n=daily_cap) }}</p>
+        {% if not address %}<p class="field-hint">{{ _("notifications.my.no_address") }} <a class="link" href="/account/password">{{ _("notifications.my.set_address") }}</a></p>{% endif %}
         {{ field_error(errors, "channels") }}
       </fieldset>
       <fieldset>
@@ -53,6 +54,7 @@
           <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="kinds" value="{{ k }}"{% if k in v.kinds %} checked{% endif %}>{{ _("notifications.my.kind." ~ k) }}</label>
           {% endfor %}
         </div>
+        <p class="field-hint">{{ _("notifications.my.kinds_hint") }}</p>
         {{ field_error(errors, "kinds") }}
       </fieldset>
       <div><button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>

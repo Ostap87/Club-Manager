@@ -7,8 +7,9 @@ update to the handlers contributed to the extension point ``telegram.update_hand
     extensions={TELEGRAM_UPDATE_HANDLER: [UpdateHandler("my_module", handle)]}
 
 Every handler sees every update, in ``order``. A handler that consumed the update (for
-example a ``/start CODE`` with its own code) sets ``update.handled = True``; the poll loop
-then does not answer "unknown code". Handlers must not raise for bad input; an exception
+example a ``/start CODE`` with its own code, or a ``/stop`` it answered) sets
+``update.handled = True``; the poll loop then does not answer "unknown code", nor add the
+personal cabinet's own answer to ``/stop``. Handlers must not raise for bad input; an exception
 is logged (type only) and the next handler still runs. Handlers do their own database
 work and commit it; network calls other than short replies belong in their own jobs.
 

@@ -71,7 +71,7 @@
       <input type="checkbox" class="checkbox" name="enabled" value="true"{% if v.get("enabled") %} checked{% endif %}>{{ _("notifications.field.enabled") }}
     </label>
     {% if cabinets %}
-    <div data-to-cabinets>
+    <div data-to-cabinets x-show='{{ cabinet_kinds|list|tojson }}.includes(kind)'{% if v.get("kind") not in cabinet_kinds %} x-cloak{% endif %}>
       <label class="flex items-center gap-2 text-sm">
         <input type="checkbox" class="checkbox" name="to_cabinets" value="true"{% if v.get("to_cabinets") %} checked{% endif %}>{{ _("notifications.field.to_cabinets") }}
       </label>
