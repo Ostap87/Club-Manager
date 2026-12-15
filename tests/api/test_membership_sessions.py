@@ -24,6 +24,7 @@ from app.core.rbac.service import PermissionService
 from app.modules.athletes.flags import athlete_flags
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.attendance.seed import seed as seed_attendance
+from app.modules.membership.jobs import daily_check
 from app.modules.membership.models import Membership, MembershipPlan
 from app.modules.membership.seed import seed as seed_membership
 from app.modules.membership.trainings import usage_of
@@ -374,6 +375,36 @@ def test_used_before_and_the_number_cannot_go_below_the_used(admin_client: TestC
     # An emptied number goes back to the plan's.
     r = admin_client.patch(f"{API}/{m}", json={"sessions_total": None, "sessions_before": 0})
     assert r.status_code == 200 and r.json()["sessions_total"] == 8
+
+
+def test_membership_by_time_stays_one_when_its_plan_gets_a_number(admin_client: TestClient) -> None:
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client, None, "Місячний")
+    m = _membership(admin_client, athlete(admin_client, "Давній", home), plan)["id"]
+    body = {"name": "Місячний", "price": "900", "duration_months": 1, "sessions_count": 8}
+    assert admin_client.patch(f"{API}/plans/{plan}", json=body).status_code == 200
+    assert _numbers(admin_client, m) == (None, None, None, None)
+
+    # Saved for another reason, with the field left empty: still by time only.
+    page = admin_client.get(f"/membership/{m}").text
+    assert "Порожнє поле — без обліку тренувань." in page
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page)
+    assert token
+    form = {"csrf_token": token.group(1), "plan_id": plan, "note": "Оплата готівкою"}
+    form |= {"start_date": START.isoformat(), "sessions_total": "", "sessions_before": ""}
+    r = admin_client.post(f"/membership/{m}", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    got = _get(admin_client, m)
+    assert (got["note"], got["sessions_total"]) == ("Оплата готівкою", None)
+    assert (
+        admin_client.patch(f"{API}/{m}", json={"sessions_total": None}).json()["sessions_total"]
+        is None
+    )
+    # A number entered starts the count; a new membership of the plan gets the plan's.
+    r = admin_client.patch(f"{API}/{m}", json={"sessions_total": 6})
+    assert r.status_code == 200 and r.json()["sessions_left"] == 6
+    new = _membership(admin_client, athlete(admin_client, "Новий", home), plan)
+    assert new["sessions_total"] == 8
 
 
 # ---- criterion 9: a club that does not count trainings looks as before ----------------------
@@ -752,6 +783,8 @@ def test_used_up_membership_is_not_also_reported_by_its_date(
     _membership(admin_client, spent, plan, end_date=ends)
     _membership(admin_client, going, _plan(admin_client, 8, "8 тренувань"), end_date=ends)
     _mark(db, seed, hall, spent, 1)
+    # The daily job announces the end of a term seven days ahead: not of a used-up one.
+    assert daily_check(db, TODAY - timedelta(days=4)) == 1
     _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)  # three days before
     _scan(db)
     titles = sorted(d.title for d in _mine(db, seed.admin))

@@ -152,8 +152,9 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
-| `athlete.flags` | athletes | `FlagProvider` (bulk, per day) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker |
+| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" from memberships on the attendance sheet only |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
+| `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance gives memberships the single trainings athletes attended, to count them against a number of trainings. The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |

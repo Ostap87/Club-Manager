@@ -155,7 +155,9 @@ def _pool(session: Session, club_id: str, athlete_ids: Sequence[str]) -> dict[st
             )
         )
         for athlete_id, mid, start, end, total, before, created in rows:
-            pool.setdefault(athlete_id, []).append(Counted(mid, start, end, total, before, created))
+            pool.setdefault(athlete_id, []).append(
+                Counted(mid, start, end, total or 0, before, created)
+            )
     return pool
 
 
@@ -180,10 +182,10 @@ def _visits(
 
 def usage_of(session: Session, club_id: str, memberships: Iterable[Membership]) -> dict[str, Usage]:
     """The trainings of each of ``memberships`` that has a number of them, by membership
-    id (a membership by time only is not in the answer). Two queries whatever the number
-    of memberships, none when no membership has a number. It reads by club only and asks
-    nobody's permission: the caller shows the numbers to those who may read the
-    memberships it passed in."""
+    id (a membership by time only is not in the answer). Two queries for a page of
+    memberships (per 500 athletes), none when no membership has a number. It reads by
+    club only and asks nobody's permission: the caller shows the numbers to those who
+    may read the memberships it passed in."""
     asked = [m for m in memberships if m.sessions_total is not None]
     if not asked:
         return {}

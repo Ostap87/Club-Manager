@@ -362,11 +362,14 @@ class MembershipService:
     ) -> tuple[int | None, int]:
         """The number of trainings and the trainings used before the count started. An
         empty number means the plan's number (None for a plan by time only); a field that
-        was not sent keeps what the membership has."""
+        was not sent keeps what the membership has. A membership that is by time only
+        stays one until a number is entered: saving it for another reason must not start
+        a count because its plan got a number meanwhile."""
         total: int | None
         if "sessions_total" in raw:
             if raw["sessions_total"] in (None, ""):
-                total = plan.sessions_count if plan is not None else None
+                by_time = existing is not None and existing.sessions_total is None
+                total = None if by_time or plan is None else plan.sessions_count
             else:
                 total = _int(raw["sessions_total"])
                 if total is None or not 1 <= total <= 500:

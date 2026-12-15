@@ -2,16 +2,18 @@
    Needs: v (values dict), errors, plans, m (or none).
    The two fields about trainings are shown when the chosen plan has a number of
    trainings or the membership has one already; hidden, they are not sent. Without
-   JavaScript they are always shown. #}
+   JavaScript they are always shown. An empty number means the plan's number, except
+   for a membership that is by time only: it stays one until a number is entered. #}
 {% from "core/partials/_form.html" import field_error with context %}
 {% set plan_now = v.get("plan_id") or (m.plan_id if m else "") or (plans[0].id if plans else "") %}
 {% set keeps = (m is not none and m.sessions_total is not none) or v.get("sessions_total") or v.get("sessions_before") or "sessions_total" in errors or "sessions_before" in errors %}
+{% set by_time = m is not none and m.sessions_total is none %}
 {% set chosen = namespace(sessions="") %}
 {% for p in plans %}{% if p.id == plan_now and p.sessions_count %}{% set chosen.sessions = p.sessions_count %}{% endif %}{% endfor %}
-<div class="grid gap-4 sm:grid-cols-2" x-data="{ counted: {{ 'true' if keeps or chosen.sessions else 'false' }}, ofPlan: '{{ chosen.sessions }}' }">
+<div class="grid gap-4 sm:grid-cols-2" x-data="{ counted: {{ 'true' if keeps or chosen.sessions else 'false' }}, ofPlan: '{{ '' if by_time else chosen.sessions }}' }">
   <div class="sm:col-span-2">
     <label class="label" for="ms-plan">{{ _("membership.field.plan_id") }}</label>
-    <select class="input" id="ms-plan" name="plan_id" required @change="ofPlan = $event.target.selectedOptions[0].dataset.sessions; counted = {{ 'true' if keeps else 'false' }} || ofPlan !== ''">
+    <select class="input" id="ms-plan" name="plan_id" required @change="counted = {{ 'true' if keeps else 'false' }} || $event.target.selectedOptions[0].dataset.sessions !== ''{% if not by_time %}; ofPlan = $event.target.selectedOptions[0].dataset.sessions{% endif %}">
       {% for p in plans %}<option value="{{ p.id }}" data-sessions="{{ p.sessions_count or '' }}"{% if p.id == plan_now %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
     </select>
     {{ field_error(errors, "plan_id") }}
@@ -41,8 +43,8 @@
   </div>
   <div x-show="counted">
     <label class="label" for="ms-sessions">{{ _("membership.field.sessions_total") }}</label>
-    <input class="input tabular-nums" id="ms-sessions" name="sessions_total" type="number" min="1" max="500" inputmode="numeric" :disabled="!counted" placeholder="{{ chosen.sessions }}" x-effect="$el.placeholder = ofPlan" value="{{ v.get('sessions_total') if 'sessions_total' in v else (m.sessions_total if m and m.sessions_total is not none else '') }}"{% if errors.get("sessions_total") %} aria-invalid="true"{% endif %} aria-describedby="ms-sessions-hint{% if errors.get('sessions_total') %} sessions_total-error{% endif %}">
-    <p class="field-hint" id="ms-sessions-hint">{{ _("membership.form.sessions_hint") }}</p>
+    <input class="input tabular-nums" id="ms-sessions" name="sessions_total" type="number" min="1" max="500" inputmode="numeric" :disabled="!counted" placeholder="{{ '' if by_time else chosen.sessions }}" x-effect="$el.placeholder = ofPlan" value="{{ v.get('sessions_total') if 'sessions_total' in v else (m.sessions_total if m and m.sessions_total is not none else '') }}"{% if errors.get("sessions_total") %} aria-invalid="true"{% endif %} aria-describedby="ms-sessions-hint{% if errors.get('sessions_total') %} sessions_total-error{% endif %}">
+    <p class="field-hint" id="ms-sessions-hint">{{ _("membership.plans.sessions_hint") if by_time else _("membership.form.sessions_hint") }}</p>
     {{ field_error(errors, "sessions_total") }}
   </div>
   <div x-show="counted">

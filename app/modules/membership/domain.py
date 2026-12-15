@@ -35,8 +35,6 @@ STATUS_BADGE = {
     Status.USED_UP: "badge-danger",
     Status.FROZEN: "badge-muted",
 }
-# The states that mean "this athlete needs a new membership".
-ENDED = frozenset({Status.EXPIRED, Status.USED_UP})
 
 
 def status_of(end: date, frozen: bool, today: date, left: int | None = None) -> Status:
