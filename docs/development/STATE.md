@@ -1,0 +1,179 @@
+# Development state
+
+Working file of the programme in [REQUIREMENTS.md](REQUIREMENTS.md) (the owner's document
+of 15.12.2026, kept as he wrote it). Updated after every sub-item and before long
+operations, so the work can be resumed after an interruption.
+
+**How to resume ("продовжуй" / "keep going"):** `git fetch`; read "Now" below; check the
+branch and pull request it names (`git status`, `gh pr view`, the checks); look at the
+real state of anything marked "in progress" before repeating it; continue with the first
+task that is not "done".
+
+## Now
+
+| | |
+|---|---|
+| Stage | 1 (fixes of what exists: section 2) |
+| Task in progress | see the task table of stage 1 |
+| `main` when the programme started | `35b23c4` (15.12.2026) |
+| Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
+| Branch protection | none on `main` (only the owner can switch it on); merges follow the process below |
+| CI | GitHub Actions `check` + `e2e` on every push and pull request; the queue is often hours long |
+
+## Process (sections 1.2–1.5 of the requirements)
+
+1. **UI/UX specialist** first, for anything with screens: scenario, roles, screens,
+   states, texts (Ukrainian, through the locale files), phone layout, acceptance criteria.
+2. **Developer** in a separate git worktree and branch: code, permission checks,
+   migration, tests, documentation (README, CHANGELOG, `docs/`, the manual chapter).
+3. **Independent domain reviewer** (read-only): requirements, edge cases, access rules,
+   tests, the design. Findings go back to the developer.
+4. **Coordinator**: final look at the whole change (user, architecture, security,
+   compatibility), then `ruff`, `mypy`, the full test suite and the e2e tests on the final
+   state, the pull request, CI, the merge.
+5. A small fix without screens takes steps 2–4 only.
+
+Merge rule while `main` is unprotected: all local checks green **and** CI green; when the
+Actions queue does not start a run for more than an hour, the merge is made on the local
+checks and that is written in the task's row. Nobody merges their own unreviewed work.
+
+Another AI works in the same repository for the owner and merges on its own (#76, #77 on
+15.12.2026). Before every branch and before every merge: rebase on `main`.
+
+## Audit of 15.12.2026: what exists
+
+Statuses: **done** / **partial** / **absent** / **ask** (needs the owner). Evidence is in
+the code named; each task re-checks its own part before it starts.
+
+### 2. Fixes of what exists
+
+| ID | Requirement | Status | What exists, what is missing |
+|---|---|---|---|
+| 2.1 | Memberships for a number of trainings | absent | `MembershipPlan.sessions_count` is stored and shown; no link between an attendance mark and a membership, no used / left count, no "used up" state |
+| 2.2 | Freezing a membership | absent | `Membership.frozen` is a flag: no dates, the end date is not extended, no history, no club switch |
+| 2.3 | Version and attendance | partial | The checkbox defect of 1.0.0 was fixed on `main` (`ace6445`, 14.12); no test names it; the version is still 1.0.0 (`pyproject.toml`) |
+| 2.4 | Club time zone | partial | One `SCM_TIMEZONE` for the whole installation, used by the notification jobs; no time zone on `Club`; 198 uses of `date.today()` (the server's clock) |
+| 2.5 | Reminders of a deleted club | partial | Cabinet reminders and coach scope ignore a deleted member club (#69, #73); staff rules still read the raw club in `rules._tournaments`, `rules._team_departure`, `delivery.on_result_added`; a switched-off club (`is_active`) is not looked at; the tenant club itself cannot be deleted or switched off |
+| 2.6 | Terms and README | partial | "Бекапи" (1 place) next to "Резервна копія"; "e-mail" / "E-mail" / "Електронна пошта" mixed (20 places); README "Designed for, not built yet" is stale |
+
+### 3. UI/UX and navigation
+
+| ID | Requirement | Status | What exists, what is missing |
+|---|---|---|---|
+| 3.1 | General consistency, phone, accessibility | partial | One design system (`static/src/app.css`), phone layout and PWA (#64); no systematic pass on sizes, contrast, focus, empty / error / loading states |
+| 3.2 | Club logo, application icon | partial | Club name at the top left (links to `/`); no logo upload, no generated default; the app icon is a generic shield (`scripts/make_icons.py`) |
+| 3.3 | Home page | partial | Greeting, date (server clock), role actions and widgets exist; tiles are not of one size and grid; no per-user switch for hints (only guided tours) |
+| 3.4 | Search | partial | Ctrl+K dialog at the top left finds athletes by name, nickname and phone with permissions; no other entities, no entity choice, not at the top right |
+| 3.5 | Athlete list filters, disciplines | partial | Filters exist and fold on a phone; seeded disciplines: MMA, Grappling (No-Gi), BJJ Gi, BJJ No-Gi, Pankration; "Grappling Gi" missing |
+| 3.6 | User menu | partial | A block at the bottom of the sidebar (name, role, theme, password, help, sign out); no compact menu at the top right; "install the app" is elsewhere |
+
+### 4. Users, roles, access
+
+| ID | Requirement | Status | What exists, what is missing |
+|---|---|---|---|
+| 4.1 | Roles | partial | Roles: admin, coach, athlete (athlete or parent by the link's relation), plus the super-admin flag. "Head coach" and "assistant" are permission presets, not roles. Levels none / read / propose / write per resource; export follows read on exportable resources; delete is administrators only. The super-admin's reach into other clubs is not limited |
+| 4.2 | Creating and inviting users | done | Temporary password, invitation link with a role and 72 hours, club and rights checked |
+| 4.3 | Password reset | partial | By e-mail (30 minutes, limits, sessions revoked, audited). No reset by phone (needs an SMS service: **ask**). An administrator sets a temporary password; he cannot send the owner of the account a reset link |
+
+### 5–8. Trainings, QR, equipment, finance
+
+| ID | Requirement | Status | What exists, what is missing |
+|---|---|---|---|
+| 5.1 | Private trainings | absent | Only groups with weekly slots |
+| 5.2 | Schedule changes | absent | No cancellation, move or substitute coach for one date, no notice to the group |
+| 5.3 | Newcomers and trial lessons | absent | Athlete statuses: active, paused, left |
+| 6 | Attendance by QR code | absent | QR exists only for two-factor sign-in; attendance is marked by the coach on a sheet |
+| 7.1 | Equipment lent out | absent | — |
+| 7.2 | Orders of goods | partial | Shop orders (item, athlete, price, status, `paid` flag, note; from staff and from cabinets); no amount handed over, no editable order date, no separate "received" state |
+| 8.1 | Fees for tournaments and trips | absent | Teams have trip legs without money |
+| 8.2 | Sponsors | absent | — |
+| 8.3 | Club expenses | absent | Only membership payments and their monthly summary |
+| 8.4 | Family and group discounts | absent | — |
+| 8.5 | No online payment | done | Payments are entered by hand |
+
+### 9–12. Privacy, notices, competitions, profile
+
+| ID | Requirement | Status | What exists, what is missing |
+|---|---|---|---|
+| 9.1 | Export and deletion of one person's data | partial | CSV of picked athletes with a choice of columns; purge of an athlete with a confirmation; no request procedure, no preview of related records, no retention rules |
+| 9.2 | Health data | partial | **Contradicts the code today:** an exchange package can carry the scan of a medical certificate and of an insurance policy; report columns and shares expose validity dates. Restrictions keep a title and a note. No "admitted / not admitted" status apart from the details |
+| 10.1 | Age threshold for parents' notices | partial | Fixed ages: own cabinet from 15, parent's link until 18; a debt notice goes to parents, not to an under-18 account. Not configurable per club or athlete |
+| 10.2 | Reminders | partial | Rule kinds for memberships, debts, medical, insurance, tournaments, custom dates, birthdays, medals, team departure; Telegram posts can be scheduled, edited, cancelled. No participation confirmation, no "equipment to return", no phone push, no one composer "text, recipients, date and time, confirm" |
+| 10.3 | Telegram polls | absent | — |
+| 11.1 | Competitions | partial | Tournaments (upcoming, past), registrations (registered / confirmed / withdrawn), results; the cabinet has a tournaments card. The four states of the requirement and "tournaments of other teams" are missing |
+| 11.2 | Smoothcomp | absent | A tournament has a `url` field; nothing is fetched. Official API to be researched first |
+| 11.3 | Teams | partial | Competition teams (name, discipline, roster, staff, trip); what an athlete's account sees of its teams and team-mates is not built |
+| 11.4 | Results | partial | Results on the profile, a `/results` page, a cabinet card; no team results |
+| 12.1 | Profile structure | partial | Tabs (overview, sport, health and documents, payment, contact, history) by role; equipment and orders blocks do not exist yet |
+| 12.2 | Documents and consents | partial | Identity documents, consent with a scan; blocks of different sizes; no single set of states (present / missing / expired / unconfirmed) |
+| 12.3 | Federations and sport level | partial | Federations, ranks, belts, titles; blocks are not collapsible; a federation does not narrow the lists |
+| 12.4 | Associations and annual fees | partial | `FederationMembership` keeps the fee per athlete and season; no fee and deadline on the association itself, no coach confirmation, no coloured badge |
+| 12.5 | Athlete's cabinet | partial | Own navigation: cabinet, messages, video lessons, shop, notifications, club page; cards for membership, schedule, attendance, belts, tournaments, medical, insurance. Teams are missing |
+
+### 13–17. Exchange, club, communication, settings, backups
+
+| ID | Requirement | Status | What exists, what is missing |
+|---|---|---|---|
+| 13.1, 14.3 | Partner clubs | absent | "Member clubs" are branches of the same installation; no list of other organisations |
+| 13.2 | Public events and entries between clubs | absent | Exchange packages carry athletes between installations, not entries for a tournament |
+| 13.3 | CSV for clubs without the system | absent | CSV import exists for athletes and for the shop only |
+| 13.4 | Import and export with a preview | partial | Report builder (fields, filters, preview, CSV), athlete import (preview, row errors), exchange (preview, differences); no one tool |
+| 13.5 | Exchange identifier | partial | Shown under a technical name without an explanation |
+| 14.1 | Club information | partial | About, history, address, phones, e-mail, site, Telegram, Instagram, Facebook, YouTube, Viber, contact people; no logo; coaches are on their own page, not on the club page |
+| 14.2 | Coaches and clubs | partial | A coach is assigned to member clubs at the invitation and in the coach's card; several "head" coaches are possible (a preset) |
+| 14.4 | Shop | done | Catalogue, import, orders by staff and from cabinets (7.2 adds fields) |
+| 15.1 | Chat | partial | Threads between staff and a cabinet, announcements, unread counters; list and wording to be improved |
+| 15.2 | Club mail | partial | Mail module can be switched off per club and role; mailbox pages were reworked on 15.12 (#77); "Пошта клубу" for outgoing letters with a test letter |
+| 15.3 | Telegram | partial | Conversations, chats (channels and groups), posts, broadcasts, group commands; no polls; the tabs lack "what is this for" |
+| 15.4 | Messenger icons next to a phone | partial | `tel:` links on the profile, contacts and club page; no row of Telegram / WhatsApp / Viber icons |
+| 15.5 | Contacts to a phone | absent | No vCard, no QR of a contact |
+| 16.1 | Structure of the settings | partial | Sections: users and rights, reference lists, communication, system; the trash and backups are under "system"; options lack "whom this affects" |
+| 16.2 | Modules | partial | Per club and per role (coach, athlete or parents together), enforced on the server; theme is personal; hints have no personal switch |
+| 16.3 | Audit log | done | Open to administrators (the super-admin too); passwords, tokens, message texts are excluded. Check medical details in 9.2 |
+| 17.1 | Restore from a backup | partial | Create, list, download in the interface; restore only by a command on the server |
+| 17.2 | Storage by category | partial | "Сховище" shows the areas of `data/`; to be made easier to read |
+| 17.3 | Trash | partial | Soft delete everywhere; "Кошик" lists 23 kinds with a restore (#69, #72); no 90 days, no automatic removal, no permanent delete or "empty" from the trash |
+
+## Questions for the owner (work goes on with the stated default)
+
+| # | Question | Default until answered |
+|---|---|---|
+| Q1 | 4.3: reset by phone needs a paid SMS service (or Telegram as the second channel). Which? | E-mail only; a code through the linked Telegram is offered as the second channel |
+| Q2 | 4.1: are "head coach", "assistant" and "parent" to become separate roles, or stay presets of the coach role and a relation of the cabinet? | Keep the three technical roles; make the seven names visible as positions with their own default rights |
+| Q3 | 2.5: "club" there means a branch (member club) of the installation? | Yes: a deleted or switched-off member club |
+| Q4 | 17.3: automatic removal after 90 days replaces the earlier rule "nothing is destroyed without an explicit action". Confirm | Build it switchable per club, 90 days by default, with a notice 7 days before |
+| Q5 | 12.4: the list of associations and their fees is entered by the club itself? | Yes; ZRadiola, ZR and Gracie Barra are examples in the demo data only |
+| Q6 | Switch on branch protection for `main` (required CI checks)? Only the owner can | Not set; the merge rule above is followed |
+
+## Stages and tasks
+
+Order inside a stage is chosen by dependencies. A task row: status (planned / in
+progress / in review / done / blocked), branch and pull request, checks, reviewer's
+verdict, next action.
+
+### Stage 1: fixes (section 2)
+
+| Task | Scope | Status | Branch / PR | Checks | Review | Next |
+|---|---|---|---|---|---|---|
+| T0 | This audit, the plan, the state file | done | `docs/development-plan` | documentation only: CI not applicable; `tests/unit` run | coordinator | — |
+| T2.1 | Trainings counted against a membership | planned | | | | UI/UX brief for the membership screens (2.1 and 2.2 together) |
+| T2.2 | Freeze periods, club switch | planned | | | | after T2.1 (same tables) |
+| T2.5 | Reminders of a deleted or switched-off member club | planned | | | | developer + reviewer |
+| T2.6 | One set of terms; README | planned | | | | developer + reviewer |
+| T2.4 | Time zone of the club; "today" by it | planned | | | | after T2.1, T2.2, T2.5 are merged (it touches every module) |
+| T2.3 | Regression test for the attendance checkbox; release 1.1.0 | planned | | | | last in the stage |
+
+### Stages 2–11
+
+As in section 19 of the requirements: 2 UI/UX and navigation (3.x, 12.1–12.3, 16.x) ·
+3 roles, access, reset, privacy (4.x, 9.x) · 4 schedule (5.x) · 5 QR, equipment, orders
+(6, 7.x) · 6 notices (10.x, 15.3) · 7 competitions, teams, associations (11.x, 12.4) ·
+8 finance (8.x) · 9 partner clubs, entries, CSV (13.x, 14.3) · 10 backups, storage, trash
+(17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
+the stage starts.
+
+## Log
+
+- 15.12.2026: programme started on `main` `35b23c4`. Audit done by three read-only agents
+  and the coordinator's own checks. Not verified by running: the UI points of section 3
+  (they are judged in stage 2 in a browser).
