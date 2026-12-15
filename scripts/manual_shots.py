@@ -87,6 +87,8 @@ class Shot:
     before: str = ""
 
 
+DATA = "_data"  # in the ids of a run: the data directory of the temporary installation
+
 # Opens the training of the day that has the most athletes (the last number of its line).
 BUSIEST_TRAINING = """() => {
   const count = (a) => Number((a.textContent.match(/\\d+/g) || [0]).pop());
@@ -131,6 +133,8 @@ SHOTS: tuple[Shot, ...] = (
     Shot("club-page-view", "/club"),
     Shot("club-page-edit", "/club/edit"),
     Shot("shop-catalogue", "/shop"),
+    Shot("shop-import-form", "/shop/import"),
+    Shot("lessons-library", "/lessons"),
     Shot("shop-orders", "/shop/orders?status=all"),
     # ---- competitions, reports, exchange ----
     Shot("tournaments-list", "/tournaments"),
@@ -148,6 +152,15 @@ SHOTS: tuple[Shot, ...] = (
     Shot("my-cabinet-cards", "/my", role="cabinet", height=1100),
     Shot("my-data-form", "/my/edit?a={child}", role="cabinet", phone=True),
     Shot("my-messages-thread", "/my/messages", role="cabinet"),
+    Shot("my-lessons-list", "/my/lessons", role="cabinet"),
+    Shot("my-shop-catalogue", "/my/shop", role="cabinet"),
+    Shot(
+        "my-notifications-page",
+        "/my/notifications",
+        role="cabinet",
+        height=1000,
+        before="notices",
+    ),
     Shot("cabinet-accounts-access", "/athletes/{child}/account"),
     Shot("messages-thread", "/messages/{child}"),
     Shot("notifications-inbox", "/notifications"),
@@ -383,7 +396,15 @@ def fill_trash(page: Any, ids: dict[str, str]) -> None:
         api(page, "DELETE", delete.format(id=record["id"]))
 
 
-PREPARATIONS = {"trash": fill_trash}
+def send_notices(page: Any, ids: dict[str, str]) -> None:
+    """The temporary installation runs no scheduler: what waits for the cabinets (the
+    club's answer to the parent's question) is delivered now."""
+    env = child_env(Path(ids[DATA]))
+    command = [sys.executable, "-m", "app.cli", "jobs", "run", "notifications.dispatch"]
+    subprocess.run(command, env=env, check=True, capture_output=True, timeout=120)  # noqa: S603
+
+
+PREPARATIONS = {"trash": fill_trash, "notices": send_notices}
 
 
 # ---- pictures ---------------------------------------------------------------------------
@@ -463,6 +484,7 @@ def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
         ids = record_ids(data)
         make_people(browser, base, ids)
         ids = record_ids(data)
+        ids[DATA] = str(data)  # for the preparations that work on the installation itself
         users = {"admin": ADMIN[0], "coach": COACH[0], "cabinet": CABINET[0]}
         pages: dict[tuple[str, bool, int], Any] = {}
 
