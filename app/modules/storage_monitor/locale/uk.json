@@ -40,7 +40,7 @@
   "storage_monitor.banner.cloud": "{provider}: вільно лише {free}.",
   "storage_monitor.banner.details": "Докладніше",
   "storage_monitor.notify.title": "Мало вільного місця",
-  "storage_monitor.notify.disk": "На диску програми вільно {free} ({percent}%).",
+  "storage_monitor.notify.disk": "На диску з даними програми вільно {free} ({percent}%).",
   "storage_monitor.notify.cloud": "{provider}: вільно {free}.",
   "notifications.kind.storage_low": "Мало місця",
   "storage_monitor.location.title": "Де зберігаються дані",

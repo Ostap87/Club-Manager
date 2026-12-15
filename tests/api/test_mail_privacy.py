@@ -466,4 +466,4 @@ def test_gmail_help_link_points_at_the_app_password_section(
 ) -> None:
     # "#s2" in mail/_test.html and mail/mailbox_form.html: the second heading of the chapter.
     html = clients["coach"].get("/help/mail").text
-    assert re.search(r'<h2 id="s2">Як створити пароль застосунку Gmail</h2>', html)
+    assert re.search(r'<h2 id="s2">Як створити пароль додатка Gmail</h2>', html)

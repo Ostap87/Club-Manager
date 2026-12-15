@@ -24,7 +24,7 @@
   "profiles.field.preferred_channel": "Зручний спосіб зв'язку",
   "profiles.field.birth_date": "Дата народження",
   "profiles.field.coach": "Тренер",
-  "profiles.field.member_club": "Клуб / філія",
+  "profiles.field.member_club": "Клуб",
   "profiles.field.disciplines": "Дисципліни",
   "profiles.field.groups": "Групи",
   "profiles.field.since": "З дати",

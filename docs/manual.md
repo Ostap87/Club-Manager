@@ -95,35 +95,39 @@ One thing has one Ukrainian name: in the locale files (`locale/uk.json`,
 manual. A new text uses the term of this table; a new concept gets a row here first.
 `tests/unit/test_terms.py` fails when a variant of the "not to use" column appears in a
 locale value or in a chapter; a legitimate exception is added to the rule's allow-list
-there, with a comment. The test knows the variants that mean nothing else in the
-interface; where a word is also the right name of another thing («план» of a week,
-«сайт» of the club, «поштовий сервіс»), the writer and the reviewer keep to the table.
+there, with a comment, and every rule carries one text it must catch and one it must let
+through. The test knows the phrases that mean the banned thing and nothing else; where a
+word is also an ordinary word or the right name of another thing («план» of a week,
+«сайт» of the club, «поштовий сервіс», «відвідування» as one visit, «параметри» of one
+Telegram post), the writer and the reviewer keep to the table.
 
 | Concept | Term to use | Not to use | Note |
 |---------|-------------|------------|------|
 | Backup | «Резервна копія», plural «Резервні копії» | «бекап» | After the full name was used, a plain «копія» is fine («Створити копію»). «Хмарні копії» are the copies of files in Google Drive. |
 | E-mail | «Електронна пошта» as a field label or a heading; «електронна пошта» or «пошта» in a sentence | «e-mail», «E-mail», «Email», «імейл», «мейл» | An address somebody types (`name@example.com`) and the technical words SMTP / IMAP stay. «Пошта» is also the section with mailboxes, «Пошта клубу» the address the application sends from, «скринька» a connected mailbox, «лист» one message of the mail. |
-| The application itself | «програма» | «застосунок», «додаток», «система», «сервіс», «сайт», «платформа» | The manual already said «програма» (about 160 times against 30 «застосунок» in the locale files), so the locale files follow it. «Застосунок» stays for two things that are not this application: «застосунок-автентифікатор» on the phone and «пароль застосунку» of a mail service. «Система» stays as the author of automatic entries in the change log and as the name of a group of tabs in the settings. |
-| Password a mail service gives to programs | «пароль застосунку» | «пароль додатка», «пароль програми» | Not the password of the mailbox and not the password of this application. |
-| Sign-in name | «Логін» | «ім'я користувача», «юзернейм» | |
+| The application itself | «програма» | «застосунок», «додаток», «система», «сервіс», «сайт», «платформа» | The manual already said «програма» (about 160 times against 30 «застосунок» in the locale files), so the locale files follow it. «Застосунок» stays for the «застосунок-автентифікатор» on the phone. «Система» stays as the author of automatic entries in the change log and as the name of a group of tabs in the settings; «система оцінювання» and the like are ordinary words. |
+| Password a mail service gives to programs | «пароль додатка» («Пароль додатка від пошти») | «пароль застосунку», «пароль програми» | Google's own name, so that the person recognises the thing: in a Google account it is found as «Паролі додатків». Not the password of the mailbox and not the password of this application. |
+| Names inside Google | as Google's Ukrainian interface writes them: «Паролі додатків», «двохетапна перевірка» | our own words for them | Only where a text tells the person what to find in a Google account. |
+| Sign-in name | «Логін» | «ім'я користувача» (next to the password), «юзернейм» | |
 | Account | «обліковий запис» | «акаунт» | «Профіль» is something else: the coach's page about themselves and the athlete's card. |
 | Sign-in on one device | «сеанс» | «сесія» | |
-| Second step of the sign-in | «Двофакторна автентифікація», short «2FA» | «двофакторний вхід» | «Двоетапна перевірка» is what Google calls its own; it is used only about a Google account. |
-| The first administrator | «головний адміністратор» | «суперадміністратор» | |
-| Default | «типово», «типовий» («Типовий клуб») | «за замовчуванням», «за умовчанням» | |
-| Settings | «Налаштування» (the section behind the gear and anything one sets up) | «параметри», «опції», «адміністрування» | «з кошика в налаштуваннях». |
-| Athlete | «спортсмен» | «атлет», «учень», «вихованець» | «Дитина» only where the text speaks to a parent. |
-| Training session | «тренування» | «заняття» | «Урок» is a video lesson («Відеоуроки»). |
-| Attendance | «Відвідуваність»: the section and the record of who was present | «присутність», «відвідування» | The mark of one athlete is «Присутній» / «Відсутній» / «Поважна причина». |
-| Membership (paid pass) | «Абонемент» | «членство», «підписка» | «Членство у федерації» and «членство в клубі» are different things and keep their names. |
+| Second step of the sign-in | «Двофакторна автентифікація», short «2FA» | «двофакторний вхід», «аутентифікація» | Google's «двохетапна перевірка» is used only about a Google account. |
+| The first administrator | «головний адміністратор» | | The owner's requirements call the role «суперадміністратор»; the test does not ban it, and the names of the roles are decided when the role model is rebuilt. |
+| Default | «типово», «типовий» («Типово вимкнено») | «за замовчуванням», «по замовчуванню», «за умовчанням» | |
+| Settings | «Налаштування» (the section behind the gear and anything one sets up) | «адміністрування»; «параметри», «опції» as a name of the section | «з кошика в налаштуваннях». «Параметри» of one Telegram post (silent, pinned) are not settings. |
+| Club | «клуб»: a club of the installation that athletes and coaches belong to (in the code: member club) | «філія», «клуб членства» | The organisation that runs the installation is called by its own name, the one on the club page («У „Гарди“ два клуби»). |
+| Athlete | «спортсмен» | «атлет», «учень», «вихованець» | «Дитина» only where the text speaks to a parent. «Атлетика» is an ordinary word. |
+| Training session | «тренування» | «заняття» | «Пробне заняття» is the owner's name for a trial visit and is allowed. «Урок» is a video lesson («Відеоуроки»). |
+| Attendance | «Відвідуваність»: the section and the statistics | «присутність», «відвідування» as a name of the section or of the statistics | «Відвідування» is one visit («останнє відвідування»). The mark of one athlete is «Присутній» / «Відсутній» / «Поважна причина»; «присутність на турнірі» is an ordinary phrase. |
+| Membership (paid pass) | «Абонемент» | «членство», «підписка» | «Членство у федерації» and «членство в клубі» are different things and keep their names; «підписка на канал» is a subscription in Telegram. |
 | Membership plan | «Тариф» («Тариф абонемента») | «план», «тарифний план» | «План» is what a group trains («План тижня») or the route of a team's trip. |
 | Notice | «сповіщення»: what the bell shows and what goes to Telegram or by mail | «нотифікація», «оповіщення» | Written by the application, not by a person: «Тестове сповіщення». |
 | Reminder | «нагадування»: a notice a rule sends on a schedule | | «Правила нагадувань», «Власне нагадування». |
 | Message | «повідомлення»: a text a person wrote | | The cabinet's «Повідомлення», a message in Telegram. An «оголошення» is a message for many cabinets. |
 | Trash | «Кошик» | «корзина», «смітник» | |
 | Delete | «Видалити»: the record goes away (to the trash where there is one) | «вилучити» | «Прибрати» takes something out of a list, a group or the timetable and the thing itself stays. «Зняти» clears a mark or withdraws something from the cabinets or from sale. |
-| The user manual | «Довідка» | «посібник», «мануал» | «Інструкція користувача» is only the title on the cover of the printed manual. «Підказки» are the short tours of a page. |
-| Medical certificate | «Медична довідка» | | Written in full wherever the reader could think of the manual; inside the section itself «довідка» is enough. |
+| The user manual | «Довідка» as the name of the section; «довідка про програму» in a sentence | «посібник», «мануал» for it | A bare «довідка» in a sentence is read as a medical certificate («Як надрукувати довідку про програму»). «Інструкція користувача» is only the title on the cover of the printed manual. «Підказки» are the short tours of a page. |
+| Medical certificate | «Медична довідка» | | Written in full in headings and names; in a sentence about an athlete's documents «довідка» is enough. |
 | Block of the home page | «блок» | «віджет» | |
 
 ## Pictures

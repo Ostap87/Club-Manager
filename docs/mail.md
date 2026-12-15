@@ -41,9 +41,9 @@ password**:
    `https://myaccount.google.com/apppasswords`). Google asks you to confirm it is you
    (a prompt on your phone or a passkey) before it shows the page.
 4. Enter a name, for example "Sport Club Manager", and create the password.
-5. Google shows a 16-character password once. Copy it into the "Пароль застосунку від
+5. Google shows a 16-character password once. Copy it into the "Пароль додатка від
    пошти" field (spaces do not matter: whitespace is removed) and save. For the Gmail
-   preset a password of any other length is refused at the save ("Пароль застосунку
+   preset a password of any other length is refused at the save ("Пароль додатка
    Google має рівно 16 символів…"): it is the normal account password or a typo, which
    Gmail would only refuse at the connection check.
 
