@@ -464,8 +464,9 @@ the module therefore needs the `portal` module to be installed.
 
 A member club (branch) that is deleted or switched off produces no reminders: a rule
 limited to it and a group or address that belongs to it are silent, a rule for all clubs
-skips the athletes of a switched-off club, and what is already queued is cancelled
-right before sending, with the reason in the delivery log. Restoring the club or
+skips the athletes of a switched-off club and never reminds the personal cabinets of
+the athletes of a deleted one, and what is already queued is cancelled right before
+sending, with the reason in the delivery log. Restoring the club or
 switching it on brings the reminders back from the next scan; the rules page and
 Settings -> Notifications say which rules and destinations are silent
 ([docs/notifications.md](docs/notifications.md#how-sending-works)).
