@@ -31,6 +31,7 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["shop"])
 
 ITEM_FIELDS = (
+    "code",
     "name",
     "category",
     "description",
@@ -317,6 +318,7 @@ async def order_update(
 def _item_out(item: ShopItem) -> ItemOut:
     return ItemOut(
         id=item.id,
+        code=item.code,
         name=item.name,
         category=item.category,
         description=item.description,

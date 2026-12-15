@@ -82,7 +82,8 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
   weekly hours; the week view opens the attendance sheet with the list of that group.
   A plan of the week says what each group works on.
 - **Shop:** a catalogue of gear and club merchandise with photos, sizes and prices, and
-  requests to order an item for an athlete; no stock counting and no payments.
+  requests to order an item for an athlete; no stock counting and no payments. The whole
+  catalogue can be imported from a CSV and a zip of photos, again when prices change.
 - **Personal cabinet:** an athlete from 15, or a parent of a minor, gets an account by
   an invitation and sees their own data only: trainings and the plan of the week,
   attendance, membership, belts, tournaments, medical certificate, insurance. They can
@@ -577,6 +578,57 @@ athletes of their member clubs and those they recorded. The page shows the lates
 orders of a status; the API pages with `limit` and `offset`. Module `shop`;
 API: `/api/v1/shop/items`, `/api/v1/shop/items/{id}`, `/api/v1/shop/items/{id}/photo`,
 `/api/v1/shop/orders`, `/api/v1/shop/orders/{id}`.
+
+### Catalogue import
+
+"Магазин" → "Імпорт" (`/shop/import`, for `shop.item` write) loads the whole catalogue
+from a CSV file and, optionally, a zip of photos, and can be repeated when prices change.
+"Завантажити зразок CSV" gives the header and two example rows:
+
+```
+code;name;category;price;currency;sizes;availability;description;photo;active
+KIM-A-WHITE;Кімоно BJJ, біле;kimono;2400;UAH;A1, A2, A3;to_order;Щільна тканина, підходить для змагань.;KIM-A-WHITE.jpg;yes
+MERCH-TEE;Клубна футболка;merch;;UAH;S, M, L, XL;in_stock;;;yes
+```
+
+* The file is UTF-8 (Excel's "CSV UTF-8" with its BOM is fine; an older Windows-1251
+  file is read too), separated by `;` or `,`, with a header row. Columns are matched by
+  their key or by the label on the item form ("Код", "Назва", "Категорія"...); unknown
+  columns are listed and skipped. `code`, `name` and `category` are required.
+* `code` is the club's own short code of an item (`KIM-A-WHITE`: Latin letters, digits,
+  `.`, `_`, `-`, kept in upper case, unique in the club). It is what makes a second
+  import update the same item instead of creating a twin; it is also on the item form.
+* `category` and `availability` take the key (`kimono`, `in_stock`) or the label
+  ("Кімоно", "Є в наявності"); `price` takes `1200` or `1200,50`, empty for "Ціну
+  уточнюйте"; `sizes` is a comma-separated list; `active` is yes / no (так / ні), empty
+  is yes. An unknown value refuses the row; nothing is guessed.
+* `photo` is the file name of the item's photo in the zip (JPEG, PNG or WebP). The photo
+  goes through the same check as the form (cut to a square, re-encoded); a bad or missing
+  photo refuses its row only. The same photo imported again is no change (its SHA-256 is
+  kept). Without a zip the item keeps the photo it has.
+* The zip is refused as a whole if a name climbs out of it (`..`, an absolute path, a
+  drive), if it holds anything but images, a link, an encrypted entry, two files of the
+  same name, more than 500 files, more than 200 MB packed or 600 MB unpacked. Between the
+  preview and "Застосувати" the zip waits in `<data>/.shop-import/` (not in backups),
+  is removed when applied and at the latest after two hours.
+* Preview first: per row of the file (with its line number) "Новий", "Зміниться" with
+  the old and new value of every field, "Без змін" or "Відхилено" with the reason.
+  Nothing is written before "Застосувати"; refused rows are skipped.
+* An import deletes nothing: an item missing from the file stays as it is, `active` =
+  no takes it off the catalogue. Past orders keep the name and price they were made at.
+* Every created or changed item is in the audit log, plus one "import" entry with the
+  counts.
+
+The same from a terminal, for an operator, with the same code and the same report
+(photos from a folder instead of a zip):
+
+```
+python -m app.modules.shop import catalogue.csv --photos C:\SCM-content\photos --club my-club --dry-run
+python -m app.modules.shop import catalogue.csv --photos C:\SCM-content\photos --club my-club
+```
+
+API: `POST /api/v1/shop/import` (multipart `file` and optional `photos`; `dry_run=true`
+by default).
 
 ## Personal cabinet
 

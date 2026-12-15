@@ -8,6 +8,16 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Shop catalogue import: "Магазин" → "Імпорт" (`/shop/import`) loads the catalogue
+  from a CSV (`code; name; category; price; currency; sizes; availability; description;
+  photo; active`, `;` or `,`, with or without a BOM) and a zip of photos, with a preview
+  (new / changed field by field / unchanged / refused with the reason) before
+  "Застосувати". Items are matched by the club's own `code` (new column
+  `shop_item.code`, unique per club, also on the item form), so a second import updates
+  instead of creating twins; nothing is deleted. Photos go through the usual square
+  re-encoding; a hostile zip is refused whole. The same from a terminal:
+  `python -m app.modules.shop import <file.csv> --photos <dir> --club <slug> [--dry-run]`;
+  API `POST /api/v1/shop/import`. Migration `shop_0002`.
 - Video lessons (module `lessons`): links to videos on YouTube or Google Drive, in
   sections, for all cabinets, a member club or a training group (`/lessons`). Only https
   links to an exact list of YouTube and Google hosts are accepted and kept in a canonical

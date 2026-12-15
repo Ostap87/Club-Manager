@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
@@ -14,8 +14,21 @@ from app.core.db import Base, BusinessModel
 
 class ShopItem(BusinessModel, Base):
     __tablename__ = "shop_item"
-    __audit_exclude__ = frozenset({"photo_thumb_key"})
+    __table_args__ = (
+        # The club's own code of the item: what makes a second import update the same item.
+        Index(
+            "uq_shop_item_club_code",
+            "club_id",
+            "code",
+            unique=True,
+            sqlite_where=text("deleted_at IS NULL AND code IS NOT NULL"),
+            postgresql_where=text("deleted_at IS NULL AND code IS NOT NULL"),
+        ),
+    )
+    __audit_exclude__ = frozenset({"photo_thumb_key", "photo_sha256"})
 
+    # Upper-case letters, digits, ".", "_" and "-" ("KIM-A-WHITE"); None: no code.
+    code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     name: Mapped[str] = mapped_column(String(160))
     category: Mapped[str] = mapped_column(String(24), default="other")
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -28,6 +41,8 @@ class ShopItem(BusinessModel, Base):
     availability: Mapped[str] = mapped_column(String(16), default="to_order")
     photo_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     photo_thumb_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # SHA-256 of the photo file as uploaded: a second import of the same photo is no change.
+    photo_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # False: taken off the catalogue (nothing is deleted; its orders stay).
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)

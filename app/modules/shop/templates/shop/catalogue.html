@@ -4,6 +4,7 @@
 {% block heading %}{{ _("nav.shop") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.lead") }}</p>{% endblock %}
 {% block actions %}
+{% if can_manage %}<a href="/shop/import" class="btn btn-secondary" data-guide="shop-import">{{ icon("upload", "size-4") }}{{ _("shop.import.button") }}</a>{% endif %}
 {% if can_manage %}<a href="/shop/items/new" class="btn btn-primary" data-guide="shop-add">{{ icon("plus", "size-4") }}{{ _("shop.item.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}

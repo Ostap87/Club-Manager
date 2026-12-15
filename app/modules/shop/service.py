@@ -10,6 +10,8 @@ moves it along: new -> ordered -> ready -> issued (or cancelled).
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -52,6 +54,18 @@ SIZES_TEXT_MAX = 200  # the column
 QUANTITY_MAX = 99
 PAGE = 300  # orders shown on the page and returned by the API at once
 PRICE_MAX = Decimal("9999999.99")
+CODE = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,39}")
+
+
+def clean_code(raw: Any) -> str | None:
+    """The item's code as kept (upper case), None when empty; ValueError when it is not
+    a code."""
+    code = str(raw or "").strip().upper()
+    if not code:
+        return None
+    if not CODE.fullmatch(code):
+        raise ValueError(code)
+    return code
 
 
 class _ItemRepo(TenantRepository[ShopItem]):
@@ -123,7 +137,18 @@ class ShopService:
     def item(self, item_id: str) -> ShopItem:
         return self.items_repo.get(item_id)
 
-    def _clean_item(self, raw: Mapping[str, Any], existing: ShopItem | None) -> dict[str, Any]:
+    def by_code(self) -> dict[str, ShopItem]:
+        """Live items that have a code, by the code."""
+        stmt = self.items_repo.query().where(ShopItem.code.is_not(None))
+        return {i.code: i for i in self.items_repo.list(stmt) if i.code}
+
+    def code_taken(self, code: str, existing: ShopItem | None) -> bool:
+        stmt = self.items_repo.query().where(ShopItem.code == code)
+        if existing is not None:
+            stmt = stmt.where(ShopItem.id != existing.id)
+        return self.session.scalar(stmt.limit(1)) is not None
+
+    def clean_item(self, raw: Mapping[str, Any], existing: ShopItem | None) -> dict[str, Any]:
         errors: dict[str, str] = {}
 
         def value(key: str, default: Any = None) -> Any:
@@ -131,6 +156,13 @@ class ShopService:
                 return raw[key]
             return getattr(existing, key) if existing is not None else default
 
+        code: str | None = None
+        try:
+            code = clean_code(value("code"))
+        except ValueError:
+            errors["code"] = "shop.error.code"
+        if code is not None and self.code_taken(code, existing):
+            errors["code"] = "shop.error.code_taken"
         name = " ".join(str(value("name") or "").split())
         if not name:
             errors["name"] = "shop.error.name"
@@ -179,6 +211,7 @@ class ShopService:
         if errors:
             raise ValidationFailed(errors)
         return {
+            "code": code,
             "name": name,
             "category": category,
             "description": description or None,
@@ -199,7 +232,7 @@ class ShopService:
         remove_photo: bool = False,
     ) -> ShopItem:
         self.perms.require(f"{ITEM}.{'update' if existing else 'create'}")
-        values = self._clean_item(raw, existing)
+        values = self.clean_item(raw, existing)
         old_files: list[str | None] = []
         if photo is not None:
             assert self.storage is not None
@@ -211,9 +244,10 @@ class ShopService:
             if existing is not None:
                 old_files = [existing.photo_key, existing.photo_thumb_key]
             values["photo_key"], values["photo_thumb_key"] = full, thumb
+            values["photo_sha256"] = hashlib.sha256(photo).hexdigest()
         elif remove_photo and existing is not None:
             old_files = [existing.photo_key, existing.photo_thumb_key]
-            values["photo_key"] = values["photo_thumb_key"] = None
+            values["photo_key"] = values["photo_thumb_key"] = values["photo_sha256"] = None
         if existing is None:
             item = self.items_repo.add(ShopItem(**values))
         else:
