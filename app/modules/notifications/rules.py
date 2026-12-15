@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete, AthleteStatus
-from app.modules.athletes.queries import has_disciplines
+from app.modules.athletes.queries import has_disciplines, live_clubs
 from app.modules.notifications.models import ReminderRule, RuleKind
 
 # Kind -> module that must be installed and enabled for the club.
@@ -94,7 +94,12 @@ def _athletes(rule: ReminderRule) -> Select[Any]:
         Athlete.status != AthleteStatus.LEFT.value,
     )
     if rule.member_club_id:
-        stmt = stmt.where(Athlete.member_club_id == rule.member_club_id)
+        # A deleted member club counts as none: its athletes are "without a club", so a
+        # rule limited to it reports on nobody until the club is restored.
+        stmt = stmt.where(
+            Athlete.member_club_id == rule.member_club_id,
+            Athlete.member_club_id.in_(live_clubs()),
+        )
     if rule.discipline_id:
         stmt = stmt.where(has_disciplines([rule.discipline_id]))
     return stmt

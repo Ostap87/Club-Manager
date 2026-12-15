@@ -28,19 +28,22 @@ Nothing is sent from a web request. Background jobs do the work in the app proce
 |--------------------------------|-----------------|-----------------------------------------------------------|
 | `notifications.daily_scan`     | every 15 min    | Queues the reminders of enabled rules whose time has come.  |
 | `notifications.dispatch`       | every 2 min     | Sends queued deliveries and retries failed ones.           |
-| `notifications.telegram_poll`  | every minute    | Reads bot messages: `/start CODE` (linking) and `/chatid`. |
+| `notifications.telegram_poll`  | every minute    | Reads bot messages: `/start CODE` (linking), `/chatid`, `/stop`. |
 
 **One update loop for the bot.** `notifications.telegram_poll` is the only reader of
 `getUpdates`; other modules do not poll. Each update goes to every handler registered
 at the extension point `telegram.update_handler`, in their `order`:
 
-- notifications (order 10): `/start CODE` and `/chatid`;
+- notifications (order 10): `/start CODE`, `/chatid`, and `/stop` from the chat of a
+  personal cabinet (see [Personal cabinets](#personal-cabinets));
 - the Telegram module (order 50): chats the bot was added to (`my_chat_member`), private
   conversations and group messages; see [telegram.md](telegram.md).
 
 The poll asks Telegram for the update types the handlers need (`allowed_updates`). An
 update that fails in one handler still reaches the others, and the offset still moves on.
-A `/start CODE` that no handler recognises gets the "code is invalid" answer.
+A `/start CODE` that no handler recognises gets the "code is invalid" answer. A handler
+that answered a command marks the update as handled (`update.handled`), so that the poll
+loop does not answer it a second time.
 
 - **Once only.** Each reminder has a de-duplication key (rule, item, date, channel,
   recipient), so it is sent once even though the scan runs many times a day.
@@ -215,27 +218,50 @@ athletes only, on the page **Сповіщення** (`/my/notifications`) and, i
 on themselves, in Telegram and by e-mail.
 
 - **Rules.** A rule about memberships (expiring, debt), medical certificates, insurance,
-  tournaments (the athletes entered) or a custom date has the switch **Також нагадувати
-  спортсменові та батькам**. The form shows how many cabinets get the reminder today.
-  Such a rule needs no staff recipient. Birthdays and medals are not sent to cabinets.
-- **Events.** The club answers in the cabinet's messages (one notice per thread in ten
-  minutes, without the text), a new announcement for the athlete's club, group or
-  everybody, a decision on the account's own change request.
+  tournaments (the athletes entered; a withdrawn entry does not count) or a custom date
+  has the switch **Також нагадувати спортсменові та батькам**. The form offers it only
+  for these kinds and only while the cabinets are on; saving a rule while they are off
+  keeps the stored switch. The form of a saved rule shows how many cabinet accounts get
+  the reminder today (**Сьогодні отримають**), not counting those who unticked the kind.
+  Such a rule needs no staff recipient. Birthdays, medals and team departures are not
+  sent to cabinets. A rule limited to a member club reports on nobody while that club
+  is deleted: its athletes count as athletes without a club.
+- **Events.** The club answers in the cabinet's messages (one notice per thread in a
+  ten-minute window, without the text), a new announcement for the athlete's club, group
+  or everybody, a decision on the account's own change request. Who an announcement is
+  for is decided by the condition the cabinet itself uses to show it; an athlete of a
+  deleted member club gets no announcement addressed to that club.
 - **Who.** Only accounts with a live link to the athlete (a parent only while the child is
   under 18). A membership debt goes to parents, not to an athlete's own account under 18.
   A parent of several children gets one notice per child, named by first name.
+- **Kinds.** All kinds are on until the person saves a choice on the page. After that
+  exactly the ticked kinds arrive: with every box unticked nothing arrives, in the
+  application either (for the staff an empty choice means "all"; for the cabinets it
+  means "none"). In the API (`PUT /api/v1/my/notifications/settings`) `kinds: []` is
+  none, and `kinds` left out keeps what is stored.
 - **Channels.** In the application always; Telegram after linking on the page (or `/start
-  <code>` in the bot) and choosing it; e-mail to the account's own address. `/stop` in the
-  bot switches Telegram off. Texts link only to the cabinet (`/my...`).
-- **Limits.** Telegram and e-mail wait for the morning between `SCM_NOTIFY_QUIET_FROM`
-  (21:00) and `SCM_NOTIFY_QUIET_UNTIL` (08:00) in the club's time zone; at most
-  `SCM_NOTIFY_CABINET_DAILY_CAP` (10) a day per account and channel, the rest stay in the
-  application. E-mails end with a line on how to stop them.
+  <code>` in the bot) and choosing it; e-mail to the account's own address. Unlinking
+  Telegram keeps the chosen kinds. Texts link only to the cabinet (`/my...`).
+- **`/stop`.** `/stop` in the bot switches the Telegram channel off for every cabinet
+  account linked to that chat and keeps the link; a staff account linked to the same chat
+  (a coach who is also a parent) keeps its own settings. The person is always answered
+  with the cabinet's own text, which says where to switch Telegram on again (the page; a
+  bare `/start` does not do it). When the Telegram module is on for the club it also
+  answers for its own mailings ("no broadcasts"), so such a chat gets two short answers.
+- **Limits.** Telegram and e-mail wait between `SCM_NOTIFY_QUIET_FROM` (default 21:00)
+  and `SCM_NOTIFY_QUIET_UNTIL` (default 08:00) in the club's time zone (`SCM_TIMEZONE`):
+  a notice queued at 21:30 or at 00:30 goes out at 08:00. Equal values switch the quiet
+  hours off. At most `SCM_NOTIFY_CABINET_DAILY_CAP` (default 10) a day per account and
+  channel, the rest stay in the application. The page shows the configured hours and
+  cap. E-mails carry a line on how to stop them.
 - **Checked again before sending.** A link that ended, an 18th birthday, a deactivated
-  account, a channel switched off, a rule switched off or the module off for the role
-  cancel what is still queued.
+  account, a kind unticked, a channel switched off, an announcement taken down or
+  deleted, a rule switched off or the module off for the role cancel what is still
+  queued (status "Скасовано").
 - **Off.** With the portal or the notifications module off for the role "Спортсмен або
-  батьки", nothing is queued and the page answers 404.
+  батьки", nothing is queued, what is queued is cancelled, and the page answers 404.
+- **Installation.** The module needs the `portal` module: an `SCM_MODULES` list with
+  notifications and without portal does not start.
 
 ## Troubleshooting
 

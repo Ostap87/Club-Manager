@@ -72,8 +72,12 @@ class CabinetPrefs:
         user = self.session.get(User, self.ctx.actor.user_id)
         return user.email if user is not None else None
 
-    def save(self, kinds: list[str], channels: list[str]) -> NotificationPref:
+    def save(self, kinds: list[str] | None, channels: list[str]) -> NotificationPref:
+        """Store the choice. ``kinds``: exactly the ticked ones, an empty list means no
+        notices at all; None keeps what is stored."""
         pref = self.get()
+        if kinds is None:
+            kinds = [k for k in (pref.kinds or []) if k in KINDS]
         errors: dict[str, str] = {}
         if any(k not in KINDS for k in kinds):
             errors["kinds"] = "notifications.error.choice"
@@ -97,6 +101,13 @@ class CabinetPrefs:
             self.session.add(pref)
         self.session.flush()
         return pref
+
+    def unlink(self) -> NotificationPref:
+        """Forget the Telegram chat. The row is stored with the cabinet's defaults first:
+        without it the unlinking would create one with the staff's kinds, which lack the
+        cabinet's own (the club's answer, announcements, decisions)."""
+        self.ensure()
+        return self.base.unlink()
 
 
 def cabinet_unread(session: Session, ctx: ClubContext) -> int:
@@ -123,18 +134,22 @@ def _page(
     inbox = InboxService(db, ctx)
     notices = list(inbox.list(limit=SHOWN))
     unread = {n.id for n in notices if n.read_at is None}
+    s = get_notify_settings()
     response = page.render(
         "notifications/my.html",
         status_code=422 if errors else 200,
         notices=notices,
         unread=unread,
         pref=pref,
-        v=values or {"kinds": pref.kinds or list(KINDS), "channels": pref.channels or []},
+        # The boxes as stored: with nothing ticked, nothing is ticked.
+        v=values or {"kinds": list(pref.kinds or []), "channels": pref.channels or []},
         kinds=KINDS,
         address=prefs.address(),
-        telegram_configured=get_notify_settings().telegram_configured,
-        bot_username=get_notify_settings().telegram_bot_username,
+        telegram_configured=s.telegram_configured,
+        bot_username=s.telegram_bot_username,
         bot_url=_bot_url(pref.link_code),
+        quiet=(s.quiet_from, s.quiet_until) if s.quiet_from != s.quiet_until else None,
+        daily_cap=s.cabinet_daily_cap,
         errors=errors or {},
     )
     if unread and not errors:
@@ -177,7 +192,7 @@ def my_link(db: DbSession, ctx: ClubCtx) -> Response:
 @web.post("/my/notifications/telegram/unlink", dependencies=CABINET)
 def my_unlink(db: DbSession, ctx: ClubCtx) -> Response:
     _athlete_only(ctx)
-    PrefService(db, ctx).unlink()
+    CabinetPrefs(db, ctx).unlink()
     db.commit()
     return redirect("/my/notifications", flash=("success", "notifications.flash.unlinked"))
 
@@ -196,7 +211,8 @@ class MyNoticeOut(BaseModel):
 
 
 class MySettingsIn(BaseModel):
-    kinds: list[str] = Field(default_factory=lambda: list(KINDS), max_length=len(KINDS))
+    # Exactly the wanted kinds ([] = none); left out = keep what is stored.
+    kinds: list[str] | None = Field(default=None, max_length=len(KINDS))
     channels: list[str] = Field(default_factory=lambda: [Channel.IN_APP.value], max_length=3)
 
 
@@ -216,7 +232,7 @@ class MyLinkOut(BaseModel):
 
 def _settings_out(prefs: CabinetPrefs, pref: NotificationPref) -> MySettingsOut:
     return MySettingsOut(
-        kinds=list(pref.kinds or KINDS),
+        kinds=list(pref.kinds or []),
         channels=list(pref.channels or [Channel.IN_APP.value]),
         telegram_linked=bool(pref.telegram_chat_id),
         email=prefs.address(),
@@ -291,7 +307,7 @@ def api_link(db: DbSession, ctx: ClubCtx) -> MyLinkOut:
 def api_unlink(db: DbSession, ctx: ClubCtx) -> MySettingsOut:
     _athlete_only(ctx)
     prefs = CabinetPrefs(db, ctx)
-    pref = PrefService(db, ctx).unlink()
+    pref = prefs.unlink()
     db.commit()
     return _settings_out(prefs, pref)
 

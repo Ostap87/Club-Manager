@@ -248,8 +248,10 @@ def queue(
     key: str,
     rule_id: str | None = None,
     path: str | None = None,
+    athlete_id: str | None = None,
 ) -> Delivery | None:
-    """Add a queued delivery unless one with the same dedup key exists."""
+    """Add a queued delivery unless one with the same dedup key exists. ``athlete_id``
+    marks a personal cabinet's notice: the athlete it is about."""
     if session.scalar(select(Delivery.id).where(Delivery.dedup_key == key)) is not None:
         return None
     d = Delivery(
@@ -260,6 +262,7 @@ def queue(
         channel=recipient.channel,
         recipient=recipient.address,
         recipient_user_id=recipient.user_id,
+        athlete_id=athlete_id,
         title=rendered.title,
         body=rendered.body,
         link=path,
@@ -650,26 +653,37 @@ def _handle_update(upd: TelegramUpdate) -> None:
     upd.notes["notifications_linked"] = 1
 
 
+STOPPED_NOTE = "notifications_stopped"
+
+
 def _stop(upd: TelegramUpdate, chat_id: int) -> None:
     """``/stop`` from the chat of a personal cabinet switches its Telegram channel off.
-    The Telegram hub keeps its own meaning of ``/stop`` (no broadcasts) and answers; this
-    handler answers only when the hub is not installed."""
-    from app.core.modules.registry import registry
 
+    One chat may be linked to several accounts (a coach who is also a parent has a staff
+    account and a cabinet account): every cabinet account of the chat is switched off,
+    and a staff account keeps its own settings. The person is always told, with the way
+    to switch it on again (in the cabinet: a bare ``/start`` does not do it). The
+    Telegram hub keeps its own meaning of ``/stop`` (no broadcasts) and, when it is on
+    for the club, answers for itself as well."""
     session = upd.session
-    pref = session.scalar(
-        select(NotificationPref).where(NotificationPref.telegram_chat_id == str(chat_id))
-    )
-    if pref is None or pref.club_id is None:
+    prefs = session.scalars(
+        select(NotificationPref)
+        .where(NotificationPref.telegram_chat_id == str(chat_id))
+        .order_by(NotificationPref.id)
+    ).all()
+    cabinets = [
+        p
+        for p in prefs
+        if p.club_id is not None and member_role(session, p.club_id, p.user_id) == Role.ATHLETE
+    ]
+    if not cabinets:
         return
-    if member_role(session, pref.club_id, pref.user_id) != Role.ATHLETE:
-        return
-    if Channel.TELEGRAM.value in (pref.channels or []):
-        pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
-        session.commit()
-    if "telegram_hub" not in registry:
-        upd.telegram.send_plain(chat_id, upd.t.gettext("notifications.telegram.stopped"))
-    upd.notes["notifications_stopped"] = 1
+    for pref in cabinets:
+        if Channel.TELEGRAM.value in (pref.channels or []):
+            pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
+    session.commit()
+    upd.telegram.send_plain(chat_id, upd.t.gettext("notifications.telegram.stopped"))
+    upd.notes[STOPPED_NOTE] = len(cabinets)
 
 
 NOTIFICATIONS_HANDLER = UpdateHandler("notifications", _handle_update, order=10)

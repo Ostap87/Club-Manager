@@ -5,7 +5,12 @@ The access rule: an account is told only about the athletes it owns today (a liv
 :func:`app.modules.portal.service.link_valid`), never about another athlete, the staff's
 notes or other people's names. It is applied when a notice is queued and again right
 before it is sent (:func:`still_allowed`): the link may have ended, the child may have
-turned 18, the account may be deactivated, or the module may be off for the role.
+turned 18, the account may be deactivated, or the module may be off for the role. The
+person's own choice is re-checked there too (the kind unticked, the channel switched
+off), and so is an announcement that was taken down while its notice waited.
+
+Kinds: every kind until the person saves a choice; then exactly the ticked ones, so
+with nothing ticked nothing arrives (:func:`wants`).
 
 Channels: in the application always; Telegram and e-mail only after the person switched
 them on in "Сповіщення" (``/my/notifications``). E-mail goes to the account's own address
@@ -188,7 +193,16 @@ def pref_of(session: Session, user_id: str) -> NotificationPref | None:
 
 
 def wants(pref: NotificationPref | None, kind: str) -> bool:
-    return pref is None or not pref.kinds or kind in pref.kinds
+    """Nothing stored yet: every kind (the default). Once the person saved their choice,
+    exactly the ticked kinds: an empty list means none (for the staff it means all)."""
+    return pref is None or kind in (pref.kinds or [])
+
+
+def notice_key(parts: Iterable[object], athlete_id: str, channel: str, user_id: str) -> str:
+    """The dedup key of a cabinet notice: per occasion, athlete, channel and account."""
+    from app.modules.notifications.delivery import dedup_key
+
+    return dedup_key(PREFIX, *parts, athlete_id, channel, user_id)
 
 
 def channels_of(
@@ -311,12 +325,12 @@ class Queuer:
                     kind=PREFIX + notice.kind,
                     recipient=recipient,
                     rendered=rendered,
-                    key=d.dedup_key(PREFIX, *notice.key, notice.athlete_id, channel, o.user_id),
+                    key=notice_key(notice.key, notice.athlete_id, channel, o.user_id),
                     rule_id=notice.rule_id,
                     path=notice.path,
+                    athlete_id=notice.athlete_id,
                 )
                 if delivery is not None:
-                    delivery.athlete_id = notice.athlete_id
                     n += 1
                     self.queued += 1
                     if self.queued % BATCH == 0:
@@ -328,8 +342,9 @@ class Queuer:
 
 
 def _tournament_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
-    """One item per athlete entered for a tournament that starts on the rule's day."""
-    from app.modules.competitions.models import Registration, Tournament
+    """One item per athlete entered for a tournament that starts on the rule's day. A
+    withdrawn entry does not count, as on the cabinet's own tournament card."""
+    from app.modules.competitions.models import Registration, RegistrationStatus, Tournament
 
     target = today + timedelta(days=rule.days_before)
     athletes = select(_athletes(rule).subquery().c.id)
@@ -341,6 +356,7 @@ def _tournament_items(session: Session, rule: ReminderRule, today: date) -> list
             Tournament.deleted_at.is_(None),
             Tournament.starts_on == target,
             Registration.deleted_at.is_(None),
+            Registration.status != RegistrationStatus.WITHDRAWN.value,
             Registration.athlete_id.in_(athletes),
         )
     ).all()
@@ -425,7 +441,9 @@ def queue_rule(
 
 
 def reach_today(session: Session, rule: ReminderRule, today: date) -> int:
-    """How many cabinet accounts the rule would reach today ("сьогодні отримають: N")."""
+    """How many cabinet accounts the rule would reach today ("сьогодні отримають: N"):
+    those that own an athlete the rule reports on, may hear this kind and did not switch
+    it off in their own settings."""
     if rule.kind not in RULE_KINDS or not cabinets_ready(session, rule.club_id):
         return 0
     items = rule_items(session, rule, today)
@@ -436,7 +454,15 @@ def reach_today(session: Session, rule: ReminderRule, today: date) -> int:
         for o in owners.get(i.athlete_id or "", [])
         if o.may_hear(rule.kind, today)
     }
-    return len(accounts)
+    if not accounts:
+        return 0
+    prefs = {
+        p.user_id: p
+        for p in session.scalars(
+            select(NotificationPref).where(NotificationPref.user_id.in_(accounts))
+        )
+    }
+    return sum(1 for user_id in accounts if wants(prefs.get(user_id), rule.kind))
 
 
 # ---- event-driven ---------------------------------------------------------------------------
@@ -480,14 +506,64 @@ def on_club_reply(
     return q.queued
 
 
+def _shown(session: Session, club_id: str, athlete: Athlete, today: date) -> Any:
+    """Ids of the announcements the athlete's cabinet shows today: the condition is the
+    one the cabinet itself uses (:func:`app.modules.messages.service._addressed_to`), so
+    a notice and the cabinet never disagree."""
+    from app.modules.messages.models import CabinetAnnouncement
+    from app.modules.messages.service import _addressed_to
+
+    return select(CabinetAnnouncement.id).where(*_addressed_to(session, club_id, athlete, today))
+
+
+def _audience(
+    session: Session, club_id: str, news: Any, athletes: list[Athlete], today: date
+) -> set[str]:
+    """Ids of those of ``athletes`` the announcement is addressed to, by :func:`_shown`.
+
+    Asking it for every athlete costs several statements each, so: an announcement to
+    everybody or to a member club has one answer for all athletes of the same member
+    club and is asked once per club; one to a training group is asked only about the
+    athletes who were ever put into that group."""
+    from app.modules.messages.models import CabinetAnnouncement
+    from app.modules.messages.service import ALL, CLUB, GROUP, groups_on
+
+    def addressed(athlete: Athlete) -> bool:
+        stmt = _shown(session, club_id, athlete, today).where(CabinetAnnouncement.id == news.id)
+        return session.scalar(stmt) is not None
+
+    if news.audience == GROUP:
+        if not groups_on(session, club_id):
+            return set()
+        from app.modules.groups.models import TrainingGroupMember
+
+        listed = set(
+            session.scalars(
+                select(TrainingGroupMember.athlete_id).where(
+                    TrainingGroupMember.group_id == news.audience_id
+                )
+            )
+        )
+        return {a.id for a in athletes if a.id in listed and addressed(a)}
+    if news.audience not in (ALL, CLUB):
+        return {a.id for a in athletes if addressed(a)}
+    by_club: dict[str | None, bool] = {}
+    out: set[str] = set()
+    for a in athletes:
+        club = a.member_club_id if a.live_club is not None else None
+        if club not in by_club:
+            by_club[club] = addressed(a)
+        if by_club[club]:
+            out.add(a.id)
+    return out
+
+
 def on_announcement(
     session: Session, club_id: str, announcement_id: str, *, cap: int, timezone: str
 ) -> int:
-    """A new announcement: tell the accounts of the athletes it is addressed to. The
-    audience is decided by the condition the cabinet itself uses to show it
-    (:func:`app.modules.messages.service._addressed_to`), so the two never disagree."""
+    """A new announcement: tell the accounts of the athletes it is addressed to (see
+    :func:`_audience`)."""
     from app.modules.messages.models import CabinetAnnouncement
-    from app.modules.messages.service import _addressed_to
 
     if not cabinets_ready(session, club_id):
         return 0
@@ -499,16 +575,12 @@ def on_announcement(
         dict.fromkeys(a.id for _link, a in session.execute(_live_links(session, club_id)).all())
     )
     owners = owners_of(session, club_id, candidates, today)
+    addressed = _audience(
+        session, club_id, news, [found[0].athlete for found in owners.values()], today
+    )
     q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
     for athlete_id, found in owners.items():
-        athlete = found[0].athlete
-        addressed = session.scalar(
-            select(CabinetAnnouncement.id).where(
-                *_addressed_to(session, club_id, athlete, today),
-                CabinetAnnouncement.id == news.id,
-            )
-        )
-        if addressed is None:
+        if athlete_id not in addressed:
             continue
         q.add(
             Notice(
@@ -556,24 +628,44 @@ def on_change_decided(
 # ---- right before sending -------------------------------------------------------------------
 
 
+def _announcement_up(session: Session, d: Delivery, athlete: Athlete, today: date) -> bool:
+    """The announcement a queued notice tells about is still shown in the athlete's
+    cabinet: it may have been closed or deleted while the notice waited (the quiet hours
+    last all night). A notice keeps no id of its announcement, so its dedup key is
+    compared with the keys of the announcements the cabinet shows now."""
+    if "messages" not in registry or d.athlete_id is None or d.recipient_user_id is None:
+        return False
+    return any(
+        notice_key((ANNOUNCEMENT, news_id), d.athlete_id, d.channel, d.recipient_user_id)
+        == d.dedup_key
+        for news_id in session.scalars(_shown(session, d.club_id, athlete, today))
+    )
+
+
 def still_allowed(session: Session, d: Delivery, today: date | None = None) -> bool:
     """A queued cabinet notice may still go out: the cabinets are on, the account still
-    owns the athlete today, may hear this kind, and still has the channel switched on."""
+    owns the athlete today, may hear this kind and still wants it, the announcement it
+    tells about is still up, and the channel is still switched on."""
     if d.athlete_id is None or d.recipient_user_id is None:
         return False
     if not cabinets_ready(session, d.club_id):
         return False
     today = today or date.today()
+    kind = d.kind.removeprefix(PREFIX)
     found = owner(session, d.club_id, d.recipient_user_id, d.athlete_id, today)
-    if found is None or not found.may_hear(d.kind.removeprefix(PREFIX), today):
+    if found is None or not found.may_hear(kind, today):
         return False
+    pref = pref_of(session, d.recipient_user_id)
+    if not wants(pref, kind):
+        return False  # the person unticked this kind while the notice was waiting
     if d.rule_id is not None:
         rule = session.get(ReminderRule, d.rule_id)
         if rule is None or not rule.to_cabinets:
             return False
+    if kind == ANNOUNCEMENT and not _announcement_up(session, d, found.athlete, today):
+        return False
     if d.channel == Channel.IN_APP.value:
         return True
-    pref = pref_of(session, d.recipient_user_id)
     if pref is None or d.channel not in (pref.channels or []):
         return False
     if d.channel == Channel.TELEGRAM.value:
