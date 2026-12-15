@@ -158,14 +158,16 @@ def rules_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resp
     svc = _rules(db, ctx, perms)
     rules = svc.list(include_deleted=ctx.actor.is_admin)
     # Every rule names its member club, also one that is switched off or in the trash:
-    # such a rule is silent and must not look like a rule for all clubs.
+    # such a rule is silent and must not look like a rule for all clubs. The same note
+    # marks a group or address of such a club among the recipients of any rule.
     club_ids = [r.member_club_id for r in rules]
+    dests = {d.id: d for d in svc.destinations()}
     return page.render(
         "notifications/rules.html",
         rules=rules,
         clubs={c.id: c for c in clubs_named(db, ctx.club_id, club_ids)},
-        club_notes=club_problems(db, club_ids),
-        dests={d.id: d for d in svc.destinations()},
+        club_notes=club_problems(db, [*club_ids, *(d.member_club_id for d in dests.values())]),
+        dests=dests,
         users={u.id: u for u in svc.users()},
         can_write=svc.can_write,
     )
