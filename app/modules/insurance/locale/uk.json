@@ -6,7 +6,7 @@
   "insurance.entity.insurance_policy": "Страховий поліс",
   "insurance.empty": "Страхових полісів ще немає",
   "insurance.add": "Додати поліс",
-  "insurance.delete_confirm": "Видалити цей поліс? Відновити його можна з кошика в адмініструванні.",
+  "insurance.delete_confirm": "Видалити цей поліс? Відновити його можна з кошика в налаштуваннях.",
   "insurance.current": "Чинний поліс",
   "insurance.history": "Усі поліси",
   "insurance.general": "Загальний",
