@@ -743,6 +743,9 @@ def test_reminder_when_two_are_left_and_when_used_up(
     _membership(admin_client, first, plan)
     _membership(admin_client, second, _plan(admin_client, None, "Місячний"))
     _rule(db, seed, user_ids=[seed.admin.id])
+    # A club often has two rules of the kind (a week and a day before the last day): the
+    # trainings are told once all the same, not once per rule.
+    _rule(db, seed, user_ids=[seed.admin.id], days_before=1, name="Rule 2")
 
     _mark(db, seed, hall, first, 5)
     assert _scan(db) == 0  # three left, twenty days to go: nothing to tell

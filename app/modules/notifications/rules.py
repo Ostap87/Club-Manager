@@ -72,6 +72,13 @@ class Item:
     member_club_id: str | None = None  # of the athlete; None = not athlete data
     path: str | None = None  # deep link inside the app
     admins_only: bool = False  # no member club to check a coach against
+    # The occasion does not depend on the rule's "days before": every rule of the kind
+    # finds it, so a recipient is told once, whichever rule comes first.
+    any_rule: bool = False
+
+    def once_per(self, rule: ReminderRule) -> str:
+        """What a recipient is told once per: the rule, or the kind of rule."""
+        return rule.kind if self.any_rule else rule.id
 
 
 def source_available(session: Session, club_id: str, kind: str) -> bool:
@@ -103,7 +110,9 @@ def _athletes(rule: ReminderRule) -> Select[Any]:
     return stmt
 
 
-def _athlete_item(a: Athlete, entity_type: str, entity_id: str, occasion: date, **ctx: Any) -> Item:
+def _athlete_item(
+    a: Athlete, entity_type: str, entity_id: str, occasion: date, any_rule: bool = False, **ctx: Any
+) -> Item:
     return Item(
         entity_type=entity_type,
         entity_id=entity_id,
@@ -112,6 +121,7 @@ def _athlete_item(a: Athlete, entity_type: str, entity_id: str, occasion: date, 
         athlete_id=a.id,
         member_club_id=a.member_club_id,
         path=f"/athletes/{a.id}",
+        any_rule=any_rule,
     )
 
 
@@ -300,8 +310,8 @@ def _membership_expiring(
     """A membership ends on the rule's day, or runs out of trainings: two or fewer are
     left, or none. The last two do not wait for the rule's day: each is an occasion of
     its own (the day of the training that brought the membership there), so it is told
-    once, whenever the rule is checked next. A membership that is used up is not also
-    reported by its date."""
+    once, whenever a rule of this kind is checked next. A membership that is used up is
+    not also reported by its date."""
     from app.modules.membership.trainings import occasion, usage_of
 
     athletes, current = _memberships(session, rule)
@@ -320,6 +330,7 @@ def _membership_expiring(
                     f"membership_{found.kind}",
                     m.id,
                     found.on,
+                    any_rule=True,
                     left=found.left,
                     **about,
                 )

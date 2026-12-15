@@ -291,7 +291,12 @@ def queue_items(
             if not r.can_see(item):
                 continue
             key = dedup_key(
-                rule.id, item.entity_type, item.entity_id, item.occasion, r.channel, r.address
+                item.once_per(rule),
+                item.entity_type,
+                item.entity_id,
+                item.occasion,
+                r.channel,
+                r.address,
             )
             if queue(
                 session,

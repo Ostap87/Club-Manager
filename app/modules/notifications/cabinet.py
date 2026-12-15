@@ -462,7 +462,7 @@ def queue_rule(
         notice = Notice(
             kind=rule.kind,
             athlete_id=item.athlete_id,
-            key=(rule.id, item.entity_type, item.entity_id, item.occasion),
+            key=(item.once_per(rule), item.entity_type, item.entity_id, item.occasion),
             context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
             path="/my",
             rule_id=rule.id,

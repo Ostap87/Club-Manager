@@ -40,7 +40,7 @@
   "notifications.kind_hint.birthday": "Спортсмени та користувачі, які вказали дату народження в профілі (лише для правил без фільтрів).",
   "notifications.kind_hint.medical_expiring": "За N днів до закінчення чинної медичної довідки.",
   "notifications.kind_hint.insurance_expiring": "За N днів до закінчення останнього страхового поліса.",
-  "notifications.kind_hint.membership_expiring": "За N днів до закінчення поточного абонемента (крім заморожених).",
+  "notifications.kind_hint.membership_expiring": "За N днів до закінчення поточного абонемента (крім заморожених). Для абонемента на тренування — ще й один раз, коли лишилося два тренування чи менше, і один раз, коли всі використано.",
   "notifications.kind_hint.membership_debt": "Через N днів після початку абонемента, якщо його не сплачено повністю.",
   "notifications.kind_hint.custom": "Ваш текст у вказану дату (або за N днів до неї).",
   "notifications.kind_hint.team_departure": "За N днів до дати початку виїзду команди (крім скасованих і завершених).",
