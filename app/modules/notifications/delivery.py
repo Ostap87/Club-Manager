@@ -27,9 +27,9 @@ from app.core.i18n import get_translator
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
-from app.modules.athletes.models import member_club_coach
+from app.modules.athletes.models import Athlete, member_club_coach
 from app.modules.athletes.queries import live_clubs
-from app.modules.notifications import cabinet
+from app.modules.notifications import cabinet, clubs
 from app.modules.notifications.channels import (
     EmailChannel,
     InAppChannel,
@@ -224,6 +224,8 @@ def recipients_for(session: Session, rule: ReminderRule) -> list[Recipient]:
                 NotificationDestination.deleted_at.is_(None),
                 NotificationDestination.is_active.is_(True),
                 NotificationDestination.id.in_(rule.destination_ids),
+                # The group or address of a deleted or switched-off member club is silent.
+                clubs.alive(NotificationDestination.member_club_id),
             )
         ):
             channel = Channel.TELEGRAM if d.kind == DestinationKind.TELEGRAM else Channel.EMAIL
@@ -319,7 +321,9 @@ def daily_scan(
     """Queue today's due reminders of every enabled rule whose send time has come.
 
     Runs every few minutes; the dedup key makes it idempotent, so a rule fires once per
-    occasion even when the scan runs many times a day. Commits; returns the count.
+    occasion even when the scan runs many times a day. A rule limited to a member club
+    that is deleted or switched off is skipped (:mod:`.clubs`); once the club is back,
+    the next scan queues what is due that day. Commits; returns the count.
     """
     local = (now or datetime.now(UTC)).astimezone(ZoneInfo(timezone))
     today, hhmm = local.date(), local.strftime("%H:%M")
@@ -338,6 +342,8 @@ def daily_scan(
         if not enabled_for(session, rule.club_id, cache):
             continue
         try:
+            if clubs.club_problem(session, rule.member_club_id) is not None:
+                continue  # its member club is deleted or switched off: silent until it is back
             n += queue_items(
                 session, rule, due_items(session, rule, today), recipients_for(session, rule)
             )
@@ -401,6 +407,42 @@ def _message(
         link=link,
         link_label=label,
     )
+
+
+ACCESS_REVOKED = "Access revoked"
+
+
+def club_block(session: Session, d: Delivery, cache: dict[str, str | None]) -> str | None:
+    """Re-check right before sending: the member club may have been deleted or switched
+    off after the reminder was queued. Returns the reason for the delivery log, or None.
+
+    Only what a rule queued is a scheduled reminder: the rule's own member club, the
+    member club of the destination it goes to and, for a cabinet's notice, the member
+    club of the athlete it is about (see :mod:`.clubs`). A test message and the notices
+    of an event (the club's answer, a decision on a change request) carry no rule and
+    are not stopped here."""
+    if d.rule_id is None:
+        return None
+
+    def problem(member_club_id: str | None) -> str | None:
+        if member_club_id is None:
+            return None
+        if member_club_id not in cache:
+            cache[member_club_id] = clubs.club_problem(session, member_club_id)
+        return cache[member_club_id]
+
+    rule = session.get(ReminderRule, d.rule_id)
+    found = problem(rule.member_club_id) if rule is not None else None
+    if found is None and d.destination_id is not None:
+        destination = session.get(NotificationDestination, d.destination_id)
+        found = problem(destination.member_club_id) if destination is not None else None
+    if found is None and d.athlete_id is not None:
+        athlete = session.get(Athlete, d.athlete_id)
+        # A deleted club leaves the athlete "without a club": a rule for all clubs still
+        # reminds; only a switched-off club silences its athletes.
+        if athlete is not None and problem(athlete.member_club_id) == clubs.OFF:
+            found = clubs.OFF
+    return clubs.CANCEL_REASON[found] if found is not None else None
 
 
 def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool:
@@ -476,13 +518,19 @@ def dispatch(
     ).all()
     enabled: dict[str, bool] = {}
     rules_ok: dict[str, bool] = {}
+    dead_clubs: dict[str, str | None] = {}
     for delivery_id in due:
         d = session.get(Delivery, delivery_id)
         if d is None or not enabled_for(session, d.club_id, enabled):
             continue
-        if not still_allowed(session, d, rules_ok):
+        # The member club first: its reason says more than "access revoked" (a coach's
+        # rule for a deleted club fails both checks).
+        reason = club_block(session, d, dead_clubs)
+        if reason is None and not still_allowed(session, d, rules_ok):
+            reason = ACCESS_REVOKED
+        if reason is not None:
             d.status = DeliveryStatus.CANCELLED.value
-            d.last_error = "Access revoked"
+            d.last_error = reason
             d.next_attempt_at = None
             session.commit()
             stats["cancelled"] += 1
@@ -701,13 +749,17 @@ def on_result_added(
     event_date: date,
     event_name: str,
 ) -> int:
-    """Queue congratulations for a medal (place 1-3) by the enabled ``result_added`` rules."""
-    from app.modules.athletes.models import Athlete
+    """Queue congratulations for a medal (place 1-3) by the enabled ``result_added`` rules.
 
+    It is a reminder rule that fires on an event, so the member club counts as in the
+    scan: nothing for an athlete of a switched-off club, nothing by a rule limited to a
+    deleted or switched-off club."""
     if place not in (1, 2, 3) or not enabled_for(session, club_id, {}):
         return 0
     athlete = session.get(Athlete, athlete_id)
     if athlete is None or athlete.deleted_at is not None:
+        return 0
+    if clubs.muted(session, athlete.member_club_id):
         return 0
     rules = session.scalars(
         select(ReminderRule).where(
@@ -720,6 +772,8 @@ def on_result_added(
     n = 0
     for rule in rules:
         if rule.member_club_id and athlete.member_club_id != rule.member_club_id:
+            continue
+        if clubs.club_problem(session, rule.member_club_id) is not None:
             continue
         if rule.discipline_id and rule.discipline_id not in {d.id for d in athlete.disciplines}:
             continue
@@ -829,7 +883,6 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
     """Somebody wrote from a personal cabinet: tell the staff who work with the athlete
     and may read the thread, on the channels each of them chose. The text itself stays
     in the application. Several messages in a row make one notice."""
-    from app.modules.athletes.models import Athlete
     from app.modules.messages.models import CabinetMessage
     from app.modules.messages.service import MessageService
 

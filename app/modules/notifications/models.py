@@ -51,7 +51,9 @@ class DeliveryStatus(StrEnum):
     SENDING = "sending"
     SENT = "sent"
     FAILED = "failed"
-    CANCELLED = "cancelled"  # the rule or the recipient lost the right to this data
+    # The rule or the recipient lost the right to this data, or the member club was
+    # deleted or switched off after queueing (the reason is in ``last_error``).
+    CANCELLED = "cancelled"
 
 
 class NotificationDestination(BusinessModel, Base):

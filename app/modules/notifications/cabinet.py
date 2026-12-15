@@ -9,6 +9,12 @@ turned 18, the account may be deactivated, or the module may be off for the role
 person's own choice is re-checked there too (the kind unticked, the channel switched
 off), and so is an announcement that was taken down while its notice waited.
 
+A rule's notices also follow the member club (:mod:`.clubs`): none while the rule's
+club is deleted or switched off, none about an athlete of a switched-off club, and what
+was queued before is cancelled by :func:`.delivery.club_block`. The notices of an event
+(the club's answer, a decision) do not depend on it; an announcement addressed to a
+switched-off club sends no notice.
+
 Kinds: every kind until the person saves a choice; then exactly the ticked ones, so
 with nothing ticked nothing arrives (:func:`wants`).
 
@@ -31,7 +37,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
@@ -39,6 +45,7 @@ from app.core.models import ChangeRequest, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete
+from app.modules.notifications import clubs
 from app.modules.notifications.messages import render
 from app.modules.notifications.models import (
     Channel,
@@ -400,8 +407,12 @@ def _custom_items(session: Session, rule: ReminderRule, today: date) -> list[Ite
 
 
 def rule_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
-    """The rule's occasions on ``today``, each about one athlete."""
+    """The rule's occasions on ``today``, each about one athlete. None while the rule's
+    member club is deleted or switched off; a rule for all clubs skips the athletes of a
+    switched-off club (:func:`.rules._athletes`)."""
     if rule.kind not in RULE_KINDS or not source_available(session, rule.club_id, rule.kind):
+        return []
+    if clubs.club_problem(session, rule.member_club_id) is not None:
         return []
     if rule.kind == RuleKind.TOURNAMENT_UPCOMING:
         return _tournament_items(session, rule, today)
@@ -507,13 +518,23 @@ def on_club_reply(
 
 
 def _shown(session: Session, club_id: str, athlete: Athlete, today: date) -> Any:
-    """Ids of the announcements the athlete's cabinet shows today: the condition is the
-    one the cabinet itself uses (:func:`app.modules.messages.service._addressed_to`), so
-    a notice and the cabinet never disagree."""
+    """Ids of the announcements the athlete's cabinet shows today and a notice tells
+    about: the condition is the one the cabinet itself uses
+    (:func:`app.modules.messages.service._addressed_to`), so a notice never tells about
+    what the cabinet does not show. One thing is narrower here: an announcement addressed
+    to a switched-off member club stays on the page of its athletes and gets no notice,
+    as nothing is sent on behalf of such a club (a deleted club has no athletes, so the
+    cabinet's condition already leaves it out)."""
     from app.modules.messages.models import CabinetAnnouncement
-    from app.modules.messages.service import _addressed_to
+    from app.modules.messages.service import CLUB, _addressed_to
 
-    return select(CabinetAnnouncement.id).where(*_addressed_to(session, club_id, athlete, today))
+    return select(CabinetAnnouncement.id).where(
+        *_addressed_to(session, club_id, athlete, today),
+        or_(
+            CabinetAnnouncement.audience != CLUB,
+            CabinetAnnouncement.audience_id.in_(clubs.reminder_clubs()),
+        ),
+    )
 
 
 def _audience(
