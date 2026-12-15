@@ -8,6 +8,13 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- The shop in the personal cabinet: "Магазин" (`/my/shop`) shows the active catalogue to
+  athletes and parents; "Залишити запит" files an ordinary order with the status "new"
+  for one of the account's own athletes (size, quantity 1–5, a note; name and price
+  copied), "Ваші замовлення" lists the account's requests and lets it cancel one that is
+  still new. At most 10 open requests per account; the same item, size and athlete twice
+  while new is refused. Closed when the shop is off for the role or the cabinets are
+  off. The shop module now depends on `portal`. API under `/api/v1/my/shop/...`.
 - Shop catalogue import: "Магазин" → "Імпорт" (`/shop/import`) loads the catalogue
   from a CSV (`code; name; category; price; currency; sizes; availability; description;
   photo; active`, `;` or `,`, with or without a BOM) and a zip of photos, with a preview
