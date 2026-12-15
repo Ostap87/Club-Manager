@@ -36,7 +36,6 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -47,7 +46,6 @@ from app.modules.lessons.models import Lesson, LessonSection, LessonView
 
 MODULE = "lessons"
 LESSON = "lesson"  # the permission resource
-PORTAL = "portal"  # the module that owns the cabinets
 GROUPS = "groups"  # training groups; used only while that module is on
 GROUP_RESOURCE = "training.group"
 ALL, CLUB, GROUP = "all", "club", "group"
@@ -138,11 +136,6 @@ def _int(raw: Any) -> int | None:
 def groups_on(session: Session, club_id: str) -> bool:
     """Training groups exist for the club: a lesson for a group reaches its athletes."""
     return GROUPS in registry and ModuleAccess(session, club_id).is_enabled(GROUPS)
-
-
-def cabinets_on(session: Session, club_id: str) -> bool:
-    """The personal cabinets are open (the cabinet side lives inside them)."""
-    return PORTAL in registry and ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
 class LessonService:

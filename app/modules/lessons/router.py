@@ -42,14 +42,13 @@ from app.modules.lessons.service import (
     TITLE_MAX,
     BulkResult,
     LessonService,
-    cabinets_on,
     lesson_for,
     lessons_for,
     mark_watched,
     newest_for,
     watched_by,
 )
-from app.modules.portal.service import PortalService
+from app.modules.portal.service import PortalService, cabinets_on
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["lessons"])

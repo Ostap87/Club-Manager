@@ -40,6 +40,14 @@ OPTION_KEY = "athlete"
 RELATIONS = ("self", "parent")
 SELF_AGE = 15  # from this age the athlete can have an account of their own
 ADULT_AGE = 18  # a parent's access ends
+PORTAL = "portal"  # this module's name in the registry
+
+
+def cabinets_on(session: Session, club_id: str) -> bool:
+    """The personal cabinets are open: the club keeps this module switched on for the role
+    ``athlete``. Modules that put a page into the cabinets and depend on ``portal`` ask
+    here instead of carrying their own copy."""
+    return ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
 class _LinkRepo(TenantRepository[PortalLink]):

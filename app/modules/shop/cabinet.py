@@ -26,8 +26,6 @@ from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
-from app.core.models import Role
-from app.core.modules.registry import ModuleAccess
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.portal.service import Mine, PortalService
@@ -35,21 +33,12 @@ from app.modules.shop.events import OrderRequested
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.service import CATEGORIES, NOTE_MAX, OPEN, can_be_ordered_for
 
-PORTAL = "portal"
 QUANTITY_MAX = 5
 OPEN_MAX = 10  # open requests per account
 # Requests an account may file in 24 hours, cancelled ones included: filing and
 # cancelling in a loop would otherwise fill the staff's list and the audit log.
 DAILY_MAX = 20
 ORDERS_SHOWN = 100
-
-
-def cabinets_on(session: Session, club_id: str) -> bool:
-    """The personal cabinets are open (the cabinet's shop lives inside them). The shop
-    depends on the portal module, so it is always installed here; this asks only whether
-    the club keeps it switched on for the role. (A helper of the portal's own would be
-    the place for it; ``messages`` and ``lessons`` carry the same few lines.)"""
-    return ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
 class _ItemRepo(TenantRepository[ShopItem]):
