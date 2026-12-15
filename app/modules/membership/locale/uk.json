@@ -46,6 +46,7 @@
   "membership.form.choose_athlete": "Оберіть спортсмена",
   "membership.form.end_hint": "Порожнє поле — розрахувати за тарифом.",
   "membership.form.price_hint": "Порожнє поле — ціна тарифу.",
+  "membership.form.start_used_up": "Попередній абонемент вичерпано: новий починається з першого тренування понад абонемент, а якщо таких не було — від сьогодні.",
   "membership.form.sessions_hint": "Порожнє поле — кількість із тарифу.",
   "membership.form.sessions_before_hint": "Якщо абонемент почали вести не з першого тренування: скільки вже використано.",
   "membership.form.will_propose": "Зміну буде надіслано адміністратору на погодження.",

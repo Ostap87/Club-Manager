@@ -12,6 +12,7 @@ import pytest
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.membership.domain import Status, status_of
 from app.modules.membership.trainings import (
+    FRESH_DAYS,
     LOW,
     USED_UP,
     Counted,
@@ -20,6 +21,7 @@ from app.modules.membership.trainings import (
     allocate,
     left_of,
     occasion,
+    overlapping,
 )
 
 D0 = date(2026, 3, 1)
@@ -72,9 +74,18 @@ def test_two_overlapping_the_one_that_ends_earlier_is_used_first() -> None:
     late = counted("late", 0, 20, 2)
     got = allocate([late, early], [visit(n) for n in (1, 2, 3, 4, 5, 15)])
     # Two from the one that ends first, then the next one valid that day; the fifth has
-    # nobody left and is over the limit of the earliest-ending one valid on its day.
-    assert days_of(got["early"]) == [(1, False), (2, False), (5, True)]
-    assert days_of(got["late"]) == [(3, False), (4, False), (15, True)]
+    # nobody left and is over the limit of the latest-ending one valid on its day (the
+    # current one, after a renewal).
+    assert days_of(got["early"]) == [(1, False), (2, False)]
+    assert days_of(got["late"]) == [(3, False), (4, False), (5, True), (15, True)]
+
+
+def test_over_the_limit_goes_to_the_latest_ending_of_those_valid_that_day() -> None:
+    a, b, c = counted("a", 0, 5, 1), counted("b", 0, 10, 1), counted("c", 8, 20, 1)
+    got = allocate([c, a, b], [visit(n) for n in (1, 2, 3, 9, 10, 12)])
+    assert days_of(got["a"]) == [(1, False)]
+    assert days_of(got["b"]) == [(2, False), (3, True)]  # day 3: a and b are valid, b ends later
+    assert days_of(got["c"]) == [(9, False), (10, True), (12, True)]
 
 
 def test_ties_go_to_the_earlier_start_then_to_the_one_issued_first() -> None:
@@ -94,6 +105,7 @@ def test_a_full_membership_does_not_block_the_next_one_only_on_days_both_cover()
     second = counted("second", 6, 12, 1)
     got = allocate([first, second], [visit(1), visit(2), visit(7)])
     # Day 2 is covered by the full one only: over its limit, not taken from the next.
+    assert overlapping([first, second], {"second"}) == [second]  # they share nothing
     assert days_of(got["first"]) == [(1, False), (2, True)]
     assert days_of(got["second"]) == [(7, False)]
 
@@ -101,6 +113,24 @@ def test_a_full_membership_does_not_block_the_next_one_only_on_days_both_cover()
 def test_a_day_nobody_covers_is_charged_to_nobody() -> None:
     assert allocate([counted("M", 0, 1, 5)], [visit(9)]) == {"M": []}
     assert allocate([], [visit(1)]) == {}
+
+
+def test_only_a_chain_of_overlaps_can_share_trainings() -> None:
+    old = counted("old", -1100, -1070, 8)
+    before = counted("before", -40, -5, 8)
+    bridge = counted("bridge", -10, 3, 8)
+    now = counted("now", 0, 30, 8)
+    later = counted("later", 31, 60, 8)
+    pool = [old, before, bridge, now, later]
+    # "before" touches "now" only through "bridge"; a day apart is not an overlap.
+    assert {m.id for m in overlapping(pool, {"now"})} == {"now", "bridge", "before"}
+    assert overlapping(pool, {"old"}) == [old]
+    assert overlapping(pool, set()) == [] and overlapping([], {"now"}) == []
+    # Leaving the others out changes nothing for the ones asked about.
+    marks = [visit(n) for n in (-1090, -20, -8, -7, 1, 2, 3, 40)]
+    part = allocate(overlapping(pool, {"now"}), marks)
+    whole = allocate(pool, marks)
+    assert all(part[k] == whole[k] for k in ("now", "bridge", "before"))
 
 
 def test_same_marks_give_the_same_answer_whatever_their_order() -> None:
@@ -122,6 +152,9 @@ def test_usage_numbers() -> None:
     assert (u.left, u.low) == (2, True)
     u = usage(8, before=0, within=8, over=2)
     assert (u.used, u.left, u.over, u.low, u.spent) == (8, 0, 2, False, True)
+    # A pass for one or two trainings is not running low before somebody trains on it.
+    assert [usage(t).low for t in (1, 2, 3)] == [False, False, False]
+    assert usage(2, within=1).low and usage(2, before=1).low and usage(3, within=1).low
     off = Usage(8, 3, counted=False)
     assert (off.low, off.spent, left_of(off), left_of(None), left_of(u)) == (
         False,
@@ -133,25 +166,30 @@ def test_usage_numbers() -> None:
 
 
 @pytest.mark.parametrize(
-    ("ends_in", "frozen", "left", "expected"),
+    ("ends_in", "frozen", "left", "total", "expected"),
     [
-        (-1, False, 0, Status.EXPIRED),  # expired by date wins over used up
-        (-1, False, None, Status.EXPIRED),
-        (20, False, 0, Status.USED_UP),
-        (20, True, 0, Status.USED_UP),  # used up wins over frozen
-        (20, True, 1, Status.FROZEN),  # frozen wins over "few left"
-        (3, True, None, Status.FROZEN),
-        (-5, True, 5, Status.FROZEN),  # the flag has no dates: it stops the term, as before
-        (20, False, 2, Status.EXPIRING),
-        (20, False, 1, Status.EXPIRING),
-        (20, False, 3, Status.ACTIVE),
-        (7, False, 8, Status.EXPIRING),
-        (8, False, 8, Status.ACTIVE),
-        (8, False, None, Status.ACTIVE),
+        (-1, False, 0, 8, Status.EXPIRED),  # expired by date wins over used up
+        (-1, False, None, None, Status.EXPIRED),
+        (20, False, 0, 8, Status.USED_UP),
+        (20, True, 0, 8, Status.USED_UP),  # used up wins over frozen
+        (20, True, 1, 8, Status.FROZEN),  # frozen wins over "few left"
+        (3, True, None, None, Status.FROZEN),
+        (-5, True, 5, 8, Status.FROZEN),  # the flag has no dates: it stops the term, as before
+        (20, False, 2, 8, Status.EXPIRING),
+        (20, False, 1, 8, Status.EXPIRING),
+        (20, False, 3, 8, Status.ACTIVE),
+        (20, False, 2, 2, Status.ACTIVE),  # a fresh pass for two trainings is not running out
+        (20, False, 1, 1, Status.ACTIVE),
+        (20, False, 1, 2, Status.EXPIRING),  # once somebody trained on it, it is
+        (7, False, 8, 8, Status.EXPIRING),
+        (8, False, 8, 8, Status.ACTIVE),
+        (8, False, None, None, Status.ACTIVE),
     ],
 )
-def test_state_precedence(ends_in: int, frozen: bool, left: int | None, expected: Status) -> None:
-    assert status_of(D0 + timedelta(days=ends_in), frozen, D0, left) == expected
+def test_state_precedence(
+    ends_in: int, frozen: bool, left: int | None, total: int | None, expected: Status
+) -> None:
+    assert status_of(D0 + timedelta(days=ends_in), frozen, D0, left, total) == expected
 
 
 # ---- what a reminder has to tell -----------------------------------------------------------
@@ -161,29 +199,60 @@ def membership(end: int = 20, frozen: bool = False) -> Any:
     return SimpleNamespace(id="M", start_date=day(-10), end_date=day(end), frozen=frozen)
 
 
+TOLD = day(6)  # the day the reminders look: trainings are on days 0..7 at most
+
+
 def test_low_is_one_occasion_while_trainings_are_used() -> None:
-    two_left = occasion(membership(), usage(8, within=6), D0)
-    one_left = occasion(membership(), usage(8, within=7), D0)
+    two_left = occasion(membership(), usage(8, within=6), TOLD)
+    one_left = occasion(membership(), usage(8, within=7), TOLD)
     assert two_left is not None and one_left is not None
     assert (two_left.kind, two_left.left, one_left.left) == (LOW, 2, 1)
-    # The day of the sixth training both times: told once, not again when one is left.
-    assert two_left.on == one_left.on == day(5)
+    # One occasion: told when two are left and not again when one is left.
+    assert two_left.key == one_left.key == "low_8"
+    assert two_left.on == one_left.on == day(5)  # the day of the sixth training
 
 
 def test_used_up_is_another_occasion_and_trainings_over_do_not_move_it() -> None:
-    spent = occasion(membership(), usage(8, within=8), D0)
-    over = occasion(membership(), usage(8, within=8, over=3), D0)
+    spent = occasion(membership(), usage(8, within=8), day(8))
+    over = occasion(membership(), usage(8, within=8, over=3), day(8))
     assert spent is not None and over is not None
     assert (spent.kind, spent.left, spent.on) == (USED_UP, 0, day(7))
-    assert over.on == spent.on
+    assert over.key == spent.key == "used_up_8" != "low_8"
+
+
+def test_the_key_has_no_day_a_late_sheet_could_move_but_the_number_re_arms_it() -> None:
+    told = occasion(membership(), usage(4, within=4), day(4))
+    # A forgotten earlier sheet is saved: the day the last training was used moves.
+    late = Usage(4, 0, tuple(Taken(visit(n), over=n > 2) for n in (-1, 0, 1, 2, 3)))
+    again = occasion(membership(), late, day(4))
+    assert told is not None and again is not None
+    assert told.on != again.on and told.key == again.key
+    raised = occasion(membership(), usage(6, within=4), day(4))
+    assert raised is not None and raised.key == "low_6"
+
+
+def test_only_fresh_news_is_told() -> None:
+    low = usage(8, within=6)  # the sixth training was on day 5
+    assert occasion(membership(), low, day(5 + FRESH_DAYS)) is not None
+    assert occasion(membership(), low, day(5 + FRESH_DAYS + 1)) is None
+    spent = usage(8, within=8)
+    assert occasion(membership(), spent, day(7 + FRESH_DAYS + 1)) is None
 
 
 def test_occasion_with_trainings_used_before() -> None:
     found = occasion(membership(), usage(8, before=5, within=1), D0)
     assert found is not None and (found.kind, found.left, found.on) == (LOW, 2, day(0))
-    # Everything was used before the count started: the first day of the membership.
-    found = occasion(membership(), Usage(8, 8), D0)
-    assert found is not None and (found.kind, found.on) == (USED_UP, day(-10))
+    # "Used before" had done it already: the first training charged is the news, so a
+    # pass for two trainings first used a week after it was issued is still told.
+    found = occasion(membership(), usage(2, within=1), day(1))
+    assert found is not None and (found.kind, found.left, found.on) == (LOW, 1, day(0))
+    found = occasion(membership(), usage(8, before=7, within=1), day(1))
+    assert found is not None and (found.kind, found.on) == (USED_UP, day(0))
+    # Nothing charged at all: the first day of the membership, if that is still fresh.
+    start = day(-10)
+    found = occasion(membership(), Usage(8, 8), start)
+    assert found is not None and (found.kind, found.on) == (USED_UP, start)
+    assert occasion(membership(), Usage(8, 8), D0) is None
 
 
 @pytest.mark.parametrize(

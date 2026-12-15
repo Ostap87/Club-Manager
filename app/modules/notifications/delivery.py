@@ -53,7 +53,7 @@ from app.modules.notifications.models import (
     RuleKind,
 )
 from app.modules.notifications.outgoing import config_for
-from app.modules.notifications.rules import KIND_RESOURCES, Item, due_items
+from app.modules.notifications.rules import KIND_RESOURCES, Item, Memo, due_items
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 
@@ -344,6 +344,7 @@ def daily_scan(
     ).all()
     cache: dict[str, bool] = {}
     zones: dict[str, str] = {}
+    memo: Memo = {}  # what the rules of this scan share (rules.due_items)
     cap = (settings or get_notify_settings()).cabinet_daily_cap
     n = 0
     for rule in rules:
@@ -359,11 +360,13 @@ def daily_scan(
         try:
             if clubs.club_problem(session, rule.member_club_id) is not None:
                 continue  # its member club is deleted or switched off: silent until it is back
-            n += queue_items(
-                session, rule, due_items(session, rule, today), recipients_for(session, rule)
-            )
+            # Worked out once: the staff and the cabinets are told about the same items.
+            due = due_items(session, rule, today, memo)
+            n += queue_items(session, rule, due, recipients_for(session, rule))
             if rule.to_cabinets and rule_owner_ok(session, rule):
-                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=zone.key)
+                n += cabinet.queue_rule(
+                    session, rule, today, cap=cap, timezone=zone.key, due=due
+                )
             session.commit()
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()

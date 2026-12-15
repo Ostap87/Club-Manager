@@ -20,7 +20,8 @@
   </div>
   <div>
     <label class="label" for="ms-start">{{ _("membership.field.start_date") }}</label>
-    <input class="input tabular-nums" id="ms-start" type="date" name="start_date" value="{{ v.get('start_date') or (m.start_date.isoformat() if m else '') }}" required>
+    <input class="input tabular-nums" id="ms-start" type="date" name="start_date" value="{{ v.get('start_date') or (m.start_date.isoformat() if m else '') }}" required{% if v.get("used_up") %} aria-describedby="ms-start-hint"{% endif %}>
+    {% if v.get("used_up") %}<p class="field-hint" id="ms-start-hint">{{ _("membership.form.start_used_up") }}</p>{% endif %}
     {{ field_error(errors, "start_date") }}
   </div>
   <div>

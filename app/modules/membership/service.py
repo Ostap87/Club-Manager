@@ -203,6 +203,7 @@ class MembershipService:
         self.repo = MembershipRepository(session, ctx)
         self.payments = PaymentRepository(session, ctx)
         self.plans = PlanService(session, ctx)
+        self.member_clubs = MemberClubService(session, ctx)
 
     # ---- lookups ------------------------------------------------------------------------
 
@@ -237,7 +238,7 @@ class MembershipService:
         return list(self.repo.list(stmt.order_by(Membership.end_date.desc())))
 
     def clubs(self) -> Sequence[MemberClub]:
-        return MemberClubService(self.session, self.ctx).visible()
+        return self.member_clubs.visible()
 
     def rows(
         self,
@@ -283,21 +284,29 @@ class MembershipService:
     def renew_defaults(self, m: Membership, today: date | None = None) -> dict[str, Any]:
         """What the form of the next membership starts with: the plan's price and, the
         field being left empty, the plan's number of trainings with nothing used. It
-        follows the old one; a membership whose trainings are used up before its last
-        day is followed from today, so that the next trainings are taken from the new
-        one."""
+        follows the old one. A membership whose trainings are used up before its last
+        day is followed from the first training over its limit (clubs take the excess
+        off the next one: starting there, the new membership is charged with it), or
+        from today when there was none. ``used_up`` in the answer tells the form to say
+        so."""
         plan = m.plan
         start = m.end_date + timedelta(days=1)
         today = today or date.today()
         usage = self.usage([m]).get(m.id)
-        if usage is not None and usage.spent and m.start_date <= today < start:
-            start = today
+        early = False
+        if usage is not None and usage.spent:
+            over = [x.visit.on for x in usage.taken if x.over]
+            if over:
+                start, early = min(over), True
+            elif m.start_date <= today < start:
+                start, early = today, True
         return {
             "athlete_id": m.athlete_id,
             "plan_id": plan.id,
             "start_date": start.isoformat(),
             "end_date": domain.period_end(start, plan.duration_months).isoformat(),
             "price": str(plan.price),
+            "used_up": early,
         }
 
     def clean(self, raw: Mapping[str, Any], existing: Membership | None) -> dict[str, Any]:

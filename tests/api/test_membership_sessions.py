@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from alembic import command
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_core import core_schema
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,26 +22,83 @@ from app.core import migrate
 from app.core.audit.service import bind_actor
 from app.core.context import Actor, ClubContext
 from app.core.i18n import get_translator
-from app.core.models import Role
+from app.core.models import Club, Role, User
 from app.core.rbac.service import PermissionService
+from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.flags import athlete_flags
+from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.attendance.seed import seed as seed_attendance
+from app.modules.attendance.service import present_visits
+from app.modules.membership import trainings
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.models import Membership, MembershipPlan
 from app.modules.membership.seed import seed as seed_membership
-from app.modules.membership.trainings import usage_of
+from app.modules.membership.trainings import Counted, allocate, has_sessions, usage_of
+from app.modules.notifications import cabinet, delivery
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import athlete, club, disable_module, enable_widgets, set_level
-from tests.api.test_cabinet_reminders import _family, _mine, _rule, _scan
+from tests.api.test_cabinet_reminders import _family, _mine, _now, _rule, _settings
 from tests.api.test_portal import _athlete as portal_athlete
-from tests.api.test_portal import _born, _invite, _join
+from tests.api.test_portal import _born, _invite, _join, _link
 from tests.conftest import Seed, make_settings
 
+API = "/api/v1/membership"
+# The day of the test, and a membership term around it. Set for every test by ``clock``:
+# the application is held to the same day, so nothing depends on when the file was
+# imported or on midnight passing while a test runs.
 TODAY = date.today()
 START = TODAY - timedelta(days=20)
 END = TODAY + timedelta(days=20)
-API = "/api/v1/membership"
+
+
+class _AnyDate(type):
+    """Lets the stand-in below pass for ``date`` wherever a patched module checks types."""
+
+    def __instancecheck__(cls, obj: object) -> bool:
+        return isinstance(obj, date)
+
+    def __subclasscheck__(cls, sub: type) -> bool:
+        return issubclass(sub, date)
+
+
+def _set_clock(monkeypatch: pytest.MonkeyPatch, day: date) -> None:
+    """Make ``day`` today for the application: ``date`` of every application module
+    becomes a stand-in whose ``today()`` is that day (and which otherwise makes and
+    recognises ordinary dates)."""
+
+    class Fixed(date, metaclass=_AnyDate):
+        def __new__(cls, *args: Any, **kwargs: Any) -> date:  # type: ignore[misc]
+            return date(*args, **kwargs)
+
+        @classmethod
+        def today(cls) -> date:
+            return day
+
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> Any:
+            return core_schema.date_schema()  # a route declared late sees a plain date
+
+    for name, module in list(sys.modules.items()):
+        found = vars(module).get("date") if name.startswith("app.") else None
+        if isinstance(found, type) and issubclass(found, date):
+            monkeypatch.setattr(module, "date", Fixed)
+
+
+@pytest.fixture(autouse=True)
+def clock(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> date:
+    global TODAY, START, END
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app")  # every module of the application is imported
+    TODAY = date.today()
+    START, END = TODAY - timedelta(days=20), TODAY + timedelta(days=20)
+    _set_clock(monkeypatch, TODAY)
+    return TODAY
+
+
+def _scan(db: Session) -> int:
+    """One look at the reminder rules at ten in the morning of the test's day."""
+    return delivery.daily_scan(db, "Europe/Kyiv", _now(day=TODAY), settings=_settings())
 
 
 def _plan(client: TestClient, sessions: int | None = 8, name: str = "8 тренувань") -> str:
@@ -305,15 +365,19 @@ def test_two_overlapping_memberships_and_one_by_time(admin_client: TestClient) -
     _attend(admin_client, home, a1, 2, first=2)
     assert _numbers(admin_client, late) == (2, 2, 0, 0)  # then the next one
     _train(admin_client, home, {a1: "present"}, back=1)
-    assert _numbers(admin_client, early) == (2, 2, 0, 1)  # nobody has room: over the limit
-    assert _numbers(admin_client, late) == (2, 2, 0, 0)
+    # Nobody has room: over the limit of the one that ends later (the current one).
+    assert _numbers(admin_client, early) == (2, 2, 0, 0)
+    assert _numbers(admin_client, late) == (2, 2, 0, 1)
     assert _numbers(admin_client, by_time["id"]) == (None, None, None, None)
     assert _get(admin_client, by_time["id"])["status"] == "active"
+    # The current membership is the row of the list: the excess is seen there.
+    assert "Понад абонемент: 1 тренування" in _text(admin_client.get("/membership?tab=all").text)
 
     # A deleted membership takes no trainings: they go to the one that is left.
     assert admin_client.delete(f"{API}/{early}").status_code == 204
     assert _numbers(admin_client, late) == (2, 2, 0, 3)
-    assert admin_client.post(f"{API}/{early}/restore").json()["sessions_over"] == 1
+    assert admin_client.post(f"{API}/{early}/restore").json()["sessions_over"] == 0
+    assert _numbers(admin_client, late) == (2, 2, 0, 1)
 
 
 # ---- criterion 8: used before, and the number against what is used --------------------------
@@ -464,12 +528,29 @@ def test_renew_takes_the_plans_number_with_nothing_used(admin_client: TestClient
     assert (new["sessions_total"], new["sessions_before"], new["sessions_used"]) == (3, 0, 0)
     assert new["frozen"] is False
 
-    # Used up before its last day: the next one is offered from today, so that the
-    # trainings to come are taken from it.
-    _attend(admin_client, home, a1, 4)
+    hint = "новий починається з першого тренування понад абонемент"
+    assert hint not in page.text
+
+    # Used up before its last day, nothing over the limit: the next one is offered from
+    # today, so that the trainings to come are taken from it. The form says why.
+    _attend(admin_client, home, a1, 4, first=3)
     assert _get(admin_client, old["id"])["status"] == "used_up"
     page = admin_client.get("/membership/new", params={"renew": old["id"]})
     assert f'name="start_date" value="{TODAY.isoformat()}"' in page.text
+    assert hint in page.text
+    # With trainings over the limit: from the first of them (clubs take the excess off
+    # the next membership).
+    _attend(admin_client, home, a1, 2, first=1)
+    assert _numbers(admin_client, old["id"]) == (5, 5, 0, 2)
+    first_over = (TODAY - timedelta(days=2)).isoformat()
+    page = admin_client.get("/membership/new", params={"renew": old["id"]})
+    assert f'name="start_date" value="{first_over}"' in page.text and hint in page.text
+    # Saved like that, the next membership is charged with the excess.
+    form |= {"start_date": first_over, "csrf_token": token.group(1)}
+    r = admin_client.post("/membership/new", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert _numbers(admin_client, old["id"]) == (5, 5, 0, 0)
+    assert _numbers(admin_client, r.headers["location"].rsplit("/", 1)[-1]) == (3, 2, 1, 0)
 
 
 # ---- criterion 18, as far as markup shows it ------------------------------------------------
@@ -734,6 +815,12 @@ def _mark(db: Session, seed: Seed, member_club: str, athlete_id: str, back: int)
     db.commit()
 
 
+def _current(db: Session, athlete_id: str) -> str:
+    found = db.scalar(select(Membership.id).where(Membership.athlete_id == athlete_id))
+    assert found is not None
+    return str(found)
+
+
 def test_reminder_when_two_are_left_and_when_used_up(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
@@ -747,9 +834,9 @@ def test_reminder_when_two_are_left_and_when_used_up(
     # trainings are told once all the same, not once per rule.
     _rule(db, seed, user_ids=[seed.admin.id], days_before=1, name="Rule 2")
 
-    _mark(db, seed, hall, first, 5)
+    _mark(db, seed, hall, first, 3)
     assert _scan(db) == 0  # three left, twenty days to go: nothing to tell
-    _mark(db, seed, hall, first, 4)
+    _mark(db, seed, hall, first, 2)
     assert _scan(db) == 2  # the administrator and the parent, about the first child only
     staff, mine = _mine(db, seed.admin), _mine(db, user)
     assert [d.title for d in staff] == ["🎫 В абонементі закінчуються тренування: Перша Оля"]
@@ -760,19 +847,31 @@ def test_reminder_when_two_are_left_and_when_used_up(
     assert mine[0].link == "/my"
     # Once: neither a second look nor the next training ("one left") repeats it.
     assert _scan(db) == 0
-    _mark(db, seed, hall, first, 3)
+    _mark(db, seed, hall, first, 1)
     assert _scan(db) == 0
 
     # Used up is told once as well, and going over the limit adds nothing.
-    _mark(db, seed, hall, first, 2)
+    _mark(db, seed, hall, first, 0)
     assert _scan(db) == 2
     assert _mine(db, seed.admin)[-1].title == "🎫 Абонемент вичерпано: Перша Оля"
     assert _mine(db, seed.admin)[-1].body == "4 тренування: усі тренування використано"
     assert _mine(db, user)[-1].title == "Оля: 🎫 Абонемент вичерпано"
     assert "усі тренування використано" in _mine(db, user)[-1].body
-    _mark(db, seed, hall, first, 1)
+    _mark(db, seed, hall, first, 0)
     assert _scan(db) == 0
     assert len(db.scalars(select(Delivery)).all()) == 4
+
+    # A sheet somebody forgot is saved later: the day the last training was used moves
+    # back, a mark is over the limit now, and nobody is told a second time.
+    _mark(db, seed, hall, first, 6)
+    assert _numbers(admin_client, _current(db, first)) == (4, 4, 0, 2)
+    assert _scan(db) == 0
+    # The number is raised: the membership can run low again, and that is news.
+    r = admin_client.patch(f"{API}/{_current(db, first)}", json={"sessions_total": 8})
+    assert r.status_code == 200 and r.json()["sessions_left"] == 2
+    assert _scan(db) == 2
+    assert _mine(db, user)[-1].body == "Абонемент «4 тренування»: залишилось 2 тренування"
+    assert _scan(db) == 0
 
 
 def test_used_up_membership_is_not_also_reported_by_its_date(
@@ -884,3 +983,464 @@ def test_migration_copies_the_plans_number(tmp_path: Path) -> None:
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
     # The plan's number, nothing used before; a deleted one too (it may be restored).
     assert rows == {"M8": (8, 0), "MT": (None, 0), "MD": (8, 0)}
+
+
+# ---- follow-up of the review ---------------------------------------------------------------------
+
+
+def test_the_application_and_the_test_share_one_day(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock of this file: midnight passing changes the answers of the application
+    only when the test says so."""
+    home = club(admin_client, "Дім")
+    m = _membership(
+        admin_client,
+        athlete(admin_client, "Північ", home),
+        _plan(admin_client, None, "Місячний"),
+        end_date=TODAY.isoformat(),
+    )["id"]
+    tomorrow = TODAY + timedelta(days=1)
+    sheet = {"member_club_id": home, "held_on": tomorrow.isoformat(), "marks": []}
+    assert _get(admin_client, m)["status"] == "expiring"  # its last day is today
+    assert admin_client.post("/api/v1/attendance/sessions", json=sheet).status_code == 422
+    _set_clock(monkeypatch, tomorrow)
+    assert _get(admin_client, m)["status"] == "expired"
+    assert admin_client.post("/api/v1/attendance/sessions", json=sheet).status_code == 201
+
+
+def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None:
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Пробний", home)
+    enable_widgets(admin_client, "membership_overview")
+    m = _membership(admin_client, a1, _plan(admin_client, 2, "2 тренування"))["id"]
+
+    def expiring() -> list[str]:
+        return [x["id"] for x in admin_client.get(API, params={"tab": "expiring"}).json()]
+
+    def widget() -> str:
+        row = re.search(
+            r'href="/membership\?tab=expiring".*?</a>', admin_client.get("/").text, re.S
+        )
+        assert row
+        return re.findall(r"tabular-nums\">(\d+)<", row.group(0))[0]
+
+    # Issued today for two trainings: active, in no "expiring" list, no chip, no amber.
+    assert _get(admin_client, m)["status"] == "active"
+    assert expiring() == [] and widget() == "0" and _chips(admin_client, home) == {}
+    assert "font-semibold text-amber-700" not in admin_client.get("/membership").text
+    # Once somebody trained on it, one left is "expiring" everywhere.
+    _train(admin_client, home, {a1: "present"}, back=1)
+    assert _get(admin_client, m)["status"] == "expiring"
+    assert expiring() == [m] and widget() == "1"
+    assert list(_chips(admin_client, home)) == ["Залишилось 1 тренування"]
+    assert "font-semibold text-amber-700" in admin_client.get("/membership").text
+
+
+def test_old_news_is_not_told_to_whoever_appears_later(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    hall = club(admin_client, "Зал")
+    plan = _plan(admin_client, 2, "2 тренування")
+    stale = portal_athlete(admin_client, "Давній", _born(10))
+    fresh = portal_athlete(admin_client, "Свіжий", _born(11))
+    _membership(admin_client, stale, plan)
+    _membership(admin_client, fresh, plan)
+    for back in (13, 12):  # used up twelve days ago
+        _mark(db, seed, hall, stale, back)
+    assert _get(admin_client, _current(db, stale))["status"] == "used_up"
+
+    # A new rule, a new address on it, the cabinets switch, a parent's new account:
+    # nobody is told what happened twelve days ago.
+    rule = _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)
+    assert _scan(db) == 0
+    rule.emails = ["late@example.com"]
+    db.commit()
+    assert _scan(db) == 0
+    rule.to_cabinets = True
+    db.commit()
+    parent = _join(app, _invite(admin_client, stale, "parent")["url"], "lateparent")
+    assert "Вичерпаний" in parent.get("/my").text  # the cabinet itself shows it
+    assert _scan(db) == 0
+    assert cabinet.reach_today(db, rule, TODAY) == 0  # "Сьогодні отримають: 0"
+    assert db.scalars(select(Delivery)).all() == []
+
+    # A pass first used a while after it was issued, yesterday: that is news, and the
+    # form's "today N will get it" counts exactly the account that will.
+    _link(admin_client, fresh, user_id=_user_id(db, "lateparent"), relation="parent")
+    _mark(db, seed, hall, fresh, 1)
+    assert cabinet.reach_today(db, rule, TODAY) == 1
+    assert _scan(db) == 3  # the administrator, the address, the parent
+    told = db.scalars(select(Delivery)).all()
+    assert {d.athlete_id for d in told if d.athlete_id} == {fresh}
+    assert all("Свіжий" in d.title or d.athlete_id == fresh for d in told)
+    # Three days later it is old news too.
+    db.execute(Delivery.__table__.delete())
+    db.commit()
+    later = _now(day=TODAY + timedelta(days=trainings.FRESH_DAYS))
+    assert delivery.daily_scan(db, "Europe/Kyiv", later, settings=_settings()) == 0
+
+
+def _user_id(db: Session, username: str) -> str:
+    found = db.scalar(select(User.id).where(User.username == username))
+    assert found is not None
+    return str(found)
+
+
+# ---- what a count reads --------------------------------------------------------------------------
+
+
+class _Asked:
+    """Stands in for ``athlete.training_visits`` and remembers what was asked for."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.calls: list[tuple[set[str], date, date]] = []
+        real = trainings.training_visits
+
+        def visits(
+            session: Session, club_id: str, ids: list[str], first: date, last: date
+        ) -> list[TrainingVisit] | None:
+            self.calls.append((set(ids), first, last))
+            return real(session, club_id, ids, first, last)
+
+        monkeypatch.setattr(trainings, "training_visits", visits)
+
+
+def _whole_history(db: Session, club_id: str, membership_id: str) -> tuple[int, int]:
+    """(within the number, over it) for a membership, counted the long way: every
+    membership of the athlete against every mark the athlete ever had."""
+    asked = db.get(Membership, membership_id)
+    assert asked is not None
+    rows = db.scalars(
+        select(Membership).where(
+            Membership.athlete_id == asked.athlete_id,
+            Membership.deleted_at.is_(None),
+            Membership.sessions_total.is_not(None),
+        )
+    ).all()
+    pool = [
+        Counted(
+            m.id, m.start_date, m.end_date, m.sessions_total or 0, m.sessions_before, m.created_at
+        )
+        for m in rows
+    ]
+    marks = present_visits(db, club_id, [asked.athlete_id], date(2000, 1, 1), date(2100, 1, 1))
+    taken = allocate(pool, marks)[membership_id]
+    return sum(1 for x in taken if not x.over), sum(1 for x in taken if x.over)
+
+
+def test_a_count_reads_only_the_days_that_matter(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client)
+    regular = athlete(admin_client, "Постійний", home)
+    gone = athlete(admin_client, "Зниклий", home)
+    years_ago = TODAY - timedelta(days=3 * 365)
+
+    def issue(athlete_id: str, start: date, days: int, **extra: Any) -> str:
+        end = (start + timedelta(days=days)).isoformat()
+        return str(
+            _membership(
+                admin_client, athlete_id, plan, start_date=start.isoformat(), end_date=end, **extra
+            )["id"]
+        )
+
+    old = issue(regular, years_ago, 30, sessions_total=2)
+    current = issue(regular, START, 40)
+    last_of_gone = issue(gone, years_ago + timedelta(days=200), 30)
+    for back in (3 * 365 - 1, 3 * 365 - 2, 3 * 365 - 3, 2, 1):
+        _train(admin_client, home, {regular: "present"}, back)
+    _train(admin_client, home, {gone: "present"}, 3 * 365 - 201)
+
+    # One membership asked about: the attendance of its own term, not of three years.
+    asked = _Asked(monkeypatch)
+    assert _numbers(admin_client, current) == (8, 2, 6, 0)
+    assert asked.calls == [({regular}, START, START + timedelta(days=40))]
+    # The old one, asked about itself, reads its own month.
+    asked.calls.clear()
+    assert _numbers(admin_client, old) == (2, 2, 0, 1)
+    assert asked.calls == [({regular}, years_ago, years_ago + timedelta(days=30))]
+
+    # A membership that overlaps the one asked about is read with it, and so is one that
+    # only overlaps that one: they may share trainings.
+    bridge = issue(regular, START - timedelta(days=10), 15, sessions_total=1)
+    before = issue(regular, START - timedelta(days=40), 32, sessions_total=1)
+    _train(admin_client, home, {regular: "present"}, 35)
+    _train(admin_client, home, {regular: "present"}, 25)
+    asked.calls.clear()
+    assert _numbers(admin_client, current) == (8, 2, 6, 0)
+    assert asked.calls == [({regular}, START - timedelta(days=40), START + timedelta(days=40))]
+
+    # A page of memberships: an athlete whose last membership is years old is read for
+    # those days only, and does not make everybody else's years be read.
+    asked.calls.clear()
+    listed = {x["id"]: x for x in admin_client.get(API, params={"tab": "all"}).json()}
+    assert set(listed) == {current, last_of_gone}
+    first, last = years_ago + timedelta(days=200), years_ago + timedelta(days=230)
+    assert sorted(asked.calls, key=lambda c: c[1]) == [
+        ({gone}, first, last),
+        ({regular}, START - timedelta(days=40), START + timedelta(days=40)),
+    ]
+    # And the numbers are those of the whole history.
+    for mid in (old, current, bridge, before, last_of_gone):
+        got = _get(admin_client, mid)
+        within = got["sessions_used"] - got["sessions_before"]
+        assert (within, got["sessions_over"]) == _whole_history(db, seed.club.id, mid), mid
+    assert (listed[current]["sessions_used"], listed[last_of_gone]["sessions_used"]) == (2, 1)
+
+
+def test_reminder_rules_of_one_scan_share_the_count(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _parent, first, _second, user = _family(app, admin_client, db)
+    hall = club(admin_client, "Зал")
+    _membership(admin_client, first, _plan(admin_client, 2, "2 тренування"))
+    _mark(db, seed, hall, first, 1)
+    for days in (7, 3, 1):  # three rules of the kind, all for the cabinets too
+        _rule(db, seed, user_ids=[seed.admin.id], days_before=days, name=f"Rule {days}")
+    asked = _Asked(monkeypatch)
+    assert _scan(db) == 2  # told once, to the administrator and to the parent
+    assert len(asked.calls) == 1  # counted once for the three rules and their cabinets
+    assert [d.kind for d in _mine(db, user)] == ["my.membership_expiring"]
+    # A rule for other athletes counts for itself.
+    _rule(db, seed, user_ids=[seed.admin.id], member_club_id=hall, name="Hall only")
+    asked.calls.clear()
+    assert _scan(db) == 0
+    assert len(asked.calls) == 1  # the three share it again; the hall's rule has nobody
+
+
+# ---- the list of used trainings and switched-off member clubs --------------------------------
+
+
+def test_trainings_of_a_switched_off_member_club_keep_their_link(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    closed = club(admin_client, "Закритий", [seed.coach.id])
+    other = club(admin_client, "Чужий")
+    a1 = athlete(admin_client, "Мандрівник", closed)
+    m = _membership(admin_client, a1, _plan(admin_client))["id"]
+    mine = _train(admin_client, closed, {a1: "present"}, back=2)
+    admin_client.patch(f"/api/v1/athletes/{a1}", json={"member_club": other})
+    foreign = _train(admin_client, other, {a1: "present"}, back=1)
+    admin_client.patch(f"/api/v1/athletes/{a1}", json={"member_club": closed})
+    for row in db.scalars(select(MemberClub).where(MemberClub.id.in_([closed, other]))):
+        row.is_active = False
+    db.commit()
+
+    # The administrator: every training with its label and link, switched off or not.
+    page = admin_client.get(f"/membership/{m}").text
+    for sid, label in ((mine, "Закритий"), (foreign, "Чужий")):
+        assert f'href="/attendance/sessions/{sid}"' in page and label in page
+        assert admin_client.get(f"/attendance/sessions/{sid}").status_code == 200
+    # The coach: the trainings of the coach's own member clubs, the others by date only.
+    set_level(admin_client, seed, "membership", "read")
+    set_level(admin_client, seed, "attendance", "read")
+    page = coach_client.get(f"/membership/{m}").text
+    assert f'href="/attendance/sessions/{mine}"' in page and "Закритий" in page
+    assert coach_client.get(f"/attendance/sessions/{mine}").status_code == 200
+    assert f"/attendance/sessions/{foreign}" not in page and "Чужий" not in page
+    assert (TODAY - timedelta(days=1)).strftime("%d.%m.%Y") in page
+
+
+# ---- cases the review asked for --------------------------------------------------------------
+
+
+def test_two_valid_memberships_make_one_chip(admin_client: TestClient) -> None:
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Подвійний", home)
+    _membership(admin_client, a1, _plan(admin_client, 3, "Перший"), end_date=TODAY.isoformat())
+    _membership(admin_client, a1, _plan(admin_client, 3, "Другий"))
+    _attend(admin_client, home, a1, 2, first=2)
+    assert _chips(admin_client, home) == {}  # one left on the first, three on the second
+    _attend(admin_client, home, a1, 2, first=4)
+    # Both together: six trainings, four used, two left.
+    assert _chips(admin_client, home) == {"Залишилось 2 тренування": "amber|Використано 4 з 6."}
+    _train(admin_client, home, {a1: "present"}, back=1)
+    _train(admin_client, home, {a1: "present"}, back=0)
+    assert _chips(admin_client, home) == {
+        "Абонемент вичерпано": "red|Використано 6 з 6. Наступне тренування буде понад абонемент."
+    }
+    _train(admin_client, home, {a1: "present"}, back=0, hour="20:00")
+    assert _chips(admin_client, home) == {"Понад абонемент": "red|Використано 7 з 6."}
+    # The chip is about the day: yesterday's sheet has no visit over the limit.
+    assert list(_chips(admin_client, home, back=1)) == ["Абонемент вичерпано"]
+    # Tomorrow only the second membership is valid: the chip speaks of it alone.
+    assert _chips(admin_client, home, back=-1) == {
+        "Абонемент вичерпано": "red|Використано 3 з 3. Наступне тренування буде понад абонемент."
+    }
+
+
+def test_two_trainings_of_one_day_the_later_one_is_over_the_limit(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Двічі на день", home)
+    m = _membership(admin_client, a1, _plan(admin_client, 2, "2 тренування"))["id"]
+    # The evening sheet is saved first, the morning one after it.
+    evening = _train(admin_client, home, {a1: "present"}, back=1, hour="19:00")
+    morning = _train(admin_client, home, {a1: "present"}, back=1, hour="08:00")
+    assert morning != evening
+    _train(admin_client, home, {a1: "present"}, back=3)
+    row = db.get(Membership, m)
+    assert row is not None
+    taken = usage_of(db, seed.club.id, [row])[m].taken
+    assert [(x.visit.training_id, x.over) for x in taken][1:] == [(morning, False), (evening, True)]
+    page = admin_client.get(f"/membership/{m}").text
+    start = page.index("data-sessions-list")
+    rows = re.findall(r"<li[^>]*>(.*?)</li>", page[start : page.index("</details>", start)], re.S)
+    marked = [("понад абонемент" in r, "19:00" in r, "08:00" in r) for r in rows]
+    assert marked == [(False, False, False), (False, False, True), (True, True, False)]
+    # Both sheets of that day carry the chip: it is about the day, not about one sheet.
+    for sid in (morning, evening):
+        sheet = admin_client.get("/attendance", params={"session": sid})
+        assert sheet.status_code == 200 and "Понад абонемент" in sheet.text
+
+
+def test_a_frozen_membership_still_counts_its_trainings(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Заморожений", home)
+    m = _membership(admin_client, a1, _plan(admin_client, 3, "3 тренування"), frozen=True)["id"]
+    _attend(admin_client, home, a1, 2)
+    # The flag has no dates: it excludes nothing, the state stays "frozen".
+    assert _numbers(admin_client, m) == (3, 2, 1, 0)
+    assert _get(admin_client, m)["status"] == "frozen"
+    assert list(_chips(admin_client, home)) == ["Залишилось 1 тренування"]
+    _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)
+    assert _scan(db) == 0  # a frozen membership is not announced
+    _train(admin_client, home, {a1: "present"}, back=0)
+    assert _get(admin_client, m)["status"] == "used_up"  # used up wins over frozen
+    _train(admin_client, home, {a1: "present"}, back=0, hour="20:00")
+    assert _numbers(admin_client, m) == (3, 3, 0, 1)
+    assert _scan(db) == 0
+
+
+def test_approval_is_refused_when_the_count_changed_meanwhile(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім", [seed.coach.id])
+    a1 = athlete(admin_client, "Поки чекали", home)
+    m = _membership(admin_client, a1, _plan(admin_client))["id"]
+    _attend(admin_client, home, a1, 3, first=3)
+    set_level(admin_client, seed, "membership", "propose")
+    r = coach_client.patch(f"{API}/{m}", json={"sessions_total": 4})
+    assert r.status_code == 202, r.text
+    change = r.json()["change_id"]
+    # Two more trainings before the administrator looks: five are used, four is too few.
+    _attend(admin_client, home, a1, 2, first=1)
+    r = admin_client.post(f"/api/v1/changes/{change}/approve", json={"note": ""})
+    assert r.status_code == 422, r.text
+    assert "membership.error.sessions_below_used" in r.text
+    assert _numbers(admin_client, m) == (8, 5, 3, 0)
+    assert admin_client.get(f"/api/v1/changes/{change}").json()["status"] == "pending"
+    # One mark corrected away: now it fits, and the same request can be approved.
+    _train(admin_client, home, {a1: "absent"}, back=1)
+    r = admin_client.post(f"/api/v1/changes/{change}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    assert _numbers(admin_client, m) == (4, 4, 0, 0)
+
+
+def test_more_than_five_hundred_athletes(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client, 3, "3 тренування")
+    cid, many = seed.club.id, 520
+    athletes = [
+        Athlete(
+            club_id=cid,
+            member_club_id=home,
+            first_name="Тест",
+            last_name=f"Багато{i:03d}",
+            birth_date=date(2000, 1, 1),
+            sort_name=f"багато{i:03d}",
+        )
+        for i in range(many)
+    ]
+    db.add_all(athletes)
+    db.flush()
+    memberships = [
+        Membership(
+            club_id=cid,
+            athlete_id=a.id,
+            plan_id=plan,
+            start_date=START,
+            end_date=END,
+            price=900,
+            sessions_total=3,
+            sessions_before=1,
+        )
+        for a in athletes
+    ]
+    db.add_all(memberships)
+    training = AttendanceSession(club_id=cid, member_club_id=home, held_on=TODAY)
+    training.marks = [AttendanceMark(club_id=cid, athlete_id=a.id) for a in athletes]
+    db.add(training)
+    db.commit()
+
+    usage = usage_of(db, cid, memberships)
+    assert len(usage) == many and {(u.used, u.left, u.over) for u in usage.values()} == {(2, 1, 0)}
+    listed = _text(admin_client.get("/membership", params={"tab": "expiring"}).text)
+    assert listed.count("1 з 3") == many
+    actor = Actor(seed.admin.id, "admin", cid, Role.ADMIN)
+    flags = athlete_flags(
+        db,
+        ClubContext(club_id=cid, actor=actor),
+        PermissionService(db, actor),
+        [a.id for a in athletes],
+        get_translator("uk"),
+        TODAY,
+        training=True,
+    )
+    assert len(flags) == many and {f[0].color for f in flags.values()} == {"amber"}
+
+
+def test_another_club_of_the_installation_is_not_counted(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Наш", home)
+    m = _membership(admin_client, a1, _plan(admin_client))["id"]
+    _train(admin_client, home, {a1: "present"}, back=1)
+
+    other = Club(name="Other Club", slug="other-club")
+    db.add(other)
+    db.flush()
+    assert not has_sessions(db, other.id) and has_sessions(db, seed.club.id)
+    hall = MemberClub(club_id=other.id, name="Their hall")
+    theirs = Athlete(
+        club_id=other.id, first_name="Their", last_name="Athlete", birth_date=date(2000, 1, 1)
+    )
+    their_plan = MembershipPlan(club_id=other.id, name="Their 2", price=1, sessions_count=2)
+    db.add_all([hall, theirs, their_plan])
+    db.flush()
+    term = {"start_date": START, "end_date": END, "price": 1}
+    their_m = Membership(
+        club_id=other.id, athlete_id=theirs.id, plan_id=their_plan.id, sessions_total=2, **term
+    )
+    # Rows that should not exist, as a careless import could leave them: the other
+    # club's training marks our athlete, and it holds a membership in our athlete's name.
+    stray = Membership(
+        club_id=other.id, athlete_id=a1, plan_id=their_plan.id, sessions_total=1, **term
+    )
+    training = AttendanceSession(club_id=other.id, member_club_id=hall.id, held_on=TODAY)
+    training.marks = [
+        AttendanceMark(club_id=other.id, athlete_id=theirs.id),
+        AttendanceMark(club_id=other.id, athlete_id=a1),
+    ]
+    db.add_all([their_m, stray, training])
+    db.commit()
+
+    # Ours: one training, the one of our club; the stray membership takes nothing of it.
+    assert _numbers(admin_client, m) == (8, 1, 7, 0)
+    ours = db.get(Membership, m)
+    assert ours is not None
+    assert [x.visit.member_club_id for x in usage_of(db, seed.club.id, [ours])[m].taken] == [home]
+    # Theirs: their own training only.
+    got = usage_of(db, other.id, [their_m])[their_m.id]
+    assert (got.used, got.left) == (1, 1)
+    assert [x.visit.member_club_id for x in got.taken] == [hall.id]
+    # Our administrator sees nothing of the other club.
+    assert admin_client.get(f"{API}/{their_m.id}").status_code == 404
+    assert [x["id"] for x in admin_client.get(API, params={"tab": "all"}).json()] == [m]
+    assert has_sessions(db, other.id)

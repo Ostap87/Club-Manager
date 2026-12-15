@@ -215,16 +215,19 @@ def _used_trainings(
     svc: MembershipService, perms: PermissionService, usage: Usage | None
 ) -> list[dict[str, Any]] | None:
     """The single trainings a membership was charged with, for a viewer who may read
-    trainings; None for everybody else (they see the numbers only). A training of a
-    member club the viewer has no access to is listed by its date alone."""
+    trainings; None for everybody else (they see the numbers only). A coach gets the
+    label and the link of the trainings of the coach's member clubs (switched-off ones
+    too: their history stays readable) and the date alone of the others; an
+    administrator gets them all."""
     if usage is None or not usage.counted or not may_read_visits(svc.session, svc.ctx, perms):
         return None
-    clubs = {c.id for c in svc.clubs()}
+    actor = svc.ctx.actor
+    own = None if actor.is_admin else svc.member_clubs.coach_clubs(actor.user_id)
     return [
         {
             "on": x.visit.on,
-            "label": x.visit.label if x.visit.member_club_id in clubs else "",
-            "href": x.visit.href if x.visit.member_club_id in clubs else "",
+            "label": x.visit.label if own is None or x.visit.member_club_id in own else "",
+            "href": x.visit.href if own is None or x.visit.member_club_id in own else "",
             "over": x.over,
         }
         for x in usage.taken

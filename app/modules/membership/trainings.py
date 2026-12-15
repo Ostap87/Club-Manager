@@ -14,7 +14,9 @@ The rules:
   training is taken from the one that ends earlier (then starts earlier, then was issued
   earlier) while it has trainings left, then from the next one valid on that day. A
   training that no membership valid on its day can take is **over the limit** of the
-  earliest-ending one. Such a mark is never refused: it is only shown.
+  latest-ending one valid on that day: after a renewal the old and the new membership
+  overlap, and the excess belongs on the current one. Such a mark is never refused: it
+  is only shown.
 * A membership by time only takes no part in the count: it uses nothing and does not
   shield a counted membership of the same days from being used.
 * The "frozen" flag of a membership has no dates, so it excludes no training from the
@@ -23,11 +25,15 @@ The rules:
 The marks come through ``athlete.training_visits`` (the attendance module answers), so
 this module never imports attendance. With no module recording trainings switched on in
 the club nothing is counted: a membership then shows its number only.
+
+What is read: memberships whose terms do not overlap share no training, so a count
+reads the attendance of the days covered by the memberships asked for and by those that
+overlap them (directly or through a chain of overlaps), not the athlete's whole history.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -39,11 +45,17 @@ from app.core.context import ClubContext
 from app.modules.athletes.extensions import AthleteFlag, TrainingVisit
 from app.modules.athletes.training import training_visits
 from app.modules.membership import domain
-from app.modules.membership.domain import LOW_SESSIONS, Status
+from app.modules.membership.domain import LOW_SESSIONS, Status, running_low
 from app.modules.membership.models import Membership, MembershipPlan
 
-LOW = "low"  # LOW_SESSIONS trainings or fewer are left
+LOW = "low"  # running low: see domain.running_low
 USED_UP = "used_up"
+# A membership that ran low or was used up longer ago than this is no news: it is not
+# told to a recipient who appears later (a new rule, a new address, a parent's account).
+# Three days let a sheet filled in after a weekend still count.
+FRESH_DAYS = 3
+# Athletes whose terms start within this many days of each other are read in one query.
+SPAN_DAYS = 92
 
 
 @dataclass(frozen=True)
@@ -97,7 +109,7 @@ class Usage:
 
     @property
     def low(self) -> bool:
-        return self.counted and 0 < self.left <= LOW_SESSIONS
+        return self.counted and running_low(self.left, self.total)
 
     @property
     def spent(self) -> bool:
@@ -120,7 +132,7 @@ def allocate(
             continue
         taker = next((m for m in valid if room[m.id] > 0), None)
         if taker is None:
-            out[valid[0].id].append(Taken(visit, over=True))
+            out[valid[-1].id].append(Taken(visit, over=True))  # the latest-ending one
         else:
             room[taker.id] -= 1
             out[taker.id].append(Taken(visit))
@@ -161,22 +173,50 @@ def _pool(session: Session, club_id: str, athlete_ids: Sequence[str]) -> dict[st
     return pool
 
 
+def overlapping(pool: Sequence[Counted], asked: Collection[str]) -> list[Counted]:
+    """The memberships of one athlete that can share a training with the ``asked`` ones
+    (by id): those and every one whose term overlaps them, directly or through a chain of
+    overlaps (pure). A membership outside the chain neither takes their trainings nor
+    gives them any."""
+    keep = [m for m in pool if m.id in asked]
+    rest = [m for m in pool if m.id not in asked]
+    grew = bool(keep)
+    while grew and rest:
+        grew = False
+        for m in list(rest):
+            if any(m.start <= k.end and k.start <= m.end for k in keep):
+                keep.append(m)
+                rest.remove(m)
+                grew = True
+    return keep
+
+
 def _visits(
-    session: Session, club_id: str, pool: dict[str, list[Counted]]
+    session: Session, club_id: str, terms: dict[str, list[Counted]]
 ) -> dict[str, list[TrainingVisit]] | None:
-    """The trainings the athletes of ``pool`` attended inside the terms, per athlete.
-    None: nothing is counted in the club."""
-    terms = [m for ms in pool.values() for m in ms]
-    if not terms:
-        return {}
-    found = training_visits(
-        session, club_id, list(pool), min(m.start for m in terms), max(m.end for m in terms)
+    """The trainings each athlete attended inside the athlete's ``terms``, per athlete.
+    None: nothing is counted in the club. Athletes whose terms start close to each other
+    are read together, so one athlete's membership of years ago does not make the query
+    read those years for everybody."""
+    spans = sorted(
+        (min(m.start for m in ms), max(m.end for m in ms), athlete_id)
+        for athlete_id, ms in terms.items()
+        if ms
     )
-    if found is None:
-        return None
+    batches: list[tuple[date, date, list[str]]] = []
+    for start, end, athlete_id in spans:
+        if batches and (start - batches[-1][0]).days <= SPAN_DAYS:
+            first, last, ids = batches[-1]
+            batches[-1] = (first, max(last, end), [*ids, athlete_id])
+        else:
+            batches.append((start, end, [athlete_id]))
     out: dict[str, list[TrainingVisit]] = {}
-    for visit in found:
-        out.setdefault(visit.athlete_id, []).append(visit)
+    for first, last, ids in batches:
+        found = training_visits(session, club_id, ids, first, last)
+        if found is None:
+            return None
+        for visit in found:
+            out.setdefault(visit.athlete_id, []).append(visit)
     return out
 
 
@@ -195,12 +235,15 @@ def usage_of(session: Session, club_id: str, memberships: Iterable[Membership]) 
     for m in asked:
         if m.deleted_at is not None:
             wider[m.athlete_id].append(_counted(m))
-    visits = _visits(session, club_id, wider)
+    ids = {m.id for m in asked}
+    visits = _visits(session, club_id, {a: overlapping(ms, ids) for a, ms in wider.items()})
     if visits is None:
         return {m.id: Usage(m.sessions_total or 0, m.sessions_before, counted=False) for m in asked}
     out: dict[str, Usage] = {}
     shared: dict[str, dict[str, list[Taken]]] = {}
     for m in asked:
+        # The memberships outside the chain get no trainings here (theirs were not
+        # read); nobody asked about them.
         mine = visits.get(m.athlete_id, [])
         if m.deleted_at is not None:
             taken = allocate([*pool.get(m.athlete_id, []), _counted(m)], mine)[m.id]
@@ -256,7 +299,16 @@ def sheet_flags(
         for athlete_id, ms in _pool(session, ctx.club_id, athlete_ids).items()
         if any(m.start <= day <= m.end for m in ms)
     }
-    visits = _visits(session, ctx.club_id, pool) if pool else None
+    if not pool:
+        return {}
+    visits = _visits(
+        session,
+        ctx.club_id,
+        {
+            athlete_id: overlapping(ms, {m.id for m in ms if m.start <= day <= m.end})
+            for athlete_id, ms in pool.items()
+        },
+    )
     if visits is None:
         return {}
     out: dict[str, list[AthleteFlag]] = {}
@@ -281,7 +333,7 @@ def sheet_flags(
                 "red",
                 t.gettext("membership.flag.used_up_title", used=used, total=total),
             )
-        elif left <= LOW_SESSIONS:
+        elif running_low(left, total):
             flag = AthleteFlag(
                 t.ngettext("membership.flag.left", left),
                 "amber",
@@ -302,28 +354,40 @@ class Occasion:
 
     membership_id: str
     kind: str  # LOW | USED_UP
-    on: date  # the day of the training that brought the membership there
     left: int
+    total: int
+    on: date  # the day of the training that brought the membership there
+
+    @property
+    def key(self) -> str:
+        """What makes it one occasion, with the membership: the kind and the number of
+        trainings (a membership whose number was raised can run low again). Not the day:
+        a sheet filled in late moves the day, and that is no reason to tell twice."""
+        return f"{self.kind}_{self.total}"
 
 
 def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None:
     """What there is to tell about the trainings of a membership today, or None: it is by
-    time only, has more than ``LOW_SESSIONS`` trainings left, is frozen or is over by its
-    date (that was told by the date).
+    time only, is not running low, is frozen, is over by its date (that was told by the
+    date), or got there more than ``FRESH_DAYS`` ago.
 
-    ``on`` is the day of the training that took the membership to this state, and it
-    stays the same while further trainings are used: "two or fewer left" is one occasion
-    (told when two are left and not again when one is left), "used up" is another. A
-    reminder keyed by (membership, kind, ``on``) is therefore sent once."""
+    "Running low" is one occasion (told when two are left and not again when one is
+    left), "used up" is another; a reminder keyed by the membership and
+    :attr:`Occasion.key` is sent once. ``on`` only says how fresh the news is: the day of
+    the training that took the membership there, or the first training charged when the
+    trainings used before had done it already."""
     if usage is None or not usage.counted or m.frozen or m.end_date < today:
         return None
-    left = usage.left
-    if left > LOW_SESSIONS:
+    if usage.spent:
+        kind, threshold = USED_UP, usage.total
+    elif usage.low:
+        kind, threshold = LOW, usage.total - LOW_SESSIONS
+    else:
         return None
-    kind = USED_UP if left == 0 else LOW
-    if kind == LOW and usage.used == 0:
-        return None  # a short membership nobody trained on yet is not running out
-    reached = (usage.total if kind == USED_UP else usage.total - LOW_SESSIONS) - usage.before
+    reached = threshold - usage.before
     days = [x.visit.on for x in usage.taken if not x.over]
-    on = days[reached - 1] if 1 <= reached <= len(days) else m.start_date
-    return Occasion(m.id, kind, on, left)
+    first = days[0] if days else m.start_date
+    on = days[reached - 1] if 1 <= reached <= len(days) else first
+    if (today - on).days > FRESH_DAYS:
+        return None
+    return Occasion(m.id, kind, usage.left, usage.total, on)
