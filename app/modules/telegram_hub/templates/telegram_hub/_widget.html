@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ icon("send", "size-5") }}{{ _("telegram_hub.widget.title") }}</h2>
-  <a class="btn btn-ghost btn-sm" href="/telegram">{{ _("telegram_hub.widget.open") }}{{ icon("chevron-right", "size-4") }}</a>
+  <a href="/telegram" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("telegram_hub.widget.open") }}</a>
 </div>
 {% if ctx.tg_pending %}
 <p class="mb-2"><a class="badge badge-warning" href="/telegram/chats">{{ _("telegram_hub.widget.pending", count=ctx.tg_pending) }}</a></p>

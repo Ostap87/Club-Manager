@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ icon("heart", "size-5") }}{{ _("medical.widget.title") }}</h2>
-  <a class="btn btn-ghost btn-sm" href="/medical?tab=all">{{ _("medical.widget.all") }}{{ icon("chevron-right", "size-4") }}</a>
+  <a href="/medical?tab=all" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("medical.widget.all") }}</a>
 </div>
 <ul class="space-y-2 text-sm">
   <li><a href="/medical?tab=expiring" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">

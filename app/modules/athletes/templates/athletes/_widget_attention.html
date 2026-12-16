@@ -1,6 +1,8 @@
 {% from "core/partials/_icons.html" import icon %}
-<div class="mb-3 flex items-center justify-between">
+{% from "core/partials/_hint.html" import hint with context %}
+<div class="mb-3 flex items-center gap-1">
   <h2 id="{{ wid }}" class="card-title">{{ icon("alert", "size-5") }}{{ _("athletes.widget.attention") }}</h2>
+  {{ hint("athletes.hints.attention", about=_("athletes.widget.attention")) }}
 </div>
 {% if ctx.no_consent or ctx.no_emergency or ctx.no_photo %}
 <ul class="space-y-2 text-sm">

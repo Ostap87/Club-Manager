@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ icon("shield", "size-5") }}{{ _("insurance.widget.title") }}</h2>
-  <a href="/insurance" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+  <a href="/insurance" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
 </div>
 {% if ctx.rows %}
 <ul class="divide-y divide-black/5 dark:divide-white/8">
