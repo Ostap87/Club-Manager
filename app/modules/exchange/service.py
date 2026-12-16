@@ -9,7 +9,7 @@ Import: the uploaded package is validated (``package.read``) and parked server-s
 under a token for preview. Commit applies the chosen rows through the module handlers,
 so RBAC and the propose flow are exactly those of the regular forms. Each row is written
 in a savepoint and committed on its own: a row that fails is counted and does not undo
-or stop the others, and the write lock of the database is free between the rows.
+or stop the others, and a long import lets the other writers in about once a second.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import contextlib
 import hashlib
 import logging
 import secrets
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -109,6 +110,29 @@ class ImportStopped(Exception):
 
 class _SessionUnusable(Exception):
     """From a row to the import: stop, the cause is not the row."""
+
+
+class _Turns:
+    """The turn of the other writers during a long import.
+
+    Each row is a transaction of its own, but the next row takes the write lock again
+    within a fraction of a millisecond of the commit, and somebody who waits for the
+    lock looks again only every 100 ms at the longest (SQLite's busy handler): it would
+    hardly ever find the lock free, and give up after its ``busy_timeout``. So about
+    every ``every`` seconds the import waits ``pause`` seconds between two rows, with no
+    transaction open: a little longer than those 100 ms, which is a turn for one who
+    waits. Somebody else's write then waits about ``every`` seconds plus the row in
+    hand, not the length of the import."""
+
+    def __init__(self, every: float, pause: float) -> None:
+        self.every, self.pause = every, pause
+        self.last = time.monotonic()
+
+    def give(self) -> None:
+        """Between two rows: wait, when it is time again."""
+        if self.pause > 0 and time.monotonic() - self.last >= self.every:
+            time.sleep(self.pause)
+            self.last = time.monotonic()
 
 
 class _Gone(Exception):
@@ -721,6 +745,9 @@ class ExchangeService:
             "encrypted": upload.encrypted,
         }
         rows: list[tuple[str, str]] = []  # (id in the package, outcome), as this request saw it
+        turns = _Turns(
+            self.xsettings.import_yield_every_seconds, self.xsettings.import_yield_seconds
+        )
         try:
             for entry in package.athletes:
                 src = _src(entry)
@@ -737,6 +764,7 @@ class ExchangeService:
                 except _SessionUnusable:
                     rows.append((src, "errors"))  # the row that met it
                     raise
+                turns.give()  # the row is committed or given up: no transaction is open
             return self._finish(progress, about, rows)
         except _SessionUnusable as stop:
             counts = _tally(rows, progress.done)
@@ -874,11 +902,13 @@ class ExchangeService:
         progress: _Progress,
     ) -> str:
         """One row, committed on its own; returns the count it goes under. On purpose:
-        the write lock of the database is free between rows, so other requests and the
-        jobs are not shut out for the length of an import, and what follows a commit
-        (events to subscribers, removing replaced files) happens when the row is really
-        stored. A row that is stored is noted on the parked package in the same
-        transaction: both are committed, or neither.
+        the import holds the write lock of the database for one row at a time (from the
+        start of the row's block, the files it re-encodes included, to its commit), and
+        what follows a commit (events to subscribers, removing replaced files) happens
+        when the row is really stored. Letting the lock go between two rows is not yet a
+        turn for the others, the next row takes it at once: that is what ``_Turns`` in
+        ``commit`` is for. A row that is stored is noted on the parked package in the
+        same transaction: both are committed, or neither.
 
         A row that raises gives up what it wrote (its savepoint; the files it stored go
         with it), is logged with the traceback and counts as an error; the import goes

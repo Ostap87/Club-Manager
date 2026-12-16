@@ -74,11 +74,16 @@ never written to the audit log or the application log.
 3. Choose the member club for new athletes, the fields to update on existing athletes
    (new athletes get every field the user may write), and the action per row.
 4. **Імпортувати**. The import is stored row by row: each row is written and committed
-   on its own, so a row that fails does not undo the others, and other users and the
-   background jobs can write between the rows of a long import. Reading a package and
-   importing it are done in a worker thread, from the page as from the API, so other
-   requests are answered meanwhile. The result shows created / updated / proposed /
-   skipped / errors.
+   on its own, so a row that fails does not undo the others. The import holds the write
+   lock of the database for one row at a time (the photo and scans the row re-encodes
+   included), and the next row takes the lock again at once: that alone would let
+   nobody else write for the length of a long import. So about once a second
+   (`SCM_EXCHANGE_IMPORT_YIELD_EVERY_SECONDS`) the import stands still between two rows
+   for 0.12 s (`SCM_EXCHANGE_IMPORT_YIELD_SECONDS`) with nothing open, which is when
+   another user's save or a background job gets its turn: it waits for about a second
+   and the row in hand, not for the import. Reading a package and importing it are done
+   in a worker thread, from the page as from the API, so other requests are answered
+   meanwhile. The result shows created / updated / proposed / skipped / errors.
    - A row counts under **errors** when it is refused (the athlete of a *create* does
      not validate; an *update* whose athlete is no longer there, or of which no data
      group could be written and one was refused) or when writing it fails unexpectedly.
@@ -187,6 +192,13 @@ one.
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `SCM_EXCHANGE_MAX_PACKAGE_MB` | `200` | Largest package accepted for import. |
+| `SCM_EXCHANGE_IMPORT_YIELD_EVERY_SECONDS` | `1.0` | How often a running import stands still between two rows to let other writers in. |
+| `SCM_EXCHANGE_IMPORT_YIELD_SECONDS` | `0.12` | For how long. Somebody who waits for SQLite's write lock looks again every 0.1 s at the longest, so less than that lets nobody in; `0` switches the pause off. |
+
+The import ends with a `DELETE … RETURNING` statement, so SQLite 3.35 (March 2021) or
+newer is required; the application refuses to start on an older one. Python 3.12 from
+python.org or installed by uv is built with a newer SQLite, and so is the Docker image
+(`python:3.12-slim`: SQLite 3.46.1 on Debian 13, checked 16.12.2026).
 
 ## For module authors: `exchange.field_handler`
 

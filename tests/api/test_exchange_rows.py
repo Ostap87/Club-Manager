@@ -299,6 +299,77 @@ def test_the_write_lock_is_free_between_the_rows(
         session.rollback()
 
 
+def test_somebody_else_gets_to_write_during_a_long_import(
+    admin_client: TestClient,
+    db: Session,
+    trouble: Trouble,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The next row takes the write lock a moment after the last one let it go, and one
+    who waits for the lock looks again only every 100 ms: left to that, it would wait
+    for the whole import. So a long import stands still between two rows now and then,
+    with nothing open, and the other writer gets through while the import is running."""
+    monkeypatch.setenv("SCM_EXCHANGE_IMPORT_YIELD_EVERY_SECONDS", "0.2")
+    monkeypatch.setenv("SCM_EXCHANGE_IMPORT_YIELD_SECONDS", "0.15")
+    target = _club(admin_client, "Branch")
+    ids = []
+    for n in range(6):
+        r = admin_client.post("/api/v1/athletes", json={**ADULT, "last_name": f"Row{n}"})
+        ids.append(r.json()["id"])
+    data = _export(
+        admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
+    )
+    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.commit()
+    prev = _preview(admin_client, data, "")
+    path = str(get_db().engine.url.database)
+    with sqlite3.connect(path) as setup:
+        setup.execute("CREATE TABLE somebody_else (n INTEGER)")
+    started, finished = threading.Event(), threading.Event()
+    wrote: list[bool] = []  # one per write: did it get through while the import ran?
+    failed: list[str] = []
+
+    def slow_row() -> None:  # a row with a photo to re-encode: the lock is held meanwhile
+        started.set()
+        time.sleep(0.12)
+
+    trouble.at = dict.fromkeys(range(1, 7), slow_row)
+
+    def somebody_else() -> None:
+        other = sqlite3.connect(path, timeout=5, isolation_level=None)
+        try:
+            while not finished.is_set():
+                try:
+                    other.execute("INSERT INTO somebody_else (n) VALUES (1)")
+                    wrote.append(not finished.is_set())
+                except sqlite3.OperationalError as e:
+                    failed.append(str(e))
+                time.sleep(0.02)
+        finally:
+            other.close()
+
+    writer = threading.Thread(target=somebody_else)
+    answers: list[Any] = []
+
+    def run_import() -> None:
+        answers.append(admin_client.post(COMMIT, json=_body(prev, target)))
+        finished.set()
+
+    importing = threading.Thread(target=run_import)
+    importing.start()
+    try:
+        assert started.wait(30)  # the import is in its first row and holds the lock
+        writer.start()
+    finally:
+        importing.join(60)
+        finished.set()
+        if writer.ident is not None:
+            writer.join(30)
+    assert answers[0].status_code == 200 and answers[0].json()["created"] == 6, answers[0].text
+    assert not failed
+    assert wrote.count(True) >= 2, wrote
+
+
 @pytest.mark.parametrize("step", ["page upload", "page import", "api preview"])
 def test_other_requests_are_answered_while_a_package_is_read_or_imported(
     admin_client: TestClient, monkeypatch: pytest.MonkeyPatch, step: str
