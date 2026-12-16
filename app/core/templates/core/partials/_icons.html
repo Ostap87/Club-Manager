@@ -85,6 +85,8 @@
   "cloud-check": "M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9H7Zm2.5-4.5 2 2 3.5-4",
   "cloud-off": "M3 3l18 18M7 18a4 4 0 0 1-.6-8c.3-.8.7-1.5 1.2-2.1M10.5 6.2A6 6 0 0 1 18 9a4.5 4.5 0 0 1 2.4 8.3",
 } %}
-{% macro icon(name, cls="size-5") -%}
-<svg class="{{ cls }} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ _paths.get(name, _paths['info']) }}"/></svg>
+{# "icon" is 20 px (static/src/app.css) unless the component around it sets a size (16 in a
+   button, 14 in a badge...); a size class in cls wins over both. #}
+{% macro icon(name, cls="") -%}
+<svg class="icon{% if cls %} {{ cls }}{% endif %} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ _paths.get(name, _paths['info']) }}"/></svg>
 {%- endmacro %}
