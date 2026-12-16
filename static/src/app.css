@@ -941,8 +941,10 @@
     /* A row with a checkbox or a radio is tapped as a whole. */
     :where(label:has(input[type="checkbox"], input[type="radio"])) { min-height: var(--control-h-touch); }
     /* Small things that keep their look but get a 44 px target: an invisible layer
-       around them (".hit-area" adds it to anything else). */
-    .copy-btn, .contact-link, .breadcrumb a, a.chip, a.badge, :where(summary),
+       around them (".hit-area" adds it to anything else). A summary gets it only when it
+       holds no control of its own, or the layer would swallow taps on that control. */
+    .copy-btn, .contact-link, .breadcrumb a, a.chip, a.badge,
+    :where(summary:not(:has(a, button, input, select, textarea))),
     .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge), .hit-area { position: relative; }
     .copy-btn::after, .contact-link::after, .hit-area::after {
       content: "";
@@ -950,7 +952,8 @@
       inset-block: min(0px, calc((100% - 2.75rem) / 2));
       inset-inline: min(0px, calc((100% - 2.75rem) / 2));
     }
-    .breadcrumb a::after, a.chip::after, a.badge::after, :where(summary)::after,
+    .breadcrumb a::after, a.chip::after, a.badge::after,
+    :where(summary:not(:has(a, button, input, select, textarea)))::after,
     .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge)::after {
       content: "";
       position: absolute;
