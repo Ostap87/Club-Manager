@@ -60,6 +60,7 @@
   "attendance.widget.today": "Тренувань сьогодні",
   "attendance.widget.week": "За тиждень",
   "attendance.widget.absent": "Не було понад {days} днів",
+  "attendance.hints.absent": "Активні спортсмени, які за цей час не відвідали жодного тренування. Натисніть рядок, щоб відкрити список у звітах.",
 
   "attendance.report.group": "Відвідуваність",
   "attendance.report.visits_30": "Візитів за 30 днів",
