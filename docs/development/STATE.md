@@ -13,8 +13,9 @@ task that is not "done".
 
 | | |
 |---|---|
-| Stage | 1 (fixes of what exists: section 2) |
-| Task in progress | see the task table of stage 1 (T2.2 and T2.7 in development; then T2.4b, T2.8, T2.3) |
+| Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
+| Task in progress | stage 1: T2.7 (third round of fixes), T2.4b (review); stage 2: S2.0 (development), the browser audit, the specification of the athlete list and profile. See both task tables |
+| Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
 | Branch protection | none on `main` (only the owner can switch it on); merges follow the process below |
@@ -50,7 +51,7 @@ the code named; each task re-checks its own part before it starts.
 | ID | Requirement | Status | What exists, what is missing |
 |---|---|---|---|
 | 2.1 | Memberships for a number of trainings | done (#83) | Each membership has its own number of trainings and "used before"; what is used is counted from the attendance marks every time; state «Вичерпаний», over-limit visits shown, reminders "two left" / "used up" |
-| 2.2 | Freezing a membership | absent | `Membership.frozen` is a flag: no dates, the end date is not extended, no history, no club switch |
+| 2.2 | Freezing a membership | done (#86) | Freeze periods with dates extend the term, frozen days are not charged, history on the membership page, club switch `membership.freeze`, reminders by the end date with the frozen days |
 | 2.3 | Version and attendance | partial | The checkbox defect of 1.0.0 was fixed on `main` (`ace6445`, 14.12); no test names it; the version is still 1.0.0 (`pyproject.toml`) |
 | 2.4 | Club time zone | partial | Done (#82): club options with `core.timezone`, the club's clock (`app/core/clock.py`), the home page date and the notification jobs follow it. Missing (T2.4b): the other modules still call `date.today()` |
 | 2.5 | Reminders of a deleted club | done (#79) | A deleted or switched-off member club is silent in rules, destinations and cabinets; queued deliveries are cancelled before sending. Kept limit: see the log |
@@ -146,6 +147,7 @@ the code named; each task re-checks its own part before it starts.
 | Q6 | Switch on branch protection for `main` (required CI checks)? Only the owner can | Not set; the merge rule above is followed |
 | Q7 | 2.6: the application calls itself «програма» (as the manual does). The owner's document says «застосунок» and «система». Which? | «програма» |
 | Q8 | 2.6: «головний адміністратор» (in the interface since #77) or «Суперадміністратор» (the owner's document, 4.1)? | «головний адміністратор»; decided again with the roles in stage 3 |
+| Q9 | 3.2: the application installed on a phone shows the program's icon with the club's name under it. Should it show the club's own logo instead? | The program's icon (one recognisable mark; a club logo as the installed icon needs a manifest per club and generated icon files: a separate task) |
 
 ## Stages and tasks
 
@@ -159,19 +161,36 @@ verdict, next action.
 |---|---|---|---|---|---|---|
 | T0 | This audit, the plan, the state file | done | `docs/development-plan` | documentation only: CI not applicable; `tests/unit` run | coordinator | — |
 | T2.1 | Trainings counted against a membership | done | #83, merged 15.12 as `2fb4b37` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e green. CI queued for more than an hour (the Actions queue started no run since 18:59 UTC): merged on the local checks | UI/UX spec `design/membership-sessions-freeze.md`; reviewer: accept after 10 fixes, all done; coordinator looked at the list, page, profile, sheet chips at 1280 and 390 px | pictures of the manual: T2.8 |
-| T2.2 | Freeze periods, club switch `membership.freeze` | fixes after the review | `feat/membership-freeze` (local, worktree `scm-dev-freeze`) | first developer: 590 targeted tests green | UI/UX spec in the design file; reviewer: accept after fixes (10: a later period left outside the term, requests pending at the upgrade, a forgotten open freeze becoming "current", reminders around a freeze, six minor) | second developer finishes the fixes (the first was cut off by the outage); coordinator: browser check, full suite, PR |
+| T2.2 | Freeze periods, club switch `membership.freeze` | done | #86, merged 16.12 as `40337e0` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e green; GitHub Actions `check` and `e2e` green on the pull request | UI/UX spec in the design file; reviewer: accept after 10 fixes, re-check: accept, three more minor findings fixed; coordinator looked at the card, the forms and the renew warning at 1280 and 390 px | pictures of the manual: T2.8 |
 | T2.5 | Reminders of a deleted or switched-off member club | done | #79, merged 15.12 as `9ed032d` | local: ruff, mypy, full suite, 19 e2e green. CI was still queued after 39 minutes: merged on the local checks (earlier than the one-hour rule; noted) | reviewer: accept after 5 fixes, all done | — |
 | T2.6 | One set of terms; README | done | #80, merged 15.12 as `636867c` | local: ruff, mypy, full suite, 19 e2e green; CI queued for an hour: merged on the local checks | reviewer (Ukrainian-language editor): accept after fixes, all done | pictures of the manual: T2.8 |
 | T2.4a | Club options (store, page «Параметри клубу»), option `core.timezone`, the club's clock | done | #82, merged 15.12 as `33feaa7` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e (with `test_club_options.py`) green; CI queued for more than an hour: merged on the local checks | reviewer: accept after 11 fixes, all done; coordinator looked at the page at 1280 and 390 px | T2.4b widens the hint of the option and removes the manual sentence about the server's clock |
-| T2.4b | Every module takes "today" from the club's clock; the tests no longer depend on the moment they run | in development | `feat/club-today` (local, worktree `scm-dev-clock`) | | | second developer finishes (the first was cut off by the outage: 183 of 202 call sites moved, inventory in `design/club-today-inventory.md`); independent review; then the membership module's call sites as a follow-up after T2.2 |
-| T2.7 | All savepoints through `app.core.db.savepoint` (six `begin_nested()` sites; on SQLite a savepoint that is the first write commits on release) | fixes after the review | `fix/savepoints` (local, worktree `scm-dev-savepoint`) | first developer: 253 targeted tests green | reviewer: accept after fixes (events and after-commit file cleanups fired at a savepoint's release; one transaction for a whole import holds the write lock) | second developer finishes the fixes; decided: an exchange import is committed row by row, a broken row is counted and does not stop the others; coordinator: full suite, PR |
+| T2.4b | Every module takes "today" from the club's clock; the tests no longer depend on the moment they run | in review | `feat/club-today` (local, worktree `scm-dev-clock`) | developer: 1229 targeted tests green, also with the club's day a day ahead of and behind the machine's | independent reviewer (time zones and dates) at work | fixes; rebase on T2.2 and T2.7; then the membership module's 20 call sites and its tests as a follow-up in the same branch family |
+| T2.7 | All savepoints through `app.core.db.savepoint`; events and after-commit work wait for the outermost commit; the exchange import is committed row by row | fixes, third round | `fix/savepoints` (local, worktree `scm-dev-savepoint`) | developer: 370 targeted tests green after the second round | reviewer: accept after fixes twice (second time: a retry of a stopped import could import a row twice: the parked package now remembers its stored rows) | last two changes (the helper takes the write lock at once; two simultaneous submits), re-check, full suite, PR. Recorded as separate tasks: a savepoint per exchange handler; files of a rejected proposal deleted before the commit; ordinary forms leaving a stored file when the transaction fails |
 | T2.8 | Retake the pictures of the manual changed by stage 1 (13 with old words after T2.6; memberships; «Параметри клубу») | planned | | | | once, after T2.2 and T2.4b, before the release |
 | T2.3 | Attendance checkbox; release | partial | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | release 1.1.0 (version, CHANGELOG, tag) when the stage is merged |
 
-### Stages 2–11
+### Stage 2: UI/UX and navigation (3.x, 12.1–12.3, 16.x)
 
-As in section 19 of the requirements: 2 UI/UX and navigation (3.x, 12.1–12.3, 16.x) ·
-3 roles, access, reset, privacy (4.x, 9.x) · 4 schedule (5.x) · 5 QR, equipment, orders
+Started on 16.12 while stage 1 is being merged, with work that touches no file of the
+stage-1 branches. Specifications are in `docs/development/design/`.
+
+| Task | Scope | Status | Branch / PR | Checks | Review | Next |
+|---|---|---|---|---|---|---|
+| S2.audit | Audit of every screen in a browser at 1280, 820 and 390 px, both themes: sizes in use, contrast, keyboard, states, duplicates | in progress | none (read-only worktree `scm-ux-audit`) | | | its findings become tasks of this table |
+| S2.spec-shell | Specification: top bar, user menu, search, club logo, application icon, home page, hints, «Мої налаштування» | done | `design/shell-and-home.md` (arrives with S2.0) | | coordinator: accepted, decisions in its section 9 | — |
+| S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | in progress | | | | split into tasks |
+| S2.spec-settings | Specification: settings structure (16.1), modules per role (16.2), audit log (16.3) | planned | | | | |
+| S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | in development | `feat/shell-foundation` (local, worktree `scm-dev-shell0`) | | | independent review; rebase on the stage-1 merges; full suite; PR |
+| S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6) | planned | | | | after S2.0, in parallel with B, C, D |
+| S2.B | Search with its extension point (3.4); phone and e-mail matched only with the right to read contacts | planned | | | | after S2.0 |
+| S2.C | Club logo, standard mark, application icon (3.2) | planned | | | | after S2.0 |
+| S2.D | Home page grid and hints (3.3) | planned | | | | after S2.0 |
+| S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
+
+### Stages 3–11
+
+As in section 19 of the requirements: 3 roles, access, reset, privacy (4.x, 9.x) · 4 schedule (5.x) · 5 QR, equipment, orders
 (6, 7.x) · 6 notices (10.x, 15.3) · 7 competitions, teams, associations (11.x, 12.4) ·
 8 finance (8.x) · 9 partner clubs, entries, CSV (13.x, 14.3) · 10 backups, storage, trash
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
@@ -179,6 +198,11 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 14:30: T2.2 merged (#86, `40337e0`), this time with GitHub Actions green
+  on the pull request as well as the local run. #85 (CI limit) merged green. Stage 2
+  started: the shell specification is accepted (decisions in its section 9; question Q9
+  for the owner), its foundation task S2.0 is in development, the browser audit and the
+  specification of the athlete list and profile are being written.
 - 16.12.2026, morning: what GitHub Actions said overnight about the merges of 15.12.
   The tree of `main` is green there: `check` and `e2e` passed on `ebf005c` (the tree of
   `2fb4b37`: T2.1 + T2.4a + T2.6) and on `e1fe0fd` (the tree of `d429869`). Two things
