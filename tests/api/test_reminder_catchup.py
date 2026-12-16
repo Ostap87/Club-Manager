@@ -1,6 +1,7 @@
 """The reminder scan catches up the day before today only when the club's calendar
-jumped over it (its time zone moved east across midnight), never after a pause of
-exactly one day: a rule switched off, the module off, the server down."""
+jumped over it (its time zone moved east across midnight) or a short outage took its
+send time, never after a pause of exactly one day: a rule switched off, the module off,
+the server down."""
 
 from __future__ import annotations
 
@@ -154,6 +155,41 @@ def test_a_server_down_for_exactly_one_day_does_not_catch_it_up(
     _day_15_done(db)
     # No scan at all on the 16th.
     _day_17_runs_alone(db)
+
+
+def test_a_short_outage_over_midnight_still_sends_the_day_before(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """Send time 23:00, the server down 22:00-00:30 (Kyiv): the 16th is still sent."""
+    _setup(admin_client, db, seed, send_time="23:00")
+    assert _scan(db, 15, 21, 0) == 1  # 23:00 on the 15th
+    assert _scan(db, 16, 19, 45) == 0  # 21:45 on the 16th, the last scan before it
+    assert _scan(db, 16, 22, 30) == 1  # 00:30 on the 17th
+    assert _told(db) == ["Пʼятнадцятий", "Шістнадцятий"]
+    assert _scan(db, 16, 22, 45) == 0  # once
+
+
+def test_a_scan_keeps_the_rules_last_change_and_skips_a_fresh_mark(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    rule = _setup(admin_client, db, seed)
+    changed = delivery._aware(rule.updated_at)
+    assert _scan(db, 15, 6, 0) == 0  # 08:00, nothing due
+    db.expire_all()
+    assert delivery._aware(rule.scanned_at) == _utc(2026, 12, 15, 6, 0)
+    assert delivery._aware(rule.updated_at) == changed
+    assert _scan(db, 15, 6, 10) == 0  # younger than one scan interval: not written
+    db.expire_all()
+    assert delivery._aware(rule.scanned_at) == _utc(2026, 12, 15, 6, 0)
+    assert _scan(db, 15, 7, 0) == 1  # due: written
+    db.expire_all()
+    assert delivery._aware(rule.scanned_at) == _utc(2026, 12, 15, 7, 0)
+    assert rule.scanned_on == date(2026, 12, 15) and delivery._aware(rule.updated_at) == changed
+    rule.name = "Renamed"  # a later change of the loaded rule keeps the marks
+    db.commit()
+    db.expire_all()
+    assert delivery._aware(rule.scanned_at) == _utc(2026, 12, 15, 7, 0)
+    assert rule.scanned_on == date(2026, 12, 15)
 
 
 def test_a_rule_never_looked_at_since_the_moment_is_kept_gets_no_catch_up(
