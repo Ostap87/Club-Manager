@@ -81,7 +81,10 @@ class ChangeHandler(ABC):
     def discard(  # noqa: B027 - optional hook
         self, session: Session, ctx: ClubContext, cr: ChangeRequest
     ) -> None:
-        """Hook for rejected proposals, e.g. to delete a pending uploaded file."""
+        """Hook for rejected and withdrawn proposals, e.g. to delete a pending uploaded
+        file. Runs inside the decision's transaction: remove files with
+        ``app.core.storage.delete_after_commit``, never at once, so that a decision that
+        is rolled back leaves the proposal's files in place."""
 
 
 class HandlerRegistry:

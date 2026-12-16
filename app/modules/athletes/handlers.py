@@ -14,7 +14,7 @@ from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
-from app.core.storage import current_storage
+from app.core.storage import current_storage, delete_after_commit
 from app.core.tenancy import NotFound
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.models import Athlete
@@ -112,15 +112,14 @@ class AthleteChangeHandler(ChangeHandler):
         return and_(ChangeRequest.action == "update", ChangeRequest.entity_id.in_(mine))
 
     def discard(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> None:
-        storage = current_storage()
+        """The files a rejected or withdrawn proposal uploaded go once that decision is
+        committed; if it is rolled back, the proposal is still pending and keeps them."""
+        keys: list[str | None] = []
         photo = cr.payload.get("photo")
         if isinstance(photo, dict):
-            for k in (photo.get("full"), photo.get("thumb")):
-                if k:
-                    storage.delete(str(k))
-        doc = cr.payload.get("consent_doc")
-        if doc:
-            storage.delete(str(doc))
+            keys += [photo.get("full"), photo.get("thumb")]
+        keys.append(cr.payload.get("consent_doc"))
+        delete_after_commit(session, current_storage(), [str(k) for k in keys if k])
 
 
 class WeightChangeHandler(ChangeHandler):
