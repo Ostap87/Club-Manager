@@ -153,14 +153,19 @@ _PHONE_PUNCT = str.maketrans("", "", " +()-")
 
 
 def phone_digits(q: str) -> str | None:
-    """The digits to look for when the query is a phone ("+380 67 123", "067-123",
-    "(67) 123"), None when it is not one. A leading country code 380 or trunk 0 is
-    dropped, so every form finds the same number (stored as E.164)."""
+    """The digits to look for when the query is a phone, None when it is not one (fewer
+    than three digits typed, or not only digits and « +()-»). Phones are stored as
+    E.164, so a query with the country code ("+380 67 123") or the trunk 0 ("067 123")
+    becomes the start of the stored number ("38067123") and keeps the operator code;
+    anything else ("67 123") is looked for as typed."""
     raw = q.strip().translate(_PHONE_PUNCT)
     if len(raw) < PHONE_MIN_DIGITS or not raw.isdigit():
         return None
-    local = raw[3:] if raw.startswith("380") else raw[1:] if raw.startswith("0") else raw
-    return local if len(local) >= 2 else raw
+    if raw.startswith("380"):
+        return raw
+    if raw.startswith("0"):
+        return "38" + raw
+    return raw
 
 
 def search(q: str, *, contacts: bool = False) -> ColumnElement[bool]:
@@ -173,7 +178,12 @@ def search(q: str, *, contacts: bool = False) -> ColumnElement[bool]:
     conds: list[ColumnElement[bool]] = [names]
     digits = phone_digits(q)
     if digits:
-        conds.append(func.replace(Athlete.phone, "+", "").contains(digits, autoescape=True))
+        stored = func.replace(Athlete.phone, "+", "")
+        conds.append(
+            stored.startswith(digits, autoescape=True)
+            if digits.startswith("380")
+            else stored.contains(digits, autoescape=True)
+        )
     if len(terms) == 1:
         conds.append(func.lower(Athlete.email).contains(terms[0], autoescape=True))
     return or_(*conds)

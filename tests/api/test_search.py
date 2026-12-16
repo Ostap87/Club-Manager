@@ -56,14 +56,20 @@ def _none(admin: TestClient, seed: Seed) -> None:
     assert admin.post("/api/v1/admin/permissions/preset", json=body).status_code == 200
 
 
-def _contact_athlete(admin: TestClient, home: str) -> str:
+def _contact_athlete(
+    admin: TestClient,
+    home: str,
+    phone: str = "067 123 45 67",
+    last: str = "Ковальчук",
+    email: str = "irina.k@example.com",
+) -> str:
     body = {
-        "last_name": "Ковальчук",
+        "last_name": last,
         "first_name": "Ірина",
         "birth_date": "2000-01-01",
         "member_club": home,
-        "phone": "067 123 45 67",
-        "email": "irina.k@example.com",
+        "phone": phone,
+        "email": email,
     }
     r = admin.post("/api/v1/athletes", json=body)
     assert r.status_code == 201, r.text
@@ -275,11 +281,25 @@ def test_contacts_are_matched_only_with_the_right(
 
 
 def test_phone_digits() -> None:
-    for q in ("+380 67 123", "067 123", "67 123", "(067)-123"):
-        assert phone_digits(q) == "67123", q
+    assert phone_digits("+380 67 123") == "38067123"
+    assert phone_digits("067 123") == phone_digits("(067)-123") == "38067123"
+    assert phone_digits("67 123") == "67123"
+    assert phone_digits("06") is None  # the minimum counts what was typed
     assert phone_digits("12") is None
     assert phone_digits("67a") is None
-    assert phone_digits("0") is None
+
+
+def test_phone_keeps_the_operator_code(admin_client: TestClient) -> None:
+    home = club(admin_client, "Оператори")
+    kyivstar = _contact_athlete(admin_client, home, "067 123 45 67", "Перший", "a@example.com")
+    vodafone = _contact_athlete(admin_client, home, "050 671 23 01", "Другий", "b@example.com")
+    for q in ("067 123", "+380 67 123", "38067123"):
+        assert _found(admin_client, "athletes", q) == [f"/athletes/{kyivstar}"], q
+        html = admin_client.get("/athletes", params={"q": q}).text
+        assert f"/athletes/{kyivstar}" in html and f"/athletes/{vodafone}" not in html, q
+    assert _found(admin_client, "athletes", "050 671") == [f"/athletes/{vodafone}"]
+    # Without a country code or a trunk 0, the digits match anywhere in the number.
+    assert len(_found(admin_client, "athletes", "67123")) == 2
 
 
 def test_groups_coaches_and_tournaments(admin_client: TestClient, seed: Seed) -> None:
