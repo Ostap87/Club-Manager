@@ -376,12 +376,6 @@ run that crosses midnight has one "today" from the first test to the last.
 - The browser tests (`tests/e2e`) drive a real server in another process, which reads
   the real clock: there a date typed into a page comes from
   `tests.e2e.conftest.server_day()`, not from `club_day()`.
-- Until the membership module and its tests move to the club's clock (T2.2 and its
-  follow-up), `tests/api/test_membership*.py` keep `date.today()` and
-  `test_membership_sessions.py` sets the application's day by putting a stand-in for
-  `date` into the application's modules. The held clock follows that stand-in
-  (`tests/conftest.py::_held_moment`), so the sections that ask the club's clock agree
-  with it; that branch goes away with the stand-in.
 
 ## Checklist
 
@@ -501,11 +495,13 @@ and needs no lookup of its own later.
 A moment you show is stored in UTC and printed in the club's zone: `fmt_dt(value)` and
 `fmt_date(value)` in a template, never `value.strftime(...)`.
 
-`tests/unit/test_clock_rule.py` fails when a file under `app/` reads the system clock
-itself (`date.today`, `datetime.now`, `datetime.today`, `datetime.utcnow`,
-`time.localtime`) or reads `settings.timezone`. If your code really must (it almost
-never does: a stored moment is `utcnow()`), add the file, the function and the reason to
-`ALLOWED` in that test.
+`tests/unit/test_clock_rule.py` fails when a file under `app/` reads a clock that is not
+the club's (`date.today`, `datetime.now`, `datetime.today`, `datetime.utcnow`,
+`fromtimestamp` without a zone, `time.localtime` / `gmtime` / `strftime`, the day of a
+UTC reading as in `utcnow().date()`, `func.current_date()` or `CURRENT_DATE` in SQL) or
+reads `settings.timezone`. If your code really must (it almost never does: a stored
+moment is `utcnow()`), add the file, the function and the reason to `ALLOWED` in that
+test.
 
 ## A setting of the club
 

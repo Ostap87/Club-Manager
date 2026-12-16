@@ -56,7 +56,7 @@ cap of the cabinets (`cabinet.quiet_until`, `cabinet.over_cap`).
 
 | Class | Rows | Of them |
 | --- | --- | --- |
-| (a) which day or what time it is in the club | 240 | 191 call sites in Python moved to the club's clock; 29 lines of templates that use a `today` their route hands them (the route was moved, the template is the same); 20 in `app/modules/membership/` left for the follow-up |
+| (a) which day or what time it is in the club | 240 | 191 call sites in Python moved to the club's clock; 33 lines of templates that use a `today` their route hands them (the route was moved, the template is the same); 16 call sites in `app/modules/membership/`, moved with the freeze periods (T2.2) and by the follow-up after it |
 | (b) a stored or compared moment (UTC) | 141 | not changed in meaning; 7 changed in form: five bare `datetime.now(UTC)` calls and two modules' own copies of `utcnow()` are `app.core.db.utcnow()` now |
 | (c) a stored moment shown to a person | 14 | 6 now printed in the club's zone where they are printed (`fmt_dt`, `page.fmt_iso`, the letters); 4 through the `fmt_date` filter, which now prints the club's day of a moment; 4 times of a leg of a trip, which are the club's wall clock already and are printed as they are |
 | (d) technical: schedules of the installation, file names, log lines | 8 | not changed |
@@ -128,11 +128,17 @@ cap of the cabinets (`cabinet.quiet_until`, `cabinet.over_cap`).
    federation fee is due).
 9. **The nights when the clocks change** are described in `docs/architecture.md`; the
    tests are in `tests/api/test_club_today.py`.
-10. **`app/modules/membership/` is not touched** (it is being rewritten for the freeze
-    periods and moves to the club's clock there). Its rows are in the table as "left for
-    the follow-up", and the directory is one entry on the allow-list of the guard. Its
-    reports already get the club's day through `ReportEngine` (`rc.today`), and the
-    notification rules about memberships get the day from the reminder scan.
+10. **`app/modules/membership/` came last.** It was being rewritten for the freeze
+    periods (T2.2, #86) while the sweep ran, so the sweep left it alone and the guard
+    allowed the whole directory. T2.2 moved the code it rewrote (the pages, the widgets,
+    the daily check, the cabinet card, the freeze periods); the follow-up moved the rest:
+    the latest date of a payment, the default start of a new membership on the form and
+    in the service, the demo data. The reports take `rc.today`, the one day of the run,
+    and the cabinet card the day the cabinet hands it, like the other modules. The
+    directory is off the allow-list. Two entries name the migration
+    `membership_0003_freeze.py`: a migration is a script of its own, it stamps the rows
+    it writes and turns the moment of the upgrade into each club's own day itself
+    (`club_days`), without the application's clock.
 11. **One clock for "today".** The Telegram bot answered `/events` from the day of the
     moment the update was handled (`upd.now`, a reading of `utcnow()` that is also
     stored on the message). The day now comes from the club's clock like everywhere
@@ -143,6 +149,24 @@ cap of the cabinets (`cabinet.quiet_until`, `cabinet.over_cap`).
     waits until a moment), and the bounds of the audit filter. The tests hold the club's
     clock still and let stored moments run (`docs/adding-a-module.md`, "Time in
     tests"), so a test of those places hands in its own `now` or sets the stored moment.
+12. **A day the club's calendar jumps over.** When the zone is moved east across
+    midnight before a rule's send time, the old day is over in the new zone without its
+    reminders. The scan keeps the latest day it did for each rule
+    (`reminder_rule.scanned_on`, migration `notifications_0004`, not audited) and does
+    the day before today at once when exactly that day is missing
+    (`delivery._days_to_scan`). The dedup key of a reminder is its occasion, so nothing
+    is sent twice; a longer gap (the module, the rule or the server was off) is not
+    caught up, so nobody gets old news.
+13. **A post scheduled inside the repeated hour** of the autumn night is the first
+    occurrence, unless that one has passed and the second is still ahead: then the
+    second (`HubService._schedule`, `fold=1`).
+14. **What the guard looks for** grew after the review: besides `date.today()` and its
+    kin, `fromtimestamp` without a zone, `time.localtime` / `gmtime` / `strftime` (also
+    imported by name), the day or the time of day of a UTC reading (`utcnow().date()`,
+    also through a name it was assigned to) and the clock of the database
+    (`func.current_date()`, `CURRENT_DATE` or `date('now')` in SQL text). None of these
+    is under `app/`; the only allow-list entries are the three readers of UTC and the
+    freeze migration.
 
 ## The table
 
@@ -393,26 +417,26 @@ same at the end of the work.
 | `app/modules/medical/templates/medical/_fields.html:7` | `<input class="input tabular-nums" id="md-issued" type="date" name="issued_on" max="{{ today.iso…` | a | unchanged in the template: `today` is handed in by the route or the widget, which now takes it from the club's clock |
 | `app/modules/medical/widgets.py:20` | `rows = MedicalService(db, ctx, PermissionService(db, ctx.actor)).rows(date.today())` | a | now `rows = MedicalService(db, ctx, PermissionService(db, ctx.actor)).rows(ctx.today())` |
 | `app/modules/medical/widgets.py:32` | `st = domain.status(current, date.today())` | a | now `st = domain.status(current, ctx.today())` |
-| `app/modules/membership/jobs.py:27` | `today = today or date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:111` | `today = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:177` | `values = svc.renew_defaults(svc.get(q["renew"]), date.today())` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:179` | `values["start_date"] = date.today().isoformat()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:246` | `today = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:280` | `today = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:300` | `today = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:389` | `svc.record_payment(m, form, date.today())` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:576` | `status=trainings.state(m, date.today(), usage),` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:694` | `rows = svc.rows(date.today(), tab=tab, member_club_id=club, plan_id=plan)` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/router.py:795` | `p = svc.record_payment(m, body.model_dump(mode="json"), date.today())` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/seed.py:34` | `today = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/service.py:294` | `today = today or date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/service.py:325` | `start = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/templates/membership/_macros.html:18` | `{% macro pay_dialog(m, methods, today, back, label) -%}` | a | left for the follow-up: the value comes from the membership routes |
-| `app/modules/membership/templates/membership/_macros.html:34` | `<input class="input tabular-nums" id="pay-date-{{ m.id }}" type="date" name="paid_on" value="{{…` | a | left for the follow-up: the value comes from the membership routes |
-| `app/modules/membership/templates/membership/detail.html:60` | `{% if can_pay and not m.deleted_at %}{{ pay_dialog(m, methods, today, "/membership/" ~ m.id, _(…` | a | left for the follow-up: the value comes from the membership routes |
-| `app/modules/membership/templates/membership/list.html:77` | `{% if can_pay and r.debt > 0 %}{{ pay_dialog(r.membership, methods, today, request.url.path ~ "…` | a | left for the follow-up: the value comes from the membership routes |
-| `app/modules/membership/widgets.py:22` | `rows = svc.rows(date.today())` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
-| `app/modules/membership/widgets.py:40` | `today = date.today()` | a | left for the follow-up (T2.2 rewrites the module; allow-listed in the guard) |
+| `app/modules/membership/jobs.py:27` | `today = today or date.today()` | a | now `day = today or club_today(session, club_id)`, for each club in turn: "today" of the daily check is the club's own (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:111` | `today = date.today()` | a | now `today = page.today()` (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:177` | `values = svc.renew_defaults(svc.get(q["renew"]), date.today())` | a | now `values = svc.renew_defaults(svc.get(q["renew"]), page.today())` (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:179` | `values["start_date"] = date.today().isoformat()` | a | now `values["start_date"] = page.today().isoformat()` (the membership follow-up) |
+| `app/modules/membership/router.py:246` | `today = date.today()` | a | now `today = page.today()` (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:280` | `today = date.today()` | a | now `today = page.today()` (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:300` | `today = date.today()` | a | now `today = page.today()` (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:389` | `svc.record_payment(m, form, date.today())` | a | now `svc.record_payment(m, form, ctx.today())`: a payment is dated the club's today at the latest (the membership follow-up) |
+| `app/modules/membership/router.py:576` | `status=trainings.state(m, date.today(), usage),` | a | now `today = today or svc.ctx.today()` in `_out`, which takes the day from its caller (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:694` | `rows = svc.rows(date.today(), tab=tab, member_club_id=club, plan_id=plan)` | a | now `today = ctx.today()`, handed to the rows and to `_out` (done with the freeze periods, T2.2) |
+| `app/modules/membership/router.py:795` | `p = svc.record_payment(m, body.model_dump(mode="json"), date.today())` | a | now `p = svc.record_payment(m, body.model_dump(mode="json"), ctx.today())` (the membership follow-up) |
+| `app/modules/membership/seed.py:34` | `today = date.today()` | a | now `today = ctx.today()` (demo data is dated from the club's day) (the membership follow-up) |
+| `app/modules/membership/service.py:294` | `today = today or date.today()` | a | now `today = today or self.ctx.today()` (done with the freeze periods, T2.2) |
+| `app/modules/membership/service.py:325` | `start = date.today()` | a | now `start = self.ctx.today()`: a membership issued without a date begins on the club's day (the membership follow-up) |
+| `app/modules/membership/templates/membership/_macros.html:18` | `{% macro pay_dialog(m, methods, today, back, label) -%}` | a | unchanged in the template: `today` is handed in by the route or the widget, which now takes it from the club's clock |
+| `app/modules/membership/templates/membership/_macros.html:34` | `<input class="input tabular-nums" id="pay-date-{{ m.id }}" type="date" name="paid_on" value="{{…` | a | unchanged in the template: `today` is handed in by the route or the widget, which now takes it from the club's clock |
+| `app/modules/membership/templates/membership/detail.html:60` | `{% if can_pay and not m.deleted_at %}{{ pay_dialog(m, methods, today, "/membership/" ~ m.id, _(…` | a | unchanged in the template: `today` is handed in by the route or the widget, which now takes it from the club's clock |
+| `app/modules/membership/templates/membership/list.html:77` | `{% if can_pay and r.debt > 0 %}{{ pay_dialog(r.membership, methods, today, request.url.path ~ "…` | a | unchanged in the template: `today` is handed in by the route or the widget, which now takes it from the club's clock |
+| `app/modules/membership/widgets.py:22` | `rows = svc.rows(date.today())` | a | now `rows = svc.rows(ctx.today())` (done with the freeze periods, T2.2) |
+| `app/modules/membership/widgets.py:40` | `today = date.today()` | a | now `today = ctx.today()` (done with the freeze periods, T2.2) |
 | `app/modules/messages/router.py:66` | `today = date.today()` | a | now `today = svc.ctx.today()` |
 | `app/modules/messages/router.py:229` | `today = date.today()` | a | now `today = ctx.today()` |
 | `app/modules/messages/router.py:268` | `athlete = PortalService(db, ctx).my_athlete(a, date.today()).athlete` | a | now `athlete = PortalService(db, ctx).my_athlete(a, ctx.today()).athlete` |

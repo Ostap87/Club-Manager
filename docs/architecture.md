@@ -369,23 +369,36 @@ when it first comes: a reminder set for 03:30 goes out at 04:00 on the spring ni
 once, at the first 03:30, on the autumn night (it is sent once a day). A moment worked
 out from a local time and kept in UTC (a post scheduled in Telegram, the end of the
 quiet hours a notice waits for) takes an hour that does not exist as the same time an
-hour later, and of a repeated hour the first one.
+hour later, and of a repeated hour the first one; a post scheduled inside the repeated
+hour after its first occurrence has passed means the second, the one still ahead.
+
+**The zone itself can be changed.** Nothing is sent twice (the key of a reminder is its
+occasion, not the day it was sent on). Moved east across midnight while a rule's send
+time of the old day had not come, the club's calendar jumps over that day: the scan
+keeps the latest day it did for each rule (`ReminderRule.scanned_on`), sees that the day
+before today is missing and does it at once (`delivery._days_to_scan`). Only that one
+day: a rule nobody looked at for longer brings no old news.
 
 `SCM_TIMEZONE` stays the zone of what belongs to the installation rather than to a club:
 the cron schedule of the jobs and the hour of the daily backup. Only
 `app/core/timezones.py`, `app/core/jobs.py` and `app/core/backup/scheduler.py` read it.
 
 **The rule is held by a test.** `tests/unit/test_clock_rule.py` reads every file under
-`app/` and fails when one calls (or passes on) `date.today`, `datetime.now`,
-`datetime.today`, `datetime.utcnow` or `time.localtime`, in Python or in a template,
-and when `settings.timezone` is read outside the three files above. `app.core.db.utcnow`
+`app/` and fails when one reads a clock that is not the club's, in Python or in a
+template: `date.today`, `datetime.now`, `datetime.today`, `datetime.utcnow` (called or
+passed on), `fromtimestamp` without a zone, `time.localtime` / `gmtime` / `strftime`
+(also imported by name), the day or the time of day of a UTC reading
+(`utcnow().date()`, also through a name it was assigned to), the clock of the database
+(`func.current_date()`, `func.now()`, `CURRENT_DATE` or `date('now')` in SQL text); and
+when `settings.timezone` is read outside the three files above. It reads the syntax of
+one file at a time, so it catches the usual ways, not every way. `app.core.db.utcnow`
 and `clock._utcnow` are the readers of the system clock. A place that really has to
 read it itself goes on the `ALLOWED` list of that test: the file, the function and the
 reason why neither the club's clock nor `utcnow()` serves there; an entry that no
-longer matches a call fails as well, so the list shrinks when the code does. The
-membership module is on the list as a whole directory until its rewrite (freeze
-periods) moves it to the club's clock; the full inventory of what was moved, what stays
-in UTC and why is `docs/development/design/club-today-inventory.md`.
+longer matches a call fails as well, so the list shrinks when the code does. No module
+is on it: besides the readers of UTC there is one migration, which works out each
+club's day itself. The full inventory of what was moved, what stays in UTC and why is
+`docs/development/design/club-today-inventory.md`.
 
 The tests live by the same rule, held by the same file (`TESTS_ALLOWED`): no test reads
 the machine's clock for a date. `tests/conftest.py` holds the club's clock at the moment
