@@ -20,7 +20,7 @@ def test_from_a_page_to_its_chapter_and_around(page: Page, base_url: str) -> Non
 
     # The "?" of a page knows the chapter that explains it.
     page.goto("/athletes")
-    page.locator("[data-topbar-row] [data-help-open]").click()
+    page.locator("[data-topbar-row] [data-help-open]:visible").click()
     page.locator("#help-dialog [data-manual-here]").click()
     expect(page).to_have_url(f"{base_url}/help/athletes")
     article = page.locator("[data-manual-article]")

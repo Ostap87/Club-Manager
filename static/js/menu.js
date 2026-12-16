@@ -1,12 +1,115 @@
-// The user menu of the top bar. Stage 2, task A owns this file.
+// The user menu of the top bar (core/partials/_user_menu.html).
 //
-// Final behaviour: [data-user-menu-open] opens and closes the panel [data-user-menu] and
-// keeps aria-expanded in step. Enter, Space or ArrowDown on the trigger open it on the
-// first item, ArrowUp on the last; inside, the arrows move and wrap, Home and End jump,
-// Escape closes and returns the focus to the trigger, Tab closes. A click outside closes
-// it, and so does opening the search.
-//
-// Until task A: nothing (the menu does not exist yet).
+// [data-user-menu-open] opens and closes the panel [data-user-menu] and keeps
+// aria-expanded in step. Enter, Space or ArrowDown on the trigger open it on the first
+// item, ArrowUp on the last; inside, ArrowDown and ArrowUp move and wrap, Home and End
+// jump, ArrowLeft and ArrowRight move between the segments of the theme, Escape closes
+// and returns the focus to the trigger, Tab closes and moves on. A click outside closes
+// it, and so does opening the search (Ctrl+K), the install card or the help dialog.
 (function () {
   "use strict";
+
+  function trigger() { return document.getElementById("user-menu-btn"); }
+  function panel() { return document.getElementById("user-menu"); }
+  function isOpen() { var p = panel(); return !!p && !p.hidden; }
+
+  function shown(el) { return el.getClientRects().length > 0; }
+
+  // The items the arrows go through: one segment of the theme stands for the group
+  // (the focused one, else the chosen one).
+  function items() {
+    var p = panel();
+    if (!p) return [];
+    var all = Array.prototype.slice.call(p.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter(shown);
+    var active = document.activeElement;
+    var inGroup = active && active.getAttribute("role") === "menuitemradio" && p.contains(active);
+    var radios = all.filter(function (el) { return el.getAttribute("role") === "menuitemradio"; });
+    var stand = inGroup ? active : (radios.filter(function (el) { return el.getAttribute("aria-checked") === "true"; })[0] || radios[0]);
+    return all.filter(function (el) { return el.getAttribute("role") !== "menuitemradio" || el === stand; });
+  }
+
+  function open(where) {
+    var p = panel(), b = trigger();
+    if (!p || !b) return;
+    p.hidden = false;
+    b.setAttribute("aria-expanded", "true");
+    var list = items();
+    if (!list.length) return;
+    (where === "last" ? list[list.length - 1] : list[0]).focus();
+  }
+
+  function close(focusTrigger) {
+    var p = panel(), b = trigger();
+    if (!p || p.hidden) return;
+    p.hidden = true;
+    if (b) {
+      b.setAttribute("aria-expanded", "false");
+      if (focusTrigger) b.focus();
+    }
+  }
+
+  function move(step) {
+    var list = items();
+    if (!list.length) return;
+    var at = list.indexOf(document.activeElement);
+    var next = at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
+    list[next].focus();
+  }
+
+  function moveInGroup(step) {
+    var active = document.activeElement;
+    var group = active.closest('[role="group"]');
+    if (!group) return;
+    var radios = Array.prototype.slice.call(group.querySelectorAll('[role="menuitemradio"]'));
+    var at = radios.indexOf(active);
+    if (at >= 0) radios[(at + step + radios.length) % radios.length].focus();
+  }
+
+  document.addEventListener("click", function (e) {
+    var b = trigger();
+    if (b && e.target.closest("[data-user-menu-open]")) {
+      if (isOpen()) close(false);
+      else open("first");
+      return;
+    }
+    if (!isOpen()) return;
+    var p = panel();
+    if (!p.contains(e.target)) { close(false); return; }
+    // These open something else over the page: the menu gets out of the way.
+    if (e.target.closest("[data-install-open], [data-help-open]")) close(false);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    // The search shortcut (e.code: also in a Cyrillic layout) closes the menu.
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") { close(false); return; }
+    var b = trigger();
+    if (!b) return;
+    // Enter and Space on the trigger are its click (see above).
+    if (e.target === b) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        open("first");
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        open("last");
+      } else if (e.key === "Escape" && isOpen()) {
+        e.preventDefault();
+        close(true);
+      }
+      return;
+    }
+    if (!isOpen() || !panel().contains(e.target)) return;
+    var radio = e.target.getAttribute("role") === "menuitemradio";
+    switch (e.key) {
+      case "ArrowDown": e.preventDefault(); move(1); break;
+      case "ArrowUp": e.preventDefault(); move(-1); break;
+      case "Home": e.preventDefault(); var first = items()[0]; if (first) first.focus(); break;
+      case "End": e.preventDefault(); var list = items(); if (list.length) list[list.length - 1].focus(); break;
+      case "ArrowRight": if (radio) { e.preventDefault(); moveInGroup(1); } break;
+      case "ArrowLeft": if (radio) { e.preventDefault(); moveInGroup(-1); } break;
+      case "Escape": e.preventDefault(); e.stopPropagation(); close(true); break;
+      // The focus goes back to the trigger first, so that Tab moves on from there.
+      case "Tab": close(true); break;
+    }
+  });
 })();

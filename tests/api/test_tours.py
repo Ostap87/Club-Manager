@@ -50,10 +50,10 @@ def test_every_tour_is_translated_and_well_formed(app: FastAPI) -> None:
 def test_home_tour_starts_once(admin_client: TestClient) -> None:
     html = admin_client.get("/").text
     assert _auto(html) == "home.admin" and _offered(html) == ["home.admin"]
-    # The help button is in the wide top bar and in the narrow one.
+    # The help button is in the top bar and, for a phone, in the user menu.
     assert 'id="help-dialog"' in html and html.count('data-help-open data-guide="help"') == 2
     steps = html.split('<ol data-tour="home.admin">')[1].split("</ol>")[0]
-    assert steps.count("<li ") == 8 and 'data-target="settings"' in steps
+    assert steps.count("<li ") == 8 and 'data-target="user-menu"' in steps
     assert "Вітаємо в Sport Club Manager" in steps
 
     # The page reports that the tour was shown: it does not start again, but stays on offer.
@@ -68,9 +68,9 @@ def test_home_tour_starts_once(admin_client: TestClient) -> None:
     page = admin_client.get("/account/password").text
     assert _offered(page) == [] and 'id="tour"' not in page
     assert "Для цієї сторінки огляду немає" in page and 'href="/?tour=1"' in page
-    # Asked for by address: the forms of the dialog return to the page without the request.
+    # Asked for by address: the dialog does not repeat the request.
     asked = admin_client.get("/?tour=1").text
-    assert 'name="next" value="/"' in asked and "tour=1" not in asked.split('id="help-dialog"')[1]
+    assert "tour=1" not in asked.split('id="help-dialog"')[1]
 
 
 def test_switching_off_and_showing_again(admin_client: TestClient) -> None:
@@ -80,7 +80,7 @@ def test_switching_off_and_showing_again(admin_client: TestClient) -> None:
     assert off.status_code == 303 and off.headers["location"] == "/athletes?view=table"
     html = admin_client.get("/athletes").text
     assert _auto(html) == "" and _offered(html) == ["athletes.list"]  # still on offer
-    assert "Показувати підказки на нових сторінках" in html
+    assert "data-tours-toggle>" in admin_client.get("/account/settings").text
     on = admin_client.post("/tours/auto", data={**form, "on": "1"}, follow_redirects=False)
     assert on.status_code == 303
     assert _auto(admin_client.get("/athletes").text) == "athletes.list"
@@ -104,7 +104,7 @@ def test_tours_follow_the_role_and_access(
     html = coach_client.get("/").text
     assert _auto(html) == "home.coach" and _offered(html) == ["home.coach"]
     steps = html.split('<ol data-tour="home.coach">')[1].split("</ol>")[0]
-    assert 'data-target="settings"' not in steps and 'data-target="account"' in steps
+    assert 'data-target="settings"' not in steps and 'data-target="user-menu"' in steps
     # What one user saw says nothing about another.
     token = page_csrf(admin_client, "/")
     admin_client.post("/tours/seen", data={"csrf_token": token, "key": "home.admin"})
@@ -128,12 +128,14 @@ def test_tours_follow_the_role_and_access(
 def test_automatic_start_can_be_switched_off_for_the_installation(
     admin_client: TestClient, settings: Settings
 ) -> None:
-    assert "data-tours-toggle" in admin_client.get("/").text
+    assert "data-tours-toggle" in admin_client.get("/account/settings").text
     settings.tours_auto = False
     html = admin_client.get("/").text
     assert _auto(html) == "" and _offered(html) == ["home.admin"]
-    # Nothing starts by itself, so there is nothing to switch off or to show again.
-    assert "data-tours-toggle" not in html and "data-tours-reset" not in html
+    # Nothing starts by itself, so there is nothing to switch off; the tours can still be
+    # shown again from the dialog of each page.
+    mine = admin_client.get("/account/settings").text
+    assert "data-tours-toggle" not in mine and "data-tours-reset" in mine
 
 
 def test_who_gets_no_hints(client: TestClient, seed: Seed, db: Session) -> None:

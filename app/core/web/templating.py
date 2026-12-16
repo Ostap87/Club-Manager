@@ -208,7 +208,7 @@ def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEn
         return None
     to_decide, mine = _pending_changes(db, actor)
     if actor.is_admin:
-        # The administration itself is behind the gear (see ``settings_gear``); change
+        # The administration itself is in the user menu (``app.core.usermenu``); change
         # requests waiting for a decision still get a menu entry with the counter.
         on_page = path.startswith(ADMIN_CHANGES) or nav_active(path, "/changes")
         if to_decide or on_page:
@@ -235,10 +235,10 @@ def build_nav(
     the groups in the order of the user's role. A group with a single visible entry is
     shown as that entry."""
     role = actor.role or Role.COACH
-    # Task A: skip place == "user" here (those entries move to the user menu of the top
-    # bar). Until that menu exists they stay in the sidebar, so nobody loses a page.
+    # The entries with place == "user" are in the user menu of the top bar instead.
     items = sorted(
-        visible_nav_items(db, actor, perms), key=lambda i: (i.order_for(role.value), i.href)
+        (i for i in visible_nav_items(db, actor, perms) if i.place != "user"),
+        key=lambda i: (i.order_for(role.value), i.href),
     )
 
     counted: dict[str, int] = {}
@@ -327,14 +327,6 @@ def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
             if len(out) == BOTTOM_NAV_SLOTS:
                 return out
     return out
-
-
-def settings_gear(actor: Actor, t: Translator, path: str) -> NavEntry | None:
-    """The gear in the top right corner: the administration, for administrators only."""
-    if not actor.is_admin:
-        return None
-    active = path.startswith("/admin") and not path.startswith(ADMIN_CHANGES)
-    return NavEntry(t.gettext("nav.admin"), "/admin", "settings", active)
 
 
 def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[NavEntry]:
@@ -535,7 +527,6 @@ class Page:
             "nav": [],
             "bottom_nav": [],
             "topbar": [],
-            "gear": None,
             "club": None,
             "Role": Role,
             "has_t": self.t.has,
@@ -598,14 +589,17 @@ class Page:
                 ctx["tours_off"] = state.off
                 if self.settings.tours_auto and not state.off:
                     ctx["tour_auto"] = next((t.key for t in found if t.key not in state.seen), "")
-            ctx["gear"] = settings_gear(actor, self.t, self.request.url.path)
-            ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
             ctx["brand"] = branding.brand_for(self.db, ctx["club"])
-            ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
             ctx["hints_on"] = hints.enabled(self.db, actor)
             ctx["theme_pref"] = personal.theme(self.db, actor)
-            ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, self.request.url.path)
             ctx["user_photo"] = usermenu.photo(self.db, actor)
+            # While a temporary password must be changed, the top bar has nothing but the
+            # user menu with the theme and signing out.
+            if not self.auth.user.must_change_password:
+                path = self.request.url.path
+                ctx["topbar"] = build_topbar(self.db, actor, self.t, path)
+                ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
+                ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
                 ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])

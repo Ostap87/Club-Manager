@@ -1,11 +1,21 @@
 {% extends base_template %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_user_menu.html" import account_tabs with context %}
+{# Within the tab «Пароль і безпека» of «Мої налаштування»; while the two-step sign-in must
+   be set up, a page of its own. #}
 {% block title %}{{ _("auth.2fa.title") }}{% endblock %}
-{% block heading %}{{ _("auth.2fa.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.subtitle") }}</p>{% endblock %}
+{% block heading %}{{ _("auth.2fa.title") if forced else _("nav.my_settings") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.subtitle") if forced else _("account.settings.lead") }}</p>{% endblock %}
 {% block content %}
 <div class="max-w-2xl space-y-4">
+  {% if not forced %}
+  {{ account_tabs() }}
+  <div>
+    <h2 class="text-lg font-semibold" data-2fa-title>{{ _("auth.2fa.title") }}</h2>
+    <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.subtitle") }}</p>
+  </div>
+  {% endif %}
   {% if forced and not codes %}
   <div class="alert alert-warning" role="alert">{{ _("auth.2fa.forced") }}</div>
   {% endif %}

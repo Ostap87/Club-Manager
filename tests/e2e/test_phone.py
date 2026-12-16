@@ -85,10 +85,11 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     expect(card).not_to_be_visible()
     page.evaluate(OFFER)
     expect(card).not_to_be_visible()
-    # It stays in the menu, and opens above the page, not under the menu.
-    page.locator("[data-bottom-menu]").tap()
-    menu.locator("[data-install-open]").tap()
-    expect(menu).not_to_be_in_viewport()
+    # It stays in the user menu, and opens above the page; the menu closes.
+    page.locator("[data-user-menu-open]").tap()
+    user_menu = page.locator("[data-user-menu]")
+    user_menu.locator("[data-install-open]").tap()
+    expect(user_menu).to_be_hidden()
     expect(card.locator("[data-install-go]")).to_be_visible()
     card.locator("[data-install-close]").tap()
     expect(card).not_to_be_visible()

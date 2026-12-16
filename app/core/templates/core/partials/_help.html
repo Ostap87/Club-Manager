@@ -1,11 +1,9 @@
-{# Help: the "?" dialog with the tours of this page, and the data of those tours for
-   static/js/tours.js. Needs: tours, tour_auto, tours_off, path_qs.
-   The buttons of the dialog's forms submit by default (no type attribute), like those
-   of the confirm dialog: the last "button[type=submit]" of a page stays its own. #}
+{# «Допомога на цій сторінці»: the "?" dialog with what is about this page (its tours,
+   the welcome tour, the chapter of the manual), and the data of those tours for
+   static/js/tours.js. Needs: tours, tour_auto, manual_href. The automatic start and
+   "show all again" are on «Мої налаштування» (/account/settings). #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{# Back to this page without the "start the tour" parameter. #}
-{% set back = path if request.query_params.get("tour") else path_qs %}
 <dialog id="help-dialog" class="dialog" aria-labelledby="help-h" data-no-print>
   <div class="flex items-center gap-3">
     <h2 id="help-h" class="text-lg font-semibold">{{ _("help.title") }}</h2>
@@ -21,25 +19,17 @@
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("help.none_here") }}</p>
     {% endif %}
     {% if path != "/" %}<a class="btn btn-ghost justify-start" href="/?tour=1">{{ icon("home", "size-4") }}{{ _("help.welcome") }}</a>{% endif %}
-    {# The manual: the chapter about this page when there is one, else its contents. #}
-    <a class="btn btn-ghost justify-start" href="{{ manual_href }}" data-manual-here>{{ icon("book", "size-4") }}{{ _("manual.about_page") if manual_href != "/help" else _("manual.title") }}</a>
+    {# The chapter about this page; the whole manual (the «Довідка» item of the user
+       menu) only when the page has neither a tour nor a chapter. #}
+    {% if manual_href != "/help" %}
+    <a class="btn btn-ghost justify-start" href="{{ manual_href }}" data-manual-here>{{ icon("book", "size-4") }}{{ _("manual.about_page") }}</a>
+    {% elif not tours %}
+    <a class="btn btn-ghost justify-start" href="/help" data-manual-here>{{ icon("book", "size-4") }}{{ _("manual.title") }}</a>
+    {% endif %}
   </div>
-  {# Without the automatic start there is nothing to switch off or to show again. #}
-  {% if settings.tours_auto %}
-  <div class="mt-5 grid gap-2 border-t border-black/5 pt-4 dark:border-white/8">
-    <form method="post" action="/tours/auto">
-      {{ csrf() }}
-      <input type="hidden" name="next" value="{{ back }}">
-      <input type="hidden" name="on" value="{{ '1' if tours_off else '0' }}">
-      <button class="btn btn-ghost btn-sm" data-tours-toggle>{{ _("help.auto_on") if tours_off else _("help.auto_off") }}</button>
-    </form>
-    <form method="post" action="/tours/reset">
-      {{ csrf() }}
-      <input type="hidden" name="next" value="{{ back }}">
-      <button class="btn btn-ghost btn-sm" data-tours-reset>{{ _("help.reset") }}</button>
-    </form>
+  <div class="mt-5 border-t border-black/5 pt-4 dark:border-white/8">
+    <a class="btn btn-ghost btn-sm" href="/account/settings" data-help-settings>{{ icon("sliders", "size-4") }}{{ _("help.settings_link") }}</a>
   </div>
-  {% endif %}
 </dialog>
 {% if tours %}
 <div id="tour" hidden data-tour-auto="{{ tour_auto }}" data-no-print>

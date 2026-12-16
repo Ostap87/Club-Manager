@@ -1,18 +1,92 @@
-{# The user menu of the top bar. Stage 2, task A owns this file.
+{# The user menu of the top bar, and the tabs of the user's own settings.
 
-   Usage: {% from "core/partials/_user_menu.html" import user_menu with context %}
+   Usage: {% from "core/partials/_user_menu.html" import user_menu, account_tabs with context %}
 
    user_menu(): the trigger #user-menu-btn [data-user-menu-open] with the avatar (the
    context variable ``user_photo``, else initials; from 1024 px also the name and the
    role) and the panel #user-menu [data-user-menu]. The panel holds the links of the
    context variable ``user_menu`` (app/core/usermenu.py) as [data-user-menu-item], the
    theme control (three [data-theme-choice] segments, the saved choice is
-   ``theme_pref``; one element of it keeps data-theme-toggle, the hook that switches
-   between light and dark on every page with a theme control), help on this page (a
-   phone only), the manual, the entry that installs the program, and the sign-out form.
-   static/js/menu.js opens and closes it and handles the keyboard; static/js/theme.js
-   applies the theme.
+   ``theme_pref``; a hidden [data-theme-toggle] button is the hook that switches between
+   light and dark on every page with a theme control), help on this page (a phone only),
+   the manual, the entry that installs the program, and the sign-out form. While a
+   temporary password must be changed (``user_menu`` is empty) only the theme and signing
+   out are there. static/js/menu.js opens and closes it and handles the keyboard;
+   static/js/theme.js applies the theme.
 
-   Until task A it draws nothing: the user block at the bottom of the sidebar is in use. #}
+   account_tabs(): «Вигляд і підказки» and «Пароль і безпека», on the pages of the user's
+   own settings (not while a temporary password must be changed). #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{# The macro below takes the name of the context variable: keep the links under another. #}
+{% set menu_links = user_menu if user_menu is defined and user_menu is iterable else [] %}
+{% macro _avatar(name, cls="") -%}
+{%- set words = (name or "").split() -%}
+<span class="avatar{% if cls %} {{ cls }}{% endif %}" aria-hidden="true">{% if user_photo %}<img src="{{ user_photo }}" alt="">{% else %}{{ (words[:2]|map("first")|join or "?")|upper }}{% endif %}</span>
+{%- endmacro %}
 {% macro user_menu() -%}
+{% if user %}
+{% set name = user.display_name or user.username %}
+{% set role = role_label(actor) %}
+{% set links = menu_links|rejectattr("key", "equalto", "manual")|list %}
+{% set manual = menu_links|selectattr("key", "equalto", "manual")|list %}
+{% set chosen = theme_pref or "auto" %}
+<div class="relative shrink-0">
+  <button type="button" id="user-menu-btn" class="user-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu"
+          aria-label="{{ _('nav.user_menu', name=name) }}" data-user-menu-open data-guide="user-menu">
+    {{ _avatar(name) }}
+    <span class="hidden min-w-0 text-left lg:block">
+      <span class="block max-w-40 truncate text-sm font-medium leading-tight">{{ name }}</span>
+      <span class="block max-w-40 truncate text-xs text-ink-500 dark:text-ink-400" data-user-role>{{ role }}</span>
+    </span>
+    <span class="user-chevron hidden lg:inline-flex">{{ icon("chevron-down", "size-4") }}</span>
+  </button>
+  <div id="user-menu" role="menu" aria-labelledby="user-menu-btn" class="user-menu" data-user-menu hidden>
+    <div role="presentation" class="flex items-center gap-3 px-3 py-2 lg:hidden">
+      {{ _avatar(name, "size-10") }}
+      <span class="min-w-0">
+        <span class="block truncate text-sm font-medium">{{ name }}</span>
+        <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ role }}</span>
+      </span>
+    </div>
+    {% for item in links %}
+    <a href="{{ item.href }}" role="menuitem" tabindex="-1" class="nav-link{% if item.active %} nav-link-active{% endif %}" data-user-menu-item="{{ item.key }}"{% if item.active %} aria-current="page"{% endif %}>{{ icon(item.icon) }}<span>{{ item.label }}</span></a>
+    {% endfor %}
+    {% if links %}<div class="user-menu-sep" role="separator"></div>{% endif %}
+    <div role="group" aria-label="{{ _('theme.label') }}" class="px-1.5 py-1">
+      <p class="px-1.5 pb-1.5 pt-1 text-xs font-medium text-ink-500 dark:text-ink-400" aria-hidden="true">{{ _("theme.label") }}</p>
+      <div class="segmented w-full">
+        {% for value, ic in (("light", "sun"), ("dark", "moon"), ("auto", "monitor")) %}
+        <button type="button" role="menuitemradio" tabindex="-1" aria-checked="{{ 'true' if chosen == value else 'false' }}"
+                class="segmented-item flex-1 justify-center{% if chosen == value %} segmented-active{% endif %}" data-theme-choice="{{ value }}"{% if value == "auto" %} aria-label="{{ _('theme.auto.long') }}"{% endif %}>{{ icon(ic) }}<span>{{ _("theme." ~ value) }}</span></button>
+        {% endfor %}
+      </div>
+      <button type="button" hidden data-theme-toggle aria-label="{{ _('theme.toggle') }}"></button>
+    </div>
+    <div class="user-menu-sep" role="separator"></div>
+    {% if links %}
+    {% if show_help %}
+    <button type="button" role="menuitem" tabindex="-1" class="nav-link w-full sm:hidden" data-user-menu-item="help-here" data-help-open data-guide="help" aria-haspopup="dialog">{{ icon("help") }}<span>{{ _("nav.help_here") }}</span></button>
+    {% endif %}
+    {% for item in manual %}
+    <a href="{{ item.href }}" role="menuitem" tabindex="-1" class="nav-link{% if item.active %} nav-link-active{% endif %}" data-user-menu-item="manual" data-manual-link{% if item.active %} aria-current="page"{% endif %}>{{ icon(item.icon) }}<span>{{ item.label }}</span></a>
+    {% endfor %}
+    {# Shown by static/js/pwa.js when the browser can put the application on the home screen. #}
+    <button type="button" role="menuitem" tabindex="-1" class="nav-link w-full" data-user-menu-item="install" data-install-open hidden>{{ icon("download") }}<span>{{ _("pwa.install.open") }}</span></button>
+    <div class="user-menu-sep" role="separator"></div>
+    {% endif %}
+    <form method="post" action="/logout">
+      {{ csrf() }}
+      <button type="submit" role="menuitem" tabindex="-1" class="nav-link w-full" data-user-menu-item="logout">{{ icon("logout") }}<span>{{ _("nav.logout") }}</span></button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+{% macro account_tabs() -%}
+<nav class="tabs" aria-label="{{ _('nav.my_settings') }}" data-account-tabs>
+  {% set on_general = path == "/account/settings" %}
+  <a href="/account/settings" class="tab{% if on_general %} tab-active{% endif %}"{% if on_general %} aria-current="page"{% endif %}>{{ icon("sliders", "size-4") }}{{ _("account.settings.tab.general") }}</a>
+  <a href="/account/password" class="tab{% if not on_general %} tab-active{% endif %}"{% if not on_general %} aria-current="page"{% endif %}>{{ icon("key", "size-4") }}{{ _("nav.security") }}</a>
+</nav>
 {%- endmacro %}
