@@ -165,6 +165,8 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `home.page` | core registry | `HomePage` (roles, href) | the personal cabinet is the home page of an athlete's account |
 | `home.header` | core registry | `HomeHeader` (template + context) | the card with the user's photo and coach card at the top of the home page |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
+| `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | declared; filled by the stage 2 tasks: athletes, clubs, groups, coaches and tournaments in the search of the top bar |
+| `user.avatar` | core user menu | `UserAvatar` (`url(db, ctx)`; `app/core/usermenu.py`) | declared; filled by the stage 2 tasks: the profiles module gives the photo for the avatar of the user menu |
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 | `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
@@ -175,6 +177,15 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
+
+The shell of stage 2 (top bar with a user menu, search over several entities, the club's
+logo, hints, the home page with tiles) is declared and not built yet: the points
+`search.entity` and `user.avatar`, the registry fields `NavItem.place` (`"sidebar"` or
+`"user"`: an entry of the user menu), `HomeAction.caption_key` and `HomeAction.count`, and
+the modules `app/core/search.py`, `branding.py`, `hints.py`, `personal.py` and
+`usermenu.py`, whose functions fill the template context (`search_scopes`, `brand`,
+`hints_on`, `theme_pref`, `user_menu`, `user_photo`) with neutral values until the stage 2
+tasks fill them. The design is `docs/development/design/shell-and-home.md`.
 
 ### Club options
 
