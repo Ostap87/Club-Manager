@@ -83,7 +83,10 @@ never written to the audit log or the application log.
      A refused *create* and a row that failed unexpectedly leave nothing behind:
      neither records nor the photo and scans the row had stored. An unexpected failure
      is written to the application log with the row's id in the package and the
-     traceback, without the values of the row. The import goes on with the next row.
+     traceback. A database error is logged without the values bound into its statement
+     (the engine hides them, see "Audit log" in [architecture.md](architecture.md)); an
+     error of another kind is logged with its own message as it is. The import goes on
+     with the next row.
    - What follows a change happens per row, once the row is stored: the administrators
      are told about a proposed change, a photo or scan that the row replaced is removed.
    - The import is recorded (the list in the admin tab and the audit log) once, at the

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import String, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, PendingRollbackError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from app.core.db import Database, after_commit, after_rollback, savepoint
@@ -156,6 +156,26 @@ def test_after_a_write_of_the_caller_it_is_a_plain_savepoint(
     assert _stored(db) == []
     session.commit()
     assert _stored(db) == ["before", "inside"]
+
+
+def test_the_text_of_a_statement_error_carries_no_bound_value(
+    db: Database, session: Session
+) -> None:
+    """What ends up in a log or in a traceback names the statement, not the person: the
+    engine hides the parameters. Also in the error a session gives when it is used on
+    after a flush that was refused, which quotes the first one."""
+    session.add(Note(text="Secret Surname"))
+    session.commit()
+    session.add(Note(text="Secret Surname"))
+    with pytest.raises(IntegrityError) as refused:
+        session.flush()
+    assert "INSERT INTO note" in str(refused.value)
+    assert "Secret Surname" not in str(refused.value)
+    with pytest.raises(PendingRollbackError) as later:  # the refusal was swallowed
+        session.scalar(select(func.count(Note.id)))
+    assert "INSERT INTO note" in str(later.value) and "Secret" not in str(later.value)
+    session.rollback()
+    assert _mine(session) == ["Secret Surname"]
 
 
 # ---- after the commit, after the rollback -------------------------------------------------

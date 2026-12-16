@@ -498,6 +498,11 @@ before/after values, plus explicit entries for login, approvals, permission chan
 exports, imports and backups. The table is append-only and has no edit UI. The athlete
 profile's *History* tab shows the entries for one athlete.
 
+The application log is not a second copy of the data: the engine is created with
+`hide_parameters=True` (`app/core/db.py`), so the text of an SQL error, in a log line or
+in the traceback of an unhandled failure, names the statement and never the values bound
+into it.
+
 ## Storage and files
 
 Uploads are stored under `data/uploads/` behind the `Storage` interface; business code
