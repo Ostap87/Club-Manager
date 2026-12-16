@@ -103,7 +103,7 @@ Telegram post), the writer and the reviewer keep to the table.
 
 | Concept | Term to use | Not to use | Note |
 |---------|-------------|------------|------|
-| Backup | «Резервна копія», plural «Резервні копії» | «бекап» | After the full name was used, a plain «копія» is fine («Створити копію»). «Хмарні копії» are the copies of files in Google Drive. |
+| Backup | «Резервна копія», plural «Резервні копії» | «бекап» | After the full name was used, a plain «копія» is fine («Створити копію»). «Хмарні копії» are the copies of files in Google Drive; their tab in the settings is «Копії в хмарі». |
 | E-mail | «Електронна пошта» as a field label or a heading; «електронна пошта» or «пошта» in a sentence | «e-mail», «E-mail», «Email», «імейл», «мейл» | An address somebody types (`name@example.com`) and the technical words SMTP / IMAP stay. «Пошта» is also the section with mailboxes, «Пошта клубу» the address the application sends from, «скринька» a connected mailbox, «лист» one message of the mail. |
 | The application itself | «програма» | «застосунок», «додаток», «система», «сервіс», «сайт», «платформа» | The manual already said «програма» (about 160 times against 30 «застосунок» in the locale files), so the locale files follow it. «Застосунок» stays for the «застосунок-автентифікатор» on the phone. «Система» stays as the author of automatic entries in the change log and as the name of a group of tabs in the settings; «система оцінювання» and the like are ordinary words. |
 | Password a mail service gives to programs | «пароль додатка» («Пароль додатка від пошти») | «пароль застосунку», «пароль програми» | Google's own name, so that the person recognises the thing: in a Google account it is found as «Паролі додатків». Not the password of the mailbox and not the password of this application. |
@@ -111,10 +111,10 @@ Telegram post), the writer and the reviewer keep to the table.
 | Sign-in name | «Логін» | «ім'я користувача» (next to the password), «юзернейм» | |
 | Account | «обліковий запис» | «акаунт» | «Профіль» is something else: the coach's page about themselves and the athlete's card. |
 | Sign-in on one device | «сеанс» | «сесія» | |
-| Second step of the sign-in | «Двофакторна автентифікація», short «2FA» | «двофакторний вхід», «аутентифікація» | Google's «двохетапна перевірка» is used only about a Google account. |
+| Second step of the sign-in | «Двоетапний вхід» | «Двофакторна автентифікація», «2FA», «двофакторний вхід», «аутентифікація» | Google's «двохетапна перевірка» is used only about a Google account. «2FAS» is the name of an authenticator app and stays. |
 | The first administrator | «головний адміністратор» | | The owner's requirements call the role «суперадміністратор»; the test does not ban it, and the names of the roles are decided when the role model is rebuilt. |
 | Default | «типово», «типовий» («Типово вимкнено») | «за замовчуванням», «по замовчуванню», «за умовчанням» | |
-| Settings | «Налаштування» (the section behind the gear and anything one sets up) | «адміністрування»; «параметри», «опції» as a name of the section | «з кошика в налаштуваннях». «Параметри» of one Telegram post (silent, pinned) are not settings. |
+| Settings | «Налаштування» (the section behind the gear and anything one sets up) | «адміністрування»; «параметри», «опції» as a name of the section | «Відновити: Налаштування → Система → Видалені записи.» A tab of the settings has the same name in the tab, in the heading and in the browser title. «Параметри» of one Telegram post (silent, pinned) are not settings. |
 | Club | «клуб»: a club of the installation that athletes and coaches belong to (in the code: member club) | «філія», «клуб членства» | The organisation that runs the installation is called by its own name, the one on the club page («У „Гарди“ два клуби»). |
 | Athlete | «спортсмен» | «атлет», «учень», «вихованець» | «Дитина» only where the text speaks to a parent. «Атлетика» is an ordinary word. |
 | Training session | «тренування» | «заняття» | «Пробне заняття» is the owner's name for a trial visit and is allowed. «Урок» is a video lesson («Відеоуроки»). |
@@ -123,9 +123,9 @@ Telegram post), the writer and the reviewer keep to the table.
 | Membership plan | «Тариф» («Тариф абонемента») | «план», «тарифний план» | «План» is what a group trains («План тижня») or the route of a team's trip. |
 | Notice | «сповіщення»: what the bell shows and what goes to Telegram or by mail | «нотифікація», «оповіщення» | Written by the application, not by a person: «Тестове сповіщення». |
 | Reminder | «нагадування»: a notice a rule sends on a schedule | | «Правила нагадувань», «Власне нагадування». |
-| Message | «повідомлення»: a text a person wrote | | The cabinet's «Повідомлення», a message in Telegram. An «оголошення» is a message for many cabinets. |
-| Trash | «Кошик» | «корзина», «смітник» | |
-| Delete | «Видалити»: the record goes away (to the trash where there is one) | «вилучити» | «Прибрати» takes something out of a list, a group or the timetable and the thing itself stays. «Зняти» clears a mark or withdraws something from the cabinets or from sale. |
+| Message | «повідомлення»: a text a person wrote | | The cabinet's «Повідомлення», a message in Telegram. The coaches' section with the conversations is «Чат». An «оголошення» is a message for many cabinets. |
+| Deleted records | «Видалені записи» (the tab of the settings), «Видалені» (the button above a list) | «кошик», «корзина», «смітник» | «Кошик» stays only as a folder of the mail and of Google Drive. |
+| Delete | «Видалити»: the record goes away (to «Видалені записи» where there is one) | «вилучити» | «Прибрати» takes something out of a list, a group or the timetable and the thing itself stays. «Зняти» clears a mark or withdraws something from the cabinets or from sale. |
 | The user manual | «Довідка» as the name of the section; «довідка про програму» in a sentence | «посібник», «мануал» for it | A bare «довідка» in a sentence is read as a medical certificate («Як надрукувати довідку про програму»). «Інструкція користувача» is only the title on the cover of the printed manual. The manual is not a «підказка» (the short explanation next to an element) and not an «огляд сторінки» (the guided tour of a page): see the rows below. |
 | Medical certificate | «Медична довідка» | | Written in full in headings and names; in a sentence about an athlete's documents «довідка» is enough. |
 | Block of the home page | «блок» | «віджет» | |

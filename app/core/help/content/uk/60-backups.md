@@ -55,4 +55,4 @@ paths: /admin/backups
 
 - [Хмарні копії](/help/cloud-copies)
 - [Місце на диску](/help/storage)
-- [Журнал змін](/help/audit)
+- [Хто що змінив](/help/audit)

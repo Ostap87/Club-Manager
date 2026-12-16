@@ -76,5 +76,5 @@ paths: /reports
 
 - [Спортсмени](/help/athletes)
 - [Результати](/help/results)
-- [Обмін між клубами](/help/sharing)
-- [Обмін даними між установками](/help/exchange)
+- [Спільний доступ між клубами](/help/sharing)
+- [Перенесення даних (файл)](/help/exchange)
