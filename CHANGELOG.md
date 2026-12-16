@@ -8,8 +8,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
-- New page ???? ????????????? (`/account/settings`) with tabs: the theme, the ?i? hints
-  switch and the page-tour switch and reset; the password page shows ???????????? ??????? as
+- New page «Мої налаштування» (`/account/settings`) with tabs: the theme, the «i» hints
+  switch and the page-tour switch and reset; the password page shows «Відновлення пароля» as
   its own card.
 - Search from any page (the search button in the top bar, or Ctrl+K): it looks for one
   kind of thing at a time (athletes, groups, coaches, competitions, clubs, users, manual
@@ -472,17 +472,17 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
-- Athlete profile: the tabs are ???????, ????????????, ???????'??, ???????, ??????????,
-  ??????????, ?????????; membership moved to ???????????? (an old `?tab=payments` link opens
+- Athlete profile: the tabs are «Огляд», «Тренування», «Здоров'я», «Спорт», «Змагання»,
+  «Контакти», «Історія»; membership moved to «Тренування» (an old `?tab=payments` link opens
   it). Terms of the athlete pages added to the glossary.
 - For developers: athletes `router.py` split into `views.py`, `list_routes.py` and
   `profile_routes.py` (same URLs and names); block contracts `BlockStatus` / `BlockSummary` in
   `athletes/extensions.py`; `ReportFilter.list_filter`; stubs for the athlete-pages tasks.
-- The top bar is the same at every width: search, notifications, ????????? ?? ??? ?????????
+- The top bar is the same at every width: search, notifications, «Допомога на цій сторінці»
   and a user menu under your photo or initials.
-- The user menu holds ???? ????????, ???? ?????????????, ????????????? ??????
-  (administrators), the theme (?????? / ????? / ????, saved with the account), ????????? and
-  ???????. The gear and the sidebar user block are gone.
+- The user menu holds «Мій профіль», «Мої налаштування», «Налаштування клубу»
+  (administrators), the theme (Світла / Темна / Авто, saved with the account), «Довідка» and
+  «Вийти». The gear and the sidebar user block are gone.
 - One word per thing across the program: menus, page headings and window titles now
   match, and the 24 approved replacements are used everywhere (labels, messages, manual).
   Numbers use a decimal comma, the weigh-in count has the right plural form, the change
@@ -658,12 +658,12 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
-- Reports: the athletes filter ??????? again matches phone and e-mail for users who may
+- Reports: the athletes filter «Пошук» again matches phone and e-mail for users who may
   read contacts, and only for them.
-- Mail: the ?link to athlete? picker again finds an athlete by e-mail address (for readers
+- Mail: the «link to athlete» picker again finds an athlete by e-mail address (for readers
   of contacts).
 - Users page: each account's role is named as in its own sidebar; an account that is both
-  athlete and parent is named ?????????? ? ?????? ???????????.
+  athlete and parent is named «Спортсмен і батьки спортсмена».
 - Reminders: a rule, the module or the server paused for a whole day no longer sends the
   missed day's reminders late. A time-zone jump east, or a short outage around midnight
   that took the send time, is still caught up.
