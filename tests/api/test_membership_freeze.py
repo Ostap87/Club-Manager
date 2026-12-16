@@ -923,6 +923,65 @@ def test_reminders_go_by_the_end_with_the_freeze(
     assert daily_check(db, d(10)) == 0
 
 
+# ---- a freeze nobody ended on the membership before -----------------------------------------
+
+
+def test_a_forgotten_freeze_on_the_old_membership_does_not_take_over(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client)
+    who = portal_athlete(admin_client, "Забутий", _born(20), home)
+    cabinet = _join(app, _invite(admin_client, who, "self")["url"], "forgotten")
+    old = _membership(admin_client, who, plan)  # 01.03 - 20.03
+    _freeze(admin_client, old, d(5))  # and nobody ends it
+    new = _membership(
+        admin_client, who, plan, start_date=d(21).isoformat(), end_date=d(20, 4).isoformat()
+    )
+    _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)
+    report: dict[str, Any] = {
+        "dataset": "athletes",
+        "filters": {},
+        "columns": ["last_name", "membership_status", "membership_until"],
+    }
+
+    def current() -> tuple[str, str]:
+        (row,) = admin_client.get(API, params={"tab": "all"}).json()
+        return row["id"], row["status"]
+
+    # Before the new one starts the old one is frozen, and the sheet says so.
+    _train(admin_client, home, {who: "present"}, d(10))
+    assert _chips(admin_client, home, d(10)) == {"Абонемент заморожено": "sky"}
+    # From 06.04 the old one would end after the new one by the arithmetic of its open
+    # freeze (20.03 + 32 days). The new one stays the current one, everywhere.
+    for day in (d(25), d(5, 4), d(6, 4), d(12, 4)):
+        _at(monkeypatch, day)
+        assert current() == (new, "active"), day
+        assert "21.03.2026 — 20.04.2026" in _text(admin_client.get(f"/athletes/{who}").text)
+        card = _text(cabinet.get("/my").text)
+        assert "21.03.2026 – 20.04.2026" in card and "Заморожено" not in card, day
+        (row,) = admin_client.post("/api/v1/reports/run", json=report).json()["rows"]
+        assert row["cells"][1] == "Активний" and "20.04.2026" in row["cells"][2], day
+        # The athlete trains on the new membership: not "frozen" on the sheet.
+        _train(admin_client, home, {who: "present"}, day)
+        assert _chips(admin_client, home, day) == {}, day
+    assert _get(admin_client, old)["status"] == "frozen"  # it is what it is, on its page
+    # The reminder and the daily event are about the new one.
+    assert _scan(db, d(16, 4)) == 0
+    assert _scan(db, d(17, 4)) == 1
+    (told,) = _mine(db, seed.admin)
+    assert "Забутий" in told.title and "20.04.2026 (через 3 дні)" in told.body
+    events: list[MembershipExpiring] = []
+    bus.subscribe(MembershipExpiring, events.append)
+    db.expire_all()
+    assert daily_check(db, d(13, 4)) == 1
+    assert (events[-1].membership_id, events[-1].end_date) == (new, d(20, 4))
+
+
 # ---- the club switch ---------------------------------------------------------------------------
 
 

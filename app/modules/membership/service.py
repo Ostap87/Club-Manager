@@ -109,15 +109,19 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
     }
 
 
-def current_by_athlete(memberships: Iterable[Membership], today: date) -> dict[str, Membership]:
-    """Latest non-deleted membership of each athlete: by its last day with the freeze
-    periods as of ``today`` (the club's day), then by its first day."""
+def current_by_athlete(memberships: Iterable[Membership]) -> dict[str, Membership]:
+    """Latest non-deleted membership of each athlete: by its last day, then by its
+    first day. The last day is the one that does not depend on today
+    (``domain.last_day``: the entered end date plus the freeze periods that have an
+    end), as in the trainings count. A freeze nobody has ended moves the real last day
+    every day; ranked by that, a forgotten one on an old membership would one day
+    overtake the membership issued after it, with nobody doing anything."""
     out: dict[str, Membership] = {}
     best: dict[str, tuple[date, date]] = {}
     for m in memberships:
         if m.deleted_at is not None:
             continue
-        rank = (domain.ends_on(m, today), m.start_date)
+        rank = (domain.last_day(m), m.start_date)
         if m.athlete_id not in best or rank > best[m.athlete_id]:
             out[m.athlete_id], best[m.athlete_id] = m, rank
     return out
@@ -257,7 +261,7 @@ class MembershipService:
         stmt = self.repo.query()
         if plan_id:
             stmt = stmt.where(Membership.plan_id == plan_id)
-        current = current_by_athlete(self.repo.list(stmt), today)
+        current = current_by_athlete(self.repo.list(stmt))
         if not current:
             return []
         astmt = select(Athlete).where(

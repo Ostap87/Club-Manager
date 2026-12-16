@@ -38,8 +38,7 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     svc = MembershipService(db, ctx, perms)
     today = ctx.today()
     history = svc.history(athlete.id)
-    # The one that ends last, by its end date with the freeze periods.
-    current = current_by_athlete(history, today).get(athlete.id)
+    current = current_by_athlete(history).get(athlete.id)
     usage = svc.usage([current]).get(current.id) if current else None
     payments = (
         sorted(

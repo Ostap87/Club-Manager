@@ -331,10 +331,12 @@ def has_sessions(session: Session, club_id: str) -> bool:
 
 
 def _frozen_on(session: Session, club_id: str, athlete_ids: Sequence[str], day: date) -> set[str]:
-    """The athletes who have a membership (of any kind) frozen on ``day``."""
-    found: set[str] = set()
+    """The athletes whose membership is frozen on ``day`` and who have no other one
+    (of any kind) that is valid that day: somebody who trains on the next membership
+    while a freeze was forgotten on the old one is not "frozen"."""
+    frozen: set[str] = set()
     for i in range(0, len(athlete_ids), 500):
-        found.update(
+        frozen.update(
             session.scalars(
                 select(Membership.athlete_id)
                 .join(MembershipFreeze, MembershipFreeze.membership_id == Membership.id)
@@ -348,7 +350,30 @@ def _frozen_on(session: Session, club_id: str, athlete_ids: Sequence[str], day: 
                 )
             )
         )
-    return found
+    if not frozen:
+        return frozen
+    # Only the few athletes with a freeze that day are looked at again.
+    own = session.scalars(
+        select(Membership).where(
+            Membership.club_id == club_id,
+            Membership.deleted_at.is_(None),
+            Membership.athlete_id.in_(frozen),
+            Membership.start_date <= day,
+        )
+    )
+    valid = {m.athlete_id for m in own if valid_on(m, day)}
+    return frozen - valid
+
+
+def valid_on(m: Membership, day: date) -> bool:
+    """The athlete may train on this membership on ``day``: the day is in its term and
+    not frozen. The term ends on the last day that is known (``domain.last_day``): every
+    day after it that a freeze without an end has added is a frozen day."""
+    periods = domain.spans(m)
+    return (
+        m.start_date <= day <= domain.known_end(m.end_date, periods)
+        and domain.frozen_on(periods, day) is None
+    )
 
 
 def sheet_flags(
@@ -358,9 +383,10 @@ def sheet_flags(
     trainings left, whose membership is used up, whose mark of that day is over the
     limit and whose membership is frozen that day. It tells what is saved, about the
     memberships valid on that day; an athlete with several of them is told about all of
-    them together. "Frozen" is said only when no membership with a number of trainings
-    can be charged that day: then a present mark uses nothing, which the coach should
-    know before the athlete trains."""
+    them together. "Frozen" is said only when the athlete has no other membership valid
+    that day (with a number of trainings or by time): then a present mark uses nothing
+    and the athlete trains on nothing, which the coach should know before the
+    training."""
     frozen = _frozen_on(session, ctx.club_id, athlete_ids, day)
     pool = {
         athlete_id: ms

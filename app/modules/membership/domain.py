@@ -146,6 +146,12 @@ def frozen_now(m: Membership, today: date) -> Span | None:
     return frozen_on(spans(m), today)
 
 
+def last_day(m: Membership) -> date:
+    """The last day as far as it does not depend on today (``known_end``): what "which
+    membership of the athlete is the current one" and the trainings count go by."""
+    return known_end(m.end_date, spans(m))
+
+
 def status_of(
     end: date, frozen: bool, today: date, left: int | None = None, total: int | None = None
 ) -> Status:

@@ -23,12 +23,11 @@ STATES = ("debtors", "expired", "used_up", "expiring", "active", "frozen", "none
 
 
 def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
-    """The current membership of every athlete, by the club's day (the last day of a
-    membership depends on its freeze periods and on what day it is)."""
+    """The current membership of every athlete."""
     rows = session.scalars(
         select(Membership).where(Membership.club_id == ctx.club_id, Membership.deleted_at.is_(None))
     ).all()
-    return current_by_athlete(rows, ctx.today())
+    return current_by_athlete(rows)
 
 
 def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:

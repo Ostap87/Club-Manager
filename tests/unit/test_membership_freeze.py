@@ -21,8 +21,10 @@ from app.modules.membership.domain import (
     frozen_now,
     frozen_on,
     known_end,
+    last_day,
     status,
 )
+from app.modules.membership.service import current_by_athlete
 from app.modules.membership.trainings import Counted, allocate
 
 
@@ -135,6 +137,28 @@ def test_the_period_that_does_not_fit_is_named() -> None:
         d(12),
         mine,
     )
+
+
+# ---- which membership is the current one -------------------------------------------------------
+
+
+def test_an_open_freeze_does_not_make_an_old_membership_the_current_one() -> None:
+    def issued(mid: str, start: date, end: date, *periods: Span) -> Any:
+        m = membership(*periods)
+        m.id, m.athlete_id, m.deleted_at, m.start_date, m.end_date = mid, "A", None, start, end
+        return m
+
+    old = issued("old", START, END, Span(d(5)))  # frozen since the 5th, never ended
+    new = issued("new", d(21), d(20, 4))
+    # By the arithmetic of the open freeze the old one ends after the new one from 06.04.
+    assert ends_on(old, d(6, 4)) > ends_on(new, d(6, 4))
+    assert last_day(old) == END and last_day(new) == d(20, 4)
+    assert current_by_athlete([old, new]) == {"A": new}
+    assert current_by_athlete([new, old]) == {"A": new}
+    # A freeze with a last day does make it longer: its end does not move by itself.
+    closed = issued("closed", START, END, Span(d(5), d(18)))  # ends on 03.04
+    short = issued("short", d(21), d(31))
+    assert current_by_athlete([short, closed]) == {"A": closed}
 
 
 # ---- the state --------------------------------------------------------------------------------

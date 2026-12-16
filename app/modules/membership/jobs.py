@@ -46,7 +46,7 @@ def daily_check(session: Session, today: date | None = None) -> int:
         ).all()
         due = [
             m
-            for m in current_by_athlete(rows, day).values()
+            for m in current_by_athlete(rows).values()
             if domain.ends_on(m, day) == target and domain.frozen_now(m, day) is None
         ]
         spent = {mid for mid, u in usage_of(session, club_id, due).items() if u.spent}

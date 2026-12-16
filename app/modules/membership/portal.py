@@ -27,8 +27,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             Membership.deleted_at.is_(None),
         )
     ).all()
-    # The one that ends last, by its end date with the freeze periods.
-    current = current_by_athlete(own, today).get(athlete.id)
+    current = current_by_athlete(own).get(athlete.id)
     if current is None:
         return None
     # Only this athlete's own membership and its own numbers: no list of trainings.

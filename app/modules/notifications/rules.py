@@ -295,11 +295,8 @@ def _insurance(session: Session, rule: ReminderRule, today: date, target: date) 
     ]
 
 
-def _memberships(
-    session: Session, rule: ReminderRule, today: date
-) -> tuple[dict[str, Athlete], dict[str, Any]]:
-    """The rule's athletes and the current membership of each: the one that ends last,
-    by its last day with the freeze periods as of ``today``."""
+def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlete], dict[str, Any]]:
+    """The rule's athletes and the current membership of each: the one that ends last."""
     from app.modules.membership.models import Membership
     from app.modules.membership.service import current_by_athlete
 
@@ -311,7 +308,7 @@ def _memberships(
             Membership.athlete_id.in_(athletes),
         )
     )
-    return athletes, current_by_athlete(rows, today)
+    return athletes, current_by_athlete(rows)
 
 
 def _membership_expiring(
@@ -332,7 +329,7 @@ def _membership_expiring(
     from app.modules.membership.domain import ends_on, frozen_now
     from app.modules.membership.trainings import occasion, usage_of
 
-    athletes, current = _memberships(session, rule, today)
+    athletes, current = _memberships(session, rule)
     shared = ("membership.usage", rule.club_id, rule.member_club_id, rule.discipline_id)
     if memo is not None and shared in memo:
         usage = memo[shared]
@@ -369,7 +366,7 @@ def _membership_debt(
 ) -> list[Item]:
     from app.modules.membership.domain import debt, fmt_money
 
-    athletes, current = _memberships(session, rule, today)
+    athletes, current = _memberships(session, rule)
     items = []
     for aid, m in current.items():
         owed = debt(m)
