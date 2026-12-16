@@ -193,7 +193,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.S | Settings pages (16.x; audit R161, M-3: the permission matrix cannot be used on a phone) | waiting for S2.spec-settings | | | | after S2.T1 |
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
 | S2.Y | Cabinet and sign-in pages (M-8) | planned | | | | after S2.T1 and S2.C |
-| S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. Changes of words the owner knows («Кошик», «Пішов», «Регалії»…) are listed for him first | planned | | | | last but one |
+| S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | planned | | | | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
 | S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
 
 ### Stages 3–11
@@ -206,6 +206,10 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 14:50: the owner approved the 24 word replacements of the audit
+  (W-1…W-24) as proposed, among them «Кошик» → «Видалені», «Пішов» → «Вибув», «Пауза» →
+  «На паузі», «Пояси та розряди» everywhere, «2FA» → «Двоетапний вхід», «Поважна» →
+  «Поважна причина». S2.W is moved forward: it starts as soon as S2.0 is merged.
 - 16.12.2026, 15:20: the browser audit is in `design/ui-audit-2026-12.md`. Besides the
   size and contrast lists it found defects that are fixed first in stage 2: two quick
   clicks on a submit button create two records (S2.T2), «Зберегти» of the athlete form is
