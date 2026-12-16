@@ -150,6 +150,7 @@ the code named; each task re-checks its own part before it starts.
 | Q9 | 3.2: the application installed on a phone shows the program's icon with the club's name under it. Should it show the club's own logo instead? | The program's icon (one recognisable mark; a club logo as the installed icon needs a manifest per club and generated icon files: a separate task) |
 | Q10 | 12.3: the owner's document names the federation «AGP». The reference list has no such name; the closest is «AJP» (Abu Dhabi Jiu-Jitsu Pro). Is it AJP, or another organisation? | Examples use IBJJF and AJP; if AGP is another organisation, the club adds it under «Федерації» |
 | Q11 | Discipline names say «BJJ» (the owner's word); six older texts say «БЖЖ» («Пояси БЖЖ»). One name? | «BJJ» everywhere |
+| Q12 | The style «Контрастний» uses the Roboto font, bundled like Inter (about 50–100 KB, loaded only in that style). Acceptable? | yes; Inter if not |
 
 ## Stages and tasks
 
@@ -188,7 +189,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | planned | | | | after S2.0 |
 | S2.C | Club logo, standard mark, application icon (3.2; audit R32) | planned | | | | after S2.0 |
 | S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | planned | | | | after S2.0 |
-| S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted` | planned | | | | after S2.0 (same file); owns `app.css` |
+| S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted`; also S2.STY0a: the semantic tokens of `design/ui-styles.md` (stage 0, steps 1–2) and the components on them | planned | | | | after S2.0 (same file); owns `app.css` |
 | S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | planned | | | | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
 | S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | planned | | | | after S2.W and S2.T1 |
 | S2.AD | Disciplines and their variants (3.5) | planned | | | | after S2.AP0 and S2.B |
@@ -202,6 +203,14 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
 | S2.Y | Cabinet and sign-in pages (M-8) | planned | | | | after S2.T1 and S2.C |
 | S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | planned | | | | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
+| S2.STY-spec | Specification of the four interface styles (`design/ui-styles.md`, decided by the owner 16.12): final names of the semantic tokens, place of the staff choice, swatches, the `business` band per page type | planned | | | | now; short, the brief gives the values |
+| S2.STY0b | Styles, stage 0 in the module templates: raw white / black classes and hex colours onto tokens, no visible change; in groups of modules | planned | | | | after S2.T1 (with S2.STY0a), before S2.AP0, S2.F, S2.X |
+| S2.STY0c | Styles, stage 0 in the core templates (layout, home, sign-in, setup, admin) and the strict raw-colour check | planned | | | | after S2.A, S2.C, S2.D |
+| S2.STY1 | Styles, stage 1: club option «Стиль інтерфейсу», personal choice of staff, the cabinet always in the club's style, `data-style` on the first paint, `classic` only | planned | | | | after S2.STY0c and S2.A |
+| S2.STY2a | Style «Мінімал» (light and dark) | planned | | | | after S2.STY1 |
+| S2.STY2b | Style «Діловий» (light and dark, the band at the top) | planned | | | | after S2.STY1 |
+| S2.STY2c | Style «Контрастний» (light and dark, dark bars, Roboto, uppercase buttons) | planned | | | | after S2.STY1 |
+| S2.STY3 | Styles: docs, the manual part about «Стиль інтерфейсу», screenshots of each style in the PR | planned | | | | with S2.E |
 | S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
 
 ### Stages 3–11
@@ -214,6 +223,10 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 16:00: the owner chose four selectable interface styles («Класичний», «Мінімал»,
+  «Діловий», «Контрастний»): the club sets the default, staff may choose their own, the
+  cabinets always show the club's style, dark mode in every style. Brief and the order of
+  its stages: `design/ui-styles.md`; tasks S2.STY-spec…S2.STY3 above.
 - 16.12.2026, 14:50: the owner approved the 24 word replacements of the audit
   (W-1…W-24) as proposed, among them «Кошик» → «Видалені», «Пішов» → «Вибув», «Пауза» →
   «На паузі», «Пояси та розряди» everywhere, «2FA» → «Двоетапний вхід», «Поважна» →
