@@ -430,18 +430,20 @@ Shown to: the administrator always; a coach when the module is on for coaches, n
 ```python
 @dataclass(frozen=True)
 class BlockStatus:
-    label: str            # translated text
-    tone: str = "muted"   # success | warning | danger | accent | muted
-    icon: str = ""        # icon name; default by tone
+    label: str  # translated text
+    tone: str = "muted"  # success | warning | danger | accent | muted
+    icon: str = ""  # icon name; default by tone
+
 
 @dataclass(frozen=True)
 class BlockSummary:
-    text: str = ""        # one line of plain text
+    text: str = ""  # one line of plain text
     status: BlockStatus | None = None
-    pending: int = 0      # change requests waiting in this block
+    pending: int = 0  # change requests waiting in this block
     attention: bool = False  # alert icon before the text
 
-class ProfileSection:     # existing fields stay
+
+class ProfileSection:  # existing fields stay
     collapsible: bool = True
     default_open: bool = True
     summary: Callable[[Mapping[str, Any], Translator], BlockSummary | None] | None = None
