@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
@@ -23,6 +24,7 @@ from app.modules.competitions.router import (
     web,
     weight_widget,
 )
+from app.modules.competitions.search import SEARCH
 from app.modules.competitions.seed import seed
 from app.modules.competitions.service import (
     RESULTS,
@@ -112,6 +114,7 @@ module = ModuleSpec(
     extensions={
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
+        SEARCH_EXTENSION_POINT: SEARCH,
         "athlete.sheet_section": [SHEET],
         "change.handler": [
             RecordChangeHandler(

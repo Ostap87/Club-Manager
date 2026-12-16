@@ -15,6 +15,7 @@ from app.core.modules.registry import (
     UiElement,
 )
 from app.core.rbac.permissions import Resource
+from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes import widgets
 from app.modules.athletes.basket import api as api_basket
@@ -29,6 +30,7 @@ from app.modules.athletes.quick import install_template_globals
 from app.modules.athletes.quick import web as web_quick
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
+from app.modules.athletes.search import SEARCH
 from app.modules.athletes.seed import seed
 from app.modules.athletes.service import CONTACTS, CORE, DOCUMENTS, IDENTITY, NOTES, WEIGHT
 from app.modules.athletes.sharing import SHARE
@@ -163,5 +165,6 @@ module = ModuleSpec(
         "report.dataset": [DATASET],
         "exchange.field_handler": EXCHANGE_HANDLERS,
         INVITE_OPTION: [MEMBER_CLUBS],
+        SEARCH_EXTENSION_POINT: SEARCH,
     },
 )

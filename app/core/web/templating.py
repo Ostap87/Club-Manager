@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
-from app.core import clock, options, timezones
+from app.core import branding, clock, hints, options, personal, search, timezones, usermenu
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
@@ -231,6 +231,8 @@ def build_nav(
     the groups in the order of the user's role. A group with a single visible entry is
     shown as that entry."""
     role = actor.role or Role.COACH
+    # Task A: skip place == "user" here (those entries move to the user menu of the top
+    # bar). Until that menu exists they stay in the sidebar, so nobody loses a page.
     items = sorted(
         visible_nav_items(db, actor, perms), key=lambda i: (i.order_for(role.value), i.href)
     )
@@ -538,6 +540,14 @@ class Page:
             "tours_off": False,
             "show_help": False,
             "manual_href": "/help",
+            # The shell (stage 2): the club's mark, the search, hints, the theme and the
+            # user menu, each answered by its own module of app.core.
+            "brand": None,
+            "search_scopes": [],
+            "hints_on": True,
+            "theme_pref": "",
+            "user_menu": [],
+            "user_photo": None,
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
@@ -578,9 +588,18 @@ class Page:
                     ctx["tour_auto"] = next((t.key for t in found if t.key not in state.seen), "")
             ctx["gear"] = settings_gear(actor, self.t, self.request.url.path)
             ctx["topbar"] = build_topbar(self.db, actor, self.t, self.request.url.path)
+            ctx["brand"] = branding.brand_for(self.db, ctx["club"])
+            ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
+            ctx["hints_on"] = hints.enabled(self.db, actor)
+            ctx["theme_pref"] = personal.theme(self.db, actor)
+            ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, self.request.url.path)
+            ctx["user_photo"] = usermenu.photo(self.db, actor)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
                 ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])
+        else:
+            # Nobody is signed in (the sign-in page): the installation's only club, if any.
+            ctx["brand"] = branding.brand_for(self.db, None)
         ctx.update(extra)
         return ctx
 
