@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
 from app.core.events.bus import bus
 from app.core.models import AuditLog, Role
 from app.modules.athletes.models import Athlete
@@ -700,7 +701,7 @@ def test_expired_link_code_is_rejected(coach_client: TestClient, seed: Seed, db:
     code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
     bot = FakeBot()
     bot.updates = [{"update_id": 1, "message": {"chat": {"id": 9}, "text": f"/start {code}"}}]
-    later = datetime.now(UTC) + timedelta(minutes=16)
+    later = utcnow() + timedelta(minutes=16)
     assert (
         delivery.telegram_poll(db, _live(telegram_bot_token="1:x"), bot.channel(), now=later) == 0
     )

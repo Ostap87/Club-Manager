@@ -4,7 +4,7 @@ the attendance sheet of one group, what a coach may see and change."""
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -18,9 +18,9 @@ from app.modules.groups.service import parse_hhmm, slot_summary
 from tests.api.conftest_b import athlete, club, disable_module, discipline
 from tests.api.test_admin import set_level
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
-TODAY = date.today()
+TODAY = club_day()
 WEEKDAY = TODAY.isoweekday()
 MONDAY = TODAY - timedelta(days=WEEKDAY - 1)
 LAST_WEEK = (MONDAY - timedelta(days=7)).isoformat()

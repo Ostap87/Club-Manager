@@ -4,7 +4,7 @@ itself once, switching the automatic start off and on, and the hints of empty li
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -18,9 +18,9 @@ from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_medical import _cert
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed, add_user, page_csrf, web_login
+from tests.conftest import Seed, add_user, club_day, page_csrf, web_login
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _auto(html: str) -> str:

@@ -6,11 +6,12 @@ HTML), so unticking a present athlete saved "present" anyway.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
+from tests.e2e.conftest import server_day
 from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
@@ -45,7 +46,7 @@ def test_untick_and_save_stores_the_mark(page: Page) -> None:
         ids.append(str(_api(page, "POST", "/api/v1/athletes", body)["id"]))
     here, away = ids
     # A restriction shows as a warning next to the name on the sheet.
-    until = (date.today() + timedelta(days=7)).isoformat()
+    until = (server_day() + timedelta(days=7)).isoformat()
     restriction = {"title": "Розтягнення", "level": "limited", "until": until}
     _api(page, "POST", f"/api/v1/athletes/{away}/restrictions", restriction)
 
@@ -99,7 +100,7 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
         headers={"X-CSRF-Token": token},
     )
     assert added.ok, added.text()
-    today = date.today()
+    today = server_day()
     slot = {
         "weekday": today.isoweekday(),
         "starts_at": "07:00",

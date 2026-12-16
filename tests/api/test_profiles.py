@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -15,9 +15,9 @@ from app.core.context import Actor, ClubContext
 from app.core.models import AuditLog, Role, User
 from app.modules.profiles.models import CoachAssignment, UserProfile
 from tests.api.conftest_b import athlete, club, disable_module, discipline, nav_hrefs, set_level
-from tests.conftest import COACH_PASSWORD, Seed, add_user, web_login
+from tests.conftest import COACH_PASSWORD, Seed, add_user, club_day, web_login
 
-TODAY = date.today()
+TODAY = club_day()
 ASSIGN = "/api/v1/coach-assignments"
 
 

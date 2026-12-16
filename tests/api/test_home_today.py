@@ -14,9 +14,9 @@ from tests.api.conftest_b import club, disable_module, set_level
 from tests.api.test_attendance import _session
 from tests.api.test_profiles import _assign, _png
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 MONTHS = "січня лютого березня квітня травня червня липня серпня вересня жовтня листопада грудня"
 
 

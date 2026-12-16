@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 
 from tests.api.test_admin import set_level
 from tests.api.test_member_clubs import _club
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
 
 def _birth(years: int) -> str:
-    today = date.today()
+    today = club_day()
     return date(today.year - years, 1, 1).isoformat()
 
 

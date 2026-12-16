@@ -3,15 +3,15 @@ attendance sheet and in the team picker, the dashboard block, permissions."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
 from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _d(days: int) -> str:

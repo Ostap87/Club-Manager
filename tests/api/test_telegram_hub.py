@@ -10,7 +10,6 @@ import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -18,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.notifications import delivery
@@ -368,9 +368,9 @@ def test_scheduled_post_goes_out_at_its_time(
     admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram, settings: Any
 ) -> None:
     chat = make_chat(db, seed)
-    local = (datetime.now(ZoneInfo(settings.timezone)) + timedelta(days=1)).replace(
-        second=0, microsecond=0
-    )
+    # The time is typed as the club's wall clock and compared with the real one.
+    zone = clock.club_timezone(db, seed.club.id)
+    local = (utcnow().astimezone(zone) + timedelta(days=1)).replace(second=0, microsecond=0)
     r = admin_client.post(
         "/api/v1/telegram/posts",
         json={

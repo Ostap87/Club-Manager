@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _club
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
-SOON = (date.today() + timedelta(days=20)).isoformat()
-PAST = (date.today() - timedelta(days=40)).isoformat()
+SOON = (club_day() + timedelta(days=20)).isoformat()
+PAST = (club_day() - timedelta(days=40)).isoformat()
 
 
 def _tournament(client: TestClient, **over: str) -> dict:

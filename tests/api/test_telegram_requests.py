@@ -3,7 +3,7 @@ that the people of the chat answer). Mocked Bot API, no real Telegram."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -15,7 +15,7 @@ from app.modules.competitions.models import Registration, Tournament
 from app.modules.telegram_hub.models import TgChat, TgConversation, TgRequest
 from tests.api.conftest_b import athlete, set_level
 from tests.api.test_telegram_hub import FakeTelegram, make_chat, poll, private, run, tg  # noqa: F401
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
 GROUP = -100555
 
@@ -39,7 +39,7 @@ def last_text(tg: FakeTelegram) -> str:  # noqa: F811
 
 
 def tournaments(admin: TestClient, seed: Seed, db: Session) -> None:
-    today = date.today()
+    today = club_day()
     yes, no = athlete(admin, "Згоденко", None), athlete(admin, "Незгоденко", None)
     a_yes, a_no = db.get(Athlete, yes), db.get(Athlete, no)
     assert a_yes is not None and a_no is not None

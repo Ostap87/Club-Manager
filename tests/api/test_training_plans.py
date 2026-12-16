@@ -3,7 +3,7 @@ on the group's page; who may read and write them."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_groups import _group, _slot
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
-TODAY = date.today()
+TODAY = club_day()
 MONDAY = TODAY - timedelta(days=TODAY.isoweekday() - 1)
 NEXT = MONDAY + timedelta(days=7)
 

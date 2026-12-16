@@ -3,14 +3,12 @@ memberships recorded through the generic athlete-record flow."""
 
 from __future__ import annotations
 
-from datetime import date
-
 from fastapi.testclient import TestClient
 
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _club
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
 
 def _federation(client: TestClient, short: str) -> str:
@@ -73,7 +71,7 @@ def test_membership_crud_and_coach_propose(
     athlete = admin_client.post("/api/v1/athletes", json={**ADULT, "member_club": club}).json()
     fed = _federation(admin_client, "UFBJJ")
     url = f"/api/v1/athletes/{athlete['id']}/federations"
-    season = str(date.today().year)
+    season = str(club_day().year)
 
     r = admin_client.post(url, json={"federation_id": fed, "season": season, "fee_paid": "1"})
     assert r.status_code == 201, r.text

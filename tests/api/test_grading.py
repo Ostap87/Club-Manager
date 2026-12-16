@@ -15,9 +15,9 @@ from tests.api.conftest_b import athlete, club, disable_module, nav_hrefs, set_l
 from tests.api.test_attendance import _session
 from tests.api.test_regalia import _discipline, _rank
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _ago(days: int) -> date:

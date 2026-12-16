@@ -6,7 +6,7 @@ import io
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import bind_actor
 from app.core.context import Actor
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.models import AuditLog, Club, ModuleSetting
 from app.core.rbac.permissions import Role
 from app.modules.athletes.models import Athlete
@@ -28,11 +28,11 @@ from app.modules.regalia.models import RankAward
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _club
-from tests.conftest import ADMIN_PASSWORD, Seed, add_user, make_settings, web_login
+from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, make_settings, web_login
 
 PASS = "correct horse battery"
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _rank(client: TestClient, scale: str, code: str) -> str:
@@ -437,7 +437,7 @@ def test_coach_imports_into_own_club_only(
     data = _export(
         admin_client, [aid], columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=date.today()))  # gone locally
+    db.execute(Athlete.__table__.update().values(deleted_at=utcnow()))  # gone locally
     db.commit()
     set_level(admin_client, seed, "exchange", "write")
     set_level(admin_client, seed, "athlete.core", "write")
@@ -464,7 +464,7 @@ def test_propose_level_creates_change_request(
     data = _export(
         admin_client, [aid], columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=date.today()))
+    db.execute(Athlete.__table__.update().values(deleted_at=utcnow()))
     db.commit()
     set_level(admin_client, seed, "exchange", "write")
     set_level(admin_client, seed, "athlete.core", "propose")

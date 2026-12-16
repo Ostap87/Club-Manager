@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.conftest import server_day
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
@@ -17,13 +18,14 @@ pytestmark = pytest.mark.e2e
 
 def test_team_roster_logistics_csv_and_print(page: Page, tmp_path: Path) -> None:
     login(page)
-    birth = date(date.today().year - 20, 3, 3).isoformat()
+    today = server_day()
+    birth = date(today.year - 20, 3, 3).isoformat()
     create_athlete(page, "Командний", "Перший", birth)
     create_athlete(page, "Командний", "Другий", birth)
 
     page.goto("/teams/new")
     page.fill("#f-name", "Виїзд E2E")
-    page.fill("#f-start", (date.today() + timedelta(days=10)).isoformat())
+    page.fill("#f-start", (today + timedelta(days=10)).isoformat())
     page.locator("form button[type=submit]").last.click()
     expect(page).to_have_url(re.compile(r"/teams/[0-9A-Z]{26}$"))
 
@@ -38,7 +40,7 @@ def test_team_roster_logistics_csv_and_print(page: Page, tmp_path: Path) -> None
 
     page.locator("summary", has_text="Додати етап").click()
     page.fill("#nl-title", "Збір біля залу")
-    page.fill("#nl-start", f"{date.today() + timedelta(days=10)}T07:00")
+    page.fill("#nl-start", f"{today + timedelta(days=10)}T07:00")
     page.locator("button[type=submit]", has_text="Додати етап").click()
     expect(page.locator("[data-leg]")).to_have_count(1)
     expect(page.locator("[data-legs]")).to_contain_text("Збір біля залу")
