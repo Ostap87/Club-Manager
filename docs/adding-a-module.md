@@ -388,7 +388,7 @@ run that crosses midnight has one "today" from the first test to the last.
 - [ ] athlete data is limited with `scoped()` / `AthleteRepository`
 - [ ] permissions are strings on a declared `Resource`; no role checks
 - [ ] no hardcoded UI text; keys in `locale/uk.json`
-- [ ] files go through `app.core.storage` and authorized endpoints only
+- [ ] files go through `app.core.storage` and authorized endpoints only; a file stored for a row is written with `put_for_row(session, storage, key, data)` (it goes again when the save is rolled back), and a file a row no longer names (replaced, purged, a rejected proposal's upload) is removed with `delete_after_commit(session, storage, keys)`: never `storage.put` / `storage.delete` of such a file directly inside a transaction (see "Storage and files" in [architecture.md](architecture.md))
 - [ ] events for things other modules may care about
 - [ ] what an administrator can delete is in the trash (`trash.kind`), or has a restore of its own
 - [ ] "today" and "now" come from the club's clock (`ctx.today()`, `ctx.local_now()`, `club_today(...)`), never from `date.today()` or `datetime.now()`; `local_now()` is never stored or compared with a column (that is `utcnow()`)

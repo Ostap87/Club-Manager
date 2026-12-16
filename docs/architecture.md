@@ -585,6 +585,25 @@ only sees opaque server-generated keys. Images are re-encoded (EXIF stripped) wi
 thumbnails; PDFs are kept. Files are never served statically: each module's endpoint
 checks read permission and then streams the file.
 
+A stored file follows the transaction of the row that names it, so a failure leaves
+neither a file without a row nor a row without its file. `app.core.storage` has two
+helpers for that, built on `after_rollback` / `after_commit` (see "After the commit,
+after the rollback"):
+
+* `put_for_row(session, storage, key, data)` stores a new file for a row about to be
+  saved (or a proposal that names it). When the save is given up (its savepoint or its
+  transaction rolled back, or the request's session closed without a commit) the file
+  is removed again.
+* `delete_after_commit(session, storage, keys)` removes files a row no longer names (a
+  replaced photo or scan, a purged athlete, a rejected or withdrawn proposal's upload)
+  only once that change is committed. Rolled back, the row still names them, and they
+  stay.
+
+A replace uses both: the new file with `put_for_row`, the old one with
+`delete_after_commit`. When the commit fails, the old file is still there and the new
+one is gone. Code that writes files for something other than a row of the request
+(backups, the cloud copy, the shop's staged ZIP) does not use them.
+
 ## Data directory
 
 Everything that must survive an upgrade or a move lives in `SCM_DATA_DIR` (`data/`):
