@@ -18,7 +18,7 @@ task that is not "done".
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
 | Branch protection | none on `main` (only the owner can switch it on); merges follow the process below |
-| CI | GitHub Actions `check` + `e2e` on every push and pull request; the queue is often hours long |
+| CI | GitHub Actions `check` + `e2e` on every push and pull request; the queue is often hours long; the suite takes 16 to 18 minutes there (limit of the job: 45) |
 
 ## Process (sections 1.2–1.5 of the requirements)
 
@@ -159,12 +159,12 @@ verdict, next action.
 |---|---|---|---|---|---|---|
 | T0 | This audit, the plan, the state file | done | `docs/development-plan` | documentation only: CI not applicable; `tests/unit` run | coordinator | — |
 | T2.1 | Trainings counted against a membership | done | #83, merged 15.12 as `2fb4b37` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e green. CI queued for more than an hour (the Actions queue started no run since 18:59 UTC): merged on the local checks | UI/UX spec `design/membership-sessions-freeze.md`; reviewer: accept after 10 fixes, all done; coordinator looked at the list, page, profile, sheet chips at 1280 and 390 px | pictures of the manual: T2.8 |
-| T2.2 | Freeze periods, club switch `membership.freeze` | in development | `feat/membership-freeze` (local, worktree `scm-dev-freeze`) | | spec is in the same design file (decisions in its section 8) | independent review; then coordinator: browser check, full suite, PR |
+| T2.2 | Freeze periods, club switch `membership.freeze` | fixes after the review | `feat/membership-freeze` (local, worktree `scm-dev-freeze`) | first developer: 590 targeted tests green | UI/UX spec in the design file; reviewer: accept after fixes (10: a later period left outside the term, requests pending at the upgrade, a forgotten open freeze becoming "current", reminders around a freeze, six minor) | second developer finishes the fixes (the first was cut off by the outage); coordinator: browser check, full suite, PR |
 | T2.5 | Reminders of a deleted or switched-off member club | done | #79, merged 15.12 as `9ed032d` | local: ruff, mypy, full suite, 19 e2e green. CI was still queued after 39 minutes: merged on the local checks (earlier than the one-hour rule; noted) | reviewer: accept after 5 fixes, all done | — |
 | T2.6 | One set of terms; README | done | #80, merged 15.12 as `636867c` | local: ruff, mypy, full suite, 19 e2e green; CI queued for an hour: merged on the local checks | reviewer (Ukrainian-language editor): accept after fixes, all done | pictures of the manual: T2.8 |
 | T2.4a | Club options (store, page «Параметри клубу»), option `core.timezone`, the club's clock | done | #82, merged 15.12 as `33feaa7` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e (with `test_club_options.py`) green; CI queued for more than an hour: merged on the local checks | reviewer: accept after 11 fixes, all done; coordinator looked at the page at 1280 and 390 px | T2.4b widens the hint of the option and removes the manual sentence about the server's clock |
-| T2.4b | Every module takes "today" from the club's clock (198 call sites) | planned | | | | after T2.2 and T2.7 are merged |
-| T2.7 | All savepoints through `app.core.db.savepoint` (six `begin_nested()` sites; on SQLite a savepoint that is the first write commits on release) | in review | `fix/savepoints` (local, worktree `scm-dev-savepoint`) | developer's targeted tests green (253) | independent reviewer at work | fixes; coordinator: full suite, PR. Changes behaviour: an exchange import that breaks on a row imports nothing |
+| T2.4b | Every module takes "today" from the club's clock; the tests no longer depend on the moment they run | in development | `feat/club-today` (local, worktree `scm-dev-clock`) | | | second developer finishes (the first was cut off by the outage: 183 of 202 call sites moved, inventory in `design/club-today-inventory.md`); independent review; then the membership module's call sites as a follow-up after T2.2 |
+| T2.7 | All savepoints through `app.core.db.savepoint` (six `begin_nested()` sites; on SQLite a savepoint that is the first write commits on release) | fixes after the review | `fix/savepoints` (local, worktree `scm-dev-savepoint`) | first developer: 253 targeted tests green | reviewer: accept after fixes (events and after-commit file cleanups fired at a savepoint's release; one transaction for a whole import holds the write lock) | second developer finishes the fixes; decided: an exchange import is committed row by row, a broken row is counted and does not stop the others; coordinator: full suite, PR |
 | T2.8 | Retake the pictures of the manual changed by stage 1 (13 with old words after T2.6; memberships; «Параметри клубу») | planned | | | | once, after T2.2 and T2.4b, before the release |
 | T2.3 | Attendance checkbox; release | partial | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | release 1.1.0 (version, CHANGELOG, tag) when the stage is merged |
 
@@ -179,6 +179,18 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, morning: what GitHub Actions said overnight about the merges of 15.12.
+  The tree of `main` is green there: `check` and `e2e` passed on `ebf005c` (the tree of
+  `2fb4b37`: T2.1 + T2.4a + T2.6) and on `e1fe0fd` (the tree of `d429869`). Two things
+  were found: (1) the run of `main` itself was cancelled by the job's 20-minute limit
+  (the suite takes 16 to 18 minutes there): limit raised to 45; (2) a run that started
+  at 23:54 UTC failed in nine tests because it crossed midnight (`TODAY = date.today()`
+  kept from import time, the application asked the clock after midnight). Not a defect
+  of the merged code; an old weakness of the tests, now part of T2.4b (the tests take
+  the day from the club's clock, frozen for the session). The network was down from
+  about 22:00 to the morning: the developers of T2.2, T2.4b and T2.7 were cut off; their
+  unfinished work is saved as one WIP commit in each worktree and new developers
+  continue from it.
 - 15.12.2026, 21:25: T2.6 (#80), T2.4a (#82), T2.1 (#83) merged; `main` is `2fb4b37`.
   GitHub Actions started no run for the whole evening (everything queued; the last
   finished run is of 18:59 UTC and was cancelled), so all three were merged on the local
