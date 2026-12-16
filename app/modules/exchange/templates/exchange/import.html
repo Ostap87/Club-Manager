@@ -35,7 +35,7 @@
     <dl class="grid gap-1 text-sm sm:col-span-2 sm:grid-cols-4">
       <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.source") }}</dt><dd>{{ m.source_installation.name }}</dd></div>
       <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.exporter") }}</dt><dd>{{ m.exporter or "—" }}</dd></div>
-      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.created") }}</dt><dd class="tabular-nums">{{ (m.created_at or "")[:16]|replace("T", " ") }}</dd></div>
+      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.created") }}</dt><dd class="tabular-nums">{{ page.fmt_iso(m.created_at) }}</dd></div>
       <div><dd><span class="badge {{ 'badge-success' if preview.upload.encrypted else 'badge-muted' }}">{{ icon("lock" if preview.upload.encrypted else "unlock", "size-3.5") }}{{ _("exchange.import.encrypted") if preview.upload.encrypted else _("exchange.import.not_encrypted") }}</span></dd></div>
     </dl>
     {% if preview.skipped_handlers %}

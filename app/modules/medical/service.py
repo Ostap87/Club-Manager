@@ -235,7 +235,7 @@ class MedicalService:
         file: bytes | None = None,
         today: date | None = None,
     ) -> SaveResult:
-        today = today or date.today()
+        today = today or self.ctx.today()
         action = "update" if existing else "create"
         decision = self.decision(existing)
         if decision == Decision.DENY:

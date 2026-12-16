@@ -40,7 +40,7 @@ def sheet_rows(
     )
     cert = domain.current_by_athlete(history).get(athlete.id)
     label = t.gettext("medical.profile.title")
-    status = domain.status(cert, date.today())
+    status = domain.status(cert, ctx.today())
     if cert is None:
         return [SheetRow(label, t.gettext(f"medical.status.{status.value}"), wide=True)]
     parts = [

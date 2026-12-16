@@ -160,8 +160,11 @@ class TeamCard:
     next_leg: TeamLeg | None
 
 
-def local_now() -> datetime:
-    return datetime.now().replace(microsecond=0)
+def wall_clock(ctx: ClubContext) -> datetime:
+    """The club's wall clock without its zone: what ``TeamLeg.starts_at`` holds (a
+    departure is written the way people say it, "on the 5th at 07:30", in the club's own
+    time), so the two compare. Not for a column that holds a moment in UTC."""
+    return ctx.local_now().replace(microsecond=0, tzinfo=None)
 
 
 class TeamService:
@@ -177,7 +180,7 @@ class TeamService:
         self.ctx = ctx
         self.perms = perms
         self.t = t
-        self.today = today or date.today()
+        self.today = today or ctx.today()
         self.teams = _TeamRepo(session, ctx)
         self.members = _MemberRepo(session, ctx)
         self.staff_repo = _StaffRepo(session, ctx)
@@ -286,7 +289,7 @@ class TeamService:
                 .group_by(TeamStaff.team_id)
             ).all()
         )
-        now = local_now()
+        now = wall_clock(self.ctx)
         legs: dict[str, TeamLeg] = {}
         for leg in self.legs.list(
             self.legs.query()

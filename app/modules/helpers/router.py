@@ -4,7 +4,6 @@ which enforces the owner/share privacy rules."""
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
@@ -104,7 +103,7 @@ def helpers_export(db: DbSession, ctx: ClubCtx, settings: SettingsDep, page: Pag
     svc = _svc(db, ctx, settings)
     data, _rows = svc.export_csv(page.t)
     db.commit()
-    stamp = date.today().strftime("%Y%m%d")
+    stamp = ctx.today().strftime("%Y%m%d")
     return Response(
         data,
         media_type="text/csv; charset=utf-8",

@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from app.core.events.bus import bus
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.medical.domain import EXPIRING_DAYS, current_by_athlete
@@ -21,22 +22,30 @@ from app.modules.medical.models import MedicalCertificate
 def daily_check(session: Session, today: date | None = None) -> int:
     """Publish ``MedicalCertExpiring`` for each athlete (not deleted, not left) whose
     current certificate is valid until exactly ``today + EXPIRING_DAYS``, across all
-    clubs, so each certificate fires once. Commits the session; returns the count."""
-    today = today or date.today()
-    target = today + timedelta(days=EXPIRING_DAYS)
+    clubs, so each certificate fires once. ``today`` is each club's own day (its time
+    zone); a caller that passes one sets it for every club. Commits the session; returns
+    the count."""
+    club_ids = session.scalars(
+        select(MedicalCertificate.club_id).where(MedicalCertificate.deleted_at.is_(None)).distinct()
+    ).all()
+    days = {club_id: today or club_today(session, club_id) for club_id in club_ids}
+    if not days:
+        return 0
     certs = session.scalars(
         select(MedicalCertificate)
         .join(Athlete, Athlete.id == MedicalCertificate.athlete_id)
         .where(
             MedicalCertificate.deleted_at.is_(None),
-            MedicalCertificate.valid_until >= today,
+            # The earliest "today" among the clubs; each club's own is applied below.
+            MedicalCertificate.valid_until >= min(days.values()),
             Athlete.deleted_at.is_(None),
             Athlete.status != AthleteStatus.LEFT.value,
         )
     ).all()
+    valid = [c for c in certs if c.valid_until >= days[c.club_id]]
     n = 0
-    for c in current_by_athlete(certs).values():
-        if c.valid_until == target:
+    for c in current_by_athlete(valid).values():
+        if c.valid_until == days[c.club_id] + timedelta(days=EXPIRING_DAYS):
             bus.publish(
                 session,
                 MedicalCertExpiring(

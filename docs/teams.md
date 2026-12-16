@@ -10,7 +10,7 @@ how they travel. Menu item "Команди на змагання" (`/teams`), pe
 | Team | `Team` | name, optional tournament, discipline ("sport"), owning member club, dates, destination, status (draft / confirmed / travelling / finished / cancelled), notes |
 | Roster | `TeamMember` | athlete, role (main roster / reserve), status (invited / confirmed / declined / withdrawn), discipline, weight class, age category, travels, needs accommodation, notes. One live row per athlete and team. |
 | Staff | `TeamStaff` | a user of the installation or a free-text name (parent, driver), role (head coach, coach, second, escort, medic, driver, other), travels, phone, notes |
-| Logistics | `TeamLeg`, `TeamLegPerson` | ordered timeline: departure, transfer, accommodation, weigh-in, competition, return, other; time from / to (local time, `SCM_TIMEZONE`), place, transport, details, map link (`http`/`https` only). A leg without people applies to everyone travelling. |
+| Logistics | `TeamLeg`, `TeamLegPerson` | ordered timeline: departure, transfer, accommodation, weigh-in, competition, return, other; time from / to (the club's wall clock, kept as it was typed), place, transport, details, map link (`http`/`https` only). A leg without people applies to everyone travelling. |
 
 Picking a tournament fills the empty name, dates and destination. Adding an athlete who
 is registered for that tournament copies discipline, weight class and age category
