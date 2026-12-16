@@ -17,7 +17,7 @@
   <input type="hidden" name="a" value="{{ athlete.id }}">
   <label class="sr-only" for="my-lessons-q">{{ _("lessons.search") }}</label>
   <input class="input max-w-xs" id="my-lessons-q" name="q" value="{{ q }}" placeholder="{{ _('lessons.search') }}" type="search">
-  <button class="btn btn-secondary btn-sm" type="submit">{{ icon("search", "size-4") }}{{ _("common.filter") }}</button>
+  <button class="btn btn-secondary" type="submit">{{ icon("search", "size-4") }}{{ _("common.filter") }}</button>
 </form>
 {% endif %}
 {% if groups %}
