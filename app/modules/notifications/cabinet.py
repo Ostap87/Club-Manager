@@ -444,6 +444,7 @@ def rule_items(
 _CONTEXT_KEYS = (
     *("until", "days", "plan", "debt", "provider", "event", "on", "location", "text"),
     "left",  # trainings left on a membership
+    "frozen_until",  # the last frozen day of a membership that is frozen now
 )
 
 

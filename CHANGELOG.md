@@ -8,6 +8,55 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Freeze periods of a membership (requirement 2.2) instead of the "Заморожений" flag. A
+  freeze is a period with a first and a last day, entered on the membership's page; a
+  period without a last day runs until somebody ends it. The membership is valid as
+  many days longer; the entered end date, the price and the payments do not change.
+  - Frozen days are not charged: a present mark on a frozen day uses no training, not
+    even as one over the limit. The attendance sheet shows "Абонемент заморожено"
+    unless another membership of the athlete is valid that day.
+  - Card "Заморожування" with the history of all periods: add, correct, end
+    ("Завершити заморожування": yesterday becomes the last frozen day; a period that
+    started today is taken away), delete (administrators; restored from the trash). A
+    period that has not started is not ended: it is corrected or deleted. A period that
+    a later one depends on (the later one starts in the days it added) cannot be ended,
+    made shorter or deleted until the later one is corrected or removed; the refusal
+    names that period.
+  - Every screen, the state, the lists, the reports and the reminders go by the end
+    date with the frozen days. Which membership of an athlete is the current one goes
+    by the periods that have a last day, so a freeze nobody ended on an old membership
+    does not overtake the next one.
+  - The reminder "Абонемент закінчується" (staff and cabinets) and the daily
+    `MembershipExpiring` event: when every period has a last day they go out on their
+    day, also when that day is frozen, and say until when the membership is frozen;
+    while the membership has a period without a last day, running or planned, they are
+    silent; once the freeze is over with fewer days left than asked for, they go out
+    then, however late the return was recorded, once per membership and last day and
+    never for a term that is over. "Вичерпаний" is told also while a freeze runs, and
+    again when trainings given back by a freeze entered later are used up again.
+  - "Продовжити" on a membership whose freeze has no last day warns that the proposed
+    start moves every day until the freeze is ended.
+  - Club option `membership.freeze` ("Заморожування абонементів", on by default): when
+    off nobody adds, corrects, deletes or restores a period; the periods that exist
+    stay in force and a running one can still be ended, unless a later period depends
+    on it: the refusal then says that an administrator can switch freezing on in
+    "Параметри клубу" to correct that period.
+  - Rights: a coach who may change memberships adds, corrects and ends periods; a coach
+    who may only propose sends change requests; only administrators delete a period.
+  - API: a membership has `effective_end_date`, `frozen_days`, `frozen` (computed),
+    `frozen_until` and `freezes`; `GET` / `POST /api/v1/membership/{id}/freezes`,
+    `PATCH` / `DELETE /api/v1/membership/freezes/{id}`,
+    `POST /api/v1/membership/freezes/{id}/end`. A refusal caused by another period
+    answers 422 with `errors` and `period` (`start_date`, `end_date`). **Breaking:**
+    `frozen` is no longer accepted on input.
+  - Upgrade: migration `membership_0003` turns the flag into a period without a last
+    day that starts on the day of the upgrade (nothing is extended for the past) and
+    adds `membership.expiring_told`. Change requests pending at the upgrade stay
+    approvable: a proposed new membership is issued (asked for frozen: with a period
+    from the day of the approval), a request to unfreeze ends the running period; only
+    a request to freeze an existing membership must be rejected and done on its page.
+  - The daily membership check runs by each club's own day and publishes
+    `MembershipExpiring` once per membership and last day.
 - Memberships for a number of trainings (requirement 2.1). A membership takes the
   number from its plan when issued (a snapshot, like the price); the number can be
   corrected on the membership, together with "Використано раніше". What is used is

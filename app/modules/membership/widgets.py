@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -11,15 +10,15 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain, trainings
+from app.modules.membership import domain, freezes, trainings
 from app.modules.membership.domain import Status
-from app.modules.membership.service import PAYMENT, MembershipService
+from app.modules.membership.service import PAYMENT, MembershipService, current_by_athlete
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
     perms = PermissionService(db, ctx.actor)
     svc = MembershipService(db, ctx, perms)
-    rows = svc.rows(date.today())
+    rows = svc.rows(ctx.today())
     debt = sum((r.debt for r in rows), Decimal("0"))
     return {
         "expired": sum(1 for r in rows if r.status == Status.EXPIRED),
@@ -37,9 +36,9 @@ def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
 def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     perms = PermissionService(db, ctx.actor)
     svc = MembershipService(db, ctx, perms)
-    today = date.today()
+    today = ctx.today()
     history = svc.history(athlete.id)
-    current = history[0] if history else None
+    current = current_by_athlete(history).get(athlete.id)
     usage = svc.usage([current]).get(current.id) if current else None
     payments = (
         sorted(
@@ -54,6 +53,7 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         "athlete": athlete,
         "m": current,
         "status": trainings.state(current, today, usage) if current else None,
+        "fz": freezes.overview(current, today) if current else None,
         "usage": usage,
         "badge": domain.STATUS_BADGE,
         "paid": domain.fmt_money(domain.paid(current), current.currency) if current else "",

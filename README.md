@@ -346,11 +346,10 @@ show up at once and nothing can be charged twice.
   time until a number is entered on it, also when its plan gets a number later. A club
   with no plan and no membership with a number of trainings sees no new tab, column or
   widget row.
-* States, first match wins: expired (by date), used up ("Вичерпаний": nothing left),
-  frozen, expiring (7 days or fewer, or 1-2 trainings left of a membership somebody has
-  trained on: a fresh pass for one or two trainings is not "expiring"), active. The "Заморожений"
-  flag has no dates: as before it keeps a membership from expiring by its date, and it
-  excludes no training from the count.
+* States, first match wins: expired (by the end date with the freeze periods, below),
+  used up ("Вичерпаний": nothing left), frozen (a freeze period covers today), expiring
+  (7 days or fewer, or 1-2 trainings left of a membership somebody has trained on: a
+  fresh pass for one or two trainings is not "expiring"), active.
 * The numbers are on the list (column "Залишилось тренувань", tab "Вичерпані"), the
   membership page (with the list of the trainings used, for those who may also read
   attendance), the athlete profile, the cabinet card, the dashboard widget and, as chips,
@@ -363,7 +362,10 @@ show up at once and nothing can be charged twice.
   it), so a recipient added later is not told about last month.
 * "Продовжити" starts the next membership the day after the old one ends. For one used
   up before its last day it starts on the day of the first training over the limit (the
-  new membership is then charged with the excess), or today when there was none.
+  new membership is then charged with the excess), or today when there was none. While
+  the old one has a freeze nobody has ended, its last day (and the proposed start) moves
+  every day: the form warns about it and links back to the membership; nothing is
+  blocked.
 * A count reads the attendance of the days covered by the memberships asked about and
   by those overlapping them, not the athlete's whole history; the reminder rules of one
   scan share one count.
@@ -378,6 +380,90 @@ show up at once and nothing can be charged twice.
   `sessions_total` and `sessions_before`.
 * Upgrade: memberships that exist get the number of their plan with nothing used before;
   the count for them starts from the attendance marks already recorded inside their term.
+
+**Freezing a membership.** A freeze is a period with a first and a last day, entered on
+the membership's page (block "Заморожування"): "Заморозити" adds the first one ("Додати
+період", a quiet button, once the membership has periods), a period is corrected in
+place, and the history of all periods stays on the page.
+
+* The frozen days are not days of the term: a membership is valid through its entered
+  end date plus the frozen days. The entered end date, the price and the payments never
+  change; the longer term is computed every time, so a corrected or removed period shows
+  at once and no period is counted twice. Every screen, the state, the lists and their
+  order, the reports, the reminders and the daily `MembershipExpiring` event go by the
+  computed end date.
+* A period with a last day counts whole (a planned one too). A period without one is
+  open: it counts from its first day through yesterday, so the end date moves one day
+  every day, and the membership is "frozen", never "expired", while it runs.
+  "Завершити заморожування" makes yesterday the last frozen day (today is a day of the
+  membership again; the end date stays where it was). Ending a freeze that started today
+  (it has frozen no day yet) takes the period away instead: it goes to the trash. A
+  period that has not started is not running and is not ended (no button; the API
+  answers 422): it is corrected, or removed by an administrator.
+* The periods of one membership do not overlap, and an open one is the last. Only the
+  first day of a period must lie inside the term (as the earlier periods have made it);
+  its last day may pass the entered end date. Changing the dates of a membership so that
+  a period would start outside them is refused.
+* A later period may fit the term only because of an earlier one (it starts in the days
+  the earlier one added). The earlier one then cannot be made shorter, ended or removed
+  until the later one is corrected or removed. The refusal names the period in the way,
+  where the user acted: in the form of the period being saved or removed, under the
+  button "Завершити заморожування"; an overlap names the period it runs into. The API
+  answers 422 with `errors` and `period` (`start_date`, `end_date` of that period).
+* Which membership of an athlete is the current one (the list, the profile, the cabinet,
+  the widget, the reports, the reminders, the daily event) goes by the last day that
+  does not depend on today: the entered end date plus the periods that have a last day,
+  as in the trainings count. A freeze nobody has ended on an old membership therefore
+  never overtakes the membership issued after it.
+* A training on a frozen day is not charged to the frozen membership, not even as one
+  over its limit: another membership with trainings valid that day takes it, or nobody
+  does. The attendance sheet of a frozen day shows the chip "Абонемент заморожено",
+  unless another membership of the athlete (with trainings or by time) is valid that
+  day; a present mark is never refused.
+* The reminder "membership expiring", for the staff and for the cabinets, and the daily
+  `MembershipExpiring` event around a freeze: when every period has a last day the end
+  is certain, so the reminder goes out on its day by the computed end date also when
+  that day is frozen, and says until when the membership is frozen. A period without a
+  last day, running or planned, makes it silent (nobody knows the end; the date the
+  arithmetic gives is known to be wrong and would repeat every day). Once the latest
+  freeze is over and fewer days are left than the rule asks for, the reminder is sent
+  then, however long ago the freeze ended (a return may be recorded late); a term that
+  is over is never told. It is told once per membership, rule and last day; the event
+  once per membership and last day.
+* "Used up" is told also while a freeze runs (the state says "used up", which comes
+  before "frozen"); "running low" is not (the state says "frozen"). Trainings given back
+  by a freeze entered later can be used up again, and that is told again.
+* Who: adding, correcting and ending need `membership.update` (a coach with *propose*
+  sends a change request of the kind "Заморожування абонемента", checked again when it
+  is approved). Removing a period is for administrators; it is restored from the trash
+  if it still fits between the other periods. Every change is in the audit log.
+* The club option `membership.freeze` ("Заморожування абонементів" on "Параметри клубу",
+  on by default): when off nobody adds, corrects, removes or restores a period, on the
+  page and in the API (422, `errors._`). The periods that exist stay in force and stay
+  visible, and a running one can still be ended. One that a later period depends on
+  cannot: the later one is out of reach while the switch is off, so the refusal (still
+  422 with `period`) says that freezing is switched off and that an administrator can
+  switch it on in "Параметри клубу" to correct the later period. The switch itself is
+  not loosened.
+* The cabinet shows that the membership is frozen, since when and until when, and the
+  end date with the frozen days. Nothing can be frozen from there.
+* API: a membership has `effective_end_date`, `frozen_days`, `frozen` (a period covers
+  today; computed, it cannot be set), `frozen_until` and, when one membership is asked
+  for, `freezes` (`id`, `start_date`, `end_date`, `reason`, `days`, `state`: `current` /
+  `planned` / `past`). `GET` / `POST /api/v1/membership/{id}/freezes`, `PATCH` and
+  `DELETE /api/v1/membership/freezes/{freeze_id}`, `POST .../freezes/{freeze_id}/end`.
+  `end_date` stays the entered date. `POST` / `PATCH` of a membership no longer accept
+  `frozen`.
+* Upgrade (migration `membership_0003`): the "Заморожений" flag had no dates, so nothing
+  is extended for the past. A flagged membership gets an open period that starts on the
+  day of the upgrade (the club's day), or on its own first day when that is still to
+  come; a flagged membership whose term is already over gets none and is expired.
+  Change requests that were pending at the upgrade still carry the flag. A proposed new
+  membership is approved as before: not frozen (nearly all of them) it is simply
+  issued; asked for frozen, it is issued with an open period from the day of the
+  approval (refused while freezing is switched off). A request to unfreeze ends the
+  period that runs. A request to freeze an existing membership cannot be approved any
+  more: reject it and freeze the membership on its page.
 
 ## Medical certificates
 

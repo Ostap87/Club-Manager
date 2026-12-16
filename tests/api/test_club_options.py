@@ -157,7 +157,14 @@ def test_defaults_then_a_value_of_every_kind(
     assert _stored(db, club) == {}
 
     listed = _listed(admin_client)
-    assert list(listed) == [ZONE, "sample.flag", "sample.limit", "sample.mode", "sample.note"]
+    assert list(listed) == [
+        ZONE,
+        "sample.flag",
+        "sample.limit",
+        "sample.mode",
+        "sample.note",
+        "membership.freeze",  # a real module's option: freezing memberships
+    ]
     zone = listed[ZONE]
     assert zone["kind"] == "choice" and zone["value"] == zone["default"] == "Europe/Kyiv"
     assert zone["is_default"] is True
@@ -185,7 +192,9 @@ def test_defaults_then_a_value_of_every_kind(
     }
     assert _stored(db, club) == expected
     assert {k: _read(club, k) for k in expected} == expected
-    assert {k: o["value"] for k, o in _listed(admin_client).items()} == expected
+    # The membership module's own option is listed too, untouched.
+    listed = {k: o["value"] for k, o in _listed(admin_client).items()}
+    assert listed == {**expected, "membership.freeze": True}
 
 
 def test_bad_values_are_refused_with_the_reason(
@@ -376,10 +385,10 @@ def test_options_of_a_switched_off_module(
     _put(admin_client, "sample.limit", 7)
     disable_module(admin_client, "sample")
     # Not listed, not on the page, not settable, not resettable.
-    assert list(_listed(admin_client)) == [ZONE]
+    assert list(_listed(admin_client)) == [ZONE, "membership.freeze"]
     page = admin_client.get(PAGE).text
     assert f'data-option="{ZONE}"' in page and 'data-option="sample.limit"' not in page
-    assert _headings(page) == ["Загальні"]
+    assert _headings(page) == ["Загальні", "Абонементи"]
     _put(admin_client, "sample.limit", 3, expect=404)
     assert admin_client.delete(f"{API}/sample.limit").status_code == 404
     token = page_csrf(admin_client, PAGE)
@@ -579,7 +588,7 @@ def test_the_page_lists_and_saves_through_the_form(
     club = seed.club.id
     html = admin_client.get(PAGE).text
     assert "Параметри клубу" in html and "які діють на весь клуб" in html
-    assert _headings(html) == ["Загальні", "Тестовий модуль"]
+    assert _headings(html) == ["Загальні", "Тестовий модуль", "Абонементи"]
     zone = _row(html, ZONE)
     assert "Часовий пояс клубу" in zone and "Діє на всіх користувачів клубу." in zone
     assert '<option value="Europe/Kyiv" selected>' in zone and zone.count(" selected>") == 1

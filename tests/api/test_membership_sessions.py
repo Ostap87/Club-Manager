@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +18,7 @@ from pydantic_core import core_schema
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import clock as club_clock
 from app.core import migrate
 from app.core.audit.service import bind_actor
 from app.core.context import Actor, ClubContext
@@ -63,9 +64,13 @@ class _AnyDate(type):
 
 
 def _set_clock(monkeypatch: pytest.MonkeyPatch, day: date) -> None:
-    """Make ``day`` today for the application: ``date`` of every application module
-    becomes a stand-in whose ``today()`` is that day (and which otherwise makes and
-    recognises ordinary dates)."""
+    """Make ``day`` today for the application. The club's clock (``app.core.clock``)
+    is set to noon of that day; the code that still asks the server's clock gets a
+    stand-in for ``date`` in every application module, whose ``today()`` is that day
+    (and which otherwise makes and recognises ordinary dates)."""
+    monkeypatch.setattr(
+        club_clock, "_utcnow", lambda: datetime(day.year, day.month, day.day, 10, tzinfo=UTC)
+    )
 
     class Fixed(date, metaclass=_AnyDate):
         def __new__(cls, *args: Any, **kwargs: Any) -> date:  # type: ignore[misc]
@@ -1297,23 +1302,27 @@ def test_two_trainings_of_one_day_the_later_one_is_over_the_limit(
         assert sheet.status_code == 200 and "Понад абонемент" in sheet.text
 
 
-def test_a_frozen_membership_still_counts_its_trainings(
+def test_a_frozen_membership_is_not_charged_for_its_frozen_days(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     home = club(admin_client, "Дім")
     a1 = athlete(admin_client, "Заморожений", home)
-    m = _membership(admin_client, a1, _plan(admin_client, 3, "3 тренування"), frozen=True)["id"]
+    m = _membership(admin_client, a1, _plan(admin_client, 3, "3 тренування"))["id"]
     _attend(admin_client, home, a1, 2)
-    # The flag has no dates: it excludes nothing, the state stays "frozen".
+    r = admin_client.post(f"{API}/{m}/freezes", json={"start_date": TODAY.isoformat()})
+    assert r.status_code == 201, r.text
     assert _numbers(admin_client, m) == (3, 2, 1, 0)
-    assert _get(admin_client, m)["status"] == "frozen"
-    assert list(_chips(admin_client, home)) == ["Залишилось 1 тренування"]
+    assert _get(admin_client, m)["status"] == "frozen"  # frozen wins over "one left"
+    assert _chips(admin_client, home) == {
+        "Абонемент заморожено": "sky|Тренування в дні заморожування не зменшують залишок."
+    }
     _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)
     assert _scan(db) == 0  # a frozen membership is not announced
+    # The mark of a frozen day is saved and charged to nobody, not even over the limit.
     _train(admin_client, home, {a1: "present"}, back=0)
-    assert _get(admin_client, m)["status"] == "used_up"  # used up wins over frozen
     _train(admin_client, home, {a1: "present"}, back=0, hour="20:00")
-    assert _numbers(admin_client, m) == (3, 3, 0, 1)
+    assert _numbers(admin_client, m) == (3, 2, 1, 0)
+    assert _get(admin_client, m)["status"] == "frozen"
     assert _scan(db) == 0
 
 

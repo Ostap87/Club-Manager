@@ -22,9 +22,10 @@ GROUP = "membership.report.group"
 STATES = ("debtors", "expired", "used_up", "expiring", "active", "frozen", "none")
 
 
-def _current(session: Session, club_id: str) -> dict[str, Membership]:
+def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
+    """The current membership of every athlete."""
     rows = session.scalars(
-        select(Membership).where(Membership.club_id == club_id, Membership.deleted_at.is_(None))
+        select(Membership).where(Membership.club_id == ctx.club_id, Membership.deleted_at.is_(None))
     ).all()
     return current_by_athlete(rows)
 
@@ -34,23 +35,22 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
-    current = _current(rc.session, rc.ctx.club_id)
+    current = _current(rc.session, rc.ctx)
+    today = rc.ctx.today()
     if value == "none":
         return stmt.where(Athlete.id.not_in(list(current)))
     if value == "debtors":
         ids = [a for a, m in current.items() if domain.debt(m) > 0]
     elif value in ("expired", "used_up", "expiring", "active", "frozen"):
         usage = trainings.usage_of(rc.session, rc.ctx.club_id, current.values())
-        ids = [
-            a for a, m in current.items() if trainings.state(m, rc.today, usage.get(m.id)) == value
-        ]
+        ids = [a for a, m in current.items() if trainings.state(m, today, usage.get(m.id)) == value]
     else:
         return stmt
     return stmt.where(Athlete.id.in_(ids))
 
 
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
-    current = _current(session, ctx.club_id) if rows else {}
+    current = _current(session, ctx) if rows else {}
     return {
         "membership": current,
         "membership_usage": trainings.usage_of(session, ctx.club_id, current.values()),
@@ -72,7 +72,8 @@ def _status(a: Athlete, rc: RunContext) -> str | None:
     m = _m(a, rc)
     if m is None:
         return None
-    return rc.t.gettext(f"membership.status.{trainings.state(m, rc.today, _usage(a, rc))}")
+    state = trainings.state(m, rc.ctx.today(), _usage(a, rc))
+    return rc.t.gettext(f"membership.status.{state}")
 
 
 def _sessions_total(a: Athlete, rc: RunContext) -> int | None:
@@ -92,8 +93,9 @@ def _sessions_left(a: Athlete, rc: RunContext) -> int | None:
 
 
 def _until(a: Athlete, rc: RunContext) -> date | None:
+    """The last day with the freeze periods, as the list of memberships shows it."""
     m = _m(a, rc)
-    return m.end_date if m else None
+    return domain.ends_on(m, rc.ctx.today()) if m else None
 
 
 def _debt(a: Athlete, rc: RunContext) -> Any:

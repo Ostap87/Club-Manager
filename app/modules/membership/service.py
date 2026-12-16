@@ -81,6 +81,10 @@ class Row:
     paid: Decimal
     debt: Decimal
     usage: Usage | None = None  # the trainings; None: a membership by time only
+    # The last day with the freeze periods (``membership.end_date`` is what was entered)
+    # and how many frozen days make the difference.
+    ends: date = date.min
+    frozen_days: int = 0
 
 
 @dataclass
@@ -99,7 +103,6 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
         "start_date": m.start_date.isoformat(),
         "end_date": m.end_date.isoformat(),
         "price": str(m.price),
-        "frozen": m.frozen,
         "sessions_total": m.sessions_total,
         "sessions_before": m.sessions_before,
         "note": m.note,
@@ -107,14 +110,20 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
 
 
 def current_by_athlete(memberships: Iterable[Membership]) -> dict[str, Membership]:
-    """Latest (by end date, then start date) non-deleted membership of each athlete."""
+    """Latest non-deleted membership of each athlete: by its last day, then by its
+    first day. The last day is the one that does not depend on today
+    (``domain.last_day``: the entered end date plus the freeze periods that have an
+    end), as in the trainings count. A freeze nobody has ended moves the real last day
+    every day; ranked by that, a forgotten one on an old membership would one day
+    overtake the membership issued after it, with nobody doing anything."""
     out: dict[str, Membership] = {}
+    best: dict[str, tuple[date, date]] = {}
     for m in memberships:
         if m.deleted_at is not None:
             continue
-        cur = out.get(m.athlete_id)
-        if cur is None or (m.end_date, m.start_date) > (cur.end_date, cur.start_date):
-            out[m.athlete_id] = m
+        rank = (domain.last_day(m), m.start_date)
+        if m.athlete_id not in best or rank > best[m.athlete_id]:
+            out[m.athlete_id], best[m.athlete_id] = m, rank
     return out
 
 
@@ -266,9 +275,21 @@ class MembershipService:
         for a in athletes:
             m = current[a.id]
             u = usage.get(m.id)
-            rows.append(Row(a, m, trainings.state(m, today, u), domain.paid(m), domain.debt(m), u))
+            ends = domain.ends_on(m, today)
+            rows.append(
+                Row(
+                    a,
+                    m,
+                    trainings.state(m, today, u),
+                    domain.paid(m),
+                    domain.debt(m),
+                    u,
+                    ends,
+                    (ends - m.end_date).days,
+                )
+            )
         rows = [r for r in rows if _in_tab(r, tab)]
-        return sorted(rows, key=lambda r: (r.membership.end_date, r.athlete.sort_name))
+        return sorted(rows, key=lambda r: (r.ends, r.athlete.sort_name))
 
     # ---- trainings ----------------------------------------------------------------------
 
@@ -284,14 +305,16 @@ class MembershipService:
     def renew_defaults(self, m: Membership, today: date | None = None) -> dict[str, Any]:
         """What the form of the next membership starts with: the plan's price and, the
         field being left empty, the plan's number of trainings with nothing used. It
-        follows the old one. A membership whose trainings are used up before its last
+        follows the old one (its last day with the freeze periods), and it carries no
+        freeze period over. A membership whose trainings are used up before its last
         day is followed from the first training over its limit (clubs take the excess
         off the next one: starting there, the new membership is charged with it), or
         from today when there was none. ``used_up`` in the answer tells the form to say
-        so."""
+        so; ``open_freeze`` (the old membership's id, or "") that the old one has a
+        freeze nobody has ended, so the start proposed here moves by a day every day."""
         plan = m.plan
-        start = m.end_date + timedelta(days=1)
-        today = today or date.today()
+        today = today or self.ctx.today()
+        start = domain.ends_on(m, today) + timedelta(days=1)
         usage = self.usage([m]).get(m.id)
         early = False
         if usage is not None and usage.spent:
@@ -307,6 +330,11 @@ class MembershipService:
             "end_date": domain.period_end(start, plan.duration_months).isoformat(),
             "price": str(plan.price),
             "used_up": early,
+            # A freeze nobody has ended moves the old membership's last day every day,
+            # and with it the start proposed here: the form says so.
+            "open_freeze": (
+                m.id if not early and any(s.end is None for s in domain.spans(m)) else ""
+            ),
         }
 
     def clean(self, raw: Mapping[str, Any], existing: Membership | None) -> dict[str, Any]:
@@ -332,6 +360,16 @@ class MembershipService:
             end = domain.period_end(start, plan.duration_months)
         if start and end and end < start:
             errors["end_date"] = "membership.error.period"
+        elif (
+            existing is not None
+            and start
+            and end
+            and (start, end) != (existing.start_date, existing.end_date)
+            and domain.check_spans(domain.spans(existing), start, end)
+        ):
+            # The term moved: every freeze period must still start inside it.
+            moved = "start_date" if start != existing.start_date else "end_date"
+            errors[moved] = "membership.error.freeze_dates"
         if "price" in raw and raw.get("price") not in (None, ""):
             price = domain.parse_money(raw.get("price"))
         elif existing is not None:
@@ -349,14 +387,12 @@ class MembershipService:
             if existing is not None and "note" not in raw
             else " ".join(str(raw.get("note") or "").split())[:500] or None
         )
-        frozen = _bool(raw.get("frozen"), existing.frozen if existing else False)
         return {
             "athlete_id": athlete_id,
             "plan_id": plan.id,
             "start_date": start.isoformat(),
             "end_date": end.isoformat(),
             "price": str(price),
-            "frozen": frozen,
             "sessions_total": total,
             "sessions_before": before,
             "note": note,
@@ -445,7 +481,6 @@ class MembershipService:
             "start_date": date.fromisoformat(data["start_date"]),
             "end_date": date.fromisoformat(data["end_date"]),
             "price": Decimal(str(data["price"])),
-            "frozen": bool(data.get("frozen")),
             "sessions_total": data.get("sessions_total"),
             "sessions_before": int(data.get("sessions_before") or 0),
             "note": data.get("note"),

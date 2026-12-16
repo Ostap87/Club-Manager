@@ -1,7 +1,9 @@
 """Demo memberships: fake plans and a mix of active, expiring, expired and frozen
 memberships with full, partial and missing payments. A few athletes get a membership for
 eight trainings in each state of the count: some trainings left, one or two left, used
-up and one training over the limit."""
+up and one training over the limit. A frozen membership has an open freeze period that
+started a few days ago; some active ones have a past period (an illness), so that the
+history and the longer term can be seen."""
 
 from __future__ import annotations
 
@@ -16,7 +18,13 @@ from app.core.context import ClubContext
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.training import training_visits
 from app.modules.membership.domain import period_end
-from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
+from app.modules.membership.models import (
+    Membership,
+    MembershipFreeze,
+    MembershipPlan,
+    Payment,
+    PaymentMethod,
+)
 
 DEMO_PLANS = [
     ("Місячний абонемент", Decimal("1200"), 1, None),
@@ -61,13 +69,16 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         )
     ).all()
     showcase = _showcase(db, ctx, list(athletes), plans, today, rng)
+    frozen = False  # the first athlete is frozen, so the demo always has a freeze period
     for a in athletes:
         if a.id in showcase:
             continue
-        if rng.random() < 0.12:
+        if frozen and rng.random() < 0.12:
             continue  # no membership at all
         plan = rng.choice(plans)
         scenario = rng.choices(["active", "expiring", "expired", "frozen"], [55, 15, 22, 8])[0]
+        if not frozen:
+            scenario, frozen = "frozen", True
         months = plan.duration_months or 1
         if scenario == "expiring":
             end = today + timedelta(days=rng.randint(0, 7))
@@ -102,12 +113,17 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             end_date=end,
             price=plan.price,
             currency=plan.currency,
-            frozen=scenario == "frozen",
             sessions_total=plan.sessions_count,
-            note="Травма, пауза" if scenario == "frozen" else None,
         )
         db.add(m)
         db.flush()
+        if scenario == "frozen":
+            # Frozen since a few days ago (inside the term), until somebody ends it.
+            since = max(start, today - timedelta(days=rng.randint(1, 10)))
+            db.add(_freeze(ctx, m, since, None, "Травма"))
+        elif scenario == "active" and start <= today - timedelta(days=8) and rng.random() < 0.3:
+            ill = start + timedelta(days=2)
+            db.add(_freeze(ctx, m, ill, ill + timedelta(days=rng.randint(2, 4)), "Хвороба"))
         roll = rng.random()
         if roll < 0.65:
             _pay(db, ctx, m, plan.price, min(start, today), rng)
@@ -156,6 +172,14 @@ def _showcase(
         _pay(db, ctx, m, plan.price, start, rng)
         done.add(a.id)
     return done
+
+
+def _freeze(
+    ctx: ClubContext, m: Membership, start: date, end: date | None, reason: str
+) -> MembershipFreeze:
+    return MembershipFreeze(
+        club_id=ctx.club_id, membership_id=m.id, start_date=start, end_date=end, reason=reason
+    )
 
 
 def _pay(

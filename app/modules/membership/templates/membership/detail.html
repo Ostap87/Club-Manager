@@ -17,12 +17,15 @@
       </h2>
       <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div class="stat"><span class="stat-label">{{ _("membership.field.start_date") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(m.start_date) }}</span></div>
-        <div class="stat"><span class="stat-label">{{ _("membership.field.end_date") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(m.end_date) }}</span></div>
+        <div class="stat" data-ends><span class="stat-label">{{ _("membership.field.end_date") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(fz.end) }}</span>{% if fz.extended %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("membership.freeze.entered", date=fmt_date(fz.entered_end)) }}</span>{% endif %}</div>
         <div class="stat"><span class="stat-label">{{ _("membership.field.price") }}</span><span class="font-semibold tabular-nums">{{ money(m.price, m.currency) }}</span></div>
         {% if can_pay_read %}
         <div class="stat"><span class="stat-label">{{ _("membership.field.debt") }}</span><span class="font-semibold tabular-nums {{ 'text-rose-600 dark:text-rose-400' if debt > 0 else 'text-emerald-600 dark:text-emerald-400' }}">{{ money(debt, m.currency) }}</span></div>
         {% endif %}
       </div>
+      {% if fz.current %}
+      <p class="mt-3 flex items-center gap-1.5 text-sm" data-frozen-now>{{ icon("clock", "size-4") }}{% if fz.current.freeze.end_date %}{{ _("membership.freeze.now_until", date=fmt_date(fz.current.freeze.end_date)) }}{% else %}{{ _("membership.freeze.now_open") }}{% endif %}</p>
+      {% endif %}
       {% if usage %}
       <div class="mt-4 border-t border-black/5 pt-4 dark:border-white/8" data-sessions-block>
         <span class="stat-label">{{ _("membership.field.sessions") }}</span>
@@ -52,6 +55,8 @@
       </div>
       {% endif %}
     </section>
+
+    {% include "membership/_freeze.html" %}
 
     {% if can_pay_read %}
     <section class="card p-0" aria-labelledby="pay-h">

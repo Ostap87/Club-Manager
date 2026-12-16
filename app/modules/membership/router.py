@@ -1,4 +1,5 @@
-"""Membership web pages (list, form, detail, plans admin tab) and JSON API."""
+"""Membership web pages (list, form, detail with its freeze periods, plans admin tab)
+and JSON API."""
 
 from __future__ import annotations
 
@@ -17,9 +18,17 @@ from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.training import may_read_visits
-from app.modules.membership import domain, summary, trainings
-from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
+from app.modules.membership import domain, freezes, summary, trainings
+from app.modules.membership.freezes import FreezeRefused, FreezeResult, FreezeService, Period
+from app.modules.membership.models import (
+    Membership,
+    MembershipPlan,
+    Payment,
+    PaymentMethod,
+)
 from app.modules.membership.schemas import (
+    FreezeIn,
+    FreezeOut,
     MembershipIn,
     MembershipOut,
     PaymentIn,
@@ -58,6 +67,7 @@ def _caps(perms: PermissionService) -> dict[str, Any]:
         "can_create": perms.decision(f"{MEMBERSHIP}.create") != Decision.DENY,
         "can_update": perms.decision(f"{MEMBERSHIP}.update") != Decision.DENY,
         "will_propose": perms.decision(f"{MEMBERSHIP}.create") == Decision.PROPOSE,
+        "update_proposes": perms.decision(f"{MEMBERSHIP}.update") == Decision.PROPOSE,
         "can_pay_read": perms.can_read(PAYMENT),
         "can_pay": perms.can(f"{PAYMENT}.create"),
     }
@@ -108,7 +118,7 @@ def list_page(
     tabs = visible_tabs(hidden, has_sessions)
     tab = str(q.get("tab")) if q.get("tab") in tabs else "active"
     club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
-    today = date.today()
+    today = page.today()
     rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
     return page.render(
         "membership/list.html",
@@ -174,7 +184,7 @@ def new_page(
     q = request.query_params
     values: dict[str, Any] = {"athlete_id": q.get("athlete") or ""}
     if q.get("renew"):
-        values = svc.renew_defaults(svc.get(q["renew"]), date.today())
+        values = svc.renew_defaults(svc.get(q["renew"]), page.today())
     else:
         values["start_date"] = date.today().isoformat()
     return _form_page(page, svc, perms, values)
@@ -191,7 +201,6 @@ async def new_save(
 ) -> Response:
     svc = _svc(db, ctx, perms, settings.currency)
     values = _form(await request.form())
-    values["frozen"] = values.get("frozen") == "true"
     try:
         result = svc.save(values, None)
     except ValidationFailed as exc:
@@ -242,8 +251,11 @@ def _detail(
     errors: dict[str, str] | None = None,
     status: int = 200,
     values: dict[str, Any] | None = None,
+    freeze_form: dict[str, Any] | None = None,
 ) -> Response:
-    today = date.today()
+    """``freeze_form``: a freeze form or action that was refused, to show again with
+    what was typed (``_refused``)."""
+    today = page.today()
     usage = svc.usage([m]).get(m.id)
     return page.render(
         "membership/detail.html",
@@ -252,6 +264,9 @@ def _detail(
         v=values or {},
         athlete=svc.athlete(m.athlete_id),
         st=trainings.state(m, today, usage),
+        fz=freezes.overview(m, today),
+        freeze_on=freezes.enabled(svc.session, svc.ctx.club_id),
+        freeze_form=freeze_form,
         usage=usage,
         used_trainings=_used_trainings(svc, perms, usage),
         badge=domain.STATUS_BADGE,
@@ -277,7 +292,7 @@ def _summary(
     perms.require(f"{MEMBERSHIP}.read")
     perms.require(f"{PAYMENT}.read")
     svc = _svc(db, ctx, perms, settings.currency)
-    today = date.today()
+    today = page.today()
     return summary.build(
         svc,
         summary.parse_month(month, today),
@@ -297,7 +312,7 @@ def summary_page(
     month: str = "",
 ) -> Response:
     data = _summary(db, ctx, perms, settings, page, month)
-    today = date.today()
+    today = page.today()
     return page.render(
         "membership/summary.html",
         s=data,
@@ -360,7 +375,6 @@ async def detail_save(
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
     values = _form(await request.form())
-    values["frozen"] = values.get("frozen") == "true"
     try:
         result = svc.save(values, m)
     except ValidationFailed as exc:
@@ -370,6 +384,134 @@ async def detail_save(
     if result.change:
         return redirect(f"/membership/{m.id}", flash=("info", "membership.flash.proposed"))
     return redirect(f"/membership/{m.id}", flash=("success", "membership.flash.saved"))
+
+
+# ---- web: freeze periods ----------------------------------------------------------------
+
+
+def _refused(
+    page: Page, freeze_id: str, values: dict[str, Any], exc: ValidationFailed, at: str = "form"
+) -> dict[str, Any]:
+    """What the freeze card needs to say why a form or an action was refused, where the
+    user acted: ``id`` (the period's, "" for a new one), ``values`` (what was typed),
+    ``errors`` by field, ``at`` (``form``, or ``end``: the button under the period) and
+    ``period``: the other period the texts name, when another period is the reason."""
+    if not isinstance(exc, FreezeRefused):
+        return {"id": freeze_id, "values": values, "errors": exc.errors, "at": at, "period": ""}
+    day = "%d.%m.%Y"
+    start, end = exc.period.start.strftime(day), exc.period.end
+    period = (
+        page.t.gettext("membership.freeze.period", start=start, end=end.strftime(day))
+        if end is not None
+        else page.t.gettext("membership.freeze.period_open", start=start)
+    )
+    return {"id": freeze_id, "values": values, "errors": exc.named, "at": at, "period": period}
+
+
+def _freeze_done(membership_id: str, result: FreezeResult, done: str) -> Response:
+    flash = ("info", "membership.flash.proposed") if result.change else ("success", done)
+    return redirect(f"/membership/{membership_id}", flash=flash)
+
+
+@web.post("/membership/{membership_id}/freezes")
+async def freeze_add(
+    membership_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    svc = _svc(db, ctx, perms, settings.currency)
+    m = svc.get(membership_id)
+    values = _form(await request.form())
+    try:
+        result = FreezeService(db, ctx, perms).save(m, values)
+    except ValidationFailed as exc:
+        db.rollback()
+        refused = _refused(page, "", values, exc)
+        return _detail(page, svc, perms, svc.get(membership_id), status=422, freeze_form=refused)
+    db.commit()
+    return _freeze_done(m.id, result, "membership.flash.freeze_saved")
+
+
+@web.post("/membership/freezes/{freeze_id}")
+async def freeze_save(
+    freeze_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    fsvc = FreezeService(db, ctx, perms)
+    f = fsvc.get(freeze_id)
+    m = fsvc.membership(f)
+    values = _form(await request.form())
+    try:
+        result = fsvc.save(m, values, f)
+    except ValidationFailed as exc:
+        db.rollback()
+        svc = _svc(db, ctx, perms, settings.currency)
+        refused = _refused(page, freeze_id, values, exc)
+        return _detail(page, svc, perms, svc.get(m.id), status=422, freeze_form=refused)
+    db.commit()
+    return _freeze_done(m.id, result, "membership.flash.freeze_saved")
+
+
+@web.post("/membership/freezes/{freeze_id}/end")
+def freeze_end(
+    freeze_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    fsvc = FreezeService(db, ctx, perms)
+    f = fsvc.get(freeze_id)
+    membership_id = f.membership_id
+    try:
+        result = fsvc.end(f)
+    except ValidationFailed as exc:  # not started yet, or a later period depends on it
+        db.rollback()
+        svc = _svc(db, ctx, perms, settings.currency)
+        refused = _refused(page, freeze_id, {}, exc, at="end")
+        return _detail(page, svc, perms, svc.get(membership_id), status=422, freeze_form=refused)
+    db.commit()
+    return _freeze_done(membership_id, result, "membership.flash.freeze_ended")
+
+
+@web.post("/membership/freezes/{freeze_id}/delete")
+def freeze_delete(
+    freeze_id: str,
+    _admin: AdminActor,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    fsvc = FreezeService(db, ctx, perms)
+    f = fsvc.get(freeze_id)
+    try:
+        fsvc.delete(f)
+    except FreezeRefused as exc:  # a later period depends on it: say which, at the period
+        db.rollback()
+        svc = _svc(db, ctx, perms, settings.currency)
+        refused = _refused(page, freeze_id, {}, exc)
+        m = svc.get(f.membership_id, include_deleted=True)
+        return _detail(page, svc, perms, m, status=422, freeze_form=refused)
+    except ValidationFailed as exc:
+        db.rollback()
+        flash = ("error", next(iter(exc.errors.values())))
+        return redirect(f"/membership/{f.membership_id}", flash=flash)
+    db.commit()
+    return redirect(
+        f"/membership/{f.membership_id}", flash=("success", "membership.flash.freeze_deleted")
+    )
 
 
 @web.post("/membership/{membership_id}/payments")
@@ -556,11 +698,15 @@ def _out(
     usage: Usage | None,
     *,
     details: bool = False,
+    today: date | None = None,
 ) -> MembershipOut:
-    """``usage``: the membership's trainings (``svc.usage``), None for one by time only."""
+    """``usage``: the membership's trainings (``svc.usage``), None for one by time only.
+    ``today``: the club's day, asked here when the caller has not got it."""
     a = svc.athlete(m.athlete_id)
     money = perms.can_read(PAYMENT)
     counted = usage is not None and usage.counted
+    today = today or svc.ctx.today()
+    fz = freezes.overview(m, today)
     return MembershipOut(
         id=m.id,
         athlete_id=m.athlete_id,
@@ -571,9 +717,12 @@ def _out(
         end_date=m.end_date,
         price=m.price,
         currency=m.currency,
-        frozen=m.frozen,
+        effective_end_date=fz.end,
+        frozen_days=fz.days,
+        frozen=fz.current is not None,
+        frozen_until=fz.current.freeze.end_date if fz.current is not None else None,
         note=m.note,
-        status=trainings.state(m, date.today(), usage),
+        status=trainings.state(m, today, usage),
         sessions_total=m.sessions_total,
         sessions_before=m.sessions_before if m.sessions_total is not None else None,
         sessions_used=usage.used if usage is not None and counted else None,
@@ -585,6 +734,21 @@ def _out(
         payments=[_payment_out(p) for p in m.payments if p.deleted_at is None]
         if details and money
         else None,
+        freezes=[_freeze_out(x) for x in fz.periods] if details else None,
+    )
+
+
+def _freeze_out(x: Period) -> FreezeOut:
+    f = x.freeze
+    return FreezeOut(
+        id=f.id,
+        membership_id=f.membership_id,
+        start_date=f.start_date,
+        end_date=f.end_date,
+        reason=f.reason,
+        days=x.days,
+        state=x.state,
+        deleted=f.deleted_at is not None,
     )
 
 
@@ -691,8 +855,9 @@ def api_list(
     tab = tab if tab in TABS else "all"
     tab = tab if tab in tabs else "active"
     club, plan = _visible_filters(hidden, club, plan)
-    rows = svc.rows(date.today(), tab=tab, member_club_id=club, plan_id=plan)
-    return [_out(svc, perms, r.membership, r.usage) for r in rows]
+    today = ctx.today()
+    rows = svc.rows(today, tab=tab, member_club_id=club, plan_id=plan)
+    return [_out(svc, perms, r.membership, r.usage, today=today) for r in rows]
 
 
 @api.get("/athletes/{athlete_id}", response_model=list[MembershipOut])
@@ -803,5 +968,119 @@ def api_payment_delete(
 ) -> Response:
     perms.require(f"{PAYMENT}.delete")
     _svc(db, ctx, perms, settings.currency).delete_payment(payment_id)
+    db.commit()
+    return Response(status_code=204)
+
+
+# ---- JSON API: freeze periods -------------------------------------------------------------
+
+
+def _api_refused(exc: FreezeRefused) -> Response:
+    """422 as for every refused input, plus ``period``: the other period of the
+    membership that is in the way or would be left outside the term."""
+    period = {
+        "start_date": exc.period.start.isoformat(),
+        "end_date": exc.period.end.isoformat() if exc.period.end else None,
+    }
+    return JSONResponse({"detail": "validation_error", "errors": exc.errors, "period": period}, 422)
+
+
+def _freeze_result(result: FreezeResult, today: date) -> Response:
+    if result.change is not None:
+        return JSONResponse(ProposalOut(change_id=result.change.id).model_dump(), 202)
+    assert result.freeze is not None
+    body = _freeze_out(freezes.period(result.freeze, today)).model_dump(mode="json")
+    return JSONResponse(body, 201 if result.created else 200)
+
+
+@api.get("/{membership_id}/freezes", response_model=list[FreezeOut])
+def api_freezes(
+    membership_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
+) -> list[FreezeOut]:
+    """The freeze periods of a membership, the earliest first."""
+    perms.require(f"{MEMBERSHIP}.read")
+    m = _svc(db, ctx, perms, settings.currency).get(membership_id)
+    return [_freeze_out(x) for x in freezes.overview(m, ctx.today()).periods]
+
+
+@api.post(
+    "/{membership_id}/freezes",
+    status_code=201,
+    response_model=FreezeOut,
+    responses={202: {"model": ProposalOut}},
+)
+def api_freeze_create(
+    membership_id: str,
+    body: FreezeIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
+    """Freeze a membership from ``start_date`` (inside its term) through ``end_date``,
+    or until it is ended when ``end_date`` is left out. 422 with ``errors``: the period
+    overlaps another one, starts outside the term, or freezing is switched off in the
+    club (``errors._``); when another period is the reason, ``period`` names it. 202:
+    the caller may only propose, a change request was made."""
+    m = _svc(db, ctx, perms, settings.currency).get(membership_id)
+    try:
+        result = FreezeService(db, ctx, perms).save(m, body.model_dump(mode="json"))
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
+    db.commit()
+    return _freeze_result(result, ctx.today())
+
+
+@api.patch(
+    "/freezes/{freeze_id}", response_model=FreezeOut, responses={202: {"model": ProposalOut}}
+)
+def api_freeze_update(
+    freeze_id: str, body: FreezeIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """Correct a period; a field that is not sent stays, ``end_date: null`` opens it.
+    422 with ``period``: it would overlap that period, or leave it outside the term."""
+    fsvc = FreezeService(db, ctx, perms)
+    f = fsvc.get(freeze_id)
+    try:
+        result = fsvc.save(fsvc.membership(f), body.model_dump(mode="json", exclude_unset=True), f)
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
+    db.commit()
+    return _freeze_result(result, ctx.today())
+
+
+@api.post(
+    "/freezes/{freeze_id}/end", response_model=FreezeOut, responses={202: {"model": ProposalOut}}
+)
+def api_freeze_end(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    """End a freeze that runs: yesterday becomes its last frozen day. One that started
+    today has frozen no day and is removed instead (``deleted: true`` in the answer).
+    Works with freezing switched off in the club too. 422: the period has not started
+    yet (correct or delete it), or a later period fits the term only because of this
+    one (``period`` names it; ``errors._`` is ``...freeze_leaves_outside_off`` while
+    freezing is switched off, when that period cannot be corrected first)."""
+    fsvc = FreezeService(db, ctx, perms)
+    try:
+        result = fsvc.end(fsvc.get(freeze_id))
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
+    db.commit()
+    return _freeze_result(result, ctx.today())
+
+
+@api.delete("/freezes/{freeze_id}", status_code=204)
+def api_freeze_delete(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    """Remove a period (administrators; it can be restored from the trash). 422 with
+    ``period``: that later period fits the term only because of this one."""
+    perms.require(f"{MEMBERSHIP}.delete")
+    fsvc = FreezeService(db, ctx, perms)
+    try:
+        fsvc.delete(fsvc.get(freeze_id))
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
     db.commit()
     return Response(status_code=204)

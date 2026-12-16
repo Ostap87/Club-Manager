@@ -44,7 +44,8 @@ def _membership(client: TestClient, athlete_id: str, plan: str, **extra: Any) ->
         (TODAY, False, Status.EXPIRING),
         (TODAY + timedelta(days=7), False, Status.EXPIRING),
         (TODAY + timedelta(days=8), False, Status.ACTIVE),
-        (TODAY - timedelta(days=30), True, Status.FROZEN),
+        (TODAY + timedelta(days=30), True, Status.FROZEN),
+        (TODAY - timedelta(days=30), True, Status.EXPIRED),  # a freeze does not hide the end
     ],
 )
 def test_status_boundaries(end: date, frozen: bool, expected: Status) -> None:
@@ -195,12 +196,16 @@ def test_propose_then_approve(
     created = admin_client.get(f"/api/v1/membership/athletes/{a1}").json()
     assert len(created) == 1
 
-    r = coach_client.patch(f"/api/v1/membership/{created[0]['id']}", json={"frozen": True})
+    r = coach_client.patch(f"/api/v1/membership/{created[0]['id']}", json={"note": "Через касу"})
     assert r.status_code == 202
     change = admin_client.get(f"/api/v1/changes/{r.json()['change_id']}").json()
     assert change["entity_type"] == "membership"
     admin_client.post(f"/api/v1/changes/{change['id']}/approve", json={"note": ""})
-    assert admin_client.get(f"/api/v1/membership/{created[0]['id']}").json()["status"] == "frozen"
+    assert admin_client.get(f"/api/v1/membership/{created[0]['id']}").json()["note"] == "Через касу"
+    # There is no "frozen" flag to set any more: a freeze is a period with dates
+    # (tests/api/test_membership_freeze.py).
+    r = coach_client.patch(f"/api/v1/membership/{created[0]['id']}", json={"frozen": True})
+    assert r.status_code == 422
 
 
 def test_renew_prefills_next_period(admin_client: TestClient) -> None:

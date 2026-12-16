@@ -46,12 +46,33 @@ class MembershipIn(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     price: Decimal | None = None
-    frozen: bool | None = None
     # The number of trainings (null: the plan's number) and the trainings used before
     # the count started. Ranges are checked by the service, as for the money fields.
     sessions_total: int | None = None
     sessions_before: int | None = None
     note: str | None = Field(default=None, max_length=500)
+
+
+class FreezeIn(BaseModel):
+    """A freeze period. ``end_date`` is the last frozen day; null: frozen until it is
+    ended (``POST .../freezes/{id}/end``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_date: date | None = None
+    end_date: date | None = None
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class FreezeOut(BaseModel):
+    id: str
+    membership_id: str
+    start_date: date
+    end_date: date | None  # the last frozen day; null: open
+    reason: str | None
+    days: int  # frozen days so far (an open period: through yesterday)
+    state: str  # current (freezes the membership today) | planned | past
+    deleted: bool
 
 
 class PaymentIn(BaseModel):
@@ -84,7 +105,14 @@ class MembershipOut(BaseModel):
     end_date: date
     price: Decimal
     currency: str
+    # ``end_date`` is the date that was entered. The membership is valid through
+    # ``effective_end_date``: ``end_date`` plus ``frozen_days`` (the days of its freeze
+    # periods so far; an open period counts through yesterday). ``frozen``: a period
+    # covers today; ``frozen_until`` is its last day (null: open, or not frozen).
+    effective_end_date: date
+    frozen_days: int
     frozen: bool
+    frozen_until: date | None = None
     note: str | None
     status: Status
     # Trainings: all null for a membership by time only. ``sessions_used`` (within the
@@ -101,6 +129,8 @@ class MembershipOut(BaseModel):
     debt: Decimal | None
     deleted: bool
     payments: list[PaymentOut] | None = None
+    # The freeze periods, the earliest first (null in lists: ask for the membership).
+    freezes: list[FreezeOut] | None = None
 
 
 class ProposalOut(BaseModel):

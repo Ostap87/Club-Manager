@@ -296,6 +296,7 @@ def _insurance(session: Session, rule: ReminderRule, today: date, target: date) 
 
 
 def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlete], dict[str, Any]]:
+    """The rule's athletes and the current membership of each: the one that ends last."""
     from app.modules.membership.models import Membership
     from app.modules.membership.service import current_by_athlete
 
@@ -313,14 +314,25 @@ def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlet
 def _membership_expiring(
     session: Session, rule: ReminderRule, today: date, target: date, memo: Memo | None = None
 ) -> list[Item]:
-    """A membership ends on the rule's day, or runs out of trainings: two or fewer are
+    """A membership ends on the rule's day (its last day with the freeze periods: the
+    entered end date plus the frozen days), or runs out of trainings: two or fewer are
     left, or none. The last two do not wait for the rule's day: each is an occasion of
     its own, told once (per membership, kind and number of trainings: no day that a
     sheet filled in late could move) by whichever rule of this kind is checked next,
     while it is fresh. A membership that is used up is not also reported by its date.
 
+    Around a freeze (``membership.domain.expiry_due``): when every freeze has a last day
+    the end is certain, so the reminder goes out on its day also when that day is
+    frozen, and says until when the membership is frozen. A freeze without a last day,
+    running or still to come, makes it silent: nobody knows the end, and it moves every
+    day. Once the latest freeze is over and fewer days are left than the rule asks for,
+    the reminder is sent then, however long ago the freeze ended: the occasion is the
+    last day, so a recipient is told once per membership and last day by this rule, and
+    not again what was told on its day.
+
     Counting the trainings reads attendance, so rules with the same athletes share the
     count through ``memo``."""
+    from app.modules.membership.domain import ends_on, expiry_due, frozen_now, spans
     from app.modules.membership.trainings import occasion, usage_of
 
     athletes, current = _memberships(session, rule)
@@ -334,9 +346,13 @@ def _membership_expiring(
     items = []
     for aid, m in current.items():
         used = usage.get(m.id)
-        about = {"until": m.end_date, "days": (m.end_date - today).days, "plan": m.plan.name}
-        if m.end_date == target and not m.frozen and not (used is not None and used.spent):
-            items.append(_athlete_item(athletes[aid], "membership", m.id, m.end_date, **about))
+        ends = ends_on(m, today)
+        about = {"until": ends, "days": (ends - today).days, "plan": m.plan.name}
+        due = expiry_due(m.end_date, spans(m), today, (target - today).days)
+        if due is not None and not (used is not None and used.spent):
+            frozen = frozen_now(m, today)
+            extra = {"frozen_until": frozen.end} if frozen and frozen.end else {}
+            items.append(_athlete_item(athletes[aid], "membership", m.id, due, **about, **extra))
         found = occasion(m, used, today)
         if found is not None:
             items.append(
