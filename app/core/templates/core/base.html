@@ -1,5 +1,7 @@
 <!doctype html>
-<html lang="{{ lang }}" class="h-full" data-offline-message="{{ _('common.network_error') }}" data-copied-message="{{ _('common.copied') }}" data-copy-failed-message="{{ _('common.copy_failed') }}" data-password-show="{{ _('auth.password.show') }}" data-password-hide="{{ _('auth.password.hide') }}">
+{# data-theme: the theme saved with the account ("light", "dark", "auto"; empty: not chosen
+   or nobody signed in). static/js/theme-init.js reads it before the first paint. #}
+<html lang="{{ lang }}" class="h-full" data-theme="{{ theme_pref }}" data-offline-message="{{ _('common.network_error') }}" data-copied-message="{{ _('common.copied') }}" data-copy-failed-message="{{ _('common.copy_failed') }}" data-password-show="{{ _('auth.password.show') }}" data-password-hide="{{ _('auth.password.hide') }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -9,6 +11,9 @@
      would stay there after signing out); "back" asks the server for the page again. #}
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <title>{% block title %}{{ _("app.name") }}{% endblock %}{% if club %} · {{ club.name }}{% endif %}</title>
+  {# The program's own icon for the browser's tab: a small picture for browsers that
+     take no vector one, then the vector one. #}
+  <link rel="icon" href="{{ static('img/favicon-32.png') }}" sizes="32x32" type="image/png">
   <link rel="icon" href="{{ static('img/favicon.svg') }}" type="image/svg+xml">
   {# The application on a home screen (see app/core/web/pwa.py). #}
   <link rel="manifest" href="/manifest.webmanifest">
@@ -22,6 +27,11 @@
   <script src="{{ static('js/theme-init.js') }}"></script>
   <script src="{{ static('vendor/htmx.min.js') }}" defer></script>
   <script src="{{ static('js/app.js') }}" defer></script>
+  {# The shell: the theme, the user menu, the search, hints (one file per owner). #}
+  <script src="{{ static('js/theme.js') }}" defer></script>
+  <script src="{{ static('js/menu.js') }}" defer></script>
+  <script src="{{ static('js/search.js') }}" defer></script>
+  <script src="{{ static('js/hints.js') }}" defer></script>
   <script src="{{ static('js/tours.js') }}" defer></script>
   <script src="{{ static('js/pwa.js') }}" defer></script>
   {% block head %}{% endblock %}
