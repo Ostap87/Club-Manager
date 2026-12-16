@@ -1,9 +1,15 @@
 {# Form helpers. Import WITH CONTEXT so `_` and `csrf_token` are available:
-   {% from "core/partials/_form.html" import csrf, input, field_error with context %}
-   Errors are dicts of field -> i18n key. #}
+   {% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
+   Errors are dicts of field -> i18n key. A form with errors shows error_summary(errors,
+   labels) above its fields (core/partials/_error_summary.html): the focus goes there. #}
 {% from "core/partials/_password.html" import password_rules with context %}
+{% from "core/partials/_error_summary.html" import error_summary as _error_summary with context %}
 {% macro csrf() -%}
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{%- endmacro %}
+
+{% macro error_summary(errors, labels=None, ids=None, target=None, classes="") -%}
+{{ _error_summary(errors, labels, ids, target, classes) }}
 {%- endmacro %}
 
 {% macro field_error(errors, name) -%}

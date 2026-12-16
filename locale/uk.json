@@ -544,6 +544,9 @@
   "common.copy": "Копіювати",
   "common.copied": "Скопійовано.",
   "common.copy_failed": "Не вдалося скопіювати. Виділіть текст і скопіюйте вручну.",
+  "ui.error_summary.title": "Перевірте поля, позначені червоним.",
+  "ui.confirm.move_to_deleted": "Перемістити у видалені",
+  "ui.confirm.revoke_invitation": "Скасувати запрошення",
   "validation.too_long": "Занадто довге значення.",
 
   "invite.title": "Запрошення до клубу",
