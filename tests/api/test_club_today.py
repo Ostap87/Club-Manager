@@ -882,6 +882,23 @@ def test_a_send_time_in_the_hour_that_is_skipped_or_repeated(
     assert delivery.daily_scan(db, now=_utc(2025, 10, 26, 1, 30)) == 0  # 03:30 again: once a day
 
 
+def test_a_send_time_after_the_last_scan_of_the_day_is_sent_at_it(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """The scan runs every 15 minutes, the last one at 23:45. A reminder set for 23:50
+    goes out at that scan, on its own day, instead of never."""
+    from app.modules.notifications.jobs import JOBS
+
+    scan_job = next(j for j in JOBS if j.id == "notifications.daily_scan")
+    assert scan_job.cron == {"minute": "*/15"} and delivery.LAST_SCAN == "23:45"
+    _set_birthday(db, athlete(admin_client, "Пізній", None), date(2010, 12, 16))
+    _rule(db, seed, send_time="23:50", user_ids=[seed.admin.id])
+
+    assert delivery.daily_scan(db, now=_utc(2026, 12, 16, 21, 30)) == 0  # 23:30 in Kyiv
+    assert delivery.daily_scan(db, now=_utc(2026, 12, 16, 21, 45)) == 1  # 23:45
+    assert delivery.daily_scan(db, now=_utc(2026, 12, 16, 22, 0)) == 0  # 00:00: once
+
+
 def test_a_day_the_zone_change_jumped_over_is_caught_up(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:

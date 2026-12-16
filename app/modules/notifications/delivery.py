@@ -63,6 +63,9 @@ MODULE = "notifications"
 RESOURCE = "notification"  # same as service.NOTIFICATION (service imports this module)
 BACKOFF_MINUTES = (1, 5, 30, 120, 720)
 STUCK_AFTER = timedelta(minutes=15)
+# The last scan of a club day (``jobs.JOBS``: every 15 minutes). A later send time
+# (23:46-23:59) would never come before midnight, so it counts as come at that scan.
+LAST_SCAN = "23:45"
 TELEGRAM_OFFSET_KEY = "telegram_offset"
 
 
@@ -355,7 +358,8 @@ def daily_scan(
         zone = ZoneInfo(zones[rule.club_id])
         local = now.astimezone(zone) if now is not None else local_now_in(zone)
         today = local.date()
-        days = _days_to_scan(rule.scanned_on, today, rule.send_time <= local.strftime("%H:%M"))
+        came = min(rule.send_time, LAST_SCAN) <= local.strftime("%H:%M")
+        days = _days_to_scan(rule.scanned_on, today, came)
         if not days:
             continue
         try:

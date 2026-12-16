@@ -618,6 +618,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- A reminder set for a time after 23:45 (the last check of the day) was never sent; it is
+  now sent at 23:45 of its own day.
 - The dates of the audit log filter are the club's days, like the times in the list.
 - The exchange import history and package preview, and the Telegram bot's "last check",
   printed UTC digits as local time.
