@@ -333,12 +333,14 @@ Decisions of the coordinator and the reviewer, and what the code does now:
    nobody ended on an old membership no longer overtakes the next membership. The sheet
    chip «Абонемент заморожено» is not shown when another membership of the athlete is
    valid that day.
-4. **Reminders "membership expiring"** (staff, cabinets, the daily event): a period with
-   an end date leaves the end certain, so the reminder goes out on its day by the date
-   with the freeze, also on a frozen day, and adds «Заморожено до 18.03.2026 включно». A
-   period without an end date is silent while it runs. Within three days after a freeze
-   has ended, if fewer days are left than the rule asks for, the reminder is sent then;
-   once per membership, rule and end date.
+4. **Reminders "membership expiring"** (staff, cabinets, the daily event): when every
+   period has an end date the end is certain, so the reminder goes out on its day by the
+   date with the freeze, also on a frozen day, and adds «Заморожено до 18.03.2026
+   включно». A period without an end date, running or planned, makes it silent. Once the
+   latest freeze is over, if fewer days are left than the rule asks for, the reminder is
+   sent then, however long ago the freeze ended (second review: a return recorded late
+   must not lose it); once per membership, rule and end date, and never for a term that
+   is over.
 5. **«Вичерпаний» is told also while a freeze runs** (the state says so); "running low"
    is not. Trainings given back by a freeze entered later can be used up again, and
    that is told again.

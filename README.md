@@ -421,13 +421,15 @@ place, and the history of all periods stays on the page.
   unless another membership of the athlete (with trainings or by time) is valid that
   day; a present mark is never refused.
 * The reminder "membership expiring", for the staff and for the cabinets, and the daily
-  `MembershipExpiring` event around a freeze: a period with a last day leaves the end
-  certain, so the reminder goes out on its day by the computed end date also when that
-  day is frozen, and says until when the membership is frozen. A period without a last
-  day is silent while it runs (nobody knows the end, and it would repeat every day).
-  Once a freeze has ended (within the last three days) and fewer days are left than the
-  rule asks for, the reminder is sent then. It is told once per membership, rule and
-  last day; the event once per membership and last day.
+  `MembershipExpiring` event around a freeze: when every period has a last day the end
+  is certain, so the reminder goes out on its day by the computed end date also when
+  that day is frozen, and says until when the membership is frozen. A period without a
+  last day, running or planned, makes it silent (nobody knows the end; the date the
+  arithmetic gives is known to be wrong and would repeat every day). Once the latest
+  freeze is over and fewer days are left than the rule asks for, the reminder is sent
+  then, however long ago the freeze ended (a return may be recorded late); a term that
+  is over is never told. It is told once per membership, rule and last day; the event
+  once per membership and last day.
 * "Used up" is told also while a freeze runs (the state says "used up", which comes
   before "frozen"); "running low" is not (the state says "frozen"). Trainings given back
   by a freeze entered later can be used up again, and that is told again.

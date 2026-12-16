@@ -321,13 +321,14 @@ def _membership_expiring(
     sheet filled in late could move) by whichever rule of this kind is checked next,
     while it is fresh. A membership that is used up is not also reported by its date.
 
-    Around a freeze (``membership.domain.expiry_due``): a freeze with a last day leaves
-    the end certain, so the reminder goes out on its day also when that day is frozen,
-    and says until when the membership is frozen. A freeze without a last day is silent
-    while it runs: nobody knows the end, and it moves every day. Once a freeze has
-    ended and fewer days are left than the rule asks for, the reminder is sent then:
-    the occasion is the last day, so a recipient is told once per membership and last
-    day by this rule, and not again what was told on its day.
+    Around a freeze (``membership.domain.expiry_due``): when every freeze has a last day
+    the end is certain, so the reminder goes out on its day also when that day is
+    frozen, and says until when the membership is frozen. A freeze without a last day,
+    running or still to come, makes it silent: nobody knows the end, and it moves every
+    day. Once the latest freeze is over and fewer days are left than the rule asks for,
+    the reminder is sent then, however long ago the freeze ended: the occasion is the
+    last day, so a recipient is told once per membership and last day by this rule, and
+    not again what was told on its day.
 
     Counting the trainings reads attendance, so rules with the same athletes share the
     count through ``memo``."""

@@ -1053,6 +1053,85 @@ def test_the_daily_event_goes_out_once_per_last_day_around_a_freeze(
     assert changed == []
 
 
+def test_a_return_recorded_late_is_still_told_and_a_term_that_is_over_is_not(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The coach records on 10.04 that the athlete came back on 06.04: however long ago
+    the freeze ended, fewer days are left than the rule asks for and nobody was told."""
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client)
+    child, parent = _family(app, admin_client, db, "Пізно", home, "latereturn")
+    m = _membership(admin_client, child, plan, end_date=d(25).isoformat())
+    over = _membership(admin_client, athlete(admin_client, "Минув", home), plan)
+    _at(monkeypatch, d(18))
+    late = _freeze(admin_client, m, d(18))
+    gone = _freeze(admin_client, over, d(18))
+    _rule(db, seed, user_ids=[seed.admin.id], days_before=7)
+    events: list[MembershipExpiring] = []
+    bus.subscribe(MembershipExpiring, events.append)
+    for day in (d(18), d(6, 4), d(9, 4)):
+        assert _scan(db, day) == 0, day
+    _at(monkeypatch, d(10, 4))
+    r = admin_client.patch(f"{API}/freezes/{late['id']}", json={"end_date": "2026-04-05"})
+    assert r.status_code == 200, r.text
+    assert _term(admin_client, m) == ("expiring", "2026-04-13", 19)
+    # The other one: its freeze is given an end that leaves the term over. No old news.
+    r = admin_client.patch(f"{API}/freezes/{gone['id']}", json={"end_date": "2026-03-20"})
+    assert r.status_code == 200 and _term(admin_client, over)[:2] == ("expired", "2026-03-23")
+
+    assert _scan(db, d(10, 4)) == 2  # the administrator and the parent, about the first only
+    staff: set[str] = set()
+    family: set[str] = set()
+    (told,) = _new(db, seed.admin, staff)
+    assert "Пізно" in told and "13.04.2026 (через 3 дні)" in told
+    (told,) = _new(db, parent, family)
+    assert "13.04.2026" in told and "через 3 дні" in told
+    db.expire_all()
+    assert daily_check(db, d(10, 4)) == 1
+    assert (events[-1].membership_id, events[-1].end_date) == (m, d(13, 4))
+    # Once, for the staff, the cabinet and the event; nothing after the last day.
+    for day in (d(10, 4), d(11, 4), d(13, 4), d(14, 4)):
+        assert _scan(db, day) == 0, day
+        assert daily_check(db, day) == 0, day
+
+
+def test_a_planned_freeze_without_a_last_day_silences_the_reminder_too(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The date the arithmetic gives is already known to be wrong: it is not told."""
+    home = club(admin_client, "Дім")
+    child, parent = _family(app, admin_client, db, "Наперед", home, "planned")
+    m = _membership(admin_client, child, _plan(admin_client))  # ends on the 20th
+    f = _freeze(admin_client, m, d(15))  # entered on the 10th, to start on the 15th
+    assert f["state"] == "planned" and _term(admin_client, m)[1] == "2026-03-20"
+    _rule(db, seed, user_ids=[seed.admin.id], days_before=7)
+    events: list[MembershipExpiring] = []
+    bus.subscribe(MembershipExpiring, events.append)
+    for day in (d(12), d(13), d(14), d(15), d(20), d(24)):
+        assert _scan(db, day) == 0, day  # the 13th is seven days before the 20th
+        assert daily_check(db, day) == 0, day
+    # Ended on the 25th: ten frozen days, the last day is the 30th. Told once, then.
+    _at(monkeypatch, d(25))
+    assert admin_client.post(f"{API}/freezes/{f['id']}/end").status_code == 200
+    assert _term(admin_client, m) == ("expiring", "2026-03-30", 10)
+    assert _scan(db, d(25)) == 2
+    (told,) = _new(db, seed.admin, set())
+    assert "Наперед" in told and "30.03.2026 (через 5 днів)" in told
+    (told,) = _new(db, parent, set())
+    assert "30.03.2026" in told and "20.03.2026" not in told
+    db.expire_all()
+    assert daily_check(db, d(25)) == 1 and events[-1].end_date == d(30)
+    assert _scan(db, d(26)) == 0 and daily_check(db, d(26)) == 0
+
+
 # ---- a freeze nobody ended on the membership before -----------------------------------------
 
 

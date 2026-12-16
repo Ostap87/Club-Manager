@@ -11,7 +11,6 @@ import pytest
 
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.membership.domain import (
-    FRESH_DAYS,
     Span,
     Status,
     broken_span,
@@ -181,11 +180,15 @@ def test_expiring_is_told_on_its_day_by_the_end_with_the_freeze() -> None:
 
 def test_expiring_is_silent_while_a_freeze_has_no_last_day() -> None:
     opened = [Span(d(18))]
-    assert expiry_due(END, opened, d(17), 3) == END  # not frozen yet: as things are
     # Three days are left on each of these days by the arithmetic: nothing, not daily.
     for day in (d(18), d(19), d(25), d(9, 4), d(1, 6)):
         assert effective_end(END, opened, day) - day <= timedelta(days=3)
         assert expiry_due(END, opened, day, 3) is None, day
+    # A planned one too: the 20th is already known to be the wrong date.
+    assert frozen_on(opened, d(17)) is None and effective_end(END, opened, d(17)) == END
+    assert expiry_due(END, opened, d(17), 3) is None
+    assert expiry_due(END, [Span(d(15))], d(13), 7) is None
+    assert expiry_due(END, [Span(d(3), d(4)), Span(d(15))], d(15), 7) is None  # after a past one
 
 
 def test_expiring_is_told_once_a_freeze_has_ended_with_fewer_days_left() -> None:
@@ -200,12 +203,18 @@ def test_expiring_is_told_once_a_freeze_has_ended_with_fewer_days_left() -> None
     # Enough days are left: it waits for its day like any other.
     assert expiry_due(END, ended, d(10, 4), 1) is None
     assert expiry_due(END, ended, d(11, 4), 1) == d(12, 4)
-    # An end entered long after the fact is no news: 10.03 - 14.03 entered on the 23rd,
-    # the last day is 25.03, nine days after the freeze.
-    stale = [Span(d(10), d(14))]
-    assert d(23) - d(14) > timedelta(days=FRESH_DAYS)
-    assert expiry_due(END, stale, d(23), 3) is None
-    assert expiry_due(END, stale, d(22), 3) == d(25)  # its own day is its own day
+    # However long ago the freeze ended: a return of 06.04 recorded on the 10th (the
+    # last frozen day is 05.04). A term until 25.03 ends on 13.04, in three days.
+    late = [Span(d(18), d(5, 4))]
+    assert expiry_due(d(25), late, d(10, 4), 7) == d(13, 4)
+    assert expiry_due(d(25), late, d(13, 4), 7) == d(13, 4)  # its last day
+    # A term that is over is never told, whenever its freeze got its last day.
+    assert expiry_due(d(25), late, d(14, 4), 7) is None
+    assert expiry_due(END, [Span(d(18), d(20))], d(10, 4), 7) is None  # over since 23.03
+    # While the latest freeze is not over there is nothing to catch up with: its day was
+    # or will be told by the end that is certain.
+    assert expiry_due(d(12), [Span(d(1), d(2)), Span(d(13), d(18))], d(16), 7) is None
+    assert expiry_due(d(12), [Span(d(1), d(2)), Span(d(13), d(18))], d(19), 7) == d(20)
 
 
 # ---- the state --------------------------------------------------------------------------------

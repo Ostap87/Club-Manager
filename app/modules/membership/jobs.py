@@ -28,13 +28,14 @@ def daily_check(session: Session, today: date | None = None) -> int:
     run by hand). A membership whose trainings are used up is over already and is not
     announced by its date.
 
-    Around a freeze the rule is the reminders' (``domain.expiry_due``): a freeze with a
-    last day leaves the end certain, so the event goes out on its day also when that day
-    is frozen; a freeze without a last day is silent while it runs; once a freeze has
-    ended with fewer than ``EXPIRING_DAYS`` days left, the event goes out then. It is
-    published once per membership and last day: ``Membership.expiring_told`` remembers
-    the last day it was published for, so running the job again, or a freeze that ends
-    after the event went out on its day, does not repeat it.
+    Around a freeze the rule is the reminders' (``domain.expiry_due``): when every
+    freeze has a last day the end is certain, so the event goes out on its day also when
+    that day is frozen; a freeze without a last day, running or still to come, makes it
+    silent; once the latest freeze is over with fewer than ``EXPIRING_DAYS`` days left,
+    the event goes out then. It is published once per membership and last day:
+    ``Membership.expiring_told`` remembers the last day it was published for, so
+    running the job again, or a freeze that ends after the event went out on its day,
+    does not repeat it.
 
     Commits the session (events are dispatched after commit). Returns the count."""
     n = 0
