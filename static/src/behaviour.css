@@ -1,0 +1,44 @@
+/* The behaviour of every page (stage 2, task T2; static/js/app.js, docs/interface.md):
+   the loading bar, busy buttons, the error summary. Owner: stage 2, task T2. */
+
+/* ---- Loading bar (ST-2): <div data-page-progress> of core/base.html ---- */
+.page-progress {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 70;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.page-progress::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, var(--color-accent-500), var(--color-accent-400));
+  animation: page-progress-run 1.1s ease-in-out infinite;
+}
+.page-progress-on { opacity: 1; }
+@keyframes page-progress-run {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* A still bar over the whole width: the same news without movement. */
+  .page-progress { transition: none; }
+  .page-progress::before { width: 100%; animation: none; border-radius: 0; }
+}
+
+/* ---- Busy (ST-1, ST-2): a button waiting for its answer, a region being loaded ---- */
+button[aria-busy="true"], input[aria-busy="true"] { cursor: progress; }
+
+/* ---- Error summary (ST-3): core/partials/_error_summary.html ---- */
+/* It takes the focus from the script, not from the keyboard: show it anyway. */
+.error-summary:focus { outline: 2px solid var(--color-accent-500); outline-offset: 2px; }
+.error-summary a { text-decoration: underline; text-underline-offset: 2px; }
+.error-summary a:hover { text-decoration-thickness: 2px; }
