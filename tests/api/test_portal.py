@@ -145,7 +145,7 @@ def test_athlete_joins_and_sees_only_the_own_cabinet(
     assert f"{_born(20).year}@example.com" in page.text  # the own contacts
     # The menu has the cabinet and the club's page, nothing of the staff.
     hrefs = set(re.findall(r'href="(/[a-z][^"?#]*)"', page.text))
-    assert "/my" in hrefs and "/club" in hrefs and "/account/password" in hrefs
+    assert "/my" in hrefs and "/club" in hrefs and "/account/settings" in hrefs
     assert not {h for h in hrefs if h.startswith(("/athletes", "/admin", "/schedule", "/me"))}
     assert c.get("/club").status_code == 200
 
@@ -167,8 +167,8 @@ def test_athlete_joins_and_sees_only_the_own_cabinet(
 
 
 def _role_line(html: str) -> str:
-    """The role under the name in the sidebar's user card."""
-    found = re.search(r'<p class="truncate text-xs[^"]*">([^<]*)</p>', html)
+    """The role under the name in the trigger of the user menu."""
+    found = re.search(r"data-user-role>([^<]*)<", html)
     assert found, html
     return found.group(1)
 

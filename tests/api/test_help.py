@@ -148,8 +148,10 @@ def test_help_button_leads_to_the_chapter_of_the_page(
     # A page nobody wrote about: the contents.
     assert link.search(admin_client.get("/help").text).group(1) == "/help"  # type: ignore[union-attr]
     # The menu has the manual for everybody.
-    assert 'href="/help" class="nav-link nav-link-active" data-manual-link' in (
-        admin_client.get("/help/about").text
+    assert re.search(
+        r'href="/help" role="menuitem" tabindex="-1" class="nav-link nav-link-active" '
+        r'data-user-menu-item="manual" data-manual-link',
+        admin_client.get("/help/about").text,
     )
 
 
@@ -164,7 +166,10 @@ def test_a_fault_of_the_manual_never_takes_a_page_away(
 
     monkeypatch.setattr(templating, "page_help", broken)
     r = admin_client.get("/athletes")
-    assert r.status_code == 200 and 'href="/help" data-manual-here' in r.text
+    # The page keeps its tours; the whole manual stays in the user menu.
+    assert (
+        r.status_code == 200 and "data-manual-here" not in r.text and "data-manual-link" in r.text
+    )
     # A chapter that cannot be shown leaves the others, and the print page, in place.
     monkeypatch.setattr(web_help, "render", broken)
     r = admin_client.get("/help/print")
