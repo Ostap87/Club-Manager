@@ -45,9 +45,12 @@ from app.modules.insurance.router import expiry_widget
 from app.modules.medical import widgets as medical_widgets
 from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.jobs import daily_check
+from app.modules.membership.events import MembershipExpiring
+from app.modules.membership.jobs import daily_check as membership_daily_check
 from app.modules.notifications import cabinet, delivery
 from app.modules.notifications.models import Delivery
 from app.modules.teams.router import upcoming_widget as teams_widget
+from app.modules.telegram_hub import service as hub_service
 from app.modules.telegram_hub.service import HubService
 from tests.api.conftest_b import athlete, club
 from tests.api.test_notifications import _rule, _set_birthday
@@ -60,6 +63,7 @@ ZONE = options.TIMEZONE
 API = "/api/v1/admin/options"
 KYIV = "Europe/Kyiv"
 NEW_YORK = "America/New_York"
+LOS_ANGELES = "America/Los_Angeles"
 
 
 def T(key: str) -> str:
@@ -396,6 +400,81 @@ def test_a_certificate_and_a_policy_expire_with_the_clubs_day(
     assert [r["days"] for r in widget["rows"]] == [0, -1]
     insured = _run(admin_client, "athletes", ["last_name"], insurance="insured")
     assert sorted(insured) == [["Згодом"], ["Сьогодні"]]
+
+
+def test_a_membership_ends_with_the_clubs_day(
+    app: FastAPI, admin_client: TestClient, seed: Seed, db: Session, eve: Evening
+) -> None:
+    """A membership whose last day was yesterday in the club is over, one whose last day
+    is today is not: the API, the staff's tab, the home page, the report, the cabinet,
+    the daily check and the latest date of a payment agree, whichever day the server
+    has."""
+    home = club(admin_client, "Північ")
+    r = admin_client.post(
+        "/api/v1/membership/plans", json={"name": "Місячний", "price": "1200", "duration_months": 1}
+    )
+    assert r.status_code == 201, r.text
+    plan = r.json()["id"]
+
+    def issue(last: str, end: date) -> tuple[str, str]:
+        athlete_id = _born(admin_client, last, eve.years_ago(20), home)
+        body = {
+            "athlete_id": athlete_id,
+            "plan_id": plan,
+            "start_date": (end - timedelta(days=29)).isoformat(),
+            "end_date": end.isoformat(),
+        }
+        r = admin_client.post("/api/v1/membership", json=body)
+        assert r.status_code == 201, r.text
+        return athlete_id, str(r.json()["id"])
+
+    over_athlete, over = issue("Учора", eve.day(-1))
+    last_athlete, last_day = issue("Сьогодні", eve.day())
+    week_athlete, _week = issue("Тиждень", eve.day(7))
+
+    def status(membership_id: str) -> str:
+        return str(admin_client.get(f"/api/v1/membership/{membership_id}").json()["status"])
+
+    assert (status(over), status(last_day)) == ("expired", "expiring")
+    listed = admin_client.get("/api/v1/membership", params={"tab": "expired"}).json()
+    assert [m["id"] for m in listed] == [over]
+    tab = admin_client.get("/membership?tab=expired").text
+    assert "Учора" in tab and "Сьогодні" not in tab
+    columns = ["last_name", "membership_status"]
+    expired, expiring = T("membership.status.expired"), T("membership.status.expiring")
+    assert _run(admin_client, "athletes", columns, membership_state="expired") == [
+        ["Учора", expired]
+    ]
+    assert sorted(_run(admin_client, "athletes", columns, membership_state="expiring")) == [
+        ["Сьогодні", expiring],
+        ["Тиждень", expiring],
+    ]
+    # The cabinets of the two athletes say the same.
+    ended = _join(app, _invite(admin_client, over_athlete, "self")["url"], "uchora").get("/my")
+    assert expired in ended.text
+    running = _join(app, _invite(admin_client, last_athlete, "self")["url"], "sohodni").get("/my")
+    assert expiring in running.text and expired not in running.text
+
+    # A payment is dated today at the latest, and today when no date is given; a
+    # membership issued without a date begins today.
+    def pay(**extra: str) -> Any:
+        body = {"amount": "100", **extra}
+        return admin_client.post(f"/api/v1/membership/{last_day}/payments", json=body)
+
+    assert pay(paid_on=eve.iso()).status_code == 201
+    assert pay(paid_on=eve.iso(1)).status_code == 422
+    assert pay().json()["paid_on"] == eve.iso()
+    fresh = admin_client.post(
+        "/api/v1/membership",
+        json={"athlete_id": _born(admin_client, "Новий", eve.years_ago(20), home), "plan_id": plan},
+    )
+    assert fresh.status_code == 201 and fresh.json()["start_date"] == eve.iso(), fresh.text
+    assert f'name="start_date" value="{eve.iso()}"' in admin_client.get("/membership/new").text
+
+    # The daily check: a week before the last day, counted from the club's day.
+    told: list[str] = []
+    bus.subscribe(MembershipExpiring, lambda e: told.append(e.athlete_id))
+    assert membership_daily_check(db) == 1 and told == [week_athlete]
 
 
 def test_a_report_counts_its_period_from_the_clubs_day(
@@ -803,6 +882,44 @@ def test_a_send_time_in_the_hour_that_is_skipped_or_repeated(
     assert delivery.daily_scan(db, now=_utc(2025, 10, 26, 1, 30)) == 0  # 03:30 again: once a day
 
 
+def test_a_day_the_zone_change_jumped_over_is_caught_up(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """The club's zone is moved east across midnight while the send time of the old day
+    has not come: in the new zone that day is over. Its reminders are sent at once,
+    nothing is sent twice, and a rule nobody looked at for days brings no old news."""
+    _set_zone(db, seed.club.id, seed.admin.id, LOS_ANGELES)
+    born = {"Чотирнадцятий": 14, "Пятнадцятий": 15, "Шістнадцятий": 16, "Двадцятий": 20}
+    for last, day in born.items():
+        _set_birthday(db, athlete(admin_client, last, None), date(2010, 12, day))
+    _rule(db, seed, send_time="20:00", user_ids=[seed.admin.id])
+
+    def scan(*moment: int) -> int:
+        return delivery.daily_scan(db, now=_utc(2026, 12, *moment))
+
+    def told() -> list[str]:
+        db.expire_all()
+        sent = db.scalars(select(Delivery).order_by(Delivery.created_at, Delivery.id)).all()
+        return [last for d in sent for last in born if last in f"{d.title} {d.body}"]
+
+    assert scan(15, 4, 0) == 1  # 20:00 on the 14th in Los Angeles: its own day
+    assert scan(16, 3, 0) == 0  # 19:00 on the 15th: an hour before the send time
+    # The club moves to Kyiv, where it is 05:00 on the 16th: the 15th never had its time.
+    _set_zone(db, seed.club.id, seed.admin.id, KYIV)
+    assert scan(16, 3, 5) == 1 and told() == ["Чотирнадцятий", "Пятнадцятий"]
+    assert scan(16, 3, 20) == 0  # once
+    assert scan(16, 18, 0) == 1 and told()[-1] == "Шістнадцятий"  # 20:00 in Kyiv
+    # West again (10:30 on the 16th there) and back: the 16th is not told a second time.
+    _set_zone(db, seed.club.id, seed.admin.id, LOS_ANGELES)
+    assert scan(16, 18, 30) == 0
+    _set_zone(db, seed.club.id, seed.admin.id, KYIV)
+    assert scan(16, 18, 45) == 0
+    # Nobody looked at the rule from the 17th to the 20th (the server was off): on the
+    # 21st the birthday of the 20th is old news and stays untold.
+    assert scan(21, 3, 0) == 0 and scan(21, 18, 0) == 0
+    assert told() == ["Чотирнадцятий", "Пятнадцятий", "Шістнадцятий"]
+
+
 def test_quiet_hours_on_the_nights_when_the_clocks_change() -> None:
     """Quiet while the club's wall clock is inside the quiet hours; the end a notice
     waits for is a moment, and a moment in a skipped hour is an hour later."""
@@ -843,6 +960,39 @@ def test_a_post_scheduled_for_local_time_is_the_clubs_time(
     assert scheduled("2027-10-31T03:30") == _utc(2027, 10, 31, 0, 30)  # the first 03:30
     _set_zone(db, seed.club.id, seed.admin.id, NEW_YORK)
     assert scheduled("2027-07-01T10:00") == _utc(2027, 7, 1, 14, 0)
+
+
+def test_a_post_scheduled_inside_the_repeated_hour_is_the_one_ahead(
+    admin_client: TestClient,
+    seed: Seed,
+    db: Session,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kyiv, 31 October 2027: the clock shows 03:00-03:59 twice (00:00-00:59 and
+    01:00-01:59 UTC). "03:30" typed after the first 03:30 has passed is the second one;
+    typed after both, it is the past: the post goes out at once."""
+
+    def scheduled(now: datetime, text: str) -> datetime | None:
+        monkeypatch.setattr(hub_service, "utcnow", lambda: now)
+        errors: dict[str, str] = {}
+        svc = HubService(db, _ctx(db, seed), settings, get_translator("uk"))
+        when = svc._schedule(text, errors)
+        assert not errors
+        return when
+
+    autumn = "2027-10-31T03:30"
+    assert scheduled(_utc(2027, 10, 30, 23, 45), autumn) == _utc(2027, 10, 31, 0, 30)  # 02:45
+    assert scheduled(_utc(2027, 10, 31, 0, 15), autumn) == _utc(2027, 10, 31, 0, 30)  # 03:15
+    assert scheduled(_utc(2027, 10, 31, 0, 45), autumn) == _utc(2027, 10, 31, 1, 30)  # 03:45
+    assert scheduled(_utc(2027, 10, 31, 1, 15), autumn) == _utc(2027, 10, 31, 1, 30)  # 03:15 again
+    assert scheduled(_utc(2027, 10, 31, 1, 45), autumn) is None  # both are behind
+    # An ordinary time and the hour that does not exist are what they were.
+    assert scheduled(_utc(2027, 10, 31, 0, 45), "2027-10-31T05:00") == _utc(2027, 10, 31, 3, 0)
+    assert scheduled(_utc(2027, 10, 31, 3, 30), "2027-10-31T05:00") is None
+    spring = "2027-03-28T03:30"
+    assert scheduled(_utc(2027, 3, 28, 0, 30), spring) == _utc(2027, 3, 28, 1, 30)  # 04:30
+    assert scheduled(_utc(2027, 3, 28, 2, 0), spring) is None
 
 
 def test_the_bot_lists_competitions_from_the_clubs_day(
