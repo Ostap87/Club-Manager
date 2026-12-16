@@ -191,6 +191,17 @@ def other(db: Database) -> Iterator[sqlite3.Connection]:
     connection.close()
 
 
+def test_an_sqlite_without_returning_is_refused_at_the_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The application needs SQLite 3.35: better told when it starts than found out in
+    the middle of an import."""
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 34, 1))
+    monkeypatch.setattr(sqlite3, "sqlite_version", "3.34.1")
+    with pytest.raises(RuntimeError, match=r"SQLite 3\.35 or newer is required.*3\.34\.1"):
+        Database("sqlite://")
+
+
 def test_the_statement_that_begins_is_chosen_by_the_database() -> None:
     assert _begin("sqlite") == "BEGIN IMMEDIATE"
     # Elsewhere the transaction is open from the first statement: nothing is sent.

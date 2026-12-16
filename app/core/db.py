@@ -4,6 +4,7 @@ savepoint that is safe on SQLite and what runs after a commit or a rollback."""
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -73,6 +74,11 @@ class BusinessModel(IdMixin, TimestampMixin, ActorMixin, SoftDeleteMixin, Tenant
     __audited__ = True
 
 
+# The oldest SQLite the application runs on: statements with RETURNING (3.35, March
+# 2021). Python 3.12 from python.org, from uv and in the Docker image brings a newer one.
+MIN_SQLITE = (3, 35, 0)
+
+
 def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur = dbapi_conn.cursor()
     cur.execute("PRAGMA foreign_keys=ON")
@@ -90,6 +96,12 @@ class Database:
         # people's data.
         kwargs: dict[str, Any] = {"hide_parameters": True}
         if url.startswith("sqlite"):
+            if sqlite3.sqlite_version_info < MIN_SQLITE:
+                need = ".".join(str(n) for n in MIN_SQLITE[:2])
+                raise RuntimeError(
+                    f"SQLite {need} or newer is required; this Python is built with "
+                    f"SQLite {sqlite3.sqlite_version}"
+                )
             kwargs["connect_args"] = {"check_same_thread": False}
         self.engine: Engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):

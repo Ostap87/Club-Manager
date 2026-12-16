@@ -38,7 +38,10 @@ There are no default accounts. The first administrator is always created with th
 ## PC without Docker (uv)
 
 Requirements: Python 3.12 and [uv](https://docs.astral.sh/uv/). Works on Windows,
-Linux and macOS.
+Linux and macOS. The SQLite that Python is built with must be 3.35 or newer (the
+application says so and does not start otherwise); a Python 3.12 from python.org or
+installed by uv brings a newer one, `python -c "import sqlite3;
+print(sqlite3.sqlite_version)"` shows it.
 
 ```bash
 git clone https://github.com/Ostap87/Club-Manager.git scm

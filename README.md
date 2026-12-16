@@ -132,7 +132,8 @@ Not built yet: see [Phase 2](#phase-2-extension-points) and the
 
 ## Quick start (no Docker)
 
-Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.12 (built with SQLite 3.35 or newer, as the ones from python.org and
+uv are) and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                   # install dependencies
