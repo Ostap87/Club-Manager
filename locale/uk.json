@@ -95,7 +95,7 @@
   "hint.open": "Підказка: {about}",
   "role.admin": "Адміністратор",
   "role.coach": "Тренер",
-  "role.athlete": "Спортсмен або батьки",
+  "role.athlete": "Кабінет спортсмена",
   "level.none": "Немає доступу",
   "level.none.hint": "Розділ прихований для тренера.",
   "level.read": "Перегляд",

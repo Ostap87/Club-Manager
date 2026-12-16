@@ -32,6 +32,7 @@ from app.core.modules.registry import (
     ModuleAccess,
     NavItem,
     TopbarItem,
+    actor_role_label,
     registry,
 )
 from app.core.numbers import fmt_number
@@ -453,6 +454,13 @@ class Page:
             value = value.replace(tzinfo=UTC)
         return value.astimezone(self.zone()).strftime("%d.%m.%Y %H:%M")
 
+    def role_label(self, actor: Actor | None) -> str:
+        """How the signed-in person's role is named (``actor_role_label``), translated."""
+        if actor is None:
+            return ""
+        key = actor_role_label(self.db, actor)
+        return self.t.gettext(key) if key else ""
+
     def fmt_iso(self, value: object) -> str:
         """A moment kept as ISO text (a status record, the manifest of a package) the way
         ``fmt_dt`` shows one; text that is not a moment is shown as it is."""
@@ -533,6 +541,7 @@ class Page:
             "has_t": self.t.has,
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
+            "role_label": self.role_label,
             "option": self.option,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,

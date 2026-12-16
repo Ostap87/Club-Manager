@@ -166,6 +166,24 @@ def test_athlete_joins_and_sees_only_the_own_cabinet(
     assert admin_client.get("/api/v1/admin/invitations").json() == []
 
 
+def _role_line(html: str) -> str:
+    """The role under the name in the sidebar's user card."""
+    found = re.search(r'<p class="truncate text-xs[^"]*">([^<]*)</p>', html)
+    assert found, html
+    return found.group(1)
+
+
+def test_cabinet_account_is_named_by_its_link(app: FastAPI, admin_client: TestClient) -> None:
+    own = _athlete(admin_client, "Сам", _born(20))
+    child = _athlete(admin_client, "Дитина", _born(10))
+    athlete = _join(app, _invite(admin_client, own, "self")["url"], "sam_sobi")
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama_dytyny")
+    assert _role_line(athlete.get("/my").text) == "Спортсмен"
+    assert _role_line(parent.get("/my").text) == "Батьки спортсмена"
+    # The staff keeps the role names of the core: the main administrator is named so.
+    assert _role_line(admin_client.get("/athletes").text) == "Головний адміністратор"
+
+
 def test_age_rule(app: FastAPI, admin_client: TestClient, db: Session) -> None:
     child = _athlete(admin_client, "Мала", _born(10))
     teen = _athlete(admin_client, "Підліток", _born(16))

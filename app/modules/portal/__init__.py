@@ -6,11 +6,17 @@ data of the athletes linked to it. Other modules add their cards to the cabinet 
 from pathlib import Path
 
 from app.core.invitations.service import INVITE_OPTION as INVITE_OPTION_POINT
-from app.core.modules.registry import HOME_PAGE_EXTENSION_POINT, HomePage, ModuleSpec, NavItem
+from app.core.modules.registry import (
+    ACTOR_ROLE_LABEL_EXTENSION_POINT,
+    HOME_PAGE_EXTENSION_POINT,
+    HomePage,
+    ModuleSpec,
+    NavItem,
+)
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.portal.router import api, profile_context, web
-from app.modules.portal.service import ACCOUNT, INVITE_OPTION
+from app.modules.portal.service import ACCOUNT, INVITE_OPTION, role_label
 
 ATHLETE_ROLES = ("athlete",)
 
@@ -28,6 +34,7 @@ module = ModuleSpec(
     extensions={
         HOME_PAGE_EXTENSION_POINT: [HomePage(roles=ATHLETE_ROLES, href="/my")],
         INVITE_OPTION_POINT: [INVITE_OPTION],
+        ACTOR_ROLE_LABEL_EXTENSION_POINT: [role_label],
         PROFILE_SECTION: [
             ProfileSection(
                 key="portal",
