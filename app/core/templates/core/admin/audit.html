@@ -1,11 +1,13 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("admin.audit.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% macro show(v) -%}
+{%- set when = view.when(v) -%}
 {%- if v is none -%}<span class="text-ink-400">—</span>
 {%- elif v is sameas true -%}{{ _("common.yes") }}
 {%- elif v is sameas false -%}{{ _("common.no") }}
+{%- elif when -%}<span class="tabular-nums">{{ when }}</span>
 {%- elif v is mapping or (v is iterable and v is not string) -%}<code class="text-xs">{{ v|tojson }}</code>
 {%- else -%}{{ v }}{%- endif -%}
 {%- endmacro %}
@@ -65,7 +67,7 @@
         <tbody>
           {% for field, change in row.changes|dictsort %}
           <tr>
-            <td class="font-mono text-xs">{{ field }}</td>
+            <td class="text-sm"><span title="{{ field }}">{{ view.label(row.entity_type, field) }}</span></td>
             {% if change is sequence and change is not string and change|length == 2 %}
             <td class="diff-old">{{ show(change[0]) }}</td>
             <td class="diff-new">{{ show(change[1]) }}</td>
