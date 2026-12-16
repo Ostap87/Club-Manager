@@ -9,6 +9,7 @@
 {% set errors = errors or {} %}
 
 {% if error %}<div class="alert alert-danger mb-4" role="alert" data-error="{{ error }}">{{ icon("alert") }}<p>{{ _(error) }}</p></div>{% endif %}
+{% if stopped is defined %}<div class="alert alert-danger mb-4" role="alert" data-import-stopped="{{ stopped }}">{{ icon("alert") }}<p>{{ _("exchange.import.stopped", n=stopped) }}</p></div>{% endif %}
 
 {% if not can_import %}
 <div class="alert">{{ icon("info") }}<p>{{ _("exchange.import.no_permission") }}</p></div>
@@ -21,12 +22,12 @@
     <div class="rounded-xl bg-black/3 p-3 dark:bg-white/5"><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.count." ~ k) }}</dt><dd class="text-xl font-semibold tabular-nums" data-count="{{ k }}">{{ result[k] }}</dd></div>
     {% endfor %}
   </dl>
-  <a class="btn btn-secondary mt-4" href="/exchange/import">{{ icon("upload", "size-4") }}{{ _("exchange.import.again") }}</a>
+  <a class="btn btn-secondary mt-4" href="/exchange/import?new=1">{{ icon("upload", "size-4") }}{{ _("exchange.import.again") }}</a>
 </section>
 
 {% elif preview %}
 {% set m = preview.manifest %}
-<form method="post" action="/exchange/import/commit" class="grid gap-6">
+<form method="post" action="/exchange/import/commit" class="grid gap-6" x-data="{ sent: false }" @submit="sent = true">
   {{ csrf() }}
   <input type="hidden" name="token" value="{{ preview.token }}">
   <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="x-src">
@@ -70,6 +71,10 @@
             <span class="font-medium">{{ r.name }}</span>
             <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ r.birth_date }}</span>
           </button>
+          {% if r.done %}
+          <span class="badge badge-success" data-done="{{ r.done }}">{{ icon("check", "size-3.5") }}{{ _("exchange.count." ~ r.done) }}</span>
+          <span class="ml-auto text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.import.row_done") }}</span>
+          {% else %}
           <span class="badge {{ {'new': 'badge-success', 'duplicate': 'badge-warning', 'error': 'badge-danger'}[r.status] }}" data-status="{{ r.status }}">{{ _("exchange.import.status." ~ r.status) }}</span>
           {% if r.matched_by %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.import.matched." ~ r.matched_by) }}: {{ r.match_name }}</span>{% endif %}
           {% if r.error %}<span class="text-xs text-danger-600">{{ _(r.error) }}</span>{% endif %}
@@ -83,6 +88,7 @@
               {% endfor %}
             </select>
           </label>
+          {% endif %}
         </div>
         <div x-show="open" x-cloak class="grid gap-3 pl-6">
           {% for h in r.handlers %}
@@ -119,8 +125,8 @@
   </section>
 
   <div class="flex flex-wrap gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("upload", "size-4") }}{{ _("exchange.import.commit") }}</button>
-    <a class="btn btn-ghost" href="/exchange/import">{{ _("exchange.import.cancel") }}</a>
+    <button class="btn btn-primary" type="submit" :disabled="sent">{{ icon("upload", "size-4") }}{{ _("exchange.import.commit") }}</button>
+    <a class="btn btn-ghost" href="/exchange/import?new=1">{{ _("exchange.import.cancel") }}</a>
   </div>
 </form>
 

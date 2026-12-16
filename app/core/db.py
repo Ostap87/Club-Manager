@@ -1,16 +1,28 @@
-"""Database engine, declarative base, common column mixins and session handling."""
+"""Database engine, declarative base, common column mixins and session handling; the
+savepoint that is safe on SQLite and what runs after a commit or a rollback."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+import sqlite3
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import DateTime, Engine, ForeignKey, MetaData, String, create_engine, event
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    SessionTransaction,
+    mapped_column,
+    sessionmaker,
+)
 
 from app.core.ids import new_id
+
+log = logging.getLogger(__name__)
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -62,6 +74,11 @@ class BusinessModel(IdMixin, TimestampMixin, ActorMixin, SoftDeleteMixin, Tenant
     __audited__ = True
 
 
+# The oldest SQLite the application runs on: statements with RETURNING (3.35, March
+# 2021). Python 3.12 from python.org, from uv and in the Docker image brings a newer one.
+MIN_SQLITE = (3, 35, 0)
+
+
 def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur = dbapi_conn.cursor()
     cur.execute("PRAGMA foreign_keys=ON")
@@ -74,8 +91,17 @@ def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
 class Database:
     def __init__(self, url: str) -> None:
         self.url = url
-        kwargs: dict[str, Any] = {}
+        # The text of a statement error (in a log, in the traceback of an unhandled
+        # failure) names the statement and not the values bound into it: those are
+        # people's data.
+        kwargs: dict[str, Any] = {"hide_parameters": True}
         if url.startswith("sqlite"):
+            if sqlite3.sqlite_version_info < MIN_SQLITE:
+                need = ".".join(str(n) for n in MIN_SQLITE[:2])
+                raise RuntimeError(
+                    f"SQLite {need} or newer is required; this Python is built with "
+                    f"SQLite {sqlite3.sqlite_version}"
+                )
             kwargs["connect_args"] = {"check_same_thread": False}
         self.engine: Engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):
@@ -106,22 +132,140 @@ def get_db() -> Database:
     return _db
 
 
+def _begin(dialect: str) -> str | None:
+    """The statement ``savepoint`` begins a transaction with on this database, when none
+    is open; ``None`` where the driver begins one by itself (PostgreSQL: a transaction
+    is open from the first statement, and a savepoint inside it is what it should be)."""
+    return "BEGIN IMMEDIATE" if dialect == "sqlite" else None
+
+
 @contextmanager
-def savepoint(session: Session) -> Iterator[None]:
-    """``session.begin_nested()`` that keeps its promise on SQLite too.
+def savepoint(session: Session) -> Iterator[SessionTransaction]:
+    """``session.begin_nested()`` that keeps its promise on SQLite too. The only way to
+    open a savepoint in the application (``tests/unit/test_architecture.py`` checks).
 
     The SQLite driver begins a transaction only before the first write. A savepoint that
     comes before any write then stands alone, and releasing it commits for good: what
     was written inside is visible to everybody and survives the caller's rollback. So a
     transaction is begun first, and the caller's commit or rollback decides, as on
-    PostgreSQL. An exception inside rolls back to the savepoint only."""
+    PostgreSQL.
+
+    It is begun with the write lock (``BEGIN IMMEDIATE``). In WAL mode a transaction
+    that has read and then writes fails at once with "database is locked" when another
+    connection committed in between (its snapshot is stale; ``busy_timeout`` does not
+    wait for that). A savepoint is opened in order to write, so the block takes the
+    write lock at its start and waits its turn there, for ``busy_timeout`` at most: when
+    the lock does not come, the error is raised before any of the block's code has run.
+    Inside a transaction that is open already (the caller has written: the driver began
+    it, and it holds the lock) nothing is begun: the savepoint joins it.
+
+    Leaving the block keeps what it wrote (inside the caller's transaction); an
+    exception inside rolls back to the savepoint only and goes on to the caller. The
+    block gets the savepoint itself, to give its writes up without an exception:
+    ``nested.rollback()``, then leave the block as usual."""
     connection = session.connection()
-    if connection.dialect.name == "sqlite":
+    begin = _begin(connection.dialect.name)
+    if begin is not None:
         raw = connection.connection.dbapi_connection
         if raw is not None and not raw.in_transaction:
-            connection.exec_driver_sql("BEGIN")
-    with session.begin_nested():
-        yield
+            connection.exec_driver_sql(begin)
+    with session.begin_nested() as nested:
+        yield nested
+
+
+# ---- after the commit, after the rollback -------------------------------------------------
+#
+# What must happen only once the data is really stored (tell subscribers, remove a
+# replaced file) or only when it is not (remove a file written for a row that was given
+# up). SQLAlchemy's own ``after_commit`` event is not that moment: it also fires when a
+# savepoint is released, while nothing is committed yet, and ``after_rollback`` fires
+# for the rollback of any savepoint of the session. So nothing in the application
+# listens to those events itself; it registers a function here.
+
+_HOOKS = "scm.transaction_hooks"  # session.info: [(when, function)] in the order registered
+_MARKS = "scm.savepoint_marks"  # session.info: [(open savepoint, hooks registered before it)]
+_COMMIT, _ROLLBACK = "commit", "rollback"
+Hook = Callable[[], object]
+
+
+def after_commit(session: Session, fn: Hook) -> None:
+    """Call ``fn()`` once, when the outermost transaction of ``session`` is committed:
+    the data is stored, and other sessions see it. Releasing a savepoint is not a
+    commit. ``fn`` is dropped, never called, when the transaction is rolled back (or the
+    session closed), and also when the savepoint it was registered in is rolled back.
+
+    Functions run in the order they were registered; one that raises is logged and does
+    not stop the others or the caller. They must not use ``session`` (it is between
+    transactions); a subscriber opens a session of its own. What such a function
+    registers on ``session`` itself, for the commit or for the rollback, is dropped and
+    never called. Registered while the session has no transaction open, the function
+    belongs to its next one."""
+    session.info.setdefault(_HOOKS, []).append((_COMMIT, fn))
+
+
+def after_rollback(session: Session, fn: Hook) -> None:
+    """Call ``fn()`` once, when what the caller is writing now is given up: the
+    savepoint ``fn`` was registered in is rolled back, or the whole transaction is (a
+    session closed without a commit counts). ``fn`` is dropped when the outermost
+    transaction commits. For undoing what a rollback does not undo by itself: a file
+    written for a row. The latest registered runs first; one that raises is logged."""
+    session.info.setdefault(_HOOKS, []).append((_ROLLBACK, fn))
+
+
+def _run(hooks: list[tuple[str, Hook]], when: str) -> None:
+    for kind, fn in hooks:
+        if kind != when:
+            continue
+        try:
+            fn()
+        except Exception:
+            log.exception("A function registered for after the %s failed", when)
+
+
+def _savepoint_begun(session: Session, transaction: SessionTransaction) -> None:
+    if transaction.nested:
+        marks = session.info.setdefault(_MARKS, [])
+        marks.append((transaction, len(session.info.get(_HOOKS, ()))))
+
+
+def _session_committed(session: Session) -> None:
+    released = session.get_nested_transaction()
+    if released is not None:
+        # A savepoint is released, nothing is committed: what was registered inside it
+        # now waits for whatever encloses it.
+        marks = session.info.get(_MARKS, [])
+        marks[:] = [mark for mark in marks if mark[0] is not released]
+        return
+    session.info.pop(_MARKS, None)
+    _run(session.info.pop(_HOOKS, []), _COMMIT)
+    # What a function registered meanwhile belongs to no transaction: this one is
+    # committed, and its end, which comes next, must not take it for a rollback.
+    session.info.pop(_HOOKS, None)
+
+
+def _transaction_ended(session: Session, transaction: SessionTransaction) -> None:
+    """A savepoint that ends with its mark still there was not released: it was rolled
+    back (or the session was closed), and so was everything registered since it began.
+    The outermost transaction that ends with functions still waiting was not committed
+    either: a commit takes them all before the transaction ends."""
+    if transaction.nested:
+        marks = session.info.get(_MARKS, [])
+        for at, (savepoint_, registered_before) in enumerate(marks):
+            if savepoint_ is transaction:
+                del marks[at:]
+                hooks = session.info.get(_HOOKS, [])
+                undone = hooks[registered_before:]
+                del hooks[registered_before:]
+                _run(undone[::-1], _ROLLBACK)
+                break
+    elif transaction.parent is None:
+        session.info.pop(_MARKS, None)
+        _run(session.info.pop(_HOOKS, [])[::-1], _ROLLBACK)
+
+
+event.listen(Session, "after_transaction_create", _savepoint_begun)
+event.listen(Session, "after_commit", _session_committed)
+event.listen(Session, "after_transaction_end", _transaction_ended)
 
 
 def get_session() -> Iterator[Session]:

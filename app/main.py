@@ -35,7 +35,7 @@ from app.core.changes import router as changes_router
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
 from app.core.errors import ValidationFailed
-from app.core.events.bus import bus, install_event_hooks
+from app.core.events.bus import bus
 from app.core.invitations import router as invitations_router
 from app.core.invitations.links import install_log_mask
 from app.core.jobs import start_job_scheduler, stop_job_scheduler
@@ -91,7 +91,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_storage(settings)
     configure_backups(settings)
     install_audit_hooks()
-    install_event_hooks()
     bus.clear()
     registry.load(settings.modules)
     # A new application: nothing cached about the clubs of another one, and a duplicate

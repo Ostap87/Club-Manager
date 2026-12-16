@@ -22,7 +22,7 @@ from app.core.changes.service import deciders
 from app.core.clock import club_timezone, local_now_in
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import savepoint, utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
@@ -274,7 +274,7 @@ def queue(
         attempts=0,
     )
     try:
-        with session.begin_nested():
+        with savepoint(session):
             session.add(d)
     except IntegrityError:  # another worker queued it at the same moment
         return None
@@ -362,10 +362,13 @@ def daily_scan(
                 continue  # its member club is deleted or switched off: silent until it is back
             # Worked out once: the staff and the cabinets are told about the same items.
             due = due_items(session, rule, today, memo)
-            n += queue_items(session, rule, due, recipients_for(session, rule))
+            queued = queue_items(session, rule, due, recipients_for(session, rule))
             if rule.to_cabinets and rule_owner_ok(session, rule):
-                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=zone.key, due=due)
+                queued += cabinet.queue_rule(
+                    session, rule, today, cap=cap, timezone=zone.key, due=due
+                )
             session.commit()
+            n += queued  # counted once it is stored: a rule that breaks queued nothing
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()
             log.error("Reminder rule %s failed: %s", rule.id, type(e).__name__)

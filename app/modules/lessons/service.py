@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -776,7 +777,7 @@ def mark_watched(
     if session.scalar(select(LessonView.id).where(*mine)) is not None:
         return
     try:
-        with session.begin_nested():
+        with savepoint(session):
             session.add(
                 LessonView(
                     club_id=club_id, user_id=user_id, athlete_id=athlete.id, lesson_id=lesson.id

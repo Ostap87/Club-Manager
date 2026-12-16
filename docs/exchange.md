@@ -73,19 +73,87 @@ never written to the audit log or the application log.
    and skipped.
 3. Choose the member club for new athletes, the fields to update on existing athletes
    (new athletes get every field the user may write), and the action per row.
-4. **Імпортувати**. Each row is applied in its own savepoint: a failing row does not
-   undo the others. The result shows created / updated / proposed / skipped / errors.
+4. **Імпортувати**. The import is stored row by row: each row is written and committed
+   on its own, so a row that fails does not undo the others. The import holds the write
+   lock of the database for one row at a time (the photo and scans the row re-encodes
+   included), and the next row takes the lock again at once: that alone would let
+   nobody else write for the length of a long import. So about once a second
+   (`SCM_EXCHANGE_IMPORT_YIELD_EVERY_SECONDS`) the import stands still between two rows
+   for 0.12 s (`SCM_EXCHANGE_IMPORT_YIELD_SECONDS`) with nothing open, which is when
+   another user's save or a background job gets its turn: it waits for about a second
+   and the row in hand, not for the import. Reading a package and importing it are done
+   in a worker thread, from the page as from the API, so other requests are answered
+   meanwhile. The result shows created / updated / proposed / skipped / errors.
+   - A row counts under **errors** when it is refused (the athlete of a *create* does
+     not validate; an *update* whose athlete is no longer there, or of which no data
+     group could be written and one was refused) or when writing it fails unexpectedly.
+     A refused *create* and a row that failed unexpectedly leave nothing behind:
+     neither records nor the photo and scans the row had stored. An unexpected failure
+     is written to the application log with the row's id in the package and the
+     traceback. A database error is logged without the values bound into its statement
+     (the engine hides them, see "Audit log" in [architecture.md](architecture.md)); an
+     error of another kind is logged with its own message as it is. The import goes on
+     with the next row.
+   - What follows a change happens per row, once the row is stored: the administrators
+     are told about a proposed change, a photo or scan that the row replaced is removed.
+   - The import is recorded in the list of the admin tab once per package, with the
+     counts of the whole package; the parked package is removed with that record. The
+     audit log gets an entry per attempt (`import`, entity `exchange`).
+   - **A stopped import.** When the database cannot be written at all (it stays locked
+     longer than the wait of 5 seconds, or the connection is gone), trying the rest
+     would fail the same way, so the import stops at that row, which counts under
+     errors. The rows before it are stored, and the parked package remembers them:
+     every stored row (created, updated, proposed) is noted on the package in the row's
+     own transaction. The package stays parked until its hour is over.
+     - The page shows the package again (after a redirect; the token crosses it in a
+       short-lived HttpOnly cookie, never in an address): "Імпорт зупинено…" with the
+       number of rows already imported, those rows marked with their outcome and no
+       longer a choice, the rest to import. **Скасувати** gives the package up.
+     - The API answers `503` with a `Retry-After` header and `{"detail", "code":
+       "exchange.import.stopped", "counts", "done": {"<source id>":
+       "created|updated|proposed"}}`.
+     - **Going on.** The same import can be started again with the same token: the
+       same request once more, or **Імпортувати** on the page. Rows noted as done are
+       left alone whatever action is sent for them, so nobody is imported twice and a
+       proposed change is not proposed twice; the rest is imported. The counts of every
+       answer describe the package over all attempts, each row once, and so does the
+       one import record: an attempt that stops writes it with the counts so far (in a
+       transaction of its own; if the database still cannot be written at that moment,
+       the application log says so and the record comes with the next attempt), the
+       attempt that finishes completes it.
+     - **The same import sent twice at once** (a second click on **Імпортувати**; the
+       request sent again while the first still runs) does not import a row twice
+       either: the transaction of each row takes the write lock first and then asks
+       the parked package itself whether the row is stored, so each row is stored by
+       one of the two requests. One of them records the import and removes the package;
+       both answer with the counts of the package. On the page the button is switched
+       off by the first click.
+     - **The same file uploaded anew** is another package with another token and
+       nothing noted on it: the athletes created before are found by their links and
+       offered as *update* (which changes nothing when the values are the same); a row
+       that was only proposed has no athlete yet, so it is offered as new and would be
+       proposed a second time.
+     - **A process killed in the middle of an import** leaves what a stop leaves, less
+       the record: the committed rows stay, each with its own audit entries and noted
+       on the parked package, and there is no import record until the import is started
+       again with the same token; a new upload shows the created athletes as matches.
 
 Re-importing an updated package from the same installation updates the same athletes
 (link table `exchange_link`), even after they were renamed. An unchanged value is not
 written twice; a medical certificate or insurance policy with the same expiry date is
 not added again; a belt or rank that is already current is skipped.
 
+A package may hold up to `max_package_mb` (200 MB) as uploaded and four times that once
+unpacked; the number of athletes without photos and scans is not limited by their size
+(text packs well, and a package of text alone is as valid as one with files).
+
 API: `POST /api/v1/exchange/import/preview` (multipart `file` + `passphrase`) returns a
 token and the preview; `POST /api/v1/exchange/import/commit` with
-`{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`.
+`{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`
+answers with the counts of the package.
 
-Every import is audited (`import`, entity `exchange`) and listed in the admin tab.
+Every attempt at an import is audited (`import`, entity `exchange`); the import is
+listed in the admin tab.
 
 ## Package format (version 1)
 
@@ -124,6 +192,13 @@ one.
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `SCM_EXCHANGE_MAX_PACKAGE_MB` | `200` | Largest package accepted for import. |
+| `SCM_EXCHANGE_IMPORT_YIELD_EVERY_SECONDS` | `1.0` | How often a running import stands still between two rows to let other writers in. |
+| `SCM_EXCHANGE_IMPORT_YIELD_SECONDS` | `0.12` | For how long. Somebody who waits for SQLite's write lock looks again every 0.1 s at the longest, so less than that lets nobody in; `0` switches the pause off. |
+
+The import ends with a `DELETE … RETURNING` statement, so SQLite 3.35 (March 2021) or
+newer is required; the application refuses to start on an older one. Python 3.12 from
+python.org or installed by uv is built with a newer SQLite, and so is the Docker image
+(`python:3.12-slim`: SQLite 3.46.1 on Debian 13, checked 16.12.2026).
 
 ## For module authors: `exchange.field_handler`
 

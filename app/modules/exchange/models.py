@@ -59,7 +59,10 @@ class ExportPreset(BusinessModel, Base):
 class PendingUpload(Base):
     """An uploaded package between preview and commit. The decrypted content lives in
     ``data/exchange/pending/<id>`` encrypted with a key derived from the token, which only
-    the uploader holds; the row stores the token's hash, never the token."""
+    the uploader holds; the row stores the token's hash, never the token.
+
+    An import that stopped half way leaves the package parked: ``done`` tells which of
+    its rows went through, so that the same import can be started again."""
 
     __tablename__ = "exchange_upload"
 
@@ -71,12 +74,22 @@ class PendingUpload(Base):
     encrypted: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # {id of the row in the package: "created" | "updated" | "proposed"}: the rows an
+    # import of this package has stored, each written in the row's own transaction.
+    done: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
 
 
 class ImportRecord(BusinessModel, Base):
-    """Import history shown in the admin tab (counts only, no personal values)."""
+    """Import history shown in the admin tab (counts only, no personal values). One
+    record per parked package, however many attempts its import took and however many
+    requests ran it at once: the unique index refuses a second one."""
 
     __tablename__ = "exchange_import"
+    __table_args__ = (Index("ux_exchange_import_upload", "upload_id", unique=True),)
+
+    # The package that was imported (``PendingUpload.id``: the hash of its token);
+    # empty for the imports recorded before packages were remembered.
+    upload_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     source_installation_id: Mapped[str] = mapped_column(String(26))
     source_name: Mapped[str] = mapped_column(String(200))
