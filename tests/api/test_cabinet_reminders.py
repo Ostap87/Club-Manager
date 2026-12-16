@@ -31,10 +31,10 @@ from app.modules.portal.models import PortalLink
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_notifications import FAKE_TOKEN, FakeBot, FakeSMTP, _smtp
 from tests.api.test_portal import _athlete, _born, _invite, _join, _link
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
 TZ = ZoneInfo("Europe/Kyiv")
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _now(hhmm: str = "10:00", day: date = TODAY) -> datetime:

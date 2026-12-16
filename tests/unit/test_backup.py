@@ -8,7 +8,7 @@ import sqlite3
 import time
 import zipfile
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -18,6 +18,7 @@ from app.core import backup
 from app.core.backup.scheduler import run_scheduled_backup, start_backup_scheduler
 from app.core.backup.service import LOCK_NAME, LOCK_STALE_SECONDS, backup_lock, get_health
 from app.core.config import Settings
+from app.core.db import utcnow
 from tests.conftest import make_settings
 
 
@@ -145,7 +146,7 @@ def test_health_levels(data: Settings) -> None:
     assert get_health(data).level == "never"
     backup.create_backup(data)
     assert get_health(data).level == "ok"
-    later = datetime.now(UTC) + timedelta(hours=49)
+    later = utcnow() + timedelta(hours=49)
     assert get_health(data, now=later).level == "warn"
 
 

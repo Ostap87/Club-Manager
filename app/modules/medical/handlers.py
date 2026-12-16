@@ -76,7 +76,7 @@ class MedicalChangeHandler(ChangeHandler):
             if existing is None or existing.deleted_at is not None:
                 raise NotFound(f"Medical certificate {cr.entity_id}")
         payload = dict(cr.payload)
-        data = svc.clean(payload, existing, date.today())
+        data = svc.clean(payload, existing, ctx.today())
         if "file_key" in payload:
             data["file_key"] = payload["file_key"]
         elif existing is not None:

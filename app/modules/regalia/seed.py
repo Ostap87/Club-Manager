@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,7 +31,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     ranks = RankService(db, ctx).list()
     by_key = {(r.scale, r.code): r for r in ranks}
     rng = random.Random(7)
-    today = date.today()
+    today = ctx.today()
     athletes = db.scalars(
         select(Athlete).where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None))
     ).all()

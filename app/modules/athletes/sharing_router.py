@@ -230,7 +230,7 @@ def sharing_csv(
     table = svc.table(share)
     svc.log_export(share, len(table.rows))
     db.commit()
-    stamp = date.today().strftime("%Y%m%d")
+    stamp = svc.today.strftime("%Y%m%d")
     return Response(
         to_csv(table.columns, table.rows, page.t),
         media_type="text/csv; charset=utf-8",

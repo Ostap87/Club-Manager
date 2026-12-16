@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from sqlalchemy import extract, func, or_, select
@@ -23,7 +22,7 @@ def _base(ctx: ClubContext) -> Any:
 
 
 def roster(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    today = date.today()
+    today = ctx.today()
     active = _base(ctx).where(Athlete.status == AthleteStatus.ACTIVE.value)
     minors = int(db.scalar(active.where(minor_cond(today))) or 0)
     total_active = int(db.scalar(active) or 0)
@@ -37,7 +36,7 @@ def roster(db: Session, ctx: ClubContext) -> dict[str, Any]:
 
 
 def attention(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    today = date.today()
+    today = ctx.today()
     minors = _base(ctx).where(Athlete.status != AthleteStatus.LEFT.value, minor_cond(today))
     no_consent = int(db.scalar(minors.where(Athlete.consent_given.is_(False))) or 0)
     no_emergency = int(
@@ -60,7 +59,7 @@ def attention(db: Session, ctx: ClubContext) -> dict[str, Any]:
 def birthdays_today(db: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
     """Active athletes whose birthday is today, with the age they turn (home page).
     Those born on 29 February celebrate on the 28th in a common year."""
-    today = date.today()
+    today = ctx.today()
     on_day = (extract("month", Athlete.birth_date) == today.month) & (
         extract("day", Athlete.birth_date) == today.day
     )

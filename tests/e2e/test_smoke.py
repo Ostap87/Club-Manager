@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER
+from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER, server_day
 
 pytestmark = pytest.mark.e2e
 
@@ -92,7 +92,7 @@ def test_add_athlete(page: Page) -> None:
     # A minor without an emergency contact is rejected and the form says why.
     page.fill("#f-last_name", "Неповнолітній")
     page.fill("#f-first_name", "Тест")
-    page.fill("#f-birth_date", date(date.today().year - 10, 1, 1).isoformat())
+    page.fill("#f-birth_date", date(server_day().year - 10, 1, 1).isoformat())
     page.locator("form button[type=submit]").last.click()
     expect(page.locator(".field-error").first).to_be_visible()
 
@@ -123,7 +123,7 @@ def test_add_result(page: Page) -> None:
     page.click("[data-tabs] [data-tab=sport]")
     summary.click()
     page.fill("#rs-new-name", "Кубок E2E")
-    page.fill("#rs-new-date", date.today().isoformat())
+    page.fill("#rs-new-date", server_day().isoformat())
     page.select_option("#rs-new-place", "1")
     page.locator("form[action$='/results'] button[type=submit]").click()
     page.wait_for_load_state("networkidle")

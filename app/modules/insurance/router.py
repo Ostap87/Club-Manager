@@ -50,7 +50,7 @@ def _svc(db: Session, ctx: ClubContext) -> InsuranceService:
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     svc = _svc(session, ctx)
-    today = date.today()
+    today = ctx.today()
     policies = svc.for_athlete(athlete)
     status, current = athlete_status(policies, today)
     can_tournaments = svc.perms.can_read("tournament")
@@ -98,7 +98,7 @@ def insurance_page(
 ) -> Response:
     svc = _svc(db, ctx)
     svc.perms.require(f"{INSURANCE}.read")
-    today = date.today()
+    today = ctx.today()
     rows = _overview(db, ctx, today)
     counts = {s: 0 for s in FILTERS}
     counts["all"] = len(rows)
@@ -128,7 +128,7 @@ def insurance_page(
 
 
 def expiry_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    today = date.today()
+    today = ctx.today()
     everyone = _overview(db, ctx, today)
     rows = [
         r
@@ -228,7 +228,7 @@ def insurance_scan_download(
 # ---- API ------------------------------------------------------------------------------
 
 
-def _out(p: InsurancePolicy) -> Mapping[str, Any]:
+def _out(p: InsurancePolicy, today: date) -> Mapping[str, Any]:
     return {
         "id": p.id,
         "athlete_id": p.athlete_id,
@@ -238,7 +238,7 @@ def _out(p: InsurancePolicy) -> Mapping[str, Any]:
         "valid_until": p.valid_until,
         "tournament_id": p.tournament_id,
         "notes": p.notes,
-        "status": policy_status(p).value,
+        "status": policy_status(p, today).value,
         "has_scan": bool(p.scan_key),
     }
 
@@ -261,7 +261,7 @@ async def insurance_api_scan(
     obj = svc.get(record_id, svc.athlete(athlete_id))
     svc.attach_scan(obj, await file.read(), storage, max_mb=settings.max_upload_mb)
     db.commit()
-    return JSONResponse(InsuranceOut.model_validate(_out(obj)).model_dump(mode="json"))
+    return JSONResponse(InsuranceOut.model_validate(_out(obj, ctx.today())).model_dump(mode="json"))
 
 
 @api.get("/athletes/{athlete_id}/insurance/{record_id}/scan", include_in_schema=True)

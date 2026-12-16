@@ -364,7 +364,7 @@ class AttendanceService:
                 and access.is_enabled(module, actor.role)
                 and not module_hidden(self.session, actor, module)
             ):
-                roster = item.resolve(self.session, self.ctx, value, day or date.today())
+                roster = item.resolve(self.session, self.ctx, value, day or self.ctx.today())
                 if roster is not None and roster.member_club_id in {c.id for c in self.clubs()}:
                     return roster
         return None

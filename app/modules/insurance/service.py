@@ -43,8 +43,7 @@ STATUS_BADGE = {
 }
 
 
-def policy_status(p: InsurancePolicy, today: date | None = None) -> InsuranceStatus:
-    today = today or date.today()
+def policy_status(p: InsurancePolicy, today: date) -> InsuranceStatus:
     if p.valid_until < today:
         return InsuranceStatus.EXPIRED
     if p.valid_from is not None and p.valid_from > today:
@@ -55,14 +54,13 @@ def policy_status(p: InsurancePolicy, today: date | None = None) -> InsuranceSta
 
 
 def athlete_status(
-    policies: Iterable[InsurancePolicy], today: date | None = None
+    policies: Iterable[InsurancePolicy], today: date
 ) -> tuple[InsuranceStatus, InsurancePolicy | None]:
     """Overall status from *general* policies (those not bought for one tournament).
 
     The policy that covers today and lasts longest wins; otherwise the next upcoming
     one; otherwise the most recently expired one.
     """
-    today = today or date.today()
     general = [p for p in policies if p.tournament_id is None]
     if not general:
         return InsuranceStatus.NONE, None

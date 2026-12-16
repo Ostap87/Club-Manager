@@ -9,6 +9,7 @@ from datetime import date
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
+from tests.e2e.conftest import server_day
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
@@ -30,7 +31,7 @@ def test_a_lesson_reaches_the_cabinet(page: Page, browser: Browser, base_url: st
     expect(link).to_have_attribute("rel", "noopener noreferrer")
 
     athlete_url = create_athlete(
-        page, "Урочний", "Глядач", date(date.today().year - 20, 3, 3).isoformat()
+        page, "Урочний", "Глядач", date(server_day().year - 20, 3, 3).isoformat()
     )
     athlete_id = athlete_url.rsplit("/", 1)[-1]
     csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]

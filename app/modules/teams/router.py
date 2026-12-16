@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -91,13 +90,13 @@ def upcoming_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     svc = _svc(db, ctx, perms, get_translator(get_settings().default_locale))
     cards = svc.upcoming(3)
     first_legs = {c.team.id: c.next_leg for c in cards}
-    return {"cards": cards, "legs": first_legs, "today": date.today()}
+    return {"cards": cards, "legs": first_legs, "today": ctx.today()}
 
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     perms = PermissionService(session, ctx.actor)
     svc = _svc(session, ctx, perms, get_translator(get_settings().default_locale))
-    return {"teams": svc.for_athlete(athlete), "today": date.today()}
+    return {"teams": svc.for_athlete(athlete), "today": ctx.today()}
 
 
 def tournament_context(session: Session, ctx: ClubContext, tournament: Any) -> dict[str, Any]:
@@ -135,7 +134,7 @@ def teams_page(
         cards=svc.cards(teams),
         filters=filters,
         filtered=any(filters.values()),
-        today=date.today(),
+        today=svc.today,
         **_common(svc),
     )
 
@@ -303,7 +302,7 @@ def _detail(
         pick=pick,
         errors=errors or {},
         roster_text=svc.roster_text(team),
-        today=date.today(),
+        today=svc.today,
         **_common(svc),
     )
 
@@ -592,7 +591,7 @@ def _csv_response(
     data = output.to_csv(sheet, t)
     svc.audit_output(team, "export", picked, sheet.roster)
     svc.session.commit()
-    name = output.filename(team, date.today())
+    name = output.filename(team, svc.today)
     return Response(
         data,
         media_type=CSV_TYPE,
@@ -637,7 +636,7 @@ def team_print(
         team=team,
         staff_columns=output.STAFF_COLUMNS,
         who=lambda row: output.leg_who(row, page.t),
-        today=date.today(),
+        today=ctx.today(),
     )
 
 

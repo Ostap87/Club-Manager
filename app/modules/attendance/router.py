@@ -77,7 +77,7 @@ def _sheet_context(
     """Selection (club, date, discipline; or a roster source such as a training group
     with its start time) + roster with current marks."""
     q = request.query_params
-    today = date.today()
+    today = svc.ctx.today()
     clubs = list(svc.clubs())
     disciplines = list(svc.disciplines())
     existing: AttendanceSession | None = None
@@ -180,7 +180,7 @@ async def mark_save(
     form = await request.form()
     existing = svc.get(str(form["session_id"])) if form.get("session_id") else None
     try:
-        result = svc.save(_form_payload(form), existing, today=date.today())
+        result = svc.save(_form_payload(form), existing, today=ctx.today())
     except ValidationFailed as exc:
         db.rollback()
         key = next(iter(exc.errors.values()))
@@ -356,7 +356,7 @@ def api_create(body: SessionIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> Re
     re-opens (updates) the existing session and answers 200."""
     raw = body.model_dump(mode="json")
     raw["marks"] = {m["athlete_id"]: m["status"] for m in raw["marks"]}
-    result = _svc(db, ctx, perms).save(raw, None, today=date.today())
+    result = _svc(db, ctx, perms).save(raw, None, today=ctx.today())
     db.commit()
     return _api_result(db, result)
 
@@ -373,7 +373,7 @@ def api_update(
     s = svc.get(session_id)
     raw = body.model_dump(mode="json", exclude_unset=True)
     raw["marks"] = {m["athlete_id"]: m["status"] for m in raw.get("marks", [])}
-    result = svc.save(raw, s, today=date.today())
+    result = svc.save(raw, s, today=ctx.today())
     db.commit()
     return _api_result(db, result)
 
@@ -413,7 +413,7 @@ def api_roster(
     ``member_club_id`` is not needed."""
     perms.require(f"{ATTENDANCE}.read")
     svc = _svc(db, ctx, perms)
-    day = held_on or date.today()
+    day = held_on or ctx.today()
     listed = svc.source_roster(source, day)
     if source and listed is None:
         raise NotFound(source)
@@ -456,7 +456,7 @@ def api_athlete(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> A
     )
     if visible is None:
         raise NotFound(athlete_id)
-    st = _svc(db, ctx, perms).athlete_stats(athlete_id, date.today())
+    st = _svc(db, ctx, perms).athlete_stats(athlete_id, ctx.today())
     return AthleteAttendanceOut(
         athlete_id=athlete_id,
         present=st.present,

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import re
 import sqlite3
-import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,6 @@ import pytest
 from alembic import command
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic_core import core_schema
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -42,63 +40,22 @@ from tests.api.conftest_b import athlete, club, disable_module, enable_widgets, 
 from tests.api.test_cabinet_reminders import _family, _mine, _now, _rule, _settings
 from tests.api.test_portal import _athlete as portal_athlete
 from tests.api.test_portal import _born, _invite, _join, _link
-from tests.conftest import Seed, make_settings
+from tests.conftest import Seed, club_day, make_settings
 
 API = "/api/v1/membership"
-# The day of the test, and a membership term around it. Set for every test by ``clock``:
-# the application is held to the same day, so nothing depends on when the file was
-# imported or on midnight passing while a test runs.
-TODAY = date.today()
+# The day of the test (the club's day, held for the whole run: ``tests/conftest.py``) and
+# a membership term around it.
+TODAY = club_day()
 START = TODAY - timedelta(days=20)
 END = TODAY + timedelta(days=20)
 
 
-class _AnyDate(type):
-    """Lets the stand-in below pass for ``date`` wherever a patched module checks types."""
-
-    def __instancecheck__(cls, obj: object) -> bool:
-        return isinstance(obj, date)
-
-    def __subclasscheck__(cls, sub: type) -> bool:
-        return issubclass(sub, date)
-
-
 def _set_clock(monkeypatch: pytest.MonkeyPatch, day: date) -> None:
-    """Make ``day`` today for the application. The club's clock (``app.core.clock``)
-    is set to noon of that day; the code that still asks the server's clock gets a
-    stand-in for ``date`` in every application module, whose ``today()`` is that day
-    (and which otherwise makes and recognises ordinary dates)."""
+    """Make ``day`` today for the application: the club's clock is set to ten in the
+    morning (UTC) of that day."""
     monkeypatch.setattr(
         club_clock, "_utcnow", lambda: datetime(day.year, day.month, day.day, 10, tzinfo=UTC)
     )
-
-    class Fixed(date, metaclass=_AnyDate):
-        def __new__(cls, *args: Any, **kwargs: Any) -> date:  # type: ignore[misc]
-            return date(*args, **kwargs)
-
-        @classmethod
-        def today(cls) -> date:
-            return day
-
-        @classmethod
-        def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> Any:
-            return core_schema.date_schema()  # a route declared late sees a plain date
-
-    for name, module in list(sys.modules.items()):
-        found = vars(module).get("date") if name.startswith("app.") else None
-        if isinstance(found, type) and issubclass(found, date):
-            monkeypatch.setattr(module, "date", Fixed)
-
-
-@pytest.fixture(autouse=True)
-def clock(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> date:
-    global TODAY, START, END
-    if "app" in request.fixturenames:
-        request.getfixturevalue("app")  # every module of the application is imported
-    TODAY = date.today()
-    START, END = TODAY - timedelta(days=20), TODAY + timedelta(days=20)
-    _set_clock(monkeypatch, TODAY)
-    return TODAY
 
 
 def _scan(db: Session) -> int:

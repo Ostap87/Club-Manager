@@ -52,7 +52,7 @@ def sheet_rows(
                 return [SheetRow(label, t.gettext("insurance.warning.missing"), wide=True)]
             best = max(covering, key=lambda p: (p.tournament_id == tour.id, p.valid_until))
             return [SheetRow(label, _policy(best), wide=True)]
-    status, policy = athlete_status(policies)
+    status, policy = athlete_status(policies, ctx.today())
     label = t.gettext(f"insurance.status.{status.value}")
     if policy is None or status == InsuranceStatus.NONE:
         return [SheetRow(t.gettext("insurance.sheet.policy"), label, wide=True)]

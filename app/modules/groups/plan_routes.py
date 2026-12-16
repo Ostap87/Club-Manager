@@ -35,10 +35,10 @@ def _day(raw: str | None) -> date | None:
         return None
 
 
-def _api_week(week: date | None) -> date:
+def _api_week(week: date | None, today: date) -> date:
     if week is not None and not in_range(week):
         raise ValidationFailed({"week": "groups.error.week"})
-    return monday_of(week or date.today())
+    return monday_of(week or today)
 
 
 def _require(perms: Any, action: str = "read") -> None:
@@ -56,7 +56,7 @@ def _page(
     errors: dict[str, str] | None = None,
     failed: tuple[str, dict[str, str]] | None = None,
 ) -> Response:
-    today = date.today()
+    today = svc.ctx.today()
     club_id = club if club in {c.id for c in svc.groups.clubs()} else ""
     leads = svc.groups.leads_any()
     only_mine = leads and mine == "1"
@@ -103,7 +103,7 @@ def plans_page(
 ) -> Response:
     _require(perms)
     svc = PlanService(db, ctx, perms)
-    return _page(page, svc, week_or_today(_day(week), date.today()), club, mine)
+    return _page(page, svc, week_or_today(_day(week), ctx.today()), club, mine)
 
 
 def _back(group: TrainingGroup, monday: date, form: Any) -> str:
@@ -120,7 +120,7 @@ async def plan_save(
     svc = PlanService(db, ctx, perms)
     group = svc.groups.get(group_id)
     form = await request.form()
-    monday = week_or_today(_day(str(form.get("week") or "")), date.today())
+    monday = week_or_today(_day(str(form.get("week") or "")), ctx.today())
     raw = {k: str(form.get(k) or "") for k in ("theme", "content")}
     try:
         svc.save(group, monday, raw)
@@ -140,7 +140,7 @@ async def plan_copy(
     svc = PlanService(db, ctx, perms)
     group = svc.groups.get(group_id)
     form = await request.form()
-    monday = week_or_today(_day(str(form.get("week") or "")), date.today())
+    monday = week_or_today(_day(str(form.get("week") or "")), ctx.today())
     try:
         svc.copy_earlier(group, monday)
     except ValidationFailed as exc:
@@ -178,7 +178,7 @@ def api_plans(
     today; ``club``: a member club id; ``mine``: only the groups the caller leads.
     Groups without a plan are left out."""
     _require(perms)
-    monday = _api_week(week)
+    monday = _api_week(week, ctx.today())
     svc = PlanService(db, ctx, perms)
     club_id = club if club in {c.id for c in svc.groups.clubs()} else ""
     groups = svc.groups.groups(member_club_id=club_id, mine=mine)
@@ -193,7 +193,7 @@ def api_plan(
     _require(perms)
     svc = PlanService(db, ctx, perms)
     group = svc.groups.get(group_id)
-    plan = svc.get(group, _api_week(week))
+    plan = svc.get(group, _api_week(week, ctx.today()))
     if plan is None:
         raise NotFound(f"TrainingPlan {group_id}")
     return _out(group, plan)
@@ -211,7 +211,7 @@ def api_plan_save(
     _require(perms, "update")
     svc = PlanService(db, ctx, perms)
     group = svc.groups.get(group_id)
-    monday = _api_week(body.week)
+    monday = _api_week(body.week, ctx.today())
     plan = svc.save(group, monday, body.model_dump(exclude={"week"}))
     db.commit()
     if plan is None:

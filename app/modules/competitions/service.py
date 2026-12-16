@@ -122,7 +122,7 @@ class TournamentService:
         return self.perms.decision(f"{TOURNAMENT}.create") == Decision.ALLOW
 
     def list(self, *, upcoming: bool | None = None, today: date | None = None) -> list[Tournament]:
-        today = today or date.today()
+        today = today or self.ctx.today()
         stmt = self.repo.query()
         last_day = func.coalesce(Tournament.ends_on, Tournament.starts_on)
         if upcoming is True:
@@ -338,7 +338,7 @@ class ResultService(RecordService[Result]):
 
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "competitions")
-        today = date.today()
+        today = self.ctx.today()
         tournaments = {
             t.id: t for t in TournamentService(self.session, self.ctx, self.perms).list()
         }

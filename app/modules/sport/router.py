@@ -283,7 +283,7 @@ def weight_category_delete(
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     svc = membership_service(session, ctx)
-    today = date.today()
+    today = ctx.today()
     codes = {d.code for d in athlete.disciplines if d.code}
     feds = FederationService(session, ctx)
     options = feds.for_discipline_codes(codes) if codes else feds.list(active_only=True)
@@ -303,7 +303,7 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
 # ---- athlete records: federation memberships ------------------------------------------
 
 
-def _membership_out(m: FederationMembership) -> dict[str, Any]:
+def _membership_out(m: FederationMembership, today: date) -> dict[str, Any]:
     return {
         "id": m.id,
         "athlete_id": m.athlete_id,
@@ -315,7 +315,7 @@ def _membership_out(m: FederationMembership) -> dict[str, Any]:
         "fee_paid_on": m.fee_paid_on,
         "fee_amount": m.fee_amount,
         "valid_until": m.valid_until,
-        "fee_state": fee_state(m, date.today()),
+        "fee_state": fee_state(m, today),
         "notes": m.notes,
     }
 

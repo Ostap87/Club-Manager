@@ -333,21 +333,79 @@ calls.
   `app.core.clock.club_context(session, club_id, actor)`, which does the same. A
   context built without the zone (`ClubContext(club_id, actor)`) looks it up when it is
   asked: in the options cache, else through a short database session of its own.
-- A job that goes over the clubs asks per club; the reminder scan and the quiet hours
-  of the notifications do (`app/modules/notifications/delivery.py`).
+- A job that goes over the clubs asks per club: the reminder scan and the quiet hours
+  of the notifications (`app/modules/notifications/delivery.py`), the daily medical
+  check (`app/modules/medical/jobs.py`), the "storage is low" notice.
 - A stored zone that is not a zone falls back to the installation's, with a warning in
   the log; an `SCM_TIMEZONE` that is not a zone is read as UTC by the clock.
-- `clock._utcnow` is the only reader of the system clock for all of this; tests replace
-  it to stand just before or after midnight.
+- `clock._utcnow` is the only reader of the system clock for all of this. The tests hold
+  it at the moment the run began (so a run over midnight keeps one "today"), and a test
+  replaces it to stand just before or after midnight.
+- A pure function (a status rule, a validator of a form, what the API answers for a
+  record) does not read a clock at all: it takes `today` from its caller.
+  `mount_record_routes` hands the club's day to `out(record, today)`; a list of 500
+  rows finds the zone once.
+- Places without a club (the sign-in page, the setup wizard) use the installation's
+  zone: `Page.today()`, `Page.zone()`.
+
+**Moments shown to people** are stored in UTC and printed in the club's zone:
+`fmt_dt(value)` (date and time) and `fmt_date(value)` (the day; of a `datetime`, the day
+it was in the club) in templates, `page.fmt_iso(text)` for a moment kept as ISO text,
+`club_timezone(session, club_id)` in code that writes a letter. A template never calls
+`value.strftime(...)` on a stored moment. Dates a person types to pick stored moments
+(the "from" and "to" of the audit log) are the club's days as well: the bounds are the
+club's midnights, converted to UTC before they are compared with the column
+(`AuditQueryService._day_start`). One kind of value is the club's wall clock
+already and is printed as it is: the time of a leg of a trip (`TeamLeg.starts_at`, "the
+bus leaves on the 5th at 07:30") is kept without a zone, the way it was typed, and is
+compared with `app.modules.teams.service.wall_clock(ctx)`.
+
+**The clocks change twice a year.** "Today" follows the club's zone through the change:
+no day is skipped or comes twice, although the day of the change is 23 or 25 hours long.
+A time of day that a person sets (the send time of a reminder, the bounds of the quiet
+hours) is compared with the club's wall clock, so an hour the clocks skip in spring is
+over as soon as the clock shows a later one, and an hour they repeat in autumn has come
+when it first comes: a reminder set for 03:30 goes out at 04:00 on the spring night and
+once, at the first 03:30, on the autumn night (it is sent once a day). A moment worked
+out from a local time and kept in UTC (a post scheduled in Telegram, the end of the
+quiet hours a notice waits for) takes an hour that does not exist as the same time an
+hour later, and of a repeated hour the first one; a post scheduled inside the repeated
+hour after its first occurrence has passed means the second, the one still ahead.
+
+**The zone itself can be changed.** Nothing is sent twice (the key of a reminder is its
+occasion, not the day it was sent on). Moved east across midnight while a rule's send
+time of the old day had not come, the club's calendar jumps over that day: the scan
+keeps the latest day it did for each rule (`ReminderRule.scanned_on`), sees that the day
+before today is missing and does it at once (`delivery._days_to_scan`). Only that one
+day: a rule nobody looked at for longer brings no old news.
 
 `SCM_TIMEZONE` stays the zone of what belongs to the installation rather than to a club:
-the cron schedule of the jobs and the hour of the daily backup.
+the cron schedule of the jobs and the hour of the daily backup. Only
+`app/core/timezones.py`, `app/core/jobs.py` and `app/core/backup/scheduler.py` read it.
 
-Today the club's clock decides the date on the home page and, in the notifications, the
-reminder scan (send time and "today"), the quiet hours and the daily cap of the
-cabinets. The other modules still call `date.today()`, and times printed on pages
-(`fmt_dt`) are still in `SCM_TIMEZONE`; they are moved over in one sweep. New code
-follows the table above from the start.
+**The rule is held by a test.** `tests/unit/test_clock_rule.py` reads every file under
+`app/` and fails when one reads a clock that is not the club's, in Python or in a
+template: `date.today`, `datetime.now`, `datetime.today`, `datetime.utcnow` (called or
+passed on), `fromtimestamp` without a zone, `time.localtime` / `gmtime` / `strftime`
+(also imported by name), the day or the time of day of a UTC reading
+(`utcnow().date()`, also through a name it was assigned to), the clock of the database
+(`func.current_date()`, `func.now()`, `CURRENT_DATE` or `date('now')` in SQL text); and
+when `settings.timezone` is read outside the three files above. It reads the syntax of
+one file at a time, so it catches the usual ways, not every way. `app.core.db.utcnow`
+and `clock._utcnow` are the readers of the system clock. A place that really has to
+read it itself goes on the `ALLOWED` list of that test: the file, the function and the
+reason why neither the club's clock nor `utcnow()` serves there; an entry that no
+longer matches a call fails as well, so the list shrinks when the code does. No module
+is on it: besides the readers of UTC there is one migration, which works out each
+club's day itself. The full inventory of what was moved, what stays in UTC and why is
+`docs/development/design/club-today-inventory.md`.
+
+The tests live by the same rule, held by the same file (`TESTS_ALLOWED`): no test reads
+the machine's clock for a date. `tests/conftest.py` holds the club's clock at the moment
+the run began, `club_day()` is "today" of every test, and `SCM_TEST_NOW` sets that moment
+on purpose, so the suite does not depend on the time of day it runs at, on the zone of
+the machine, or on midnight passing while it runs
+([adding-a-module.md](adding-a-module.md), "Time in tests").
 
 ## Tenancy
 

@@ -13,13 +13,26 @@ import sys
 import time
 import urllib.request
 from collections.abc import Iterator
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 ADMIN_USER = "e2e-admin"
 ADMIN_PASSWORD = "E2e-Smoke-Password-2026!"
+# The zone of the live server (and of its club, which chooses none), whatever the
+# environment of the machine says.
+SERVER_ZONE = "Europe/Kyiv"
+
+
+def server_day() -> date:
+    """Which day it is on the live server, for a date a test types into a page. The
+    server is another process and reads the real clock: the held clock of the test
+    process (``tests.conftest.club_day``, ``SCM_TEST_NOW``) does not reach it. Ask at
+    the moment the date is needed, not when the file is loaded."""
+    return datetime.now(ZoneInfo(SERVER_ZONE)).date()
 
 
 def _free_port() -> int:
@@ -43,6 +56,7 @@ def live_server(e2e_data: Path) -> Iterator[str]:
         "SCM_SECRET_KEY": "e2e-" + "x" * 44,
         "SCM_ENV": "dev",
         "SCM_COOKIE_SECURE": "false",
+        "SCM_TIMEZONE": SERVER_ZONE,
         # Tours would cover the pages the other tests click through; they are started
         # from the help button in their own test.
         "SCM_TOURS_AUTO": "false",

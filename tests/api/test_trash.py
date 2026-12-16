@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -20,7 +18,7 @@ from tests.api.test_competitions import PAST, _tournament
 from tests.api.test_i18n_coverage import _seed_demo
 from tests.api.test_member_clubs import _club
 from tests.api.test_teams import _add, _team
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
 TRASH = "/api/v1/admin/trash"
 
@@ -137,7 +135,7 @@ def test_training_marked_again_is_not_restored_twice(admin_client: TestClient) -
     ).json()["id"]
     body = {
         "member_club_id": club,
-        "held_on": date.today().isoformat(),
+        "held_on": club_day().isoformat(),
         "marks": [{"athlete_id": a, "status": "present"}],
     }
     first = admin_client.post("/api/v1/attendance/sessions", json=body).json()["id"]
@@ -213,7 +211,7 @@ def test_trash_page_and_restore_button(admin_client: TestClient) -> None:
     assert page.status_code == 200 and "data-trash-empty" in page.text
 
     a = _athlete(admin_client, "Сторінковий")
-    today = date.today().isoformat()
+    today = club_day().isoformat()
     r = admin_client.post(
         "/api/v1/medical/certificates",
         data={"athlete_id": a, "issued_on": today, "valid_until": today},

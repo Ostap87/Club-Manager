@@ -26,14 +26,14 @@ import re
 import secrets
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.clock import club_timezone
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.db import utcnow
@@ -749,14 +749,20 @@ class HubService:
         if not value:
             return None
         try:
-            local = datetime.fromisoformat(value[:16]).replace(
-                tzinfo=ZoneInfo(self.settings.timezone)
-            )
+            # The time is the club's wall clock. An hour the clocks skip in spring
+            # counts as the hour after it. Of an hour they repeat in autumn it is the
+            # first one, unless that one is over and the second is still to come: a
+            # time typed inside the repeated hour means the one that is ahead.
+            zone = club_timezone(self.session, self.ctx.club_id)
+            local = datetime.fromisoformat(value[:16]).replace(tzinfo=zone)
         except ValueError:
             errors["scheduled_at"] = "telegram_hub.error.when"
             return None
-        when = local.astimezone(ZoneInfo("UTC"))
-        if when <= utcnow() + timedelta(seconds=30):
+        soon = utcnow() + timedelta(seconds=30)
+        when = local.astimezone(UTC)
+        if when <= soon:
+            when = local.replace(fold=1).astimezone(UTC)  # the same moment on other nights
+        if when <= soon:
             return None  # "now" or in the past: send at once
         if when > utcnow() + timedelta(days=365):
             errors["scheduled_at"] = "telegram_hub.error.when"

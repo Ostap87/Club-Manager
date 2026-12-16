@@ -17,9 +17,9 @@ from app.modules.membership.domain import Status, period_end, status_of
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
 from app.modules.membership.jobs import daily_check
 from tests.api.conftest_b import athlete, club, disable_module, nav_hrefs, set_level
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _plan(client: TestClient, name: str = "Місячний", price: str = "1200", months: int = 1) -> str:

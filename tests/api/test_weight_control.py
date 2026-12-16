@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 
 from app.modules.competitions.weight import Limit, evaluate, fmt_kg, parse_limit, table_limit
 from tests.api.conftest_b import athlete, club, set_level
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 SOON = (TODAY + timedelta(days=12)).isoformat()
 D = Decimal
 

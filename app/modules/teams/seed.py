@@ -43,7 +43,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             .order_by(Tournament.starts_on)
         )
     )
-    today = datetime.now().date()
+    today = ctx.today()
     upcoming = next((t for t in tournaments if t.starts_on > today), None)
     past = next((t for t in reversed(tournaments) if t.starts_on < today), None)
     athletes = list(

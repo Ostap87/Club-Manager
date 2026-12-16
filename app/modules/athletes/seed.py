@@ -97,7 +97,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     rng = random.Random()
     storage = current_storage()
     disciplines = list(DisciplineService(db, ctx).list(active_only=True))
-    today = date.today()
+    today = ctx.today()
     clubs = list(
         db.scalars(
             select(MemberClub).where(

@@ -183,7 +183,7 @@ class TeamLeg(BusinessModel, Base):
     kind: Mapped[str] = mapped_column(String(16), default=LegKind.OTHER.value)
     title: Mapped[str] = mapped_column(String(200))
     place: Mapped[str | None] = mapped_column(String(300))
-    starts_at: Mapped[datetime | None] = mapped_column(DateTime)  # local time (SCM_TIMEZONE)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime)  # the club's wall clock
     ends_at: Mapped[datetime | None] = mapped_column(DateTime)
     transport: Mapped[str] = mapped_column(String(16), default=Transport.NONE.value)
     details: Mapped[str | None] = mapped_column(String(1000))

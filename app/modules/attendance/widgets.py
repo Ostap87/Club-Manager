@@ -51,7 +51,7 @@ def absent_athletes(db: Session, ctx: ClubContext, today: date, days: int = ABSE
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    today = date.today()
+    today = ctx.today()
     week_start = today - timedelta(days=today.weekday())
     absent = absent_athletes(db, ctx, today)
     count = int(db.scalar(select(func.count()).select_from(absent.subquery())) or 0)
@@ -67,7 +67,7 @@ def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
 
 def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     svc = AttendanceService(db, ctx, PermissionService(db, ctx.actor))
-    today = date.today()
+    today = ctx.today()
     stats = svc.athlete_stats(athlete.id, today)
     return {
         "stats": stats,
@@ -78,5 +78,5 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
 
 def sessions_today(db: Session, ctx: ClubContext) -> int:
     """Trainings recorded today in the member clubs the user works with (home page)."""
-    today = date.today()
+    today = ctx.today()
     return _sessions_since(db, ctx, today, today)

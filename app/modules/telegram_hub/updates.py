@@ -28,6 +28,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.clock import club_today
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete
@@ -47,7 +48,7 @@ from app.modules.telegram_hub.models import (
     TgMessage,
     TgRequest,
 )
-from app.modules.telegram_hub.schedule import events_text, local_today, months_arg
+from app.modules.telegram_hub.schedule import events_text, months_arg
 from app.modules.telegram_hub.service import MODULE, digits
 from app.modules.telegram_hub.settings import hub_settings
 
@@ -220,7 +221,12 @@ def _group_command(
             return
         upd.handled = True
         text = events_text(
-            session, row.club_id, row.schedule_mode, t, local_today(upd.now), months_arg(cmd[1])
+            session,
+            row.club_id,
+            row.schedule_mode,
+            t,
+            club_today(session, row.club_id),
+            months_arg(cmd[1]),
         )
         session.commit()  # no open transaction while Telegram is being called
         upd.telegram.send_plain(chat_id, text)
@@ -371,7 +377,7 @@ def _receive(
                     conv.club_id,
                     ScheduleMode.EVENTS.value,
                     upd.t,
-                    local_today(upd.now),
+                    club_today(session, conv.club_id),
                     months_arg(cmd[1]),
                 )
             session.commit()

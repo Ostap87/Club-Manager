@@ -63,7 +63,7 @@ def _staff_page(
     errors: dict[str, str] | None = None,
     draft: str = "",
 ) -> Response:
-    today = date.today()
+    today = svc.ctx.today()
     context: dict[str, Any] = {
         "threads": svc.threads(),
         "q": q,
@@ -226,7 +226,7 @@ def _cabinet_page(
     errors: dict[str, str] | None = None,
     draft: str = "",
 ) -> Response:
-    today = date.today()
+    today = ctx.today()
     mine = PortalService(db, ctx).mine(today)
     current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
     if current is None:
@@ -265,7 +265,7 @@ def cabinet_messages(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") ->
 async def cabinet_send(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, a: str = ""
 ) -> Response:
-    athlete = PortalService(db, ctx).my_athlete(a, date.today()).athlete
+    athlete = PortalService(db, ctx).my_athlete(a, ctx.today()).athlete
     body = str((await request.form()).get("body") or "")
     try:
         MessageService(db, ctx).send(athlete, body, from_staff=False)
@@ -280,7 +280,7 @@ def cabinet_count(session: Session, ctx: ClubContext) -> int:
     """Unread messages and announcements of every athlete of the account (the menu)."""
     if not cabinets_on(session, ctx.club_id):
         return 0
-    today = date.today()
+    today = ctx.today()
     svc = MessageService(session, ctx)
     return sum(
         sum(cabinet_unread(svc, m.athlete, today)) for m in PortalService(session, ctx).mine(today)
@@ -417,7 +417,7 @@ def api_news_delete(news_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActo
 def api_my_messages(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[MessageOut]:
     """The thread of the account's athlete with the club, oldest first. Reading marks
     it as read."""
-    athlete = PortalService(db, ctx).my_athlete(athlete_id, date.today()).athlete
+    athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
     svc = MessageService(db, ctx)
     out = [_message_out(m) for m in svc.thread(athlete)]
     svc.mark_seen(athlete.id, "t")
@@ -432,7 +432,7 @@ def api_my_messages(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[Messag
     dependencies=CABINET,
 )
 def api_my_send(athlete_id: str, body: MessageIn, db: DbSession, ctx: ClubCtx) -> MessageOut:
-    athlete = PortalService(db, ctx).my_athlete(athlete_id, date.today()).athlete
+    athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
     message = MessageService(db, ctx).send(athlete, body.body, from_staff=False)
     db.commit()
     return _message_out(message)
@@ -445,7 +445,7 @@ def api_my_send(athlete_id: str, body: MessageIn, db: DbSession, ctx: ClubCtx) -
 )
 def api_my_news(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[AnnouncementOut]:
     """Announcements addressed to the account's athlete that are still up."""
-    today = date.today()
+    today = ctx.today()
     athlete = PortalService(db, ctx).my_athlete(athlete_id, today).athlete
     out = [_news_out(n) for n in news_for(db, ctx.club_id, athlete, today)]
     MessageService(db, ctx).mark_seen(athlete.id, "n")

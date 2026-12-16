@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -43,7 +43,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     if db.scalar(select(Tournament.id).where(Tournament.club_id == ctx.club_id).limit(1)):
         return
     rng = random.Random(11)
-    today = date.today()
+    today = ctx.today()
     athletes = list(
         db.scalars(
             select(Athlete).where(

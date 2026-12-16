@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -15,7 +15,7 @@ from app.core.models import AuditLog
 from app.core.rbac.permissions import Role
 from tests.api.test_admin import set_level
 from tests.api.test_member_clubs import _athlete, _club, _names
-from tests.conftest import Seed, add_user, web_login
+from tests.conftest import Seed, add_user, club_day, web_login
 
 PASSWORD = "coach-two-password-123"
 
@@ -185,7 +185,7 @@ def test_paused_expired_and_unrelated_clubs_see_nothing(
     coach_client: TestClient,
     coach2_client: TestClient,
 ) -> None:
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (club_day() - timedelta(days=1)).isoformat()
     _, old = _share(
         coach_client,
         from_club=world["north"],

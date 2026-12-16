@@ -691,14 +691,15 @@ class AthleteService:
         storage: Storage,
         *,
         max_upload_mb: int = 15,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] | None = None,
     ) -> None:
         self.session = session
         self.ctx = ctx
         self.perms = perms
         self.storage = storage
         self.max_upload_mb = max_upload_mb
-        self.today = today
+        # Which day it is in the club; tests pass their own.
+        self.today = today or ctx.today
         self.repo = AthleteRepository(session, ctx)
         self.weights = WeightRepository(session, ctx)
         self.disciplines = DisciplineService(session, ctx)

@@ -17,6 +17,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from app.core.config import Settings
 from app.core.models import Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -152,7 +153,6 @@ def daily_check(session: Session, settings: Settings, today: date | None = None)
     from app.modules.notifications import delivery as nd
     from app.modules.notifications.messages import Rendered
 
-    today = today or date.today()
     status = space_status(settings, fresh=True)
     t = get_translator(settings.default_locale)
     n = 0
@@ -181,13 +181,14 @@ def daily_check(session: Session, settings: Settings, today: date | None = None)
                 )
             )
         rendered = Rendered(title=t.gettext("storage_monitor.notify.title"), body="\n".join(lines))
+        day = today or club_today(session, club.id)  # one notice a day, by the club's day
         for user_id in _admins(session, club.id):
             pref = nd.pref_of(session, user_id)
             for channel, address in nd.user_channels(pref):
                 recipient = nd.Recipient(
                     channel, address or user_id, user_id=user_id, role=Role.ADMIN
                 )
-                key = nd.dedup_key(NOTIFICATION_KIND, club.id, today, channel, recipient.address)
+                key = nd.dedup_key(NOTIFICATION_KIND, club.id, day, channel, recipient.address)
                 if nd.queue(
                     session,
                     club_id=club.id,

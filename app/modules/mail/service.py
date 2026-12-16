@@ -25,12 +25,12 @@ from dataclasses import dataclass
 from datetime import UTC
 from email.utils import make_msgid
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.clock import club_timezone
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.db import utcnow
@@ -562,7 +562,8 @@ class MailService:
             sent_at = (
                 source.sent_at if source.sent_at.tzinfo else source.sent_at.replace(tzinfo=UTC)
             )
-            when = sent_at.astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
+            zone = club_timezone(self.session, self.ctx.club_id)  # as the club reads the clock
+            when = sent_at.astimezone(zone).strftime("%d.%m.%Y %H:%M")
         sender = source.from_addr or ""
         if mode == "forward":
             out["subject"] = (

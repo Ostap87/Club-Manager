@@ -21,9 +21,9 @@ from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.jobs import daily_check
 from app.modules.medical.models import MedicalCertificate
 from tests.api.conftest_b import athlete, club, disable_module, enable_widgets, nav_hrefs, set_level
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 URL = "/api/v1/medical/certificates"
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 

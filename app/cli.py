@@ -28,12 +28,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import backup, migrate
+from app.core import backup, clock, migrate
 from app.core.audit.service import bind_actor, install_audit_hooks, record
 from app.core.auth.passwords import generate_password, hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings, get_settings
-from app.core.context import Actor, ClubContext
+from app.core.context import Actor
 from app.core.db import get_db, init_db
 from app.core.models import Club, Role, User, UserClub
 from app.core.modules.registry import registry
@@ -170,7 +170,7 @@ def cmd_seed_demo(settings: Settings, args: argparse.Namespace) -> None:
         )
         actor = Actor(admin.id if admin else None, "seed", club.id, Role.ADMIN)
         bind_actor(db, actor)
-        ctx = ClubContext(club_id=club.id, actor=actor)
+        ctx = clock.club_context(db, club.id, actor)  # the demo data is dated by the club's day
         for i in range(1, 3):
             uname = f"demo.coach{i}"
             if db.scalar(select(User).where(User.username == uname)):

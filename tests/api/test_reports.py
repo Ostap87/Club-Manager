@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 from app.core.models import AuditLog
 from app.core.reports import csv_safe
 from tests.api.test_admin import set_level
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
 
 def _add(client: TestClient, last: str, years: int) -> None:
-    today = date.today()
+    today = club_day()
     body = {
         "last_name": last,
         "first_name": "Тест",

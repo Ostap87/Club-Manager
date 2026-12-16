@@ -52,9 +52,13 @@ loop does not answer it a second time.
   клубу); `SCM_TIMEZONE` is only the zone of a club that did not choose one. Changing
   the zone in the middle of a day sends nothing twice (the key above). Moving the club
   east can send the next day's reminders earlier than usual (the new day has already
-  begun there) or, rarely, skip a day whose send time had not come before the move and
-  is over after it. Notices of the cabinets that already wait for the end of the quiet
-  hours keep the wake-up time counted in the old zone.
+  begun there). A day whose send time had not come before the move and is over after it
+  is not lost: the scan remembers the latest day it did for each rule
+  (`reminder_rule.scanned_on`) and, when the day before today is missing, sends that
+  day's reminders at once, worded as on their own day (the date is in the text). Only
+  that one day is caught up: after the module, a rule or the server was off for longer,
+  old reminders are not sent. Notices of the cabinets that already wait for the end of
+  the quiet hours keep the wake-up time counted in the old zone.
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or

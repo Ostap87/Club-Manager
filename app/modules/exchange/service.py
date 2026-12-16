@@ -274,7 +274,7 @@ class ExchangeService:
         self.t = t
         self.settings = settings
         self.xsettings = ExchangeSettings()
-        self.today = today or date.today()
+        self.today = today or ctx.today()
         self.share = ShareService(session, ctx, perms, t, self.today)
         self.access = ModuleAccess(session, ctx.club_id)
 
@@ -492,7 +492,7 @@ class ExchangeService:
 
         inst = installation(self.session)
         club = self.session.get(Club, self.ctx.club_id)
-        now = datetime.now(UTC)
+        now = utcnow()
         manifest = {
             "app_version": APP_VERSION,
             "created_at": now.isoformat(timespec="seconds"),

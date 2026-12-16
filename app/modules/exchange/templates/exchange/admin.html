@@ -20,7 +20,7 @@
       <tbody>
         {% for r in history %}
         <tr>
-          <td class="tabular-nums">{{ r.created_at.strftime("%d.%m.%Y %H:%M") }}</td>
+          <td class="tabular-nums">{{ fmt_dt(r.created_at) }}</td>
           <td>{{ r.source_name }}{% if r.exporter_name %} · {{ r.exporter_name }}{% endif %}<div class="font-mono text-xs text-ink-500 dark:text-ink-400">{{ r.source_installation_id }}</div></td>
           <td>{{ r.file_name }}{% if r.encrypted %} {{ icon("lock", "size-3.5") }}{% endif %}</td>
           <td class="text-sm">{% for k in ("created", "updated", "proposed", "skipped", "errors") %}{% if r.counts.get(k) %}<span class="mr-2">{{ _("exchange.count." ~ k) }}: {{ r.counts[k] }}</span>{% endif %}{% endfor %}</td>

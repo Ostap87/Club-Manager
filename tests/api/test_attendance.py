@@ -14,9 +14,9 @@ from app.core.events.bus import bus
 from app.core.models import AuditLog
 from app.modules.attendance.events import AttendanceRecorded
 from tests.api.conftest_b import athlete, club, disable_module, discipline, nav_hrefs, set_level
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _session(

@@ -350,7 +350,7 @@ class MembershipService:
             errors["plan_id"] = "membership.error.plan"
         start = parse_date(raw.get("start_date")) or (existing.start_date if existing else None)
         if start is None and existing is None and not raw.get("start_date"):
-            start = date.today()
+            start = self.ctx.today()
         if start is None:
             errors["start_date"] = "membership.error.date"
         end = parse_date(raw.get("end_date"))

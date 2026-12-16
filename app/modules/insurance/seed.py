@@ -20,7 +20,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     if db.scalar(select(InsurancePolicy.id).where(InsurancePolicy.club_id == ctx.club_id).limit(1)):
         return
     rng = random.Random(23)
-    today = date.today()
+    today = ctx.today()
     athletes = list(
         db.scalars(
             select(Athlete).where(

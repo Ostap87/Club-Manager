@@ -74,7 +74,7 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
     if not _is_athlete(ctx):  # the staff has the dashboard
         return redirect("/")
     svc = PortalService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     mine = svc.mine(today)
     current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
     if current is None:
@@ -98,7 +98,7 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
 @web.get("/my/edit")
 def cabinet_edit(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
     svc = PortalService(db, ctx)
-    current = svc.my_athlete(a, date.today())
+    current = svc.my_athlete(a, ctx.today())
     return page.render(
         "portal/edit.html",
         athlete=current.athlete,
@@ -114,7 +114,7 @@ async def cabinet_edit_save(
 ) -> Response:
     """Nothing changes yet: the edit goes to a coach or an administrator."""
     svc = PortalService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     current = svc.my_athlete(a, today)
     form = await request.form()
     raw = {f: str(form.get(f) or "") for f in SELF_FIELDS if f in form}
@@ -144,7 +144,7 @@ async def cabinet_edit_save(
 
 @web.post("/my/changes/{change_id}/withdraw")
 def cabinet_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
-    cr = PortalService(db, ctx).withdraw(change_id, date.today())
+    cr = PortalService(db, ctx).withdraw(change_id, ctx.today())
     db.commit()
     return redirect(f"/my?a={cr.entity_id}", flash=("success", "changes.withdrawn"))
 
@@ -154,7 +154,7 @@ def cabinet_photo(
     athlete_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep, size: str = ""
 ) -> Response:
     """The photo of an athlete linked to the signed-in account."""
-    athlete = PortalService(db, ctx).my_athlete(athlete_id, date.today()).athlete
+    athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
     return file_response(storage, athlete.photo_thumb_key if size == "thumb" else athlete.photo_key)
 
 
@@ -173,7 +173,7 @@ def _account_page(
     values: dict[str, str] | None = None,
 ) -> Response:
     svc = PortalService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     link = stashed_link(request, db, settings, ctx.actor)
     waiting = svc.waiting(athlete, settings)
     if link is not None and link["invitation"].id not in {i.id for i in waiting}:
@@ -230,7 +230,7 @@ async def account_invite(
     values = {k: str(form.get(k) or "") for k in ("relation", "display_name")}
     try:
         inv, token = svc.invite(
-            athlete, values["relation"], values["display_name"], settings, date.today()
+            athlete, values["relation"], values["display_name"], settings, ctx.today()
         )
     except ValidationFailed as exc:
         db.rollback()
@@ -257,7 +257,7 @@ async def account_link(
     form = await request.form()
     values = {k: str(form.get(k) or "") for k in ("relation", "user_id")}
     try:
-        svc.link_account(athlete, values["user_id"], values["relation"], date.today())
+        svc.link_account(athlete, values["user_id"], values["relation"], ctx.today())
     except ValidationFailed as exc:
         db.rollback()
         errors = {("link_" + k): v for k, v in exc.errors.items()}
@@ -323,7 +323,7 @@ def account_link_end(
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     """The athlete profile of the staff: how many accounts have the cabinet."""
-    rows = PortalService(session, ctx).links_of(athlete, date.today())
+    rows = PortalService(session, ctx).links_of(athlete, ctx.today())
     return {"count": sum(1 for r in rows if r.valid), "athlete": athlete}
 
 
@@ -348,7 +348,7 @@ def _mine_out(m: Mine, today: date) -> MyAthleteOut:
 def api_my_athletes(db: DbSession, ctx: ClubCtx) -> list[MyAthleteOut]:
     """Athletes whose cabinet the signed-in account has: the athlete themselves, or the
     children of a parent. Empty for the staff."""
-    today = date.today()
+    today = ctx.today()
     return [_mine_out(m, today) for m in PortalService(db, ctx).mine(today)]
 
 
@@ -368,7 +368,7 @@ def api_my_changes(athlete_id: str, db: DbSession, ctx: ClubCtx) -> list[OwnChan
     """The account's requests to change the athlete's data: those that wait and the
     latest decided ones."""
     svc = PortalService(db, ctx)
-    athlete = svc.my_athlete(athlete_id, date.today()).athlete
+    athlete = svc.my_athlete(athlete_id, ctx.today()).athlete
     pending, done = svc.requests(athlete, get_translator("uk"))
     return [_own_change_out(r.cr) for r in [*pending, *done]]
 
@@ -382,7 +382,7 @@ def api_my_change(
     takes the wish back); a field left out keeps what was asked before. Returns the
     requests that wait now, one per group of fields (empty: nothing is asked)."""
     svc = PortalService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     athlete = svc.my_athlete(athlete_id, today).athlete
     outcome = svc.propose(athlete, body.model_dump(exclude_unset=True), today)
     db.commit()
@@ -392,7 +392,7 @@ def api_my_change(
 @api.delete("/my/changes/{change_id}", status_code=204)
 def api_my_change_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
     """Take a waiting request back."""
-    PortalService(db, ctx).withdraw(change_id, date.today())
+    PortalService(db, ctx).withdraw(change_id, ctx.today())
     db.commit()
     return Response(status_code=204)
 
@@ -415,7 +415,7 @@ def api_account(
     perms.require(f"{ACCOUNT}.read")
     svc = PortalService(db, ctx)
     athlete = svc.athlete(athlete_id)
-    today = date.today()
+    today = ctx.today()
     return AccountOut(
         relations=list(allowed_relations(athlete, today)),
         links=[
@@ -456,7 +456,7 @@ def api_account_invite(
     perms.require(f"{ACCOUNT}.update")
     svc = PortalService(db, ctx)
     athlete = svc.athlete(athlete_id)
-    inv, token = svc.invite(athlete, body.relation, body.display_name or "", settings, date.today())
+    inv, token = svc.invite(athlete, body.relation, body.display_name or "", settings, ctx.today())
     url, local = invite_link(request, settings, token)
     out = InvitationCreatedOut(
         **_waiting_out(svc, settings, inv).model_dump(), url=url, local_only=local
@@ -490,9 +490,9 @@ def api_account_link(
     perms.require(f"{ACCOUNT}.update")
     svc = PortalService(db, ctx)
     athlete = svc.athlete(athlete_id)
-    link = svc.link_account(athlete, body.user_id, body.relation, date.today())
+    link = svc.link_account(athlete, body.user_id, body.relation, ctx.today())
     db.commit()
-    row = next(r for r in svc.links_of(athlete, date.today()) if r.link.id == link.id)
+    row = next(r for r in svc.links_of(athlete, ctx.today()) if r.link.id == link.id)
     return LinkOut(
         id=link.id,
         user_id=row.user.id,

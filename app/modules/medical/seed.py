@@ -4,7 +4,7 @@ and missing certificates, some athletes with an older certificate in history."""
 from __future__ import annotations
 
 import random
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ ISSUERS = (
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
     rng = random.Random()
-    today = date.today()
+    today = ctx.today()
     athletes = db.scalars(
         select(Athlete).where(
             Athlete.club_id == ctx.club_id,

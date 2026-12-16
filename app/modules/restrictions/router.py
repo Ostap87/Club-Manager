@@ -33,7 +33,7 @@ ANCHOR = "restrictions"
 WIDGET_LIMIT = 6
 
 
-def _out(r: Restriction) -> Mapping[str, Any]:
+def _out(r: Restriction, today: date) -> Mapping[str, Any]:
     return {
         "id": r.id,
         "athlete_id": r.athlete_id,
@@ -43,7 +43,7 @@ def _out(r: Restriction) -> Mapping[str, Any]:
         "until": r.until,
         "closed_on": r.closed_on,
         "note": r.note,
-        "active": r.active_on(date.today()),
+        "active": r.active_on(today),
     }
 
 
@@ -52,7 +52,7 @@ def _out(r: Restriction) -> Mapping[str, Any]:
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     svc = restriction_service(session, ctx)
-    today = date.today()
+    today = ctx.today()
     rows = svc.for_athlete(athlete)
     return {
         "active": [r for r in rows if r.active_on(today)],
@@ -133,7 +133,7 @@ def restriction_api_close(athlete_id: str, record_id: str, db: DbSession, ctx: C
             athlete_id=a.id,
         )
         return JSONResponse(body.model_dump(mode="json"), status_code=202)
-    data = RestrictionOut.model_validate(_out(saved.record)).model_dump(mode="json")  # type: ignore[arg-type]
+    data = RestrictionOut.model_validate(_out(saved.record, ctx.today())).model_dump(mode="json")  # type: ignore[arg-type]
     return JSONResponse(data)
 
 
@@ -142,8 +142,9 @@ def restrictions_api_active(db: DbSession, ctx: ClubCtx) -> list[ActiveRestricti
     """Who is injured or restricted right now, among the athletes the user may see."""
     svc = restriction_service(db, ctx)
     svc.perms.require(f"{RESTRICTION}.read")
+    today = ctx.today()
     return [
-        ActiveRestrictionOut.model_validate({**_out(r), "athlete_name": a.full_name})
+        ActiveRestrictionOut.model_validate({**_out(r, today), "athlete_name": a.full_name})
         for r, a in svc.active_now()
     ]
 

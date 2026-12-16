@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -16,7 +15,7 @@ from app.modules.sport.service import MEMBERSHIP, fee_state, membership_service
 def sheet_rows(
     session: Session, ctx: ClubContext, athlete: Athlete, t: Any, _tournament_id: str | None
 ) -> list[SheetRow]:
-    today = date.today()
+    today = ctx.today()
     latest: dict[str, Any] = {}
     for m in membership_service(session, ctx).for_athlete(athlete):
         cur = latest.get(m.federation_id)

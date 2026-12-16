@@ -53,7 +53,7 @@ def athlete_flags(
     out: dict[str, list[AthleteFlag]] = {}
     for provider in providers:
         for athlete_id, flags in provider.flags(
-            session, ctx, visible, t, day or date.today()
+            session, ctx, visible, t, day or ctx.today()
         ).items():
             out.setdefault(athlete_id, []).extend(flags)
     return out

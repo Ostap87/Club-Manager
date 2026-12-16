@@ -42,9 +42,11 @@ what of it exists already, what is missing and in which order it is being built.
 - **Club options:** the settings of the whole club in one place ("Налаштування → Система
   → Параметри клубу"), each with a line that says whom it affects, every change in the
   audit log. The first one is the club's time zone: the club's clock, not the server's,
-  decides which day it is on the home page, when reminders go out and when the quiet
-  hours are (the other sections follow). `SCM_TIMEZONE` is the zone of a club that did
-  not choose one, and of the schedule of background jobs. API: `/api/v1/admin/options`.
+  decides which day it is in every section (attendance, the schedule, the terms of
+  memberships, certificates and policies, ages and birthdays, competitions, the
+  cabinets), when reminders go out and when the quiet hours are; times on pages are
+  shown in it. `SCM_TIMEZONE` is the zone of a club that did not choose one, and of the
+  schedule of background jobs. API: `/api/v1/admin/options`.
 - **Sessions:** every user sees the devices they are signed in on and can sign out
   everywhere else; an administrator can sign another user out on every device.
 - **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time
@@ -225,7 +227,7 @@ touched:
 | `SCM_DATA_DIR` | `data` | the one directory with the database, uploads, backups and the generated secret key (`/data` inside the Docker image) |
 | `SCM_COOKIE_SECURE` | follows `SCM_ENV` | `false` only for plain HTTP on a trusted local network, otherwise nobody can sign in there |
 | `SCM_PUBLIC_URL` | unset | the address other people open the application at: used in invitation links, required for the password reset by e-mail |
-| `SCM_TIMEZONE` | `Europe/Kyiv` | the clock of the scheduled jobs (backups, reminders, daily checks) |
+| `SCM_TIMEZONE` | `Europe/Kyiv` | the zone of the schedule of the background jobs (backups, daily checks) and of a club that did not choose its own in "Параметри клубу" |
 | `SCM_BACKUP_ENABLED`, `SCM_BACKUP_CRON_HOUR`, `SCM_BACKUP_RETENTION_COUNT` | `true`, `3`, `14` | the nightly backup and how many of them are kept |
 | `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | administrators must set up two-factor authentication after signing in |
 | `SCM_MODULES` | every shipped module | the installed modules; one left out has no routes, menu or API at all |
@@ -477,8 +479,9 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
 `MembershipExpiring` / `MedicalCertExpiring` once per item. Both run as scheduled jobs
-every day in `SCM_TIMEZONE` (the installation's time zone; a club may choose its own in
-"Параметри клубу"): `membership.daily_check` at 06:10 and
+every day in `SCM_TIMEZONE` (the installation's time zone; which day "today" is inside
+the check is each club's own, by the zone it chose in "Параметри клубу"):
+`membership.daily_check` at 06:10 and
 `medical.daily_check` at 06:15. To run one by hand: `python -m app.cli jobs run
 membership.daily_check` (see `jobs list` for all jobs).
 
@@ -1135,6 +1138,7 @@ Setup, encryption key and recovery: [docs/cloud.md](docs/cloud.md).
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run pytest                              # unit + API tests
+SCM_TEST_NOW=2026-12-16T23:58:00 uv run pytest   # the same at a chosen moment (UTC): the club's clock of the tests is held at it
 uv run playwright install chromium         # once
 uv run pytest -m e2e tests/e2e             # browser tests (sign-in, 2FA, password reset, athletes, attendance, a phone, mail, Telegram, the manual)
 python scripts/tailwind.py watch

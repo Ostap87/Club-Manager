@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -15,9 +15,9 @@ from tests.api.test_competitions import _tournament
 from tests.api.test_member_clubs import _club
 from tests.api.test_regalia import _rank
 from tests.api.test_sport import _federation
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _d(days: int) -> str:

@@ -76,7 +76,7 @@ def list_page(
     q = request.query_params
     tab = str(q.get("tab")) if q.get("tab") in TABS else "expiring"
     club_id = q.get("club") or ""
-    today = date.today()
+    today = ctx.today()
     all_rows = svc.rows(today, member_club_id=club_id)
     counts = {t: sum(1 for r in all_rows if t == "all" or r.status == t) for t in TABS}
     rows = [r for r in all_rows if tab == "all" or r.status == tab]
@@ -116,7 +116,7 @@ def _form_page(
         c=None,
         athlete=athlete,
         athletes=svc.choosable_athletes() if athlete is None else [],
-        today=date.today(),
+        today=svc.ctx.today(),
         **_caps(perms),
     )
 
@@ -166,7 +166,7 @@ def _detail(
     errors: dict[str, str] | None = None,
     status: int = 200,
 ) -> Response:
-    today = date.today()
+    today = svc.ctx.today()
     st = domain.status(c, today)
     history = svc.history(c.athlete_id)
     return page.render(
@@ -292,7 +292,7 @@ def _api_result(svc: MedicalService, result: SaveResult) -> Response:
     if result.change is not None:
         return JSONResponse(ProposalOut(change_id=result.change.id).model_dump(), 202)
     assert result.cert is not None
-    body = _out(svc, result.cert, date.today()).model_dump(mode="json")
+    body = _out(svc, result.cert, svc.ctx.today()).model_dump(mode="json")
     return JSONResponse(body, 201 if result.created else 200)
 
 
@@ -313,7 +313,7 @@ def api_list(
 ) -> list[AthleteMedicalOut]:
     perms.require(f"{MEDICAL}.read")
     svc = _svc(db, ctx, perms, storage)
-    today = date.today()
+    today = ctx.today()
     rows = svc.rows(today, tab=tab if tab in TABS else "all", member_club_id=club)
     return [
         AthleteMedicalOut(
@@ -333,7 +333,7 @@ def api_athlete(
     perms.require(f"{MEDICAL}.read")
     svc = _svc(db, ctx, perms, storage)
     svc.athlete(athlete_id)
-    today = date.today()
+    today = ctx.today()
     return [_out(svc, c, today) for c in svc.history(athlete_id)]
 
 
@@ -343,7 +343,7 @@ def api_get(
 ) -> CertificateOut:
     perms.require(f"{MEDICAL}.read")
     svc = _svc(db, ctx, perms, storage)
-    return _out(svc, svc.get(cert_id, include_deleted=ctx.actor.is_admin), date.today())
+    return _out(svc, svc.get(cert_id, include_deleted=ctx.actor.is_admin), ctx.today())
 
 
 @api.post(
@@ -425,4 +425,4 @@ def api_restore(
     c = svc.get(cert_id, include_deleted=True)
     svc.restore(c)
     db.commit()
-    return _out(svc, c, date.today())
+    return _out(svc, c, ctx.today())

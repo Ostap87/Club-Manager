@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +15,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.mail import service as mail_service
 from app.modules.mail import sync
@@ -67,7 +68,7 @@ def inbox_raw(n: int, *, days_ago: float = 0, **kw: object) -> bytes:
         "sender": f"Відправник {n} <sender{n}@example.org>",
         "to": "club@example.org",
         "text": f"Текст листа {n}",
-        "when": datetime.now(UTC) - timedelta(days=days_ago),
+        "when": utcnow() - timedelta(days=days_ago),
     }
     defaults.update(kw)
     return make_raw(**defaults)  # type: ignore[arg-type]
@@ -334,7 +335,7 @@ def test_errors_back_off_and_do_not_block_others(
         return real(config)
 
     monkeypatch.setattr(sync.transport, "connector", flaky)
-    now = datetime.now(UTC)
+    now = utcnow()
     stats = sync.run_sync(db, settings, now=now)
     assert stats["mailboxes"] == 2
     db.expire_all()
@@ -571,9 +572,7 @@ def test_interrupted_send_is_not_resent_automatically(
     assert out is not None
     out.status = "sending"  # the process died in the middle of a send
     db.commit()
-    db.execute(
-        MailOutbox.__table__.update().values(updated_at=datetime.now(UTC) - timedelta(hours=1))
-    )
+    db.execute(MailOutbox.__table__.update().values(updated_at=utcnow() - timedelta(hours=1)))
     db.commit()
     full_sync(db, settings, mb["id"])
     db.refresh(out)
@@ -687,7 +686,7 @@ def test_orphaned_mail_files_are_swept(
     kept = new_key(club_id, "medical", "pdf")
     for key in (old, fresh, kept):
         current_storage().put(key, b"x")
-    past = (datetime.now(UTC) - timedelta(days=3)).timestamp()
+    past = (utcnow() - timedelta(days=3)).timestamp()
     for key in (old, kept):
         os.utime(settings.uploads_dir / key, (past, past))
     assert sync.sweep_orphans(db) == 1

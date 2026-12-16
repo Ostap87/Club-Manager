@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -17,7 +16,7 @@ from app.modules.medical.service import MEDICAL, MedicalService
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    rows = MedicalService(db, ctx, PermissionService(db, ctx.actor)).rows(date.today())
+    rows = MedicalService(db, ctx, PermissionService(db, ctx.actor)).rows(ctx.today())
     return {
         "expiring": sum(1 for r in rows if r.status == Status.EXPIRING),
         "expired": sum(1 for r in rows if r.status == Status.EXPIRED),
@@ -29,7 +28,7 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     perms = PermissionService(db, ctx.actor)
     history = MedicalService(db, ctx, perms).history(athlete.id)
     current = domain.current_by_athlete(history).get(athlete.id)
-    st = domain.status(current, date.today())
+    st = domain.status(current, ctx.today())
     return {
         "athlete": athlete,
         "cert": current,

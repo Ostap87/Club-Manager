@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Annotated, Any
 from urllib.parse import parse_qs, urlencode
 
@@ -151,7 +150,7 @@ def reports_export(
         summary=f"{ds.key}.csv rows={result.total} cols={','.join(c.key for c in result.columns)}",
     )
     db.commit()
-    stamp = date.today().strftime("%Y%m%d")
+    stamp = ctx.today().strftime("%Y%m%d")
     return Response(
         to_csv(result.columns, result.rows, page.t),
         media_type="text/csv; charset=utf-8",

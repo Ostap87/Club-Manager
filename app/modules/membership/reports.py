@@ -36,7 +36,7 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     current = _current(rc.session, rc.ctx)
-    today = rc.ctx.today()
+    today = rc.today
     if value == "none":
         return stmt.where(Athlete.id.not_in(list(current)))
     if value == "debtors":
@@ -72,7 +72,7 @@ def _status(a: Athlete, rc: RunContext) -> str | None:
     m = _m(a, rc)
     if m is None:
         return None
-    state = trainings.state(m, rc.ctx.today(), _usage(a, rc))
+    state = trainings.state(m, rc.today, _usage(a, rc))
     return rc.t.gettext(f"membership.status.{state}")
 
 
@@ -95,7 +95,7 @@ def _sessions_left(a: Athlete, rc: RunContext) -> int | None:
 def _until(a: Athlete, rc: RunContext) -> date | None:
     """The last day with the freeze periods, as the list of memberships shows it."""
     m = _m(a, rc)
-    return domain.ends_on(m, rc.ctx.today()) if m else None
+    return domain.ends_on(m, rc.today) if m else None
 
 
 def _debt(a: Athlete, rc: RunContext) -> Any:

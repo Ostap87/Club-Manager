@@ -35,7 +35,7 @@ def _no_visits(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
     if not rows:
         return {"attendance": {}}
-    since = date.today() - timedelta(days=30)
+    since = ctx.today() - timedelta(days=30)
     recent = {aid: int(n) for aid, n, _last in session.execute(present_since(ctx.club_id, since))}
     ever = {aid: last for aid, _n, last in session.execute(present_since(ctx.club_id, date.min))}
     return {"attendance": {"visits_30": recent, "last": ever}}

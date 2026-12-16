@@ -83,7 +83,7 @@ class ShareService:
         self.ctx = ctx
         self.perms = perms
         self.t = t
-        self.today = today or date.today()
+        self.today = today or ctx.today()
         self.repo = ShareRepository(session, ctx)
         self.clubs = MemberClubService(session, ctx)
 

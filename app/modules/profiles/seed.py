@@ -58,7 +58,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     if not clubs:
         return
     rnd = random.Random(7)
-    today = date.today()
+    today = ctx.today()
     users = [_user(db, ctx, f"demo.coach{i}", f"Demo Coach {i}") for i in range(1, 5)]
     for i, user in enumerate(users):
         if db.scalar(select(UserProfile.id).where(UserProfile.user_id == user.id)) is None:

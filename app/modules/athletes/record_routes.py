@@ -8,12 +8,16 @@ Modules call :func:`mount_record_routes` with their service factory and schemas 
 * API: ``GET/POST /api/v1/athletes/{id}/<path>``, ``PATCH/DELETE .../{rid}``. Writes by a
   coach with the *propose* level return HTTP 202 with a change request.
 
+``out(record, today)`` turns a record into what the API answers; ``today`` is the club's
+day (``ctx.today()``), for what depends on it ("active", "the fee is due").
+
 This file intentionally does not use ``from __future__ import annotations``: route
 signatures are built from closure variables (the module's schemas), which FastAPI must be
 able to evaluate at definition time.
 """
 
 from collections.abc import Callable, Mapping
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -65,7 +69,7 @@ def mount_record_routes(
     flash_prefix: str,
     schema_in: type[BaseModel],
     schema_out: type[BaseModel],
-    out: Callable[[Any], Mapping[str, Any]],
+    out: Callable[[Any, date], Mapping[str, Any]],
     tag: str,
 ) -> None:
     base = f"/athletes/{{athlete_id}}/{path}"
@@ -127,7 +131,8 @@ def mount_record_routes(
         svc = factory(db, ctx)
         svc.perms.require(f"{svc.resource}.read")
         a = svc.athlete(athlete_id)
-        return [schema_out.model_validate(out(r)) for r in svc.for_athlete(a)]
+        today = ctx.today()
+        return [schema_out.model_validate(out(r, today)) for r in svc.for_athlete(a)]
 
     def api_create(athlete_id: str, body: schema_in, db: DbSession, ctx: ClubCtx) -> Response:  # type: ignore[valid-type]
         svc = factory(db, ctx)
@@ -137,7 +142,7 @@ def mount_record_routes(
         db.commit()
         if saved.proposed:
             return _proposal(saved, a.id, sorted(raw))
-        data = schema_out.model_validate(out(saved.record)).model_dump(mode="json")
+        data = schema_out.model_validate(out(saved.record, ctx.today())).model_dump(mode="json")
         return JSONResponse(data, status_code=201)
 
     def api_update(
@@ -155,7 +160,7 @@ def mount_record_routes(
         db.commit()
         if saved.proposed:
             return _proposal(saved, a.id, sorted(saved.change.payload))  # type: ignore[union-attr]
-        data = schema_out.model_validate(out(saved.record)).model_dump(mode="json")
+        data = schema_out.model_validate(out(saved.record, ctx.today())).model_dump(mode="json")
         return JSONResponse(data)
 
     def api_delete(

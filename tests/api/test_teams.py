@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -18,9 +18,9 @@ from tests.api.conftest_b import enable_widgets
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _athlete, _club
-from tests.conftest import Seed, add_user, web_login
+from tests.conftest import Seed, add_user, club_day, web_login
 
-SOON = (date.today() + timedelta(days=20)).isoformat()
+SOON = (club_day() + timedelta(days=20)).isoformat()
 PASSWORD = "coach-two-password-123"
 DATE = re.compile(r"\d\d\.\d\d\.\d{4}")
 
@@ -306,7 +306,7 @@ def test_csv_format_headers_escaping_and_audit(
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert r.content.startswith(b"\xef\xbb\xbf")
     disposition = r.headers["content-disposition"]
-    assert f"team-zbirna-pivnochi-{date.today():%Y%m%d}.csv" in disposition
+    assert f"team-zbirna-pivnochi-{club_day():%Y%m%d}.csv" in disposition
     text = r.content.decode("utf-8-sig")
     assert "\r\n" in text and ";" in text
     for header in ("Склад", "Прізвище", "Ім'я", "Тренери та супровід", "Логістика"):
@@ -444,7 +444,7 @@ def test_departure_reminder_respects_team_visibility(
     from app.modules.notifications import delivery
     from app.modules.notifications.models import Delivery, ReminderRule
 
-    day = date.today()
+    day = club_day()
     start = (day + timedelta(days=3)).isoformat()
     north = _team(admin_client, world["north"], name="Північна збірна", starts_on=start)
     _add(admin_client, north["id"], world["a1"], world["a2"])

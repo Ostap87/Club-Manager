@@ -34,7 +34,7 @@ class RestrictionService(RecordService[Restriction]):
         values = {
             "title": c.text("title", 200, required=True),
             "level": c.choice("level", LEVELS) or "limited",
-            "since": c.day("since", required="since" in raw) or date.today(),
+            "since": c.day("since", required="since" in raw) or self.ctx.today(),
             "until": c.day("until"),
             "closed_on": c.day("closed_on"),
             "note": c.long_text("note", 2000),
@@ -49,7 +49,7 @@ class RestrictionService(RecordService[Restriction]):
 
     def close(self, obj: Restriction, day: date | None = None) -> Saved[Restriction]:
         """The athlete is back: the restriction ends today (or on ``day``)."""
-        day = day or date.today()
+        day = day or self.ctx.today()
         if not obj.active_on(day):  # already over: keep the date it ended on
             return Saved(obj)
         return self.update(obj, {**self.snapshot(obj), "closed_on": day.isoformat()})
@@ -63,7 +63,7 @@ class RestrictionService(RecordService[Restriction]):
     def active_now(self) -> list[tuple[Restriction, Athlete]]:
         """Active restrictions of the athletes the actor may see: those who do not train
         first, then by name."""
-        rows = list(self.repo.list(self.repo.query().where(*_active_filter(date.today()))))
+        rows = list(self.repo.list(self.repo.query().where(*_active_filter(self.ctx.today()))))
         ids = list({r.athlete_id for r in rows})
         athletes: dict[str, Athlete] = {}
         for i in range(0, len(ids), 500):
@@ -90,7 +90,7 @@ def active_by_athlete(
     session: Session, ctx: ClubContext, athlete_ids: Sequence[str], today: date | None = None
 ) -> dict[str, Restriction]:
     """The active restriction of each athlete (the most severe, then the longest)."""
-    today = today or date.today()
+    today = today or ctx.today()
     out: dict[str, Restriction] = {}
     ids = list(athlete_ids)
     for i in range(0, len(ids), 500):

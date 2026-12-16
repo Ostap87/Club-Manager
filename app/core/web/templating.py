@@ -431,17 +431,42 @@ class Page:
     def is_htmx(self) -> bool:
         return self.request.headers.get("HX-Request") == "true"
 
+    def zone(self) -> ZoneInfo:
+        """The time zone of the signed-in user's club; the installation's when nobody is
+        signed in (the sign-in page, the setup wizard)."""
+        club_id = self._club_id
+        if club_id is None:
+            return timezones.installation_zone()
+        return clock.club_timezone(self.db, club_id)
+
     def fmt_dt(self, value: datetime | None) -> str:
-        """Format a UTC datetime in the club timezone (dd.mm.yyyy HH:MM)."""
+        """A stored moment (UTC) as the club's wall clock reads it: dd.mm.yyyy HH:MM in
+        the club's time zone."""
         if value is None:
             return ""
         if value.tzinfo is None:
             value = value.replace(tzinfo=UTC)
-        return value.astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
+        return value.astimezone(self.zone()).strftime("%d.%m.%Y %H:%M")
 
-    @staticmethod
-    def fmt_date(value: date | None) -> str:
-        return value.strftime("%d.%m.%Y") if value else ""
+    def fmt_iso(self, value: object) -> str:
+        """A moment kept as ISO text (a status record, the manifest of a package) the way
+        ``fmt_dt`` shows one; text that is not a moment is shown as it is."""
+        if not value:
+            return ""
+        try:
+            return self.fmt_dt(datetime.fromisoformat(str(value)))
+        except ValueError:
+            return str(value)
+
+    def fmt_date(self, value: date | None) -> str:
+        """dd.mm.yyyy. Of a stored moment (a UTC datetime): the day it was in the club."""
+        if value is None:
+            return ""
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=UTC)
+            value = value.astimezone(self.zone())
+        return value.strftime("%d.%m.%Y")
 
     @property
     def _club_id(self) -> str | None:
@@ -461,10 +486,7 @@ class Page:
         datetime in the club's zone, for display and for taking the date or the time of
         day. Never store it, bind it into a query or compare it with a column: a stored
         moment is ``app.core.db.utcnow()``."""
-        club_id = self._club_id
-        if club_id is None:
-            return clock.local_now_in(timezones.installation_zone())
-        return clock.club_local_now(self.db, club_id)
+        return clock.local_now_in(self.zone())
 
     def today(self) -> date:
         """Which day it is in the club: what a route hands to its template as "today"

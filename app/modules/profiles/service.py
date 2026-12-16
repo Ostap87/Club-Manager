@@ -143,7 +143,7 @@ class ProfileService:
         profile = self.mine()
         if partial:
             raw = {k: raw[k] if k in raw else getattr(profile, k) for k in PROFILE_FIELDS}
-        values = self.clean(raw, today or date.today())
+        values = self.clean(raw, today or self.ctx.today())
         old_files: list[str | None] = []
         if photo is not None:
             processed = square_photo(photo.data, crop=photo.crop, max_mb=self.max_upload_mb)

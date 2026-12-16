@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -36,7 +35,7 @@ def _page(
 ) -> Response:
     clubs = list(MemberClubService(db, ctx).visible())
     club_id = club if club in {c.id for c in clubs} else ""
-    data = svc.readiness(date.today(), member_club_id=club_id)
+    data = svc.readiness(ctx.today(), member_club_id=club_id)
     if show not in SHOW:  # the page opens on those who are ready, when there are any
         show = "ready" if data.counts["ready"] else "all"
     if show != "all":
@@ -145,7 +144,7 @@ def api_grading(
     perms.require(f"{REGALIA}.read")
     svc = GradingService(db, ctx, perms)
     club_id = club if club in {c.id for c in MemberClubService(db, ctx).visible()} else ""
-    data = svc.readiness(date.today(), show=show, member_club_id=club_id)
+    data = svc.readiness(ctx.today(), show=show, member_club_id=club_id)
     return [_row_out(r) for r in data.rows]
 
 

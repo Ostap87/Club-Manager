@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import handlers
 from app.core.changes.service import ChangeRequestService
+from app.core.clock import club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
@@ -349,7 +350,7 @@ def _clean(session: Session, club_id: str, values: Sequence[str]) -> dict[str, s
         raise ValidationFailed({"athlete_id": "portal.error.athlete"})
     if relation not in RELATIONS:
         raise ValidationFailed({"relation": "portal.error.relation"})
-    if relation not in allowed_relations(athlete, date.today()):
+    if relation not in allowed_relations(athlete, club_today(session, club_id)):
         raise ValidationFailed({"relation": f"portal.error.relation.{relation}"})
     return {"athlete_id": athlete.id, "relation": relation}
 
@@ -366,7 +367,9 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         )
     )
     relation = str(data.get("relation") or "")
-    if athlete is None or relation not in allowed_relations(athlete, date.today()):
+    if athlete is None:
+        return
+    if relation not in allowed_relations(athlete, club_today(session, club_id)):
         return
     session.add(
         PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
@@ -385,7 +388,10 @@ def _usable(session: Session, inv: Invitation) -> bool:
             Athlete.id == str(data.get("athlete_id") or ""),
         )
     )
-    if athlete is None or data.get("relation") not in allowed_relations(athlete, date.today()):
+    if athlete is None:
+        return False
+    today = club_today(session, inv.club_id)
+    if data.get("relation") not in allowed_relations(athlete, today):
         return False
     issuer = session.execute(
         select(User, UserClub.role)

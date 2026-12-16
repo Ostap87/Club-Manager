@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         .order_by(Athlete.sort_name)
         .limit(len(DEMO))
     ).all()
-    today = date.today()
+    today = ctx.today()
     for a, (title, level, ago, more, note) in zip(athletes, DEMO, strict=False):
         db.add(
             Restriction(

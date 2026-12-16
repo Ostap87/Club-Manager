@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -13,9 +13,9 @@ from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_competitions import _tournament
 from tests.api.test_member_clubs import _club
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _d(days: int) -> str:

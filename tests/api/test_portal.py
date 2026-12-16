@@ -25,10 +25,10 @@ from app.modules.portal.models import PortalLink
 from app.modules.restrictions.models import Restriction
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
 PASSWORD = "Long-Enough-Pass-2026"
-TODAY = date.today()
+TODAY = club_day()
 
 
 def _born(years: int, days: int = 30) -> date:

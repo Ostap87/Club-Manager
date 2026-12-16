@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.audit.service import record
 from app.core.config import Settings
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import Club
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -49,10 +50,6 @@ ROOT_FOLDER = "Sport Club Manager"
 # Test hooks: an httpx transport for the provider and how connect workers are started.
 http_transport: httpx.BaseTransport | None = None
 connect_launcher: Callable[[Callable[[], None]], None] | None = None
-
-
-def utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 def aware(value: datetime | None) -> datetime | None:

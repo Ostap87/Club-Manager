@@ -22,7 +22,7 @@ DAYS = 7
 
 
 def upcoming(session: Session, ctx: ClubContext, today: date | None = None) -> dict[str, Any]:
-    today = today or date.today()
+    today = today or ctx.today()
     perms = PermissionService(session, ctx.actor)
     events: list[dict[str, Any]] = []
     if perms.can_read(ATHLETE_CORE):

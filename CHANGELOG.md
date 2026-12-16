@@ -465,6 +465,27 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The club's time zone ("Параметри клубу") decides which day is "today" in every section
+  instead of the server's clock (requirement 2.4): attendance and "today by the
+  schedule", the schedule and training plans, memberships (state, tabs, payments, the
+  daily check, the cabinet card), ages and the "minor" flag, birthdays, medical
+  certificates and insurance, restrictions, federation fees, competitions and trips,
+  the cabinets, reports with a relative period, names of downloaded files, and every
+  reminder. A date that must not be in the future is checked against the club's day.
+- Times on pages, in the password reset letters and in a quoted mail header are shown in
+  the club's zone. A Telegram post is scheduled by the club's wall clock.
+- The daily membership and medical checks and the "storage is low" notice count from
+  each club's own day.
+- For developers: `tests/unit/test_clock_rule.py` refuses any clock other than the
+  club's under `app/` and `tests/**` (`date.today()` and kin, `fromtimestamp` without a
+  zone, `time.localtime` / `gmtime` / `strftime`, `utcnow().date()`,
+  `func.current_date()`, `CURRENT_DATE` in SQL); the allow-list holds the three UTC
+  readers and one migration. The tests hold the club's clock at the start of the run;
+  `tests.conftest.club_day()` is "today"; `SCM_TEST_NOW=<ISO moment>` sets the moment;
+  the browser tests use `tests.e2e.conftest.server_day()`. `mount_record_routes` calls
+  `out(record, today)`; `insurance.policy_status` / `athlete_status` require `today`;
+  `telegram_hub.schedule.local_today` and `teams.service.local_now` are gone
+  (`club_today`, `wall_clock(ctx)`); `Page.zone()` and `Page.fmt_iso()` are new.
 - An exchange import is stored row by row: each athlete is written and committed on its
   own. A row that fails unexpectedly is counted under "Помилки", logged with its
   traceback and without the person's data, and no longer stops or half-loses the
@@ -587,6 +608,15 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- The dates of the audit log filter are the club's days, like the times in the list.
+- The exchange import history and package preview, and the Telegram bot's "last check",
+  printed UTC digits as local time.
+- The Telegram bot's `/events` lists competitions from the club's day.
+- Moving the club's time zone east across midnight before a reminder's send time no
+  longer loses that day's reminders: they are sent right after the change, once.
+  Upgrade: migration `notifications_0004` adds `reminder_rule.scanned_on`.
+- A Telegram post scheduled inside the hour the clocks repeat in autumn, after its first
+  occurrence has passed, waits for the second instead of going out at once.
 - On SQLite, what a request wrote inside a savepoint as its first write was committed at
   once, behind the request's own commit or rollback: restoring from the trash, the rows
   of an exchange import, the first plan of a week, the "watched" mark of a lesson, the

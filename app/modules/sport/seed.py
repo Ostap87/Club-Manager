@@ -54,7 +54,8 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     athletes = db.scalars(
         select(Athlete).where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None))
     ).all()
-    year = date.today().year
+    today = ctx.today()
+    year = today.year
     members = _members(db, ctx)
     for a in athletes:
         if a.id in members or rng.random() < 0.4:
@@ -72,9 +73,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                 season=year,
                 member_number=f"DEMO-{rng.randint(1000, 9999)}",
                 fee_paid=paid,
-                fee_paid_on=date(year, rng.randint(1, max(1, date.today().month)), 1)
-                if paid
-                else None,
+                fee_paid_on=date(year, rng.randint(1, max(1, today.month)), 1) if paid else None,
                 fee_amount=Decimal(rng.choice([500, 800, 1000])) if paid else None,
             )
         )

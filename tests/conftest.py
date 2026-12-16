@@ -3,10 +3,12 @@ seeded club/admin/coach users and logged-in HTTP clients."""
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -14,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core import migrate
+from app.core import clock, migrate, timezones
 from app.core.audit.service import bind_actor
 from app.core.auth.passwords import hash_password
 from app.core.config import DEFAULT_MODULES, Settings
@@ -26,6 +28,74 @@ TEST_MODULES = [*DEFAULT_MODULES, "tests.support.sample_module"]
 ADMIN_PASSWORD = "Admin-Pass-2026!"
 COACH_PASSWORD = "Coach-Pass-2026!"
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+
+
+# ---- the clock of the tests ---------------------------------------------------------------
+#
+# The club's clock (``app.core.clock``) stands still for the whole run, at the moment the
+# run began, so a run that crosses midnight still has one "today" from the first test to
+# the last. ``SCM_TEST_NOW`` sets that moment on purpose (an ISO moment, UTC when it has
+# no offset: ``SCM_TEST_NOW=2026-12-16T23:58:00``), to run the suite at another time of
+# day, or on a day that is not the machine's.
+#
+# A test takes "today" from ``club_day()``, never from ``date.today()`` (the machine's
+# day; ``tests/unit/test_clock_rule.py`` refuses it), and one that needs a certain moment
+# replaces ``clock._utcnow`` itself for its own duration.
+#
+# Stored moments (``app.core.db.utcnow()``: ``created_at``, expiry of tokens) are not
+# held: they are the real clock. So the day of a stored moment is not ``club_day()``; a
+# test that looks at one works it out from the moment itself, or sets the moment.
+
+TEST_NOW_ENV = "SCM_TEST_NOW"
+
+
+def _session_moment() -> datetime:
+    raw = os.environ.get(TEST_NOW_ENV, "").strip()
+    if not raw:
+        return datetime.now(UTC)
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        raise pytest.UsageError(
+            f"{TEST_NOW_ENV}={raw!r} is not an ISO moment (2026-12-16T23:58:00)"
+        ) from None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone(UTC)
+
+
+SESSION_MOMENT = _session_moment()
+
+
+def club_now() -> datetime:
+    """The wall clock of the test club for the whole run. The club of the tests did not
+    choose a zone, so it is the installation's."""
+    return SESSION_MOMENT.astimezone(timezones.installation_zone())
+
+
+def club_day() -> date:
+    """Which day it is in the test club for the whole run: what a test builds its dates
+    from. The same at collection time (``TODAY = club_day()`` at the top of a file) and
+    in the last test, also when midnight has passed in between."""
+    return club_now().date()
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, exitstatus: int) -> None:
+    """Say which moment the run was held at when it matters: the run failed, or the
+    moment was set on purpose."""
+    chosen = bool(os.environ.get(TEST_NOW_ENV, "").strip())
+    if exitstatus or chosen:
+        how = (
+            f"set by {TEST_NOW_ENV}" if chosen else f"the start of the run; {TEST_NOW_ENV} sets it"
+        )
+        terminalreporter.write_line(
+            f"club clock of the tests: held at {SESSION_MOMENT.isoformat(timespec='seconds')}, "
+            f"{club_day().isoformat()} in the club ({how})"
+        )
+
+
+@pytest.fixture(autouse=True)
+def session_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test begins with the club's clock at the moment of the run."""
+    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT)
 
 
 def make_settings(data_dir: Path, **overrides: object) -> Settings:
