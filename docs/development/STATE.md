@@ -214,9 +214,9 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.STY0b | Styles, stage 0 in the module templates: raw white / black classes and hex colours onto tokens, no visible change; in groups of modules | planned | | | | after S2.T1 (with S2.STY0a), before S2.AP0, S2.F, S2.X |
 | S2.STY0c | Styles, stage 0 in the core templates (layout, home, sign-in, setup, admin) and the strict raw-colour check | planned | | | | after S2.A, S2.C, S2.D |
 | S2.STY1 | Styles, stage 1: club option «Стиль інтерфейсу», personal choice of staff, the cabinet always in the club's style, `data-style` on the first paint, `classic` only | planned | | | | after S2.STY0c and S2.A |
-| S2.STY2a | Style «Мінімал» (light and dark) | planned | | | | after S2.STY1 |
+| S2.STY2a | Style «Мінімал» (light and dark; dark primary button `#0066CC`, see `ui-styles.md` decision 8) | planned | | | | after S2.STY1 |
 | S2.STY2b | Style «Діловий» (light and dark, the band at the top) | planned | | | | after S2.STY1 |
-| S2.STY2c | Style «Контрастний» (light and dark, dark bars, Roboto, uppercase buttons) | planned | | | | after S2.STY1 |
+| S2.STY2c | Style «Контрастний» (light and dark, dark bars, Roboto, uppercase buttons; light success badge `#197A5B`, decision 8) | planned | | | | after S2.STY1 |
 | S2.STY3 | Styles: docs, the manual part about «Стиль інтерфейсу», screenshots of each style in the PR | planned | | | | with S2.E |
 | S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
 
@@ -230,6 +230,9 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 17:40: two colour pairs of the styles brief fixed before implementation, from
+  the owner's contrast check: dark «Мінімал» primary button `#0066CC` (was `#0A84FF`, 3.65:1),
+  light «Контрастний» success badge `#197A5B` (was `#1F8F6C`, 4.04:1).
 - 16.12.2026, 16:10: the settings specification is accepted (`design/settings.md`): five
   groups of settings pages, «Діє на: …» on every page, functions per audience, the change log
   for the head administrator only and without medical values. Tasks S2.S0…S2.SF replace S2.S.
