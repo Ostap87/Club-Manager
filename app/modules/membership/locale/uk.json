@@ -251,5 +251,6 @@
   "membership.trash.membership": "Абонемент",
   "membership.trash.payment": "Оплата абонемента",
   "membership.trash.freeze": "Заморожування абонемента",
-  "membership.trash.plan": "Тариф абонемента"
+  "membership.trash.plan": "Тариф абонемента",
+  "membership.summary": "{plan} · до {date}"
 }

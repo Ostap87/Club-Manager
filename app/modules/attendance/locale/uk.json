@@ -108,5 +108,6 @@
   "attendance.portal.present": "Тренувань за {months} місяці",
   "attendance.portal.rate": "Відвідано",
   "attendance.portal.last": "Останнє тренування",
-  "attendance.trash.session": "Тренування"
+  "attendance.trash.session": "Тренування",
+  "attendance.summary": "Відвідано тренувань: {n} · {pct}% · останнє відвідування {date}"
 }

@@ -25,6 +25,8 @@ from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHand
 from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
 from app.modules.athletes.invite import MEMBER_CLUBS
+from app.modules.athletes.list_routes import web as web_list
+from app.modules.athletes.profile_routes import web as web_profile
 from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
@@ -50,7 +52,9 @@ web_router.include_router(web_sharing)
 web_router.include_router(web_import)  # before /athletes/{id}: owns /athletes/import
 web_router.include_router(web_sheet)  # before /athletes/{id}: owns /athletes/sheets
 web_router.include_router(web_basket)  # before /athletes/{id}: owns /athletes/csv
-web_router.include_router(web)
+web_router.include_router(web_list)  # before /athletes/{id}: owns /athletes/export.csv
+web_router.include_router(web)  # before /athletes/{id}: owns /athletes/new
+web_router.include_router(web_profile)
 
 module = ModuleSpec(
     tours=list(TOURS),

@@ -554,7 +554,8 @@ texts, a default the option itself accepts, unique keys.
 ## Profile tab and dashboard default
 
 `ProfileSection(..., tab="health")` puts the section on one of the tabs of the athlete
-profile: `overview` (default), `sport`, `health`, `payments`, `contact`, `history`.
+profile: `overview` (default), `training`, `health`, `sport`, `competitions`, `contact`,
+`history`. `payments`, the old key of `training`, is still accepted.
 
 `ModuleSpec.home_actions` and `ModuleSpec.home_facts` put a module on the top of the home
 page ("Сьогодні"): a `HomeAction` is a shortcut shown to users whose level on its

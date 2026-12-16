@@ -72,5 +72,6 @@
   "insurance.page.empty_hint": "Страховий поліс додається в профілі спортсмена, на вкладці «Здоров'я й документи».",
   "insurance.portal.title": "Страхування",
   "insurance.portal.until": "до {date}",
-  "insurance.trash.policy": "Страховий поліс"
+  "insurance.trash.policy": "Страховий поліс",
+  "insurance.summary": "{provider} · {period}"
 }

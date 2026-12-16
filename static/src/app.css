@@ -971,6 +971,8 @@
 @import "./search.css";
 @import "./brand.css";
 @import "./home.css";
+@import "./athletes-list.css";
+@import "./profile.css";
 
 @media print {
   .sidebar, header, .skip-link, [data-no-print] { display: none !important; }

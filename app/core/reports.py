@@ -76,6 +76,9 @@ class ReportFilter:
     group: str = "report.group.general"
     unit: str | None = None  # e.g. "kg" for range filters
     order: int = 100
+    # Also offered in the filters of the dataset's own list page (e.g. the athlete list),
+    # not only in the report builder.
+    list_filter: bool = False
 
 
 @dataclass(frozen=True)
