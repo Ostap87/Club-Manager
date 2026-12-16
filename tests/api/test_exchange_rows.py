@@ -11,6 +11,8 @@ import logging
 import re
 import sqlite3
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -72,10 +74,12 @@ def _body(prev: dict[str, Any], target: str | None, action: str = "create") -> d
 class Trouble:
     """Makes the handler that writes the athlete misbehave on chosen rows, after it has
     done its work: ``at[2] = RuntimeError(...)`` raises on the second row, ``at[2] =
-    Applied("error")`` refuses it. ``written`` lists the athlete each row wrote."""
+    Applied("error")`` refuses it, ``at[2] = function`` calls the function there (the
+    row is written, its transaction still open). ``written`` lists the athlete each
+    row wrote."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.at: dict[int, Exception | Applied] = {}
+        self.at: dict[int, Exception | Applied | Callable[[], None]] = {}
         self.written: list[str | None] = []
         handlers = ExchangeService.handlers
         trouble = self
@@ -90,6 +94,9 @@ class Trouble:
                 what = trouble.at.get(len(trouble.written))
                 if isinstance(what, Exception):
                     raise what  # ...and then something breaks
+                if callable(what):
+                    what()
+                    return result
                 return what or result
 
             return [replace(h, apply=apply) if h is core else h for h in found]
@@ -513,6 +520,8 @@ def test_a_stopped_import_on_the_page_shows_what_is_done_and_goes_on(
                 third: "choice:new",
             }
             assert f'value="{prev["token"]}"' in r.text
+            # The button goes off with the first click (Alpine, on the form's submit).
+            assert '@submit="sent = true"' in r.text and ':disabled="sent"' in r.text
         assert _count(Athlete) == 1 and _count(PendingUpload) == 1
 
         # "Імпортувати" once more: even a form that still asks to create the first row
@@ -746,4 +755,188 @@ def test_an_import_that_cannot_be_recorded_keeps_the_package_too(
         assert _count(Athlete) == 2 and _count(PendingUpload) == 0
         assert _values(ImportRecord.counts) == [whole]
         assert b.post(COMMIT, json=_body(prev, target)).status_code == 422  # used up now
+        session.rollback()
+
+
+# ---- the same package in two requests at once ------------------------------------------------
+
+
+def _at_once(
+    monkeypatch: pytest.MonkeyPatch,
+    trouble: Trouble,
+    send: Callable[[], Any],
+    second_row: str,
+) -> tuple[Any, Any]:
+    """The same import sent twice (a second click, a retry sent too early). The first
+    request is held inside its second row: the row is written, its transaction is open.
+    The second request is started and comes to that row too; then the first is let go.
+    Both answers."""
+    held, let_go, the_other_is_there = threading.Event(), threading.Event(), threading.Event()
+
+    def hold() -> None:
+        held.set()
+        assert let_go.wait(30)
+
+    trouble.at[2] = hold
+    import_row = ExchangeService._import_row
+    came: list[str] = []
+
+    def watched(self: ExchangeService, *args: Any) -> str:
+        came.append(args[1]["source_id"])
+        if came.count(second_row) == 2:
+            the_other_is_there.set()
+        return import_row(self, *args)
+
+    monkeypatch.setattr(ExchangeService, "_import_row", watched)
+    answers: dict[str, Any] = {}
+    first = threading.Thread(target=lambda: answers.update(first=send()))
+    second = threading.Thread(target=lambda: answers.update(second=send()))
+    first.start()
+    try:
+        assert held.wait(30)
+        second.start()
+        assert the_other_is_there.wait(30)
+        time.sleep(0.2)  # ...and on to the write lock, where it has to wait
+    finally:
+        let_go.set()
+        first.join(60)
+        if second.ident is not None:
+            second.join(60)
+    return answers["first"], answers["second"]
+
+
+def test_the_same_import_sent_twice_at_once_stores_each_row_once(
+    admin_client: TestClient,
+    tmp_path: Path,
+    template_db: Path,
+    trouble: Trouble,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each row's block asks the package itself, under the write lock, whether the row
+    is stored: the two requests share the rows between them. One of them records the
+    import, and both answer with the counts of the package."""
+    data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Branch")
+        prev = _preview(b, data)
+        body = _body(prev, target)
+        first, second = _at_once(
+            monkeypatch, trouble, lambda: b.post(COMMIT, json=body), prev["rows"][1]["source_id"]
+        )
+        assert (first.status_code, second.status_code) == (200, 200), (first.text, second.text)
+        assert first.json() == WHOLE and second.json() == WHOLE
+        assert len(trouble.written) == 3  # no row was written twice, not even to be given up
+        assert _values(Athlete.last_name) == sorted(LASTS)
+        assert _count(ExchangeLink) == 3 and _count(MedicalCertificate) == 3
+        assert _values(ImportRecord.counts) == [WHOLE] and _count(PendingUpload) == 0
+        assert _count(AuditLog, AuditLog.action == "import") == 1
+        session.rollback()
+
+
+def test_a_double_click_on_the_page_proposes_each_row_once(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    trouble: Trouble,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A coach who may only propose presses the button twice: a proposed row leaves no
+    athlete and no link, and still there is one change request and one notice per row,
+    one import record, and two pages with the result (not an error for the second)."""
+    mine = _club(admin_client, "Mine", [seed.coach.id])
+    ids = []
+    for last in LASTS:
+        r = admin_client.post(
+            "/api/v1/athletes", json={**ADULT, "last_name": last, "member_club": mine}
+        )
+        ids.append(r.json()["id"])
+    data = _export(
+        admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
+    )
+    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.commit()
+    set_level(admin_client, seed, "exchange", "write")
+    set_level(admin_client, seed, "athlete.core", "propose")
+    prev = _preview(coach_client, data, "")
+    form = _page_form(prev, mine, columns=[])
+    first, second = _at_once(
+        monkeypatch,
+        trouble,
+        lambda: coach_client.post("/exchange/import/commit", data=form),
+        prev["rows"][1]["source_id"],
+    )
+    for answer in (first, second):
+        assert answer.status_code == 200 and 'data-count="proposed">3<' in answer.text
+    assert len(trouble.written) == 3
+    waiting = (
+        ChangeRequest.status == ChangeStatus.PENDING.value,
+        ChangeRequest.requested_by == seed.coach.id,
+    )
+    told = (Delivery.kind == delivery.CHANGE_KIND, Delivery.recipient_user_id == seed.admin.id)
+    assert _count(ChangeRequest, *waiting) == 3 and _count(Delivery, *told) == 3
+    assert _values(ImportRecord.counts) == [{**WHOLE, "created": 0, "proposed": 3}]
+
+
+def test_an_import_that_stops_while_another_request_finishes_it_answers_with_the_whole(
+    admin_client: TestClient,
+    tmp_path: Path,
+    template_db: Path,
+    trouble: Trouble,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One request gives up at a busy database; before it has recorded that, the other
+    one has gone through the rest and finished the import. Nothing is left to go on
+    with: the first answers with the result too, and the record stays that of the whole
+    import (it is not written over with "stopped at the second row")."""
+    data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Branch")
+        prev = _preview(b, data)
+        body = _body(prev, target)
+        record_stopped = ExchangeService._record_stopped
+        others: list[Any] = []
+
+        def the_other_one_first(self: ExchangeService, *args: Any) -> Any:
+            trouble.at = {}
+            others.append(b.post(COMMIT, json=body))  # the same request, sent again
+            return record_stopped(self, *args)
+
+        monkeypatch.setattr(ExchangeService, "_record_stopped", the_other_one_first)
+        trouble.at[2] = _locked()
+        r = b.post(COMMIT, json=body)
+        assert others[0].status_code == 200 and others[0].json() == WHOLE, others[0].text
+        assert r.status_code == 200 and r.json() == WHOLE, r.text
+        assert _values(Athlete.last_name) == sorted(LASTS)
+        assert _values(ImportRecord.counts) == [WHOLE] and _count(PendingUpload) == 0
+        (summary,) = _values(AuditLog.summary, AuditLog.action == "import")
+        assert "stopped" not in summary
+        session.rollback()
+
+
+def test_a_package_that_is_gone_in_the_middle_ends_the_import(
+    admin_client: TestClient, tmp_path: Path, template_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parked package disappears under a running import and nobody finished it (its
+    hour ran out and another upload cleared it): the rows cannot be told apart any more,
+    so the import ends there with "upload it again". What is stored stays."""
+    data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Branch")
+        prev = _preview(b, data)
+        apply_row = ExchangeService._apply_row
+        tried: list[str] = []
+
+        def cleared_before_the_second_row(self: ExchangeService, *args: Any) -> str:
+            tried.append(args[1]["source_id"])
+            if len(tried) == 2:
+                other = sqlite3.connect(str(get_db().engine.url.database), isolation_level=None)
+                other.execute("DELETE FROM exchange_upload")
+                other.close()
+            return apply_row(self, *args)
+
+        monkeypatch.setattr(ExchangeService, "_apply_row", cleared_before_the_second_row)
+        r = b.post(COMMIT, json=_body(prev, target))
+        assert r.status_code == 422 and r.json()["code"] == "exchange.error.upload_expired"
+        assert len(tried) == 2 and _count(Athlete) == 1 and _count(ImportRecord) == 0
         session.rollback()

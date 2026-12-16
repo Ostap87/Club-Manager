@@ -27,7 +27,7 @@
 
 {% elif preview %}
 {% set m = preview.manifest %}
-<form method="post" action="/exchange/import/commit" class="grid gap-6">
+<form method="post" action="/exchange/import/commit" class="grid gap-6" x-data="{ sent: false }" @submit="sent = true">
   {{ csrf() }}
   <input type="hidden" name="token" value="{{ preview.token }}">
   <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="x-src">
@@ -125,7 +125,7 @@
   </section>
 
   <div class="flex flex-wrap gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("upload", "size-4") }}{{ _("exchange.import.commit") }}</button>
+    <button class="btn btn-primary" type="submit" :disabled="sent">{{ icon("upload", "size-4") }}{{ _("exchange.import.commit") }}</button>
     <a class="btn btn-ghost" href="/exchange/import?new=1">{{ _("exchange.import.cancel") }}</a>
   </div>
 </form>

@@ -3,8 +3,9 @@
 An import is committed row by row and may stop half way (the database is busy, the
 process is killed). The parked package remembers which of its rows went through and
 with what outcome, written in the row's own transaction, so that the same import can be
-started again without importing a row twice; and the import record an attempt wrote, so
-that the next attempt completes it instead of adding a second one.
+started again, or sent twice at once, without importing a row twice. The import record
+names its package, so that there is one record per package: the next attempt completes
+it, and of two requests that finish the same import only one writes it.
 
 Revision ID: exchange_0002
 Revises: exchange_0001
@@ -28,9 +29,12 @@ def upgrade() -> None:
         "exchange_upload",
         sa.Column("done", sa.JSON(), nullable=False, server_default="{}"),
     )
-    op.add_column("exchange_upload", sa.Column("import_id", sa.String(length=26), nullable=True))
+    # Imports recorded before this have no package to name.
+    op.add_column("exchange_import", sa.Column("upload_id", sa.String(length=64), nullable=True))
+    op.create_index("ux_exchange_import_upload", "exchange_import", ["upload_id"], unique=True)
 
 
 def downgrade() -> None:
-    op.drop_column("exchange_upload", "import_id")
+    op.drop_index("ux_exchange_import_upload", table_name="exchange_import")
+    op.drop_column("exchange_import", "upload_id")
     op.drop_column("exchange_upload", "done")

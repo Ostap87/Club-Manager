@@ -116,6 +116,13 @@ never written to the audit log or the application log.
        transaction of its own; if the database still cannot be written at that moment,
        the application log says so and the record comes with the next attempt), the
        attempt that finishes completes it.
+     - **The same import sent twice at once** (a second click on **Імпортувати**; the
+       request sent again while the first still runs) does not import a row twice
+       either: the transaction of each row takes the write lock first and then asks
+       the parked package itself whether the row is stored, so each row is stored by
+       one of the two requests. One of them records the import and removes the package;
+       both answer with the counts of the package. On the page the button is switched
+       off by the first click.
      - **The same file uploaded anew** is another package with another token and
        nothing noted on it: the athletes created before are found by their links and
        offered as *update* (which changes nothing when the values are the same); a row
