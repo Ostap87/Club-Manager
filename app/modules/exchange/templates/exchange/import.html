@@ -9,6 +9,7 @@
 {% set errors = errors or {} %}
 
 {% if error %}<div class="alert alert-danger mb-4" role="alert" data-error="{{ error }}">{{ icon("alert") }}<p>{{ _(error) }}</p></div>{% endif %}
+{% if stopped is defined %}<div class="alert alert-danger mb-4" role="alert" data-import-stopped="{{ stopped }}">{{ icon("alert") }}<p>{{ _("exchange.import.stopped", n=stopped) }}</p></div>{% endif %}
 
 {% if not can_import %}
 <div class="alert">{{ icon("info") }}<p>{{ _("exchange.import.no_permission") }}</p></div>

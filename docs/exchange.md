@@ -73,8 +73,33 @@ never written to the audit log or the application log.
    and skipped.
 3. Choose the member club for new athletes, the fields to update on existing athletes
    (new athletes get every field the user may write), and the action per row.
-4. **Імпортувати**. Each row is applied in its own savepoint: a failing row does not
-   undo the others. The result shows created / updated / proposed / skipped / errors.
+4. **Імпортувати**. The import is stored row by row: each row is written and committed
+   on its own, so a row that fails does not undo the others, and other users and the
+   background jobs can write between the rows of a long import. The result shows
+   created / updated / proposed / skipped / errors.
+   - A row counts under **errors** when it is refused (the athlete of a *create* does
+     not validate; an *update* whose athlete is no longer there, or of which no data
+     group could be written and one was refused) or when writing it fails unexpectedly.
+     A refused *create* and a row that failed unexpectedly leave nothing behind:
+     neither records nor the photo and scans the row had stored. An unexpected failure
+     is written to the application log with the row's id in the package and the
+     traceback, without the values of the row. The import goes on with the next row.
+   - What follows a change happens per row, once the row is stored: the administrators
+     are told about a proposed change, a photo or scan that the row replaced is removed.
+   - The import is recorded (the list in the admin tab and the audit log) once, at the
+     end, with the counts. Then the parked package is removed.
+   - **A stopped import.** When the database cannot be written at all (it stays locked
+     longer than the wait of 5 seconds, or the connection is gone), trying the rest
+     would fail the same way, so the import stops at that row: "Імпорт зупинено…" with
+     the number of athletes already imported (HTTP 503; the API answers
+     `{"detail", "code": "exchange.import.stopped", "counts"}`). The rows before it are
+     stored and the import is recorded with its counts so far, the row it stopped at
+     under errors (in a transaction of its own; if the database still cannot be written
+     at that moment, the record is missing and the application log says so). The
+     package stays parked (until its hour is over) and the page shows its preview
+     again, so the import can be repeated at once: the athletes that went through are
+     found by their links and offered as *update* (which changes nothing when the
+     values are the same), the rest as *create*.
 
 Re-importing an updated package from the same installation updates the same athletes
 (link table `exchange_link`), even after they were renamed. An unchanged value is not

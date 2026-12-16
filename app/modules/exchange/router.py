@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
@@ -18,6 +19,7 @@ from app.modules.exchange.package import PackageError
 from app.modules.exchange.service import (
     RESOURCE,
     ExchangeService,
+    ImportStopped,
     Preview,
     installation,
 )
@@ -166,6 +168,9 @@ def preset_delete(
 # ---- web: import ------------------------------------------------------------------------------
 
 
+STOPPED = "exchange.import.stopped"  # the message of an import that could not go on
+
+
 def _import_page(page: Page, svc: ExchangeService, **ctx: Any) -> Response:
     status_code = ctx.pop("status_code", 200)
     return page.render(
@@ -255,6 +260,15 @@ async def import_commit(
     except ValidationFailed as e:
         preview: Preview = svc.preview(token)
         return _import_page(page, svc, preview=preview, errors=e.errors, status_code=422)
+    except ImportStopped as e:
+        # The database was busy or gone. What was imported is stored and recorded; the
+        # package is kept, so the same page offers the import again (the rows that went
+        # through are found by their links and offered as updates).
+        try:
+            again: Preview | None = svc.preview(token)
+        except (PackageError, SQLAlchemyError):  # still not there: the message alone
+            again = None
+        return _import_page(page, svc, preview=again, stopped=e.imported, status_code=503)
     return _import_page(page, svc, result=counts)
 
 
@@ -580,7 +594,7 @@ async def api_import_preview(
         return _err(settings, e.key)
 
 
-@api.post("/import/commit", response_model=CountsOut, responses={422: {}})
+@api.post("/import/commit", response_model=CountsOut, responses={422: {}, 503: {}})
 def api_import_commit(
     body: CommitIn,
     db: DbSession,
@@ -596,6 +610,11 @@ def api_import_commit(
         return _err(settings, e.key)
     except ValidationFailed as e:
         return JSONResponse({"detail": "invalid", "errors": e.errors}, status_code=422)
+    except ImportStopped as e:
+        # 503: try again later with the same token, the package is kept.
+        text = get_translator(settings.default_locale).gettext(STOPPED, n=e.imported)
+        answer = {"detail": text, "code": STOPPED, "counts": e.counts}
+        return JSONResponse(answer, status_code=503)
     return CountsOut(**counts)
 
 

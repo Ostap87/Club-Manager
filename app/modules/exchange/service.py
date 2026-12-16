@@ -7,7 +7,9 @@ reference values for every selected column, and raw values from the module handl
 
 Import: the uploaded package is validated (``package.read``) and parked server-side
 under a token for preview. Commit applies the chosen rows through the module handlers,
-so RBAC and the propose flow are exactly those of the regular forms.
+so RBAC and the propose flow are exactly those of the regular forms. Each row is written
+in a savepoint and committed on its own: a row that fails is counted and does not undo
+or stop the others, and the write lock of the database is free between the rows.
 """
 
 from __future__ import annotations
@@ -15,10 +17,12 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import logging
 import secrets
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -27,12 +31,18 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import delete, select
+from sqlalchemy.exc import (
+    InterfaceError,
+    OperationalError,
+    PendingRollbackError,
+    StatementError,
+)
 from sqlalchemy.orm import Session
 
-from app.core.audit.service import record
+from app.core.audit.service import actor_for, bind_actor, record
 from app.core.config import Settings
 from app.core.context import ClubContext
-from app.core.db import savepoint, utcnow
+from app.core.db import after_commit, after_rollback, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import Club
@@ -65,10 +75,74 @@ from app.modules.exchange.models import (
 )
 from app.modules.exchange.settings import ExchangeSettings
 
+log = logging.getLogger(__name__)
+
 RESOURCE = "exchange"
 APP_VERSION = "1.0"
 PENDING_MINUTES = 60
 ACTIONS = ("create", "update", "skip")
+# A row that fails with one of these did not fail by its own data: the database is busy
+# or gone, or the session can no longer be used. The rows after it would fail the same
+# way (each after the full wait for the lock), so the import stops.
+SESSION_ERRORS = (OperationalError, InterfaceError, PendingRollbackError)
+
+
+class ImportStopped(Exception):
+    """The import could not go on: the database or the session failed, not a row. What
+    was imported before is committed and recorded (``counts``); the uploaded package is
+    kept, so the same import can be started again."""
+
+    def __init__(self, counts: dict[str, int]) -> None:
+        super().__init__(counts)
+        self.counts = counts
+
+    @property
+    def imported(self) -> int:
+        return self.counts["created"] + self.counts["updated"] + self.counts["proposed"]
+
+
+class _SessionUnusable(Exception):
+    """From a row to the import: stop, the cause is not the row."""
+
+
+def _without_values(e: Exception) -> tuple[type[BaseException], BaseException, Any]:
+    """What to log of a row's failure. An error of a statement, as SQLAlchemy words it,
+    quotes the statement with the values bound into it: the person's data. The error
+    underneath (the driver's, as a rule) says what went wrong without them; the
+    traceback is the same."""
+    cause = e.orig if isinstance(e, StatementError) and e.orig is not None else e
+    return type(cause), cause, e.__traceback__
+
+
+def _row_id(entry: Mapping[str, Any]) -> str:
+    """The row's id in the package, for the log. It is an id of the other installation
+    (26 letters and digits); a package that puts something else there gets it cut and
+    cleaned, so the log line stays one line and carries no text of the sender's."""
+    raw = str(entry.get("source_id") or "")[:26]
+    return "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "?" for c in raw)
+
+
+class RowStorage(Storage):
+    """The storage as a row of an import sees it: a file the row writes is removed again
+    when the row is rolled back (its savepoint or its transaction), so a row that fails
+    leaves no file without a record. Everything else goes straight through."""
+
+    def __init__(self, inner: Storage, session: Session) -> None:
+        self.inner = inner
+        self.session = session
+
+    def put(self, key: str, data: bytes) -> None:
+        self.inner.put(key, data)
+        after_rollback(self.session, partial(self.inner.delete, key))
+
+    def get(self, key: str) -> bytes | None:
+        return self.inner.get(key)
+
+    def delete(self, key: str) -> None:
+        self.inner.delete(key)
+
+    def exists(self, key: str) -> bool:
+        return self.inner.exists(key)
 
 
 def _aware(dt: datetime) -> datetime:
@@ -469,10 +543,17 @@ class ExchangeService:
         """How much a package may hold once unpacked: four times the largest upload."""
         return self.xsettings.max_package_mb * 1024 * 1024 * 4
 
-    def discard(self, row: PendingUpload) -> None:
-        with contextlib.suppress(OSError):
-            (self._pending_dir() / row.id).unlink(missing_ok=True)
-        self.session.execute(delete(PendingUpload).where(PendingUpload.id == row.id))
+    def discard(self, upload_id: str) -> None:
+        """The upload is used up; its file goes once that is committed (a caller that
+        fails to commit still has the package)."""
+        path = self._pending_dir() / upload_id
+
+        def remove() -> None:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+
+        self.session.execute(delete(PendingUpload).where(PendingUpload.id == upload_id))
+        after_commit(self.session, remove)
 
     # ---- preview ------------------------------------------------------------------------
 
@@ -584,54 +665,135 @@ class ExchangeService:
             raise ValidationFailed({"target_member_club_id": "exchange.error.target_club"})
         cols = set(columns)
         with_files = "files" in cols
-        source = str(package.manifest.get("source_installation", {}).get("id") or "")
+        manifest = package.manifest
+        source = str(manifest.get("source_installation", {}).get("id") or "")
         visible = {a.id: a for a in self.visible_athletes()}
         enabled = [h for h in self.handlers()]
-        xc = self.xc(target_member_club_id)
+        # Files a row writes go with the row when it is rolled back.
+        xc = replace(self.xc(target_member_club_id), storage=RowStorage(self.storage, self.session))
+        # What the end needs to know about the upload, read before any row can fail: a
+        # rollback expires ``upload``, and a session beyond use could not read it again.
+        upload_id = upload.id
+        about = {
+            "source_installation_id": source[:26],
+            "source_name": str(manifest.get("source_installation", {}).get("name") or "")[:200],
+            "exporter_name": str(manifest.get("exporter") or "")[:200] or None,
+            "file_name": upload.file_name,
+            "encrypted": upload.encrypted,
+        }
         counts = {"created": 0, "updated": 0, "proposed": 0, "skipped": 0, "errors": 0}
-        for entry in package.athletes:
-            src = str(entry.get("source_id") or "")
-            action = actions.get(src, "skip")
-            if action not in ACTIONS or action == "skip":
-                counts["skipped"] += 1
-                continue
-            match, _how = self._match(source, entry, visible)
-            if action == "update" and match is None:
-                counts["errors"] += 1
-                continue
-            outcome = self._apply_row(
-                xc,
-                entry,
-                package,
-                enabled,
-                cols,
-                with_files,
-                None if action == "create" else match,
-                source,
+        try:
+            for entry in package.athletes:
+                action = actions.get(str(entry.get("source_id") or ""), "skip")
+                if action not in ACTIONS or action == "skip":
+                    counts["skipped"] += 1
+                    continue
+                row = (xc, entry, package, enabled, cols, with_files, source)
+                try:
+                    counts[self._import_row(*row, action, visible)] += 1
+                except _SessionUnusable:
+                    counts["errors"] += 1  # the row that met it
+                    raise
+            self._finish(upload_id, about, counts)
+        except _SessionUnusable as stop:
+            self._record_stopped(about, counts)
+            raise ImportStopped(counts) from stop.__cause__
+        return counts
+
+    def _finish(self, upload_id: str, about: Mapping[str, Any], counts: dict[str, int]) -> None:
+        """The upload is used up and the import is recorded, in one transaction."""
+        try:
+            self.discard(upload_id)
+            self._record(self.session, about, counts)
+            self.session.commit()
+        except SESSION_ERRORS as e:
+            log.error(
+                "Exchange import: the import could not be recorded", exc_info=_without_values(e)
             )
-            counts[outcome] += 1
-        self.discard(upload)
-        manifest = package.manifest
-        self.session.add(
-            ImportRecord(
-                club_id=self.ctx.club_id,
-                source_installation_id=source[:26],
-                source_name=str(manifest.get("source_installation", {}).get("name") or "")[:200],
-                exporter_name=str(manifest.get("exporter") or "")[:200] or None,
-                file_name=upload.file_name,
-                encrypted=upload.encrypted,
-                counts=counts,
-            )
-        )
+            self._give_up()
+            raise _SessionUnusable() from e
+
+    def _give_up(self) -> bool:
+        """Roll the session back: the transaction ends and the write lock is free. True
+        when that worked. When even the rollback fails, the connection is dropped, so
+        that it does not go on holding the lock against the record of the import (and
+        the session gets a new one when it is used again)."""
+        try:
+            self.session.rollback()
+            return True
+        except Exception:
+            log.exception("Exchange import: the session cannot be rolled back")
+            with contextlib.suppress(Exception):
+                self.session.invalidate()
+            return False
+
+    def _record(self, session: Session, about: Mapping[str, Any], counts: dict[str, int]) -> None:
+        """The import in the list of imports and in the audit log; the caller commits."""
+        session.add(ImportRecord(club_id=self.ctx.club_id, counts=dict(counts), **about))
         record(
-            self.session,
+            session,
             "import",
             "exchange",
             None,
             summary=" ".join(f"{k}={v}" for k, v in counts.items()),
         )
-        self.session.commit()
-        return counts
+
+    def _record_stopped(self, about: Mapping[str, Any], counts: dict[str, int]) -> None:
+        """An import that stopped half way is recorded too, with what it did import: in
+        a session of its own, the import's session may be beyond use."""
+        try:
+            with Session(self.session.get_bind()) as fresh:
+                bind_actor(fresh, actor_for(self.session))
+                self._record(fresh, about, counts)
+                fresh.commit()
+        except Exception:
+            log.exception("Exchange import: the stopped import could not be recorded")
+
+    def _import_row(
+        self,
+        xc: ExchangeContext,
+        entry: Mapping[str, Any],
+        package: pkg.Package,
+        handlers: list[FieldHandler],
+        cols: set[str],
+        with_files: bool,
+        source: str,
+        action: str,
+        visible: Mapping[str, Athlete],
+    ) -> str:
+        """One row, committed on its own; returns the count it goes under. On purpose:
+        the write lock of the database is free between rows, so other requests and the
+        jobs are not shut out for the length of an import, and what follows a commit
+        (events to subscribers, removing replaced files) happens when the row is really
+        stored.
+
+        A row that raises gives up what it wrote (its savepoint; the files it stored go
+        with it), is logged with the traceback and counts as an error; the import goes
+        on with the next row. When it is the database or the session that failed
+        (``SESSION_ERRORS``: also what the row after a broken one meets when the session
+        is left waiting for a rollback; or the rollback itself raises), the import
+        stops, with the row counted as an error."""
+        try:
+            athlete = None
+            if action == "update":
+                athlete, _how = self._match(source, entry, visible)
+                if athlete is None:
+                    return "errors"
+            outcome = self._apply_row(
+                xc, entry, package, handlers, cols, with_files, athlete, source
+            )
+            self.session.commit()
+            return outcome
+        except Exception as e:
+            log.error(
+                "Exchange import: the row %s failed",
+                _row_id(entry),  # the id in the package: no name, no value
+                exc_info=_without_values(e),
+            )
+            # Ends the row's transaction, so the lock is free again.
+            if not self._give_up() or isinstance(e, SESSION_ERRORS):
+                raise _SessionUnusable() from e
+            return "errors"
 
     def _apply_row(
         self,
@@ -648,9 +810,9 @@ class ExchangeService:
         file_refs = entry.get("files") or {}
         created = athlete is None
         outcomes: list[str] = []
-        # The row in a savepoint of the import's transaction: a row that fails gives up
-        # its own writes only, and nothing is committed before the whole import is. An
-        # exception rolls the row back and goes on to the caller.
+        # The row in a savepoint: a row the handler refuses gives up its own writes
+        # (``nested.rollback()``), an exception rolls them back and goes on to
+        # ``_import_row``, which commits the row or counts the error.
         with savepoint(self.session) as nested:
             for h in handlers:
                 if h.key not in data and h.key not in file_refs:

@@ -625,7 +625,10 @@ medical and insurance data and scans) and download a `.gce` package. The receivi
 uploads it, sees new athletes, possible duplicates (earlier import of the same athlete,
 or name + birth date) with a field-by-field diff, picks create / update / skip per row
 and the member club for new athletes, and imports through the normal permissions
-(`write` applies, `propose` creates change requests). Permission `exchange`: read = see
+(`write` applies, `propose` creates change requests). The import is stored row by row:
+a row that fails is counted as an error and does not undo or stop the others, and an
+import that the database interrupts keeps what it stored and can be repeated with the
+same package. Permission `exchange`: read = see
 the page, write = export and import. Package format, checks and the
 `exchange.field_handler` extension point: [docs/exchange.md](docs/exchange.md). API:
 `/api/v1/exchange`.
