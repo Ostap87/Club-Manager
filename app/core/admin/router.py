@@ -23,9 +23,11 @@ from app.core.admin.service import (
 )
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.config import Settings
+from app.core.context import Actor
 from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
 from app.core.models import Role
+from app.core.modules.registry import actor_role_label
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
 from app.core.web.templating import PageDep, redirect
@@ -58,8 +60,23 @@ def render_users(
     """The users page: accounts, waiting invitations and the two dialogs."""
     svc = UserAdminService(db, actor, settings)
     invites = InvitationService(db, settings)
+    rows = svc.list(include_deleted=show_deleted)
     context: dict[str, Any] = {
-        "rows": svc.list(include_deleted=show_deleted),
+        "rows": rows,
+        # How each person's role is named, as in their own sidebar (``actor_role_label``).
+        "role_keys": {
+            row.user.id: actor_role_label(
+                db,
+                Actor(
+                    row.user.id,
+                    row.user.display_name,
+                    actor.club_id,
+                    row.role,
+                    is_superadmin=row.user.is_superadmin,
+                ),
+            )
+            for row in rows
+        },
         "show_deleted": show_deleted,
         "roles": ROLE_CHOICES,
         "errors": {},

@@ -184,6 +184,35 @@ def test_cabinet_account_is_named_by_its_link(app: FastAPI, admin_client: TestCl
     assert _role_line(admin_client.get("/athletes").text) == "Головний адміністратор"
 
 
+def _positions(html: str) -> dict[str, str]:
+    """The role under each name on the users page of the administrator, by login."""
+    cards = re.findall(
+        r'data-user-card="([^"]+)".*?data-user-position>([^<]*)</span>', html, flags=re.S
+    )
+    return dict(cards)
+
+
+def test_athlete_who_is_also_a_parent_is_named_by_both_links(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    own = _athlete(admin_client, "Сам", _born(20))
+    child = _athlete(admin_client, "Дитина", _born(10))
+    other = _athlete(admin_client, "Інша", _born(10))
+    both = _join(app, _invite(admin_client, own, "self")["url"], "sam_i_tato")
+    _join(app, _invite(admin_client, other, "parent")["url"], "lyshe_mama")
+    user = db.scalar(select(User).where(User.username == "sam_i_tato"))
+    assert user is not None
+    _link(admin_client, child, user_id=user.id, relation="parent")
+    assert _role_line(both.get("/my").text) == "Спортсмен і батьки спортсмена"
+    # The administrator's list names every account as its own sidebar does.
+    assert _positions(admin_client.get("/admin/users").text) == {
+        "admin": "Головний адміністратор",
+        "coach": "Тренер",
+        "sam_i_tato": "Спортсмен і батьки спортсмена",
+        "lyshe_mama": "Батьки спортсмена",
+    }
+
+
 def test_age_rule(app: FastAPI, admin_client: TestClient, db: Session) -> None:
     child = _athlete(admin_client, "Мала", _born(10))
     teen = _athlete(admin_client, "Підліток", _born(16))

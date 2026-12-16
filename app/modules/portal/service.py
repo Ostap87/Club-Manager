@@ -53,7 +53,8 @@ def cabinets_on(session: Session, club_id: str) -> bool:
 
 def role_label(session: Session, actor: Actor) -> str | None:
     """``core.actor_role_label``: an athlete-role account is named by its live links: the
-    athlete's own account, or a parent's. Both kinds, or none: the plain role name."""
+    athlete's own account, a parent's, or both at once (an athlete who is also a parent
+    of another one). No live link: the plain role name."""
     if actor.role != Role.ATHLETE or not actor.user_id or not actor.club_id:
         return None
     kinds = set(
@@ -66,9 +67,11 @@ def role_label(session: Session, actor: Actor) -> str | None:
             )
         )
     )
-    if len(kinds) != 1:
-        return None
-    return "portal.role.parent" if kinds == {"parent"} else "portal.role.self"
+    if kinds == {"self", "parent"}:
+        return "portal.role.self_parent"
+    if kinds == {"parent"}:
+        return "portal.role.parent"
+    return "portal.role.self" if kinds == {"self"} else None
 
 
 class _LinkRepo(TenantRepository[PortalLink]):
