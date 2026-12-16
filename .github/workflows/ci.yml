@@ -14,7 +14,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The suite alone takes 16 to 18 minutes on a hosted runner (measured 16.12.2026).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
