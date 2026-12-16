@@ -35,6 +35,7 @@ class MembershipPlan(BusinessModel, Base):
 class Membership(BusinessModel, Base):
     __tablename__ = "membership"
     __table_args__ = (Index("ix_membership_athlete_end", "athlete_id", "end_date"),)
+    __audit_exclude__ = frozenset({"expiring_told"})
 
     athlete_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("athlete.id", ondelete="CASCADE")
@@ -54,6 +55,11 @@ class Membership(BusinessModel, Base):
     sessions_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sessions_before: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # The last day the daily ``MembershipExpiring`` event was published for
+    # (``membership.jobs``): a freeze can move the last day or bring the day of the
+    # event back, and the event still goes out once per membership and last day.
+    # Housekeeping of the job: not in the audit log, the API or the forms.
+    expiring_told: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     plan: Mapped[MembershipPlan] = relationship(lazy="selectin")
     payments: Mapped[list[Payment]] = relationship(

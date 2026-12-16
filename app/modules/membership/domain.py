@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
 EXPIRING_DAYS = 7
 LOW_SESSIONS = 2  # this many trainings left (or fewer): the membership is running low
+# News older than this many days is not told any more (a membership that ran low, a
+# freeze that ended). Three days let a sheet filled in after a weekend still count.
+FRESH_DAYS = 3
 DEFAULT_MONTHS = 1
 
 
@@ -150,6 +153,32 @@ def last_day(m: Membership) -> date:
     """The last day as far as it does not depend on today (``known_end``): what "which
     membership of the athlete is the current one" and the trainings count go by."""
     return known_end(m.end_date, spans(m))
+
+
+def expiry_due(end: date, periods: Iterable[Span], today: date, days: int) -> date | None:
+    """Is "the membership ends in ``days`` days" to be told today? The last day to
+    name, or None.
+
+    * A freeze with a last day: the end is certain, so it is told on its day by the end
+      with the frozen days, also when that day is frozen.
+    * A freeze without a last day that runs today: nobody knows the end; silent (and no
+      repeat each day the end moves).
+    * Catching up: a freeze ended within the last ``FRESH_DAYS`` days and fewer than
+      ``days`` days are left, so the day to tell it on went by while the end was still
+      unknown or different. It is told now; the caller sees to "once" (by the
+      membership and the last day named), which also keeps it from repeating what was
+      told on its day.
+    """
+    periods = list(periods)
+    now = frozen_on(periods, today)
+    if now is not None and now.end is None:
+        return None
+    ends = effective_end(end, periods, today)
+    left = (ends - today).days
+    if left == days:
+        return ends
+    ended = any(s.end is not None and 0 < (today - s.end).days <= FRESH_DAYS for s in periods)
+    return ends if 0 <= left < days and ended else None
 
 
 def status_of(

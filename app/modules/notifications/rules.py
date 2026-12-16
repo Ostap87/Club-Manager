@@ -321,12 +321,17 @@ def _membership_expiring(
     sheet filled in late could move) by whichever rule of this kind is checked next,
     while it is fresh. A membership that is used up is not also reported by its date.
 
-    A membership that is frozen today is not announced at all: its state says "frozen",
-    and while an open freeze runs its last day moves every day.
+    Around a freeze (``membership.domain.expiry_due``): a freeze with a last day leaves
+    the end certain, so the reminder goes out on its day also when that day is frozen,
+    and says until when the membership is frozen. A freeze without a last day is silent
+    while it runs: nobody knows the end, and it moves every day. Once a freeze has
+    ended and fewer days are left than the rule asks for, the reminder is sent then:
+    the occasion is the last day, so a recipient is told once per membership and last
+    day by this rule, and not again what was told on its day.
 
     Counting the trainings reads attendance, so rules with the same athletes share the
     count through ``memo``."""
-    from app.modules.membership.domain import ends_on, frozen_now
+    from app.modules.membership.domain import ends_on, expiry_due, frozen_now, spans
     from app.modules.membership.trainings import occasion, usage_of
 
     athletes, current = _memberships(session, rule)
@@ -342,9 +347,11 @@ def _membership_expiring(
         used = usage.get(m.id)
         ends = ends_on(m, today)
         about = {"until": ends, "days": (ends - today).days, "plan": m.plan.name}
-        frozen = frozen_now(m, today) is not None
-        if ends == target and not frozen and not (used is not None and used.spent):
-            items.append(_athlete_item(athletes[aid], "membership", m.id, ends, **about))
+        due = expiry_due(m.end_date, spans(m), today, (target - today).days)
+        if due is not None and not (used is not None and used.spent):
+            frozen = frozen_now(m, today)
+            extra = {"frozen_until": frozen.end} if frozen and frozen.end else {}
+            items.append(_athlete_item(athletes[aid], "membership", m.id, due, **about, **extra))
         found = occasion(m, used, today)
         if found is not None:
             items.append(

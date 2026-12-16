@@ -9,6 +9,9 @@ its time zone), or on the membership's first day when that is still to come. A f
 membership whose term is already over gets no period: its start would lie outside the
 term, and from now on it is simply expired.
 
+Also ``membership.expiring_told``: the last day the daily ``MembershipExpiring`` event
+was published for, so that a freeze that moves the last day does not repeat the event.
+
 Revision ID: membership_0003
 Revises: membership_0002
 Create Date: 2026-12-15 21:00:00
@@ -153,9 +156,12 @@ def upgrade() -> None:
     day_of = (lambda _club: fixed) if fixed is not None else club_days(bind, datetime.now(UTC))
     flags_to_periods(bind, day_of)
     op.drop_column("membership", "frozen")
+    # The last day the daily "expiring" event was published for (membership.jobs).
+    op.add_column("membership", sa.Column("expiring_told", sa.Date(), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("membership", "expiring_told")
     op.add_column(
         "membership",
         sa.Column("frozen", sa.Boolean(), nullable=False, server_default=sa.false()),

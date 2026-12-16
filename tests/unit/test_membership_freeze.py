@@ -11,12 +11,14 @@ import pytest
 
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.membership.domain import (
+    FRESH_DAYS,
     Span,
     Status,
     broken_span,
     check_spans,
     effective_end,
     ends_on,
+    expiry_due,
     frozen_days,
     frozen_now,
     frozen_on,
@@ -159,6 +161,51 @@ def test_an_open_freeze_does_not_make_an_old_membership_the_current_one() -> Non
     closed = issued("closed", START, END, Span(d(5), d(18)))  # ends on 03.04
     short = issued("short", d(21), d(31))
     assert current_by_athlete([short, closed]) == {"A": closed}
+
+
+# ---- when "it ends in N days" is told ----------------------------------------------------------
+
+
+def test_expiring_is_told_on_its_day_by_the_end_with_the_freeze() -> None:
+    assert expiry_due(END, [], d(17), 3) == END
+    assert [expiry_due(END, [], day, 3) for day in (d(16), d(18), d(20), d(21))] == [None] * 4
+    # A freeze with a last day: the end is certain. 12.03 + 8 days = 20.03, and the day
+    # to tell it on is frozen.
+    holidays = [Span(d(11), d(18))]
+    assert frozen_on(holidays, d(17)) is not None
+    assert expiry_due(d(12), holidays, d(17), 3) == d(20)
+    assert expiry_due(d(12), holidays, d(13), 7) == d(20)
+    assert expiry_due(d(12), holidays, d(16), 3) is None
+    assert expiry_due(d(12), holidays, d(18), 3) is None  # still frozen: its day was the 17th
+
+
+def test_expiring_is_silent_while_a_freeze_has_no_last_day() -> None:
+    opened = [Span(d(18))]
+    assert expiry_due(END, opened, d(17), 3) == END  # not frozen yet: as things are
+    # Three days are left on each of these days by the arithmetic: nothing, not daily.
+    for day in (d(18), d(19), d(25), d(9, 4), d(1, 6)):
+        assert effective_end(END, opened, day) - day <= timedelta(days=3)
+        assert expiry_due(END, opened, day, 3) is None, day
+
+
+def test_expiring_is_told_once_a_freeze_has_ended_with_fewer_days_left() -> None:
+    ended = [Span(d(18), d(9, 4))]  # ended on 10.04: 23 days, the last day is 12.04
+    assert effective_end(END, ended, d(10, 4)) == d(12, 4)
+    # The day to tell it on (09.04) was frozen without a last day then. Told now; the
+    # caller keeps it to once per membership and last day.
+    assert [expiry_due(END, ended, day, 3) for day in (d(10, 4), d(11, 4), d(12, 4))] == [
+        d(12, 4)
+    ] * 3
+    assert expiry_due(END, ended, d(13, 4), 3) is None  # over
+    # Enough days are left: it waits for its day like any other.
+    assert expiry_due(END, ended, d(10, 4), 1) is None
+    assert expiry_due(END, ended, d(11, 4), 1) == d(12, 4)
+    # An end entered long after the fact is no news: 10.03 - 14.03 entered on the 23rd,
+    # the last day is 25.03, nine days after the freeze.
+    stale = [Span(d(10), d(14))]
+    assert d(23) - d(14) > timedelta(days=FRESH_DAYS)
+    assert expiry_due(END, stale, d(23), 3) is None
+    assert expiry_due(END, stale, d(22), 3) == d(25)  # its own day is its own day
 
 
 # ---- the state --------------------------------------------------------------------------------

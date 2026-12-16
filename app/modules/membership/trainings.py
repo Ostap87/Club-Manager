@@ -50,15 +50,14 @@ from app.core.context import ClubContext
 from app.modules.athletes.extensions import AthleteFlag, TrainingVisit
 from app.modules.athletes.training import training_visits
 from app.modules.membership import domain
-from app.modules.membership.domain import LOW_SESSIONS, Span, Status, running_low
+from app.modules.membership.domain import FRESH_DAYS, LOW_SESSIONS, Span, Status, running_low
 from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan
 
 LOW = "low"  # running low: see domain.running_low
 USED_UP = "used_up"
-# A membership that ran low or was used up longer ago than this is no news: it is not
-# told to a recipient who appears later (a new rule, a new address, a parent's account).
-# Three days let a sheet filled in after a weekend still count.
-FRESH_DAYS = 3
+# A membership that ran low or was used up longer ago than ``FRESH_DAYS`` is no news: it
+# is not told to a recipient who appears later (a new rule, a new address, a parent's
+# account).
 # Athletes whose terms start within this many days of each other are read in one query.
 SPAN_DAYS = 92
 

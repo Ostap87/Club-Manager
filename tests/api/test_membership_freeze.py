@@ -34,7 +34,7 @@ from app.modules.membership.models import Membership, MembershipFreeze
 from app.modules.membership.seed import seed as seed_membership
 from app.modules.notifications import delivery
 from tests.api.conftest_b import athlete, club, enable_widgets, set_level
-from tests.api.test_cabinet_reminders import _mine, _now, _rule, _settings
+from tests.api.test_cabinet_reminders import _mine, _now, _rule, _settings, _user
 from tests.api.test_portal import _athlete as portal_athlete
 from tests.api.test_portal import _born, _invite, _join
 from tests.conftest import Seed, make_settings
@@ -898,29 +898,159 @@ def test_reminders_go_by_the_end_with_the_freeze(
     _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)  # three days before
 
     def told(day: date) -> list[str]:
-        db.execute(delivery.Delivery.__table__.delete())
-        db.commit()
+        """What the scan of ``day`` tells that was not told before."""
+        before = {x.id for x in _mine(db, seed.admin)}
         _scan(db, day)
-        return sorted(f"{x.title} | {x.body}" for x in _mine(db, seed.admin))
+        new = [x for x in _mine(db, seed.admin) if x.id not in before]
+        return sorted(f"{x.title} | {x.body}" for x in new)
 
-    # Nobody ends in three days, though "Відкритий" always does by the arithmetic: a
-    # frozen membership is not announced.
+    # Nobody ends in three days, though "Відкритий" always does by the arithmetic: while
+    # a freeze without a last day runs, nobody knows the end.
     for day in (d(10), d(11), d(14), d(16)):
         assert told(day) == [], day
-    # Three days before the 20th: the one without a freeze. "Подовжений" ends on the
-    # 23rd; "Триває" ends on the 20th too but is frozen today.
-    (only,) = told(d(17))
-    assert "Звичайний" in only and "20.03.2026" in only
+    # Three days before the 20th: the one without a freeze, and "Триває", which ends on
+    # the 20th too. Its end is certain, so it is told though that day is frozen, with
+    # the day the freeze ends. "Подовжений" ends on the 23rd.
+    plain, running_one = told(d(17))
+    assert "Звичайний" in plain and "20.03.2026" in plain and "Заморожено" not in plain
+    assert "Триває" in running_one and "20.03.2026" in running_one
+    assert "через 3 дні" in running_one and "Заморожено до 18.03.2026 включно" in running_one
+    for day in (d(18), d(19)):
+        assert told(day) == [], day  # nothing is repeated once the freeze is over
     (only,) = told(d(20))
     assert "Подовжений" in only and "23.03.2026" in only and "через 3 дні" in only
+    assert "Заморожено" not in only
 
     # The daily event names the same day.
     events: list[MembershipExpiring] = []
     bus.subscribe(MembershipExpiring, events.append)
+    db.expire_all()
+    assert daily_check(db, d(10)) == 0
+    assert daily_check(db, d(13)) == 2  # seven days before the 20th: "Триває" as well
+    assert {e.end_date for e in events} == {d(20)}
+    assert running in {e.membership_id for e in events}
     assert daily_check(db, d(16)) == 1 and events[-1].end_date == d(23)
     assert events[-1].membership_id == longer
-    assert daily_check(db, d(13)) == 1 and events[-1].end_date == d(20)  # not "Триває"
-    assert daily_check(db, d(10)) == 0
+
+
+def _family(
+    app: FastAPI, admin: TestClient, db: Session, last: str, member_club: str, login: str
+) -> tuple[str, Any]:
+    """A child and the parent's account (a cabinet): the athlete's id and the user."""
+    child = portal_athlete(admin, last, _born(10), member_club)
+    _join(app, _invite(admin, child, "parent")["url"], login)
+    return child, _user(db, login)
+
+
+def _new(db: Session, user: Any, seen: set[str]) -> list[str]:
+    """The notices to ``user`` that are not in ``seen`` yet, as text; ``seen`` grows."""
+    found = [x for x in _mine(db, user) if x.id not in seen]
+    seen.update(x.id for x in found)
+    return [f"{x.title} | {x.body}" for x in found]
+
+
+def test_a_freeze_with_a_last_day_does_not_silence_the_reminder(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The end is certain, so it is told on its day though that day is frozen: a club
+    closed for the holidays, and the parents must hear when the membership ends."""
+    home = club(admin_client, "Дім")
+    child, parent = _family(app, admin_client, db, "Канікули", home, "holidays")
+    m = _membership(admin_client, child, _plan(admin_client), end_date=d(12).isoformat())
+    _freeze(admin_client, m, d(11), d(18))  # eight days: it ends on the 20th
+    _rule(db, seed, user_ids=[seed.admin.id])  # three days before, to the cabinets too
+    staff: set[str] = set()
+    family: set[str] = set()
+    for day in (d(13), d(15), d(16)):
+        assert _scan(db, day) == 0, day
+    assert _scan(db, d(17)) == 2  # the administrator and the parent, on a frozen day
+    (told,) = _new(db, seed.admin, staff)
+    assert "Канікули" in told and "20.03.2026 (через 3 дні)" in told
+    assert told.endswith("Заморожено до 18.03.2026 включно")
+    (told,) = _new(db, parent, family)
+    assert "20.03.2026" in told and "через 3 дні" in told
+    assert told.endswith("Заморожено до 18.03.2026 включно")
+    # Once: not on the last frozen day, not when the freeze is over, not on the last day.
+    for day in (d(17), d(18), d(19), d(20), d(21)):
+        assert _scan(db, day) == 0, day
+
+
+def test_a_freeze_without_a_last_day_is_silent_and_its_end_is_told_when_it_is_known(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = club(admin_client, "Дім")
+    child, parent = _family(app, admin_client, db, "Відкритий", home, "opened")
+    m = _membership(admin_client, child, _plan(admin_client))  # ends on the 20th
+    _rule(db, seed, user_ids=[seed.admin.id])
+    staff: set[str] = set()
+    family: set[str] = set()
+    assert _scan(db, d(17)) == 2  # as things are that day: the 20th
+    assert "20.03.2026" in _new(db, seed.admin, staff)[0]
+    assert "20.03.2026" in _new(db, parent, family)[0]
+    _at(monkeypatch, d(18))
+    f = _freeze(admin_client, m, d(18))  # nobody knows the end from now on
+    # Three days are left on every one of these days by the arithmetic: no daily repeat.
+    for day in (d(18), d(19), d(20), d(21), d(30), d(8, 4), d(9, 4)):
+        assert _scan(db, day) == 0, day
+    # Ended on 10.04: the last day is 12.04, and the day to tell it on (09.04) went by.
+    _at(monkeypatch, d(10, 4))
+    assert admin_client.post(f"{API}/freezes/{f['id']}/end").status_code == 200
+    assert _term(admin_client, m) == ("expiring", "2026-04-12", 23)
+    assert _scan(db, d(10, 4)) == 2
+    (told,) = _new(db, seed.admin, staff)
+    assert "Відкритий" in told and "12.04.2026 (через 2 дні)" in told
+    assert "Заморожено" not in told
+    (told,) = _new(db, parent, family)
+    assert "12.04.2026" in told and "через 2 дні" in told
+    for day in (d(10, 4), d(11, 4), d(12, 4), d(13, 4)):
+        assert _scan(db, day) == 0, day  # once
+
+
+def test_the_daily_event_goes_out_once_per_last_day_around_a_freeze(
+    admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client)
+    closed = _membership(
+        admin_client, athlete(admin_client, "Закритий", home), plan, end_date=d(12).isoformat()
+    )
+    _freeze(admin_client, closed, d(11), d(18))  # ends on the 20th
+    opened = _membership(admin_client, athlete(admin_client, "Відкритий", home), plan)
+    events: list[MembershipExpiring] = []
+    bus.subscribe(MembershipExpiring, events.append)
+
+    def published(day: date) -> list[tuple[str, date]]:
+        db.expire_all()
+        before = len(events)
+        assert daily_check(db, day) == len(events) - before
+        return sorted((e.membership_id, e.end_date) for e in events[before:])
+
+    # Seven days before the 20th, a frozen day for one of them: both, once.
+    assert published(d(13)) == sorted([(closed, d(20)), (opened, d(20))])
+    assert published(d(13)) == []  # the job run again
+    for day in (d(14), d(18), d(19), d(20)):
+        assert published(day) == [], day
+    # A freeze without a last day: silent while it runs, whatever the arithmetic says.
+    _at(monkeypatch, d(18))
+    f = _freeze(admin_client, opened, d(18))
+    for day in (d(18), d(25), d(9, 4)):
+        assert published(day) == [], day
+    # Ended with two days left: published then, for the new last day, once.
+    _at(monkeypatch, d(10, 4))
+    assert admin_client.post(f"{API}/freezes/{f['id']}/end").status_code == 200
+    assert published(d(10, 4)) == [(opened, d(12, 4))]
+    for day in (d(10, 4), d(11, 4), d(12, 4)):
+        assert published(day) == [], day
+    # Housekeeping of the job is not a change of the membership in the audit log.
+    db.expire_all()
+    changed = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "membership", AuditLog.action == "update")
+    ).all()
+    assert changed == []
 
 
 # ---- a freeze nobody ended on the membership before -----------------------------------------
