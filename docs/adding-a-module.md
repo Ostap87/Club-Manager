@@ -343,6 +343,46 @@ admin can create and list; a coach with *none* gets 403; a coach with *read* can
 create; a coach does not see athletes outside their member clubs; with the module
 switched off the routes return 404.
 
+**Time in tests.** The club's clock stands still for the whole run, at the moment the run
+began (`tests/conftest.py`: every test starts with `app.core.clock._utcnow` held), so a
+run that crosses midnight has one "today" from the first test to the last.
+
+- A test builds its dates from `tests.conftest.club_day()` (`TODAY = club_day()` at the
+  top of a file is fine: it is the same day at collection time and in the last test),
+  never from `date.today()` or `datetime.now()`: that is the day of the machine, which
+  is not the club's for some hours around midnight wherever the machine is in another
+  zone. `tests/unit/test_clock_rule.py` refuses them in `tests/**` (its `TESTS_ALLOWED`
+  lists the few files that may read the machine's clock, with the reason).
+- A test about a certain moment sets it for itself:
+  `monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2026, 3, 1, 22, 30, tzinfo=UTC))`
+  (see `tests/api/test_club_today.py`).
+- Stored moments (`app.core.db.utcnow()`: `created_at`, the expiry of a token, a rate
+  window) are **not** held: they read the real clock, and a test that needs one "now"
+  takes it from `utcnow()`. So the day of a stored moment is not `club_day()`: when a
+  test looks at the day a row was created or a letter was queued, it works the day out
+  from the stored moment, or sets the moment it is stored with. Give a reminder that the
+  scan must send a send time of `00:00` (or hand the scan its `now`): the club's time of
+  day is whatever it was when the run began.
+- `SCM_TEST_NOW` sets the moment the clock is held at (ISO, UTC when it has no offset),
+  to run the suite on purpose at another time of day, or on a day that is not the
+  machine's:
+
+  ```
+  SCM_TEST_NOW=2026-12-16T23:58:00 uv run pytest tests/api/test_medical.py
+  ```
+
+  The suite must pass at any moment: just before midnight UTC, at 22:30 UTC (already
+  tomorrow in a club in Kyiv, still today on a machine in UTC) and at 02:30 UTC.
+- The browser tests (`tests/e2e`) drive a real server in another process, which reads
+  the real clock: there a date typed into a page comes from
+  `tests.e2e.conftest.server_day()`, not from `club_day()`.
+- Until the membership module and its tests move to the club's clock (T2.2 and its
+  follow-up), `tests/api/test_membership*.py` keep `date.today()` and
+  `test_membership_sessions.py` sets the application's day by putting a stand-in for
+  `date` into the application's modules. The held clock follows that stand-in
+  (`tests/conftest.py::_held_moment`), so the sections that ask the club's clock agree
+  with it; that branch goes away with the stand-in.
+
 ## Checklist
 
 - [ ] every table inherits `BusinessModel`; every query goes through a `TenantRepository`
@@ -444,13 +484,28 @@ loaded value raises. A moment that is stored or compared is `app.core.db.utcnow(
 taking the date or the time of day from it.
 
 A function that takes `today: date | None = None` so that tests can pass a day keeps
-the parameter and asks the club when it is empty: `today = today or ctx.today()`. In
-tests the time is set by replacing `app.core.clock._utcnow`
-(`monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2026, 3, 1, 22, 30, tzinfo=UTC))`).
+the parameter and asks the club when it is empty: `today = today or ctx.today()`. A pure
+function (a status rule, a validator, the `out(record, today)` of
+`mount_record_routes`) reads no clock: its caller gives it the club's day. A check
+"not in the future" is made in the service with the club's day
+(`Cleaner.day(..., not_future=self.ctx.today())`), never in a Pydantic schema, which has
+no club: a date that is tomorrow on the server may be today in the club. In
+tests the club's clock is held at the moment the run began, a test that needs "today"
+for its data takes it from `tests.conftest.club_day()`, not `date.today()`, and one
+about a certain moment replaces `app.core.clock._utcnow` (section 7, "Time in tests").
 When you build a context yourself and have a session, use
 `app.core.clock.club_context(session, club_id, actor)` (or
 `dataclasses.replace(ctx, actor=...)` from an existing one): it knows the club's zone
 and needs no lookup of its own later.
+
+A moment you show is stored in UTC and printed in the club's zone: `fmt_dt(value)` and
+`fmt_date(value)` in a template, never `value.strftime(...)`.
+
+`tests/unit/test_clock_rule.py` fails when a file under `app/` reads the system clock
+itself (`date.today`, `datetime.now`, `datetime.today`, `datetime.utcnow`,
+`time.localtime`) or reads `settings.timezone`. If your code really must (it almost
+never does: a stored moment is `utcnow()`), add the file, the function and the reason to
+`ALLOWED` in that test.
 
 ## A setting of the club
 
