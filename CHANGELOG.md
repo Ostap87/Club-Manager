@@ -469,6 +469,15 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- One word per thing across the program: menus, page headings and window titles now
+  match, and the 24 approved replacements are used everywhere (labels, messages, manual).
+  Numbers use a decimal comma, the weigh-in count has the right plural form, the change
+  log shows field names and ordinary dates, and date ranges are written with « – ». The
+  sidebar and the home header name the role of the account: «Головний адміністратор»,
+  «Спортсмен» or «Батьки спортсмена».
+- For developers: extension point `core.actor_role_label` (a module names the role of
+  its own accounts) and the `num` template filter (`app/core/numbers.py`) for numbers
+  with a decimal comma.
 - For developers: extension point `search.entity` (one provider per entity of the global
   search); the athlete pickers match names only; the old `/athletes/quick` search is
   removed.
