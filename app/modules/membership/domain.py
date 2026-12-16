@@ -91,26 +91,43 @@ def frozen_on(spans: Iterable[Span], day: date) -> Span | None:
     return next((s for s in spans if s.covers(day)), None)
 
 
-def check_spans(spans: Iterable[Span], start: date, end: date) -> str | None:
-    """Do these periods fit a membership of ``start``..``end`` together? None, or which
-    rule is broken: ``order`` (a period ends before it starts), ``overlap`` (two periods
-    share a day; an open one shares every day after its start), ``outside`` (a period
-    does not start inside the term). The term is the one already made longer by the
-    periods before: only the start of a period must lie in it, its end may pass the
-    entered end date, since the term moves with it."""
+@dataclass(frozen=True)
+class Broken:
+    """Which rule a set of periods breaks (``check_spans``) and where: ``span`` is the
+    period that does not fit, ``other`` the earlier one it shares a day with."""
+
+    rule: str
+    span: Span
+    other: Span | None = None
+
+
+def broken_span(spans: Iterable[Span], start: date, end: date) -> Broken | None:
+    """Do these periods fit a membership of ``start``..``end`` together? None, or the
+    first rule that is broken and the period that breaks it: ``order`` (a period ends
+    before it starts), ``overlap`` (two periods share a day; an open one shares every
+    day after its start), ``outside`` (a period does not start inside the term). The
+    term is the one already made longer by the periods before: only the start of a
+    period must lie in it, its end may pass the entered end date, since the term moves
+    with it."""
     last = end
     before: Span | None = None
     for span in sorted(spans, key=lambda s: s.start):
         if span.end is not None and span.end < span.start:
-            return "order"
+            return Broken("order", span)
         if before is not None and (before.end is None or before.end >= span.start):
-            return "overlap"
+            return Broken("overlap", span, before)
         if not start <= span.start <= last:
-            return "outside"
+            return Broken("outside", span)
         if span.end is not None:
             last += timedelta(days=span.days(end))
         before = span
     return None
+
+
+def check_spans(spans: Iterable[Span], start: date, end: date) -> str | None:
+    """The name of the rule these periods break together (``broken_span``), or None."""
+    broken = broken_span(spans, start, end)
+    return broken.rule if broken is not None else None
 
 
 def spans(m: Membership) -> list[Span]:

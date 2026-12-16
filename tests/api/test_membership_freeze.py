@@ -342,11 +342,13 @@ def test_ending_a_freeze_on_the_day_it_started_takes_it_away(
     row = db.get(MembershipFreeze, f["id"])
     assert row is not None and row.end_date is None and row.deleted_at is not None
     assert [i["id"] for i in _trash(admin_client)] == [f["id"]]
-    # A freeze that is still to come is taken away in the same way.
+    # A freeze that is still to come is not running: there is nothing to end, and
+    # "end" does not take it away (see test_ending_a_period_that_has_not_started).
     planned = _freeze(admin_client, m, d(15), d(18))
     assert planned["state"] == "planned" and _term(admin_client, m) == ("active", "2026-03-24", 4)
     assert "data-freeze-end" not in admin_client.get(f"/membership/{m}").text  # no button for it
-    assert admin_client.post(f"{API}/freezes/{planned['id']}/end").json()["deleted"] is True
+    assert admin_client.post(f"{API}/freezes/{planned['id']}/end").status_code == 422
+    assert admin_client.delete(f"{API}/freezes/{planned['id']}").status_code == 204
     assert _term(admin_client, m) == ("active", "2026-03-20", 0)
     # The day after it started there is a frozen day to keep.
     kept = _freeze(admin_client, m, TODAY)
@@ -386,11 +388,13 @@ def test_periods_that_do_not_fit_are_refused(admin_client: TestClient) -> None:
     assert r.status_code == 422 and r.json()["errors"] == {
         "start_date": "membership.error.freeze_overlap"
     }
-    # A correction that takes an earlier period's days puts a later one outside the term.
+    # A correction that takes an earlier period's days would leave a later one outside
+    # the term: refused at the period being corrected, with the later one named.
     r = admin_client.patch(f"{API}/freezes/{first['id']}", json={"end_date": d(5).isoformat()})
     assert r.status_code == 422 and r.json()["errors"] == {
-        "start_date": "membership.error.freeze_outside"
+        "_": "membership.error.freeze_leaves_outside"
     }
+    assert r.json()["period"] == {"start_date": "2026-03-24", "end_date": "2026-03-30"}
     assert _periods(admin_client, m) == [("2026-03-05", "2026-03-08"), ("2026-03-24", "2026-03-30")]
 
     # The dates of the membership itself: every period must still start inside them.
@@ -433,12 +437,21 @@ def test_a_refused_form_says_why_under_the_field_and_saves_nothing(
 
     for form, text in (
         ({"start_date": ""}, "Вкажіть дату початку заморожування."),
-        ({"start_date": "2026-03-13"}, "Цей період перетинається з іншим заморожуванням."),
+        # Which period is in the way is named.
+        (
+            {"start_date": "2026-03-13"},
+            "Цей період перетинається із заморожуванням 12.03.2026 — 14.03.2026.",
+        ),
+        (
+            {"start_date": "2026-03-10", "end_date": "2026-03-12"},
+            "Цей період перетинається із заморожуванням 12.03.2026 — 14.03.2026.",
+        ),
         ({"start_date": "2026-04-20"}, "Заморожування має починатися в межах дії абонемента."),
         ({"start_date": "2026-03-16", "reason": "х" * 301}, "Задовге значення."),
     ):
         r = add(**form)
         assert r.status_code == 422 and text in r.text, form
+        assert re.search(r"<details[^>]*\bopen\b[^>]*data-freeze-add>", r.text), form
 
     # Correcting a period: its own form is open, the others are not.
     r = admin_client.post(
@@ -447,7 +460,7 @@ def test_a_refused_form_says_why_under_the_field_and_saves_nothing(
         follow_redirects=False,
     )
     assert r.status_code == 422
-    assert "Цей період перетинається з іншим заморожуванням." in r.text
+    assert "Цей період перетинається із заморожуванням 05.03.2026 — 08.03.2026." in r.text
     assert r.text.count('<details class="group" open>') == 1
     assert f'id="fz-{second["id"]}-start"' in r.text and 'value="2026-03-07"' in r.text
     assert not re.search(r"<details[^>]*\bopen\b[^>]*data-freeze-add>", r.text)
@@ -494,6 +507,174 @@ def test_correcting_and_removing_a_period_recounts_the_end(admin_client: TestCli
     assert _term(admin_client, m) == ("active", "2026-03-20", 0)
     assert _get(admin_client, m)["freezes"] == []
     assert "Абонемент не заморожували." in admin_client.get(f"/membership/{m}").text
+
+
+# ---- a later period that fits the term only because of an earlier one --------------------------
+
+LEAVES = {"_": "membership.error.freeze_leaves_outside"}
+
+
+def test_a_period_another_one_depends_on_is_not_ended_removed_or_shortened(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = club(admin_client, "Дім", [seed.coach.id])
+    m = _membership(admin_client, athlete(admin_client, "Залежний", home), _plan(admin_client))
+    first = _freeze(admin_client, m, d(15), d(10, 4))  # 27 days: the term ends on 16.04
+    later = _freeze(admin_client, m, d(12, 4), d(14, 4))  # fits only because of the first
+    assert _term(admin_client, m) == ("active", "2026-04-19", 30)
+    _at(monkeypatch, d(18))
+    named = {"start_date": "2026-04-12", "end_date": "2026-04-14"}
+    text = (
+        "Тоді заморожування 12.04.2026 — 14.04.2026 почнеться вже після закінчення "
+        "абонемента. Спершу виправте або видаліть цей період."
+    )
+    one, two = f"/membership/freezes/{first['id']}", f"{API}/freezes/{first['id']}"
+
+    def kept() -> None:
+        assert _periods(admin_client, m) == [
+            ("2026-03-15", "2026-04-10"),
+            ("2026-04-12", "2026-04-14"),
+        ]
+        assert _term(admin_client, m) == ("frozen", "2026-04-19", 30)
+
+    # The API: ending, removing, making shorter. Each names the later period.
+    for r in (
+        admin_client.post(f"{two}/end"),
+        admin_client.delete(two),
+        admin_client.patch(two, json={"end_date": "2026-03-20"}),
+    ):
+        assert r.status_code == 422, r.text
+        assert (r.json()["errors"], r.json()["period"]) == (LEAVES, named)
+    kept()
+    assert _trash(admin_client) == []
+
+    # The page says it where the user acted. Ending: under the button of that period.
+    r = admin_client.post(f"{one}/end", follow_redirects=False)
+    assert r.status_code == 422
+    under = re.search(r"<p[^>]*data-freeze-end-refused[^>]*>(.*?)</p>", r.text, re.S)
+    assert under and _text(under.group(1)) == text
+    row = r.text[r.text.index(f'data-freeze="{first["id"]}"') :]
+    assert "data-freeze-end-refused" in row[: row.index("</li>")]
+    assert '<details class="group" open>' not in r.text
+    # Removing and correcting: in the form of that period, which is the one open.
+    form = {"start_date": "2026-03-15", "end_date": "2026-03-20", "reason": ""}
+    for r in (
+        admin_client.post(f"{one}/delete", follow_redirects=False),
+        admin_client.post(one, data=form, follow_redirects=False),
+    ):
+        assert r.status_code == 422
+        assert r.text.count('<details class="group" open>') == 1
+        opened = r.text[r.text.index('<details class="group" open>') :]
+        opened = opened[: opened.index("</details>")]
+        assert f'action="{one}"' in opened
+        said = re.search(r"<p[^>]*data-freeze-error[^>]*>(.*?)</p>", opened, re.S)
+        assert said and _text(said.group(1)) == text
+        assert r.text.count("почнеться вже після закінчення") == 1  # nowhere else
+    kept()
+
+    # A coach who may only propose is told at once, not after the administrator looked.
+    set_level(admin_client, seed, "membership", "propose")
+    r = coach_client.post(f"{two}/end")
+    assert r.status_code == 422 and r.json()["errors"] == LEAVES
+    assert db.scalars(select(ChangeRequest)).all() == []
+    # What does not touch the term goes through: the reason, a longer freeze.
+    r = admin_client.patch(two, json={"reason": "Табір", "end_date": "2026-04-11"})
+    assert r.status_code == 200, r.text
+    assert admin_client.patch(two, json={"end_date": "2026-04-10"}).status_code == 200
+    kept()
+
+    # The later period removed first: the earlier one ends, and the term is the right one.
+    assert admin_client.delete(f"{API}/freezes/{later['id']}").status_code == 204
+    r = admin_client.post(f"{two}/end")
+    assert r.status_code == 200 and r.json()["end_date"] == "2026-03-17"
+    assert _term(admin_client, m) == ("expiring", "2026-03-23", 3)
+    # The later one does not come back from the trash to stand outside the term.
+    r = admin_client.post(f"/api/v1/admin/trash/membership_freeze/{later['id']}/restore")
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"] == {"_": "membership.error.freeze_outside"}
+
+
+def test_the_end_of_a_freeze_is_not_approved_once_another_period_depends_on_it(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = club(admin_client, "Дім", [seed.coach.id])
+    m = _membership(admin_client, athlete(admin_client, "Погодження", home), _plan(admin_client))
+    first = _freeze(admin_client, m, d(15), d(10, 4))
+    set_level(admin_client, seed, "membership", "propose")
+    _at(monkeypatch, d(18))
+    r = coach_client.post(f"{API}/freezes/{first['id']}/end")
+    assert r.status_code == 202, r.text
+    later = _freeze(admin_client, m, d(12, 4), d(14, 4))  # entered while the request waited
+    approve = f"/api/v1/changes/{r.json()['change_id']}/approve"
+    refused = admin_client.post(approve, json={"note": ""})
+    assert refused.status_code == 422 and LEAVES["_"] in refused.text
+    assert _periods(admin_client, m)[0] == ("2026-03-15", "2026-04-10")
+    assert admin_client.delete(f"{API}/freezes/{later['id']}").status_code == 204
+    assert admin_client.post(approve, json={"note": ""}).status_code == 200
+    assert _periods(admin_client, m) == [("2026-03-15", "2026-03-17")]
+    assert _term(admin_client, m) == ("expiring", "2026-03-23", 3)
+
+
+# ---- "end" is for a freeze that runs -----------------------------------------------------------
+
+
+def test_ending_a_period_that_has_not_started_is_refused(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Taking a period away is a delete: the administrator's, and not with freezing off."""
+    home = club(admin_client, "Дім", [seed.coach.id])
+    m = _membership(admin_client, athlete(admin_client, "Запланований", home), _plan(admin_client))
+    planned = _freeze(admin_client, m, d(15), d(18))
+    assert planned["state"] == "planned"
+    set_level(admin_client, seed, "membership", "write")
+    not_started = {"_": "membership.error.freeze_not_started"}
+    web_url = f"/membership/freezes/{planned['id']}/end"
+
+    def refused() -> None:
+        for client in (coach_client, admin_client):
+            r = client.post(f"{API}/freezes/{planned['id']}/end")
+            assert r.status_code == 422 and r.json()["errors"] == not_started, r.text
+            r = client.post(web_url, follow_redirects=False)
+            assert r.status_code == 422
+            said = re.search(r"<p[^>]*data-freeze-end-refused[^>]*>(.*?)</p>", r.text, re.S)
+            assert said and _text(said.group(1)).startswith("Це заморожування ще не почалося.")
+            # The page does not offer it either.
+            assert "data-freeze-end>" not in client.get(f"/membership/{m}").text
+        assert _periods(admin_client, m) == [("2026-03-15", "2026-03-18")]
+        assert _trash(admin_client) == []
+
+    _switch(admin_client, False)  # where the coach got a delete past the switch
+    refused()
+    _switch(admin_client, True)
+    refused()
+    # No change request for it either.
+    set_level(admin_client, seed, "membership", "propose")
+    assert coach_client.post(f"{API}/freezes/{planned['id']}/end").status_code == 422
+    assert db.scalars(select(ChangeRequest)).all() == []
+    set_level(admin_client, seed, "membership", "write")
+    # It is corrected by whoever may change memberships and removed by the administrator.
+    r = coach_client.patch(f"{API}/freezes/{planned['id']}", json={"end_date": "2026-03-17"})
+    assert r.status_code == 200, r.text
+    assert coach_client.delete(f"{API}/freezes/{planned['id']}").status_code == 403
+    # On its first day it runs: "end" takes it away, with the switch off too (the
+    # membership would stay frozen otherwise).
+    _switch(admin_client, False)
+    _at(monkeypatch, d(15))
+    r = coach_client.post(f"{API}/freezes/{planned['id']}/end")
+    assert r.status_code == 200 and r.json()["deleted"] is True
+    assert _periods(admin_client, m) == [] and len(_trash(admin_client)) == 1
 
 
 # ---- frozen days and the count of trainings ---------------------------------------------------

@@ -1,6 +1,7 @@
 {# The freeze periods of a membership, on its page.
    Needs: m, fz (freezes.Overview), freeze_on (the club option), freeze_form (a refused
-   form: id, values, errors; or none), can_update, update_proposes, today.
+   form or action: id, values, errors, at, period; or none), can_update,
+   update_proposes, today.
    Who may change memberships gets a form per period; everybody else plain rows. With the
    club option off nothing can be added or corrected, a running period can still be
    ended, and the card is not shown at all when there is no period. #}
@@ -16,18 +17,18 @@
 {%- endmacro %}
 
 {# The fields of one period. `vals`: what was typed in a refused form (or an empty
-   dict), `errs`: its errors by field. #}
-{% macro freeze_fields(prefix, f, vals, errs) -%}
+   dict), `errs`: its errors by field, `other`: the other period their texts name. #}
+{% macro freeze_fields(prefix, f, vals, errs, other="") -%}
 <div class="grid grid-cols-2 gap-3">
   <div>
     <label class="label" for="{{ prefix }}-start">{{ _("membership.freeze.field.start") }}</label>
     <input class="input tabular-nums" id="{{ prefix }}-start" type="date" name="start_date" required value="{{ vals.get('start_date') if 'start_date' in vals else (f.start_date.isoformat() if f else today.isoformat()) }}"{% if errs.get("start_date") %} aria-invalid="true" aria-describedby="{{ prefix }}-start-err"{% endif %}>
-    {% if errs.get("start_date") %}<p class="field-error" id="{{ prefix }}-start-err">{{ _(errs["start_date"]) }}</p>{% endif %}
+    {% if errs.get("start_date") %}<p class="field-error" id="{{ prefix }}-start-err">{{ _(errs["start_date"], period=other) }}</p>{% endif %}
   </div>
   <div>
     <label class="label" for="{{ prefix }}-end">{{ _("membership.freeze.field.end") }}</label>
     <input class="input tabular-nums" id="{{ prefix }}-end" type="date" name="end_date" value="{{ vals.get('end_date') if 'end_date' in vals else (f.end_date.isoformat() if f and f.end_date else '') }}" aria-describedby="{{ prefix }}-end-hint{% if errs.get('end_date') %} {{ prefix }}-end-err{% endif %}"{% if errs.get("end_date") %} aria-invalid="true"{% endif %}>
-    {% if errs.get("end_date") %}<p class="field-error" id="{{ prefix }}-end-err">{{ _(errs["end_date"]) }}</p>{% endif %}
+    {% if errs.get("end_date") %}<p class="field-error" id="{{ prefix }}-end-err">{{ _(errs["end_date"], period=other) }}</p>{% endif %}
   </div>
   <p class="field-hint col-span-2 mt-0" id="{{ prefix }}-end-hint">{{ _("membership.freeze.end_hint") }}</p>
 </div>
@@ -36,14 +37,15 @@
   <input class="input" id="{{ prefix }}-reason" name="reason" maxlength="300" value="{{ vals.get('reason') if 'reason' in vals else ((f.reason if f else '') or '') }}" placeholder="{{ _('membership.freeze.reason_placeholder') }}"{% if errs.get("reason") %} aria-invalid="true" aria-describedby="{{ prefix }}-reason-err"{% endif %}>
   {% if errs.get("reason") %}<p class="field-error" id="{{ prefix }}-reason-err">{{ _(errs["reason"]) }}</p>{% endif %}
 </div>
-{% if errs.get("_") %}<p class="field-error mt-0" role="alert">{{ _(errs["_"]) }}</p>{% endif %}
+{% if errs.get("_") %}<p class="field-error mt-0" role="alert" data-freeze-error>{{ _(errs["_"], period=other) }}</p>{% endif %}
 {%- endmacro %}
 
 {% set editable = can_update and freeze_on and not m.deleted_at %}
 {% set refused = freeze_form or {} %}
+{% set at_end = refused.get("at") == "end" %}
 {# A form that is not on the page (freezing was switched off meanwhile) was refused. #}
-{% if refused.get("errors", {}).get("_") and not editable %}
-<div class="alert alert-error" role="alert" data-freeze-refused>{{ icon("alert") }}<span>{{ _(refused["errors"]["_"]) }}</span></div>
+{% if refused.get("errors", {}).get("_") and not editable and not at_end %}
+<div class="alert alert-error" role="alert" data-freeze-refused>{{ icon("alert") }}<span>{{ _(refused["errors"]["_"], period=refused.get("period", "")) }}</span></div>
 {% endif %}
 {% if freeze_on or fz.periods %}
 <section class="card p-5" aria-labelledby="freeze-h" data-freeze-card>
@@ -58,7 +60,7 @@
   {% if fz.periods %}
   <ul class="divide-y divide-black/5 dark:divide-white/8">
     {% for p in fz.periods %}
-    {% set failed = refused.get("id") == p.freeze.id %}
+    {% set failed = refused.get("id") == p.freeze.id and not at_end %}
     <li data-freeze="{{ p.freeze.id }}" data-freeze-state="{{ p.state }}">
       {% if editable %}
       <details class="group"{% if failed %} open{% endif %}>
@@ -69,7 +71,7 @@
         </summary>
         <form method="post" action="/membership/freezes/{{ p.freeze.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
           {{ csrf() }}
-          {{ freeze_fields("fz-" ~ p.freeze.id, p.freeze, refused.get("values", {}) if failed else {}, refused.get("errors", {}) if failed else {}) }}
+          {{ freeze_fields("fz-" ~ p.freeze.id, p.freeze, refused.get("values", {}) if failed else {}, refused.get("errors", {}) if failed else {}, refused.get("period", "")) }}
           {% if update_proposes %}<p class="field-hint mt-0">{{ _("membership.form.will_propose") }}</p>{% endif %}
           <div class="flex flex-wrap items-center gap-2">
             {% if actor.is_admin %}<button class="btn btn-ghost btn-sm text-rose-600" type="submit" form="fz-del-{{ p.freeze.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>{% endif %}
@@ -88,6 +90,7 @@
         {{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit" data-freeze-end>{{ icon("check", "size-4") }}{{ _("membership.freeze.end") }}</button>
       </form>
       {% endif %}
+      {% if at_end and refused.get("id") == p.freeze.id %}<p class="field-error mb-3 mt-0" role="alert" data-freeze-end-refused>{{ _(refused["errors"]["_"], period=refused.get("period", "")) }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -101,7 +104,7 @@
     <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("clock", "size-4") }}{{ _("membership.freeze.add") }}</summary>
     <form method="post" action="/membership/{{ m.id }}/freezes" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
       {{ csrf() }}
-      {{ freeze_fields("fz-new", none, refused.get("values", {}) if failed else {}, refused.get("errors", {}) if failed else {}) }}
+      {{ freeze_fields("fz-new", none, refused.get("values", {}) if failed else {}, refused.get("errors", {}) if failed else {}, refused.get("period", "")) }}
       {% if update_proposes %}<p class="field-hint mt-0">{{ _("membership.form.will_propose") }}</p>{% endif %}
       <div class="flex justify-end"><button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
     </form>

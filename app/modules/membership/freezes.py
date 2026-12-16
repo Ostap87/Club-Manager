@@ -12,9 +12,13 @@ The rules:
 * Only the first day of a period must lie inside the term, as the earlier periods have
   already made it; its last day may pass the entered end date.
 * **Ending** a freeze makes yesterday its last frozen day: the day the athlete is back
-  is a day of the membership again. A period that has frozen no day yet (it started
-  today, or is still to come) cannot get a last day before its first one, so ending it
-  takes it away instead: it goes to the trash like a removed one.
+  is a day of the membership again. A period that started today has frozen no day yet
+  and cannot get a last day before its first one, so ending it takes it away instead:
+  it goes to the trash like a removed one. A period that is still to come is not
+  running, so there is nothing to end: it is corrected, or removed by an administrator.
+* A later period may fit the term only because of an earlier one (it starts in the days
+  the earlier one added). Then the earlier one cannot be made shorter, ended or removed
+  until the later one is corrected or removed: the refusal names it.
 * Who: adding, correcting and ending need the right to change memberships
   (``membership.update``); a coach who may only propose sends a change request, as for
   the other fields of a membership. Removing a period is a delete: administrators only,
@@ -65,6 +69,22 @@ RULES = {
     "overlap": ("start_date", "membership.error.freeze_overlap"),
     "outside": ("start_date", "membership.error.freeze_outside"),
 }
+# The change is fine by itself but would leave another period outside the term.
+LEAVES_OUTSIDE = "membership.error.freeze_leaves_outside"
+NOT_STARTED = "membership.error.freeze_not_started"
+NAMED = "_named"  # the same text with the period named: "{period}"
+
+
+class FreezeRefused(ValidationFailed):
+    """A change refused because of *another* period of the membership. ``errors`` are
+    the usual keys (texts without parameters, safe wherever a ``ValidationFailed`` is
+    shown); ``named`` the same fields with texts that name the period, and ``period``
+    the period they name, for a screen that can say which one."""
+
+    def __init__(self, errors: dict[str, str], period: Span) -> None:
+        super().__init__(errors)
+        self.named = {field: key + NAMED for field, key in errors.items()}
+        self.period = period
 
 
 def enabled(session: Session, club_id: str) -> bool:
@@ -205,11 +225,11 @@ class FreezeService:
                 errors["reason"] = "membership.error.too_long"
         if not errors:
             assert start is not None
+            mine = Span(start, end)
             others = [span(f) for f in live(m) if existing is None or f.id != existing.id]
-            broken = domain.check_spans([*others, Span(start, end)], m.start_date, m.end_date)
+            broken = domain.broken_span([*others, mine], m.start_date, m.end_date)
             if broken is not None:
-                field, key = RULES[broken]
-                errors[field] = key
+                self._refuse(broken, mine)
         if errors:
             raise ValidationFailed(errors)
         assert start is not None
@@ -218,6 +238,30 @@ class FreezeService:
             "end_date": end.isoformat() if end else None,
             "reason": reason,
         }
+
+    @staticmethod
+    def _refuse(broken: domain.Broken, mine: Span | None) -> None:
+        """Say what is wrong where the user acted: under the field of the period being
+        saved (``mine``) when that period is the one that does not fit; with the other
+        period named when it is in the way, or would be left outside the term."""
+        if broken.rule == "overlap" and mine is not None and broken.other is not None:
+            # It starts inside the earlier period, or reaches into the later one.
+            other = broken.other if broken.span is mine else broken.span
+            raise FreezeRefused({RULES["overlap"][0]: RULES["overlap"][1]}, other)
+        if broken.span is mine:
+            field, key = RULES[broken.rule]
+            raise ValidationFailed({field: key})
+        raise FreezeRefused({"_": LEAVES_OUTSIDE}, broken.span)
+
+    def _check_rest(self, m: Membership, f: MembershipFreeze, last: date | None) -> None:
+        """The other periods still fit when ``f`` gets ``last`` as its last frozen day,
+        or is taken away (``last`` None, or before its first day)."""
+        rest = [span(o) for o in live(m) if o.id != f.id]
+        if last is not None and last >= f.start_date:
+            rest.append(Span(f.start_date, last))
+        broken = domain.broken_span(rest, m.start_date, m.end_date)
+        if broken is not None:
+            self._refuse(broken, None)
 
     # ---- adding and correcting ----------------------------------------------------------
 
@@ -278,13 +322,17 @@ class FreezeService:
     def end(self, f: MembershipFreeze, today: date | None = None) -> FreezeResult:
         """End a freeze as of ``today`` (the club's day): yesterday becomes the last
         frozen day. Allowed with the club option off as well. A period that is already
-        over is left as it is."""
+        over is left as it is; one that has not started is refused: taking it away is a
+        delete, which is the administrator's and not for a club with freezing off."""
         decision = self._decision()
         m = self.membership(f)
         today = today or self.ctx.today()
         last = today - timedelta(days=1)
         if f.end_date is not None and f.end_date <= last:
             return FreezeResult(freeze=f)
+        if f.start_date > today:
+            raise ValidationFailed({"_": NOT_STARTED})
+        self._check_rest(m, f, last)
         if decision == Decision.PROPOSE:
             cr = ChangeRequestService(self.session, self.ctx).propose(
                 ENTITY,
@@ -301,8 +349,12 @@ class FreezeService:
         """Make ``last`` the last frozen day; a freeze is only ever made shorter here.
         A day before the period's first one means that it froze nothing: the period is
         taken away. That is a soft delete done on purpose outside the repository (which
-        keeps deletes to administrators): whoever may end a freeze may undo one that has
-        not frozen a day, and it can be restored from the trash."""
+        keeps deletes to administrators): whoever may end a freeze may undo one that
+        started today and has not frozen a day, and it can be restored from the trash.
+        Refused when a later period would be left outside the term."""
+        m = self.session.get(Membership, f.membership_id)
+        if m is not None and (f.end_date is None or f.end_date > last):
+            self._check_rest(m, f, last)
         if last < f.start_date:
             f.deleted_at = utcnow()
             self.session.flush()
@@ -315,7 +367,11 @@ class FreezeService:
     # ---- removing and restoring (administrators) ----------------------------------------
 
     def delete(self, f: MembershipFreeze) -> None:
+        """Refused when a later period fits the term only because of this one."""
         self._require_on()
+        m = self.session.get(Membership, f.membership_id)
+        if m is not None:
+            self._check_rest(m, f, None)
         self.repo.soft_delete(f)
         self.session.flush()
 

@@ -13,6 +13,7 @@ from app.modules.athletes.extensions import TrainingVisit
 from app.modules.membership.domain import (
     Span,
     Status,
+    broken_span,
     check_spans,
     effective_end,
     ends_on,
@@ -113,6 +114,27 @@ def test_a_period_may_end_after_the_entered_end_date() -> None:
 )
 def test_which_periods_fit_a_membership(periods: list[Span], broken: str | None) -> None:
     assert check_spans(periods, START, END) == broken
+
+
+def test_the_period_that_does_not_fit_is_named() -> None:
+    first, later = Span(d(15), d(10, 4)), Span(d(12, 4), d(14, 4))
+    assert broken_span([later, first], START, END) is None  # the 12.04 is inside: until 16.04
+    # The earlier one ended on the 17th, or taken away: the later one is left outside.
+    for rest in ([Span(d(15), d(17)), later], [later]):
+        found = broken_span(rest, START, END)
+        assert found is not None and (found.rule, found.span, found.other) == (
+            "outside",
+            later,
+            None,
+        )
+    # Two that share a day: the later one of them, and the one it runs into.
+    mine = Span(d(10), d(12))
+    found = broken_span([Span(d(12), d(14)), mine], START, END)
+    assert found is not None and (found.rule, found.span.start, found.other) == (
+        "overlap",
+        d(12),
+        mine,
+    )
 
 
 # ---- the state --------------------------------------------------------------------------------

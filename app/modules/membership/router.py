@@ -19,7 +19,7 @@ from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.training import may_read_visits
 from app.modules.membership import domain, freezes, summary, trainings
-from app.modules.membership.freezes import FreezeResult, FreezeService, Period
+from app.modules.membership.freezes import FreezeRefused, FreezeResult, FreezeService, Period
 from app.modules.membership.models import (
     Membership,
     MembershipPlan,
@@ -253,8 +253,8 @@ def _detail(
     values: dict[str, Any] | None = None,
     freeze_form: dict[str, Any] | None = None,
 ) -> Response:
-    """``freeze_form``: a freeze form that was refused, to show again with what was
-    typed: ``id`` (the period's, "" for a new one), ``values`` and ``errors``."""
+    """``freeze_form``: a freeze form or action that was refused, to show again with
+    what was typed (``_refused``)."""
     today = page.today()
     usage = svc.usage([m]).get(m.id)
     return page.render(
@@ -389,6 +389,25 @@ async def detail_save(
 # ---- web: freeze periods ----------------------------------------------------------------
 
 
+def _refused(
+    page: Page, freeze_id: str, values: dict[str, Any], exc: ValidationFailed, at: str = "form"
+) -> dict[str, Any]:
+    """What the freeze card needs to say why a form or an action was refused, where the
+    user acted: ``id`` (the period's, "" for a new one), ``values`` (what was typed),
+    ``errors`` by field, ``at`` (``form``, or ``end``: the button under the period) and
+    ``period``: the other period the texts name, when another period is the reason."""
+    if not isinstance(exc, FreezeRefused):
+        return {"id": freeze_id, "values": values, "errors": exc.errors, "at": at, "period": ""}
+    day = "%d.%m.%Y"
+    start, end = exc.period.start.strftime(day), exc.period.end
+    period = (
+        page.t.gettext("membership.freeze.period", start=start, end=end.strftime(day))
+        if end is not None
+        else page.t.gettext("membership.freeze.period_open", start=start)
+    )
+    return {"id": freeze_id, "values": values, "errors": exc.named, "at": at, "period": period}
+
+
 def _freeze_done(membership_id: str, result: FreezeResult, done: str) -> Response:
     flash = ("info", "membership.flash.proposed") if result.change else ("success", done)
     return redirect(f"/membership/{membership_id}", flash=flash)
@@ -411,7 +430,7 @@ async def freeze_add(
         result = FreezeService(db, ctx, perms).save(m, values)
     except ValidationFailed as exc:
         db.rollback()
-        refused = {"id": "", "values": values, "errors": exc.errors}
+        refused = _refused(page, "", values, exc)
         return _detail(page, svc, perms, svc.get(membership_id), status=422, freeze_form=refused)
     db.commit()
     return _freeze_done(m.id, result, "membership.flash.freeze_saved")
@@ -436,29 +455,55 @@ async def freeze_save(
     except ValidationFailed as exc:
         db.rollback()
         svc = _svc(db, ctx, perms, settings.currency)
-        refused = {"id": freeze_id, "values": values, "errors": exc.errors}
+        refused = _refused(page, freeze_id, values, exc)
         return _detail(page, svc, perms, svc.get(m.id), status=422, freeze_form=refused)
     db.commit()
     return _freeze_done(m.id, result, "membership.flash.freeze_saved")
 
 
 @web.post("/membership/freezes/{freeze_id}/end")
-def freeze_end(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def freeze_end(
+    freeze_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
+) -> Response:
     fsvc = FreezeService(db, ctx, perms)
     f = fsvc.get(freeze_id)
-    result = fsvc.end(f)
+    membership_id = f.membership_id
+    try:
+        result = fsvc.end(f)
+    except ValidationFailed as exc:  # not started yet, or a later period depends on it
+        db.rollback()
+        svc = _svc(db, ctx, perms, settings.currency)
+        refused = _refused(page, freeze_id, {}, exc, at="end")
+        return _detail(page, svc, perms, svc.get(membership_id), status=422, freeze_form=refused)
     db.commit()
-    return _freeze_done(f.membership_id, result, "membership.flash.freeze_ended")
+    return _freeze_done(membership_id, result, "membership.flash.freeze_ended")
 
 
 @web.post("/membership/freezes/{freeze_id}/delete")
 def freeze_delete(
-    freeze_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx, perms: Perms
+    freeze_id: str,
+    _admin: AdminActor,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    settings: SettingsDep,
 ) -> Response:
     fsvc = FreezeService(db, ctx, perms)
     f = fsvc.get(freeze_id)
     try:
         fsvc.delete(f)
+    except FreezeRefused as exc:  # a later period depends on it: say which, at the period
+        db.rollback()
+        svc = _svc(db, ctx, perms, settings.currency)
+        refused = _refused(page, freeze_id, {}, exc)
+        m = svc.get(f.membership_id, include_deleted=True)
+        return _detail(page, svc, perms, m, status=422, freeze_form=refused)
     except ValidationFailed as exc:
         db.rollback()
         flash = ("error", next(iter(exc.errors.values())))
@@ -930,6 +975,16 @@ def api_payment_delete(
 # ---- JSON API: freeze periods -------------------------------------------------------------
 
 
+def _api_refused(exc: FreezeRefused) -> Response:
+    """422 as for every refused input, plus ``period``: the other period of the
+    membership that is in the way or would be left outside the term."""
+    period = {
+        "start_date": exc.period.start.isoformat(),
+        "end_date": exc.period.end.isoformat() if exc.period.end else None,
+    }
+    return JSONResponse({"detail": "validation_error", "errors": exc.errors, "period": period}, 422)
+
+
 def _freeze_result(result: FreezeResult, today: date) -> Response:
     if result.change is not None:
         return JSONResponse(ProposalOut(change_id=result.change.id).model_dump(), 202)
@@ -965,9 +1020,14 @@ def api_freeze_create(
     """Freeze a membership from ``start_date`` (inside its term) through ``end_date``,
     or until it is ended when ``end_date`` is left out. 422 with ``errors``: the period
     overlaps another one, starts outside the term, or freezing is switched off in the
-    club (``errors._``). 202: the caller may only propose, a change request was made."""
+    club (``errors._``); when another period is the reason, ``period`` names it. 202:
+    the caller may only propose, a change request was made."""
     m = _svc(db, ctx, perms, settings.currency).get(membership_id)
-    result = FreezeService(db, ctx, perms).save(m, body.model_dump(mode="json"))
+    try:
+        result = FreezeService(db, ctx, perms).save(m, body.model_dump(mode="json"))
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
     db.commit()
     return _freeze_result(result, ctx.today())
 
@@ -978,10 +1038,15 @@ def api_freeze_create(
 def api_freeze_update(
     freeze_id: str, body: FreezeIn, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
-    """Correct a period; a field that is not sent stays, ``end_date: null`` opens it."""
+    """Correct a period; a field that is not sent stays, ``end_date: null`` opens it.
+    422 with ``period``: it would overlap that period, or leave it outside the term."""
     fsvc = FreezeService(db, ctx, perms)
     f = fsvc.get(freeze_id)
-    result = fsvc.save(fsvc.membership(f), body.model_dump(mode="json", exclude_unset=True), f)
+    try:
+        result = fsvc.save(fsvc.membership(f), body.model_dump(mode="json", exclude_unset=True), f)
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
     db.commit()
     return _freeze_result(result, ctx.today())
 
@@ -990,20 +1055,31 @@ def api_freeze_update(
     "/freezes/{freeze_id}/end", response_model=FreezeOut, responses={202: {"model": ProposalOut}}
 )
 def api_freeze_end(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
-    """End a freeze: yesterday becomes its last frozen day. A period that has frozen no
-    day yet is removed instead (``deleted: true`` in the answer). Works with freezing
-    switched off in the club too."""
+    """End a freeze that runs: yesterday becomes its last frozen day. One that started
+    today has frozen no day and is removed instead (``deleted: true`` in the answer).
+    Works with freezing switched off in the club too. 422: the period has not started
+    yet (correct or delete it), or a later period fits the term only because of this
+    one (``period`` names it)."""
     fsvc = FreezeService(db, ctx, perms)
-    result = fsvc.end(fsvc.get(freeze_id))
+    try:
+        result = fsvc.end(fsvc.get(freeze_id))
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
     db.commit()
     return _freeze_result(result, ctx.today())
 
 
 @api.delete("/freezes/{freeze_id}", status_code=204)
 def api_freeze_delete(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
-    """Remove a period (administrators; it can be restored from the trash)."""
+    """Remove a period (administrators; it can be restored from the trash). 422 with
+    ``period``: that later period fits the term only because of this one."""
     perms.require(f"{MEMBERSHIP}.delete")
     fsvc = FreezeService(db, ctx, perms)
-    fsvc.delete(fsvc.get(freeze_id))
+    try:
+        fsvc.delete(fsvc.get(freeze_id))
+    except FreezeRefused as exc:
+        db.rollback()
+        return _api_refused(exc)
     db.commit()
     return Response(status_code=204)
