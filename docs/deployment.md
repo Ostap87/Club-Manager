@@ -30,8 +30,86 @@ and explains every one of them. Copy it to `.env` and edit it.
 > the icon; without it the icon carries the club's name, which `/manifest.webmanifest`
 > therefore tells anybody who can open the sign-in page.
 
-There are no default accounts. The first administrator is always created with the
-`create-admin` command shown in each section.
+There are no default accounts. The club and its first administrator are created in the
+browser by the [first-run wizard](#first-run-the-setup-wizard) (`/setup`), protected by
+a one-time setup code; `create-admin` on the command line remains the scripted
+alternative.
+
+---
+
+## First run: the setup wizard
+
+While the installation has no users, the server prepares a one-time **setup code** and
+every page opened in the browser redirects to `/setup`. The code stops a stranger who
+merely reaches the port from claiming the installation.
+
+**Where the code is.** When the server starts on an installation without users it
+creates the code (three groups of four characters, `0-9` and `A-F`, e.g.
+`7F3A-09C2-B1E4`) and:
+
+- writes it to the file `setup-code` in the data directory (`data/setup-code`;
+  `/data/setup-code` inside the container, i.e. `./data/setup-code` on the host);
+- prints it once in the server log, in a line like
+  `First run: open /setup in the browser and enter the setup code 7F3A-09C2-B1E4 (also in /data/setup-code)`.
+  With Docker: `docker compose logs app | grep "setup code"`.
+
+**If the code is lost.** Read the file `setup-code`: as long as it exists, the code stays
+the same. A restart does *not* print it again: the log line appears only when a code is
+created. For a new code delete the file, then open `/setup` again (or restart the
+server): a new code is created, written to the file and printed in the log.
+
+**The wizard, screen 1: «Перше налаштування»** (`/setup`). One form in three parts:
+
+1. «Код налаштування»: the setup code. Upper or lower case does not matter.
+2. «Клуб»: «Назва клубу», up to 200 characters; it can be changed later.
+3. «Менеджер клубу»: «Ім'я та прізвище», «Логін» (Latin letters, digits, dot, hyphen or
+   underscore, 3 to 64 characters), «Пароль» and «Повторіть пароль». The password must
+   meet the password rules, shown as a checklist under the field: at least
+   `SCM_PASSWORD_MIN_LENGTH` characters (default 12), an upper-case letter, a
+   lower-case letter and a digit, at least five different characters, no spaces at
+   the start or end, and not containing the login.
+
+The button «Зареєструвати клуб» creates the club and the manager. The manager is an
+administrator of the club and the installation's super-admin (only the super-admin
+sees backups and the storage settings). The audit log records the setup. If something
+is wrong, the page says «Перевірте позначені поля.», marks the fields and empties both
+password fields; a wrong code is «Невірний код налаштування.». If a club already exists
+(created with `python -m app.cli create-club`), the wizard renames it and adds the
+manager to it instead of creating a second club.
+
+After the registration the code file is deleted and `/setup` answers "page not found"
+for good. The browser goes to the sign-in page with «Клуб зареєстровано. Увійдіть як
+менеджер.». Sign in as the manager. With `SCM_REQUIRE_2FA_FOR_ADMINS=true` the
+two-step sign-in has to be set up first.
+
+**The wizard, screen 2: «Де зберігаються дані»** (`/setup/storage`, opened right after the
+first sign-in). It shows the main storage (the data directory and its free space) and
+offers a second copy of the backups on another disk:
+
+- «Де створити папку з копіями»: the full path of an existing folder *as the server
+  sees it* (`D:\Backup` on Windows, `/mnt/backup` on Linux). The application creates
+  the folder «`<club name>` — Sport Club Manager» in it and puts a fresh copy there after
+  every backup. A folder inside the data directory or inside the application is
+  refused. In Docker the server sees only the container: mount the target folder into
+  it first (see [PC with Docker](#pc-with-docker)).
+- «Зберегти» saves the place and starts copying the existing backups; «Пропустити»
+  leaves it for later. The page stays available to the super-admin: *Settings →
+  Сховище* → «Де зберігаються дані», the link «Де зберігаються дані та друга копія» on
+  the backups page, or the "Перші кроки" checklist on the home page.
+- If the cloud module is on, a third card offers Google Drive ([cloud.md](cloud.md)).
+
+**Command line instead of the wizard.** `python -m app.cli create-admin` asks for the
+username, display name and password (and, when there is no club yet, its name); the
+first account it creates is the super-admin. With `--username`, `--display-name`,
+`--club-name` and `--password-stdin` it runs without questions. Once that account
+exists the wizard is gone. The command does not delete `data/setup-code`: delete the
+file yourself. It does not ask about the second copy either: open `/setup/storage`
+after signing in.
+
+**Existing data.** The wizard appears only while the database has no users. When you
+move an installation (copy `data/` and start the server, see
+[Moving to another host](#moving-to-another-host)) or restore a backup, there is no
+wizard: sign in with the accounts you already have.
 
 ---
 
@@ -50,11 +128,12 @@ uv sync                                   # install dependencies
 cp .env.example .env                      # Windows: copy .env.example .env
 python scripts/tailwind.py build          # builds static/css/app.css (downloads the Tailwind CLI)
 uv run python -m app.cli db upgrade       # creates data/scm.db
-uv run python -m app.cli create-admin     # asks for username, name, club, password
 uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000. For access from other computers in the LAN use
+Open http://127.0.0.1:8000 and go through the
+[first-run wizard](#first-run-the-setup-wizard): the setup code is in the console where
+uvicorn runs and in `data/setup-code`. For access from other computers in the LAN use
 `--host 0.0.0.0` and `SCM_COOKIE_SECURE=false` (plain HTTP), or put a reverse proxy
 with HTTPS in front.
 
@@ -81,8 +160,12 @@ cp .env.example .env
 mkdir data
 docker compose pull
 docker compose up -d
-docker compose exec app python -m app.cli create-admin
+docker compose logs app | grep "setup code"    # the one-time setup code
 ```
+
+Then open http://localhost:8000 and go through the
+[first-run wizard](#first-run-the-setup-wizard). The code is also in
+`data/setup-code` on the host.
 
 To build the image from a source checkout instead of pulling it (e.g. before the first
 release is published), run in the clone:
@@ -113,8 +196,15 @@ docker compose exec app python -m app.cli backup list
 docker compose exec app python -m app.cli seed-demo --count 40   # fake demo data only
 ```
 
-`create-admin` can also run non-interactively (for scripts), reading the password from
-stdin:
+**A second copy on another disk.** The application inside the container sees only
+`/data`. To use another disk for the second copy of backups (the wizard's storage
+step), mount that folder into the container in `docker-compose.yml`, under
+`services: app: volumes:`, for example `- /mnt/backup:/backup` (Docker Desktop on
+Windows: `- D:/Backup:/backup`), run `docker compose up -d` and enter `/backup` in
+«Де створити папку з копіями». The folder must be writable by `PUID`/`PGID`.
+
+Instead of the wizard, `create-admin` can create the first account, also
+non-interactively (for scripts), reading the password from stdin:
 
 ```bash
 docker compose exec -T app python -m app.cli create-admin \
@@ -210,15 +300,13 @@ SCM_COOKIE_SECURE=false
 3. Finish the wizard; Container Manager pulls `ghcr.io/ostap87/club-manager` and starts
    the `app` service. Leave the optional `caddy` service alone: it only starts with the
    `https` profile, which a NAS does not need.
-4. Create the first administrator. In **Container -> scm-app-1 -> Action -> Open
-   terminal** (or over SSH `sudo docker exec -it scm-app-1 python -m app.cli create-admin`)
-   run:
-
-   ```
-   python -m app.cli create-admin
-   ```
-
-5. Open `http://<nas-ip>:8000`.
+4. Find the setup code: **Container -> scm-app-1 -> Log** (the line with
+   `setup code`), or open `scm/data/setup-code` in File Station (see
+   [synology.md](synology.md#5-first-run-the-setup-wizard)).
+5. Open `http://<nas-ip>:8000` and go through the
+   [first-run wizard](#first-run-the-setup-wizard). The command-line alternative is
+   `python -m app.cli create-admin` in **Container -> scm-app-1 -> Action -> Open
+   terminal**.
 
 **HTTPS on the LAN (optional):** **Control Panel -> Login Portal -> Advanced -> Reverse
 Proxy -> Create**: source `HTTPS`, host `scm.<your-domain>`, port 443; destination
@@ -276,13 +364,39 @@ APP_PORT=127.0.0.1:8000      # app reachable only via Caddy
 # SCM_COOKIE_SECURE stays unset (secure cookies)
 ```
 
-Start with the `https` profile (from the clone you may also add
+**Finish the first-run wizard before the site is public.** Until the first account
+exists, anybody who reaches the site is redirected to `/setup` and sees the wizard. The
+page shows no data, and nobody can register without the setup code, which is only in
+the server log and in `data/setup-code` on the server. Still, the form has no limit
+of attempts (the sign-in has one), so keep that window closed. Start the app alone
+first, with `APP_PORT=127.0.0.1:8000` it is reachable only from the server itself, and
+go through the wizard over an SSH tunnel:
+
+```bash
+docker compose up -d app                       # without Caddy: nothing public yet
+docker compose logs app | grep "setup code"    # the one-time setup code
+```
+
+On your own computer:
+
+```bash
+ssh -L 8000:127.0.0.1:8000 <user>@<server>
+```
+
+Open http://localhost:8000 there and go through the
+[wizard](#first-run-the-setup-wizard). Secure cookies (`SCM_ENV=prod`) work over the
+tunnel because browsers treat `http://localhost` as a secure origin (checked with
+Chromium; with another browser, if the sign-in fails, use a Chromium-based one). Then
+start Caddy as well (from the clone you may also add
 `-f docker-compose.yml -f docker-compose.build.yml` and `--build` to build locally):
 
 ```bash
 docker compose --profile https up -d
-docker compose exec app python -m app.cli create-admin
 ```
+
+If a tunnel is not an option, start with the `https` profile and go through the wizard
+right away. The command-line alternative is
+`docker compose exec app python -m app.cli create-admin`.
 
 Caddy obtains and renews a Let's Encrypt certificate automatically and proxies to the
 app. The configuration is in [`deploy/Caddyfile`](../deploy/Caddyfile):
@@ -394,8 +508,12 @@ settings).
    tailscale funnel status
    ```
 
-5. Open the `ts.net` address and finish the first-run setup with the code from
-   `data\setup-code`.
+5. Open the `ts.net` address and finish the
+   [first-run wizard](#first-run-the-setup-wizard) with the code from
+   `%USERPROFILE%\club-manager\data\setup-code` (also in
+   `%USERPROFILE%\club-manager-ops\logs\server.log`). Until then the wizard is public:
+   go through it right after `tailscale funnel`, or open `http://127.0.0.1:8100` on the
+   PC itself first and start the funnel afterwards.
 
 **Updating:** run `%USERPROFILE%\club-manager-ops\update.cmd` on the PC, or over SSH
 (`ssh <pc> club-manager-ops\update.cmd`). It makes a backup, stops the app, runs
@@ -429,7 +547,11 @@ Because all state is in `data/`, moving is "copy the folder, start the app":
    resets 2FA (see [backup-restore.md](backup-restore.md#what-is-in-a-backup)).
 3. On the new host fix ownership for Docker (`chown -R <PUID>:<PGID> data`).
 4. Start the app there. Migrations run on start (Docker) or with
-   `python -m app.cli db upgrade` (no Docker).
+   `python -m app.cli db upgrade` (no Docker). The first-run wizard does not appear:
+   the copied database already has users, so sign in with the existing accounts. If
+   `/setup` does appear, the database the app reads has no users: most likely the app
+   does not use the copied folder (check
+   `SCM_DATA_DIR`, or the `./data` mount next to `docker-compose.yml`).
 
 Docker and non-Docker installs use the same layout, so you can move in either
 direction. Instead of copying the live files you can also restore a backup zip on the
