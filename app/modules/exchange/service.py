@@ -10,6 +10,8 @@ under a token for preview. Commit applies the chosen rows through the module han
 so RBAC and the propose flow are exactly those of the regular forms. Each row is written
 in a savepoint and committed on its own: a row that fails is counted and does not undo
 or stop the others, and a long import lets the other writers in about once a second.
+Inside the row each handler's writes are atomic: a handler that fails or answers "error"
+gives up only its own section, and the other handlers' writes in the row are kept.
 """
 
 from __future__ import annotations
@@ -970,9 +972,11 @@ class ExchangeService:
         file_refs = entry.get("files") or {}
         created = athlete is None
         outcomes: list[str] = []
-        # The row in a savepoint: a row the handler refuses gives up its own writes
-        # (``nested.rollback()``), an exception rolls them back and goes on to
-        # ``_import_row``, which commits the row or counts the error.
+        # The row in a savepoint: a row the athlete-creating handler refuses gives up its
+        # own writes (``nested.rollback()``), an exception rolls them back and goes on to
+        # ``_import_row``, which commits the row or counts the error. Every other handler
+        # (and that one on an athlete who is there) has a savepoint of its own inside it
+        # (``_apply_handler``): its writes are kept or given up whole.
         with savepoint(self.session) as nested:
             # The block holds the write lock from here to the row's commit. The same
             # package may be on its way in another request (a second click; the request
@@ -997,8 +1001,8 @@ class ExchangeService:
                 use_cols = set(h.columns) if created else cols & h.columns
                 if not use_cols and not blobs and not (created and h.creates_athlete):
                     continue
-                result = h.apply(xc, athlete, data.get(h.key) or {}, blobs, use_cols)
                 if h.creates_athlete and created:
+                    result = h.apply(xc, athlete, data.get(h.key) or {}, blobs, use_cols)
                     if result.outcome == "applied" and result.athlete_id:
                         athlete = self.session.get(Athlete, result.athlete_id)
                     elif result.outcome == "proposed":
@@ -1006,7 +1010,13 @@ class ExchangeService:
                     else:
                         nested.rollback()
                         return "errors"
-                outcomes.append(result.outcome)
+                    outcomes.append(result.outcome)
+                    continue
+                outcomes.append(
+                    self._apply_handler(
+                        xc, h, entry, athlete, data.get(h.key) or {}, blobs, use_cols
+                    )
+                )
             if athlete is not None and (created or any(o == "applied" for o in outcomes)):
                 self._link(source, str(entry.get("source_id") or ""), athlete.id)
         if created:
@@ -1018,6 +1028,39 @@ class ExchangeService:
         if "error" in outcomes:
             return "errors"
         return "skipped"
+
+    def _apply_handler(
+        self,
+        xc: ExchangeContext,
+        h: FieldHandler,
+        entry: Mapping[str, Any],
+        athlete: Athlete | None,
+        data: Mapping[str, Any],
+        blobs: Mapping[str, bytes],
+        use_cols: set[str],
+    ) -> str:
+        """One handler on an athlete that is there: in a savepoint of its own, so its
+        writes are kept or given up whole. A handler that answers "error" gives up what
+        it wrote; one that raises too (logged by the exception's type: its text may quote
+        a value), and the row goes on with the next handler. The files it stored go with
+        its savepoint (``RowStorage``). A failure of the database or the session is not
+        the handler's: it goes on to ``_import_row`` as before."""
+        try:
+            with savepoint(self.session) as own:
+                result = h.apply(xc, athlete, data, blobs, use_cols)
+                if result.outcome == "error":
+                    own.rollback()
+                return result.outcome
+        except SESSION_ERRORS:
+            raise
+        except Exception as e:
+            log.error(
+                "Exchange import: the fields %s of the row %s failed: %s",
+                h.key,
+                _row_id(entry),  # the id in the package: no name, no value
+                type(e).__name__,
+            )
+            return "error"
 
     def _stored(self, progress: _Progress) -> dict[str, str]:
         """The rows of the parked package that are stored, read from the database now

@@ -14,6 +14,12 @@ A module contributes :class:`FieldHandler` objects::
   field is never offered).
 * Columns no handler covers travel in the package for reference only (shown read-only on
   import, never written).
+* Each handler's writes are atomic per row: ``apply`` runs in a savepoint of its own.
+  Answering ``Applied("error")`` gives up everything the handler wrote for that row (files
+  stored through ``xc.storage`` included); raising does the same, is logged by the
+  exception's type and counts as ``"error"``. The other handlers of the row go on and
+  keep their writes. The ``creates_athlete`` handler on a new athlete is the exception:
+  without it there is no row, so its failure gives up the whole row.
 
 All callables receive an :class:`ExchangeContext`. Handlers of a module that is not
 installed or not enabled for the club/role are ignored on both sides.
