@@ -1,0 +1,51 @@
+{# Results of the search of the top bar (GET /search, app/core/web/search.py), swapped
+   into #quick-search-results. ``forbidden``: the scope is not offered (403, no data);
+   else ``entity`` with ``found`` (None under the minimum of characters: its hint). #}
+{% from "core/partials/_icons.html" import icon %}
+{% if forbidden %}
+<div class="alert alert-error" role="alert" data-quick-forbidden>{{ icon("alert") }}<p>{{ _("search.forbidden") }}</p></div>
+<ul id="quick-search-list" role="listbox" aria-label="{{ _('search.results') }}"></ul>
+{% elif found is none %}
+{% if hint_key %}<p class="px-2 py-3 text-sm text-ink-500 dark:text-ink-400" data-quick-hint>{{ _(hint_key) }}</p>{% endif %}
+<ul id="quick-search-list" role="listbox" aria-label="{{ _('search.results') }}"></ul>
+<p hidden data-quick-status></p>
+{% elif not found.rows %}
+<div class="px-2 py-3 text-sm" data-quick-none>
+  <p class="font-medium">{{ _("search.none", q=q) }}</p>
+  {% if empty_key %}<p class="mt-1 text-ink-500 dark:text-ink-400">{{ _(empty_key) }}</p>{% endif %}
+  {% if others %}
+  <p class="mt-3 text-ink-500 dark:text-ink-400">{{ _("search.elsewhere") }}</p>
+  <div class="mt-2 flex flex-wrap gap-2">
+    {% for e in others %}
+    <button type="button" class="btn btn-secondary btn-sm" data-search-elsewhere="{{ e.key }}">{{ _(e.label_key) }}</button>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+<ul id="quick-search-list" role="listbox" aria-label="{{ _('search.results') }}"></ul>
+<p hidden data-quick-status>{{ _("search.none", q=q) }}</p>
+{% else %}
+<ul id="quick-search-list" class="space-y-0.5" role="listbox" aria-label="{{ _('search.results') }}">
+  {% for r in found.rows %}
+  <li role="none">
+    <a href="{{ r.href }}" id="quick-search-opt-{{ loop.index }}" role="option" aria-selected="{{ 'true' if loop.first else 'false' }}" class="quick-item{% if loop.first %} quick-item-active{% endif %}" data-quick-item>
+      {% if r.image %}<span class="avatar shrink-0"><img src="{{ r.image }}" alt=""></span>
+      {% elif r.color %}<span class="quick-item-tile" aria-hidden="true"><span class="dot dot-{{ r.color }} size-3"></span></span>
+      {% elif r.icon %}<span class="quick-item-tile" aria-hidden="true">{{ icon(r.icon, "size-5") }}</span>
+      {% elif r.initials %}<span class="avatar shrink-0" aria-hidden="true">{{ r.initials }}</span>
+      {% else %}<span class="quick-item-tile" aria-hidden="true">{{ icon(entity.icon, "size-5") }}</span>
+      {% endif %}
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-medium">{{ r.title }}</span>
+        {% if r.subtitle %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ r.subtitle }}</span>{% endif %}
+      </span>
+      {% if r.badge %}<span class="badge badge-muted shrink-0">{{ r.badge }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+<p hidden data-quick-status>{{ ngettext("search.found", found.total) }}</p>
+{% if found.more_href and found.total > found.rows|length %}
+<a class="mt-2 block rounded-xl px-2 py-2 text-sm text-accent-700 hover:underline dark:text-accent-300" href="{{ found.more_href }}" data-quick-all>{{ _("search.all", n=found.total) }}</a>
+{% endif %}
+{% endif %}
