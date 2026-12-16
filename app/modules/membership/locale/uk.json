@@ -80,6 +80,7 @@
   "membership.freeze.add": "Заморозити",
   "membership.freeze.end": "Завершити заморожування",
   "membership.freeze.field.start": "Від",
+  "membership.freeze.add_more": "Додати період",
   "membership.freeze.field.end": "До (включно)",
   "membership.freeze.field.reason": "Причина",
   "membership.freeze.end_hint": "Порожнє поле — заморожено, доки ви не завершите період.",

@@ -74,8 +74,8 @@
           {{ freeze_fields("fz-" ~ p.freeze.id, p.freeze, refused.get("values", {}) if failed else {}, refused.get("errors", {}) if failed else {}, refused.get("period", "")) }}
           {% if update_proposes %}<p class="field-hint mt-0">{{ _("membership.form.will_propose") }}</p>{% endif %}
           <div class="flex flex-wrap items-center gap-2">
-            {% if actor.is_admin %}<button class="btn btn-ghost btn-sm text-rose-600" type="submit" form="fz-del-{{ p.freeze.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>{% endif %}
             <button class="btn btn-primary btn-sm ml-auto" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+            {% if actor.is_admin %}<button class="btn btn-ghost btn-sm text-rose-600" type="submit" form="fz-del-{{ p.freeze.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>{% endif %}
           </div>
         </form>
       </details>
@@ -100,8 +100,14 @@
 
   {% if editable %}
   {% set failed = "id" in refused and refused.get("id") == "" %}
+  {# The first freeze is the action of the card; one more period next to the periods
+     that exist (and to "end the freeze") is a quiet one. #}
   <details class="mt-3"{% if failed %} open{% endif %} data-freeze-add>
+    {% if fz.periods %}
+    <summary class="btn btn-ghost btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("membership.freeze.add_more") }}</summary>
+    {% else %}
     <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("clock", "size-4") }}{{ _("membership.freeze.add") }}</summary>
+    {% endif %}
     <form method="post" action="/membership/{{ m.id }}/freezes" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
       {{ csrf() }}
       {{ freeze_fields("fz-new", none, refused.get("values", {}) if failed else {}, refused.get("errors", {}) if failed else {}, refused.get("period", "")) }}

@@ -677,6 +677,51 @@ def test_ending_a_period_that_has_not_started_is_refused(
     assert _periods(admin_client, m) == [] and len(_trash(admin_client)) == 1
 
 
+# ---- the freeze card: its buttons ---------------------------------------------------------------
+
+
+def test_the_card_offers_one_more_period_quietly_and_saves_before_it_deletes(
+    admin_client: TestClient,
+) -> None:
+    home = club(admin_client, "Дім")
+    m = _membership(admin_client, athlete(admin_client, "Кнопки", home), _plan(admin_client))
+
+    def add_button() -> tuple[str, str]:
+        page = admin_client.get(f"/membership/{m}").text
+        found = re.search(
+            r'<details[^>]*data-freeze-add>\s*<summary class="([^"]*)"[^>]*>(.*?)</summary>',
+            page,
+            re.S,
+        )
+        assert found
+        return _text(found.group(2)), found.group(1)
+
+    # No period yet: freezing is the action of the card.
+    label, classes = add_button()
+    assert label == "Заморозити" and "btn-secondary" in classes
+    # A freeze runs: its end is the action; one more period is still possible (an
+    # earlier one that was forgotten), under a name that says so and as a quiet button.
+    f = _freeze(admin_client, m, d(8))
+    label, classes = add_button()
+    assert label == "Додати період"
+    assert "btn-ghost" in classes and "btn-secondary" not in classes
+    assert "btn-primary" not in classes
+    page = admin_client.get(f"/membership/{m}").text
+    card = page[page.index("data-freeze-card") : page.index("data-freeze-total")]
+    assert "Завершити заморожування" in card and "Заморозити" not in _text(card)
+    # In the form of a period the keyboard reaches "save" before "delete".
+    form = card[card.index(f'action="/membership/freezes/{f["id"]}"') :]
+    form = form[: form.index("</form>")]
+    assert 0 < form.index("Зберегти") < form.index("Видалити")
+    # The quiet button adds a period like the first one did.
+    r = admin_client.post(
+        f"/membership/{m}/freezes",
+        data={"start_date": "2026-03-03", "end_date": "2026-03-04", "reason": "Забули"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and len(_periods(admin_client, m)) == 2
+
+
 # ---- frozen days and the count of trainings ---------------------------------------------------
 
 
