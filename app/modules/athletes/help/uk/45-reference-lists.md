@@ -66,4 +66,4 @@ audience: admin
 - [Права тренерів](/help/permissions)
 - [Користувачі й запрошення](/help/users)
 - [Спортсмени](/help/athletes)
-- [Модулі та інтерфейс](/help/modules-interface)
+- [Розділи програми і що бачать тренери](/help/modules-interface)

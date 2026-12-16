@@ -191,7 +191,7 @@ def test_api(admin_client: TestClient, coach_client: TestClient, client: TestCli
     assert by_slug["users"]["audience"] == "admin" and by_slug["users"]["module"] is None
     assert by_slug["attendance"]["module"] == "attendance"
     assert "users" not in {r["slug"] for r in coach_client.get("/api/v1/help").json()}
-    found = admin_client.get("/api/v1/help", params={"q": "двофакторна"}).json()
+    found = admin_client.get("/api/v1/help", params={"q": "двоетапний"}).json()
     assert "account" in {r["slug"] for r in found}
     one = admin_client.get("/api/v1/help/account").json()
     assert one["markdown"].lstrip().startswith(("У ", "## ")) and "<h2" in one["html"]
