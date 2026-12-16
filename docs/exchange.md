@@ -81,6 +81,10 @@ Re-importing an updated package from the same installation updates the same athl
 written twice; a medical certificate or insurance policy with the same expiry date is
 not added again; a belt or rank that is already current is skipped.
 
+A package may hold up to `max_package_mb` (200 MB) as uploaded and four times that once
+unpacked; the number of athletes without photos and scans is not limited by their size
+(text packs well, and a package of text alone is as valid as one with files).
+
 API: `POST /api/v1/exchange/import/preview` (multipart `file` + `passphrase`) returns a
 token and the preview; `POST /api/v1/exchange/import/commit` with
 `{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`.

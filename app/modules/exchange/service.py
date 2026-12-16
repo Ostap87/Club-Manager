@@ -419,10 +419,9 @@ class ExchangeService:
     ) -> tuple[str, pkg.Package]:
         if not self.can_import():
             raise PermissionDenied(f"{RESOURCE}.create")
-        limit = self.xsettings.max_package_mb * 1024 * 1024
-        if len(data) > limit:
+        if len(data) > self.xsettings.max_package_mb * 1024 * 1024:
             raise pkg.PackageError("exchange.error.too_large")
-        package = pkg.read(data, passphrase or None, max_total_bytes=limit * 4)
+        package = pkg.read(data, passphrase or None, max_total_bytes=self._max_unpacked())
         self.cleanup()
         token = secrets.token_urlsafe(32)
         row_id = hashlib.sha256(token.encode()).hexdigest()
@@ -460,7 +459,15 @@ class ExchangeService:
             plain = self._fernet(token).decrypt((self._pending_dir() / row.id).read_bytes())
         except (OSError, InvalidToken) as e:
             raise pkg.PackageError("exchange.error.upload_expired") from e
-        return row, pkg.read(plain, None, max_total_bytes=len(plain) * 4 + 1024)
+        # The file is this installation's own copy of a package ``upload`` accepted (the
+        # token authenticates it), so the same bound holds. A bound by the size of the
+        # copy would refuse honest packages: the athletes' data is text and packs to a
+        # tenth of its size and less.
+        return row, pkg.read(plain, None, max_total_bytes=self._max_unpacked())
+
+    def _max_unpacked(self) -> int:
+        """How much a package may hold once unpacked: four times the largest upload."""
+        return self.xsettings.max_package_mb * 1024 * 1024 * 4
 
     def discard(self, row: PendingUpload) -> None:
         with contextlib.suppress(OSError):

@@ -273,6 +273,24 @@ def test_skip_and_upload_token_single_use(
         assert session.scalars(select(Athlete)).all() == []
 
 
+def test_a_package_of_text_alone_is_not_too_large(admin_client: TestClient) -> None:
+    """Athletes' data is text and packs to a small part of its size; a package without
+    photos or scans is as welcome as one with them (the copy kept between the preview
+    and the import was once measured against its own packed size, which ten athletes
+    without files exceeded)."""
+    ids = [_rich_athlete(admin_client, f"Спортсмен{n}") for n in range(10)]
+    for passphrase in (PASS, None):  # encrypted (with the sensitive columns) and plain
+        columns = None if passphrase else ["full_name", "birth_date", "sex", "phone", "belt"]
+        data = _export(admin_client, ids, columns=columns, files=[], passphrase=passphrase)
+        prev = _preview(admin_client, data, passphrase or "")
+        assert len(prev["rows"]) == 10
+        r = admin_client.post(
+            "/api/v1/exchange/import/commit",
+            json={"token": prev["token"], "actions": {}, "columns": []},
+        )
+        assert r.status_code == 200 and r.json()["skipped"] == 10, r.text
+
+
 def test_create_needs_target_club(
     package: tuple[bytes, str], tmp_path: Path, template_db: Path
 ) -> None:
