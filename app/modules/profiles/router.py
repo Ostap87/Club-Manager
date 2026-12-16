@@ -8,7 +8,6 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
-from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
 
@@ -550,18 +549,3 @@ def api_assignment_restore(
     svc.restore(a)
     db.commit()
     return _assignment_out(a, _names(svc), ctx.today())
-
-
-def home_header(session: Session, ctx: ClubContext) -> dict[str, Any]:
-    """The card at the top of the home page: the user's photo and what they coach."""
-    user_id = ctx.actor.user_id or ""
-    profile = profile_of(session, user_id)
-    try:
-        card: CoachCard | None = CoachService(session, ctx).card(user_id, ctx.today())
-    except NotFound:
-        card = None
-    return {
-        "photo": photo_url(user_id, profile, "thumb"),
-        "clubs": card.clubs if card and card.is_current else [],
-        "disciplines": card.disciplines if card and card.is_current else [],
-    }

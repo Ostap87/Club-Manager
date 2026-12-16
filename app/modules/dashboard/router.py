@@ -13,11 +13,9 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
 from app.core.modules.registry import (
-    HOME_HEADER_EXTENSION_POINT,
     HOME_PAGE_EXTENSION_POINT,
     DashboardWidget,
     HomeAction,
-    HomeHeader,
     HomePage,
     ModuleAccess,
     registry,
@@ -27,7 +25,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.ui import blocked_path, hidden_ui
 from app.core.web.templating import PageDep, redirect
-from app.modules.dashboard.widgets import ONBOARDING_DISMISSED
+from app.modules.dashboard.widgets import ONBOARDING_DISMISSED, _club_rows
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["dashboard"])
@@ -54,6 +52,17 @@ def dismiss_first_steps(db: DbSession, ctx: ClubCtx) -> Response:
 
 PREF_KEY = "dashboard.widgets"
 FACT_NAMES = 3  # how many people a fact names before "and N more"
+MAX_TILES = 8
+FIRST_STEPS = "first_steps"
+
+
+@dataclass
+class Tile:
+    label_key: str
+    href: str
+    icon: str
+    caption_key: str | None
+    count: int
 
 
 @dataclass
@@ -92,9 +101,31 @@ def home_actions(db: Session, ctx: ClubContext, perms: PermissionService) -> lis
     return sorted(actions, key=lambda a: a.order)
 
 
-def home_facts(db: Session, ctx: ClubContext, perms: PermissionService) -> list[RenderedFact]:
-    """What matters today, only facts that are not zero. A link into a section the
-    administrator hid from the user becomes plain text."""
+def home_tiles(db: Session, ctx: ClubContext, actions: list[HomeAction]) -> list[Tile]:
+    """The tiles of the home page: one per target (the first registration wins), at most
+    eight, with their numbers counted."""
+    seen: set[str] = set()
+    out: list[Tile] = []
+    for a in actions:
+        if a.href in seen:
+            continue
+        seen.add(a.href)
+        count = a.count(db, ctx) if a.count is not None else 0
+        out.append(Tile(a.label_key, a.href, a.icon, a.caption_key, max(0, count)))
+        if len(out) == MAX_TILES:
+            break
+    return out
+
+
+def home_facts(
+    db: Session,
+    ctx: ClubContext,
+    perms: PermissionService,
+    shown_widgets: frozenset[str] = frozenset(),
+) -> list[RenderedFact]:
+    """What matters today, only facts that are not zero and whose block is not on the
+    page already. A link into a section the administrator hid from the user becomes
+    plain text."""
     hidden = hidden_ui(db, ctx.actor)
 
     def reachable(link: str | None) -> str | None:
@@ -107,6 +138,8 @@ def home_facts(db: Session, ctx: ClubContext, perms: PermissionService) -> list[
                 continue
             if f.widget and f"widget:{f.widget}" in hidden:
                 continue  # the administrator hid what the fact sums up
+            if f.widget and f.widget in shown_widgets:
+                continue  # the block on the same page says it already
             items = f.items(db, ctx) if f.items is not None else []
             count = len(items) if f.items is not None else (f.count(db, ctx) if f.count else 0)
             if count <= 0:
@@ -123,15 +156,6 @@ def home_facts(db: Session, ctx: ClubContext, perms: PermissionService) -> list[
             )
             out.append((f.order, fact))
     return [fact for _order, fact in sorted(out, key=lambda x: x[0])]
-
-
-def home_header(db: Session, ctx: ClubContext) -> tuple[str, dict[str, Any]] | None:
-    """The header a module offers (the user's photo and coach card), if any."""
-    access = ModuleAccess(db, ctx.club_id)
-    for module, item in registry.extensions(HOME_HEADER_EXTENSION_POINT):
-        if isinstance(item, HomeHeader) and access.is_enabled(module, ctx.actor.role):
-            return item.template, item.context(db, ctx)
-    return None
 
 
 def permitted_widgets(
@@ -213,23 +237,43 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
         raise PermissionDenied("staff")
     choices = _choices(db, ctx)
     widgets: list[RenderedWidget] = []
+    first_steps: RenderedWidget | None = None
     selectable = 0
-    for w in permitted_widgets(db, ctx, perms):
+    chosen = 0  # blocks on the page that the user switched on themselves
+    allowed = permitted_widgets(db, ctx, perms)
+    for w in allowed:
         selectable += w.choice_label_key is not None
         if not is_on(w, choices):
             continue  # switched off: its queries do not run either
         context = w.context(db, ctx)
         if not context:  # a widget may opt out for this user by returning {}
             continue
-        widgets.append(RenderedWidget(w.key, w.template, w.width, context))
+        rendered = RenderedWidget(w.key, w.template, w.width, context)
+        if w.key == FIRST_STEPS:
+            first_steps = rendered  # a full-width card above the tiles
+        else:
+            widgets.append(rendered)
+            chosen += w.choice_label_key is not None
+    actions = home_actions(db, ctx, perms)
+    shown = frozenset(w.key for w in widgets)
+    facts = home_facts(db, ctx, perms, shown)
+    no_athletes = any(spec.name == "athletes" for spec in _visible_modules(db, ctx)) and (
+        _club_rows(db, "athlete", ctx.club_id) == 0
+    )
+    # Blocks that need no access right (the user's own notifications) open no section.
+    no_access = not actions and not facts and first_steps is None
+    no_access = no_access and not any(w.permission or w.admin_only for w in allowed)
     return page.render(
         "dashboard/index.html",
         widgets=widgets,
+        first_steps=first_steps,
         can_customize=selectable > 0,
         today=page.today(),
-        header=home_header(db, ctx),
-        actions=home_actions(db, ctx, perms),
-        facts=home_facts(db, ctx, perms),
+        tiles=home_tiles(db, ctx, actions),
+        facts=facts,
+        no_athletes=no_athletes and not no_access,
+        no_access=no_access,
+        quiet=not no_access and not no_athletes and not facts and chosen == 0,
     )
 
 

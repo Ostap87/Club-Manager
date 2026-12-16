@@ -5,7 +5,7 @@ is written here is read in the application."""
 from pathlib import Path
 
 from app.core.models import STAFF_ROLES
-from app.core.modules.registry import ModuleSpec, NavItem
+from app.core.modules.registry import HomeAction, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
@@ -53,6 +53,15 @@ module = ModuleSpec(
             roles=("athlete",),
             count=cabinet_count,
         ),
+    ],
+    home_actions=[
+        HomeAction(
+            "messages.home.announce",
+            "/messages/announcements",
+            "megaphone",
+            f"{MESSAGE}.update",
+            order=40,
+        )
     ],
     api_router=api,
     web_router=web,
