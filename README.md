@@ -311,8 +311,10 @@ no app store, the same address, the same sign-in.
   Export, import and printing stay on the desktop.
 - **The icon.** *Android (Chrome, Edge):* the application offers "Встановити" by itself;
   later it is in the menu as "Встановити на пристрій". *iPhone, iPad (Safari):* Share →
-  "На початковий екран"; the offer explains it. The icon opens the club full screen. Its
-  name is the club's name (one club in the installation), or `SCM_APP_NAME`.
+  "На початковий екран"; the offer explains it. The icon opens the club full screen. It
+  is the program's icon, not the club's logo (the manifest is public and read before
+  sign-in); its name is the club's name (one club in the installation), or
+  `SCM_APP_NAME`.
 - **HTTPS.** The full thing needs an `https://` address (or `localhost`): Android
   installs a web application only from one, and no browser keeps the interface on the
   device or shows the "no connection" page without it. On plain `http://192.168...`
@@ -1101,6 +1103,20 @@ shown. An administrator edits the page with "Редагувати сторінк
 club there. Links are stored as `https://` addresses (a bare `@name` becomes a Telegram
 or Instagram profile); other schemes and addresses with a user name are refused. Module
 `clubinfo`; API: `GET` / `PUT /api/v1/club`.
+
+**Club logo.** An administrator uploads the club's logo on *Налаштування → Параметри
+клубу* (the first card; `/club/edit` links to it). JPEG, PNG or WebP by content (SVG is
+refused), up to `SCM_MAX_UPLOAD_MB`, at least 128 px on the longer side. The picture is
+never cropped: it is scaled down to at most 512 px, centred on a transparent square and
+re-encoded as PNG without metadata, kept under `data/uploads/<club>/branding/` (not in
+the database). It stands on a white or a dark plate the administrator chooses, the same
+in both themes, at the top left of every page, in the personal cabinet and, when the
+installation has one club, on the sign-in page. Without a logo the club gets a
+**standard mark**: the first letters of its name on one of ten colours chosen by the
+name. Replacing and removing are recorded in the audit log. `GET /branding/logo` serves
+the picture of the session's club only (with nobody signed in: of the only club of the
+installation, otherwise 404). The program keeps its own icon for the browser tab and the
+home screen (an octagon with a check on the brand gradient, `scripts/make_icons.py`).
 
 ## Mail
 
