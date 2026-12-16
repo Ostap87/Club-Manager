@@ -1,0 +1,18 @@
+{# A hint: the small "i" button next to an unclear element. Stage 2, task D owns this file.
+
+   Usage: {% from "core/partials/_hint.html" import hint with context %}
+          {{ hint("dashboard.hints.actions", about=_("dashboard.actions")) }}
+
+   hint(key, about=""): ``key`` is the locale key of the text (plain text, at most 200
+   characters, under <module>.hints.<element> in the caller's own locale file); ``about``
+   names the element for the button's label. Next to a heading the call is a sibling of
+   the heading in one "flex items-center gap-1" row, not inside the heading.
+
+   Final behaviour: span[data-hint] with a round button and a popover [data-hint-pop]
+   that static/js/hints.js opens on a click, a tap, Enter or Space (never on hover) and
+   announces to a screen reader. It draws nothing while the context variable
+   ``hints_on`` is false (the user switched hints off, app/core/hints.py).
+
+   Until task D it draws nothing. #}
+{% macro hint(key, about="") -%}
+{%- endmacro %}

@@ -1,6 +1,8 @@
 {% extends "core/base.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_brand.html" import club_mark, app_mark with context %}
+{% from "core/partials/_search.html" import search_trigger, search_dialog with context %}
 {% macro topbar_items() %}
 {% for item in topbar %}
 <a href="{{ item.href }}" class="btn-icon relative{% if item.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ item.label }}{% if item.count %} ({{ item.count }}){% endif %}" title="{{ item.label }}" data-topbar="{{ item.href }}">
@@ -32,9 +34,9 @@
 </a>
 {% endif %}
 {% endmacro %}{% block body %}
-{# A module may install the ``quick_search`` template global (the athletes module does):
-   a search box for the top bar and its dialog. #}
-{% set qs_button = quick_search("button") if quick_search is defined else "" %}
+{# The search box of the top bar and its dialog (core/partials/_search.html); empty for a
+   user who has nothing to search. #}
+{% set qs_button = search_trigger("field") %}
 <div class="min-h-full lg:flex" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
   {# Mobile/narrow top bar #}
   <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-white/60 bg-white/75 px-4 py-3 backdrop-blur-xl lg:hidden dark:border-white/8 dark:bg-surface-900/75">
@@ -42,7 +44,7 @@
     <button type="button" class="btn-icon{% if bottom_nav %} max-md:hidden{% endif %}" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
     <a href="/" class="min-w-0 truncate font-semibold" data-home-link title="{{ _('nav.home_link') }}">{{ club.name if club else _("app.name") }}</a>
     <div class="ml-auto flex shrink-0 items-center">
-      {% if qs_button %}<button type="button" class="btn-icon" data-quick-search-open data-guide="search" aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>{% endif %}
+      {{ search_trigger("icon") }}
       {{ topbar_items() }}
     </div>
   </header>
@@ -52,9 +54,7 @@
   <aside class="sidebar" :class="navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'">
     <div class="flex shrink-0 items-center gap-3 px-5 pb-6 pt-5">
       <a href="/" class="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500" data-home-link title="{{ _('nav.home_link') }}">
-        <span class="bg-brand grid size-10 shrink-0 place-items-center rounded-2xl text-white shadow-[var(--shadow-glow)]">
-          {{ icon("shield", "size-5") }}
-        </span>
+        {{ club_mark("md") }}
         <span class="min-w-0">
           <span class="block truncate text-sm font-semibold leading-tight">{{ club.name if club else _("app.name") }}</span>
           <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ _("app.tagline") }}</span>
@@ -145,7 +145,7 @@
 
   {# The offer to put the application on the home screen (static/js/pwa.js opens it). #}
   <div class="install-card" data-install hidden data-no-print role="region" aria-label="{{ _('pwa.install.title') }}">
-    <span class="bg-brand grid size-10 shrink-0 place-items-center rounded-2xl text-white">{{ icon("shield", "size-5") }}</span>
+    {{ app_mark("md") }}
     <div class="min-w-0 flex-1">
       <p class="text-sm font-semibold">{{ _("pwa.install.title") }}</p>
       <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="prompt">{{ _("pwa.install.prompt") }}</p>
@@ -156,6 +156,6 @@
     <button class="btn-icon -mr-1 -mt-1 shrink-0" data-install-close aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
   </div>
 </div>
-{% if qs_button %}{{ quick_search("dialog") }}{% endif %}
+{{ search_dialog() }}
 {% if show_help %}{% include "core/partials/_help.html" %}{% endif %}
 {% endblock %}

@@ -1,0 +1,16 @@
+{# The user menu of the top bar. Stage 2, task A owns this file.
+
+   Usage: {% from "core/partials/_user_menu.html" import user_menu with context %}
+
+   user_menu(): the trigger #user-menu-btn [data-user-menu-open] with the avatar (the
+   context variable ``user_photo``, else initials; from 1024 px also the name and the
+   role) and the panel #user-menu [data-user-menu]. The panel holds the links of the
+   context variable ``user_menu`` (app/core/usermenu.py) as [data-user-menu-item], the
+   theme control (three [data-theme-choice] segments, the saved choice is
+   ``theme_pref``), help on this page (a phone only), the manual, the entry that installs
+   the program, and the sign-out form. static/js/menu.js opens and closes it and handles
+   the keyboard; static/js/theme.js applies the theme.
+
+   Until task A it draws nothing: the user block at the bottom of the sidebar is in use. #}
+{% macro user_menu() -%}
+{%- endmacro %}
