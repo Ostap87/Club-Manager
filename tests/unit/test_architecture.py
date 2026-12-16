@@ -46,9 +46,23 @@ def _docstrings(tree: ast.AST) -> set[int]:
     return found
 
 
+def _nested_begin(call: ast.Call) -> bool:
+    """``x.begin(nested=...)`` or ``x.begin(True)``: the savepoint under its other
+    name. A positional argument is ``nested``; only a literal ``False`` is let through."""
+    if not (isinstance(call.func, ast.Attribute) and call.func.attr == "begin"):
+        return False
+    if any(k.arg == "nested" for k in call.keywords):
+        return True
+    return any(not (isinstance(a, ast.Constant) and a.value is False) for a in call.args)
+
+
 def transaction_offences(source: str) -> list[tuple[int, str]]:
     """Where a piece of code opens a savepoint by itself, or listens to the session's
-    own commit and rollback events: ``(line, what to use instead)``."""
+    own commit and rollback events: ``(line, what to use instead)``.
+
+    What it does not see: a name put together at run time (``getattr(session, "begin_"
+    + "nested")``; the name of an event kept in a variable or built from parts and then
+    handed to ``event.listen``). The rules read the source, they do not run it."""
     tree = ast.parse(source)
     prose = _docstrings(tree)
     savepoint, hooks = "app.core.db.savepoint(session)", "app.core.db.after_commit / after_rollback"
@@ -56,9 +70,8 @@ def transaction_offences(source: str) -> list[tuple[int, str]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr == "begin_nested":
             found.append((node.lineno, savepoint))  # called, aliased or passed on
-        elif isinstance(node, ast.Call) and any(k.arg == "nested" for k in node.keywords):
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "begin":
-                found.append((node.lineno, savepoint))  # session.begin(nested=True)
+        elif isinstance(node, ast.Call) and _nested_begin(node):
+            found.append((node.lineno, savepoint))  # session.begin(nested=True), begin(True)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if node.value == "begin_nested":  # getattr(session, "begin_nested")
                 found.append((node.lineno, savepoint))
@@ -79,6 +92,8 @@ def transaction_offences(source: str) -> list[tuple[int, str]]:
         'getattr(session, "begin_nested")()',
         "with session.begin(nested=True):\n    pass",
         "self.session.begin(nested=flag)",
+        "with session.begin(True):\n    pass",
+        "session.begin(flag)",
         'session.execute(text("SAVEPOINT row"))',
         'connection.exec_driver_sql("release savepoint row")',
         'sql = f"ROLLBACK TO SAVEPOINT {name}"',
@@ -96,6 +111,8 @@ def test_the_transaction_rules_catch(snippet: str) -> None:
     [
         "with savepoint(session) as nested:\n    nested.rollback()",
         "with session.begin():\n    pass",
+        "with session.begin(False):\n    pass",
+        "with engine.begin() as connection:\n    pass",
         "after_commit(session, tell)\nafter_rollback(session, undo)",
         'def f():\n    """Runs in a savepoint; SAVEPOINT is what the database calls it."""',
         '"""A module that explains ``begin_nested`` and savepoints."""',
