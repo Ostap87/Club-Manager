@@ -1,0 +1,72 @@
+{% extends "core/layout.html" %}
+{# «Мої налаштування», the tab «Вигляд і підказки» (app/core/web/account.py). Every control
+   saves at once with a toast; a failed save puts the control back (static/js/app.js). #}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_user_menu.html" import account_tabs with context %}
+{% block title %}{{ _("nav.my_settings") }}{% endblock %}
+{% block heading %}{{ _("nav.my_settings") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("account.settings.lead") }}</p>{% endblock %}
+{% block content %}
+{% set chosen = theme_pref or "auto" %}
+{% set staff = actor.role.value != "athlete" %}
+<div class="max-w-2xl space-y-4" data-account-settings>
+  {{ account_tabs() }}
+
+  <section class="card p-6" aria-labelledby="look-h">
+    <h2 id="look-h" class="card-title">{{ icon("sun", "size-5") }}{{ _("account.settings.look") }}</h2>
+    <form method="post" action="/account/settings" hx-post="/account/settings" hx-trigger="change" hx-swap="none" class="mt-4">
+      {{ csrf() }}
+      <fieldset aria-describedby="theme-hint">
+        <legend class="label">{{ _("theme.label") }}</legend>
+        <div class="segmented flex-col sm:flex-row" data-theme-segments>
+          {% for value, ic, label in (("light", "sun", "theme.light"), ("dark", "moon", "theme.dark"), ("auto", "monitor", "theme.auto.long")) %}
+          <label class="segmented-item justify-center sm:flex-1">
+            <input type="radio" name="theme" value="{{ value }}" class="sr-only" data-theme-choice="{{ value }}"{% if chosen == value %} checked{% endif %}>
+            {{ icon(ic) }}<span>{{ _(label) }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <p id="theme-hint" class="field-hint">{{ _("account.settings.theme_hint") }}</p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section class="card space-y-5 p-6" aria-labelledby="hints-h">
+    <h2 id="hints-h" class="card-title">{{ icon("info", "size-5") }}{{ _("account.settings.hints") }}</h2>
+    <form method="post" action="/account/settings" hx-post="/account/settings" hx-trigger="change" hx-swap="none">
+      {{ csrf() }}
+      <input type="hidden" name="hints" value="0">
+      <label class="flex items-center gap-3 text-sm">
+        <span class="switch">
+          <input type="checkbox" name="hints" value="1" class="peer sr-only" aria-describedby="hints-hint" data-hints-toggle{% if hints_on %} checked{% endif %}>
+          <span class="switch-track"></span>
+        </span>
+        <span>{{ _("account.settings.hints.switch") }}</span>
+      </label>
+      <p id="hints-hint" class="field-hint">{{ _("account.settings.hints.hint") }}</p>
+    </form>
+    {% if staff and settings.tours_auto %}
+    <form method="post" action="/account/settings" hx-post="/account/settings" hx-trigger="change" hx-swap="none">
+      {{ csrf() }}
+      <input type="hidden" name="tours" value="0">
+      <label class="flex items-center gap-3 text-sm">
+        <span class="switch">
+          <input type="checkbox" name="tours" value="1" class="peer sr-only" aria-describedby="tours-hint" data-tours-toggle{% if not tours_off %} checked{% endif %}>
+          <span class="switch-track"></span>
+        </span>
+        <span>{{ _("account.settings.tours.switch") }}</span>
+      </label>
+      <p id="tours-hint" class="field-hint">{{ _("account.settings.tours.hint") }}</p>
+    </form>
+    {% endif %}
+    {% if staff %}
+    <form method="post" action="/tours/reset">
+      {{ csrf() }}
+      <input type="hidden" name="next" value="/account/settings">
+      <button type="submit" class="btn btn-secondary btn-sm" data-tours-reset>{{ icon("refresh", "size-4") }}{{ _("account.settings.tours.reset") }}</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,1 +1,50 @@
 /* The top bar, the user menu and the theme control. Owner: stage 2, task A. */
+@layer base {
+  /* Anchors are not hidden under the sticky top bar. */
+  html { scroll-padding-top: 4.5rem; }
+}
+
+@layer components {
+  .topbar {
+    @apply sticky top-0 z-30 border-b border-white/60 bg-white/75 backdrop-blur-xl
+      dark:border-white/8 dark:bg-surface-900/75 lg:ml-[17.5rem];
+  }
+  .topbar-inner { @apply mx-auto flex h-14 max-w-[96rem] items-center gap-2 px-4 sm:px-6 lg:px-8; }
+  .topbar-brand {
+    @apply flex min-w-0 flex-1 items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2
+      focus-visible:outline-accent-500 md:flex-none;
+  }
+  .topbar-name { @apply min-w-0 truncate text-sm font-semibold md:max-w-64; }
+  /* The search field is narrower until there is room for it. */
+  .topbar .quick-search-btn { @apply w-56 xl:w-72; }
+
+  /* The user menu trigger: the avatar, from 1024 px also the name, the role and a chevron. */
+  .user-trigger {
+    @apply flex size-10 cursor-pointer items-center justify-center gap-2 rounded-xl p-0 transition
+      hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-accent-500 dark:hover:bg-white/8
+      lg:h-10 lg:w-auto lg:justify-start lg:pl-1 lg:pr-2;
+  }
+  .user-trigger[aria-expanded="true"] { @apply bg-black/5 dark:bg-white/8; }
+  .user-chevron { @apply text-ink-500 transition-transform dark:text-ink-400; }
+  .user-trigger[aria-expanded="true"] .user-chevron { @apply rotate-180; }
+  @media (pointer: coarse) {
+    .user-trigger { @apply size-11 lg:h-11 lg:w-auto; }
+  }
+
+  .user-menu {
+    @apply absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-white/70 bg-white/95 p-1.5
+      shadow-[var(--shadow-lift)] backdrop-blur-xl dark:border-white/10 dark:bg-surface-850/95;
+  }
+  @media (max-width: 639px) {
+    .user-menu {
+      @apply fixed right-3 top-[3.75rem] mt-0 max-h-[calc(100dvh-5rem)] w-[calc(100vw-1.5rem)] max-w-72 overflow-y-auto;
+    }
+  }
+  .user-menu-sep { @apply my-1 border-t border-black/5 dark:border-white/8; }
+  .user-menu .nav-link { @apply focus-visible:-outline-offset-2; }
+  .user-menu [role="menuitemradio"] { @apply cursor-pointer; }
+  .user-menu [role="menuitemradio"]:focus-visible { @apply outline-none ring-2 ring-accent-500/60; }
+  @media (pointer: coarse) {
+    .user-menu .nav-link, .user-menu [role="menuitemradio"] { @apply min-h-11; }
+  }
+}
