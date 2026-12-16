@@ -2,8 +2,8 @@
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("admin.audit.title") }}{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
-{% macro show(v) -%}
-{%- set when = view.when(v) -%}
+{% macro show(v, entity_type=none, field=none) -%}
+{%- set when = view.when(v, entity_type, field) -%}
 {%- if v is none -%}<span class="text-ink-400">—</span>
 {%- elif v is sameas true -%}{{ _("common.yes") }}
 {%- elif v is sameas false -%}{{ _("common.no") }}
@@ -69,11 +69,11 @@
           <tr>
             <td class="text-sm"><span title="{{ field }}">{{ view.label(row.entity_type, field) }}</span></td>
             {% if change is sequence and change is not string and change|length == 2 %}
-            <td class="diff-old">{{ show(change[0]) }}</td>
-            <td class="diff-new">{{ show(change[1]) }}</td>
+            <td class="diff-old">{{ show(change[0], row.entity_type, field) }}</td>
+            <td class="diff-new">{{ show(change[1], row.entity_type, field) }}</td>
             {% else %}
             <td class="text-ink-400">—</td>
-            <td class="diff-new">{{ show(change) }}</td>
+            <td class="diff-new">{{ show(change, row.entity_type, field) }}</td>
             {% endif %}
           </tr>
           {% endfor %}
