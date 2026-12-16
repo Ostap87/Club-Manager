@@ -259,7 +259,8 @@ def message_link_delete(
 def link_options(
     db: DbSession, ctx: ClubCtx, settings: SettingsDep, q: Annotated[str, Query()] = ""
 ) -> Response:
-    """Athletes the viewer may see, for the manual "link to athlete" picker."""
+    """Athletes the viewer may see, for the manual "link to athlete" picker: by name, and
+    by e-mail address (the sender's) or phone for a viewer who may read contacts."""
     svc = _svc(db, ctx, settings)
     if not svc.perms.can_read("athlete.core"):
         return JSONResponse([])
@@ -269,7 +270,7 @@ def link_options(
     repo = AthleteRepository(db, ctx)
     stmt = repo.query()
     if q.strip():
-        stmt = stmt.where(search(q))
+        stmt = stmt.where(search(q, contacts=svc.perms.can_read("athlete.contacts")))
     stmt = stmt.order_by(Athlete.sort_name).limit(20)
     return JSONResponse([{"id": a.id, "name": a.full_name} for a in repo.list(stmt)])
 

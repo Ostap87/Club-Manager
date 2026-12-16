@@ -209,8 +209,9 @@ TOPBAR_EXTENSION_POINT = "topbar.item"
 ACTOR_ROLE_LABEL_EXTENSION_POINT = "core.actor_role_label"
 
 # ``callable(session, actor) -> locale key | None``: how the signed-in person's role is
-# named in the sidebar and the home header, when a module knows better than "role.<value>"
-# (the portal tells a parent's account from the athlete's own). The first key wins.
+# named in the sidebar, the home header and the administrator's list of users, when a
+# module knows better than "role.<value>" (the portal tells a parent's account from the
+# athlete's own). The first key wins.
 ActorRoleLabel = Callable[[Session, "Actor"], str | None]
 
 

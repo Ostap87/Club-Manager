@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog
 from app.core.reports import csv_safe
+from tests.api.conftest_b import club
 from tests.api.test_admin import set_level
+from tests.api.test_search import _contact_athlete
 from tests.conftest import Seed, club_day
 
 
@@ -105,6 +107,35 @@ def test_api_run(admin_client: TestClient) -> None:
     data = r.json()
     assert data["total"] == 1
     assert data["rows"][0]["cells"] == ["Дорослий"]
+
+
+def _report_finds(client: TestClient, q: str, aid: str) -> tuple[bool, bool]:
+    """Whether the athlete is found by ``q`` in the builder page and in the API run."""
+    html = client.get("/reports", params={"ds": "athletes", "f.q": q}).text
+    r = client.post(
+        "/api/v1/reports/run",
+        json={"dataset": "athletes", "filters": {"q": q}, "columns": ["last_name"]},
+    )
+    assert r.status_code == 200, r.text
+    return f"/athletes/{aid}" in html, [row["cells"] for row in r.json()["rows"]] == [["Ковальчук"]]
+
+
+def test_search_filter_matches_contacts_only_for_their_readers(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    aid = _contact_athlete(admin_client, club(admin_client, "Контакти", [seed.coach.id]))
+    contacts = ("+380 67 123", "067 123 45", "irina.k@exam")
+    for q in (*contacts, "ковальчук"):
+        assert _report_finds(admin_client, q, aid) == (True, True), q
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "report", "read")
+    set_level(admin_client, seed, "athlete.contacts", "none")
+    assert _report_finds(coach_client, "ковальчук", aid) == (True, True)
+    for q in contacts:
+        assert _report_finds(coach_client, q, aid) == (False, False), q
+    set_level(admin_client, seed, "athlete.contacts", "read")
+    for q in contacts:
+        assert _report_finds(coach_client, q, aid) == (True, True), q
 
 
 def test_csv_safe_neutralises_formulas() -> None:

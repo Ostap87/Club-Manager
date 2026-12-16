@@ -908,7 +908,7 @@ class TeamService:
         ]
         if "phone" in athlete_cols:
             columns.append(RosterColumn("phone", report["phone"].label_key))
-        rc = RunContext(self.session, self.ctx, self.t, self.today)
+        rc = RunContext(self.session, self.ctx, self.t, self.today, perms=self.perms)
         visible = [athletes[m.athlete_id] for m in shown]
         for prep in self.share._prepares():
             rc.data.update(prep(self.session, self.ctx, visible))

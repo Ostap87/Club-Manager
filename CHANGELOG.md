@@ -644,6 +644,12 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Reports: the athletes filter ??????? again matches phone and e-mail for users who may
+  read contacts, and only for them.
+- Mail: the ?link to athlete? picker again finds an athlete by e-mail address (for readers
+  of contacts).
+- Users page: each account's role is named as in its own sidebar; an account that is both
+  athlete and parent is named ?????????? ? ?????? ???????????.
 - Reminders: a rule, the module or the server paused for a whole day no longer sends the
   missed day's reminders late. A time-zone jump east, or a short outage around midnight
   that took the send time, is still caught up.
