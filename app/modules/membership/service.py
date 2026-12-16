@@ -310,7 +310,8 @@ class MembershipService:
         day is followed from the first training over its limit (clubs take the excess
         off the next one: starting there, the new membership is charged with it), or
         from today when there was none. ``used_up`` in the answer tells the form to say
-        so."""
+        so; ``open_freeze`` (the old membership's id, or "") that the old one has a
+        freeze nobody has ended, so the start proposed here moves by a day every day."""
         plan = m.plan
         today = today or self.ctx.today()
         start = domain.ends_on(m, today) + timedelta(days=1)
@@ -329,6 +330,11 @@ class MembershipService:
             "end_date": domain.period_end(start, plan.duration_months).isoformat(),
             "price": str(plan.price),
             "used_up": early,
+            # A freeze nobody has ended moves the old membership's last day every day,
+            # and with it the start proposed here: the form says so.
+            "open_freeze": (
+                m.id if not early and any(s.end is None for s in domain.spans(m)) else ""
+            ),
         }
 
     def clean(self, raw: Mapping[str, Any], existing: Membership | None) -> dict[str, Any]:

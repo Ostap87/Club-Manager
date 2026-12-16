@@ -23,6 +23,9 @@
   {% if not plans %}
   <div class="empty-state">{{ icon("wallet") }}<p>{{ _("membership.plans.none") }}</p></div>
   {% else %}
+  {% if v.get("open_freeze") %}
+  <div class="alert alert-warning" role="note" data-renew-open-freeze>{{ icon("alert") }}<p>{{ _("membership.form.renew_open_freeze") }} <a class="font-medium underline" href="/membership/{{ v.get('open_freeze') }}">{{ _("membership.form.renew_open_freeze_link") }}</a></p></div>
+  {% endif %}
   {% set m = none %}
   {% include "membership/_fields.html" %}
   {% if will_propose %}<p class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("membership.form.will_propose") }}</p>{% endif %}

@@ -1649,6 +1649,7 @@ def test_renewing_follows_the_end_with_the_freeze_and_carries_no_freeze(
     page = admin_client.get("/membership/new", params={"renew": old})
     assert 'name="start_date" value="2026-04-04"' in page.text  # the day after 03.04
     assert 'name="frozen"' not in page.text  # no switch in the form any more
+    assert "data-renew-open-freeze" not in page.text  # the freeze is over: nothing to warn of
     assert 'name="frozen"' not in admin_client.get(f"/membership/{old}").text
     form = {"athlete_id": a1, "plan_id": plan, "start_date": "2026-04-04"}
     r = admin_client.post("/membership/new", data=form, follow_redirects=False)
@@ -1657,6 +1658,44 @@ def test_renewing_follows_the_end_with_the_freeze_and_carries_no_freeze(
     assert (new["freezes"], new["frozen"], new["frozen_days"]) == ([], False, 0)
     assert new["effective_end_date"] == new["end_date"]
     assert admin_client.post(API, json={**form, "frozen": True}).status_code == 422
+
+
+def test_renewing_while_a_freeze_has_no_last_day_warns_that_the_start_moves(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = club(admin_client, "Дім")
+    a1 = athlete(admin_client, "Не завершили", home)
+    plan = _plan(admin_client)
+    old = _membership(admin_client, a1, plan)
+    assert "data-renew-open-freeze" not in admin_client.get(f"/membership/new?renew={old}").text
+    f = _freeze(admin_client, old, d(5))  # five frozen days so far: it ends on the 25th
+
+    def form_page() -> tuple[str, str]:
+        page = admin_client.get("/membership/new", params={"renew": old}).text
+        start = re.search(r'name="start_date" value="([^"]*)"', page)
+        assert start
+        return start.group(1), page
+
+    start, page = form_page()
+    assert start == "2026-03-26"
+    warning = re.search(r"<div[^>]*data-renew-open-freeze[^>]*>(.*?)</div>", page, re.S)
+    assert warning and "alert-warning" in warning.group(0)
+    assert _text(warning.group(1)).startswith("Заморожування попереднього абонемента не завершено.")
+    assert f'href="/membership/{old}"' in warning.group(1)  # the way back to end it
+    # Nobody is stopped: the form is there and saves.
+    assert 'name="plan_id"' in page and 'type="submit"' in page
+    _at(monkeypatch, d(11))
+    assert form_page()[0] == "2026-03-27"  # what the warning is about
+    # A plain new membership and a renewal after the freeze is ended carry no warning.
+    assert "data-renew-open-freeze" not in admin_client.get("/membership/new").text
+    assert admin_client.post(f"{API}/freezes/{f['id']}/end").status_code == 200
+    start, page = form_page()
+    assert start == "2026-03-27" and "data-renew-open-freeze" not in page
+    _at(monkeypatch, d(12))
+    assert form_page()[0] == "2026-03-27"  # and the start stays
+    form = {"athlete_id": a1, "plan_id": plan, "start_date": start}
+    r = admin_client.post("/membership/new", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
 
 
 def test_demo_data_has_a_frozen_membership_with_a_period(
