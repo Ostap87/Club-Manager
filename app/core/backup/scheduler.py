@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -18,6 +18,7 @@ from app.core.backup.service import (
     sqlite_path,
 )
 from app.core.config import Settings
+from app.core.db import utcnow
 
 log = logging.getLogger("scm.backup")
 
@@ -28,7 +29,7 @@ MIN_INTERVAL = timedelta(hours=12)
 
 def run_scheduled_backup(settings: Settings) -> None:
     latest = next(iter(list_backups(settings)), None)
-    if latest is not None and datetime.now(UTC) - latest.created_at < MIN_INTERVAL:
+    if latest is not None and utcnow() - latest.created_at < MIN_INTERVAL:
         log.info("Scheduled backup skipped: a recent backup already exists")
         return
     try:

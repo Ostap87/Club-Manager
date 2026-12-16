@@ -278,7 +278,7 @@ class ReportEngine:
         self.ctx = ctx
         self.perms = perms
         self.t = t
-        self.today = today or date.today()
+        self.today = today or ctx.today()
         self._access = ModuleAccess(session, ctx.club_id)
 
     def _module_on(self, module: str) -> bool:

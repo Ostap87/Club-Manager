@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import clock, timezones
 from app.core.audit.service import record
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import AuthService, normalize_username
@@ -432,10 +433,9 @@ class AuditQueryService:
         if f.actor_id:
             stmt = stmt.where(AuditLog.actor_id == f.actor_id)
         if f.date_from:
-            stmt = stmt.where(AuditLog.created_at >= datetime.combine(f.date_from, time.min))
+            stmt = stmt.where(AuditLog.created_at >= self._day_start(f.date_from))
         if f.date_to:
-            end = datetime.combine(f.date_to + timedelta(days=1), time.min)
-            stmt = stmt.where(AuditLog.created_at < end)
+            stmt = stmt.where(AuditLog.created_at < self._day_start(f.date_to + timedelta(days=1)))
         total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
         rows = self.db.scalars(
             stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
@@ -443,6 +443,16 @@ class AuditQueryService:
             .offset((max(page, 1) - 1) * self.PAGE_SIZE)
         ).all()
         return list(rows), total
+
+    def _day_start(self, day: date) -> datetime:
+        """The moment the day begins in the club. The dates of the filter are the club's
+        days, as the page prints them; the rows hold moments in UTC."""
+        zone = (
+            clock.club_timezone(self.db, self.club_id)
+            if self.club_id
+            else timezones.installation_zone()
+        )
+        return datetime.combine(day, time.min, tzinfo=zone).astimezone(UTC)
 
     def entity_types(self) -> list[str]:
         return list(

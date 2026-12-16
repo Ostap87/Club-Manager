@@ -21,11 +21,11 @@ import logging
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.audit.service import record
 from app.core.auth.email import InvalidEmail, looks_like_email, normalize_email
 from app.core.auth.passwords import hash_password
@@ -182,8 +182,10 @@ class PasswordResetService:
             return "—"
         return str(address)
 
-    def _local_time(self, when: datetime) -> str:
-        return _aware(when).astimezone(ZoneInfo(self.settings.timezone)).strftime("%d.%m.%Y %H:%M")
+    def _local_time(self, when: datetime, club_id: str) -> str:
+        """The moment as the wall clock of the club that sends the letter reads it."""
+        zone = clock.club_timezone(self.db, club_id)
+        return _aware(when).astimezone(zone).strftime("%d.%m.%Y %H:%M")
 
     def _club_name(self, club_id: str) -> str:
         club = self.db.get(Club, club_id)
@@ -196,7 +198,10 @@ class PasswordResetService:
             t.gettext("auth.reset.mail.greeting"),
             "",
             t.gettext(
-                "auth.reset.mail.asked", club=club, at=self._local_time(now), ip=self._shown_ip(ip)
+                "auth.reset.mail.asked",
+                club=club,
+                at=self._local_time(now, letter.club_id),
+                ip=self._shown_ip(ip),
             ),
             "",
         ]
@@ -294,7 +299,7 @@ class PasswordResetService:
                         "auth.reset.done_mail.body",
                         club=club,
                         username=user.username,
-                        at=self._local_time(now),
+                        at=self._local_time(now, club_id),
                         ip=self._shown_ip(ip),
                     ),
                     "",
