@@ -404,6 +404,29 @@ def test_a_rule_that_breaks_half_way_queues_nothing(
     assert len(_deliveries(db)) == 2
 
 
+def test_a_rule_that_breaks_after_queueing_is_not_counted(
+    admin_client: TestClient, seed: Seed, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The count the job logs is what is stored. A rule whose second half breaks is
+    rolled back whole, so the notice its first half queued is neither stored nor counted."""
+    day = date(2024, 6, 10)
+    _set_birthday(db, athlete(admin_client, "Перший", None), date(2010, 6, 10))
+    _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=True)
+    queue_rule = delivery.cabinet.queue_rule
+    queued_before: list[int] = []
+
+    def breaking(session: Session, *_args: Any, **_kw: Any) -> int:
+        queued_before.append(len(session.new))
+        raise RuntimeError("the cabinets break")
+
+    monkeypatch.setattr(delivery.cabinet, "queue_rule", breaking)
+    assert delivery.daily_scan(db, "Europe/Kyiv", _now(day)) == 0
+    assert queued_before == [0] and _deliveries(db) == []  # flushed, then rolled back
+    monkeypatch.setattr(delivery.cabinet, "queue_rule", queue_rule)
+    assert delivery.daily_scan(db, "Europe/Kyiv", _now(day)) == 1
+    assert len(_deliveries(db)) == 1
+
+
 # ---- athletes: the files a change replaces ------------------------------------------------
 
 

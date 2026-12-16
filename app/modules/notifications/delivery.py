@@ -362,10 +362,13 @@ def daily_scan(
                 continue  # its member club is deleted or switched off: silent until it is back
             # Worked out once: the staff and the cabinets are told about the same items.
             due = due_items(session, rule, today, memo)
-            n += queue_items(session, rule, due, recipients_for(session, rule))
+            queued = queue_items(session, rule, due, recipients_for(session, rule))
             if rule.to_cabinets and rule_owner_ok(session, rule):
-                n += cabinet.queue_rule(session, rule, today, cap=cap, timezone=zone.key, due=due)
+                queued += cabinet.queue_rule(
+                    session, rule, today, cap=cap, timezone=zone.key, due=due
+                )
             session.commit()
+            n += queued  # counted once it is stored: a rule that breaks queued nothing
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()
             log.error("Reminder rule %s failed: %s", rule.id, type(e).__name__)
