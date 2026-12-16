@@ -644,6 +644,11 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- Reminders: a rule, the module or the server paused for a whole day no longer sends the
+  missed day's reminders late. A time-zone jump east, or a short outage around midnight
+  that took the send time, is still caught up.
+- Exchange import: each field handler's writes are atomic per row; a failing or raising
+  handler no longer keeps partial writes or fails the whole row.
 - A phone number typed as "+380 67…", "067…" or with no prefix finds the athlete; before,
   only the stored form did. Phone and e-mail are matched only for users who may see
   contacts, so a coach without that right cannot find an athlete by a phone number.

@@ -220,6 +220,14 @@ Handlers of modules that are switched off for the club, or not installed, are sk
 Importing `app.modules.exchange.extensions` does not load the exchange module itself,
 so a module can ship its handler whether or not `exchange` is installed.
 
+Each handler's writes are atomic per row: `apply` runs in a savepoint of its own. A
+handler that returns `error` gives up only what it wrote for that row (files it stored
+through `xc.storage` are removed); one that raises is treated the same way, logged by
+the exception's type only and counted as `error`. The other handlers of the row keep
+their writes, and the row counts as updated when any of them applied. The exception is
+the `creates_athlete` handler on a new athlete: its failure gives up the whole row. An
+error of the database or the session itself still stops the import.
+
 Handlers shipped: athletes (core fields + photo, contacts, consent + scan, identity
 document), regalia (current belt and sport ranks), medical (current certificate + scan)
 and insurance (latest policy + scan).
