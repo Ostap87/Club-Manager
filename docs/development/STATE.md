@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | stage 1: T2.8 (pictures), T2.3 (release 1.1.0); stage 2: S2.0 (CI), then S2.W, S2.T1 (with S2.STY0a), S2.B; S2.T2 and S2.C with a second AI. See both task tables |
+| Task in progress | stage 1: T2.8 (pictures), T2.3 (release 1.1.0); stage 2: S2.0 merged (#97); in development: S2.W, S2.T1 (with S2.STY0a), S2.B; S2.T2 and S2.C with a second AI. See both task tables |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
@@ -186,12 +186,12 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.spec-shell | Specification: top bar, user menu, search, club logo, application icon, home page, hints, «Мої налаштування» | done | `design/shell-and-home.md` (arrives with S2.0) | | coordinator: accepted, decisions in its section 9 | — |
 | S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | done | `design/athlete-list-and-profile.md` | | coordinator: accepted, decisions in its section 9 (questions Q10, Q11) | — |
 | S2.spec-settings | Specification: settings structure (16.1), functions per audience (16.2), change log (16.3) | done | `design/settings.md` | | coordinator: accepted, decisions in its section 12 (question Q13) | — |
-| S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | in development | `feat/shell-foundation` (local, worktree `scm-dev-shell0`) | | | independent review; rebase on the stage-1 merges; full suite; PR |
+| S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | done | #97, merged 16.12 as `2344964` | full unit and api suite green locally and in CI | reviewer: accept after four fixes | — |
 | S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | planned | | | | after S2.0, in parallel with the others |
-| S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | planned | | | | after S2.0 |
+| S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | in development | `feat/search` (local, worktree `scm-dev-search`) | | | after S2.0 |
 | S2.C | Club logo, standard mark, application icon (3.2; audit R32) | planned | | | | after S2.0 |
 | S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | planned | | | | after S2.0 |
-| S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted`; also S2.STY0a: the semantic tokens of `design/ui-styles.md` (stage 0, steps 1–2) and the components on them | planned | | | | after S2.0 (same file); owns `app.css` |
+| S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted`; also S2.STY0a: the semantic tokens of `design/ui-styles.md` (stage 0, steps 1–2) and the components on them | in development | `feat/design-tokens` (local, worktree `scm-dev-tokens`) | | | after S2.0 (same file); owns `app.css` |
 | S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | planned | | | | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
 | S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | planned | | | | after S2.W and S2.T1 |
 | S2.AD | Disciplines and their variants (3.5) | planned | | | | after S2.AP0 and S2.B |
@@ -210,7 +210,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.SF | Settings: manual chapters, pictures, architecture docs | planned | | | | last, with S2.E |
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
 | S2.Y | Cabinet and sign-in pages (M-8) | planned | | | | after S2.T1 and S2.C |
-| S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | planned | | | | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
+| S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | in development | `feat/wording` (local, worktree `scm-dev-words`) | | | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
 | S2.STY-spec | Specification of the four interface styles (`design/ui-styles.md`, decided by the owner 16.12): final names of the semantic tokens, place of the staff choice, swatches, the `business` band per page type | done | `design/ui-styles-spec.md` | | coordinator: accepted, decisions in its section 9 (question Q14) | — |
 | S2.STY0b | Styles, stage 0 in the module templates: raw white / black classes and hex colours onto tokens, no visible change; in groups of modules | planned | | | | after S2.T1 (with S2.STY0a), before S2.AP0, S2.F, S2.X |
 | S2.STY0c | Styles, stage 0 in the core templates (layout, home, sign-in, setup, admin) and the strict raw-colour check | planned | | | | after S2.A, S2.C, S2.D |
@@ -231,6 +231,9 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 20:30: S2.0 merged (#97). Started in parallel, each in its own worktree:
+  S2.W (wording), S2.T1 with S2.STY0a (tokens), S2.B (search). S2.T2 and S2.C are with
+  the second AI; its tasks C1 and C2 can start now, C3 and C4 could already.
 - 16.12.2026, 19:40: T2.7 (#93) and T2.4b (#96) merged; requirement 2.4 is done. The styles
   specification is accepted (`design/ui-styles-spec.md`, question Q14). Follow-ups recorded:
   a reminder send time between the last scan of the day and midnight (23:46–23:59) never
