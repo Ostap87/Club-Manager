@@ -1,0 +1,402 @@
+"""The athlete profile: page, progress, photo, consent file, weight and lifecycle."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import Response
+from sqlalchemy import select
+
+from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.changes.service import ChangeRequestService
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.models import AuditLog, ChangeStatus
+from app.core.numbers import fmt_number
+from app.core.rbac.service import PermissionService
+from app.core.storage import StorageDep, file_response
+from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.basket import basket_state
+from app.modules.athletes.charts import LineChart, line_chart
+from app.modules.athletes.extensions import (
+    HEADER_BADGES,
+    PROFILE_SECTION,
+    PROGRESS,
+    TIMELINE,
+    HeaderBadge,
+    HeaderBadgeProvider,
+    ProfileSection,
+    ProgressBlock,
+    TimelineEntry,
+    TimelineProvider,
+)
+from app.modules.athletes.models import Athlete
+from app.modules.athletes.service import (
+    CORE,
+    DOCUMENTS,
+    WEIGHT,
+    AgeGroupService,
+)
+from app.modules.athletes.views import AthleteView, _service, _visible
+
+web = APIRouter(include_in_schema=False)
+
+
+def _sections(db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete) -> list[Any]:
+    out = [
+        (item, item.context(db, ctx, a))
+        for item in _visible(db, ctx, perms, PROFILE_SECTION)
+        if isinstance(item, ProfileSection)
+    ]
+    return sorted(out, key=lambda x: x[0].order)
+
+
+def _header_badges(
+    db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete
+) -> list[HeaderBadge]:
+    out: list[HeaderBadge] = []
+    for item in _visible(db, ctx, perms, HEADER_BADGES):
+        if isinstance(item, HeaderBadgeProvider):
+            out.extend(item.badges(db, ctx, a))
+    return out
+
+
+TIMELINE_LIMIT = 40
+
+
+def _timeline(
+    db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete, t: Any, weights: list[Any]
+) -> list[TimelineEntry]:
+    entries: list[TimelineEntry] = []
+    for item in _visible(db, ctx, perms, TIMELINE):
+        if isinstance(item, TimelineProvider):
+            entries.extend(item.entries(db, ctx, a, t))
+    if a.joined_date:
+        entries.append(
+            TimelineEntry(
+                a.joined_date,
+                "joined",
+                t.gettext("athletes.timeline.joined"),
+                icon="star",
+                color="violet",
+            )
+        )
+    # Weigh-ins: only the first one of each month keeps the timeline readable.
+    seen: set[tuple[int, int]] = set()
+    for w in weights:
+        key = (w.measured_on.year, w.measured_on.month)
+        if key in seen:
+            continue
+        seen.add(key)
+        entries.append(
+            TimelineEntry(
+                w.measured_on,
+                "weight",
+                t.gettext("athletes.kg", value=fmt_number(w.weight_kg)),
+                w.note or "",
+                icon="scale",
+                color="sky",
+            )
+        )
+    entries.sort(key=lambda e: e.on, reverse=True)
+    return entries[:TIMELINE_LIMIT]
+
+
+@dataclass(frozen=True)
+class WeightProgress:
+    """The weight block of the progress history: chart and summary over all weigh-ins."""
+
+    chart: LineChart | None
+    count: int
+    first: Any = None  # WeightEntry
+    last: Any = None
+    lowest: Decimal | None = None
+    highest: Decimal | None = None
+
+    @property
+    def delta(self) -> Decimal | None:
+        if self.count < 2:
+            return None
+        return Decimal(self.last.weight_kg) - Decimal(self.first.weight_kg)
+
+
+def weight_progress(weights: Sequence[Any]) -> WeightProgress:
+    """Summarise weigh-ins ordered oldest first."""
+    if not weights:
+        return WeightProgress(None, 0)
+    values = [w.weight_kg for w in weights]
+    chart = line_chart([(w.measured_on, w.weight_kg) for w in weights])
+    return WeightProgress(chart, len(weights), weights[0], weights[-1], min(values), max(values))
+
+
+def _progress(
+    db: Any,
+    ctx: ClubContext,
+    perms: PermissionService,
+    a: Athlete,
+    t: Any,
+    weights: list[Any] | None,
+) -> dict[str, Any]:
+    """Context of the progress history; ``weights`` is None without weight permission."""
+    blocks = sorted(
+        (
+            (item, item.context(db, ctx, a))
+            for item in _visible(db, ctx, perms, PROGRESS)
+            if isinstance(item, ProgressBlock)
+        ),
+        key=lambda x: x[0].order,
+    )
+    return {
+        "weight": weight_progress(weights) if weights is not None else None,
+        "blocks": blocks,
+        "timeline": _timeline(db, ctx, perms, a, t, weights or []),
+    }
+
+
+@web.get("/athletes/{athlete_id}/progress")
+def athlete_progress(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    """Progress history: a fragment for the dialog (HTMX) or a page of its own."""
+    perms.require(f"{CORE}.read")
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
+    weights = list(svc.weight_history(a)) if perms.can_read(WEIGHT) else None
+    progress = _progress(db, ctx, perms, a, page.t, weights)
+    template = "athletes/_progress_dialog.html" if page.is_htmx else "athletes/progress.html"
+    return page.render(template, a=a, progress=progress)
+
+
+# Tabs of the athlete profile: key, label, icon. Modules place their sections with
+# ``ProfileSection.tab``; a tab without anything to show for this viewer is left out.
+PROFILE_TABS = (
+    ("overview", "athletes.tab.overview", "user"),
+    ("training", "athletes.tab.training", "calendar"),
+    ("health", "athletes.tab.health", "heart"),
+    ("sport", "athletes.tab.sport", "trophy"),
+    ("competitions", "athletes.tab.competitions", "star"),
+    ("contact", "athletes.tab.contact", "send"),
+    ("history", "athletes.tab.history", "history"),
+)
+_TAB_KEYS = frozenset(key for key, _label, _icon in PROFILE_TABS)
+# Old tab keys still accepted from modules (``ProfileSection.tab``) and in ``?tab=``.
+TAB_ALIASES = {"payments": "training"}
+
+
+def _tab_key(tab: str) -> str:
+    return TAB_ALIASES.get(tab, tab)
+
+
+def _sections_by_tab(sections: list[Any]) -> dict[str, list[Any]]:
+    out: dict[str, list[Any]] = {}
+    for section, sctx in sections:
+        tab = _tab_key(section.tab)
+        tab = tab if tab in _TAB_KEYS else "overview"
+        out.setdefault(tab, []).append((section, sctx))
+    return out
+
+
+@web.get("/athletes/{athlete_id}")
+def athlete_profile(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+    tab: Annotated[str, Query(max_length=16)] = "",
+) -> Response:
+    perms.require(f"{CORE}.read")
+    svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
+    a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
+    today = ctx.today()
+    view = AthleteView(a, today, perms, AgeGroupService(db, ctx).groups())
+    weights = list(svc.weight_history(a)) if view.can_weight else []
+    chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
+    changes = ChangeRequestService(db, ctx)
+    pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
+    history = []
+    if ctx.actor.is_admin:
+        history = list(
+            db.scalars(
+                select(AuditLog)
+                .where(
+                    AuditLog.club_id == ctx.club_id,
+                    AuditLog.entity_type.in_(("athlete",)),
+                    AuditLog.entity_id == a.id,
+                )
+                .order_by(AuditLog.created_at.desc())
+                .limit(15)
+            )
+        )
+    by_tab = _sections_by_tab(_sections(db, ctx, perms, a))
+    progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
+    has_progress = progress["weight"] is not None or progress["blocks"] or progress["timeline"]
+    shown = {
+        "overview": True,
+        "training": bool(by_tab.get("training")),
+        "health": view.can_documents or view.can_identity or bool(by_tab.get("health")),
+        "sport": view.can_weight or bool(by_tab.get("sport")),
+        "competitions": bool(by_tab.get("competitions")),
+        "contact": bool(by_tab.get("contact")),
+        "history": bool(has_progress) or ctx.actor.is_admin,
+    }
+    tabs = [t for t in PROFILE_TABS if shown[t[0]]]
+    tab_keys = [t[0] for t in tabs]
+    return page.render(
+        "athletes/profile.html",
+        v=view,
+        a=a,
+        tabs=tabs,
+        tab_keys=tab_keys,
+        active_tab=tab if (tab := _tab_key(tab)) in tab_keys else "overview",
+        sections_by_tab=by_tab,
+        weights=list(reversed(weights))[:8],
+        weight_count=len(weights),
+        weight_delta=(weights[-1].weight_kg - weights[0].weight_kg) if len(weights) > 1 else None,
+        chart=chart,
+        weight_decision=perms.decision(f"{WEIGHT}.create").value,
+        can_edit=svc.can_edit(),
+        pending=[changes.view(cr, page.t) for cr in pending],
+        history=history,
+        header_badges=_header_badges(db, ctx, perms, a),
+        progress=progress,
+        today=today.isoformat(),
+        **basket_state(db, ctx, perms, a.id),
+    )
+
+
+@web.get("/athletes/{athlete_id}/photo")
+def athlete_photo(
+    athlete_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    size: str = "full",
+) -> Response:
+    perms.require(f"{CORE}.read")
+    a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id, include_deleted=True)
+    return file_response(storage, a.photo_thumb_key if size == "thumb" else a.photo_key)
+
+
+@web.get("/athletes/{athlete_id}/consent-doc")
+def athlete_consent_doc(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> Response:
+    perms.require(f"{DOCUMENTS}.read")
+    a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id, include_deleted=True)
+    ext = (a.consent_doc_key or "").rsplit(".", 1)[-1]
+    return file_response(storage, a.consent_doc_key, download_name=f"consent-{a.id}.{ext}")
+
+
+# ---- web: weight ----------------------------------------------------------------------
+
+
+@web.post("/athletes/{athlete_id}/weight")
+async def athlete_weight_add(
+    athlete_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id)
+    form = await request.form()
+    try:
+        out = svc.add_weight(
+            a, form.get("measured_on"), form.get("weight_kg"), str(form.get("note") or "")
+        )
+    except ValidationFailed as exc:
+        db.rollback()
+        key = next(iter(exc.errors.values()))
+        return redirect(f"/athletes/{a.id}#weight", flash=("error", key))
+    db.commit()
+    proposed = not hasattr(out, "weight_kg")
+    flash = (
+        ("info", "athletes.flash.proposed") if proposed else ("success", "athletes.flash.weight")
+    )
+    return redirect(f"/athletes/{a.id}#weight", flash=flash)
+
+
+@web.post("/athletes/{athlete_id}/weight/{entry_id}/delete")
+def athlete_weight_delete(
+    athlete_id: str,
+    entry_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id)
+    svc.delete_weight(a, entry_id)
+    db.commit()
+    return redirect(f"/athletes/{a.id}#weight", flash=("success", "athletes.flash.weight_deleted"))
+
+
+# ---- web: lifecycle (admin) -----------------------------------------------------------
+
+
+@web.post("/athletes/{athlete_id}/delete")
+def athlete_delete(
+    athlete_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    svc.delete(svc.repo.get(athlete_id))
+    db.commit()
+    return redirect("/athletes", flash=("success", "athletes.flash.deleted"))
+
+
+@web.post("/athletes/{athlete_id}/restore")
+def athlete_restore(
+    athlete_id: str,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=True)
+    svc.restore(a)
+    db.commit()
+    return redirect(f"/athletes/{a.id}", flash=("success", "athletes.flash.restored"))
+
+
+@web.post("/athletes/{athlete_id}/purge")
+async def athlete_purge(
+    athlete_id: str,
+    request: Request,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=True)
+    form = await request.form()
+    if a.deleted_at is None or form.get("confirm_name", "") != a.last_name:
+        return redirect(f"/athletes/{a.id}", flash=("error", "athletes.flash.purge_confirm"))
+    svc.purge(a)
+    db.commit()
+    return redirect("/athletes?deleted=1", flash=("success", "athletes.flash.purged"))

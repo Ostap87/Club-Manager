@@ -221,5 +221,15 @@
   "competitions.portal.events.many": "з {n} турнірів",
   "competitions.trash.tournament": "Турнір",
   "competitions.trash.result": "Результат змагань",
-  "competitions.trash.registration": "Реєстрація на турнір"
+  "competitions.trash.registration": "Реєстрація на турнір",
+  "competitions.block.results": "Результати",
+  "competitions.summary.upcoming.one": "{n} заявка",
+  "competitions.summary.upcoming.few": "{n} заявки",
+  "competitions.summary.upcoming.many": "{n} заявок",
+  "competitions.summary.next": "найближче: {name}, {date}",
+  "competitions.summary.no_upcoming": "Заявок на найближчі змагання немає",
+  "competitions.summary.results.one": "{n} виступ",
+  "competitions.summary.results.few": "{n} виступи",
+  "competitions.summary.results.many": "{n} виступів",
+  "competitions.summary.no_results": "Виступів ще не записано"
 }

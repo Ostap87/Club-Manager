@@ -1,0 +1,9 @@
+{# A status badge: tone success | warning | danger | accent | muted. The icon defaults to the
+   one of the tone (muted: none); pass icon="" for the default, or another icon name. #}
+{% from "core/partials/_icons.html" import icon as draw_icon %}
+{% macro status_badge(tone, text, icon="") -%}
+{% set tones = {"success": "check", "warning": "clock", "danger": "alert", "accent": "info", "muted": ""} %}
+{% set tone = tone if tone in tones else "muted" %}
+{% set name = icon or tones[tone] %}
+<span class="badge badge-{{ tone }}">{% if name %}{{ draw_icon(name, "size-3.5") }}{% endif %}{{ text }}</span>
+{%- endmacro %}

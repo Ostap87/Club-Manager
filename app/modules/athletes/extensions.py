@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.i18n import Translator
 
 if TYPE_CHECKING:
     from app.modules.athletes.models import Athlete
@@ -61,6 +62,25 @@ PORTAL_CARD = "athlete.portal_card"
 
 
 @dataclass(frozen=True)
+class BlockStatus:
+    """The status badge in the head of a profile block."""
+
+    label: str  # translated text
+    tone: str = "muted"  # success | warning | danger | accent | muted
+    icon: str = ""  # icon name; empty: the default icon of the tone
+
+
+@dataclass(frozen=True)
+class BlockSummary:
+    """What the head of a collapsed profile block tells without opening it."""
+
+    text: str = ""  # one line of plain text
+    status: BlockStatus | None = None
+    pending: int = 0  # change requests waiting in this block
+    attention: bool = False  # alert icon before the text
+
+
+@dataclass(frozen=True)
 class ProfileSection:
     key: str
     label_key: str
@@ -70,9 +90,14 @@ class ProfileSection:
     icon: str = "info"
     order: int = 100
     wide: bool = False  # span the full content width
-    # Profile tab the section belongs to: overview, sport, health, payments, contact,
-    # history (see PROFILE_TABS in the athletes router); unknown: overview.
+    # Profile tab the section belongs to: overview, training, health, sport, competitions,
+    # contact, history (see PROFILE_TABS in athletes/profile_routes.py); payments is an
+    # alias of training; unknown: overview.
     tab: str = "overview"
+    collapsible: bool = True
+    default_open: bool = True  # the context may hold block_open to override it per athlete
+    # The head line of the block, built from the block's own context (no second query).
+    summary: Callable[[Mapping[str, Any], Translator], BlockSummary | None] | None = None
 
 
 @dataclass(frozen=True)

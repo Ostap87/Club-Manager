@@ -43,5 +43,6 @@
   "restrictions.portal.title": "Травми та обмеження",
   "restrictions.portal.since": "з {date}",
   "restrictions.portal.until": "до {date}",
-  "restrictions.trash.restriction": "Травма / обмеження"
+  "restrictions.trash.restriction": "Травма / обмеження",
+  "restrictions.summary.none": "Активних обмежень немає"
 }

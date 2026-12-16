@@ -1,0 +1,64 @@
+{# The documents of the athlete on the health tab: the consent and identity cards.
+   Context: the profile page (a, v). #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
+{% macro kv(label, value, mono=False) -%}
+<div class="min-w-0">
+  <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ label }}</dt>
+  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}</dd>
+</div>
+{%- endmacro %}
+    {% if v.can_documents or v.can_identity %}
+    <div class="grid gap-6 xl:grid-cols-2">
+      {% if v.can_documents %}
+      <section class="card p-5" aria-labelledby="consent-h">
+        <h2 id="consent-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}
+          <span class="badge {{ 'badge-success' if a.consent_given else ('badge-warning' if v.minor else 'badge-muted') }} ml-auto">{{ _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing") }}</span>
+        </h2>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+          {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
+          <div class="min-w-0">
+            <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
+            <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            {% if a.consent_doc_key %}<dd class="mt-1">{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
+          </div>
+        </dl>
+        {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
+      </section>
+      {% endif %}
+
+      {% if v.can_identity %}
+      <section class="card p-5 xl:col-span-2" aria-labelledby="identity-h">
+        <h2 id="identity-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}</h2>
+        <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.id_doc_number"), ((a.id_doc_series or "") ~ " " ~ (a.id_doc_number or "")).strip(), True) }}
+              {{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no, True) }}
+              {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on), True) }}
+              {{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until), True) }}
+              <div class="col-span-2">{{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by) }}</div>
+              {{ kv(_("athletes.field.tax_number"), a.tax_number, True) }}
+            </dl>
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.birth_cert_number"), ((a.birth_cert_series or "") ~ " " ~ (a.birth_cert_number or "")).strip(), True) }}
+              {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on), True) }}
+              <div class="col-span-2">{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by) }}</div>
+            </dl>
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
+            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+              {{ kv(_("athletes.field.sport_passport_number"), a.sport_passport_number, True) }}
+              {{ kv(_("athletes.field.sport_passport_issued_on"), fmt_date(a.sport_passport_issued_on), True) }}
+            </dl>
+          </div>
+        </div>
+      </section>
+      {% endif %}
+    </div>
+    {% endif %}

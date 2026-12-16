@@ -1,0 +1,29 @@
+{# Filters of a list page: a labelled group of pills (several from a list) or a segmented
+   control (one of two or three). Pills and segments are real checkboxes and radios, so the
+   state is announced without colour. Foundation stub; task L lays them out and styles them.
+   Use: {% call filter_group("status", _("athletes.field.status")) %}
+          {{ filter_pill("status", "active", _("athletes.status.active"), checked) }}
+        {% endcall %} #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro filter_group(key, label, primary=False) -%}
+<div class="filter-group{% if primary %} filter-primary{% endif %}" role="group" aria-labelledby="filter-{{ key }}-label" data-filter-group="{{ key }}">
+  <span id="filter-{{ key }}-label" class="label">{{ label }}</span>
+  <div class="flex flex-wrap gap-1.5">{{ caller() }}</div>
+</div>
+{%- endmacro %}
+{% macro filter_pill(name, value, text, checked=False, dot=None) -%}
+<label class="pill">
+  <input type="checkbox" class="sr-only" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}>
+  {%- if checked %}{{ icon("check", "size-3.5") }}{% endif %}
+  {%- if dot %}<span class="dot dot-{{ dot }}"></span>{% endif %}{{ text }}
+</label>
+{%- endmacro %}
+{% macro filter_segment(name, options, value="") -%}
+<div class="segmented w-full">
+  {% for val, text in options %}
+  <label class="segmented-item flex-1 cursor-pointer justify-center px-2">
+    <input type="radio" class="sr-only" name="{{ name }}" value="{{ val }}"{% if value == val %} checked{% endif %}>{{ text }}
+  </label>
+  {% endfor %}
+</div>
+{%- endmacro %}

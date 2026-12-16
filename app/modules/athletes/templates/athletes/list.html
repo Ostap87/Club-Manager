@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{% if f.deleted %}{{ _("athletes.recycle_bin") }}{% else %}{{ _("nav.athletes.list") }}{% endif %}{% endblock %}
+{% block head %}<script src="{{ static('js/athletes-list.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.list.subtitle") }}</p>{% endblock %}
 {% block actions %}

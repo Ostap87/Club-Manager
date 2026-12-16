@@ -60,23 +60,23 @@ def _new_athlete(admin: TestClient) -> str:
 
 def test_admin_sees_all_tabs_and_overview_first(admin_client: TestClient) -> None:
     html = _profile(admin_client, _new_athlete(admin_client))
-    assert TAB.findall(html) == ["overview", "sport", "health", "payments", "contact", "history"]
+    assert TAB.findall(html) == ["overview", "training", "health", "sport", "contact", "history"]
     panels = {key: off == "" for off, key in PANEL.findall(html)}
     assert panels == {
         "overview": True,
-        "sport": False,
+        "training": False,
         "health": False,
-        "payments": False,
+        "sport": False,
         "contact": False,
         "history": False,
     }
-    # Sections sit in the panel of their tab.
-    sport = html.split('data-tab-panel="sport"')[1].split('data-tab-panel="health"')[0]
-    health = html.split('data-tab-panel="health"')[1].split('data-tab-panel="payments"')[0]
-    payments = html.split('data-tab-panel="payments"')[1].split('data-tab-panel="contact"')[0]
+    # Sections sit in the panel of their tab; the membership still says tab="payments".
+    training = html.split('data-tab-panel="training"')[1].split('data-tab-panel="health"')[0]
+    health = html.split('data-tab-panel="health"')[1].split('data-tab-panel="sport"')[0]
+    sport = html.split('data-tab-panel="sport"')[1].split('data-tab-panel="contact"')[0]
     assert 'id="weight"' in sport and 'id="results"' in sport and 'id="regalia"' in sport
     assert 'id="medical"' in health and 'id="insurance"' in health and "identity-h" in health
-    assert 'id="membership"' in payments
+    assert 'id="membership"' in training
     assert 'id="membership"' not in sport and 'id="weight"' not in health
     # The progress dialog is outside every panel: inside a hidden one it would open
     # invisibly and block the page.
@@ -98,6 +98,12 @@ def test_tab_from_the_query_string(admin_client: TestClient) -> None:
         key: off == "" for off, key in PANEL.findall(_profile(admin_client, athlete_id, "?tab=x"))
     }
     assert panels["overview"] is True
+    # The old key of the training tab still opens it (links and bookmarks).
+    panels = {
+        key: off == ""
+        for off, key in PANEL.findall(_profile(admin_client, athlete_id, "?tab=payments"))
+    }
+    assert panels["training"] is True and panels["overview"] is False
 
 
 def test_coach_gets_only_tabs_with_something_to_show(
@@ -116,7 +122,7 @@ def test_coach_gets_only_tabs_with_something_to_show(
     assert set_level(admin_client, seed, "medical", "read") == 204
     assert set_level(admin_client, seed, "attendance", "read") == 204
     tabs = TAB.findall(_profile(coach_client, athlete_id))
-    assert tabs == ["overview", "sport", "health", "history"]
+    assert tabs == ["overview", "health", "sport", "history"]
 
 
 # ---- dashboard widgets ------------------------------------------------------------------

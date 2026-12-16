@@ -1,0 +1,10 @@
+{# A block of the athlete profile. Foundation stub: renders today's card; collapsible, open
+   and summary (a BlockSummary or none) are accepted and wired up by task P1.
+   Use: {% call block(key, title, icon) %}…{% endcall %} #}
+{% from "core/partials/_icons.html" import icon as draw_icon %}
+{% macro block(key, title, icon="info", collapsible=True, open=True, summary=None) -%}
+<section id="{{ key }}" class="card scroll-mt-6 p-5" aria-labelledby="sec-{{ key }}">
+  <h2 id="sec-{{ key }}" class="card-title mb-4">{{ draw_icon(icon, "size-5") }}{{ title }}</h2>
+  {{ caller() }}
+</section>
+{%- endmacro %}

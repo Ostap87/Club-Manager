@@ -209,6 +209,8 @@
   "common.prev": "Назад",
   "common.next": "Далі",
   "common.page_of": "Сторінка {page} з {pages}",
+  "common.retry": "Повторити",
+  "common.more_n": "+{n}",
   "common.view_all": "Усі",
   "common.manage": "Керувати",
   "validation.required": "Обов'язкове поле",
