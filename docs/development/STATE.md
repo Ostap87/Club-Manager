@@ -151,6 +151,7 @@ the code named; each task re-checks its own part before it starts.
 | Q10 | 12.3: the owner's document names the federation «AGP». The reference list has no such name; the closest is «AJP» (Abu Dhabi Jiu-Jitsu Pro). Is it AJP, or another organisation? | Examples use IBJJF and AJP; if AGP is another organisation, the club adds it under «Федерації» |
 | Q11 | Discipline names say «BJJ» (the owner's word); six older texts say «БЖЖ» («Пояси БЖЖ»). One name? | «BJJ» everywhere |
 | Q12 | The style «Контрастний» uses the Roboto font, bundled like Inter (about 50–100 KB, loaded only in that style). Acceptable? | yes; Inter if not |
+| Q13 | Medical values recorded in the change log before stage 2 stay in the database and in backups (the log cannot be edited). Remove them with a one-time, reviewed migration in stage 3? | yes, in stage 3 with 9.2 |
 
 ## Stages and tasks
 
@@ -183,7 +184,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.audit | Audit of every screen in a browser at 1280, 820 and 390 px, both themes: sizes in use, contrast, keyboard, states, duplicates, wording | done | `design/ui-audit-2026-12.md` | 123 administrator pages, the coach's and the cabinet's pages measured | coordinator: read; its findings are the scope of the tasks below (ids in brackets) | — |
 | S2.spec-shell | Specification: top bar, user menu, search, club logo, application icon, home page, hints, «Мої налаштування» | done | `design/shell-and-home.md` (arrives with S2.0) | | coordinator: accepted, decisions in its section 9 | — |
 | S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | done | `design/athlete-list-and-profile.md` | | coordinator: accepted, decisions in its section 9 (questions Q10, Q11) | — |
-| S2.spec-settings | Specification: settings structure (16.1), functions per audience (16.2), change log (16.3) | in progress | | | | split into tasks |
+| S2.spec-settings | Specification: settings structure (16.1), functions per audience (16.2), change log (16.3) | done | `design/settings.md` | | coordinator: accepted, decisions in its section 12 (question Q13) | — |
 | S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | in development | `feat/shell-foundation` (local, worktree `scm-dev-shell0`) | | | independent review; rebase on the stage-1 merges; full suite; PR |
 | S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | planned | | | | after S2.0, in parallel with the others |
 | S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | planned | | | | after S2.0 |
@@ -199,7 +200,13 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.AP3 | Federations and sport level (12.3) | planned | | | | after S2.AP0 |
 | S2.AE | Manual chapters and pictures of the athlete pages | planned | | | | last of the athlete tasks |
 | S2.F | Forms and dialogs of the modules: one field size, required marks, the save bar above the phone navigation (M-2), the payment dialog as a real dialog (A15) | planned | | | | after S2.T1 and S2.T2 |
-| S2.S | Settings pages (16.x; audit R161, M-3: the permission matrix cannot be used on a phone) | waiting for S2.spec-settings | | | | after S2.T1 |
+| S2.S0 | Settings, foundation (spec `design/settings.md`, section 9, T16.0): locale keys, registry fields, `settings_nav.py`, split of `core/admin/router.py`, the new settings layout in the 25 settings templates, stubs | planned | | | | after S2.W, S2.T1, S2.T2, S2.C |
+| S2.SA | Settings navigation and home page (16.1; audit R161-1…3, R161-5) | planned | | | | after S2.S0 |
+| S2.SB | «Функції програми» and «Що бачать тренери»: functions per audience, dependencies (16.2; R161-7) | planned | | | | after S2.S0 |
+| S2.SC | «Права тренерів» usable on a phone (R161-4, M-3) | planned | | | | after S2.S0 |
+| S2.SD | «Журнал змін»: readable entries, medical values never recorded, head administrator only (16.3; W-21) | planned | | | | after S2.S0 |
+| S2.SE | «Загальні налаштування» and the data pages, the time-zone list (R161-6) | planned | | | | after S2.S0 |
+| S2.SF | Settings: manual chapters, pictures, architecture docs | planned | | | | last, with S2.E |
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
 | S2.Y | Cabinet and sign-in pages (M-8) | planned | | | | after S2.T1 and S2.C |
 | S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | planned | | | | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
@@ -223,6 +230,9 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 16:10: the settings specification is accepted (`design/settings.md`): five
+  groups of settings pages, «Діє на: …» on every page, functions per audience, the change log
+  for the head administrator only and without medical values. Tasks S2.S0…S2.SF replace S2.S.
 - 16.12.2026, 16:00: the owner chose four selectable interface styles («Класичний», «Мінімал»,
   «Діловий», «Контрастний»): the club sets the default, staff may choose their own, the
   cabinets always show the club's style, dark mode in every style. Brief and the order of
