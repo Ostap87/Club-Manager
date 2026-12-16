@@ -16,7 +16,8 @@ from app.core import branding
 from app.core.web.templating import templates
 from tests.conftest import Seed
 
-SIDEBAR = re.compile(r'<aside class="sidebar".*?</aside>', re.S)
+CLUB_MARK = re.compile(r'<span[^>]*data-club-mark="generated"[^>]*>\s*<svg')
+APP_MARK = re.compile(r"<span[^>]*data-app-mark[^>]*>\s*<svg")
 
 
 def test_brand_is_only_the_name_of_the_club(
@@ -31,11 +32,10 @@ def test_brand_is_only_the_name_of_the_club(
 
 
 def test_marks_are_the_shield(admin_client: TestClient) -> None:
+    # A page of the staff shows both marks, each as its own element, wherever the layout
+    # puts them: the club's and the program's.
     html = admin_client.get("/").text
-    found = SIDEBAR.search(html)
-    assert found and found.group(0).count('data-club-mark="generated"') == 1
-    card = html[html.index("data-install hidden") :]
-    assert card.count("data-app-mark") == 1 and "data-club-mark" not in card
+    assert CLUB_MARK.search(html) and APP_MARK.search(html)
     marks = templates().env.from_string(
         '{% from "core/partials/_brand.html" import club_mark, app_mark with context %}'
         '{{ club_mark("sm") }}|{{ club_mark("md") }}|{{ club_mark("lg") }}|'

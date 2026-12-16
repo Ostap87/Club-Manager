@@ -20,6 +20,7 @@ from app.core.models import Role
 from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import templates
+from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.conftest import Seed
 
 SIDEBAR = re.compile(r'<aside class="sidebar".*?</aside>', re.S)
@@ -87,3 +88,22 @@ def test_sidebar_keeps_my_profile_and_the_user_block(
     # The settings are still behind the gear, for an administrator only.
     assert "data-settings-gear" in admin_client.get("/").text
     assert "data-settings-gear" not in coach_client.get("/").text
+
+
+def test_layout_is_the_sidebar_with_the_search_above_the_page(
+    app: FastAPI, client: TestClient, admin_client: TestClient
+) -> None:
+    """Where the parts of the layout stand today; all of it is this task's to move."""
+    for path in ("/", "/athletes", "/admin/users", "/account/password"):
+        html = admin_client.get(path).text
+        found = SIDEBAR.search(html)
+        assert found, path
+        assert 'aria-label="Головна навігація"' in found.group(0), path
+        assert "data-home-link" in found.group(0), path
+        assert 'id="main"' in html, path
+        # The layout asks the search macros for a trigger and, once, for the dialog.
+        assert "data-quick-search-open" in html and html.count('id="quick-search"') == 1, path
+    aid = _athlete(admin_client, "Кабінетний", _born(20))
+    cabinet = _join(app, _invite(admin_client, aid, "self")["url"], "cabinet")
+    assert SIDEBAR.search(cabinet.get("/my").text)
+    assert not SIDEBAR.search(client.get("/login").text)

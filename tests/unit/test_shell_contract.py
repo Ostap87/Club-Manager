@@ -5,7 +5,8 @@ docs/development/design/shell-and-home.md, "Contract between the tasks".
 Only what crosses a boundary between two tasks is named here (a function one task calls
 in another's module, a macro, a shared file), and nothing about behaviour, so these tests
 stay true while the tasks fill the stubs. What belongs to one task alone, and where that
-task starts, is in tests/api/test_shell_start_*.py."""
+task starts, is in tests/api/test_shell_start_*.py. This file is the coordinator's; no
+task edits it."""
 
 from __future__ import annotations
 
