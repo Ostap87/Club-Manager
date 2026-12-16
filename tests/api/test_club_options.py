@@ -213,9 +213,9 @@ def test_bad_values_are_refused_with_the_reason(
         ("sample.note", ["a"], "validation.invalid_choice", "Недопустиме значення."),
         ("sample.flag", "maybe", "validation.invalid_choice", "Недопустиме значення."),
         # null is not "off", not zero and not an empty text: back to the default is DELETE.
-        ("sample.flag", None, "validation.required", "Обов'язкове поле."),
-        ("sample.note", None, "validation.required", "Обов'язкове поле."),
-        (ZONE, None, "validation.required", "Обов'язкове поле."),
+        ("sample.flag", None, "validation.required", "Обов'язкове поле"),
+        ("sample.note", None, "validation.required", "Обов'язкове поле"),
+        (ZONE, None, "validation.required", "Обов'язкове поле"),
     ]
     for key, value, error, message in cases:
         detail = _put(admin_client, key, value, expect=422)["detail"]
@@ -587,7 +587,7 @@ def test_the_page_lists_and_saves_through_the_form(
 ) -> None:
     club = seed.club.id
     html = admin_client.get(PAGE).text
-    assert "Параметри клубу" in html and "які діють на весь клуб" in html
+    assert "Загальні налаштування" in html and "які діють на весь клуб" in html
     assert _headings(html) == ["Загальні", "Тестовий модуль", "Абонементи"]
     zone = _row(html, ZONE)
     assert "Часовий пояс клубу" in zone and "Діє на всіх користувачів клубу." in zone

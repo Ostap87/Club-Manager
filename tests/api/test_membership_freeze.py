@@ -223,7 +223,7 @@ def test_a_freeze_extends_the_term_on_every_screen(
     page = _text(admin_client.get(f"/membership/{m}").text)
     assert "Діє до 03.04.2026 без заморожування — до 20.03.2026" in page
     assert "Заморожено до 18.03.2026 включно" in page
-    assert "05.03.2026 — 18.03.2026 · 14 днів · Травма коліна Триває" in page
+    assert "05.03.2026 – 18.03.2026 · 14 днів · Травма коліна Триває" in page
     assert (
         "Усього заморожено: 14 днів. Діє до 20.03.2026, "
         "з урахуванням заморожування — до 03.04.2026." in page
@@ -231,7 +231,7 @@ def test_a_freeze_extends_the_term_on_every_screen(
     assert "Дата без заморожування. З урахуванням заморожування — до 03.04.2026." in page
     # The profile of the athlete.
     profile = _text(admin_client.get(f"/athletes/{a1}").text)
-    assert "01.03.2026 — 03.04.2026 +14 днів заморожування" in profile
+    assert "01.03.2026 – 03.04.2026 +14 днів заморожування" in profile
     assert "Заморожено до 18.03.2026 включно" in profile
 
     # The day after the freeze it is a membership like any other, with the longer term.
@@ -440,11 +440,11 @@ def test_a_refused_form_says_why_under_the_field_and_saves_nothing(
         # Which period is in the way is named.
         (
             {"start_date": "2026-03-13"},
-            "Цей період перетинається із заморожуванням 12.03.2026 — 14.03.2026.",
+            "Цей період перетинається із заморожуванням 12.03.2026 – 14.03.2026.",
         ),
         (
             {"start_date": "2026-03-10", "end_date": "2026-03-12"},
-            "Цей період перетинається із заморожуванням 12.03.2026 — 14.03.2026.",
+            "Цей період перетинається із заморожуванням 12.03.2026 – 14.03.2026.",
         ),
         ({"start_date": "2026-04-20"}, "Заморожування має починатися в межах дії абонемента."),
         ({"start_date": "2026-03-16", "reason": "х" * 301}, "Задовге значення."),
@@ -460,7 +460,7 @@ def test_a_refused_form_says_why_under_the_field_and_saves_nothing(
         follow_redirects=False,
     )
     assert r.status_code == 422
-    assert "Цей період перетинається із заморожуванням 05.03.2026 — 08.03.2026." in r.text
+    assert "Цей період перетинається із заморожуванням 05.03.2026 – 08.03.2026." in r.text
     assert r.text.count('<details class="group" open>') == 1
     assert f'id="fz-{second["id"]}-start"' in r.text and 'value="2026-03-07"' in r.text
     assert not re.search(r"<details[^>]*\bopen\b[^>]*data-freeze-add>", r.text)
@@ -529,7 +529,7 @@ def test_a_period_another_one_depends_on_is_not_ended_removed_or_shortened(
     _at(monkeypatch, d(18))
     named = {"start_date": "2026-04-12", "end_date": "2026-04-14"}
     text = (
-        "Тоді заморожування 12.04.2026 — 14.04.2026 почнеться вже після закінчення "
+        "Тоді заморожування 12.04.2026 – 14.04.2026 почнеться вже після закінчення "
         "абонемента. Спершу виправте або видаліть цей період."
     )
     one, two = f"/membership/freezes/{first['id']}", f"{API}/freezes/{first['id']}"
@@ -712,8 +712,8 @@ def test_with_freezing_off_a_period_another_one_depends_on_says_what_to_do(
         assert r.json()["errors"] == {"_": "membership.error.freeze_leaves_outside_off"}
         assert r.json()["period"] == named
         text = said(client)
-        assert "05.04.2026 — 06.04.2026" in text and "у клубі вимкнено" in text
-        assert "«Параметри клубу»" in text and "Спершу виправте" not in text
+        assert "05.04.2026 – 06.04.2026" in text and "у клубі вимкнено" in text
+        assert "«Загальні налаштування»" in text and "Спершу виправте" not in text
         # The switch itself is as tight as it was: the later period stays out of reach.
         r = client.patch(f"{API}/freezes/{later['id']}", json={"end_date": "2026-04-05"})
         assert r.status_code == 422 and r.json()["errors"] == OFF
@@ -1222,7 +1222,7 @@ def test_a_forgotten_freeze_on_the_old_membership_does_not_take_over(
     for day in (d(25), d(5, 4), d(6, 4), d(12, 4)):
         _at(monkeypatch, day)
         assert current() == (new, "active"), day
-        assert "21.03.2026 — 20.04.2026" in _text(admin_client.get(f"/athletes/{who}").text)
+        assert "21.03.2026 – 20.04.2026" in _text(admin_client.get(f"/athletes/{who}").text)
         card = _text(cabinet.get("/my").text)
         assert "21.03.2026 – 20.04.2026" in card and "Заморожено" not in card, day
         (row,) = admin_client.post("/api/v1/reports/run", json=report).json()["rows"]
@@ -1331,7 +1331,7 @@ def test_with_freezing_off_nothing_is_added_corrected_or_removed(
     for client in (admin_client, coach_client):
         page = client.get(f"/membership/{m}").text
         text = _text(page)
-        assert "03.03.2026 — 04.03.2026 · 2 дні · Хвороба" in text
+        assert "03.03.2026 – 04.03.2026 · 2 дні · Хвороба" in text
         assert "з 08.03.2026, без дати завершення · 2 дні Триває" in text
         assert (
             "Заморожування в клубі вимкнено. Внесені періоди й далі подовжують абонемент." in text
@@ -1417,7 +1417,7 @@ def test_a_coach_needs_the_right_to_change_memberships_and_never_deletes(
     # Read: the history, the state and both dates, and not one control.
     set_level(admin_client, seed, "membership", "read")
     page = coach_client.get(f"/membership/{mine}").text
-    assert "05.03.2026 — 06.03.2026 · 2 дні · Збори" in _text(page)
+    assert "05.03.2026 – 06.03.2026 · 2 дні · Збори" in _text(page)
     assert "без заморожування — до 20.03.2026" in _text(page)
     card = page[page.index("data-freeze-card") : page.index("data-freeze-total")]
     assert "<form" not in card and "<details" not in card and "<button" not in card
@@ -1496,7 +1496,7 @@ def test_a_coach_who_may_only_propose_sends_change_requests(
     for text in ("Заморожування абонемента", "Пропозиція", "Від", "До (включно)", "Причина"):
         assert text in shown, text
     assert "05.03.2026" in shown and "08.03.2026" in shown and "Збори" in shown
-    assert "Місячний, 01.03.2026-20.03.2026" in shown  # which membership
+    assert "Місячний, 01.03.2026 – 20.03.2026" in shown  # which membership
     approve(change.id)
     (made,) = _get(admin_client, m)["freezes"]
     assert (made["start_date"], made["end_date"], made["reason"]) == tuple(form.values())
@@ -1732,7 +1732,7 @@ def test_a_removed_period_is_in_the_trash_and_comes_back_if_it_still_fits(
     assert _term(admin_client, m) == ("active", "2026-03-20", 0)
     (item,) = _trash(admin_client)
     assert item["kind"] == "membership_freeze" and item["restorable"] is True
-    assert item["title"] == "Кошик Тест · 05.03.2026-08.03.2026 · Травма"
+    assert item["title"] == "Кошик Тест · 05.03.2026 – 08.03.2026 · Травма"
     assert 'data-trash-item="membership_freeze"' in admin_client.get("/admin/trash").text
 
     # Another period took its days meanwhile: it does not come back over it.

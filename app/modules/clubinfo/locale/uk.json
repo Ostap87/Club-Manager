@@ -43,7 +43,7 @@
   "clubinfo.hint.viber": "Номер телефону, на якому є Viber.",
   "clubinfo.hint.link": "Наприклад: garda.example.com",
   "clubinfo.hint.people": "Люди, до яких звертатися з різних питань: запис у клуб, дитячі групи, оплата. До {n} рядків; порожні рядки пропускаються.",
-  "clubinfo.hint.logo": "Логотип клубу змінюють у налаштуваннях, на сторінці «Параметри клубу».",
+  "clubinfo.hint.logo": "Логотип клубу змінюють у налаштуваннях, на сторінці «Загальні налаштування».",
 
   "clubinfo.action.call": "Зателефонувати",
   "clubinfo.action.write": "Написати",
@@ -56,5 +56,5 @@
   "clubinfo.error.link": "Вкажіть посилання, наприклад https://garda.example.com",
   "clubinfo.error.contact": "У кожному рядку потрібне ім'я (до 150 символів); телефон — лише цифри, пробіли, дужки, дефіс і «+».",
   "clubinfo.error.contacts_many": "Забагато контактних осіб.",
-  "clubinfo.form.has_errors": "Перевірте позначені поля."
+  "clubinfo.form.has_errors": "Перевірте поля, позначені червоним."
 }

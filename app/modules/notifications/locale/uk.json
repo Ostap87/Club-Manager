@@ -200,7 +200,7 @@
   "notifications.admin.next_attempt": "Наступна спроба {time}",
   "notifications.admin.gave_up": "Спроби вичерпано",
 
-  "notifications.widget.title": "Найближчі 7 днів",
+  "notifications.widget.title": "Нагадування на 7 днів",
   "notifications.widget.empty": "Найближчим тижнем подій немає.",
   "notifications.widget.birthday": "День народження, {age}",
   "notifications.widget.tournament": "Турнір",
@@ -223,7 +223,7 @@
   "notifications.flash.test_queued": "Тестове сповіщення поставлено в чергу; його надішле фонова задача протягом 2 хвилин. Результат — у журналі доставки.",
   "notifications.flash.retry_queued": "Сповіщення поставлено в чергу на повторне надсилання.",
 
-  "notifications.error.required": "Обов'язкове поле.",
+  "notifications.error.required": "Обов'язкове поле",
   "notifications.error.choice": "Недопустиме значення.",
   "notifications.error.days": "Від 0 до 365.",
   "notifications.error.time": "Час у форматі ГГ:ХХ.",
@@ -236,7 +236,7 @@
   "notifications.error.no_recipients": "Оберіть хоча б одного адресата.",
   "notifications.error.too_many": "Забагато адресатів (до 50).",
   "notifications.error.telegram_not_linked": "Спершу підключіть Telegram.",
-  "notifications.form.has_errors": "Перевірте виділені поля.",
+  "notifications.form.has_errors": "Перевірте поля, позначені червоним.",
 
   "notifications.msg.open": "Відкрити в програмі",
   "nav.my_notifications": "Сповіщення",

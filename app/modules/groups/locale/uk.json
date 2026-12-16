@@ -124,7 +124,7 @@
   "groups.error.time_order": "Кінець має бути пізніше за початок.",
   "groups.error.place_long": "Назва місця задовга (до 120 символів).",
   "groups.error.slot_taken": "У цієї групи вже є тренування в цей день і час.",
-  "groups.home.today": "За розкладом сьогодні",
+  "groups.home.today": "Тренувань за розкладом",
   "groups.search.label": "Групи",
   "groups.search.placeholder": "Назва групи",
   "groups.search.hint": "Почніть вводити назву групи: щонайменше дві літери.",

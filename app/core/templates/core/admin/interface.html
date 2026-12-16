@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("admin.interface.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("admin.interface.hint") }}</p>

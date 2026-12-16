@@ -9,7 +9,7 @@
       <span class="badge shrink-0 {{ ctx.badge[ctx.status] }}">{{ _("membership.status." ~ ctx.status) }}</span>
     </div>
     <dl class="grid grid-cols-2 gap-3 text-sm">
-      <div class="col-span-2"><dt class="stat-label">{{ _("membership.field.valid") }}</dt><dd class="tabular-nums">{{ fmt_date(m.start_date) }} — {{ fmt_date(ctx.fz.end) }}{% if ctx.fz.extended %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.freeze.extended", ctx.fz.days) }}</span>{% endif %}</dd></div>
+      <div class="col-span-2"><dt class="stat-label">{{ _("membership.field.valid") }}</dt><dd class="tabular-nums">{{ fmt_date(m.start_date) }} – {{ fmt_date(ctx.fz.end) }}{% if ctx.fz.extended %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.freeze.extended", ctx.fz.days) }}</span>{% endif %}</dd></div>
       {% if ctx.fz.current %}<div class="col-span-2 flex items-center gap-1.5" data-frozen-now>{{ icon("clock", "size-4") }}{% if ctx.fz.current.freeze.end_date %}{{ _("membership.freeze.now_until", date=fmt_date(ctx.fz.current.freeze.end_date)) }}{% else %}{{ _("membership.freeze.now_open") }}{% endif %}</div>{% endif %}
       {% if ctx.usage %}<div class="col-span-2"><dt class="stat-label">{{ _("membership.field.sessions") }}</dt><dd>{{ sessions_line(ctx.usage) }}</dd></div>{% endif %}
       <div><dt class="stat-label">{{ _("membership.field.price") }}</dt><dd class="tabular-nums">{{ ctx.price }}</dd></div>

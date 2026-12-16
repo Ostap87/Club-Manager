@@ -10,7 +10,7 @@
 <div class="min-w-0 grow basis-64">
   <p class="truncate text-lg font-semibold">{{ _("dashboard.greeting", name=user.display_name) }}</p>
   <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-500 dark:text-ink-400">
-    <span>{{ _("role." ~ actor.role.value) }}</span>
+    <span>{{ _("admin.users.superadmin") if actor.is_superadmin else _("role." ~ actor.role.value) }}</span>
     {% for c in ctx.clubs %}<span class="pill">{{ c.label }}</span>{% endfor %}
     {{ discipline_chips(ctx.disciplines) }}
     {% if not ctx.photo %}<a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/me">{{ _("profiles.home.add_photo") }}</a>{% endif %}

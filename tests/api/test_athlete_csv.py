@@ -157,7 +157,7 @@ def test_consent_for_adults_and_the_printable_form(
     r = admin_client.patch(f"/api/v1/athletes/{adult}", json={"consent_given": True})
     assert r.status_code == 200 and r.json()["consent_given"] is True, r.text
     page = admin_client.get(f"/athletes/{adult}").text
-    assert "data-consent-form" in page and "Згоду зафіксовано" in page
+    assert "data-consent-form" in page and "Згода: наявна" in page
     form = admin_client.get(f"/athletes/{adult}/consent-form")
     assert form.status_code == 200 and "Дорослий Андрій" in form.text
     assert "Я, спортсмен, зазначений вище," in form.text and "публікацію імені" in form.text

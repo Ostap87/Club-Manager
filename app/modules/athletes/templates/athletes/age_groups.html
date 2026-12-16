@@ -26,7 +26,7 @@
 </div>
 {%- endmacro %}
 {% block title %}{{ _("athletes.age_groups.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 
