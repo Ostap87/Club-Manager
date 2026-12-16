@@ -301,10 +301,58 @@ Where the code differs from the sections above, the code is right:
   sentence about the trash, where the period goes.
 - **The cabinet** adds since when the membership is frozen: «Заморожено до 18.03.2026
   включно · з 05.03.2026» (`membership.portal.frozen_since`).
-- **The attendance sheet** shows «Абонемент заморожено» only when no membership with
-  trainings of the athlete can be charged that day.
-- **The reminder** "membership expiring" is not sent for a membership that is frozen on
-  the day of sending.
+- **The attendance sheet** shows «Абонемент заморожено» only when no other membership
+  of the athlete is valid that day (see section 10, point 3).
+- **The reminder** "membership expiring" around a freeze: see section 10, point 4 (the
+  first version skipped every membership that was frozen on the day of sending).
 - `membership.field.frozen` stays in the locale: change requests and audit entries made
   before the periods still name the field.
 - New texts: `membership.error.freeze_old_request`, `membership.trash.freeze`.
+
+## 10. After the review of T2.2 (16.12.2026)
+
+Decisions of the coordinator and the reviewer, and what the code does now:
+
+1. **A later period that fits the term only because of an earlier one** (it starts in
+   the days the earlier one added): the earlier one cannot be ended, made shorter or
+   removed until the later one is corrected or removed. The refusal names the later
+   period («Тоді заморожування 12.04.2026 — 14.04.2026 почнеться вже після закінчення
+   абонемента. Спершу виправте або видаліть цей період.») and is shown where the user
+   acted: in the form of the period being saved or removed, or under «Завершити
+   заморожування». An overlap names the period it runs into, under «Від» as before.
+   The API adds `period` to the 422 answer.
+2. **Change requests from before the periods** carry the old flag. A proposed new
+   membership with `frozen: false` (every one of them had it) is approved as usual.
+   With `frozen: true` it is issued with a period without an end date from the day of
+   the approval (what decision 8.5 made of the flag), or refused with
+   `membership.error.freeze_off` while freezing is switched off. `false` on an existing
+   membership ends the period that runs; `true` on an existing one is refused with
+   `membership.error.freeze_old_request`.
+3. **"The" membership of an athlete** is the one whose last day is the latest, counting
+   only the periods that have an end date (as the trainings count does). An open period
+   nobody ended on an old membership no longer overtakes the next membership. The sheet
+   chip «Абонемент заморожено» is not shown when another membership of the athlete is
+   valid that day.
+4. **Reminders "membership expiring"** (staff, cabinets, the daily event): a period with
+   an end date leaves the end certain, so the reminder goes out on its day by the date
+   with the freeze, also on a frozen day, and adds «Заморожено до 18.03.2026 включно». A
+   period without an end date is silent while it runs. Within three days after a freeze
+   has ended, if fewer days are left than the rule asks for, the reminder is sent then;
+   once per membership, rule and end date.
+5. **«Вичерпаний» is told also while a freeze runs** (the state says so); "running low"
+   is not. Trainings given back by a freeze entered later can be used up again, and
+   that is told again.
+6. **«Завершити заморожування» is for a period that runs.** A planned period has no
+   such button and the server refuses it (`membership.error.freeze_not_started`): taking
+   it away is a delete. A period that started today is still taken away by it (section 9).
+7. **«Продовжити» with an open period on the old membership** shows a warning
+   (`alert alert-warning`, `membership.form.renew_open_freeze`) with a link back to the
+   membership; the form works as usual.
+8. **Buttons of the card**: in a period's form «Зберегти» comes before «Видалити». Once
+   the membership has a period, «Заморозити» becomes «Додати період»
+   (`membership.freeze.add_more`, `btn btn-ghost btn-sm`), so that it does not compete
+   with «Завершити заморожування».
+
+Unchanged on purpose: only administrators delete a period; the trainings count uses the
+periods with an end date only, so ending an open period can change which of two
+memberships is charged first (the manual says so, chapter «Абонемент на тренування»).

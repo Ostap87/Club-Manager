@@ -319,3 +319,17 @@ def test_which_ends_earlier_goes_by_the_end_with_the_known_frozen_days() -> None
     # "b" ends earlier (25.03 < 03.04): it is used first, and the excess goes to "a".
     assert days_of(got["b"]) == [(2, 3, False)]
     assert days_of(got["a"]) == [(3, 3, False), (4, 3, True)]
+
+
+def test_ending_an_open_freeze_can_change_which_membership_is_charged_first() -> None:
+    """The example of the manual (the chapter about trainings): while a freeze has no
+    last day the count goes by the dates known so far, and it is recounted after."""
+    marks = [visit(d(6)), visit(d(7))]
+    second = counted("second", d(25), 8, start=d(5))
+    running = counted("first", END, 8, Span(d(15)))  # frozen from the 15th, not ended
+    got = allocate([running, second], marks)
+    assert (len(got["first"]), len(got["second"])) == (2, 0)  # the first ends earlier
+    ended = counted("first", END, 8, Span(d(15), d(21)))  # ended on the 22nd: seven days
+    assert ended.end == d(27)  # later than the second one now
+    got = allocate([ended, second], marks)
+    assert (len(got["first"]), len(got["second"])) == (0, 2)
