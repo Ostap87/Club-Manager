@@ -188,18 +188,18 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | done | `design/athlete-list-and-profile.md` | | coordinator: accepted, decisions in its section 9 (questions Q10, Q11) | — |
 | S2.spec-settings | Specification: settings structure (16.1), functions per audience (16.2), change log (16.3) | done | `design/settings.md` | | coordinator: accepted, decisions in its section 12 (question Q13) | — |
 | S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | done | #97, merged 16.12 as `2344964` | full unit and api suite green locally and in CI | reviewer: accept after four fixes | — |
-| S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | in development | `feat/topbar-menu` (local, worktree `scm-dev-topbar`) | | | after S2.0, in parallel with the others |
+| S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | done | #108, merged 17.12 as `041f3ce` | targeted suites locally; CI green | reviewer: accept | after S2.0, in parallel with the others |
 | S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | done | #102, merged 16.12 as `6288094` | targeted suites locally; CI green | reviewer: accept; the phone anchoring and an unused key fixed | after S2.0 |
 | S2.C | Club logo, standard mark, application icon (3.2; audit R32) | planned | | | | after S2.0 |
-| S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | in development | `feat/home-grid` (local, worktree `scm-dev-home`) | | | after S2.0 |
+| S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | in review | #111 (`feat/home-grid`); CI found two module tests reading the old home facts, fix in progress | targeted suites locally | reviewer: accept with fixes (done) | after S2.0 |
 | S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted`; also S2.STY0a: the semantic tokens of `design/ui-styles.md` (stage 0, steps 1–2) and the components on them | done | #101, merged 16.12 as `d8e9fc4` | CI green | reviewer: accept after fixes | after S2.0 (same file); owns `app.css` |
 | S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | planned | | | | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
-| S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | planned | | | | after S2.W and S2.T1 |
-| S2.AD | Disciplines and their variants (3.5) | planned | | | | after S2.AP0 and S2.B |
+| S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | done | #110, merged 17.12 as `904b3b6` | full suite locally; CI green | reviewer: accept | after S2.W and S2.T1 |
+| S2.AD | Disciplines and their variants (3.5) | in development | `feat/discipline-variants` (local, worktree `scm-dev-ad`) |  |  | after S2.AP0 and S2.B |
 | S2.AL | Athlete list: filters, chips, cards, selection for the export (3.5; audit R35) | planned | | | | after S2.AP0 and S2.B |
-| S2.AP1 | Profile structure: header, tabs, blocks with summaries (12.1; audit R121–R123) | planned | | | | after S2.AP0 |
-| S2.AP2 | Documents and consents (12.2) | planned | | | | after S2.AP0 |
-| S2.AP3 | Federations and sport level (12.3) | planned | | | | after S2.AP0 |
+| S2.AP1 | Profile structure: header, tabs, blocks with summaries (12.1; audit R121–R123) | in development | `feat/profile-structure` (local, worktree `scm-dev-ap1`) |  |  | after S2.AP0 |
+| S2.AP2 | Documents and consents (12.2) | in development | `feat/athlete-documents` (local, worktree `scm-dev-ap2`) |  |  | after S2.AP0 |
+| S2.AP3 | Federations and sport level (12.3) | in development | `feat/sport-level` (local, worktree `scm-dev-ap3`) |  |  | after S2.AP0 |
 | S2.AE | Manual chapters and pictures of the athlete pages | planned | | | | last of the athlete tasks |
 | S2.F | Forms and dialogs of the modules: one field size, required marks, the save bar above the phone navigation (M-2), the payment dialog as a real dialog (A15) | planned | | | | after S2.T1 and S2.T2 |
 | S2.S0 | Settings, foundation (spec `design/settings.md`, section 9, T16.0): locale keys, registry fields, `settings_nav.py`, split of `core/admin/router.py`, the new settings layout in the 25 settings templates, stubs | planned | | | | after S2.W, S2.T1, S2.T2, S2.C |
@@ -221,7 +221,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.STY2c | Style «Контрастний» (light and dark, dark bars, Roboto, uppercase buttons; light success badge `#197A5B`, decision 8) | planned | | | | after S2.STY1 |
 | S2.STY3 | Styles: docs, the manual part about «Стиль інтерфейсу», screenshots of each style in the PR | planned | | | | with S2.E |
 | S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
-| S2.FU | Follow-ups found in reviews, not yet assigned: the reports filter `q` no longer matches phone and e-mail for a reader of contacts (`athletes/reports.py`, the run context has no permissions); the mail picker no longer matches the sender's address; templates still to adopt `.text-muted`; `.quick-search-btn` onto the tokens; the raw `bg-white/75` of the phone header; `/admin/users` shows `role.<value>` for roles other than the own; an account that is both athlete and parent falls back to the generic label; the noscript filter buttons `btn-sm` in groups and shop; the hint next to «Де шукати» in the search dialog (after S2.D) | planned | | | | small tasks between the larger ones |
+| S2.FU | Follow-ups found in reviews, not yet assigned: templates still to adopt `.text-muted`; `.quick-search-btn` onto the tokens; the raw `bg-white/75` of the phone header; the noscript filter buttons `btn-sm` in groups and shop (the hint next to «Де шукати» already exists in `_search.html`; the contacts search in reports and mail, the role labels on `/admin/users` and the athlete-and-parent label were fixed in #107, merged 17.12 as `d8d7258`; new question: approve the label «Спортсмен і батьки спортсмена») | planned |  |  |  | small tasks between the larger ones |
 
 ### Stages 3–11
 
@@ -233,6 +233,7 @@ the stage starts.
 
 ## Log
 
+- 17.12.2026, night: merged the review follow-ups (#107), the top bar and user menu S2.A (#108) and the athlete pages foundation S2.AP0 (#110). S2.D (#111) is in its last fixes. S2.AP1, S2.AP2, S2.AP3 and S2.AD started in parallel in their own worktrees; S2.AL follows.
 - 16.12.2026, 22:40: merged S2.T1 (#101), S2.B (#102), S2.W (#103) and the review follow-ups
   T2.9 (#105). The C tasks of the second AI can start: the shell foundation is merged; its
   C3 is open as #104. Started in their own worktrees: S2.A (top bar, user menu,
