@@ -209,7 +209,9 @@ written to the audit log and, when invalid, to the server log.
   notification queue and cabinet links use it too, and `tests/unit/test_architecture.py`
   refuses a `begin_nested()` anywhere else): on SQLite a plain `begin_nested()` that is
   the first write of its transaction is committed for good when it is released, so the
-  caller's rollback no longer undoes it.
+  caller's rollback no longer undoes it. The same test refuses the other spellings
+  (`begin(nested=True)`, a `SAVEPOINT` statement written out) and a listener of the
+  session's own `after_commit` / `after_rollback` events: see "After the commit" below.
 - **Cache.** The values of a club are kept in the process for 30 seconds
   (`CACHE_SECONDS`), read with one query per club, so an option costs no query on most
   requests. A change drops the club's entry when its transaction ends; until then the
@@ -240,15 +242,33 @@ sequenceDiagram
     participant H as Subscribers
     S->>DB: write rows
     S->>BUS: publish(session, AthleteCreated)
-    Note over BUS: queued in session.info
+    Note over BUS: queued (app.core.db.after_commit)
     S->>DB: commit
-    DB-->>BUS: after_commit
+    DB-->>BUS: the outermost transaction is committed
     BUS->>H: dispatch (errors logged, isolated)
 ```
 
-Events are dispatched only after a successful commit (dropped on rollback). A failing
-subscriber never breaks the request. The bus interface is small so it can later be backed
-by an outbox table or a broker. Published today:
+Events are dispatched only after a successful commit of the whole transaction (dropped
+on rollback), so a subscriber, which reads with a session of its own, finds the rows.
+The release of a savepoint dispatches nothing; a savepoint that is rolled back takes
+the events published inside it along and leaves the earlier ones of the transaction
+queued. A failing subscriber never breaks the request. The bus interface is small so it
+can later be backed by an outbox table or a broker.
+
+**After the commit, after the rollback.** Anything that must wait until the data is
+really stored (tell somebody, remove a file that a change replaced) is registered with
+`app.core.db.after_commit(session, fn)`; anything that undoes what a rollback does not
+undo by itself (a file written for a row that is given up) with
+`after_rollback(session, fn)`. Both know about savepoints: `after_commit` runs once the
+outermost transaction is committed and never if the transaction, or the savepoint the
+function was registered in, is rolled back; `after_rollback` runs when that savepoint or
+the transaction is rolled back, and never after the commit. Nothing listens to
+SQLAlchemy's own session events `after_commit` and `after_rollback`: the first also
+fires when a savepoint is released, while nothing is committed yet, and the second for
+the rollback of any savepoint (`tests/unit/test_architecture.py` refuses such a
+listener outside `app/core/db.py`).
+
+Published today:
 
 `AthleteCreated`, `AthleteUpdated`, `AthleteDeleted`, `AthleteRestored`,
 `WeightRecorded`, `RankAwarded`, `AthleteRegistered`, `ResultAdded`,
