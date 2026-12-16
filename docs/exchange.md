@@ -89,20 +89,40 @@ never written to the audit log or the application log.
      with the next row.
    - What follows a change happens per row, once the row is stored: the administrators
      are told about a proposed change, a photo or scan that the row replaced is removed.
-   - The import is recorded (the list in the admin tab and the audit log) once, at the
-     end, with the counts. Then the parked package is removed.
+   - The import is recorded in the list of the admin tab once per package, with the
+     counts of the whole package; the parked package is removed with that record. The
+     audit log gets an entry per attempt (`import`, entity `exchange`).
    - **A stopped import.** When the database cannot be written at all (it stays locked
      longer than the wait of 5 seconds, or the connection is gone), trying the rest
-     would fail the same way, so the import stops at that row: "Імпорт зупинено…" with
-     the number of athletes already imported (HTTP 503; the API answers
-     `{"detail", "code": "exchange.import.stopped", "counts"}`). The rows before it are
-     stored and the import is recorded with its counts so far, the row it stopped at
-     under errors (in a transaction of its own; if the database still cannot be written
-     at that moment, the record is missing and the application log says so). The
-     package stays parked (until its hour is over) and the page shows its preview
-     again, so the import can be repeated at once: the athletes that went through are
-     found by their links and offered as *update* (which changes nothing when the
-     values are the same), the rest as *create*.
+     would fail the same way, so the import stops at that row, which counts under
+     errors. The rows before it are stored, and the parked package remembers them:
+     every stored row (created, updated, proposed) is noted on the package in the row's
+     own transaction. The package stays parked until its hour is over.
+     - The page shows the package again (after a redirect; the token crosses it in a
+       short-lived HttpOnly cookie, never in an address): "Імпорт зупинено…" with the
+       number of rows already imported, those rows marked with their outcome and no
+       longer a choice, the rest to import. **Скасувати** gives the package up.
+     - The API answers `503` with a `Retry-After` header and `{"detail", "code":
+       "exchange.import.stopped", "counts", "done": {"<source id>":
+       "created|updated|proposed"}}`.
+     - **Going on.** The same import can be started again with the same token: the
+       same request once more, or **Імпортувати** on the page. Rows noted as done are
+       left alone whatever action is sent for them, so nobody is imported twice and a
+       proposed change is not proposed twice; the rest is imported. The counts of every
+       answer describe the package over all attempts, each row once, and so does the
+       one import record: an attempt that stops writes it with the counts so far (in a
+       transaction of its own; if the database still cannot be written at that moment,
+       the application log says so and the record comes with the next attempt), the
+       attempt that finishes completes it.
+     - **The same file uploaded anew** is another package with another token and
+       nothing noted on it: the athletes created before are found by their links and
+       offered as *update* (which changes nothing when the values are the same); a row
+       that was only proposed has no athlete yet, so it is offered as new and would be
+       proposed a second time.
+     - **A process killed in the middle of an import** leaves what a stop leaves, less
+       the record: the committed rows stay, each with its own audit entries and noted
+       on the parked package, and there is no import record until the import is started
+       again with the same token; a new upload shows the created athletes as matches.
 
 Re-importing an updated package from the same installation updates the same athletes
 (link table `exchange_link`), even after they were renamed. An unchanged value is not
@@ -115,9 +135,11 @@ unpacked; the number of athletes without photos and scans is not limited by thei
 
 API: `POST /api/v1/exchange/import/preview` (multipart `file` + `passphrase`) returns a
 token and the preview; `POST /api/v1/exchange/import/commit` with
-`{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`.
+`{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`
+answers with the counts of the package.
 
-Every import is audited (`import`, entity `exchange`) and listed in the admin tab.
+Every attempt at an import is audited (`import`, entity `exchange`); the import is
+listed in the admin tab.
 
 ## Package format (version 1)
 

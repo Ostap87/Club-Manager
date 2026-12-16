@@ -627,8 +627,9 @@ or name + birth date) with a field-by-field diff, picks create / update / skip p
 and the member club for new athletes, and imports through the normal permissions
 (`write` applies, `propose` creates change requests). The import is stored row by row:
 a row that fails is counted as an error and does not undo or stop the others, and an
-import that the database interrupts keeps what it stored and can be repeated with the
-same package. Permission `exchange`: read = see
+import that the database interrupts keeps what it stored, remembers which rows those
+were and goes on with the rest when it is started again with the same package.
+Permission `exchange`: read = see
 the page, write = export and import. Package format, checks and the
 `exchange.field_handler` extension point: [docs/exchange.md](docs/exchange.md). API:
 `/api/v1/exchange`.

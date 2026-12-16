@@ -22,7 +22,7 @@
     <div class="rounded-xl bg-black/3 p-3 dark:bg-white/5"><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.count." ~ k) }}</dt><dd class="text-xl font-semibold tabular-nums" data-count="{{ k }}">{{ result[k] }}</dd></div>
     {% endfor %}
   </dl>
-  <a class="btn btn-secondary mt-4" href="/exchange/import">{{ icon("upload", "size-4") }}{{ _("exchange.import.again") }}</a>
+  <a class="btn btn-secondary mt-4" href="/exchange/import?new=1">{{ icon("upload", "size-4") }}{{ _("exchange.import.again") }}</a>
 </section>
 
 {% elif preview %}
@@ -71,6 +71,10 @@
             <span class="font-medium">{{ r.name }}</span>
             <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ r.birth_date }}</span>
           </button>
+          {% if r.done %}
+          <span class="badge badge-success" data-done="{{ r.done }}">{{ icon("check", "size-3.5") }}{{ _("exchange.count." ~ r.done) }}</span>
+          <span class="ml-auto text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.import.row_done") }}</span>
+          {% else %}
           <span class="badge {{ {'new': 'badge-success', 'duplicate': 'badge-warning', 'error': 'badge-danger'}[r.status] }}" data-status="{{ r.status }}">{{ _("exchange.import.status." ~ r.status) }}</span>
           {% if r.matched_by %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.import.matched." ~ r.matched_by) }}: {{ r.match_name }}</span>{% endif %}
           {% if r.error %}<span class="text-xs text-danger-600">{{ _(r.error) }}</span>{% endif %}
@@ -84,6 +88,7 @@
               {% endfor %}
             </select>
           </label>
+          {% endif %}
         </div>
         <div x-show="open" x-cloak class="grid gap-3 pl-6">
           {% for h in r.handlers %}
@@ -121,7 +126,7 @@
 
   <div class="flex flex-wrap gap-2">
     <button class="btn btn-primary" type="submit">{{ icon("upload", "size-4") }}{{ _("exchange.import.commit") }}</button>
-    <a class="btn btn-ghost" href="/exchange/import">{{ _("exchange.import.cancel") }}</a>
+    <a class="btn btn-ghost" href="/exchange/import?new=1">{{ _("exchange.import.cancel") }}</a>
   </div>
 </form>
 

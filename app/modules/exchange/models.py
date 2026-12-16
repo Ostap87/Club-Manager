@@ -59,7 +59,10 @@ class ExportPreset(BusinessModel, Base):
 class PendingUpload(Base):
     """An uploaded package between preview and commit. The decrypted content lives in
     ``data/exchange/pending/<id>`` encrypted with a key derived from the token, which only
-    the uploader holds; the row stores the token's hash, never the token."""
+    the uploader holds; the row stores the token's hash, never the token.
+
+    An import that stopped half way leaves the package parked: ``done`` tells which of
+    its rows went through, so that the same import can be started again."""
 
     __tablename__ = "exchange_upload"
 
@@ -71,6 +74,11 @@ class PendingUpload(Base):
     encrypted: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # {id of the row in the package: "created" | "updated" | "proposed"}: the rows an
+    # import of this package has stored, each written in the row's own transaction.
+    done: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    # The import record of this package, once an attempt has written one.
+    import_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
 
 class ImportRecord(BusinessModel, Base):

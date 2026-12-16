@@ -7,7 +7,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
@@ -17,6 +16,7 @@ from app.core.storage import Storage, StorageDep
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.exchange.package import PackageError
 from app.modules.exchange.service import (
+    PENDING_MINUTES,
     RESOURCE,
     ExchangeService,
     ImportStopped,
@@ -169,6 +169,31 @@ def preset_delete(
 
 
 STOPPED = "exchange.import.stopped"  # the message of an import that could not go on
+RETRY_AFTER = 10  # seconds a client should wait before it tries a stopped import again
+# The token of a package whose import stopped, from the answer to "import" to the page
+# that shows the package again. The token opens the parked package and must not travel
+# in an address, so a cookie carries it over the redirect (as the link of a new
+# invitation is carried, ``app.core.invitations.links``).
+RESUME_COOKIE = "scm_exchange_resume"
+RESUME_PATH = "/exchange/import"
+
+
+def _keep_token(response: Response, settings: Any, token: str) -> None:
+    response.set_cookie(
+        RESUME_COOKIE,
+        token,
+        max_age=PENDING_MINUTES * 60,
+        path=RESUME_PATH,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="strict",
+    )
+
+
+def _forget_token(request: Request, response: Response) -> Response:
+    if request.cookies.get(RESUME_COOKIE):
+        response.delete_cookie(RESUME_COOKIE, path=RESUME_PATH)
+    return response
 
 
 def _import_page(page: Page, svc: ExchangeService, **ctx: Any) -> Response:
@@ -187,15 +212,28 @@ def _import_page(page: Page, svc: ExchangeService, **ctx: Any) -> Response:
 
 @web.get("/exchange/import")
 def import_page(
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
     storage: StorageDep,
     settings: SettingsDep,
+    new: int = 0,
 ) -> Response:
+    """The upload form; or, after an import that stopped, its package again: the rows
+    that were stored are marked, the rest can be imported (``new=1``: another package)."""
     perms.require(f"{RESOURCE}.read")
-    return _import_page(page, _svc(db, ctx, perms, storage, page.t, settings))
+    svc = _svc(db, ctx, perms, storage, page.t, settings)
+    token = request.cookies.get(RESUME_COOKIE)
+    if token and not new and svc.can_import():
+        try:
+            preview = svc.preview(token)
+        except PackageError:  # used up or expired since
+            pass
+        else:
+            return _import_page(page, svc, preview=preview, stopped=preview.already_done)
+    return _forget_token(request, _import_page(page, svc))
 
 
 async def _read_upload(upload: Any, limit_mb: int) -> bytes:
@@ -230,7 +268,8 @@ async def import_upload(
         preview = svc.preview(token)
     except PackageError as e:
         return _import_page(page, svc, error=e.key, status_code=422)
-    return _import_page(page, svc, preview=preview)
+    # Another package now: the one whose import stopped is no longer offered.
+    return _forget_token(request, _import_page(page, svc, preview=preview))
 
 
 @web.post("/exchange/import/commit")
@@ -260,16 +299,15 @@ async def import_commit(
     except ValidationFailed as e:
         preview: Preview = svc.preview(token)
         return _import_page(page, svc, preview=preview, errors=e.errors, status_code=422)
-    except ImportStopped as e:
-        # The database was busy or gone. What was imported is stored and recorded; the
-        # package is kept, so the same page offers the import again (the rows that went
-        # through are found by their links and offered as updates).
-        try:
-            again: Preview | None = svc.preview(token)
-        except (PackageError, SQLAlchemyError):  # still not there: the message alone
-            again = None
-        return _import_page(page, svc, preview=again, stopped=e.imported, status_code=503)
-    return _import_page(page, svc, result=counts)
+    except ImportStopped:
+        # The database was busy or gone. What was imported is stored and noted on the
+        # package, which is kept. Nothing is rendered here: the session may be beyond
+        # use and the objects of this request detached. A new request shows the package
+        # again, with the rows that are stored marked and the rest to import.
+        response = redirect(RESUME_PATH)
+        _keep_token(response, settings, token)
+        return response
+    return _forget_token(request, _import_page(page, svc, result=counts))
 
 
 # ---- web: admin tab ---------------------------------------------------------------------------
@@ -611,10 +649,12 @@ def api_import_commit(
     except ValidationFailed as e:
         return JSONResponse({"detail": "invalid", "errors": e.errors}, status_code=422)
     except ImportStopped as e:
-        # 503: try again later with the same token, the package is kept.
+        # 503: what was imported is stored, the package is kept. The same request can be
+        # sent again later: the rows in "done" (id in the package -> outcome) are then
+        # left alone, whatever its "actions" say, and "counts" go on from here.
         text = get_translator(settings.default_locale).gettext(STOPPED, n=e.imported)
-        answer = {"detail": text, "code": STOPPED, "counts": e.counts}
-        return JSONResponse(answer, status_code=503)
+        answer = {"detail": text, "code": STOPPED, "counts": e.counts, "done": e.done}
+        return JSONResponse(answer, status_code=503, headers={"Retry-After": str(RETRY_AFTER)})
     return CountsOut(**counts)
 
 

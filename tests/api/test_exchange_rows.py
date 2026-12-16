@@ -347,65 +347,195 @@ def test_photos_survive_a_row_that_fails(
     assert photos == named
 
 
-# ---- an import that cannot go on --------------------------------------------------------------
+# ---- an import that cannot go on, and going on with it ---------------------------------------
+
+WHOLE = {"created": 3, "updated": 0, "proposed": 0, "skipped": 0, "errors": 0}
+STOPPED_AT_2 = {"created": 1, "updated": 0, "proposed": 0, "skipped": 0, "errors": 1}
 
 
-def test_an_import_that_cannot_go_on_records_what_it_did_and_keeps_the_package(
+def _page_form(prev: dict[str, Any], target: str | None, **over: Any) -> dict[str, Any]:
+    """The form of the preview page, every row "create"."""
+    return {
+        "token": prev["token"],
+        "target_member_club_id": target or "",
+        "columns": prev["importable_columns"],
+        **{f"action_{row['source_id']}": "create" for row in prev["rows"]},
+        **over,
+    }
+
+
+def _rows_on_page(html: str) -> dict[str, str]:
+    """How the page shows each row of the package: "done:<outcome>" for a row that is
+    stored already (no choice of an action), else "choice:<status>"."""
+    shown = {}
+    for chunk in html.split('data-row="')[1:]:
+        source_id = chunk.split('"', 1)[0]
+        done = re.search(r'data-done="(\w+)"', chunk)
+        status = re.search(r'data-status="(\w+)"', chunk)
+        if done:
+            assert f'name="action_{source_id}"' not in chunk and status is None
+            shown[source_id] = f"done:{done.group(1)}"
+        else:
+            assert f'name="action_{source_id}"' in chunk and status is not None
+            shown[source_id] = f"choice:{status.group(1)}"
+    return shown
+
+
+def test_a_stopped_import_can_be_sent_again_as_it_is(
     admin_client: TestClient, tmp_path: Path, template_db: Path, trouble: Trouble
 ) -> None:
-    """The database is busy (or the session is beyond use): no point in trying the rows
-    that follow. What was imported stays and is recorded, the answer is a message and
-    not a bare failure, and the same package can be imported again."""
+    """Through the API: the database is busy when the second of three rows is written.
+    No point in trying the rows that follow: the answer says what is stored, by row,
+    and the client may send the very same request again. Nobody is imported twice, and
+    the one import record describes the whole import."""
+    data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Філія")
+        prev = _preview(b, data)
+        first, second, _third = (row["source_id"] for row in prev["rows"])
+        body = _body(prev, target)  # every row: create
+
+        trouble.at[2] = _locked()
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 503 and int(r.headers["retry-after"]) > 0
+        answer = r.json()
+        assert answer["code"] == "exchange.import.stopped" and "Імпорт зупинено" in answer["detail"]
+        assert answer["counts"] == STOPPED_AT_2 and answer["done"] == {first: "created"}
+        assert len(trouble.written) == 2  # the third row was not tried
+        assert _count(Athlete) == 1 and _count(ExchangeLink) == 1
+        # The package is kept and knows what it did (written with the row itself: it
+        # would know as much if the process had been killed there).
+        assert _values(PendingUpload.done) == [{first: "created"}]
+        assert _values(ImportRecord.counts) == [STOPPED_AT_2]
+        (summary,) = _values(AuditLog.summary, AuditLog.action == "import")
+        assert "created=1" in summary and "errors=1" in summary and "stopped" in summary
+
+        # The same file uploaded anew is another package: nothing is marked as done,
+        # the athlete that is there already is a match to update, as after any import.
+        anew = _preview(b, data)
+        assert [row["default_action"] for row in anew["rows"]] == ["update", "create", "create"]
+
+        # The same request again; this time the third row meets the busy database.
+        trouble.at = {4: _locked()}
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 503, r.text
+        assert r.json()["done"] == {first: "created", second: "created"}
+        assert r.json()["counts"] == {**STOPPED_AT_2, "created": 2}
+        assert len(trouble.written) == 4  # the first row was not written again
+
+        # And once more, now to the end.
+        trouble.at = {}
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 200 and r.json() == WHOLE, r.text
+        assert len(trouble.written) == 5
+        assert _values(Athlete.last_name) == sorted(LASTS)
+        assert _count(ExchangeLink) == 3 and _count(MedicalCertificate) == 3
+        assert _values(ImportRecord.counts) == [WHOLE]  # one record, of the whole import
+        assert _count(AuditLog, AuditLog.action == "import") == 3  # an entry per attempt
+        assert _values(PendingUpload.file_name) == ["p.gce"]  # only the one uploaded anew
+        assert b.post(COMMIT, json=body).status_code == 422  # used up now
+        session.rollback()
+
+
+def test_a_stopped_import_on_the_page_shows_what_is_done_and_goes_on(
+    admin_client: TestClient, tmp_path: Path, template_db: Path, trouble: Trouble
+) -> None:
+    """The page answers with a redirect, and a new request shows the package again: the
+    message, the stored row as done and no longer a choice, the rest to import."""
     data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
     with other_installation(tmp_path, template_db) as (b, session, _club_id):
         target = _club(b, "Філія")
         prev = _preview(b, data)
         first, second, third = (row["source_id"] for row in prev["rows"])
+        form = _page_form(prev, target)
 
-        # Through the page: the second row meets a locked database.
         trouble.at[2] = _locked()
-        form = {
-            "token": prev["token"],
-            "target_member_club_id": target,
-            "columns": prev["importable_columns"],
-            **{f"action_{src}": "create" for src in (first, second, third)},
-        }
-        r = b.post("/exchange/import/commit", data=form)
-        assert r.status_code == 503
-        assert 'data-import-stopped="1"' in r.text and "Імпорт зупинено" in r.text
-        assert len(trouble.written) == 2  # the third row was not tried
-        assert _count(Athlete) == 1 and _count(ExchangeLink) == 1
-        (counts,) = _values(ImportRecord.counts)
-        assert counts == {"created": 1, "updated": 0, "proposed": 0, "skipped": 0, "errors": 1}
-        (summary,) = _values(AuditLog.summary, AuditLog.action == "import")
-        assert "created=1" in summary and "errors=1" in summary
-        assert _count(PendingUpload) == 1  # the package is kept
-        # The page offers the same package again; the row that went through is found by
-        # its link and offered as an update, not as a second athlete.
-        assert f'value="{prev["token"]}"' in r.text
-        assert re.findall(r'data-status="(\w+)"', r.text) == ["duplicate", "new", "new"]
+        r = b.post("/exchange/import/commit", data=form, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/exchange/import"
+        assert prev["token"] not in r.headers["location"]
+        for _reload in range(2):  # the package waits there until it is imported or given up
+            r = b.get("/exchange/import")
+            assert r.status_code == 200
+            assert 'data-import-stopped="1"' in r.text and "Імпорт зупинено" in r.text
+            assert _rows_on_page(r.text) == {
+                first: "done:created",
+                second: "choice:new",
+                third: "choice:new",
+            }
+            assert f'value="{prev["token"]}"' in r.text
+        assert _count(Athlete) == 1 and _count(PendingUpload) == 1
 
-        # Through the API, the retry breaks once more, on its second row again.
-        trouble.at = {4: _locked()}
-        body = {
-            **_body(prev, target),
-            "actions": {first: "update", second: "create", third: "create"},
-        }
-        r = b.post(COMMIT, json=body)
-        assert r.status_code == 503
-        answer = r.json()
-        assert answer["code"] == "exchange.import.stopped" and "Імпорт зупинено" in answer["detail"]
-        assert answer["counts"]["errors"] == 1 and answer["counts"]["created"] == 0
-        assert _count(Athlete) == 1 and _count(ImportRecord) == 2 and _count(PendingUpload) == 1
-
-        # The database is back: the same token goes through, and nobody is there twice.
+        # "Імпортувати" once more: even a form that still asks to create the first row
+        # (the page before the stop, reached with "back") does not import it twice.
         trouble.at = {}
-        r = b.post(COMMIT, json=body)
-        assert r.status_code == 200 and r.json()["created"] == 2, r.text
-        assert len(_values(Athlete.last_name)) == 3 == len(set(_values(Athlete.last_name)))
-        assert _count(ExchangeLink) == 3 and _count(ImportRecord) == 3
-        assert _count(PendingUpload) == 0
+        r = b.post("/exchange/import/commit", data=form)
+        assert r.status_code == 200 and 'data-count="created">3<' in r.text, r.text
+        assert _values(Athlete.last_name) == sorted(LASTS) and _count(MedicalCertificate) == 3
+        assert _values(ImportRecord.counts) == [WHOLE] and _count(PendingUpload) == 0
+        r = b.get("/exchange/import")  # nothing waits any more: the upload form
+        assert 'name="file"' in r.text and "data-import-stopped" not in r.text
         session.rollback()
+
+
+def test_a_stopped_import_of_proposals_does_not_propose_twice(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session, trouble: Trouble
+) -> None:
+    """A coach who may only propose: a proposed row leaves no athlete and no link to
+    recognise it by. The package itself remembers it, so going on with the import files
+    no second change request and sends no second notice."""
+    mine = _club(admin_client, "Моя", [seed.coach.id])
+    ids = []
+    for last in LASTS:
+        r = admin_client.post(
+            "/api/v1/athletes", json={**ADULT, "last_name": last, "member_club": mine}
+        )
+        ids.append(r.json()["id"])
+    data = _export(
+        admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
+    )
+    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.commit()
+    set_level(admin_client, seed, "exchange", "write")
+    set_level(admin_client, seed, "athlete.core", "propose")
+    prev = _preview(coach_client, data, "")
+    first, second, third = (row["source_id"] for row in prev["rows"])
+    form = _page_form(prev, mine, columns=[])
+    waiting = (
+        ChangeRequest.status == ChangeStatus.PENDING.value,
+        ChangeRequest.requested_by == seed.coach.id,
+    )
+    told = (Delivery.kind == delivery.CHANGE_KIND, Delivery.recipient_user_id == seed.admin.id)
+
+    trouble.at[2] = _locked()
+    r = coach_client.post("/exchange/import/commit", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    r = coach_client.get("/exchange/import")
+    assert 'data-import-stopped="1"' in r.text
+    assert _rows_on_page(r.text) == {
+        first: "done:proposed",
+        second: "choice:new",
+        third: "choice:new",
+    }
+    assert _count(ChangeRequest, *waiting) == 1 and _count(Delivery, *told) == 1
+
+    trouble.at = {}
+    again = {k: v for k, v in form.items() if k != f"action_{first}"}  # what the page sends
+    r = coach_client.post("/exchange/import/commit", data=again)
+    assert r.status_code == 200 and 'data-count="proposed">3<' in r.text, r.text
+    assert _count(ChangeRequest, *waiting) == 3 and _count(Delivery, *told) == 3
+    (counts,) = _values(ImportRecord.counts)
+    assert counts == {**WHOLE, "created": 0, "proposed": 3}
+
+    # Given up instead: "Скасувати" forgets the package that waits.
+    prev = _preview(coach_client, data, "")
+    trouble.at = {6: _locked()}
+    r = coach_client.post(
+        "/exchange/import/commit", data=_page_form(prev, mine, columns=[]), follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert "data-import-stopped" in coach_client.get("/exchange/import").text
+    assert "data-import-stopped" not in coach_client.get("/exchange/import?new=1").text
+    assert "data-import-stopped" not in coach_client.get("/exchange/import").text
 
 
 def test_a_database_that_is_really_locked_stops_the_import_with_the_message(
@@ -454,13 +584,7 @@ def test_a_database_that_is_really_locked_stops_the_import_with_the_message(
                 r = b.post(COMMIT, json=_body(prev, target))
             assert r.status_code == 503, r.text
             assert r.json()["code"] == "exchange.import.stopped"
-            assert r.json()["counts"] == {
-                "created": 1,
-                "updated": 0,
-                "proposed": 0,
-                "skipped": 0,
-                "errors": 1,
-            }
+            assert r.json()["counts"] == STOPPED_AT_2 and r.json()["done"] == {first: "created"}
             assert tried == [first, second]  # the third row was not tried
             assert "database is locked" in caplog.text
             assert "the stopped import could not be recorded" in caplog.text
@@ -472,65 +596,72 @@ def test_a_database_that_is_really_locked_stops_the_import_with_the_message(
         finally:
             other.close()  # the lock is free again
 
-        # The same session of the application goes on, and the same package goes through.
-        again = {
-            **_body(prev, target),
-            "actions": {first: "update", second: "create", third: "create"},
-        }
-        r = b.post(COMMIT, json=again)
-        assert r.status_code == 200 and r.json()["created"] == 2, r.text
-        assert _count(Athlete) == 3 and _count(ImportRecord) == 1 and _count(PendingUpload) == 0
+        # The same session of the application goes on, and the same request goes through.
+        r = b.post(COMMIT, json=_body(prev, target))
+        assert r.status_code == 200 and r.json() == WHOLE, r.text
+        assert tried == [first, second, second, third]
+        assert _count(Athlete) == 3 and _count(PendingUpload) == 0
+        assert _values(ImportRecord.counts) == [WHOLE]
         session.rollback()
 
 
-def test_a_session_that_cannot_be_rolled_back_lets_go_of_the_database(
+@pytest.mark.parametrize("through", ["page", "api"])
+def test_a_rollback_that_fails_still_ends_with_the_message(
     admin_client: TestClient,
     tmp_path: Path,
     template_db: Path,
     trouble: Trouble,
     monkeypatch: pytest.MonkeyPatch,
+    through: str,
 ) -> None:
-    """The worst case: a row failed and the session cannot even be rolled back. Its
-    connection is dropped, so the write lock the row took does not stand in the way of
-    recording what was imported, and the answer is still the message."""
+    """The worst case: a row failed and the driver refuses the rollback too. The
+    session's connection is dropped, so the write lock the row took does not stand in
+    the way of recording what was imported; the objects of the request are expired and
+    detached by then, and the answer is still the message, not a failure."""
     data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
     with other_installation(tmp_path, template_db) as (b, session, _club_id):
         target = _club(b, "Branch")
         prev = _preview(b, data)
-        first, second, third = (row["source_id"] for row in prev["rows"])
+        first = next(row["source_id"] for row in prev["rows"])
         trouble.at[2] = RuntimeError("the second row breaks")
-        rollback = Session.rollback
-        refused: list[Session] = []
+        dialect = get_db().engine.dialect
+        do_rollback = dialect.do_rollback
+        refused: list[Any] = []
 
-        def refusing_once(self: Session) -> None:
+        def disk_error_once(dbapi_connection: Any) -> None:
             if len(trouble.written) == 2 and not refused:
-                refused.append(self)
-                raise OperationalError("ROLLBACK", {}, sqlite3.OperationalError("disk I/O error"))
-            rollback(self)
+                refused.append(dbapi_connection)
+                raise sqlite3.OperationalError("disk I/O error")
+            do_rollback(dbapi_connection)
 
-        monkeypatch.setattr(Session, "rollback", refusing_once)
-        r = b.post(COMMIT, json=_body(prev, target))
-        assert r.status_code == 503 and len(refused) == 1, r.text
-        counts = {"created": 1, "updated": 0, "proposed": 0, "skipped": 0, "errors": 1}
-        assert r.json()["counts"] == counts
-        assert len(trouble.written) == 2  # the third row was not tried
+        monkeypatch.setattr(dialect, "do_rollback", disk_error_once)
+        if through == "api":
+            r = b.post(COMMIT, json=_body(prev, target))
+            assert r.status_code == 503 and r.json()["counts"] == STOPPED_AT_2, r.text
+            assert r.json()["done"] == {first: "created"}
+        else:
+            r = b.post(
+                "/exchange/import/commit", data=_page_form(prev, target), follow_redirects=False
+            )
+            assert r.status_code == 303, r.text
+            r = b.get("/exchange/import")
+            assert r.status_code == 200 and 'data-import-stopped="1"' in r.text
+            assert _rows_on_page(r.text)[first] == "done:created"
+        assert len(refused) == 1 and len(trouble.written) == 2  # the third row was not tried
         # Of the second row nothing stayed, and the import is recorded: at once, the
         # record did not have to wait for a lock nobody would give back.
         assert _count(Athlete) == 1 and _count(ExchangeLink) == 1
-        assert _values(ImportRecord.counts) == [counts]
+        assert _values(ImportRecord.counts) == [STOPPED_AT_2]
         assert _count(PendingUpload) == 1
         assert _stored_files(tmp_path / "other" / "uploads") == set(
             _values(MedicalCertificate.file_key)
         )
 
         trouble.at = {}
-        again = {
-            **_body(prev, target),
-            "actions": {first: "update", second: "create", third: "create"},
-        }
-        r = b.post(COMMIT, json=again)
-        assert r.status_code == 200 and r.json()["created"] == 2, r.text
-        assert _count(Athlete) == 3 and _count(ImportRecord) == 2 and _count(PendingUpload) == 0
+        r = b.post(COMMIT, json=_body(prev, target))
+        assert r.status_code == 200 and r.json() == WHOLE, r.text
+        assert _count(Athlete) == 3 and _count(PendingUpload) == 0
+        assert _values(ImportRecord.counts) == [WHOLE]
         session.rollback()
 
 
@@ -538,7 +669,8 @@ def test_an_import_that_cannot_be_recorded_keeps_the_package_too(
     admin_client: TestClient, tmp_path: Path, template_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """All rows went through and the database fails at the very end: the rows stay, the
-    record is written anyway (in a session of its own), and the package is still there."""
+    record is written anyway (in a session of its own), and the package is still there.
+    Sent again, the request has nothing left to import and only uses the package up."""
     data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS[:2]])
     with other_installation(tmp_path, template_db) as (b, session, _club_id):
         target = _club(b, "Branch")
@@ -546,21 +678,22 @@ def test_an_import_that_cannot_be_recorded_keeps_the_package_too(
         record = ExchangeService._record
         calls: list[Session] = []
 
-        def failing_once(self: ExchangeService, into: Session, *args: Any) -> None:
+        def failing_once(self: ExchangeService, into: Session, *args: Any, **kw: Any) -> Any:
             calls.append(into)
             if len(calls) == 1:
                 raise _locked()
-            record(self, into, *args)
+            return record(self, into, *args, **kw)
 
         monkeypatch.setattr(ExchangeService, "_record", failing_once)
+        whole = {**WHOLE, "created": 2}
         r = b.post(COMMIT, json=_body(prev, target))
-        assert r.status_code == 503 and r.json()["counts"]["created"] == 2, r.text
+        assert r.status_code == 503 and r.json()["counts"] == whole, r.text
         assert len(calls) == 2 and calls[0] is not calls[1]
-        assert _count(Athlete) == 2 and _count(ImportRecord) == 1
+        assert _count(Athlete) == 2 and _values(ImportRecord.counts) == [whole]
         assert _count(PendingUpload) == 1
-        again = _body(prev, target, "update")  # the same token: the file is there as well
-        r = b.post(COMMIT, json=again)
-        assert r.status_code == 200 and r.json()["created"] == 0, r.text
+        r = b.post(COMMIT, json=_body(prev, target))  # the same token: the file is there too
+        assert r.status_code == 200 and r.json() == whole, r.text
         assert _count(Athlete) == 2 and _count(PendingUpload) == 0
-        assert b.post(COMMIT, json=again).status_code == 422  # used up now
+        assert _values(ImportRecord.counts) == [whole]
+        assert b.post(COMMIT, json=_body(prev, target)).status_code == 422  # used up now
         session.rollback()

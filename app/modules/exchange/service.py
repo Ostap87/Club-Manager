@@ -30,7 +30,7 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import (
     InterfaceError,
     OperationalError,
@@ -81,6 +81,9 @@ RESOURCE = "exchange"
 APP_VERSION = "1.0"
 PENDING_MINUTES = 60
 ACTIONS = ("create", "update", "skip")
+# The outcomes of a row that is stored. A parked package remembers such rows
+# (``PendingUpload.done``), and a second attempt at the same package leaves them alone.
+DONE = ("created", "updated", "proposed")
 # A row that fails with one of these did not fail by its own data: the database is busy
 # or gone, or the session can no longer be used. The rows after it would fail the same
 # way (each after the full wait for the lock), so the import stops.
@@ -89,12 +92,15 @@ SESSION_ERRORS = (OperationalError, InterfaceError, PendingRollbackError)
 
 class ImportStopped(Exception):
     """The import could not go on: the database or the session failed, not a row. What
-    was imported before is committed and recorded (``counts``); the uploaded package is
-    kept, so the same import can be started again."""
+    was imported before is committed and recorded; the uploaded package is kept, so the
+    same import can be started again with the same token: the rows in ``done`` (id in
+    the package -> outcome) are then left alone. ``counts`` describe the package so far,
+    over all attempts, each row once."""
 
-    def __init__(self, counts: dict[str, int]) -> None:
+    def __init__(self, counts: dict[str, int], done: dict[str, str]) -> None:
         super().__init__(counts)
         self.counts = counts
+        self.done = done
 
     @property
     def imported(self) -> int:
@@ -103,6 +109,17 @@ class ImportStopped(Exception):
 
 class _SessionUnusable(Exception):
     """From a row to the import: stop, the cause is not the row."""
+
+
+@dataclass
+class _Progress:
+    """An import of a parked package on its way: the upload, the import record an
+    earlier attempt wrote for it (if one did), and the rows stored so far, by their id
+    in the package, earlier attempts included."""
+
+    upload_id: str
+    import_id: str | None
+    done: dict[str, str]
 
 
 def _without_values(e: Exception) -> tuple[type[BaseException], BaseException, Any]:
@@ -184,9 +201,14 @@ class RowPreview:
     handlers: list[HandlerState] = field(default_factory=list)
     reference: list[tuple[str, str]] = field(default_factory=list)  # read-only columns
     error: str | None = None
+    # The outcome, when an earlier attempt at this parked package stored the row: it is
+    # not a choice any more, a second attempt leaves it alone.
+    done: str | None = None
 
     @property
     def default_action(self) -> str:
+        if self.done:
+            return "skip"
         return {"new": "create", "duplicate": "update"}.get(self.status, "skip")
 
 
@@ -198,6 +220,11 @@ class Preview:
     rows: list[RowPreview]
     importable_columns: list[tuple[str, str]]  # (column key, label) that handlers can write
     skipped_handlers: list[tuple[str, str]]  # (label, reason) for the whole package
+
+    @property
+    def already_done(self) -> int:
+        """How many rows an earlier attempt at this package stored."""
+        return sum(1 for row in self.rows if row.done)
 
 
 class ExchangeService:
@@ -588,6 +615,7 @@ class ExchangeService:
         enabled = {h.key: h for h in self.handlers()}
         all_handlers = {h.key: h for _, h in self.all_handlers()}
         xc = self.xc()
+        before = _done(upload)
         rows: list[RowPreview] = []
         present: set[str] = set()
         for entry in package.athletes:
@@ -606,6 +634,7 @@ class ExchangeService:
                 match_name=match.full_name if match else None,
                 matched_by=how,
             )
+            row.done = before.get(row.source_id)
             if not match and not (core.get("last_name") and core.get("first_name") and birth):
                 row.status, row.error = "error", "exchange.error.identity_missing"
             for key, data in (entry.get("data") or {}).items():
@@ -656,11 +685,22 @@ class ExchangeService:
         columns: Iterable[str],
         target_member_club_id: str | None,
     ) -> dict[str, int]:
+        """Import the chosen rows of the parked package; returns the counts.
+
+        The counts describe the package, not the request. An import that stopped half
+        way (``ImportStopped``) leaves the package parked with a note of the rows it
+        stored; a second attempt with the same token leaves those rows alone, whatever
+        ``actions`` says about them, and counts each under the outcome it had. So every
+        row is counted once, nothing is imported twice, and the import record, written
+        (or completed) at the end, is the record of the whole import of the package."""
         if not self.can_import():
             raise PermissionDenied(f"{RESOURCE}.create")
         upload, package = self.load(token)
+        before = _done(upload)
         targets = {c.id for c in self.target_clubs()}
-        creates = any(actions.get(str(e.get("source_id"))) == "create" for e in package.athletes)
+        creates = any(
+            actions.get(_src(e)) == "create" for e in package.athletes if _src(e) not in before
+        )
         if creates and target_member_club_id not in targets:
             raise ValidationFailed({"target_member_club_id": "exchange.error.target_club"})
         cols = set(columns)
@@ -673,7 +713,7 @@ class ExchangeService:
         xc = replace(self.xc(target_member_club_id), storage=RowStorage(self.storage, self.session))
         # What the end needs to know about the upload, read before any row can fail: a
         # rollback expires ``upload``, and a session beyond use could not read it again.
-        upload_id = upload.id
+        progress = _Progress(upload.id, upload.import_id, dict(before))
         about = {
             "source_installation_id": source[:26],
             "source_name": str(manifest.get("source_installation", {}).get("name") or "")[:200],
@@ -684,27 +724,33 @@ class ExchangeService:
         counts = {"created": 0, "updated": 0, "proposed": 0, "skipped": 0, "errors": 0}
         try:
             for entry in package.athletes:
-                action = actions.get(str(entry.get("source_id") or ""), "skip")
+                src = _src(entry)
+                if src in before:
+                    counts[before[src]] += 1  # stored by an earlier attempt: left alone
+                    continue
+                action = actions.get(src, "skip")
                 if action not in ACTIONS or action == "skip":
                     counts["skipped"] += 1
                     continue
                 row = (xc, entry, package, enabled, cols, with_files, source)
                 try:
-                    counts[self._import_row(*row, action, visible)] += 1
+                    counts[self._import_row(*row, action, visible, progress)] += 1
                 except _SessionUnusable:
                     counts["errors"] += 1  # the row that met it
                     raise
-            self._finish(upload_id, about, counts)
+            self._finish(progress, about, counts)
         except _SessionUnusable as stop:
-            self._record_stopped(about, counts)
-            raise ImportStopped(counts) from stop.__cause__
+            self._record_stopped(progress, about, counts)
+            raise ImportStopped(counts, dict(progress.done)) from stop.__cause__
         return counts
 
-    def _finish(self, upload_id: str, about: Mapping[str, Any], counts: dict[str, int]) -> None:
+    def _finish(
+        self, progress: _Progress, about: Mapping[str, Any], counts: dict[str, int]
+    ) -> None:
         """The upload is used up and the import is recorded, in one transaction."""
         try:
-            self.discard(upload_id)
-            self._record(self.session, about, counts)
+            self.discard(progress.upload_id)
+            self._record(self.session, progress, about, counts)
             self.session.commit()
         except SESSION_ERRORS as e:
             log.error(
@@ -717,7 +763,8 @@ class ExchangeService:
         """Roll the session back: the transaction ends and the write lock is free. True
         when that worked. When even the rollback fails, the connection is dropped, so
         that it does not go on holding the lock against the record of the import (and
-        the session gets a new one when it is used again)."""
+        the session gets a new one when it is used again). The objects the session held
+        are detached then: the caller answers without them."""
         try:
             self.session.rollback()
             return True
@@ -727,24 +774,45 @@ class ExchangeService:
                 self.session.invalidate()
             return False
 
-    def _record(self, session: Session, about: Mapping[str, Any], counts: dict[str, int]) -> None:
-        """The import in the list of imports and in the audit log; the caller commits."""
-        session.add(ImportRecord(club_id=self.ctx.club_id, counts=dict(counts), **about))
+    def _record(
+        self,
+        session: Session,
+        progress: _Progress,
+        about: Mapping[str, Any],
+        counts: dict[str, int],
+        *,
+        stopped: bool = False,
+    ) -> ImportRecord:
+        """The import in the list of imports and in the audit log; the caller commits.
+        One record per package: an attempt that stopped wrote it with the counts so far,
+        the attempt that follows completes it. The audit log gets an entry per attempt."""
+        rec = session.get(ImportRecord, progress.import_id) if progress.import_id else None
+        if rec is None or rec.club_id != self.ctx.club_id or rec.deleted_at is not None:
+            rec = ImportRecord(club_id=self.ctx.club_id, **about)
+            session.add(rec)
+        rec.counts = dict(counts)
+        summary = " ".join(f"{k}={v}" for k, v in counts.items())
         record(
-            session,
-            "import",
-            "exchange",
-            None,
-            summary=" ".join(f"{k}={v}" for k, v in counts.items()),
+            session, "import", "exchange", None, summary=summary + (" stopped" if stopped else "")
         )
+        return rec
 
-    def _record_stopped(self, about: Mapping[str, Any], counts: dict[str, int]) -> None:
+    def _record_stopped(
+        self, progress: _Progress, about: Mapping[str, Any], counts: dict[str, int]
+    ) -> None:
         """An import that stopped half way is recorded too, with what it did import: in
-        a session of its own, the import's session may be beyond use."""
+        a session of its own, the import's session may be beyond use. The parked package
+        is told which record that is, for the attempt that follows."""
         try:
             with Session(self.session.get_bind()) as fresh:
                 bind_actor(fresh, actor_for(self.session))
-                self._record(fresh, about, counts)
+                rec = self._record(fresh, progress, about, counts, stopped=True)
+                fresh.flush()
+                fresh.execute(
+                    update(PendingUpload)
+                    .where(PendingUpload.id == progress.upload_id)
+                    .values(import_id=rec.id)
+                )
                 fresh.commit()
         except Exception:
             log.exception("Exchange import: the stopped import could not be recorded")
@@ -760,12 +828,14 @@ class ExchangeService:
         source: str,
         action: str,
         visible: Mapping[str, Athlete],
+        progress: _Progress,
     ) -> str:
         """One row, committed on its own; returns the count it goes under. On purpose:
         the write lock of the database is free between rows, so other requests and the
         jobs are not shut out for the length of an import, and what follows a commit
         (events to subscribers, removing replaced files) happens when the row is really
-        stored.
+        stored. A row that is stored is noted on the parked package in the same
+        transaction: both are committed, or neither.
 
         A row that raises gives up what it wrote (its savepoint; the files it stored go
         with it), is logged with the traceback and counts as an error; the import goes
@@ -782,7 +852,17 @@ class ExchangeService:
             outcome = self._apply_row(
                 xc, entry, package, handlers, cols, with_files, athlete, source
             )
+            src = _src(entry)
+            stored = {**progress.done, src: outcome} if outcome in DONE and src else None
+            if stored is not None:
+                self.session.execute(
+                    update(PendingUpload)
+                    .where(PendingUpload.id == progress.upload_id)
+                    .values(done=stored)
+                )
             self.session.commit()
+            if stored is not None:
+                progress.done = stored
             return outcome
         except Exception as e:
             log.error(
@@ -888,6 +968,17 @@ class ExchangeService:
                 .limit(limit)
             )
         )
+
+
+def _src(entry: Mapping[str, Any]) -> str:
+    """The id of a row in its package."""
+    return str(entry.get("source_id") or "")
+
+
+def _done(upload: PendingUpload) -> dict[str, str]:
+    """The rows of the parked package that an earlier attempt at importing it stored."""
+    noted = upload.done if isinstance(upload.done, dict) else {}
+    return {str(src): str(outcome) for src, outcome in noted.items() if outcome in DONE}
 
 
 def _plain(value: Any) -> Any:
