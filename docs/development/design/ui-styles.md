@@ -268,7 +268,7 @@ screens must look identical afterwards.
 | Separator / card border | `#C6C6C8` (hairline, 0.5–1 px) | `#38383A` |
 | Text | `#000000` | `#FFFFFF` |
 | Secondary text | `#6C6C70` | `#8E8E93` |
-| Accent for text and filled buttons | `#0066CC` (the system blue `#007AFF` is only 4.0:1 on white: use it for large icons and fills behind no text) | `#0A84FF` |
+| Accent for text and filled buttons | `#0066CC` (the system blue `#007AFF` is only 4.0:1 on white: use it for large icons and fills behind no text) | text and links `#0A84FF`; filled button behind white text `#0066CC` (white on `#0A84FF` is only 3.65:1; on `#0066CC` 5.57:1) |
 | Primary button | solid accent, white text, capsule (radius = half the height) | same |
 | Status: success / warning / danger | `#248A3D` / `#C93400` / `#D70015` for text; `#34C759` / `#FF9500` / `#FF3B30` for dots and fills | `#30D158` / `#FF9F0A` / `#FF453A` |
 | Card radius | 16–22 px (cards 20, list groups 14) | same |
@@ -325,7 +325,7 @@ contrast; on pages where the title is not over the band, nothing changes.
 | Accent for text and links (teal) | `#1F7A5E` | `#45C29A` |
 | Accent for fills, bars, rings (decorative, never behind text) | `#45C29A` | `#45C29A` |
 | Primary button | `#B23F2B`, white text, **uppercase**, letter-spacing 0.1em, radius 4 px | `#C0442F` |
-| Badges | success white on `#1F8F6C`; warning `#5A3B00` on `#F7D27C`; neutral `#2C3E50` on `#E4E9EE` | same hues, adjusted |
+| Badges | success white on `#197A5B` (white on `#1F8F6C` is only 4.04:1; on `#197A5B` 5.28:1); warning `#5A3B00` on `#F7D27C`; neutral `#2C3E50` on `#E4E9EE` | same hues, adjusted |
 | Card radius | 6 px | same |
 | Shadow | `0 1px 3px rgb(44 62 80 / 0.12)` | `0 1px 3px rgb(0 0 0 / 0.4)` |
 | Card titles | 13 px, bold, uppercase, letter-spacing 0.08em, with a teal icon | same |
@@ -516,3 +516,9 @@ Added to the programme as tasks S2.STY-spec, S2.STY0a–c, S2.STY1, S2.STY2a–c
 6. Roboto for `contrast`: accepted as the default (question Q12 of `STATE.md`); Inter is
    the fallback if the owner says no.
 7. Section 9's report goes to the coordinator, who reports to the owner.
+8. Contrast corrections from the owner's check of section 5 (16.12.2026), applied above:
+   dark «Мінімал» fills its primary button behind white text with `#0066CC`, not
+   `#0A84FF` (3.65:1 to 5.57:1; `#0A84FF` stays for text and links on the dark page);
+   light «Контрастний» fills its success badge with `#197A5B`, not `#1F8F6C` (4.04:1 to
+   5.28:1). S2.STY2a and S2.STY2c take these values, and the contrast test of section 7
+   covers both pairs.
