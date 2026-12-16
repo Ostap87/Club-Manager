@@ -43,6 +43,7 @@
   "clubinfo.hint.viber": "Номер телефону, на якому є Viber.",
   "clubinfo.hint.link": "Наприклад: garda.example.com",
   "clubinfo.hint.people": "Люди, до яких звертатися з різних питань: запис у клуб, дитячі групи, оплата. До {n} рядків; порожні рядки пропускаються.",
+  "clubinfo.hint.logo": "Логотип клубу змінюють у налаштуваннях, на сторінці «Параметри клубу».",
 
   "clubinfo.action.call": "Зателефонувати",
   "clubinfo.action.write": "Написати",

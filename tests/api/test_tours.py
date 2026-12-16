@@ -67,7 +67,7 @@ def test_home_tour_starts_once(admin_client: TestClient) -> None:
     # A page without tours: the dialog says so and leads to the welcome tour.
     page = admin_client.get("/account/password").text
     assert _offered(page) == [] and 'id="tour"' not in page
-    assert "Для цієї сторінки підказок немає" in page and 'href="/?tour=1"' in page
+    assert "Для цієї сторінки огляду немає" in page and 'href="/?tour=1"' in page
     # Asked for by address: the forms of the dialog return to the page without the request.
     asked = admin_client.get("/?tour=1").text
     assert 'name="next" value="/"' in asked and "tour=1" not in asked.split('id="help-dialog"')[1]

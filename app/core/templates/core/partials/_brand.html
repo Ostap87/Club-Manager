@@ -1,0 +1,28 @@
+{# The club's mark and the program's mark. Stage 2, task C owns this file.
+
+   Usage: {% from "core/partials/_brand.html" import club_mark, app_mark with context %}
+
+   club_mark(size): the mark of the club from the context variable ``brand``
+   (app/core/branding.py). Final behaviour: the uploaded logo, whole and never cropped, on
+   its own plate (white or dark, the same in both themes), or the standard mark: a rounded
+   square of the club's colour with the first letters of its name. Sizes: "sm" (32 px,
+   the top bar under 1024 px), "md" (40 px, the head of the sidebar), "lg" (56 px, the
+   sign-in page). It is decorative next to the name and carries
+   data-club-mark="logo|generated".
+
+   app_mark(size): the mark of the program itself (the installed application, the
+   install card, the sign-in page of an installation with several clubs). Sizes: "xs"
+   (16 px), "md" (40 px), "lg" (56 px).
+
+   Until task C both draw today's shield on the brand gradient. #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro club_mark(size="md") -%}
+{%- set box = {"sm": "size-8 rounded-xl", "md": "size-10 rounded-2xl shadow-[var(--shadow-glow)]", "lg": "size-14 rounded-[1.1rem] shadow-[var(--shadow-glow)]"} -%}
+{%- set glyph = {"sm": "size-4", "md": "size-5", "lg": "size-6"} -%}
+<span class="bg-brand grid {{ box.get(size, box.md) }} shrink-0 place-items-center text-white" data-club-mark="generated">{{ icon("shield", glyph.get(size, glyph.md)) }}</span>
+{%- endmacro %}
+{% macro app_mark(size="md") -%}
+{%- set box = {"xs": "size-4 rounded", "md": "size-10 rounded-2xl", "lg": "size-14 rounded-[1.1rem] shadow-[var(--shadow-glow)]"} -%}
+{%- set glyph = {"xs": "size-3", "md": "size-5", "lg": "size-6"} -%}
+<span class="bg-brand grid {{ box.get(size, box.md) }} shrink-0 place-items-center text-white" data-app-mark>{{ icon("shield", glyph.get(size, glyph.md)) }}</span>
+{%- endmacro %}

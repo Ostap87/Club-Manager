@@ -126,9 +126,18 @@ Telegram post), the writer and the reviewer keep to the table.
 | Message | «повідомлення»: a text a person wrote | | The cabinet's «Повідомлення», a message in Telegram. An «оголошення» is a message for many cabinets. |
 | Trash | «Кошик» | «корзина», «смітник» | |
 | Delete | «Видалити»: the record goes away (to the trash where there is one) | «вилучити» | «Прибрати» takes something out of a list, a group or the timetable and the thing itself stays. «Зняти» clears a mark or withdraws something from the cabinets or from sale. |
-| The user manual | «Довідка» as the name of the section; «довідка про програму» in a sentence | «посібник», «мануал» for it | A bare «довідка» in a sentence is read as a medical certificate («Як надрукувати довідку про програму»). «Інструкція користувача» is only the title on the cover of the printed manual. «Підказки» are the short tours of a page. |
+| The user manual | «Довідка» as the name of the section; «довідка про програму» in a sentence | «посібник», «мануал» for it | A bare «довідка» in a sentence is read as a medical certificate («Як надрукувати довідку про програму»). «Інструкція користувача» is only the title on the cover of the printed manual. The manual is not a «підказка» (the short explanation next to an element) and not an «огляд сторінки» (the guided tour of a page): see the rows below. |
 | Medical certificate | «Медична довідка» | | Written in full in headings and names; in a sentence about an athlete's documents «довідка» is enough. |
 | Block of the home page | «блок» | «віджет» | |
+| Hint | «підказка»: one or two sentences about one element, opened with the «i» button next to it | | Never a guided tour and never the manual. The personal switch is «Показувати підказки біля елементів». |
+| Guided tour of a page | «огляд сторінки» («Огляд цієї сторінки:»); the one of the home page keeps its name «Знайомство з програмою» | «підказки» for it | Several steps that show where things are; it starts by itself on the first visit and again from the «?» button. |
+| The «?» dialog | «Допомога на цій сторінці» | «Підказки» | The button in the top bar and the title of its dialog: the tours of the page and the chapter of the manual about it. |
+| Personal settings | «Мої налаштування» | «профіль» for it | The page of the user's own choices (theme, hints, password and security). «Мій профіль» is the page about the user. |
+| Administrator's settings, as a menu item | «Налаштування клубу» | | Only the entry of the user menu; the heading of the page stays «Налаштування». |
+| Uploaded picture of the club | «логотип клубу» | «лого», «емблема» | Of the club that runs the installation; the clubs inside it keep their coloured dots. |
+| Generated mark shown without a logo | «стандартний значок» | «аватар» | The first letters of the club's name on a coloured square. |
+| Icon of the program | «значок програми» | «іконка», «значок застосунку» | What the browser's tab and the installed application carry: the program's own, not the club's. |
+| Theme | «Тема»: «Світла», «Темна», «Авто» (in full «Авто — як на пристрої») | «Як у системі» | «Система» for the device would trip the rule about the name of the application. |
 
 ## Pictures
 

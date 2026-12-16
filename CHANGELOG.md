@@ -465,6 +465,16 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Easier to hit and to read (stage 2, shell foundation): on a touch screen the small
+  buttons, the menu links and the pin buttons are 44 px high; a link to a place on the
+  page no longer stops under the top bar; the initials on an avatar have enough contrast
+  (4.66:1, was 3.12:1); section titles and breadcrumbs are darker. Twelve help and tour
+  texts are reworded to match the coming shell.
+- For developers: the groundwork of the stage 2 shell. Modules declare their place in
+  the menu, search and home page through new registry fields; the layout is built from
+  macro files; styles and scripts are split per owner (`shell.css`, `search.css`,
+  `brand.css`, `home.css`); the three shell routers are mounted empty. The design is
+  `docs/development/design/shell-and-home.md`.
 - The club's time zone ("Параметри клубу") decides which day is "today" in every section
   instead of the server's clock (requirement 2.4): attendance and "today by the
   schedule", the schedule and training plans, memberships (state, tabs, payments, the

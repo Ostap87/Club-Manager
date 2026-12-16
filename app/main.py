@@ -46,9 +46,12 @@ from app.core.setup import service as setup_service
 from app.core.setup import storage_router
 from app.core.storage import StorageFull, configure_storage
 from app.core.tenancy import NotFound
+from app.core.web import account as account_router
+from app.core.web import branding as branding_router
 from app.core.web import help as help_router
 from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
+from app.core.web import search as search_router
 from app.core.web import tours as tours_router
 from app.core.web.templating import Page, init_templates, login_redirect
 
@@ -158,6 +161,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pwa_router.web)
     app.include_router(help_router.web)
     app.include_router(help_router.api)
+    # The shell (stage 2): each router is filled by its own task, none of them here.
+    app.include_router(account_router.web)
+    app.include_router(search_router.web)
+    app.include_router(branding_router.web)
 
     for spec in registry.all():
         guard = [Depends(module_guard(spec.name))]

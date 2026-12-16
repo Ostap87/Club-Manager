@@ -1,0 +1,31 @@
+{# The search of the top bar. Stage 2, task B owns this file.
+
+   Usage: {% from "core/partials/_search.html" import search_trigger, search_dialog with context %}
+   ("with context" is required: the macros read the page's context.)
+
+   search_trigger(kind): what opens the search. "field": the box with the word and the
+   Ctrl K mark (768 px and wider); "icon": an icon button (a phone). Both carry
+   data-quick-search-open and data-guide="search". It draws nothing for a user who has
+   nothing to search, so the layout can test its answer.
+
+   search_dialog(): the dialog #quick-search, once per page, after the layout's content.
+
+   Final behaviour: the dialog searches one entity at a time among the context variable
+   ``search_scopes`` (app/core/search.py): the input asks GET /search?scope=...&q=...,
+   pills choose the entity, the choice is remembered on the device
+   (static/js/search.js).
+
+   Until task B both wrap the quick search of the athletes module (the template global
+   ``quick_search``, when a module installed one), exactly as the layout drew it. #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro search_trigger(kind="field") -%}
+{%- set box = quick_search("button") if quick_search is defined else "" -%}
+{%- if box and kind == "icon" -%}
+<button type="button" class="btn-icon" data-quick-search-open data-guide="search" aria-haspopup="dialog" aria-label="{{ _('nav.search') }}" title="{{ _('nav.search') }}">{{ icon("search") }}</button>
+{%- elif box -%}
+{{ box }}
+{%- endif -%}
+{%- endmacro %}
+{% macro search_dialog() -%}
+{%- if quick_search is defined %}{{ quick_search("dialog") }}{% endif -%}
+{%- endmacro %}

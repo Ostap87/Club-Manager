@@ -577,6 +577,14 @@ need no permission carry `roles=STAFF_ROLES`.
 returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
 a failing counter is logged and shows nothing.
 
+Declared for the shell of stage 2 and filled by its tasks (until then they change
+nothing on a page): `NavItem(..., place="user")` moves an entry from the sidebar to the
+user menu of the top bar; `HomeAction(..., caption_key=..., count=fn)` gives a tile of the
+home page a second line and a number; the extension point `search.entity`
+(`SearchEntity` in `app/core/search.py`, the module's list in its own `search.py`) puts
+the module's records into the search of the top bar; the point `user.avatar`
+(`UserAvatar` in `app/core/usermenu.py`) gives the photo of the signed-in user.
+
 A `change.handler` may let coaches decide requests: return a condition on
 `ChangeRequest` from `decidable(session, ctx)` (usually "the record is one the coach may
 see"), set `section` to the pages the records live under (`"/athletes"`: a coach from

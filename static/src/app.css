@@ -96,6 +96,8 @@
 @layer base {
   html { font-feature-settings: "cv11", "ss01"; color-scheme: light; -webkit-font-smoothing: antialiased; }
   html.dark { color-scheme: dark; }
+  /* A link to a place on the page stops below the sticky top bar, not under it. */
+  html { scroll-padding-top: 4.5rem; }
   [x-cloak] { display: none !important; }
   :focus-visible { outline: 2px solid var(--color-accent-500); outline-offset: 2px; }
   ::selection { background: var(--color-accent-200); color: var(--color-ink-900); }
@@ -261,8 +263,10 @@
   .excuse[aria-pressed="true"] { @apply bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200; }
   .card-hover { @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)]; }
   .card-title { @apply flex items-center gap-2 text-sm font-semibold text-ink-900 dark:text-ink-100; }
+  /* Text that stands on the page background itself is ink-600 (ink-500 is under 4.5:1
+     there); ink-500 stays for secondary text on cards. */
   .section-title {
-    @apply mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider text-ink-500 uppercase dark:text-ink-400;
+    @apply mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider text-ink-600 uppercase dark:text-ink-400;
   }
   .section-title svg { @apply size-4 text-accent-500; }
   .empty-state {
@@ -275,8 +279,10 @@
   .stat-value { @apply text-3xl font-semibold tracking-tight tabular-nums; }
   .stat-icon { @apply grid size-10 place-items-center rounded-2xl text-white shadow-sm; }
   .stat-icon svg { @apply size-5; }
+  /* White initials need 4.5:1 along the whole gradient: its lightest end (fuchsia-600)
+     gives 4.66:1 (tests/unit/test_shell_contract.py measures it). */
   .avatar {
-    @apply grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-indigo-400 to-fuchsia-500
+    @apply grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-indigo-600 to-fuchsia-600
       text-sm font-semibold text-white;
   }
   .avatar img { @apply size-full object-cover; }
@@ -494,7 +500,7 @@
   .subtab svg { @apply size-4; }
   .subtab-active { @apply border-accent-600 text-ink-900 dark:border-accent-400 dark:text-white; }
   .subtab-active svg { @apply text-accent-600 dark:text-accent-300; }
-  .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-ink-500 dark:text-ink-400; }
+  .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-ink-600 dark:text-ink-400; }
   .breadcrumb a { @apply hover:text-ink-900 dark:hover:text-ink-100; }
   .breadcrumb svg { @apply size-4; }
   .skip-link {
@@ -575,19 +581,7 @@
     @apply fixed z-[62] w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/5 bg-white p-4 shadow-2xl outline-none dark:border-white/10 dark:bg-surface-900;
   }
   .dialog-wide { @apply max-h-[90vh] max-w-4xl overflow-y-auto; }
-  /* Quick search: a box in the top bar and a dialog near the top of the window. */
-  .quick-search-btn {
-    @apply flex h-10 w-72 max-w-full cursor-pointer items-center gap-2 rounded-xl border border-black/8 bg-white/70 px-3
-      text-sm text-ink-500 shadow-sm transition hover:bg-white focus-visible:outline-2 focus-visible:outline-accent-500
-      dark:border-white/10 dark:bg-white/5 dark:text-ink-400 dark:hover:bg-white/8;
-  }
-  .quick-kbd {
-    @apply ml-auto rounded-md border border-black/10 px-1.5 py-0.5 font-sans text-[0.7rem] font-medium text-ink-500
-      dark:border-white/15 dark:text-ink-400;
-  }
-  .quick-search { @apply mt-[12vh] mb-auto max-h-[76vh] max-w-xl overflow-y-auto p-4; }
-  .quick-item { @apply flex items-center gap-3 rounded-xl px-2 py-2 text-sm; }
-  .quick-item:hover, .quick-item-active { @apply bg-accent-500/10 dark:bg-accent-400/15; }
+  /* (The search of the top bar: static/src/search.css.) */
 
   /* ---- The user manual ---- */
   .manual { @apply text-[0.95rem] leading-relaxed text-ink-900 dark:text-ink-100; }
@@ -642,15 +636,28 @@
      (with less, Safari on an iPhone zooms into the field). */
   @media (pointer: coarse) {
     .btn { min-height: 2.75rem; }
-    .btn-sm { @apply px-3 text-sm; min-height: 2.5rem; }
+    .btn-sm { @apply px-3 text-sm; min-height: 2.75rem; }
     .btn-icon { @apply size-11; }
     .input { min-height: 2.75rem; font-size: 1rem; }
     .nav-link, .nav-link-child { @apply py-2.5; }
+    .nav-link { min-height: 2.75rem; }
+    /* The pin is a target of its own: as large as the entry it stands on. */
+    .nav-pin { @apply size-11; }
+    .nav-row > a { @apply pr-12; }
     .segmented-item, .tab { @apply py-2; }
     .pill { @apply py-2; }
     .checkbox { @apply size-5; }
   }
 }
+
+/* ---- The shell (stage 2) ----
+   One file per owner, so that parallel tasks never edit the same file. They are merged
+   here, after everything above (also after "Touch"): a file that needs larger targets
+   for a finger ends with its own (pointer: coarse) rules. Keep this order. */
+@import "./shell.css";
+@import "./search.css";
+@import "./brand.css";
+@import "./home.css";
 
 @media print {
   .sidebar, header, .skip-link, [data-no-print] { display: none !important; }

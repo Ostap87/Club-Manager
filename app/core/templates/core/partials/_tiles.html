@@ -1,0 +1,14 @@
+{# Action tiles of one size. Stage 2, task D owns this file.
+
+   Usage: {% from "core/partials/_tiles.html" import tile_grid with context %}
+
+   tile_grid(actions): ``actions`` are what the user may do, in their order; each has
+   ``label_key``, ``href``, ``icon`` and optionally ``caption_key`` and a number
+   ``count`` (see HomeAction in app/core/modules/registry.py). Final behaviour:
+   ul.tile-grid[data-home-actions][data-count="N"] with one a.card.tile[data-tile] per
+   action (at most eight): two columns on a phone, three or four from 768 px, every tile
+   of the same size, the first one in the brand colour.
+
+   Until task D it draws nothing: the home page shows its actions as buttons. #}
+{% macro tile_grid(actions) -%}
+{%- endmacro %}

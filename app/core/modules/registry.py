@@ -56,6 +56,10 @@ class NavItem:
     roles: tuple[str, ...] = ()
     # A number shown next to the entry (unread messages...); 0 shows nothing.
     count: Callable[[Session, ClubContext], int] | None = None
+    # Where the entry is shown: "sidebar" (the menu) or "user" (the user menu of the top
+    # bar: the user's own profile). Either way it stays a registered entry of the module:
+    # its paths, ``ui_key`` and ``section_keys()`` do not change.
+    place: str = "sidebar"
 
     @property
     def ui_key(self) -> str:
@@ -116,6 +120,11 @@ class HomeAction:
     # Needed to use it; "propose" is enough (the form then sends a proposal).
     permission: str | None = None
     order: int = 100
+    # One line under the title of the tile (hidden on a phone); None: no caption.
+    caption_key: str | None = None
+    # A number in the corner of the tile (things waiting for this action); it scopes by
+    # ``ctx`` like every counter. None or 0: no number.
+    count: Callable[[Session, ClubContext], int] | None = None
 
 
 @dataclass(frozen=True)
