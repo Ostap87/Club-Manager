@@ -750,14 +750,19 @@ class HubService:
             return None
         try:
             # The time is the club's wall clock. An hour the clocks skip in spring
-            # counts as the hour after it; of an hour they repeat in autumn, the first.
+            # counts as the hour after it. Of an hour they repeat in autumn it is the
+            # first one, unless that one is over and the second is still to come: a
+            # time typed inside the repeated hour means the one that is ahead.
             zone = club_timezone(self.session, self.ctx.club_id)
             local = datetime.fromisoformat(value[:16]).replace(tzinfo=zone)
         except ValueError:
             errors["scheduled_at"] = "telegram_hub.error.when"
             return None
+        soon = utcnow() + timedelta(seconds=30)
         when = local.astimezone(UTC)
-        if when <= utcnow() + timedelta(seconds=30):
+        if when <= soon:
+            when = local.replace(fold=1).astimezone(UTC)  # the same moment on other nights
+        if when <= soon:
             return None  # "now" or in the past: send at once
         if when > utcnow() + timedelta(days=365):
             errors["scheduled_at"] = "telegram_hub.error.when"
