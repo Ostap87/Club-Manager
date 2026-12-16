@@ -185,7 +185,9 @@ logo, hints, the home page with tiles) is declared and not built yet: the points
 the modules `app/core/search.py`, `branding.py`, `hints.py`, `personal.py` and
 `usermenu.py`, whose functions fill the template context (`search_scopes`, `brand`,
 `hints_on`, `theme_pref`, `user_menu`, `user_photo`) with neutral values until the stage 2
-tasks fill them. The design is `docs/development/design/shell-and-home.md`.
+tasks fill them, and the empty routers `app/core/web/account.py`, `search.py` and
+`branding.py`, which `app/main.py` already includes. The design is
+`docs/development/design/shell-and-home.md`.
 
 ### Club options
 
