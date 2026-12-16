@@ -25,7 +25,7 @@
 <div class="card empty-state">{{ _("admin.permissions.no_resources") }}</div>
 {% else %}
 <form method="post" action="/admin/permissions/preset" class="card mb-4 p-4" data-presets
-      data-confirm="{{ _('admin.presets.confirm') }}">
+      data-confirm="{{ _('admin.presets.confirm') }}" data-confirm-title="{{ _('admin.presets.title') }}" data-confirm-label="{{ _('admin.presets.apply') }}">
   {{ csrf() }}
   <h2 class="card-title">{{ icon("sparkles", "size-5") }}{{ _("admin.presets.title") }}</h2>
   <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.presets.hint") }}</p>

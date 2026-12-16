@@ -70,7 +70,7 @@
 <div class="mt-4 flex flex-wrap items-center gap-3">
   <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("changes.waiting") }}</p>
   {% if can_withdraw %}
-  <form method="post" action="/changes/{{ v.cr.id }}/withdraw" class="ml-auto" data-confirm="{{ _('changes.withdraw_confirm') }}">
+  <form method="post" action="/changes/{{ v.cr.id }}/withdraw" class="ml-auto" data-confirm="{{ _('changes.withdraw_confirm') }}" data-confirm-label="{{ _('changes.withdraw') }}">
     {{ csrf() }}
     <button class="btn btn-secondary btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("changes.withdraw") }}</button>
   </form>

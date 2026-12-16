@@ -58,7 +58,7 @@
     </form>
 
     <form method="post" action="/admin/users/{{ u.id }}/sessions/revoke" class="card space-y-3 p-6"
-          data-confirm="{{ _('admin.users.sessions_confirm', name=u.display_name) }}">
+          data-confirm="{{ _('admin.users.sessions_confirm', name=u.display_name) }}" data-confirm-label="{{ _('admin.users.sessions_revoke') }}">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.sessions") }}</h2>
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.sessions_hint") }} {{ ngettext("admin.users.sessions_count", session_count|default(0)) }}</p>
@@ -68,7 +68,7 @@
     </form>
 
     <form method="post" action="/admin/users/{{ u.id }}/delete" class="card space-y-3 border-rose-200 p-6 dark:border-rose-900/50"
-          data-confirm="{{ _('admin.users.delete_confirm', name=u.display_name) }}">
+          data-confirm="{{ _('admin.users.delete_confirm', name=u.display_name) }}" data-confirm-title="{{ _('admin.users.delete') }}" data-confirm-label="{{ _('ui.confirm.move_to_deleted') }}">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.delete") }}</h2>
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.delete_hint") }}</p>
