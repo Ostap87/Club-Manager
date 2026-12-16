@@ -1059,7 +1059,8 @@ def api_freeze_end(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) ->
     today has frozen no day and is removed instead (``deleted: true`` in the answer).
     Works with freezing switched off in the club too. 422: the period has not started
     yet (correct or delete it), or a later period fits the term only because of this
-    one (``period`` names it)."""
+    one (``period`` names it; ``errors._`` is ``...freeze_leaves_outside_off`` while
+    freezing is switched off, when that period cannot be corrected first)."""
     fsvc = FreezeService(db, ctx, perms)
     try:
         result = fsvc.end(fsvc.get(freeze_id))

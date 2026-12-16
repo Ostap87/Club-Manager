@@ -440,7 +440,11 @@ place, and the history of all periods stays on the page.
 * The club option `membership.freeze` ("Заморожування абонементів" on "Параметри клубу",
   on by default): when off nobody adds, corrects, removes or restores a period, on the
   page and in the API (422, `errors._`). The periods that exist stay in force and stay
-  visible, and a running one can still be ended.
+  visible, and a running one can still be ended. One that a later period depends on
+  cannot: the later one is out of reach while the switch is off, so the refusal (still
+  422 with `period`) says that freezing is switched off and that an administrator can
+  switch it on in "Параметри клубу" to correct the later period. The switch itself is
+  not loosened.
 * The cabinet shows that the membership is frozen, since when and until when, and the
   end date with the frozen days. Nothing can be frozen from there.
 * API: a membership has `effective_end_date`, `frozen_days`, `frozen` (a period covers

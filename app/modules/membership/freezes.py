@@ -71,6 +71,9 @@ RULES = {
 }
 # The change is fine by itself but would leave another period outside the term.
 LEAVES_OUTSIDE = "membership.error.freeze_leaves_outside"
+# The same while freezing is switched off in the club: that period cannot be corrected
+# or removed first, so the text says who can switch freezing on, and where.
+LEAVES_OUTSIDE_OFF = "membership.error.freeze_leaves_outside_off"
 NOT_STARTED = "membership.error.freeze_not_started"
 NAMED = "_named"  # the same text with the period named: "{period}"
 
@@ -240,10 +243,12 @@ class FreezeService:
         }
 
     @staticmethod
-    def _refuse(broken: domain.Broken, mine: Span | None) -> None:
+    def _refuse(broken: domain.Broken, mine: Span | None, off: bool = False) -> None:
         """Say what is wrong where the user acted: under the field of the period being
         saved (``mine``) when that period is the one that does not fit; with the other
-        period named when it is in the way, or would be left outside the term."""
+        period named when it is in the way, or would be left outside the term (``off``:
+        freezing is switched off in the club, so "correct that period first" cannot be
+        done and the text names the way out instead)."""
         if broken.rule == "overlap" and mine is not None and broken.other is not None:
             # It starts inside the earlier period, or reaches into the later one.
             other = broken.other if broken.span is mine else broken.span
@@ -251,17 +256,19 @@ class FreezeService:
         if broken.span is mine:
             field, key = RULES[broken.rule]
             raise ValidationFailed({field: key})
-        raise FreezeRefused({"_": LEAVES_OUTSIDE}, broken.span)
+        raise FreezeRefused({"_": LEAVES_OUTSIDE_OFF if off else LEAVES_OUTSIDE}, broken.span)
 
     def _check_rest(self, m: Membership, f: MembershipFreeze, last: date | None) -> None:
         """The other periods still fit when ``f`` gets ``last`` as its last frozen day,
-        or is taken away (``last`` None, or before its first day)."""
+        or is taken away (``last`` None, or before its first day). Ending a freeze is
+        allowed with freezing switched off, but the period in the way is out of reach
+        then: the refusal says so. The switch itself is not loosened."""
         rest = [span(o) for o in live(m) if o.id != f.id]
         if last is not None and last >= f.start_date:
             rest.append(Span(f.start_date, last))
         broken = domain.broken_span(rest, m.start_date, m.end_date)
         if broken is not None:
-            self._refuse(broken, None)
+            self._refuse(broken, None, off=not self.enabled())
 
     # ---- adding and correcting ----------------------------------------------------------
 

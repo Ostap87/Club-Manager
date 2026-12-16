@@ -320,7 +320,10 @@ Decisions of the coordinator and the reviewer, and what the code does now:
    абонемента. Спершу виправте або видаліть цей період.») and is shown where the user
    acted: in the form of the period being saved or removed, or under «Завершити
    заморожування». An overlap names the period it runs into, under «Від» as before.
-   The API adds `period` to the 422 answer.
+   The API adds `period` to the 422 answer. With the club switch off the later period
+   cannot be corrected or removed, so the refusal to end the earlier one says instead
+   that freezing is switched off and that an administrator can switch it on in
+   «Параметри клубу» (`membership.error.freeze_leaves_outside_off`; second review).
 2. **Change requests from before the periods** carry the old flag. A proposed new
    membership with `frozen: false` (every one of them had it) is approved as usual.
    With `frozen: true` it is issued with a period without an end date from the day of

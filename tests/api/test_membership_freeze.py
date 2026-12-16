@@ -677,6 +677,58 @@ def test_ending_a_period_that_has_not_started_is_refused(
     assert _periods(admin_client, m) == [] and len(_trash(admin_client)) == 1
 
 
+def test_with_freezing_off_a_period_another_one_depends_on_says_what_to_do(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """The running period cannot be ended because of the later one, and the later one
+    cannot be corrected or removed while freezing is off: the refusal says who can
+    switch it on and where, not "correct that period first"."""
+    home = club(admin_client, "Дім", [seed.coach.id])
+    m = _membership(admin_client, athlete(admin_client, "Глухий кут", home), _plan(admin_client))
+    running = _freeze(admin_client, m, d(8), d(30))  # 23 days: the term ends on 12.04
+    later = _freeze(admin_client, m, d(5, 4), d(6, 4))
+    set_level(admin_client, seed, "membership", "write")
+    api_end = f"{API}/freezes/{running['id']}/end"
+    web_end = f"/membership/freezes/{running['id']}/end"
+    named = {"start_date": "2026-04-05", "end_date": "2026-04-06"}
+
+    def said(client: TestClient) -> str:
+        r = client.post(web_end, follow_redirects=False)
+        assert r.status_code == 422
+        under = re.search(r"<p[^>]*data-freeze-end-refused[^>]*>(.*?)</p>", r.text, re.S)
+        assert under
+        return _text(under.group(1))
+
+    # Freezing is on: correct or remove the later period first.
+    r = admin_client.post(api_end)
+    assert r.status_code == 422 and (r.json()["errors"], r.json()["period"]) == (LEAVES, named)
+    assert said(coach_client).endswith("Спершу виправте або видаліть цей період.")
+
+    _switch(admin_client, False)
+    for client in (admin_client, coach_client):
+        assert "data-freeze-end>" in client.get(f"/membership/{m}").text  # the button is there
+        r = client.post(api_end)
+        assert r.status_code == 422, r.text
+        assert r.json()["errors"] == {"_": "membership.error.freeze_leaves_outside_off"}
+        assert r.json()["period"] == named
+        text = said(client)
+        assert "05.04.2026 — 06.04.2026" in text and "у клубі вимкнено" in text
+        assert "«Параметри клубу»" in text and "Спершу виправте" not in text
+        # The switch itself is as tight as it was: the later period stays out of reach.
+        r = client.patch(f"{API}/freezes/{later['id']}", json={"end_date": "2026-04-05"})
+        assert r.status_code == 422 and r.json()["errors"] == OFF
+    assert admin_client.delete(f"{API}/freezes/{later['id']}").status_code == 422
+    assert len(_periods(admin_client, m)) == 2
+
+    # The administrator switches it on, removes the later period; then, off again, the
+    # running one is ended as before.
+    _switch(admin_client, True)
+    assert admin_client.delete(f"{API}/freezes/{later['id']}").status_code == 204
+    _switch(admin_client, False)
+    r = coach_client.post(api_end)
+    assert r.status_code == 200 and r.json()["end_date"] == "2026-03-09"
+
+
 # ---- the freeze card: its buttons ---------------------------------------------------------------
 
 
