@@ -29,7 +29,14 @@
  * calm neutrals) + JetBrains-style vivid gradients for accents. One accent family
  * (indigo -> violet) drives focus rings, links and active states; the brand gradient
  * (blue -> violet -> pink) is reserved for primary actions and highlights.
- * Re-brand by editing the tokens below.
+ *
+ * Two levels of tokens:
+ * - the palette (accent, surface, ink scales below and Tailwind's own colours);
+ * - semantic tokens (docs/development/design/ui-styles-spec.md, section 1.1): what a colour
+ *   is for (page, card, field edge, muted text...). Components use only these, so that a
+ *   style or the dark theme changes the values in one place. Light values are here; the
+ *   dark values are the ".dark" block in the base layer. Data colours (chips, dots, belts,
+ *   medals) are not tokens.
  */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -69,10 +76,78 @@
   --color-ink-700: oklch(37% 0.013 286);
   --color-ink-900: oklch(21% 0.006 286);
 
+  /* ---- Semantic colours, classic light (dark: the ".dark" block below) ---- */
+  /* Surfaces */
+  --color-page: #f5f5f7;
+  --color-card: rgb(255 255 255 / 0.8);
+  --color-card-muted: rgb(255 255 255 / 0.45);
+  --color-raised: rgb(255 255 255 / 0.95);
+  --color-float: rgb(255 255 255 / 0.9);
+  --color-glass: rgb(255 255 255 / 0.72);
+  --color-chrome: rgb(255 255 255 / 0.85);
+  --color-chrome-line: rgb(255 255 255 / 0.7);
+  --color-chrome-fg: var(--color-ink-900);
+  --color-chrome-fg-muted: var(--color-ink-600);
+  --color-chrome-active-fg: var(--color-accent-700);
+  --color-bar: rgb(255 255 255 / 0.95);
+  --color-field: rgb(255 255 255 / 0.9);
+  --color-field-hover: #fff;
+  --color-field-disabled: var(--color-surface-100);
+  --color-tint: rgb(0 0 0 / 0.05);
+  --color-selected: #fff;
+  --color-overlay: rgb(0 0 0 / 0.3);
+  /* Text and icons */
+  --color-fg: var(--color-ink-900);
+  --color-fg-soft: var(--color-ink-700);
+  --color-fg-muted: var(--color-ink-600);
+  --color-fg-on-tint: var(--color-ink-600);
+  --color-fg-faint: var(--color-ink-500);
+  --color-icon: var(--color-ink-500);
+  /* Lines; a control edge needs 3:1 against what it stands on */
+  --color-line: var(--color-surface-200);
+  --color-line-soft: rgb(0 0 0 / 0.08);
+  --color-line-strong: var(--color-surface-300);
+  --color-card-line: rgb(255 255 255 / 0.8);
+  --color-field-line: #8b8b95;
+  /* Accent */
+  --color-accent: var(--color-accent-600);
+  --color-on-accent: #fff;
+  --color-link: var(--color-accent-700);
+  --color-accent-soft: var(--color-accent-50);
+  --color-focus: var(--color-accent-500);
+  --color-on-primary: #fff;
+  --color-on-danger: #fff;
+  /* Status: text, background, dot; a badge takes the background and the text by default */
+  --color-success-fg: var(--color-emerald-700);
+  --color-warning-fg: var(--color-amber-800);
+  --color-danger-fg: var(--color-rose-700);
+  --color-info-fg: var(--color-sky-700);
+  --color-success-soft: var(--color-emerald-50);
+  --color-warning-soft: var(--color-amber-50);
+  --color-danger-soft: var(--color-rose-50);
+  --color-info-soft: var(--color-sky-50);
+  --color-success-dot: var(--color-emerald-500);
+  --color-warning-dot: var(--color-amber-500);
+  --color-danger-dot: var(--color-rose-500);
+  --color-info-dot: var(--color-sky-500);
+  --color-success-badge: var(--color-success-soft);
+  --color-warning-badge: var(--color-warning-soft);
+  --color-danger-badge: var(--color-danger-soft);
+  --color-success-on-badge: var(--color-success-fg);
+  --color-warning-on-badge: var(--color-warning-fg);
+  --color-danger-on-badge: var(--color-danger-fg);
+
   --radius-card: 1.25rem;
+  --radius-dialog: 1.5rem;
+  --radius-control: 0.75rem;
+  --radius-button: 0.75rem;
+  --radius-button-sm: 0.5rem;
+  --radius-badge: 9999px;
+  --radius-icon: 1rem;
   --shadow-soft: 0 1px 2px rgb(16 16 30 / 0.04), 0 8px 28px -10px rgb(16 16 30 / 0.12);
   --shadow-lift: 0 2px 6px rgb(16 16 30 / 0.06), 0 18px 40px -14px rgb(16 16 30 / 0.22);
   --shadow-glow: 0 8px 24px -6px rgb(124 58 237 / 0.45);
+  --shadow-dialog: 0 25px 50px -12px rgb(0 0 0 / 0.25);
 
   --animate-fade-in: fade-in 0.25s ease-out both;
   --animate-rise: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -83,41 +158,142 @@
   @keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
 }
 
+/* White text along the whole gradient: 5.2 / 5.7 / 4.6 : 1 at its three stops (audit A1). */
 @utility bg-brand {
-  background-image: linear-gradient(120deg, #3b82f6 0%, #7c3aed 48%, #ec4899 100%);
+  background-image: var(--gradient-brand);
 }
 @utility text-gradient {
-  background-image: linear-gradient(120deg, #2563eb 0%, #7c3aed 50%, #db2777 100%);
+  background-image: var(--gradient-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
+/* Secondary text that must stay readable in both themes (audit A2, A4, A5). */
+@utility text-muted {
+  color: var(--color-fg-muted);
+}
 
 @layer base {
-  html { font-feature-settings: "cv11", "ss01"; color-scheme: light; -webkit-font-smoothing: antialiased; }
+  /* Semantic tokens that are not colours (no utility is made from them). */
+  :root {
+    --page-decoration:
+      radial-gradient(60rem 40rem at 105% -10%, rgb(124 58 237 / 0.10), transparent 60%),
+      radial-gradient(50rem 36rem at -10% 110%, rgb(59 130 246 / 0.09), transparent 60%),
+      radial-gradient(40rem 30rem at 60% 120%, rgb(236 72 153 / 0.06), transparent 60%);
+    --chrome-active-bg: linear-gradient(to right in oklab,
+      color-mix(in oklab, var(--color-accent-500) 12%, transparent),
+      color-mix(in oklab, var(--color-fuchsia-500) 8%, transparent));
+    --gradient-brand: linear-gradient(120deg, #2563eb 0%, #7c3aed 48%, #db2777 100%);
+    --gradient-text: linear-gradient(120deg, #2563eb 0%, #7c3aed 50%, #db2777 100%);
+    --btn-primary-bg: var(--gradient-brand);
+    --btn-primary-shadow: var(--shadow-glow);
+    --btn-danger-bg: linear-gradient(to bottom right in oklab, var(--color-rose-600), var(--color-red-700));
+    --btn-danger-line: transparent;
+    --backdrop-card: blur(24px) saturate(1.5);
+    --backdrop-bar: blur(40px) saturate(1.5);
+    --font-features: "cv11", "ss01";
+    /* One height per kind of control (audit, section 1). */
+    --control-h: 2.25rem;
+    --control-h-sm: 2rem;
+    --control-h-field: 2.5rem;
+    --control-h-touch: 2.75rem;
+    --btn-transform: none;
+    --btn-tracking: normal;
+    --btn-weight: 500;
+    --card-title-size: 0.875rem;
+    --card-title-weight: 600;
+    --card-title-transform: none;
+    --card-title-tracking: normal;
+    --page-title-size: 1.75rem;
+    --page-title-leading: 1.25;
+    --page-title-weight: 600;
+    --band-image: none;
+    --band-opacity: 0;
+  }
+  /* Classic dark: every colour token again, and the non-colour tokens that differ. */
+  .dark {
+    --color-page: #0c0c12;
+    --color-card: color-mix(in oklab, var(--color-surface-900) 70%, transparent);
+    --color-card-muted: rgb(255 255 255 / 0.03);
+    --color-raised: color-mix(in oklab, var(--color-surface-900) 95%, transparent);
+    --color-float: color-mix(in oklab, var(--color-surface-850) 90%, transparent);
+    --color-glass: color-mix(in oklab, var(--color-surface-900) 65%, transparent);
+    --color-chrome: color-mix(in oklab, var(--color-surface-900) 75%, transparent);
+    --color-chrome-line: rgb(255 255 255 / 0.08);
+    --color-chrome-fg: var(--color-ink-100);
+    --color-chrome-fg-muted: var(--color-ink-400);
+    --color-chrome-active-fg: var(--color-accent-200);
+    --color-bar: color-mix(in oklab, var(--color-surface-900) 95%, transparent);
+    --color-field: rgb(255 255 255 / 0.05);
+    --color-field-hover: rgb(255 255 255 / 0.1);
+    --color-field-disabled: rgb(255 255 255 / 0.03);
+    --color-tint: rgb(255 255 255 / 0.08);
+    --color-selected: rgb(255 255 255 / 0.12);
+    --color-overlay: rgb(0 0 0 / 0.3);
+    --color-fg: var(--color-ink-100);
+    --color-fg-soft: var(--color-ink-300);
+    --color-fg-muted: var(--color-ink-400);
+    --color-fg-on-tint: var(--color-ink-400);
+    --color-fg-faint: var(--color-ink-400);
+    --color-icon: var(--color-ink-400);
+    --color-line: rgb(255 255 255 / 0.08);
+    --color-line-soft: rgb(255 255 255 / 0.1);
+    --color-line-strong: rgb(255 255 255 / 0.12);
+    --color-card-line: rgb(255 255 255 / 0.08);
+    --color-field-line: rgb(255 255 255 / 0.36);
+    --color-accent: var(--color-accent-500);
+    --color-on-accent: #fff;
+    --color-link: var(--color-accent-300);
+    --color-accent-soft: color-mix(in oklab, var(--color-accent-500) 15%, transparent);
+    --color-focus: var(--color-accent-500);
+    --color-on-primary: #fff;
+    --color-on-danger: #fff;
+    --color-success-fg: var(--color-emerald-300);
+    --color-warning-fg: var(--color-amber-300);
+    --color-danger-fg: var(--color-rose-300);
+    --color-info-fg: var(--color-sky-300);
+    --color-success-soft: color-mix(in oklab, var(--color-emerald-500) 15%, transparent);
+    --color-warning-soft: color-mix(in oklab, var(--color-amber-500) 15%, transparent);
+    --color-danger-soft: color-mix(in oklab, var(--color-rose-500) 15%, transparent);
+    --color-info-soft: color-mix(in oklab, var(--color-sky-500) 15%, transparent);
+    --color-success-dot: var(--color-emerald-500);
+    --color-warning-dot: var(--color-amber-500);
+    --color-danger-dot: var(--color-rose-500);
+    --color-info-dot: var(--color-sky-500);
+    --color-success-badge: var(--color-success-soft);
+    --color-warning-badge: var(--color-warning-soft);
+    --color-danger-badge: var(--color-danger-soft);
+    --color-success-on-badge: var(--color-success-fg);
+    --color-warning-on-badge: var(--color-warning-fg);
+    --color-danger-on-badge: var(--color-danger-fg);
+    --page-decoration:
+      radial-gradient(60rem 40rem at 105% -10%, rgb(124 58 237 / 0.20), transparent 60%),
+      radial-gradient(50rem 36rem at -10% 110%, rgb(59 130 246 / 0.14), transparent 60%),
+      radial-gradient(40rem 30rem at 60% 120%, rgb(236 72 153 / 0.10), transparent 60%);
+    --chrome-active-bg: linear-gradient(to right in oklab,
+      color-mix(in oklab, var(--color-accent-400) 20%, transparent),
+      color-mix(in oklab, var(--color-fuchsia-400) 10%, transparent));
+  }
+
+  html { font-feature-settings: var(--font-features); color-scheme: light; -webkit-font-smoothing: antialiased; }
   html.dark { color-scheme: dark; }
   /* A link to a place on the page stops below the sticky top bar, not under it. */
   html { scroll-padding-top: 4.5rem; }
   [x-cloak] { display: none !important; }
-  :focus-visible { outline: 2px solid var(--color-accent-500); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
   ::selection { background: var(--color-accent-200); color: var(--color-ink-900); }
+  /* A checkbox or radio without a class is as large as ".checkbox" (13 px by default). */
+  input[type="checkbox"], input[type="radio"] { width: 1rem; height: 1rem; }
+  @media (pointer: coarse) {
+    input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; }
+  }
   body.app-bg {
-    background-color: #f5f5f7;
-    background-image:
-      radial-gradient(60rem 40rem at 105% -10%, rgb(124 58 237 / 0.10), transparent 60%),
-      radial-gradient(50rem 36rem at -10% 110%, rgb(59 130 246 / 0.09), transparent 60%),
-      radial-gradient(40rem 30rem at 60% 120%, rgb(236 72 153 / 0.06), transparent 60%);
+    background-color: var(--color-page);
+    background-image: var(--page-decoration);
     background-attachment: fixed;
     /* A phone turned on its side: keep clear of the notch. */
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
-  }
-  html.dark body.app-bg {
-    background-color: #0c0c12;
-    background-image:
-      radial-gradient(60rem 40rem at 105% -10%, rgb(124 58 237 / 0.20), transparent 60%),
-      radial-gradient(50rem 36rem at -10% 110%, rgb(59 130 246 / 0.14), transparent 60%),
-      radial-gradient(40rem 30rem at 60% 120%, rgb(236 72 153 / 0.10), transparent 60%);
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
@@ -125,136 +301,189 @@
 }
 
 @layer components {
+  /* An icon drawn without a size of its own (icon() in core/partials/_icons.html): 20 px,
+     unless the component it stands in says otherwise (16 in buttons and tabs, 14 in badges,
+     32 in an empty state). */
+  .icon { @apply size-5; }
+
   /* ---- Glass ---- */
   .glass {
-    @apply border border-white/70 bg-white/72 shadow-[var(--shadow-soft)] backdrop-blur-xl backdrop-saturate-150
-      dark:border-white/8 dark:bg-surface-900/65;
+    @apply border border-card-line bg-glass shadow-[var(--shadow-soft)];
+    -webkit-backdrop-filter: var(--backdrop-card);
+    backdrop-filter: var(--backdrop-card);
   }
 
   /* ---- Buttons ---- */
+  /* Every button has a 1 px edge (transparent unless the variant draws it), so that all of
+     them are 36 px high (32 for ".btn-sm"). */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap
+    @apply inline-flex items-center justify-center gap-2 border border-transparent px-3.5 py-1.5 text-sm whitespace-nowrap
       transition-all duration-150 select-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    min-height: var(--control-h);
+    border-radius: var(--radius-button);
+    font-weight: var(--btn-weight);
+    text-transform: var(--btn-transform);
+    letter-spacing: var(--btn-tracking);
+    background-origin: border-box;
   }
   .btn svg { @apply size-4; }
   .btn-primary {
-    @apply bg-brand text-white shadow-[var(--shadow-glow)] hover:brightness-110 hover:saturate-125;
+    @apply hover:brightness-110 hover:saturate-125;
+    background-image: var(--btn-primary-bg);
+    color: var(--color-on-primary);
+    box-shadow: var(--btn-primary-shadow);
   }
   .btn-secondary {
-    @apply border border-surface-200 bg-white/90 text-ink-900 shadow-xs hover:border-surface-300 hover:bg-white
-      dark:border-white/10 dark:bg-white/5 dark:text-ink-100 dark:hover:bg-white/10;
+    @apply border-field-line bg-field text-fg shadow-xs hover:bg-field-hover;
   }
-  .btn-ghost { @apply text-ink-700 hover:bg-black/5 dark:text-ink-300 dark:hover:bg-white/8; }
-  .btn-danger { @apply bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-[0_8px_20px_-8px_rgb(225_29_72/0.6)] hover:brightness-110; }
-  .btn-sm { @apply rounded-lg px-2.5 py-1.5 text-xs; }
+  .btn-ghost { @apply text-fg-soft hover:bg-tint; }
+  .btn-danger {
+    @apply shadow-[0_8px_20px_-8px_rgb(225_29_72/0.6)] hover:brightness-110;
+    background-image: var(--btn-danger-bg);
+    border-color: var(--btn-danger-line);
+    color: var(--color-on-danger);
+  }
+  .btn-sm {
+    @apply px-2.5 py-1 text-sm;
+    min-height: var(--control-h-sm);
+    border-radius: var(--radius-button-sm);
+  }
+  /* Small white text on a gradient reads better a little bolder. */
+  .btn-sm.btn-primary, .btn-sm.btn-danger { @apply font-semibold; }
   .btn-icon {
-    @apply inline-grid size-9 place-items-center rounded-xl text-ink-500 transition-colors
-      hover:bg-black/5 hover:text-ink-900 dark:text-ink-400 dark:hover:bg-white/8 dark:hover:text-ink-100;
+    @apply inline-grid size-9 place-items-center text-icon transition-colors hover:bg-tint hover:text-fg;
+    border-radius: var(--radius-button);
   }
   .btn-icon svg { @apply size-5; }
+  /* An icon button inside a table row or a list: 32 px with a 16 px icon. */
+  .btn-icon-sm, .btn-sm.btn-icon {
+    @apply inline-grid size-8 place-items-center p-0;
+    min-height: 0;
+    border-radius: var(--radius-button-sm);
+  }
+  .btn-icon-sm svg, .btn-sm.btn-icon svg { @apply size-4; }
   /* ---- Forms ---- */
-  .label { @apply mb-1.5 block text-sm font-medium text-ink-700 dark:text-ink-300; }
+  .label { @apply mb-1.5 block text-sm font-medium text-fg-soft; }
+  /* Focus: the 2 px outline every control has (base layer), and the edge in the same colour. */
   .input {
-    @apply block w-full rounded-xl border border-surface-200 bg-white/90 px-3 py-2 text-sm text-ink-900 shadow-xs
-      placeholder:text-ink-400 transition-[border-color,box-shadow]
-      focus:border-accent-400 focus:ring-4 focus:ring-accent-500/15 focus:outline-none
-      disabled:bg-surface-100 disabled:text-ink-500
-      dark:border-white/10 dark:bg-white/5 dark:text-ink-100 dark:focus:border-accent-400 dark:disabled:bg-white/3;
+    @apply block w-full border border-field-line bg-field px-3 py-2 text-sm text-fg shadow-xs
+      placeholder:text-fg-faint transition-[border-color,box-shadow]
+      focus:border-focus disabled:bg-field-disabled disabled:text-fg-faint;
+    min-height: var(--control-h-field);
+    border-radius: var(--radius-control);
   }
   select.input { @apply pr-8; }
-  .input-invalid { @apply border-rose-400 focus:border-rose-500 focus:ring-rose-500/15 dark:border-rose-500; }
-  .field-error { @apply mt-1.5 text-sm text-rose-600 dark:text-rose-400; }
-  .copy-btn {
-    @apply ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md align-middle text-ink-400 transition hover:bg-black/5 hover:text-ink-700 focus-visible:outline-2 focus-visible:outline-accent-500 dark:text-ink-500 dark:hover:bg-white/8 dark:hover:text-ink-200;
+  /* Two heights of text area: about three lines, and long text. */
+  textarea.input { min-height: 5.5rem; }
+  textarea.input.textarea-lg, .textarea-lg { min-height: 12rem; }
+  /* A field inside a table row or a toolbar: 32 px. */
+  .input-sm {
+    @apply px-2.5 py-1;
+    min-height: var(--control-h-sm);
   }
-  .copy-btn-done { @apply text-emerald-600 dark:text-emerald-400; }
+  .input-invalid { @apply border-danger-dot focus:border-danger-dot; }
+  .field-error { @apply mt-1.5 text-sm text-danger-fg; }
+  .copy-btn {
+    @apply ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md align-middle text-icon transition
+      hover:bg-tint hover:text-fg-soft focus-visible:outline-2 focus-visible:outline-focus;
+  }
+  .copy-btn-done { @apply text-success-fg; }
   .contact-link {
     @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-black/10 transition hover:bg-black/5 dark:text-ink-300 dark:ring-white/10 dark:hover:bg-white/8;
   }
-  .field-hint { @apply mt-1.5 text-xs text-ink-500 dark:text-ink-400; }
+  .field-hint { @apply mt-1.5 text-xs text-fg-muted; }
   /* Tab panels (static/js/app.js switches them); on paper every panel is printed. */
   .tab-panel-off { display: none; }
   @media print { .tab-panel-off { display: block; } }
   button.tab { @apply cursor-pointer; }
-  .pw-rules ul { @apply mt-1 space-y-0.5 text-xs text-ink-500 dark:text-ink-400; }
+  .pw-rules ul { @apply mt-1 space-y-0.5 text-xs text-fg-muted; }
   .pw-rule { @apply flex items-center gap-1.5; }
   .pw-rule::before { content: "\25CB"; @apply inline-block w-3 text-center; }
-  .pw-rule-ok { @apply text-emerald-600 dark:text-emerald-400; }
+  .pw-rule-ok { @apply text-success-fg; }
   .pw-rule-ok::before { content: "\2713"; }
   /* The eye button that static/js/app.js puts into every password field. */
   .pw-reveal { @apply relative block; }
   .pw-reveal > .input { padding-right: 2.75rem; }
   .pw-reveal-btn {
-    @apply absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-ink-400 hover:text-ink-700
-      focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 dark:hover:text-ink-100;
+    @apply absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-icon hover:text-fg
+      focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus;
   }
   .pw-reveal-btn svg { @apply size-5; }
   .checkbox {
-    @apply size-4 rounded border-surface-300 text-accent-600 accent-accent-600 focus:ring-accent-500 dark:border-surface-600;
+    @apply size-4 rounded border-field-line text-accent accent-accent;
   }
+  /* The attendance sheet: one large box per athlete. */
+  .checkbox-lg, .checkbox.checkbox-lg { @apply size-7; }
   .input-icon { @apply relative; }
-  .input-icon > svg { @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-400; }
+  .input-icon > svg { @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-icon; }
   .input-icon > .input { @apply pl-9; }
 
   /* Pill-style checkbox/radio used in filters: <label class="pill"><input class="sr-only peer">..</label> */
   .pill {
-    @apply inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-surface-200 bg-white/80 px-3 py-1.5
-      text-xs font-medium text-ink-700 transition-all select-none hover:border-surface-300
-      has-[:checked]:border-transparent has-[:checked]:bg-accent-600 has-[:checked]:text-white has-[:checked]:shadow-[var(--shadow-glow)]
-      has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500
-      dark:border-white/10 dark:bg-white/5 dark:text-ink-300 dark:has-[:checked]:bg-accent-500;
+    @apply inline-flex max-w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border border-field-line
+      bg-field px-3 py-1.5 text-xs font-medium text-ellipsis whitespace-nowrap text-fg-soft transition-all select-none;
+    min-height: var(--control-h-sm);
   }
   .dot { @apply inline-block size-2 shrink-0 rounded-full; }
 
   .segmented {
-    @apply inline-flex rounded-xl bg-black/5 p-1 dark:bg-white/8;
+    @apply inline-flex bg-tint p-1;
+    border-radius: var(--radius-control);
   }
   .segmented-item {
-    @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-ink-500 transition-all
-      hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100;
+    @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-fg-on-tint transition-all
+      hover:text-fg;
+    min-height: var(--control-h);
   }
   .segmented-item svg { @apply size-4; }
   /* Radio/checkbox driven variants (input visually hidden inside the label). */
-  .segmented-item:has(:checked) { @apply bg-white text-ink-900 shadow-sm dark:bg-white/12 dark:text-white; }
-  .segmented-item:has(:focus-visible), .pill:has(:focus-visible) { @apply ring-2 ring-accent-500/60; }
-  .pill:has(:checked), .pill-active {
-    @apply border-accent-500 bg-accent-50 text-accent-800 dark:border-accent-400/60 dark:bg-accent-500/15 dark:text-accent-200;
-  }
-  .segmented-active {
-    @apply bg-white text-ink-900 shadow-sm dark:bg-white/12 dark:text-white;
-  }
+  .segmented-item:has(:checked) { @apply bg-selected text-fg shadow-sm; }
+  .segmented-item:has(:focus-visible), .pill:has(:focus-visible) { @apply ring-2 ring-focus/60; }
+  .pill:has(:checked), .pill-active { @apply border-focus bg-accent-soft text-link; }
+  .pill:has(:checked) { @apply shadow-[var(--shadow-glow)]; }
+  .segmented-active { @apply bg-selected text-fg shadow-sm; }
 
   .dropzone {
-    @apply relative grid cursor-pointer place-items-center rounded-[var(--radius-card)] border-2 border-dashed border-surface-300
-      bg-white/50 p-6 text-center text-sm text-ink-500 transition-colors hover:border-accent-400 hover:bg-accent-50/40
-      dark:border-white/15 dark:bg-white/3 dark:text-ink-400 dark:hover:border-accent-400 dark:hover:bg-accent-950/30;
+    @apply relative grid cursor-pointer place-items-center rounded-[var(--radius-card)] border-2 border-dashed border-field-line
+      bg-card-muted p-6 text-center text-sm text-fg-muted transition-colors hover:border-accent-400 hover:bg-accent-50/40
+      dark:hover:bg-accent-950/30;
   }
   .dropzone-active { @apply border-accent-500 bg-accent-50/60 dark:bg-accent-950/40; }
 
   /* ---- Surfaces ---- */
   .card {
-    @apply relative rounded-[var(--radius-card)] border border-white/80 bg-white/80 p-5 shadow-[var(--shadow-soft)]
-      backdrop-blur-xl dark:border-white/8 dark:bg-surface-900/70;
+    @apply relative rounded-[var(--radius-card)] border border-card-line bg-card p-5 shadow-[var(--shadow-soft)];
+    -webkit-backdrop-filter: var(--backdrop-card);
+    backdrop-filter: var(--backdrop-card);
   }
+  /* The title row of a card without padding (a table card): 20 / 20 / 12. */
+  .card-header { @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 pt-5 pb-3; }
   /* The choice above the attendance sheet: a line to tap on a phone, hidden on a wide
      screen, where the form is always open. */
   .pick-summary { @apply flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-medium sm:hidden; }
   .pick-summary::-webkit-details-marker { display: none; }
-  .pick[open] > .pick-summary { @apply border-b border-black/5 dark:border-white/8; }
+  .pick[open] > .pick-summary { @apply border-b border-line-soft; }
   /* Folded on a phone and then turned on its side: the line must stay to open it. */
   .pick:not([open]) > .pick-summary { display: flex; }
   /* A card that folds: its heading is the handle. */
-  .fold-summary { @apply flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-ink-900 dark:text-ink-100; }
+  .fold-summary { @apply flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-fg; }
   .fold-summary::-webkit-details-marker { display: none; }
-  .fold-chevron { @apply text-ink-400 transition-transform duration-150; }
+  .fold-chevron { @apply text-icon transition-transform duration-150; }
   .fold[open] > .fold-summary .fold-chevron { @apply rotate-90; }
   .fold[open] > .fold-summary { @apply pb-2; }
-  /* The bar with the save button stays in sight under a long list. */
+  /* The bar with the save button stays in sight under a long list, above the phone's
+     bottom bar. Inside a card it is the card's bottom edge; ".save-bar-page" stands on
+     its own under a form. */
   .save-bar {
-    @apply sticky z-10 flex items-center gap-3 rounded-b-[var(--radius-card)] border-t border-black/5 bg-white/95 p-3
-      backdrop-blur sm:px-4 dark:border-white/8 dark:bg-surface-900/95;
+    @apply sticky z-10 flex items-center gap-3 rounded-b-[var(--radius-card)] border-t border-line-soft bg-bar p-3
+      sm:px-4;
+    -webkit-backdrop-filter: var(--backdrop-bar);
+    backdrop-filter: var(--backdrop-bar);
     bottom: var(--bottom-bar, 0px);
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom) - var(--bottom-bar, 0px));
+  }
+  .save-bar-page {
+    @apply rounded-[var(--radius-card)] border border-card-line shadow-[var(--shadow-lift)];
   }
   /* What stands at the bottom of a phone (the install card) keeps clear of the save button. */
   @media (max-width: 639px) {
@@ -262,23 +491,54 @@
   }
   .excuse[aria-pressed="true"] { @apply bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200; }
   .card-hover { @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)]; }
-  .card-title { @apply flex items-center gap-2 text-sm font-semibold text-ink-900 dark:text-ink-100; }
+  .card-title {
+    @apply flex items-center gap-2 text-sm text-fg;
+    font-size: var(--card-title-size);
+    font-weight: var(--card-title-weight);
+    text-transform: var(--card-title-transform);
+    letter-spacing: var(--card-title-tracking);
+  }
+  /* The h1 of a page. */
+  .page-title {
+    @apply tracking-tight;
+    font-size: var(--page-title-size);
+    line-height: var(--page-title-leading);
+    font-weight: var(--page-title-weight);
+  }
   /* Text that stands on the page background itself is ink-600 (ink-500 is under 4.5:1
      there); ink-500 stays for secondary text on cards. */
   .section-title {
-    @apply mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider text-ink-600 uppercase dark:text-ink-400;
+    @apply mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider text-fg-muted uppercase;
   }
   .section-title svg { @apply size-4 text-accent-500; }
+  /* Nothing to show: on a page (48 px of air) or inside a card (".empty-state-inline", 24). */
   .empty-state {
-    @apply flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-dashed border-surface-300
-      bg-white/40 px-6 py-12 text-center text-sm text-ink-500 dark:border-white/12 dark:bg-white/3 dark:text-ink-400;
+    @apply flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-dashed border-line-strong
+      bg-card-muted px-6 py-12 text-center text-sm text-fg-muted;
   }
+  .empty-state-inline { @apply py-6; }
   .empty-state svg { @apply size-8 text-accent-400; }
   .stat { @apply flex flex-col gap-1; }
-  .stat-label { @apply text-xs font-medium tracking-wide text-ink-500 uppercase dark:text-ink-400; }
+  .stat-label { @apply text-xs font-medium tracking-wide text-fg-muted uppercase; }
   .stat-value { @apply text-3xl font-semibold tracking-tight tabular-nums; }
-  .stat-icon { @apply grid size-10 place-items-center rounded-2xl text-white shadow-sm; }
+  .stat-icon { @apply grid size-10 place-items-center text-white shadow-sm; border-radius: var(--radius-icon); }
   .stat-icon svg { @apply size-5; }
+  /* A number with a label, all of one height in a row (home facts, summaries): put it on
+     a ".card" with "p-4". */
+  .fact-tile { @apply flex min-h-[7.5rem] flex-col gap-1 p-4; }
+  .fact-tile-label { @apply text-xs font-medium text-fg-muted; }
+  .fact-tile-value { @apply text-2xl font-semibold tracking-tight text-fg tabular-nums; }
+  .fact-tile-list { @apply line-clamp-2 text-xs text-fg-muted; }
+  /* Equal tiles with a status (documents, consents): name, status badge, date, action. */
+  .status-tiles {
+    @apply grid gap-3;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    grid-auto-rows: 1fr;
+  }
+  .status-tile { @apply flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-card-muted p-4; }
+  .status-tile-title { @apply flex items-start justify-between gap-2 text-sm font-semibold text-fg; }
+  .status-tile-meta { @apply text-xs text-fg-muted; }
+  .status-tile-actions { @apply mt-auto flex flex-wrap items-center gap-2 pt-1; }
   /* White initials need 4.5:1 along the whole gradient: its lightest end (fuchsia-600)
      gives 4.66:1 (tests/unit/test_shell_contract.py measures it). */
   .avatar {
@@ -294,28 +554,36 @@
   .htmx-indicator { @apply hidden; }
   .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { @apply inline-flex; }
   .kv { @apply grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2.5 text-sm; }
-  .kv dt { @apply text-ink-500 dark:text-ink-400; }
-  .kv dd { @apply min-w-0 font-medium break-words text-ink-900 dark:text-ink-100; }
+  .kv dt { @apply text-fg-muted; }
+  .kv dd { @apply min-w-0 font-medium break-words text-fg; }
 
   /* ---- Badges / chips / alerts ---- */
+  /* Badges and chips: 22 px, 12 px / 500, icon 14. */
   .badge {
-    @apply inline-flex items-center gap-1 rounded-full bg-black/5 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap
-      text-ink-700 dark:bg-white/8 dark:text-ink-300;
+    @apply inline-flex items-center gap-1 bg-tint px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-fg-soft;
+    min-height: 1.375rem;
+    border-radius: var(--radius-badge);
   }
   .badge svg { @apply size-3.5; }
-  .badge-accent { @apply bg-accent-50 text-accent-700 ring-1 ring-accent-600/15 dark:bg-accent-500/15 dark:text-accent-300; }
-  .badge-success { @apply bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15 dark:bg-emerald-500/15 dark:text-emerald-300; }
-  .badge-warning { @apply bg-amber-50 text-amber-800 ring-1 ring-amber-600/20 dark:bg-amber-500/15 dark:text-amber-300; }
-  .badge-danger { @apply bg-rose-50 text-rose-700 ring-1 ring-rose-600/15 dark:bg-rose-500/15 dark:text-rose-300; }
-  .badge-muted { @apply bg-black/5 text-ink-500 dark:bg-white/6 dark:text-ink-400; }
-  .change-pending { @apply bg-amber-50 text-amber-800 ring-1 ring-amber-600/20 dark:bg-amber-500/15 dark:text-amber-300; }
-  .change-approved { @apply bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15 dark:bg-emerald-500/15 dark:text-emerald-300; }
-  .change-withdrawn { @apply bg-black/5 text-ink-500 dark:bg-white/6 dark:text-ink-400; }
-.change-rejected { @apply bg-rose-50 text-rose-700 ring-1 ring-rose-600/15 dark:bg-rose-500/15 dark:text-rose-300; }
+  .badge-accent { @apply bg-accent-soft text-link ring-1 ring-accent-600/15; }
+  .badge-success { @apply bg-success-badge text-success-on-badge ring-1 ring-emerald-600/15; }
+  .badge-warning { @apply bg-warning-badge text-warning-on-badge ring-1 ring-amber-600/20; }
+  .badge-danger { @apply bg-danger-badge text-danger-on-badge ring-1 ring-rose-600/15; }
+  .badge-info { @apply bg-info-soft text-info-fg ring-1 ring-sky-600/15; }
+  .badge-muted { @apply bg-tint text-fg-on-tint; }
+  /* "Missing": not neutral, but not yet an alarm. */
+  .badge-danger-outline { @apply bg-transparent text-danger-fg ring-1 ring-danger-dot/60 ring-inset; }
+  /* A status on top of a photo: solid, so that any picture behind it does not matter. */
+  .badge-on-photo { @apply bg-white/90 text-ink-900 shadow-sm ring-1 ring-black/5; }
+  .change-pending { @apply bg-warning-soft text-warning-fg ring-1 ring-amber-600/20; }
+  .change-approved { @apply bg-success-soft text-success-fg ring-1 ring-emerald-600/15; }
+  .change-withdrawn { @apply bg-tint text-fg-on-tint; }
+  .change-rejected { @apply bg-danger-soft text-danger-fg ring-1 ring-rose-600/15; }
 
   /* Coloured chips (disciplines, belts). Colour names are data (stored per discipline). */
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ring-inset;
+    @apply inline-flex items-center gap-1.5 self-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset;
+    min-height: 1.375rem;
   }
   .chip::before { @apply size-1.5 rounded-full bg-current content-['']; }
   .chip-red { @apply bg-red-50 text-red-700 ring-red-600/15 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-400/20; }
@@ -364,68 +632,76 @@
   .medal-0 { @apply bg-black/5 text-ink-500 ring-black/10 dark:bg-white/8 dark:text-ink-400 dark:ring-white/10; }
 
   .alert {
-    @apply flex items-start gap-3 rounded-2xl border border-surface-200 bg-white/70 px-4 py-3 text-sm backdrop-blur
-      dark:border-white/10 dark:bg-white/5;
+    @apply flex items-start gap-3 rounded-2xl border border-line bg-card px-4 py-3 text-sm backdrop-blur;
   }
   .alert svg { @apply mt-0.5 size-5 shrink-0; }
-  .alert-error { @apply border-rose-200 bg-rose-50/90 text-rose-800 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-200; }
-  .alert-warning { @apply border-amber-200 bg-amber-50/90 text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200; }
-  .alert-success { @apply border-emerald-200 bg-emerald-50/90 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200; }
-  .alert-info { @apply border-accent-200 bg-accent-50/90 text-accent-900 dark:border-accent-500/25 dark:bg-accent-500/10 dark:text-accent-200; }
+  .alert-error { @apply border-danger-dot/25 bg-danger-soft text-danger-fg; }
+  .alert-warning { @apply border-warning-dot/25 bg-warning-soft text-warning-fg; }
+  .alert-success { @apply border-success-dot/25 bg-success-soft text-success-fg; }
+  .alert-info { @apply border-accent-500/25 bg-accent-soft text-link; }
 
   /* Audit action colours */
-  .audit-create, .audit-restore, .audit-approve, .audit-login { @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300; }
-  .audit-update, .audit-password_change, .audit-password_reset, .audit-propose { @apply bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300; }
-  .audit-delete, .audit-purge, .audit-reject, .audit-login_locked { @apply bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300; }
-  .audit-login_failed, .audit-export { @apply bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300; }
-  .diff-old { @apply text-rose-700 line-through decoration-rose-400/60 dark:text-rose-300; }
-  .diff-new { @apply text-emerald-700 dark:text-emerald-300; }
+  .audit-create, .audit-restore, .audit-approve, .audit-login { @apply bg-success-soft text-success-fg; }
+  .audit-update, .audit-password_change, .audit-password_reset, .audit-propose { @apply bg-info-soft text-info-fg; }
+  .audit-delete, .audit-purge, .audit-reject, .audit-login_locked { @apply bg-danger-soft text-danger-fg; }
+  .audit-login_failed, .audit-export { @apply bg-warning-soft text-warning-fg; }
+  .diff-old { @apply text-danger-fg line-through decoration-rose-400/60; }
+  .diff-new { @apply text-success-fg; }
 
   /* ---- Tables ---- */
+  /* A wide table scrolls inside its own box. The box is positioned, so that what is
+     placed absolutely inside it (an "sr-only" label) cannot widen the page (audit M-1). */
+  .table-scroll { @apply relative max-w-full overflow-x-auto; overscroll-behavior-x: contain; }
   .table { @apply w-full border-collapse text-left text-sm; }
   .table th {
-    @apply border-b border-surface-200 px-4 py-2.5 text-xs font-medium tracking-wide text-ink-500 uppercase
-      dark:border-white/8 dark:text-ink-400;
+    @apply border-b border-line px-4 py-2.5 text-xs font-medium tracking-wide text-fg-muted uppercase;
   }
-  .table td { @apply border-b border-surface-200/60 px-4 py-3 align-middle dark:border-white/5; }
+  .table td { @apply border-b border-line/60 px-4 py-3 align-middle; }
   /* A phone: less air around the cells, so that more of a wide table is in sight. */
   @media (max-width: 639px) {
     .table th, .table td { @apply px-3; }
   }
-  .table tbody tr { @apply transition-colors hover:bg-accent-50/40 dark:hover:bg-white/3; }
+  .table tbody tr { @apply transition-colors hover:bg-accent-soft/40; }
   .table tbody tr:last-child td { @apply border-b-0; }
   .table-compact th, .table-compact td { @apply px-3 py-1.5; }
-  .table-sticky thead th { @apply sticky top-0 z-10 bg-white/95 backdrop-blur dark:bg-surface-900/95; }
-  .th-sort { @apply inline-flex items-center gap-1 hover:text-ink-900 dark:hover:text-ink-100; }
+  .table-sticky thead th {
+    @apply sticky top-0 z-10 bg-bar;
+    -webkit-backdrop-filter: var(--backdrop-bar);
+    backdrop-filter: var(--backdrop-bar);
+  }
+  .th-sort { @apply inline-flex items-center gap-1 hover:text-fg; }
   .th-sort svg { @apply size-3.5; }
   .matrix td, .matrix th { @apply whitespace-nowrap; }
-  .matrix tbody th[scope="row"] { @apply px-4 py-2.5 font-normal normal-case tracking-normal text-ink-900 dark:text-ink-100; }
+  .matrix tbody th[scope="row"] { @apply px-4 py-2.5 font-normal normal-case tracking-normal text-fg; }
   .matrix-group th {
-    @apply bg-surface-50/70 px-4 pt-4 pb-2 text-xs font-semibold text-accent-700 dark:bg-white/3 dark:text-accent-300;
+    @apply bg-surface-50/70 px-4 pt-4 pb-2 text-xs font-semibold text-link dark:bg-white/3;
   }
   .matrix tbody tr.matrix-group:hover { @apply bg-surface-50/70 dark:bg-white/3; }
 
   /* ---- Permission levels ---- */
   .level-select {
-    @apply rounded-lg border px-2.5 py-1.5 pr-7 text-sm font-medium transition-colors focus:ring-2 focus:ring-accent-500/25 focus:outline-none;
+    @apply border px-2.5 py-1 pr-7 text-sm font-medium transition-colors focus:border-focus;
+    min-height: var(--control-h-sm);
+    border-radius: var(--radius-control);
   }
   .level-dot { @apply inline-block size-2.5 rounded-full; }
-  .level-select.level-none { @apply border-surface-300 bg-surface-50 text-ink-500 dark:border-white/10 dark:bg-white/3 dark:text-ink-400; }
-  .level-select.level-read { @apply border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200; }
-  .level-select.level-propose { @apply border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200; }
-  .level-select.level-write { @apply border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200; }
+  .level-select.level-none { @apply border-field-line bg-field-disabled text-fg-muted; }
+  .level-select.level-read { @apply border-info-dot/30 bg-info-soft text-info-fg; }
+  .level-select.level-propose { @apply border-warning-dot/30 bg-warning-soft text-warning-fg; }
+  .level-select.level-write { @apply border-success-dot/30 bg-success-soft text-success-fg; }
   .level-dot.level-none { @apply bg-surface-400; }
-  .level-dot.level-read { @apply bg-sky-500; }
-  .level-dot.level-propose { @apply bg-amber-500; }
-  .level-dot.level-write { @apply bg-emerald-500; }
+  .level-dot.level-read { @apply bg-info-dot; }
+  .level-dot.level-propose { @apply bg-warning-dot; }
+  .level-dot.level-write { @apply bg-success-dot; }
   .level-select.htmx-request { @apply opacity-60; }
 
   /* ---- Switch ---- */
+  /* Off: the track has the colour of a field edge (3:1); on: the accent. */
   .switch { @apply relative inline-flex cursor-pointer items-center; }
   .switch-track {
-    @apply relative h-6 w-11 rounded-full bg-surface-300 transition-colors dark:bg-white/15
-      peer-checked:bg-accent-600 peer-focus-visible:ring-2 peer-focus-visible:ring-accent-500 peer-focus-visible:ring-offset-2
-      peer-disabled:cursor-not-allowed dark:peer-focus-visible:ring-offset-surface-900;
+    @apply relative h-6 w-11 rounded-full bg-field-line transition-colors peer-checked:bg-accent
+      peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus
+      peer-disabled:cursor-not-allowed;
   }
   .switch-track::after {
     @apply absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform content-[''];
@@ -437,22 +713,24 @@
   main .grid > * { min-width: 0; }
   fieldset { min-width: 0; }
   .sidebar {
-    @apply fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-white/70 bg-white/85
-      shadow-[var(--shadow-soft)] backdrop-blur-2xl backdrop-saturate-150 transition-transform duration-200
-      lg:inset-y-3 lg:left-3 lg:translate-x-0 lg:rounded-[1.5rem] lg:border
-      dark:border-white/8 dark:bg-surface-900/75;
+    @apply fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-chrome-line bg-chrome
+      shadow-[var(--shadow-soft)] transition-transform duration-200
+      lg:inset-y-3 lg:left-3 lg:translate-x-0 lg:rounded-[var(--radius-dialog)] lg:border;
+    -webkit-backdrop-filter: var(--backdrop-bar);
+    backdrop-filter: var(--backdrop-bar);
   }
   .nav-link {
-    @apply relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-ink-600 transition-all
-      hover:bg-black/5 hover:text-ink-900 dark:text-ink-400 dark:hover:bg-white/6 dark:hover:text-ink-100;
+    @apply relative flex items-center gap-3 px-3 py-2 text-sm font-medium text-chrome-fg-muted transition-all
+      hover:bg-tint hover:text-chrome-fg;
+    border-radius: var(--radius-control);
   }
   .nav-link svg { @apply size-5 shrink-0; }
   .nav-link .nav-count {
     @apply ml-auto rounded-full bg-brand px-1.5 text-[0.7rem] leading-5 font-semibold text-white tabular-nums;
   }
   .nav-link-active {
-    @apply bg-gradient-to-r from-accent-500/12 to-fuchsia-500/8 text-accent-700 hover:bg-transparent hover:text-accent-700
-      dark:from-accent-400/20 dark:to-fuchsia-400/10 dark:text-accent-200 dark:hover:text-accent-200;
+    @apply text-chrome-active-fg hover:bg-transparent hover:text-chrome-active-fg;
+    background-image: var(--chrome-active-bg);
   }
   .nav-link-active::before {
     @apply absolute top-2 bottom-2 -left-3 w-1 rounded-r-full bg-brand content-[''];
@@ -461,51 +739,54 @@
   /* Menu groups: <details> with the entries inside; the chevron turns when open. */
   .nav-group > summary { @apply cursor-pointer list-none select-none; }
   .nav-group > summary::-webkit-details-marker { display: none; }
-  .nav-group-active { @apply text-ink-900 dark:text-ink-100; }
-  .nav-chevron { @apply ml-auto text-ink-400 transition-transform duration-150; }
+  .nav-group-active { @apply text-chrome-fg; }
+  .nav-chevron { @apply ml-auto text-icon transition-transform duration-150; }
   .nav-chevron svg { @apply size-4; }
   .nav-group[open] > summary .nav-chevron { @apply rotate-90; }
   /* The entry inside shows its own number while the group is open. */
   .nav-group[open] > summary [data-nav-group-count] { display: none; }
-  .nav-children { @apply mt-0.5 mb-1 ml-5 space-y-0.5 border-l border-black/8 pl-2 dark:border-white/10; }
+  .nav-children { @apply mt-0.5 mb-1 ml-5 space-y-0.5 border-l border-line-soft pl-2; }
   .nav-link-child { @apply py-1.5 font-normal; }
-  .nav-link-child svg { @apply size-4; }
   .nav-row { @apply relative; }
   .nav-row > a { @apply pr-9; }
   .nav-row > form { @apply absolute top-1/2 right-1 -translate-y-1/2; }
   .nav-pin {
-    @apply grid size-7 place-items-center rounded-lg text-ink-400 opacity-0 transition
-      hover:bg-black/5 hover:text-amber-500 focus-visible:opacity-100 focus-visible:outline-2
-      focus-visible:outline-accent-500 dark:hover:bg-white/8;
+    @apply grid size-7 place-items-center rounded-lg text-icon opacity-0 transition
+      hover:bg-tint hover:text-amber-500 focus-visible:opacity-100 focus-visible:outline-2
+      focus-visible:outline-focus;
   }
   .nav-row:hover .nav-pin, .nav-pin-on { @apply opacity-100; }
   .nav-pin-on { @apply text-amber-500; }
   .nav-pin-on svg { fill: currentColor; }
   @media (hover: none) { .nav-pin { @apply opacity-100; } }
+  /* Tabs, sub-tabs and segmented controls: 36 px (44 on touch). */
   .tabs {
-    @apply mb-6 flex flex-wrap gap-1 rounded-2xl bg-black/4 p-1 dark:bg-white/5;
+    @apply mb-6 flex flex-wrap gap-1 rounded-2xl bg-tint p-1;
   }
   .tab {
-    @apply inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium whitespace-nowrap
-      text-ink-500 transition-all hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100;
+    @apply inline-flex items-center gap-2 px-3 py-2 text-sm font-medium whitespace-nowrap
+      text-fg-on-tint transition-all hover:text-fg;
+    min-height: var(--control-h);
+    border-radius: var(--radius-control);
   }
   .tab svg { @apply size-4; }
-  .tab-active { @apply bg-white text-ink-900 shadow-sm dark:bg-white/12 dark:text-white; }
-  .tab-active svg { @apply text-accent-600 dark:text-accent-300; }
-  .subtabs { @apply flex flex-wrap gap-x-1 gap-y-1 border-b border-black/8 dark:border-white/10; }
+  .tab-active { @apply bg-selected text-fg shadow-sm; }
+  .tab-active svg { @apply text-link; }
+  .subtabs { @apply flex flex-wrap gap-x-1 gap-y-1 border-b border-line-soft; }
   .subtab {
-    @apply -mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-medium
-      whitespace-nowrap text-ink-500 transition-colors hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100;
+    @apply -mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 pt-2 pb-1.5 text-sm font-medium
+      whitespace-nowrap text-fg-muted transition-colors hover:text-fg;
+    min-height: var(--control-h);
   }
   .subtab svg { @apply size-4; }
-  .subtab-active { @apply border-accent-600 text-ink-900 dark:border-accent-400 dark:text-white; }
-  .subtab-active svg { @apply text-accent-600 dark:text-accent-300; }
-  .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-ink-600 dark:text-ink-400; }
-  .breadcrumb a { @apply hover:text-ink-900 dark:hover:text-ink-100; }
+  .subtab-active { @apply border-accent text-fg; }
+  .subtab-active svg { @apply text-link; }
+  .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-fg-muted; }
+  .breadcrumb a { @apply hover:text-fg; }
   .breadcrumb svg { @apply size-4; }
   .skip-link {
-    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent-600
-      focus:px-4 focus:py-2 focus:text-white;
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent
+      focus:px-4 focus:py-2 focus:text-on-accent;
   }
 
   /* ---- Phone: the bar at the bottom, the offer to install ---- */
@@ -516,28 +797,31 @@
   }
   #main { padding-bottom: var(--bottom-bar, 0px); }
   .bottom-nav {
-    @apply fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col border-t border-black/8 bg-white/92
-      backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-surface-900/92;
+    @apply fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col border-t border-line-soft bg-bar md:hidden;
+    -webkit-backdrop-filter: var(--backdrop-bar);
+    backdrop-filter: var(--backdrop-bar);
     padding-bottom: env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
   .bottom-nav-item {
     @apply flex h-[3.75rem] min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.625rem] leading-[1.15] font-medium
-      text-ink-500 transition-colors active:bg-black/5 dark:text-ink-400 dark:active:bg-white/8;
+      text-fg-muted transition-colors active:bg-tint;
     letter-spacing: -0.01em;
   }
-  .bottom-nav-item svg { @apply size-6; }
+  .bottom-nav-item svg { @apply size-5; }
   /* Two words go on two lines; one long word breaks rather than runs under its neighbour. */
   .bottom-nav-label { @apply line-clamp-2 max-w-full text-center; overflow-wrap: anywhere; }
-  .bottom-nav-active { @apply text-accent-600 dark:text-accent-300; }
+  .bottom-nav-active { @apply text-link; }
   .bottom-nav-count {
     @apply absolute -top-1 -right-2.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold
       text-white tabular-nums;
   }
   .install-card {
-    @apply fixed inset-x-3 z-20 flex items-start gap-3 rounded-2xl border border-white/70 bg-white/95 p-4
-      shadow-[var(--shadow-lift)] backdrop-blur-xl sm:right-6 sm:left-auto sm:w-96 dark:border-white/10 dark:bg-surface-850/95;
+    @apply fixed inset-x-3 z-20 flex items-start gap-3 rounded-2xl border border-card-line bg-float p-4
+      shadow-[var(--shadow-lift)] sm:right-6 sm:left-auto sm:w-96;
+    -webkit-backdrop-filter: var(--backdrop-card);
+    backdrop-filter: var(--backdrop-card);
     bottom: calc(0.75rem + var(--bottom-bar, 0px) + var(--save-bar, 0px));
   }
   /* Toasts: at the bottom of a wide screen. On a phone the bottom belongs to the bar and
@@ -549,86 +833,91 @@
 
   /* ---- Overlays ---- */
   .toast {
-    @apply flex w-full max-w-sm items-center gap-3 rounded-2xl border border-white/70 bg-white/90 px-4 py-3 text-sm
-      shadow-[var(--shadow-lift)] backdrop-blur-xl dark:border-white/10 dark:bg-surface-850/90;
+    @apply flex w-full max-w-sm items-center gap-3 rounded-2xl border border-card-line bg-float px-4 py-3 text-sm
+      shadow-[var(--shadow-lift)];
+    -webkit-backdrop-filter: var(--backdrop-card);
+    backdrop-filter: var(--backdrop-card);
   }
-  .toast::before { @apply size-2 shrink-0 rounded-full bg-sky-500 content-['']; }
+  .toast::before { @apply size-2 shrink-0 rounded-full bg-info-dot content-['']; }
   .toast > span { @apply flex-1; }
-  .toast-success::before { @apply bg-emerald-500; }
-  .toast-warning::before { @apply bg-amber-500; }
-  .toast-error::before { @apply bg-rose-500; }
-  .toast-close { @apply text-lg leading-none text-ink-400 hover:text-ink-900 dark:hover:text-ink-100; }
-  .modal-backdrop { @apply fixed inset-0 z-40 bg-black/30 backdrop-blur-sm; }
+  .toast-success::before { @apply bg-success-dot; }
+  .toast-warning::before { @apply bg-warning-dot; }
+  .toast-error::before { @apply bg-danger-dot; }
+  .toast-close { @apply text-lg leading-none text-icon hover:text-fg; }
+  .modal-backdrop { @apply fixed inset-0 z-40 bg-overlay backdrop-blur-sm; }
   .modal {
     @apply fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2
-      overflow-y-auto rounded-[1.5rem] border border-white/70 bg-white/95 p-6 shadow-2xl backdrop-blur-xl
-      dark:border-white/10 dark:bg-surface-900/95;
+      overflow-y-auto rounded-[var(--radius-dialog)] border border-card-line bg-raised p-6 shadow-dialog;
+    -webkit-backdrop-filter: var(--backdrop-card);
+    backdrop-filter: var(--backdrop-card);
   }
   .dialog {
-    @apply m-auto w-[calc(100%-2rem)] max-w-md rounded-[1.5rem] border border-white/70 bg-white/95 p-6 text-ink-900 shadow-2xl
-      backdrop-blur-xl dark:border-white/10 dark:bg-surface-900/95 dark:text-ink-100;
+    @apply m-auto w-[calc(100%-2rem)] max-w-md rounded-[var(--radius-dialog)] border border-card-line bg-raised p-6 text-fg
+      shadow-dialog;
+    -webkit-backdrop-filter: var(--backdrop-card);
+    backdrop-filter: var(--backdrop-card);
   }
-  .dialog::backdrop { @apply bg-black/30 backdrop-blur-sm; }
+  .dialog::backdrop { @apply bg-overlay backdrop-blur-sm; }
   /* Guided tours (static/js/tours.js): a ring around the element and a card with the hint. */
   .tour-backdrop { @apply fixed inset-0 z-[60]; }
   .tour-ring {
     @apply pointer-events-none fixed z-[61] rounded-xl transition-all duration-200;
     box-shadow:
-      0 0 0 2px var(--color-accent-500),
+      0 0 0 2px var(--color-focus),
       0 0 0 9999px rgb(15 23 42 / 0.45);
   }
   .tour-pop {
-    @apply fixed z-[62] w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/5 bg-white p-4 shadow-2xl outline-none dark:border-white/10 dark:bg-surface-900;
+    @apply fixed z-[62] w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/5 bg-raised p-4 shadow-dialog outline-none dark:border-white/10;
   }
   .dialog-wide { @apply max-h-[90vh] max-w-4xl overflow-y-auto; }
   /* (The search of the top bar: static/src/search.css.) */
 
   /* ---- The user manual ---- */
-  .manual { @apply text-[0.95rem] leading-relaxed text-ink-900 dark:text-ink-100; }
+  .manual { @apply text-[0.95rem] leading-relaxed text-fg; }
   .manual > * + * { @apply mt-4; }
   .manual h2 { @apply mt-9 scroll-mt-24 text-xl font-semibold tracking-tight; }
   .manual h3 { @apply mt-6 scroll-mt-24 text-base font-semibold; }
   .manual h2:first-child, .manual h3:first-child { @apply mt-0; }
-  .manual a { @apply font-medium text-accent-700 underline decoration-accent-300 underline-offset-2 hover:decoration-accent-600 dark:text-accent-300 dark:decoration-accent-700; }
+  .manual a { @apply font-medium text-link underline decoration-accent-300 underline-offset-2 hover:decoration-accent-600 dark:decoration-accent-700; }
   .manual ul { @apply list-disc space-y-1.5 pl-6; }
   .manual ol { @apply list-decimal space-y-2 pl-6; }
-  .manual li::marker { @apply text-ink-400; }
-  .manual ol > li::marker { @apply font-semibold text-accent-700 dark:text-accent-300; }
+  .manual li::marker { @apply text-fg-faint; }
+  .manual ol > li::marker { @apply font-semibold text-link; }
   .manual li > ul, .manual li > ol, .manual li > p, .manual li > figure, .manual li > aside { @apply mt-2; }
   .manual code {
-    @apply rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/10;
+    @apply rounded-md bg-tint px-1.5 py-0.5 font-mono text-[0.85em];
   }
-  .manual hr { @apply my-8 border-black/8 dark:border-white/10; }
+  .manual hr { @apply my-8 border-line-soft; }
   .manual figure { @apply my-5; }
   .manual figure img {
-    @apply mx-auto h-auto max-w-full rounded-xl border border-black/8 shadow-[var(--shadow-soft)] dark:border-white/10;
+    @apply mx-auto h-auto max-w-full rounded-xl border border-line-soft shadow-[var(--shadow-soft)];
   }
   /* A phone screen: as narrow as a phone. */
   .manual figure.manual-tall img { @apply max-w-[18rem]; }
-  .manual figcaption { @apply mt-2 text-center text-xs text-ink-500 dark:text-ink-400; }
+  .manual figcaption { @apply mt-2 text-center text-xs text-fg-muted; }
   .manual-note {
     @apply rounded-xl border-l-4 border-accent-400 bg-accent-50/70 px-4 py-3 text-[0.925rem] dark:border-accent-500 dark:bg-accent-500/10;
   }
   .manual-note > * + * { @apply mt-2; }
-  .manual-note-label { @apply text-xs font-semibold tracking-wide text-accent-700 uppercase dark:text-accent-300; }
+  .manual-note-label { @apply text-xs font-semibold tracking-wide text-link uppercase; }
   .manual-note-tip { @apply border-emerald-400 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-500/10; }
-  .manual-note-tip .manual-note-label { @apply text-emerald-700 dark:text-emerald-300; }
+  .manual-note-tip .manual-note-label { @apply text-success-fg; }
   .manual-note-warning { @apply border-amber-400 bg-amber-50/80 dark:border-amber-500 dark:bg-amber-500/10; }
-  .manual-note-warning .manual-note-label { @apply text-amber-800 dark:text-amber-300; }
+  .manual-note-warning .manual-note-label { @apply text-warning-fg; }
   .manual-note-example { @apply border-sky-400 bg-sky-50/70 dark:border-sky-500 dark:bg-sky-500/10; }
-  .manual-note-example .manual-note-label { @apply text-sky-700 dark:text-sky-300; }
-  .manual-table { @apply overflow-x-auto; }
+  .manual-note-example .manual-note-label { @apply text-info-fg; }
+  .manual-table { @apply relative overflow-x-auto; }
   .manual-table table { @apply w-full border-collapse text-left text-sm; }
-  .manual-table th { @apply border-b border-surface-200 px-3 py-2 font-semibold dark:border-white/10; }
-  .manual-table td { @apply border-b border-surface-200/60 px-3 py-2 align-top dark:border-white/5; }
-  .manual-toc { @apply border-b border-black/5 py-1 text-sm dark:border-white/8; }
-  .manual-toc > summary { @apply cursor-pointer py-1 font-medium text-ink-700 select-none dark:text-ink-300; }
+  .manual-table th { @apply border-b border-line px-3 py-2 font-semibold; }
+  .manual-table td { @apply border-b border-line/60 px-3 py-2 align-top; }
+  .manual-toc { @apply border-b border-line-soft py-1 text-sm; }
+  .manual-toc > summary { @apply cursor-pointer py-1 font-medium text-fg-soft select-none; }
   .manual-toc ul { @apply mb-2 space-y-0.5 pl-4; }
-  .manual-toc a { @apply block rounded-lg px-2 py-1 text-ink-600 hover:bg-black/5 dark:text-ink-400 dark:hover:bg-white/6; }
-  .manual-toc a[aria-current="page"] { @apply bg-accent-500/10 font-medium text-accent-700 dark:text-accent-200; }
+  .manual-toc a { @apply block rounded-lg px-2 py-1 text-fg-muted hover:bg-tint; }
+  .manual-toc a[aria-current="page"] { @apply bg-accent-500/10 font-medium text-link; }
   /* Everything on one page, for paper. */
   .manual-book { @apply mx-auto max-w-4xl; }
-  .manual-contents a { @apply text-accent-700 hover:underline dark:text-accent-300; }
+  .manual-contents a { @apply text-link hover:underline; }
 
   /* ---- Touch ---- */
   /* (Last in the layer: these must win over the definitions above.)
@@ -638,6 +927,7 @@
     .btn { min-height: 2.75rem; }
     .btn-sm { @apply px-3 text-sm; min-height: 2.75rem; }
     .btn-icon { @apply size-11; }
+    .btn-icon-sm, .btn-sm.btn-icon { @apply size-11; }
     .input { min-height: 2.75rem; font-size: 1rem; }
     .nav-link, .nav-link-child { @apply py-2.5; }
     .nav-link { min-height: 2.75rem; }
@@ -646,7 +936,27 @@
     .nav-row > a { @apply pr-12; }
     .segmented-item, .tab { @apply py-2; }
     .pill { @apply py-2; }
+    .tab, .subtab, .segmented-item, .pill, .level-select { min-height: var(--control-h-touch); }
     .checkbox { @apply size-5; }
+    /* A row with a checkbox or a radio is tapped as a whole. */
+    :where(label:has(input[type="checkbox"], input[type="radio"])) { min-height: var(--control-h-touch); }
+    /* Small things that keep their look but get a 44 px target: an invisible layer
+       around them (".hit-area" adds it to anything else). */
+    .copy-btn, .contact-link, .breadcrumb a, a.chip, a.badge, :where(summary),
+    .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge), .hit-area { position: relative; }
+    .copy-btn::after, .contact-link::after, .hit-area::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0px, calc((100% - 2.75rem) / 2));
+      inset-inline: min(0px, calc((100% - 2.75rem) / 2));
+    }
+    .breadcrumb a::after, a.chip::after, a.badge::after, :where(summary)::after,
+    .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge)::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      inset-block: min(0px, calc((100% - 2.75rem) / 2));
+    }
   }
 }
 
