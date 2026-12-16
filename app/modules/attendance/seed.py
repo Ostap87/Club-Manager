@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from datetime import date, time, timedelta
+from datetime import time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,7 +18,7 @@ DAYS_BACK = 91
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
     rng = random.Random()
-    today = date.today()
+    today = ctx.today()
     clubs = list(
         db.scalars(
             select(MemberClub).where(

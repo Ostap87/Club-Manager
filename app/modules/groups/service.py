@@ -553,7 +553,7 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
         return []
     # Every group the viewer may see, not only the viewer's own: a coach covers for a
     # colleague. The own ones come first.
-    week = svc.week(monday_of(day), today=date.today())
+    week = svc.week(monday_of(day), today=ctx.today())
     cells = [c for c in week[day.isoweekday() - 1].cells if c.href]
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}

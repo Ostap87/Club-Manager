@@ -70,7 +70,7 @@ def schedule_page(
 ) -> Response:
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
-    today = date.today()
+    today = ctx.today()
     monday = week_or_today(_day(week), today)
     club_id = _club(svc, club)
     leads = svc.leads_any()
@@ -115,7 +115,7 @@ def groups_page(
     club_id = _club(svc, club)
     show_all = show == "all"
     groups = svc.groups(member_club_id=club_id, include_inactive=show_all)
-    slots = svc.slots(groups, date.today())
+    slots = svc.slots(groups, ctx.today())
     return page.render(
         "groups/list.html",
         groups=groups,
@@ -191,11 +191,12 @@ def _group_page(
 ) -> Response:
     can_write = svc.can_write()
     plans = PlanService(svc.session, svc.ctx, svc.perms)
+    today = svc.ctx.today()
     return page.render(  # type: ignore[no-any-return]
         "groups/group.html",
         show_plan=plans.can_read(),
-        plan=plans.get(group, date.today()) if plans.can_read() else None,
-        monday=monday_of(date.today()),
+        plan=plans.get(group, today) if plans.can_read() else None,
+        monday=monday_of(today),
         status_code=422 if errors else 200,
         group=group,
         member_club=next((c for c in svc.clubs() if c.id == group.member_club_id), None),
@@ -203,10 +204,10 @@ def _group_page(
             (d for d in svc.discipline_choices(group) if d.id == group.discipline_id), None
         ),
         coach=next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
-        today=date.today(),
+        today=today,
         members=svc.members(group),
         candidates=svc.candidates(group) if can_write else [],
-        slots=svc.slots([group], date.today()),
+        slots=svc.slots([group], today),
         weekdays=WEEKDAYS,
         can_write=can_write,
         can_open_athlete=svc.perms.can("athlete.core.read"),
@@ -241,7 +242,7 @@ async def group_update(
     raw: dict[str, Any] = {k: str(form.get(k) or "") for k in FIELDS}
     raw["is_active"] = bool(form.get("is_active"))
     try:
-        svc.update(group, raw, date.today())
+        svc.update(group, raw, ctx.today())
     except ValidationFailed as exc:
         db.rollback()
         return _form(page, svc, group, raw, exc.errors)
@@ -259,7 +260,7 @@ async def members_add(
     form = await request.form()
     back = f"/schedule/groups/{group.id}#members"
     try:
-        svc.add_members(group, [str(v) for v in form.getlist("athlete_id")], date.today())
+        svc.add_members(group, [str(v) for v in form.getlist("athlete_id")], ctx.today())
     except ValidationFailed as exc:
         db.rollback()
         return redirect(back, flash=("error", next(iter(exc.errors.values()))))
@@ -274,7 +275,7 @@ def member_remove(
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
-    svc.remove_member(group, athlete_id, date.today())
+    svc.remove_member(group, athlete_id, ctx.today())
     db.commit()
     return redirect(
         f"/schedule/groups/{group.id}#members", flash=("success", "groups.flash.member_removed")
@@ -292,7 +293,7 @@ async def slot_add(
     fields = ("weekday", "starts_at", "ends_at", "place", "started_on")
     raw = {k: str(form.get(k) or "") for k in fields}
     try:
-        svc.add_slot(group, raw, date.today())
+        svc.add_slot(group, raw, ctx.today())
     except ValidationFailed as exc:
         db.rollback()
         return _group_page(page, svc, group, exc.errors, raw)
@@ -307,7 +308,7 @@ def slot_remove(group_id: str, slot_id: str, db: DbSession, ctx: ClubCtx, perms:
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
-    svc.end_slot(group, slot_id, date.today())
+    svc.end_slot(group, slot_id, ctx.today())
     db.commit()
     return redirect(
         f"/schedule/groups/{group.id}#slots", flash=("success", "groups.flash.slot_removed")
@@ -318,14 +319,14 @@ def slot_remove(group_id: str, slot_id: str, db: DbSession, ctx: ClubCtx, perms:
 
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
-    return {"groups": group_service(session, ctx).of_athlete(athlete, date.today())}
+    return {"groups": group_service(session, ctx).of_athlete(athlete, ctx.today())}
 
 
 def home_today(session: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
     """Today's trainings by the schedule; each opens its marking sheet (or the schedule
     for those who do not mark attendance)."""
     svc = group_service(session, ctx)
-    cells = svc.today(date.today())
+    cells = svc.today(ctx.today())
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}
     if len({c.group.member_club_id for c in cells}) < 2:
@@ -356,7 +357,7 @@ def _slot_out(s: TrainingSlot) -> SlotOut:
 
 def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
     counts = svc.member_counts([g.id for g in groups])
-    slots = svc.slots(groups, date.today())
+    slots = svc.slots(groups, svc.ctx.today())
     return [
         GroupOut(
             id=g.id,
@@ -416,7 +417,7 @@ def api_group_update(
     the coach or the note; ``is_active: false`` takes the group off the schedule."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
-    group = svc.update(svc.get(group_id), body.model_dump(exclude_unset=True), date.today())
+    group = svc.update(svc.get(group_id), body.model_dump(exclude_unset=True), ctx.today())
     db.commit()
     return _out(svc, [group])[0]
 
@@ -437,7 +438,7 @@ def api_members_add(
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
-    svc.add_members(group, body.athlete_ids, date.today())
+    svc.add_members(group, body.athlete_ids, ctx.today())
     db.commit()
     return _members_out(svc, group)
 
@@ -449,7 +450,7 @@ def api_member_remove(
     """The athlete leaves the group today (nothing is deleted; needs the write level)."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
-    svc.remove_member(svc.get(group_id), athlete_id, date.today())
+    svc.remove_member(svc.get(group_id), athlete_id, ctx.today())
     db.commit()
     return Response(status_code=204)
 
@@ -458,7 +459,7 @@ def api_member_remove(
 def api_slot_add(group_id: str, body: SlotIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> SlotOut:
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
-    slot = svc.add_slot(svc.get(group_id), body.model_dump(mode="json"), date.today())
+    slot = svc.add_slot(svc.get(group_id), body.model_dump(mode="json"), ctx.today())
     db.commit()
     return _slot_out(slot)
 
@@ -471,7 +472,7 @@ def api_slot_remove(
     write level)."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
-    svc.end_slot(svc.get(group_id), slot_id, date.today())
+    svc.end_slot(svc.get(group_id), slot_id, ctx.today())
     db.commit()
     return Response(status_code=204)
 
@@ -489,7 +490,7 @@ def api_schedule(
     of that week, default: today; ``mine``: only the groups the caller leads."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
-    today = date.today()
+    today = ctx.today()
     if week is not None and not in_range(week):
         raise ValidationFailed({"week": "groups.error.week"})
     days = svc.week(

@@ -53,7 +53,7 @@ class CabinetShop:
     def __init__(self, session: Session, ctx: ClubContext, today: date | None = None) -> None:
         self.session = session
         self.ctx = ctx
-        self.today = today or date.today()
+        self.today = today or ctx.today()
         self.items_repo = _ItemRepo(session, ctx)
         self.orders_repo = _OrderRepo(session, ctx)
         self.portal = PortalService(session, ctx)

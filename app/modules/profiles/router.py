@@ -186,7 +186,7 @@ def coaches_page(
 ) -> Response:
     perms.require(f"{COACH}.read")
     former = request.query_params.get("former") == "1"
-    cards = CoachService(db, ctx).cards(date.today(), former=former)
+    cards = CoachService(db, ctx).cards(ctx.today(), former=former)
     return page.render(
         "profiles/coaches.html",
         cards=cards,
@@ -199,7 +199,7 @@ def coaches_page(
 def coach_page(user_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     perms.require(f"{COACH}.read")
     svc = CoachService(db, ctx)
-    card = svc.card(user_id, date.today())
+    card = svc.card(user_id, ctx.today())
     clubs = {a.member_club_id: a.member_club for a in card.current}
     return page.render(
         "profiles/coach.html",
@@ -227,7 +227,7 @@ def _admin_page(
     status: int = 200,
 ) -> Response:
     svc = CoachService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     rows = svc.assignments(include_deleted=True)
     users = {u.id: u for u in svc.club_users()}
     v = values
@@ -318,7 +318,7 @@ def admin_coach_close(
     assignment_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor
 ) -> Response:
     svc = CoachService(db, ctx)
-    svc.close(svc.get(assignment_id), date.today())
+    svc.close(svc.get(assignment_id), ctx.today())
     db.commit()
     return redirect("/admin/coaches", flash=("success", "profiles.flash.closed"))
 
@@ -451,14 +451,14 @@ def api_coaches(
     db: DbSession, ctx: ClubCtx, perms: Perms, former: bool = False
 ) -> list[CoachCardOut]:
     perms.require(f"{COACH}.read")
-    return [_card_out(c) for c in CoachService(db, ctx).cards(date.today(), former=former)]
+    return [_card_out(c) for c in CoachService(db, ctx).cards(ctx.today(), former=former)]
 
 
 @api.get("/coaches/{user_id}", response_model=CoachDetailOut)
 def api_coach(user_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> CoachDetailOut:
     perms.require(f"{COACH}.read")
     svc = CoachService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     c = svc.card(user_id, today)
     names = {c.user.id: c.user.display_name}
     clubs = {a.member_club_id: a.member_club for a in c.current}
@@ -486,7 +486,7 @@ def api_assignments(
     db: DbSession, ctx: ClubCtx, _admin: AdminActor, include_deleted: bool = False
 ) -> list[AssignmentOut]:
     svc = CoachService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     names = _names(svc)
     return [
         _assignment_out(a, names, today) for a in svc.assignments(include_deleted=include_deleted)
@@ -500,7 +500,7 @@ def api_assignment_create(
     svc = CoachService(db, ctx)
     a = svc.create(body.model_dump(exclude_unset=True))
     db.commit()
-    return _assignment_out(a, _names(svc), date.today())
+    return _assignment_out(a, _names(svc), ctx.today())
 
 
 @api.get("/coach-assignments/{assignment_id}", response_model=AssignmentOut)
@@ -508,7 +508,7 @@ def api_assignment(
     assignment_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor
 ) -> AssignmentOut:
     svc = CoachService(db, ctx)
-    return _assignment_out(svc.get(assignment_id), _names(svc), date.today())
+    return _assignment_out(svc.get(assignment_id), _names(svc), ctx.today())
 
 
 @api.patch("/coach-assignments/{assignment_id}", response_model=AssignmentOut)
@@ -518,7 +518,7 @@ def api_assignment_update(
     svc = CoachService(db, ctx)
     a = svc.update(svc.get(assignment_id), body.model_dump(exclude_unset=True))
     db.commit()
-    return _assignment_out(a, _names(svc), date.today())
+    return _assignment_out(a, _names(svc), ctx.today())
 
 
 @api.post("/coach-assignments/{assignment_id}/close", response_model=AssignmentOut)
@@ -526,9 +526,9 @@ def api_assignment_close(
     assignment_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor
 ) -> AssignmentOut:
     svc = CoachService(db, ctx)
-    a = svc.close(svc.get(assignment_id), date.today())
+    a = svc.close(svc.get(assignment_id), ctx.today())
     db.commit()
-    return _assignment_out(a, _names(svc), date.today())
+    return _assignment_out(a, _names(svc), ctx.today())
 
 
 @api.delete("/coach-assignments/{assignment_id}", status_code=204)
@@ -549,7 +549,7 @@ def api_assignment_restore(
     a = svc.get(assignment_id, include_deleted=True)
     svc.restore(a)
     db.commit()
-    return _assignment_out(a, _names(svc), date.today())
+    return _assignment_out(a, _names(svc), ctx.today())
 
 
 def home_header(session: Session, ctx: ClubContext) -> dict[str, Any]:
@@ -557,7 +557,7 @@ def home_header(session: Session, ctx: ClubContext) -> dict[str, Any]:
     user_id = ctx.actor.user_id or ""
     profile = profile_of(session, user_id)
     try:
-        card: CoachCard | None = CoachService(session, ctx).card(user_id, date.today())
+        card: CoachCard | None = CoachService(session, ctx).card(user_id, ctx.today())
     except NotFound:
         card = None
     return {

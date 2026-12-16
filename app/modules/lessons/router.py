@@ -323,7 +323,7 @@ def cabinet_lessons(
 ) -> Response:
     if ctx.actor.role != Role.ATHLETE:
         return redirect("/lessons")
-    today = date.today()
+    today = ctx.today()
     mine = PortalService(db, ctx).mine(today)
     current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
     if current is None:
@@ -351,7 +351,7 @@ def cabinet_lessons(
 async def cabinet_watched(
     lesson_id: str, request: Request, db: DbSession, ctx: ClubCtx, a: str = ""
 ) -> Response:
-    today = date.today()
+    today = ctx.today()
     athlete = PortalService(db, ctx).my_athlete(a, today).athlete
     lesson = lesson_for(db, ctx.club_id, athlete, today, lesson_id)
     on = (await request.form()).get("watched") == "1"
@@ -555,7 +555,7 @@ def _my_out(lesson: Lesson, section: LessonSection | None, watched: set[str]) ->
 )
 def api_my_lessons(athlete_id: str, db: DbSession, ctx: ClubCtx, q: str = "") -> list[MyLessonOut]:
     """Lessons for the account's athlete, by section."""
-    today = date.today()
+    today = ctx.today()
     athlete = PortalService(db, ctx).my_athlete(athlete_id, today).athlete
     watched = watched_by(db, ctx.club_id, ctx.actor.user_id, athlete)
     return [
@@ -564,7 +564,7 @@ def api_my_lessons(athlete_id: str, db: DbSession, ctx: ClubCtx, q: str = "") ->
 
 
 def _my_mark(athlete_id: str, lesson_id: str, db: Session, ctx: ClubContext, on: bool) -> None:
-    today = date.today()
+    today = ctx.today()
     athlete = PortalService(db, ctx).my_athlete(athlete_id, today).athlete
     lesson = lesson_for(db, ctx.club_id, athlete, today, lesson_id)
     mark_watched(db, ctx.club_id, ctx.actor.user_id, athlete, lesson, on)

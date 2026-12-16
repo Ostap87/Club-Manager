@@ -85,7 +85,7 @@ class AttendanceChangeHandler(ChangeHandler):
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
         svc = _service(session, ctx)
-        today = date.today()
+        today = ctx.today()
         if cr.action == "create":
             raw: dict[str, Any] = dict(cr.payload)
             # Someone may have recorded the same session meanwhile: merge into it.
