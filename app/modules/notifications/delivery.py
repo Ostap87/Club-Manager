@@ -66,6 +66,9 @@ STUCK_AFTER = timedelta(minutes=15)
 # The last scan of a club day (``jobs.JOBS``: every 15 minutes). A later send time
 # (23:46-23:59) would never come before midnight, so it counts as come at that scan.
 LAST_SCAN = "23:45"
+# How recent the rule's last scan must be for a missing yesterday to count as a jump of
+# the club's calendar rather than a pause (``_days_to_scan``): a few scans of 15 minutes.
+CATCH_UP_WINDOW = timedelta(hours=2)
 TELEGRAM_OFFSET_KEY = "telegram_offset"
 
 
@@ -336,7 +339,11 @@ def daily_scan(
     Runs every few minutes; the dedup key makes it idempotent, so a rule fires once per
     occasion even when the scan runs many times a day. A rule limited to a member club
     that is deleted or switched off is skipped (:mod:`.clubs`); once the club is back,
-    the next scan queues what is due that day. Commits; returns the count.
+    the next scan queues what is due that day. Every rule it looks at gets the moment in
+    ``scanned_at``, whether anything is due or not, and is done with every day before
+    today (``scanned_on`` is at least yesterday): a missing yesterday is caught up only
+    by the first scan of the new day, right after a scan of the old one, which is how a
+    jump of the club's calendar looks (``_days_to_scan``). Commits; returns the count.
     """
     rules = session.scalars(
         select(ReminderRule).where(
@@ -359,12 +366,20 @@ def daily_scan(
         local = now.astimezone(zone) if now is not None else local_now_in(zone)
         today = local.date()
         came = min(rule.send_time, LAST_SCAN) <= local.strftime("%H:%M")
-        days = _days_to_scan(rule.scanned_on, today, came)
-        if not days:
-            continue
+        moment = local.astimezone(UTC)
+        days = _days_to_scan(rule.scanned_on, _aware(rule.scanned_at), moment, today, came)
         try:
             if clubs.club_problem(session, rule.member_club_id) is not None:
                 continue  # its member club is deleted or switched off: silent until it is back
+            # Looked at now, due or not: what tells a jump of the calendar from a pause.
+            rule.scanned_at = moment
+            # Done with every day before today: queued now, or given up (old news).
+            done = max(d for d in (rule.scanned_on, today - timedelta(days=1), *days) if d)
+            if rule.scanned_on != done:
+                rule.scanned_on = done
+            if not days:
+                session.commit()
+                continue
             queued = 0
             for day in days:
                 # Worked out once: the staff and the cabinets are told about the same items.
@@ -374,8 +389,6 @@ def daily_scan(
                     queued += cabinet.queue_rule(
                         session, rule, day, cap=cap, timezone=zone.key, due=due
                     )
-            if rule.scanned_on is None or rule.scanned_on < days[-1]:
-                rule.scanned_on = days[-1]
             session.commit()
             n += queued  # counted once it is stored: a rule that breaks queued nothing
         except Exception as e:  # one broken rule must not stop the others
@@ -384,20 +397,36 @@ def daily_scan(
     return n
 
 
-def _days_to_scan(done: date | None, today: date, send_time_came: bool) -> list[date]:
+def _days_to_scan(
+    done: date | None,
+    looked_at: datetime | None,
+    now: datetime,
+    today: date,
+    send_time_came: bool,
+) -> list[date]:
     """The club days a rule is looked at for now: today once its send time has come and,
-    before it, yesterday when the scan never did it although it did the day before.
+    before it, yesterday when the scan never did it although it did the day before and
+    the rule was looked at a moment ago (``looked_at``, at most ``CATCH_UP_WINDOW``
+    before ``now``, both real UTC instants).
 
     That is the day the club's calendar jumped over: the time zone was moved east across
-    midnight while the send time of the old day had not come (or by more than a day).
-    It is done at once, as it would have been on its own day ("today" in its text is
-    that day, the date is written next to it), and nothing is sent twice: the key of a
-    reminder is its occasion, not the day it was sent on. Only this one day: a rule that
-    was not looked at for longer (switched off, the module off, the server down for
-    days) does not send old news when it is back."""
+    midnight while the send time of the old day had not come. It is done at once, as it
+    would have been on its own day ("today" in its text is that day, the date is written
+    next to it), and nothing is sent twice: the key of a reminder is its occasion, not
+    the day it was sent on. Only this one day, and only after a jump: a rule that was not
+    looked at for a while (switched off, the module or its member club off, the server
+    down, even for exactly one day) does not send old news when it is back: the first
+    scan after the pause gives that day up (``daily_scan`` moves ``scanned_on`` to it),
+    so the scans after it do not take the pause for a jump. A rule never looked at since
+    ``scanned_at`` exists gets no catch-up."""
     days = []
     yesterday = today - timedelta(days=1)
-    if done is not None and done == yesterday - timedelta(days=1):
+    if (
+        done is not None
+        and done == yesterday - timedelta(days=1)
+        and looked_at is not None
+        and timedelta(0) <= now - looked_at <= CATCH_UP_WINDOW
+    ):
         days.append(yesterday)
     if send_time_came:
         days.append(today)
