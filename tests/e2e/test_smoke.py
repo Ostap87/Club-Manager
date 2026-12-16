@@ -99,10 +99,12 @@ def test_add_athlete(page: Page) -> None:
     create_athlete(page, "Тестенко", "Остап", "1995-05-05")
     expect(page.locator("h1, h2").filter(has_text="Тестенко").first).to_be_visible()
 
-    # Quick search from another page: Ctrl+K, type, Enter opens the profile.
+    # Search from another page: Ctrl+K, type, Enter opens the profile (athletes are the
+    # entity searched by default).
     page.goto("/account/password")
     page.keyboard.press("Control+k")
     expect(page.locator("#quick-search")).to_be_visible()
+    expect(page.locator("[data-search-scope=athletes]")).to_be_checked()
     # Enter right after typing waits for the answer instead of doing nothing.
     page.fill("#quick-search-input", "тестен")
     page.keyboard.press("Enter")
@@ -110,6 +112,17 @@ def test_add_athlete(page: Page) -> None:
     # The box in the top bar opens the same dialog; Esc closes it.
     page.click("[data-topbar-row] [data-quick-search-open]")
     expect(page.locator("#quick-search")).to_be_visible()
+    # Another entity: its pill changes the placeholder and is remembered on the device.
+    page.click("label:has([data-search-scope=clubs])")
+    expect(page.locator("#quick-search-input")).to_have_attribute(
+        "placeholder", re.compile("клубу")
+    )
+    page.keyboard.press("Escape")
+    expect(page.locator("#quick-search")).to_be_hidden()
+    page.reload()
+    page.keyboard.press("Control+k")
+    expect(page.locator("[data-search-scope=clubs]")).to_be_checked()
+    page.click("label:has([data-search-scope=athletes])")
     page.keyboard.press("Escape")
     expect(page.locator("#quick-search")).to_be_hidden()
 

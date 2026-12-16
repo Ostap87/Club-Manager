@@ -280,7 +280,7 @@ def test_an_age_changes_on_the_birthday_in_the_club(
     assert [a["id"] for a in admin_client.get("/api/v1/athletes?minor=yes").json()["items"]] == [
         minor
     ]
-    quick = admin_client.get("/athletes/quick?q=Сьогодні").text
+    quick = admin_client.get("/search?scope=athletes&q=Сьогодні").text
     assert "18" in quick and "17" not in quick
 
     # Reports: the age column and the "minor" filter.

@@ -1,17 +1,53 @@
 /* The search of the top bar: its trigger, dialog and result rows. Owner: stage 2, task B. */
 @layer components {
-  /* Quick search: a box in the top bar and a dialog near the top of the window
-     (moved here unchanged from app.css). */
+  /* The box in the top bar (the wide layout) that opens the search. */
   .quick-search-btn {
     @apply flex h-10 w-72 max-w-full cursor-pointer items-center gap-2 rounded-xl border border-black/8 bg-white/70 px-3
       text-sm text-ink-500 shadow-sm transition hover:bg-white focus-visible:outline-2 focus-visible:outline-accent-500
       dark:border-white/10 dark:bg-white/5 dark:text-ink-400 dark:hover:bg-white/8;
   }
+  /* The Ctrl K mark: only where there is a keyboard and room for it. */
   .quick-kbd {
-    @apply ml-auto rounded-md border border-black/10 px-1.5 py-0.5 font-sans text-[0.7rem] font-medium text-ink-500
+    @apply ml-auto hidden rounded-md border border-black/10 px-1.5 py-0.5 font-sans text-[0.7rem] font-medium text-ink-500
       dark:border-white/15 dark:text-ink-400;
   }
-  .quick-search { @apply mt-[12vh] mb-auto max-h-[76vh] max-w-xl overflow-y-auto p-4; }
-  .quick-item { @apply flex items-center gap-3 rounded-xl px-2 py-2 text-sm; }
+  @media (min-width: 1280px) and (pointer: fine) {
+    .quick-kbd { @apply inline-block; }
+  }
+
+  /* The dialog near the top of the window. */
+  .quick-search { @apply mt-[12vh] mb-auto max-h-[76vh] w-full max-w-2xl overflow-y-auto p-4; }
+  .quick-search-head {
+    @apply sticky -top-4 z-10 -mx-4 -mt-4 flex items-center gap-2 bg-inherit px-4 pt-4 pb-1;
+  }
+  .quick-search-icon, .quick-search-spin {
+    @apply pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-400;
+  }
+  .quick-search-spin { @apply hidden; }
+  .quick-search-busy .quick-search-spin { @apply block; }
+  .quick-search-busy .quick-search-icon { @apply hidden; }
+  .quick-search-busy .quick-search-results { @apply opacity-50 transition-opacity; }
+  .quick-search-scopes { @apply flex flex-wrap gap-2; }
+  .quick-search-scopes .pill { @apply cursor-pointer; }
+  .quick-search-results { @apply mt-3; }
+  .quick-search-keys {
+    @apply mt-3 border-t border-black/5 px-2 pt-3 text-xs text-ink-500 dark:border-white/8 dark:text-ink-400;
+  }
+  @media (pointer: coarse) {
+    .quick-search-keys { @apply hidden; }
+  }
+
+  /* A result row: an avatar, a colour or an icon tile, the text and a badge. */
+  .quick-item { @apply flex min-h-11 items-center gap-3 rounded-xl px-2 py-2 text-sm; }
   .quick-item:hover, .quick-item-active { @apply bg-accent-500/10 dark:bg-accent-400/15; }
+  .quick-item-tile {
+    @apply grid size-9 shrink-0 place-items-center rounded-xl bg-black/5 text-ink-500 dark:bg-white/8 dark:text-ink-400;
+  }
+
+  /* A phone: the dialog takes the whole screen; 16 px text keeps iOS from zooming. */
+  @media (max-width: 639px) {
+    .quick-search { @apply m-0 h-dvh max-h-none w-full max-w-none rounded-none overscroll-contain; }
+    .quick-search #quick-search-input { @apply text-base; }
+    .quick-search-scopes { @apply -mx-4 flex-nowrap overflow-x-auto px-4 pb-1; }
+  }
 }

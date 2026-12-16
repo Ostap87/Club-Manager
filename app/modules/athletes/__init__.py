@@ -26,8 +26,6 @@ from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
 from app.modules.athletes.invite import MEMBER_CLUBS
 from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
-from app.modules.athletes.quick import install_template_globals
-from app.modules.athletes.quick import web as web_quick
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.search import SEARCH
@@ -52,7 +50,6 @@ web_router.include_router(web_sharing)
 web_router.include_router(web_import)  # before /athletes/{id}: owns /athletes/import
 web_router.include_router(web_sheet)  # before /athletes/{id}: owns /athletes/sheets
 web_router.include_router(web_basket)  # before /athletes/{id}: owns /athletes/csv
-web_router.include_router(web_quick)  # before /athletes/{id}: owns /athletes/quick
 web_router.include_router(web)
 
 module = ModuleSpec(
@@ -60,7 +57,6 @@ module = ModuleSpec(
     name="athletes",
     label_key="module.athletes",
     package_dir=Path(__file__).parent,
-    on_startup=install_template_globals,
     resources=[
         Resource(CORE, "perm.athlete.core", "athletes", exportable=True),
         Resource(CONTACTS, "perm.athlete.contacts", "athletes"),

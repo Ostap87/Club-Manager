@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, false, or_, select
+from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select
 
 from app.core.context import ClubContext
 from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, fold, years_ago
@@ -148,9 +148,45 @@ def restrict(f: AthleteFilter, hidden: frozenset[str]) -> AthleteFilter:
 # ---- reusable predicates --------------------------------------------------------------
 
 
-def search(q: str) -> ColumnElement[bool]:
+PHONE_MIN_DIGITS = 3
+_PHONE_PUNCT = str.maketrans("", "", " +()-")
+
+
+def phone_digits(q: str) -> str | None:
+    """The digits to look for when the query is a phone, None when it is not one (fewer
+    than three digits typed, or not only digits and « +()-»). Phones are stored as
+    E.164, so a query with the country code ("+380 67 123") or the trunk 0 ("067 123")
+    becomes the start of the stored number ("38067123") and keeps the operator code;
+    anything else ("67 123") is looked for as typed."""
+    raw = q.strip().translate(_PHONE_PUNCT)
+    if len(raw) < PHONE_MIN_DIGITS or not raw.isdigit():
+        return None
+    if raw.startswith("380"):
+        return raw
+    if raw.startswith("0"):
+        return "38" + raw
+    return raw
+
+
+def search(q: str, *, contacts: bool = False) -> ColumnElement[bool]:
+    """Every word of the query in the names (last, first, patronymic, nickname). With
+    ``contacts`` (the viewer may read contacts) the phone and the e-mail match too."""
     terms = fold(q).split()
-    return and_(*(Athlete.search_text.contains(t, autoescape=True) for t in terms))
+    names = and_(*(Athlete.search_text.contains(t, autoescape=True) for t in terms))
+    if not contacts:
+        return names
+    conds: list[ColumnElement[bool]] = [names]
+    digits = phone_digits(q)
+    if digits:
+        stored = func.replace(Athlete.phone, "+", "")
+        conds.append(
+            stored.startswith(digits, autoescape=True)
+            if digits.startswith("380")
+            else stored.contains(digits, autoescape=True)
+        )
+    if len(terms) == 1:
+        conds.append(func.lower(Athlete.email).contains(terms[0], autoescape=True))
+    return or_(*conds)
 
 
 def has_disciplines(ids: Sequence[str]) -> ColumnElement[bool]:
@@ -237,9 +273,12 @@ def apply_filter(
     f: AthleteFilter,
     today: date,
     groups: Sequence[AgeGroup] = AGE_GROUPS,
+    *,
+    contacts: bool = False,
 ) -> Select[Any]:
+    """``contacts``: the viewer may read contacts, so ``q`` matches phones and e-mails."""
     if f.q:
-        stmt = stmt.where(search(f.q))
+        stmt = stmt.where(search(f.q, contacts=contacts))
     if f.clubs:
         stmt = stmt.where(in_clubs(f.clubs))
     if f.disciplines:

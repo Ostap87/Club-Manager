@@ -167,7 +167,7 @@ def _list_context(
         stmt = svc_repo.repo.query()
     today = ctx.today()
     groups = AgeGroupService(db, ctx).groups()
-    stmt = queries.apply_filter(stmt, f, today, groups)
+    stmt = queries.apply_filter(stmt, f, today, groups, contacts=perms.can_read(CONTACTS))
     total = svc_repo.repo.count(stmt)
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page_no = min(page_no, pages)
@@ -1081,7 +1081,9 @@ def api_list(
     f.deleted = False
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
     today = ctx.today()
-    stmt = queries.apply_filter(repo.query(), f, today, AgeGroupService(db, ctx).groups())
+    stmt = queries.apply_filter(
+        repo.query(), f, today, AgeGroupService(db, ctx).groups(), contacts=perms.can_read(CONTACTS)
+    )
     total = repo.count(stmt)
     rows = repo.list(stmt.limit(size).offset((page - 1) * size))
     return AthletePage(

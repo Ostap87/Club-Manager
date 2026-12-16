@@ -279,12 +279,16 @@ def validate_state(state: Mapping[str, Any], today: date) -> dict[str, str]:
     return errors
 
 
+def search_names(
+    last: str | None, first: str | None, patronymic: str | None, nickname: str | None
+) -> str:
+    """What the text search looks in: the names only. Phones and e-mails are matched
+    apart, for viewers who may read contacts (``queries.search``)."""
+    return fold(" ".join(p or "" for p in (last, first, patronymic, nickname)))[:800]
+
+
 def rebuild_search(a: Athlete) -> None:
-    a.search_text = fold(
-        " ".join(p or "" for p in (a.last_name, a.first_name, a.patronymic, a.nickname, a.email))
-        + " "
-        + (a.phone or "").lstrip("+")
-    )[:800]
+    a.search_text = search_names(a.last_name, a.first_name, a.patronymic, a.nickname)
     a.sort_name = fold(f"{a.last_name} {a.first_name} {a.patronymic or ''}")[:300]
 
 
