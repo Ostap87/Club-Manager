@@ -177,15 +177,23 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 
 | Task | Scope | Status | Branch / PR | Checks | Review | Next |
 |---|---|---|---|---|---|---|
-| S2.audit | Audit of every screen in a browser at 1280, 820 and 390 px, both themes: sizes in use, contrast, keyboard, states, duplicates | in progress | none (read-only worktree `scm-ux-audit`) | | | its findings become tasks of this table |
+| S2.audit | Audit of every screen in a browser at 1280, 820 and 390 px, both themes: sizes in use, contrast, keyboard, states, duplicates, wording | done | `design/ui-audit-2026-12.md` | 123 administrator pages, the coach's and the cabinet's pages measured | coordinator: read; its findings are the scope of the tasks below (ids in brackets) | — |
 | S2.spec-shell | Specification: top bar, user menu, search, club logo, application icon, home page, hints, «Мої налаштування» | done | `design/shell-and-home.md` (arrives with S2.0) | | coordinator: accepted, decisions in its section 9 | — |
 | S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | in progress | | | | split into tasks |
-| S2.spec-settings | Specification: settings structure (16.1), modules per role (16.2), audit log (16.3) | planned | | | | |
+| S2.spec-settings | Specification: settings structure (16.1), functions per audience (16.2), change log (16.3) | in progress | | | | split into tasks |
 | S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | in development | `feat/shell-foundation` (local, worktree `scm-dev-shell0`) | | | independent review; rebase on the stage-1 merges; full suite; PR |
-| S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6) | planned | | | | after S2.0, in parallel with B, C, D |
-| S2.B | Search with its extension point (3.4); phone and e-mail matched only with the right to read contacts | planned | | | | after S2.0 |
-| S2.C | Club logo, standard mark, application icon (3.2) | planned | | | | after S2.0 |
-| S2.D | Home page grid and hints (3.3) | planned | | | | after S2.0 |
+| S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | planned | | | | after S2.0, in parallel with the others |
+| S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | planned | | | | after S2.0 |
+| S2.C | Club logo, standard mark, application icon (3.2; audit R32) | planned | | | | after S2.0 |
+| S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | planned | | | | after S2.0 |
+| S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted` | planned | | | | after S2.0 (same file); owns `app.css` |
+| S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | planned | | | | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
+| S2.L, S2.P… | Athlete list and filters, disciplines (3.5; audit R35); athlete profile: structure, documents and consents, federations (12.1–12.3; audit R121–R123) | waiting for S2.spec-athletes | | | | after S2.T1 |
+| S2.F | Forms and dialogs of the modules: one field size, required marks, the save bar above the phone navigation (M-2), the payment dialog as a real dialog (A15) | planned | | | | after S2.T1 and S2.T2 |
+| S2.S | Settings pages (16.x; audit R161, M-3: the permission matrix cannot be used on a phone) | waiting for S2.spec-settings | | | | after S2.T1 |
+| S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
+| S2.Y | Cabinet and sign-in pages (M-8) | planned | | | | after S2.T1 and S2.C |
+| S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. Changes of words the owner knows («Кошик», «Пішов», «Регалії»…) are listed for him first | planned | | | | last but one |
 | S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
 
 ### Stages 3–11
@@ -198,6 +206,14 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 15:20: the browser audit is in `design/ui-audit-2026-12.md`. Besides the
+  size and contrast lists it found defects that are fixed first in stage 2: two quick
+  clicks on a submit button create two records (S2.T2), «Зберегти» of the athlete form is
+  covered by the phone navigation (S2.F), a phone typed as «+380…» finds nobody (S2.B),
+  the permission matrix cannot be used on a phone (S2.S), one page scrolls sideways
+  (S2.T1). From now on a pull request is merged on a green GitHub Actions run of the
+  branch rebased on the current `main` (the queue works again); a local full run is the
+  fallback when the queue stalls for more than an hour.
 - 16.12.2026, 14:30: T2.2 merged (#86, `40337e0`), this time with GitHub Actions green
   on the pull request as well as the local run. #85 (CI limit) merged green. Stage 2
   started: the shell specification is accepted (decisions in its section 9; question Q9
