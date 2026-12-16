@@ -1112,6 +1112,53 @@ def test_a_forgotten_freeze_on_the_old_membership_does_not_take_over(
     assert (events[-1].membership_id, events[-1].end_date) == (new, d(20, 4))
 
 
+# ---- "used up" around a freeze -------------------------------------------------------------------
+
+
+def test_used_up_is_told_while_a_freeze_runs_and_again_after_trainings_came_back(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client, 2, "2 тренування")
+    _rule(db, seed, user_ids=[seed.admin.id], to_cabinets=False)
+    seen: set[str] = set()
+
+    def told() -> list[str]:
+        return [text.split(" | ")[0] for text in _new(db, seed.admin, seen)]
+
+    # Used up on the 3rd and told.
+    back = athlete(admin_client, "Повернули", home)
+    again = _membership(admin_client, back, plan)
+    _at(monkeypatch, d(3))
+    for day in (d(2), d(3)):
+        _train(admin_client, home, {back: "present"}, day)
+    assert _scan(db, d(3)) == 1 and told() == ["🎫 Абонемент вичерпано: Повернули Тест"]
+    # A freeze entered afterwards for those two days gives both trainings back.
+    _at(monkeypatch, d(4))
+    _freeze(admin_client, again, d(2), d(3))
+    assert _numbers(admin_client, again) == (2, 0, 2, 0)
+
+    # Somebody else: the sheets of the 2nd and the 3rd are filled in on the 4th, when a
+    # freeze from the 4th is entered already. The state says "used up" (it comes before
+    # "frozen"), so it is told now, not held back until it is stale.
+    late = athlete(admin_client, "Пізно", home)
+    m = _membership(admin_client, late, plan)
+    _freeze(admin_client, m, d(4), d(18))
+    for day in (d(2), d(3)):
+        _train(admin_client, home, {late: "present"}, day, hour="19:00")
+    assert _term(admin_client, m)[0] == "used_up"
+    assert _scan(db, d(4)) == 1 and told() == ["🎫 Абонемент вичерпано: Пізно Тест"]
+    assert _scan(db, d(5)) == 0
+
+    # The first one uses the two trainings up again on the 10th: that is news again.
+    _at(monkeypatch, d(10))
+    for day in (d(9), d(10)):
+        _train(admin_client, home, {back: "present"}, day)
+    assert _term(admin_client, again)[0] == "used_up"
+    assert _scan(db, d(10)) == 1 and told() == ["🎫 Абонемент вичерпано: Повернули Тест"]
+    assert _scan(db, d(10)) == 0 and _scan(db, d(11)) == 0
+
+
 # ---- the club switch ---------------------------------------------------------------------------
 
 

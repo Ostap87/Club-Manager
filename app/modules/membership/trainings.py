@@ -463,18 +463,27 @@ class Occasion:
     total: int
     on: date  # the day of the training that brought the membership there
 
+    # Days frozen before ``on``: a freeze entered later for days that were already
+    # charged gives those trainings back, and the membership can get here again.
+    frozen: int = 0
+
     @property
     def key(self) -> str:
-        """What makes it one occasion, with the membership: the kind and the number of
-        trainings (a membership whose number was raised can run low again). Not the day:
-        a sheet filled in late moves the day, and that is no reason to tell twice."""
-        return f"{self.kind}_{self.total}"
+        """What makes it one occasion, with the membership: the kind, the number of
+        trainings (a membership whose number was raised can run low again) and the days
+        frozen before it (trainings given back by a freeze can be used up again). Not
+        the day: a sheet filled in late moves the day, and that is no reason to tell
+        twice."""
+        key = f"{self.kind}_{self.total}"
+        return f"{key}_{self.frozen}" if self.frozen else key
 
 
 def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None:
     """What there is to tell about the trainings of a membership today, or None: it is by
-    time only, is not running low, is frozen, is over by its date (that was told by the
-    date), or got there more than ``FRESH_DAYS`` ago.
+    time only, is not running low, is over by its date (that was told by the date), got
+    there more than ``FRESH_DAYS`` ago, or is running low while frozen: its state says
+    "frozen" then. "Used up" is told also while a freeze runs, as the state says "used
+    up" (it comes before "frozen").
 
     "Running low" is one occasion (told when two are left and not again when one is
     left), "used up" is another; a reminder keyed by the membership and
@@ -483,11 +492,11 @@ def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None
     trainings used before had done it already."""
     if usage is None or not usage.counted:
         return None
-    if domain.frozen_now(m, today) is not None or domain.ends_on(m, today) < today:
+    if domain.ends_on(m, today) < today:
         return None
     if usage.spent:
         kind, threshold = USED_UP, usage.total
-    elif usage.low:
+    elif usage.low and domain.frozen_now(m, today) is None:
         kind, threshold = LOW, usage.total - LOW_SESSIONS
     else:
         return None
@@ -497,4 +506,5 @@ def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None
     on = days[reached - 1] if 1 <= reached <= len(days) else first
     if (today - on).days > FRESH_DAYS:
         return None
-    return Occasion(m.id, kind, usage.left, usage.total, on)
+    frozen = sum(s.days(on) for s in domain.spans(m) if s.end is not None and s.end < on)
+    return Occasion(m.id, kind, usage.left, usage.total, on, frozen)

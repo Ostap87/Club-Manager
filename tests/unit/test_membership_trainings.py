@@ -272,3 +272,32 @@ def test_occasion_with_trainings_used_before() -> None:
 )
 def test_nothing_to_tell(m: Any, u: Usage | None) -> None:
     assert occasion(m, u, D0) is None
+
+
+def test_used_up_is_told_while_a_freeze_runs_and_running_low_is_not() -> None:
+    """Only what the state shows as "frozen" is held back: used up comes before it."""
+    frozen = membership(frozen=True)
+    spent = occasion(frozen, usage(8, within=8), day(8))
+    assert spent is not None and (spent.kind, spent.key) == (USED_UP, "used_up_8")
+    assert occasion(frozen, usage(8, within=7), day(7)) is None
+
+
+def test_trainings_a_freeze_gave_back_can_be_used_up_again() -> None:
+    def frozen(first: int, last: int) -> Any:
+        m = membership()
+        m.freezes = [SimpleNamespace(start_date=day(first), end_date=day(last), deleted_at=None)]
+        return m
+
+    told = occasion(membership(), usage(2, within=2), day(1))  # used up on days 0 and 1
+    assert told is not None and told.key == "used_up_2"
+    # A freeze entered afterwards for days 0-1 gave both trainings back; they are used
+    # up again on days 5 and 6: another occasion, told again.
+    used_again = Usage(2, 0, (Taken(visit(5)), Taken(visit(6))))
+    again = occasion(frozen(0, 1), used_again, day(6))
+    assert again is not None and again.key == "used_up_2_2" != told.key
+    # The same when it runs low again.
+    low = occasion(frozen(0, 1), Usage(3, 0, (Taken(visit(5)),)), day(5))
+    assert low is not None and low.key == "low_3_2"
+    # A freeze after the day it was used up gives nothing back: not told a second time.
+    same = occasion(frozen(3, 9), usage(2, within=2), day(2))
+    assert same is not None and same.key == told.key
