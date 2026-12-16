@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
@@ -23,6 +25,7 @@ from app.modules.exchange.service import (
     Preview,
     installation,
 )
+from app.modules.exchange.settings import ExchangeSettings
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/exchange", tags=["exchange"])
@@ -32,6 +35,16 @@ def _svc(
     db: Any, ctx: Any, perms: PermissionService, storage: Storage, t: Translator, settings: Any
 ) -> ExchangeService:
     return ExchangeService(db, ctx, perms, storage, t, settings)
+
+
+async def _off_the_loop(work: Callable[..., Response], *args: Any) -> Response:
+    """Run the blocking part of a page route in the thread pool. A route that reads a
+    form must be ``async``, and whatever it then did itself (a package unpacked, an
+    import of a hundred athletes, the page rendered) held the event loop: every other
+    request waited. The request's database session is used by that one thread from
+    here on; the route touches it no more (``app.modules.shop.import_router`` does the
+    same)."""
+    return await run_in_threadpool(work, *args)
 
 
 def _attachment(name: str, data: bytes) -> Response:
@@ -115,18 +128,8 @@ def export_page(
     return _export_page(page, svc, params=params, v=v)
 
 
-@web.post("/exchange/export")
-async def export_submit(
-    request: Request,
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    perms: Perms,
-    storage: StorageDep,
-    settings: SettingsDep,
-) -> Response:
-    svc = _svc(db, ctx, perms, storage, page.t, settings)
-    form = await request.form()
+def _export_submitted(page: Page, svc_args: tuple[Any, ...], form: Any) -> Response:
+    svc = _svc(*svc_args)
     v = {
         "athletes": [str(x) for x in form.getlist("athletes")],
         "columns": [str(x) for x in form.getlist("columns")],
@@ -149,6 +152,22 @@ async def export_submit(
     except ValidationFailed as e:
         return _export_page(page, svc, params=params, v=v, errors=e.errors, status_code=422)
     return _attachment(name, data)
+
+
+@web.post("/exchange/export")
+async def export_submit(
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    form = await request.form()
+    return await _off_the_loop(
+        _export_submitted, page, (db, ctx, perms, storage, page.t, settings), form
+    )
 
 
 @web.post("/exchange/presets/{preset_id}/delete")
@@ -243,6 +262,26 @@ async def _read_upload(upload: Any, limit_mb: int) -> bytes:
     return data
 
 
+def _uploaded(
+    request: Request,
+    page: Page,
+    svc_args: tuple[Any, ...],
+    data: bytes,
+    file_name: str,
+    passphrase: str,
+) -> Response:
+    svc = _svc(*svc_args)
+    if not data:
+        return _import_page(page, svc, error="exchange.error.file_missing", status_code=422)
+    try:
+        token, _package = svc.upload(data, file_name, passphrase)
+        preview = svc.preview(token)
+    except PackageError as e:
+        return _import_page(page, svc, error=e.key, status_code=422)
+    # Another package now: the one whose import stopped is no longer offered.
+    return _forget_token(request, _import_page(page, svc, preview=preview))
+
+
 @web.post("/exchange/import")
 async def import_upload(
     request: Request,
@@ -253,45 +292,32 @@ async def import_upload(
     storage: StorageDep,
     settings: SettingsDep,
 ) -> Response:
-    svc = _svc(db, ctx, perms, storage, page.t, settings)
-    if not svc.can_import():
+    if not await run_in_threadpool(perms.can, f"{RESOURCE}.create"):
         raise PermissionDenied(f"{RESOURCE}.create")
     form = await request.form()
     upload = form.get("file")
-    data = await _read_upload(upload, svc.xsettings.max_package_mb)
-    if not data:
-        return _import_page(page, svc, error="exchange.error.file_missing", status_code=422)
-    try:
-        token, _package = svc.upload(
-            data, str(getattr(upload, "filename", "") or ""), str(form.get("passphrase") or "")
-        )
-        preview = svc.preview(token)
-    except PackageError as e:
-        return _import_page(page, svc, error=e.key, status_code=422)
-    # Another package now: the one whose import stopped is no longer offered.
-    return _forget_token(request, _import_page(page, svc, preview=preview))
+    data = await _read_upload(upload, ExchangeSettings().max_package_mb)
+    return await _off_the_loop(
+        _uploaded,
+        request,
+        page,
+        (db, ctx, perms, storage, page.t, settings),
+        data,
+        str(getattr(upload, "filename", "") or ""),
+        str(form.get("passphrase") or ""),
+    )
 
 
-@web.post("/exchange/import/commit")
-async def import_commit(
+def _committed(
     request: Request,
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    perms: Perms,
-    storage: StorageDep,
-    settings: SettingsDep,
+    page: Page,
+    svc_args: tuple[Any, ...],
+    token: str,
+    actions: dict[str, str],
+    columns: list[str],
+    target: str | None,
 ) -> Response:
-    svc = _svc(db, ctx, perms, storage, page.t, settings)
-    form = await request.form()
-    token = str(form.get("token") or "")
-    actions = {
-        k.removeprefix("action_"): str(val)
-        for k, val in form.multi_items()
-        if k.startswith("action_")
-    }
-    columns = [str(x) for x in form.getlist("columns")]
-    target = str(form.get("target_member_club_id") or "") or None
+    svc = _svc(*svc_args)
     try:
         counts = svc.commit(token, actions, columns, target)
     except PackageError as e:
@@ -305,9 +331,37 @@ async def import_commit(
         # use and the objects of this request detached. A new request shows the package
         # again, with the rows that are stored marked and the rest to import.
         response = redirect(RESUME_PATH)
-        _keep_token(response, settings, token)
+        _keep_token(response, svc_args[-1], token)  # the settings
         return response
     return _forget_token(request, _import_page(page, svc, result=counts))
+
+
+@web.post("/exchange/import/commit")
+async def import_commit(
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    settings: SettingsDep,
+) -> Response:
+    form = await request.form()
+    actions = {
+        k.removeprefix("action_"): str(val)
+        for k, val in form.multi_items()
+        if k.startswith("action_")
+    }
+    return await _off_the_loop(
+        _committed,
+        request,
+        page,
+        (db, ctx, perms, storage, page.t, settings),
+        str(form.get("token") or ""),
+        actions,
+        [str(x) for x in form.getlist("columns")],
+        str(form.get("target_member_club_id") or "") or None,
+    )
 
 
 # ---- web: admin tab ---------------------------------------------------------------------------
@@ -612,7 +666,7 @@ def _preview_out(svc: ExchangeService, p: Preview) -> PreviewOut:
 
 
 @api.post("/import/preview", response_model=PreviewOut, responses={422: {}})
-async def api_import_preview(
+def api_import_preview(
     file: UploadFile,
     db: DbSession,
     ctx: ClubCtx,
@@ -624,7 +678,7 @@ async def api_import_preview(
     svc = _api_svc(db, ctx, perms, storage, settings)
     if not svc.can_import():
         raise PermissionDenied(f"{RESOURCE}.create")
-    data = await _read_upload(file, svc.xsettings.max_package_mb)
+    data = file.file.read(svc.xsettings.max_package_mb * 1024 * 1024 + 1)
     try:
         token, _pkg = svc.upload(data, file.filename or "", passphrase)
         return _preview_out(svc, svc.preview(token))

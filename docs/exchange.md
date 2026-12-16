@@ -75,8 +75,10 @@ never written to the audit log or the application log.
    (new athletes get every field the user may write), and the action per row.
 4. **Імпортувати**. The import is stored row by row: each row is written and committed
    on its own, so a row that fails does not undo the others, and other users and the
-   background jobs can write between the rows of a long import. The result shows
-   created / updated / proposed / skipped / errors.
+   background jobs can write between the rows of a long import. Reading a package and
+   importing it are done in a worker thread, from the page as from the API, so other
+   requests are answered meanwhile. The result shows created / updated / proposed /
+   skipped / errors.
    - A row counts under **errors** when it is refused (the athlete of a *create* does
      not validate; an *update* whose athlete is no longer there, or of which no data
      group could be written and one was refused) or when writing it fails unexpectedly.

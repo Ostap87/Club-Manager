@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,7 @@ from app.modules.notifications import delivery
 from app.modules.notifications.models import Delivery
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
-from tests.api.test_exchange import _export, _preview, _rich_athlete, other_installation
+from tests.api.test_exchange import PASS, _export, _preview, _rich_athlete, other_installation
 from tests.api.test_member_clubs import _club
 from tests.api.test_shop_import import _png
 from tests.conftest import Seed
@@ -289,6 +290,55 @@ def test_the_write_lock_is_free_between_the_rows(
         assert inside == [False, False, False]  # a row that is being written holds the lock
         assert between == [True, True, True]  # and lets it go before the next one
         session.rollback()
+
+
+@pytest.mark.parametrize("step", ["page upload", "page import", "api preview"])
+def test_other_requests_are_answered_while_a_package_is_read_or_imported(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """The work is not done on the event loop: while a request is in the middle of it
+    (held there by the test), another request is answered. On the loop it would wait
+    until the first one is through."""
+    data = _export(admin_client, [_rich_athlete(admin_client, LASTS[0])])
+    prev = _preview(admin_client, data)  # for the import: a parked package
+    method = "commit" if step == "page import" else "upload"
+    real = getattr(ExchangeService, method)
+    inside, go_on = threading.Event(), threading.Event()
+
+    def held(self: ExchangeService, *args: Any) -> Any:
+        inside.set()
+        assert go_on.wait(60)
+        return real(self, *args)
+
+    monkeypatch.setattr(ExchangeService, method, held)
+    package = {"file": ("p.gce", data, "application/octet-stream")}
+    answers: dict[str, Any] = {}
+
+    def heavy() -> None:
+        if step == "page import":
+            form = {**_page_form(prev, None), f"action_{prev['rows'][0]['source_id']}": "skip"}
+            answers["heavy"] = admin_client.post("/exchange/import/commit", data=form)
+        else:
+            url = "/exchange/import" if step == "page upload" else "/api/v1/exchange/import/preview"
+            answers["heavy"] = admin_client.post(url, files=package, data={"passphrase": PASS})
+
+    def light() -> None:
+        answers["light"] = admin_client.get("/healthz")
+
+    first, second = threading.Thread(target=heavy), threading.Thread(target=light)
+    first.start()
+    try:
+        assert inside.wait(30)  # the heavy request is in the middle of its work
+        second.start()
+        second.join(10)
+        answered_meanwhile = not second.is_alive()
+    finally:
+        go_on.set()
+        first.join(60)
+        if second.ident is not None:
+            second.join(60)
+    assert answered_meanwhile and answers["light"].status_code == 200
+    assert answers["heavy"].status_code == 200, answers["heavy"].text
 
 
 def test_photos_survive_a_row_that_fails(
