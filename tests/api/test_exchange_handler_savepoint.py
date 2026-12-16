@@ -5,12 +5,14 @@ the other handlers of the row keep theirs."""
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.core.config import Settings
 from app.core.db import get_db
@@ -26,12 +28,14 @@ ApplyFn = Callable[..., Applied]
 
 
 class Handlers:
-    """Two test handlers, A and B, next to the athletes' own one. B runs before A. The
+    """Two test handlers, A and B, next to the athletes' own one. B runs before A unless
+    ``a_first``. The
     athletes' handler writes nothing on an athlete who is there, so what the row counts
     is A's and B's doing. ``files`` lists the storage keys each handler stored."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.b: Callable[[], Applied] = lambda: Applied("applied")
+        self.a_first = False
         self.files: dict[str, str] = {}
         handlers = ExchangeService.handlers
         test = self
@@ -75,11 +79,8 @@ class Handlers:
                     order=order,
                 )
 
-            return [
-                replace(core, apply=quiet_core),
-                handler("b", apply_b, core.order + 1),
-                handler("a", apply_a, core.order + 2),
-            ]
+            pair = [handler("b", apply_b, core.order + 1), handler("a", apply_a, core.order + 2)]
+            return [replace(core, apply=quiet_core), *(pair[::-1] if test.a_first else pair)]
 
         monkeypatch.setattr(ExchangeService, "handlers", with_test_handlers)
 
@@ -89,7 +90,7 @@ def two(monkeypatch: pytest.MonkeyPatch) -> Handlers:
     return Handlers(monkeypatch)
 
 
-def _update_one(client: TestClient) -> tuple[str, dict[str, Any]]:
+def _update_one(client: TestClient, status: int = 200) -> tuple[str, dict[str, Any]]:
     """An athlete exported and imported again into the same club, as an update."""
     r = client.post("/api/v1/athletes", json={**ADULT, "last_name": "Обмінний"})
     assert r.status_code == 201, r.text
@@ -98,7 +99,7 @@ def _update_one(client: TestClient) -> tuple[str, dict[str, Any]]:
     prev = _preview(client, data)
     assert [row["status"] for row in prev["rows"]] == ["duplicate"]
     r = client.post(COMMIT, json=_body(prev, None, "update"))
-    assert r.status_code == 200, r.text
+    assert r.status_code == status, r.text
     return athlete_id, dict(r.json())
 
 
@@ -128,8 +129,10 @@ def test_a_handler_that_raises_is_logged_and_the_others_keep_their_writes(
     two: Handlers,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    secret = "Secret " + "Surname"  # the frames logged quote this line, not the value
+
     def breaks() -> Applied:
-        raise RuntimeError("Secret Surname")
+        raise RuntimeError(secret)
 
     two.b = breaks
     with caplog.at_level(logging.ERROR, logger="app.modules.exchange.service"):
@@ -140,9 +143,11 @@ def test_a_handler_that_raises_is_logged_and_the_others_keep_their_writes(
     assert two.files["a"] in stored and two.files["b"] not in stored
     logged = [r.getMessage() for r in caplog.records if r.name == "app.modules.exchange.service"]
     assert len(logged) == 1
-    assert logged[0].startswith("Exchange import: the fields test.b of the row ")
-    assert logged[0].endswith(": RuntimeError")
-    assert "Secret Surname" not in caplog.text
+    first, *frames = logged[0].splitlines()
+    assert first.startswith("Exchange import: the fields test.b of the row ")
+    assert first.endswith(": RuntimeError")
+    assert any("in breaks" in f for f in frames)  # where it broke
+    assert secret not in caplog.text
 
 
 def test_a_row_whose_only_handler_fails_is_an_error_row(
@@ -165,3 +170,23 @@ def test_a_row_whose_only_handler_fails_is_an_error_row(
     assert (counts["updated"], counts["errors"]) == (0, 1)
     assert _written(athlete_id) == (None, None)
     assert two.files["b"] not in _stored_files(settings.uploads_dir)
+
+
+def test_a_handler_that_meets_a_locked_database_stops_the_import(
+    admin_client: TestClient, settings: Settings, two: Handlers
+) -> None:
+    """A failure of the database is not the handler's: the import stops (503) and the
+    row keeps nothing, A's writes and file included, though A ran before B."""
+
+    def locked() -> Applied:
+        raise OperationalError("INSERT", {}, sqlite3.OperationalError("database is locked"))
+
+    two.a_first = True
+    two.b = locked
+    athlete_id, answer = _update_one(admin_client, status=503)
+    assert answer["code"] == "exchange.import.stopped"
+    assert (answer["counts"]["updated"], answer["counts"]["errors"]) == (0, 1)
+    assert answer["done"] == {}
+    assert _written(athlete_id) == (None, None)
+    stored = _stored_files(settings.uploads_dir)
+    assert two.files["a"] not in stored and two.files["b"] not in stored

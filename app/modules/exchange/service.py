@@ -22,6 +22,7 @@ import hashlib
 import logging
 import secrets
 import time
+import traceback
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -1039,12 +1040,15 @@ class ExchangeService:
         blobs: Mapping[str, bytes],
         use_cols: set[str],
     ) -> str:
-        """One handler on an athlete that is there: in a savepoint of its own, so its
+        """One handler on an athlete: every handler except the athlete-creating one on a
+        new athlete (that one is ``_apply_row``'s own), so also the other handlers on an
+        athlete the row has just created. It runs in a savepoint of its own, so its
         writes are kept or given up whole. A handler that answers "error" gives up what
-        it wrote; one that raises too (logged by the exception's type: its text may quote
-        a value), and the row goes on with the next handler. The files it stored go with
-        its savepoint (``RowStorage``). A failure of the database or the session is not
-        the handler's: it goes on to ``_import_row`` as before."""
+        it wrote; one that raises too (logged by the exception's type and the frames of
+        its traceback, never its text: that may quote a value), and the row goes on with
+        the next handler. The files it stored go with its savepoint (``RowStorage``). A
+        failure of the database or the session is not the handler's: it goes on to
+        ``_import_row``, which stops the import."""
         try:
             with savepoint(self.session) as own:
                 result = h.apply(xc, athlete, data, blobs, use_cols)
@@ -1055,10 +1059,11 @@ class ExchangeService:
             raise
         except Exception as e:
             log.error(
-                "Exchange import: the fields %s of the row %s failed: %s",
+                "Exchange import: the fields %s of the row %s failed: %s\n%s",
                 h.key,
                 _row_id(entry),  # the id in the package: no name, no value
                 type(e).__name__,
+                "".join(traceback.format_tb(e.__traceback__)).rstrip(),
             )
             return "error"
 
