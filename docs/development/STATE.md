@@ -148,6 +148,8 @@ the code named; each task re-checks its own part before it starts.
 | Q7 | 2.6: the application calls itself «програма» (as the manual does). The owner's document says «застосунок» and «система». Which? | «програма» |
 | Q8 | 2.6: «головний адміністратор» (in the interface since #77) or «Суперадміністратор» (the owner's document, 4.1)? | «головний адміністратор»; decided again with the roles in stage 3 |
 | Q9 | 3.2: the application installed on a phone shows the program's icon with the club's name under it. Should it show the club's own logo instead? | The program's icon (one recognisable mark; a club logo as the installed icon needs a manifest per club and generated icon files: a separate task) |
+| Q10 | 12.3: the owner's document names the federation «AGP». The reference list has no such name; the closest is «AJP» (Abu Dhabi Jiu-Jitsu Pro). Is it AJP, or another organisation? | Examples use IBJJF and AJP; if AGP is another organisation, the club adds it under «Федерації» |
+| Q11 | Discipline names say «BJJ» (the owner's word); six older texts say «БЖЖ» («Пояси БЖЖ»). One name? | «BJJ» everywhere |
 
 ## Stages and tasks
 
@@ -179,7 +181,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 |---|---|---|---|---|---|---|
 | S2.audit | Audit of every screen in a browser at 1280, 820 and 390 px, both themes: sizes in use, contrast, keyboard, states, duplicates, wording | done | `design/ui-audit-2026-12.md` | 123 administrator pages, the coach's and the cabinet's pages measured | coordinator: read; its findings are the scope of the tasks below (ids in brackets) | — |
 | S2.spec-shell | Specification: top bar, user menu, search, club logo, application icon, home page, hints, «Мої налаштування» | done | `design/shell-and-home.md` (arrives with S2.0) | | coordinator: accepted, decisions in its section 9 | — |
-| S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | in progress | | | | split into tasks |
+| S2.spec-athletes | Specification: athlete list (3.5), athlete profile (12.1–12.3) | done | `design/athlete-list-and-profile.md` | | coordinator: accepted, decisions in its section 9 (questions Q10, Q11) | — |
 | S2.spec-settings | Specification: settings structure (16.1), functions per audience (16.2), change log (16.3) | in progress | | | | split into tasks |
 | S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | in development | `feat/shell-foundation` (local, worktree `scm-dev-shell0`) | | | independent review; rebase on the stage-1 merges; full suite; PR |
 | S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | planned | | | | after S2.0, in parallel with the others |
@@ -188,7 +190,13 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | planned | | | | after S2.0 |
 | S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted` | planned | | | | after S2.0 (same file); owns `app.css` |
 | S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | planned | | | | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
-| S2.L, S2.P… | Athlete list and filters, disciplines (3.5; audit R35); athlete profile: structure, documents and consents, federations (12.1–12.3; audit R121–R123) | waiting for S2.spec-athletes | | | | after S2.T1 |
+| S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | planned | | | | after S2.W and S2.T1 |
+| S2.AD | Disciplines and their variants (3.5) | planned | | | | after S2.AP0 and S2.B |
+| S2.AL | Athlete list: filters, chips, cards, selection for the export (3.5; audit R35) | planned | | | | after S2.AP0 and S2.B |
+| S2.AP1 | Profile structure: header, tabs, blocks with summaries (12.1; audit R121–R123) | planned | | | | after S2.AP0 |
+| S2.AP2 | Documents and consents (12.2) | planned | | | | after S2.AP0 |
+| S2.AP3 | Federations and sport level (12.3) | planned | | | | after S2.AP0 |
+| S2.AE | Manual chapters and pictures of the athlete pages | planned | | | | last of the athlete tasks |
 | S2.F | Forms and dialogs of the modules: one field size, required marks, the save bar above the phone navigation (M-2), the payment dialog as a real dialog (A15) | planned | | | | after S2.T1 and S2.T2 |
 | S2.S | Settings pages (16.x; audit R161, M-3: the permission matrix cannot be used on a phone) | waiting for S2.spec-settings | | | | after S2.T1 |
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
