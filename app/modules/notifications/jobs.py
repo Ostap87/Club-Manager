@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
 
 from app.core.changes.service import ChangeDecided, ChangeProposed
+from app.core.clock import club_today
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.events.bus import bus
@@ -84,7 +84,7 @@ def _on_result_added(evt: object) -> None:
             athlete_id=result.athlete_id,
             result_id=result.id,
             place=result.place,
-            event_date=result.event_date or date.today(),
+            event_date=result.event_date or club_today(session, result.club_id),
             event_name=result.event_name,
         )
 

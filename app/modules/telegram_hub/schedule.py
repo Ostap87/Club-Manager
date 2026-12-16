@@ -7,13 +7,11 @@ chat's setting allows: names, dates and places of competitions (``events``) and,
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete
@@ -32,13 +30,6 @@ def months_arg(arg: str) -> int:
     if value.isdigit() and 1 <= int(value) <= MAX_MONTHS:
         return int(value)
     return DEFAULT_MONTHS
-
-
-def local_today(now: datetime) -> date:
-    try:
-        return now.astimezone(ZoneInfo(get_settings().timezone)).date()
-    except Exception:
-        return now.date()
 
 
 def _on(session: Session, club_id: str, module: str) -> bool:

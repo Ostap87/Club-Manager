@@ -32,7 +32,7 @@ from sqlalchemy import String, cast, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.modules.registry import ModuleAccess
 from app.core.storage import Storage, current_storage, new_key, storage_settings
 from app.modules.mail import crypto, transport
@@ -83,10 +83,6 @@ def _permanent(e: MailError) -> bool:
 launcher: Callable[[Callable[[], None]], None] | None = None
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
-
-
-def utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 def _aware(dt: datetime | None) -> datetime | None:

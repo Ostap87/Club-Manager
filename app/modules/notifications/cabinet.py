@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from app.core.db import utcnow
 from app.core.models import ChangeRequest, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -526,7 +527,7 @@ def on_club_reply(
         or not message.from_staff
     ):
         return 0
-    today = date.today()
+    today = club_today(session, club_id)
     owners = owners_of(session, club_id, [message.athlete_id], today).get(message.athlete_id, [])
     when = (
         message.created_at if message.created_at.tzinfo else message.created_at.replace(tzinfo=UTC)
@@ -621,7 +622,7 @@ def on_announcement(
     news = session.get(CabinetAnnouncement, announcement_id)
     if news is None or news.club_id != club_id or news.deleted_at is not None:
         return 0
-    today = date.today()
+    today = club_today(session, club_id)
     candidates = list(
         dict.fromkeys(a.id for _link, a in session.execute(_live_links(session, club_id)).all())
     )
@@ -657,7 +658,7 @@ def on_change_decided(
     cr = session.get(ChangeRequest, change_id)
     if cr is None or cr.club_id != club_id or not cr.requested_by or not cr.entity_id:
         return 0
-    today = date.today()
+    today = club_today(session, club_id)
     found = owner(session, club_id, cr.requested_by, cr.entity_id, today)
     if found is None:
         return 0  # not filed from a cabinet, or the account no longer owns the athlete
@@ -731,7 +732,7 @@ def still_allowed(session: Session, d: Delivery, today: date | None = None) -> b
         return False
     if not cabinets_ready(session, d.club_id):
         return False
-    today = today or date.today()
+    today = today or club_today(session, d.club_id)
     kind = d.kind.removeprefix(PREFIX)
     found = owner(session, d.club_id, d.recipient_user_id, d.athlete_id, today)
     if found is None or not found.may_hear(kind, today):

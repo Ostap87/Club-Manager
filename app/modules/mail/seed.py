@@ -3,12 +3,13 @@ connects anywhere (sync off, no password), one message linked to a demo athlete.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.modules.athletes.models import Athlete
 from app.modules.mail.models import (
     BodyState,
@@ -148,7 +149,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
         return
     if db.scalar(select(Mailbox.id).where(Mailbox.club_id == ctx.club_id).limit(1)):
         return
-    now = datetime.now(UTC)
+    now = utcnow()
     mb = Mailbox(
         club_id=ctx.club_id,
         owner_user_id=owner,

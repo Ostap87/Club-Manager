@@ -7,7 +7,6 @@ Web requests never send anything: they only queue deliveries; the dispatch job s
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -232,7 +231,7 @@ def _rule_form(
         is_admin=svc.is_admin,
         cabinet_kinds=CABINET_KINDS,
         cabinets=cabinets_ready(svc.session, svc.ctx.club_id),
-        reach=cabinet_reach(svc.session, rule, date.today()) if rule is not None else None,
+        reach=cabinet_reach(svc.session, rule, svc.ctx.today()) if rule is not None else None,
     )
 
 

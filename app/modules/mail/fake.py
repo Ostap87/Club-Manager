@@ -13,10 +13,11 @@ from __future__ import annotations
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid, parsedate_to_datetime
 
+from app.core.db import utcnow
 from app.modules.mail import sync, transport
 from app.modules.mail.transport import (
     AuthFailed,
@@ -272,7 +273,7 @@ def make_raw(
     msg["Subject"] = subject
     msg["From"] = sender
     msg["To"] = to
-    msg["Date"] = format_datetime(when or datetime.now(UTC))
+    msg["Date"] = format_datetime(when or utcnow())
     msg["Message-ID"] = message_id or make_msgid(domain="example.org")
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
@@ -289,7 +290,7 @@ def make_raw(
 
 def demo_server() -> FakeServer:
     server = FakeServer()
-    now = datetime.now(UTC)
+    now = utcnow()
     server.add(
         "INBOX",
         make_raw(

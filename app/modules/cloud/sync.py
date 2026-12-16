@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.config import Settings
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.errors import ValidationFailed
 from app.core.ids import new_id
 from app.core.modules.registry import ModuleAccess
@@ -72,7 +72,6 @@ from app.modules.cloud.service import (
     read_tokens,
     spool_dir,
     store_tokens,
-    utcnow,
 )
 from app.modules.cloud.settings import CloudEnv
 
