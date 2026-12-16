@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | stage 1: T2.7 (third round of fixes), T2.4b (review); stage 2: S2.0 (development), the browser audit, the specification of the athlete list and profile. See both task tables |
+| Task in progress | stage 1: T2.8 (pictures), T2.3 (release 1.1.0); stage 2: S2.0 (CI), then S2.W, S2.T1 (with S2.STY0a), S2.B; S2.T2 and S2.C with a second AI. See both task tables |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
@@ -53,7 +53,7 @@ the code named; each task re-checks its own part before it starts.
 | 2.1 | Memberships for a number of trainings | done (#83) | Each membership has its own number of trainings and "used before"; what is used is counted from the attendance marks every time; state «Вичерпаний», over-limit visits shown, reminders "two left" / "used up" |
 | 2.2 | Freezing a membership | done (#86) | Freeze periods with dates extend the term, frozen days are not charged, history on the membership page, club switch `membership.freeze`, reminders by the end date with the frozen days |
 | 2.3 | Version and attendance | partial | The checkbox defect of 1.0.0 was fixed on `main` (`ace6445`, 14.12); no test names it; the version is still 1.0.0 (`pyproject.toml`) |
-| 2.4 | Club time zone | partial | Done (#82): club options with `core.timezone`, the club's clock (`app/core/clock.py`), the home page date and the notification jobs follow it. Missing (T2.4b): the other modules still call `date.today()` |
+| 2.4 | Club time zone | done | #82 (club options, `core.timezone`, the club's clock) and #96 (T2.4b: every module takes "today" from the club's clock, enforced by `tests/unit/test_clock_rule.py`) |
 | 2.5 | Reminders of a deleted club | done (#79) | A deleted or switched-off member club is silent in rules, destinations and cabinets; queued deliveries are cancelled before sending. Kept limit: see the log |
 | 2.6 | Terms and README | done (#80) | One set of terms enforced by `tests/unit/test_terms.py`, glossary in `docs/manual.md`; README brought up to date. Manual pictures with old words: T2.8 |
 
@@ -152,6 +152,7 @@ the code named; each task re-checks its own part before it starts.
 | Q11 | Discipline names say «BJJ» (the owner's word); six older texts say «БЖЖ» («Пояси БЖЖ»). One name? | «BJJ» everywhere |
 | Q12 | The style «Контрастний» uses the Roboto font, bundled like Inter (about 50–100 KB, loaded only in that style). Acceptable? | yes; Inter if not |
 | Q13 | Medical values recorded in the change log before stage 2 stay in the database and in backups (the log cannot be edited). Remove them with a one-time, reviewed migration in stage 3? | yes, in stage 3 with 9.2 |
+| Q14 | The styles specification (`design/ui-styles-spec.md`, section 8) has ten small choices: the band gradient of «Діловий» only to the right of the text, five colour corrections (M1–M4, B2), field edges at 3:1 in every style, an outline danger button and a dark phone bar in «Контрастний», the staff choice in «Мої налаштування», the club option as swatch cards, no structural «Мінімал» looks now, equal control heights, `classic` on sign-in pages of several clubs | the recommended defaults of section 8 |
 
 ## Stages and tasks
 
@@ -169,8 +170,8 @@ verdict, next action.
 | T2.5 | Reminders of a deleted or switched-off member club | done | #79, merged 15.12 as `9ed032d` | local: ruff, mypy, full suite, 19 e2e green. CI was still queued after 39 minutes: merged on the local checks (earlier than the one-hour rule; noted) | reviewer: accept after 5 fixes, all done | — |
 | T2.6 | One set of terms; README | done | #80, merged 15.12 as `636867c` | local: ruff, mypy, full suite, 19 e2e green; CI queued for an hour: merged on the local checks | reviewer (Ukrainian-language editor): accept after fixes, all done | pictures of the manual: T2.8 |
 | T2.4a | Club options (store, page «Параметри клубу»), option `core.timezone`, the club's clock | done | #82, merged 15.12 as `33feaa7` | local on the merged tree (identical tree hash): ruff, mypy, full suite, 20 e2e (with `test_club_options.py`) green; CI queued for more than an hour: merged on the local checks | reviewer: accept after 11 fixes, all done; coordinator looked at the page at 1280 and 390 px | T2.4b widens the hint of the option and removes the manual sentence about the server's clock |
-| T2.4b | Every module takes "today" from the club's clock; the tests no longer depend on the moment they run | in review | `feat/club-today` (local, worktree `scm-dev-clock`) | developer: 1229 targeted tests green, also with the club's day a day ahead of and behind the machine's | independent reviewer (time zones and dates) at work | fixes; rebase on T2.2 and T2.7; then the membership module's 20 call sites and its tests as a follow-up in the same branch family |
-| T2.7 | All savepoints through `app.core.db.savepoint`; events and after-commit work wait for the outermost commit; the exchange import is committed row by row | fixes, third round | `fix/savepoints` (local, worktree `scm-dev-savepoint`) | developer: 370 targeted tests green after the second round | reviewer: accept after fixes twice (second time: a retry of a stopped import could import a row twice: the parked package now remembers its stored rows) | last two changes (the helper takes the write lock at once; two simultaneous submits), re-check, full suite, PR. Recorded as separate tasks: a savepoint per exchange handler; files of a rejected proposal deleted before the commit; ordinary forms leaving a stored file when the transaction fails |
+| T2.4b | Every module takes "today" from the club's clock; the tests no longer depend on the moment they run | done | #96, merged 16.12 | developer: all of `tests/api` and `tests/unit` green at five moments (`SCM_TEST_NOW`); CI green | reviewer: two rounds, accept | — |
+| T2.7 | All savepoints through `app.core.db.savepoint`; events and after-commit work wait for the outermost commit; the exchange import is committed row by row | done | #93, merged 16.12 | developer: 124 targeted after the last fix; CI green | reviewer: four rounds, accept | — |
 | T2.8 | Retake the pictures of the manual changed by stage 1 (13 with old words after T2.6; memberships; «Параметри клубу») | planned | | | | once, after T2.2 and T2.4b, before the release |
 | T2.3 | Attendance checkbox; release | partial | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | release 1.1.0 (version, CHANGELOG, tag) when the stage is merged |
 
@@ -210,7 +211,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | planned | | | | after S2.T1 |
 | S2.Y | Cabinet and sign-in pages (M-8) | planned | | | | after S2.T1 and S2.C |
 | S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | planned | | | | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
-| S2.STY-spec | Specification of the four interface styles (`design/ui-styles.md`, decided by the owner 16.12): final names of the semantic tokens, place of the staff choice, swatches, the `business` band per page type | planned | | | | now; short, the brief gives the values |
+| S2.STY-spec | Specification of the four interface styles (`design/ui-styles.md`, decided by the owner 16.12): final names of the semantic tokens, place of the staff choice, swatches, the `business` band per page type | done | `design/ui-styles-spec.md` | | coordinator: accepted, decisions in its section 9 (question Q14) | — |
 | S2.STY0b | Styles, stage 0 in the module templates: raw white / black classes and hex colours onto tokens, no visible change; in groups of modules | planned | | | | after S2.T1 (with S2.STY0a), before S2.AP0, S2.F, S2.X |
 | S2.STY0c | Styles, stage 0 in the core templates (layout, home, sign-in, setup, admin) and the strict raw-colour check | planned | | | | after S2.A, S2.C, S2.D |
 | S2.STY1 | Styles, stage 1: club option «Стиль інтерфейсу», personal choice of staff, the cabinet always in the club's style, `data-style` on the first paint, `classic` only | planned | | | | after S2.STY0c and S2.A |
@@ -230,6 +231,12 @@ the stage starts.
 
 ## Log
 
+- 16.12.2026, 19:40: T2.7 (#93) and T2.4b (#96) merged; requirement 2.4 is done. The styles
+  specification is accepted (`design/ui-styles-spec.md`, question Q14). Follow-ups recorded:
+  a reminder send time between the last scan of the day and midnight (23:46–23:59) never
+  fires (older than T2.4b); a rule switched off for exactly one day catches that day up;
+  a savepoint per exchange handler; file removal after commit for the other forms (the
+  second AI's task C4); `ruff format` of main was red by a code block in a design file (#95).
 - 16.12.2026, 17:40: two colour pairs of the styles brief fixed before implementation, from
   the owner's contrast check: dark «Мінімал» primary button `#0066CC` (was `#0A84FF`, 3.65:1),
   light «Контрастний» success badge `#197A5B` (was `#1F8F6C`, 4.04:1).
