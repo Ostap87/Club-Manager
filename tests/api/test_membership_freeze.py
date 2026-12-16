@@ -1177,18 +1177,17 @@ def test_a_coach_who_may_only_propose_sends_change_requests(
     assert _get(admin_client, m)["frozen"] is False
 
 
-def test_a_request_from_before_the_periods_is_refused_with_the_reason(
-    admin_client: TestClient, db: Session, seed: Seed
-) -> None:
-    home = club(admin_client, "Дім")
-    m = _membership(admin_client, athlete(admin_client, "Давній", home), _plan(admin_client))
+def _old_request(
+    db: Session, seed: Seed, action: str, payload: dict[str, Any], entity_id: str | None = None
+) -> str:
+    """A change request as the version before the periods stored it: with the flag."""
     old = ChangeRequest(
         club_id=seed.club.id,
         entity_type="membership",
-        entity_id=m,
-        action="update",
-        payload={"frozen": True},
-        before={"frozen": False},
+        entity_id=entity_id,
+        action=action,
+        payload=payload,
+        before={"frozen": not payload["frozen"]} if entity_id else {},
         status="pending",
         requested_by=seed.coach.id,
         requested_by_name="Coach",
@@ -1196,13 +1195,109 @@ def test_a_request_from_before_the_periods_is_refused_with_the_reason(
     )
     db.add(old)
     db.commit()
-    r = admin_client.post(f"/api/v1/changes/{old.id}/approve", json={"note": ""})
+    return str(old.id)
+
+
+def test_a_request_from_before_the_periods_is_refused_with_the_reason(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    m = _membership(admin_client, athlete(admin_client, "Давній", home), _plan(admin_client))
+    old = _old_request(db, seed, "update", {"frozen": True}, m)
+    r = admin_client.post(f"/api/v1/changes/{old}/approve", json={"note": ""})
     assert r.status_code == 422 and "membership.error.freeze_old_request" in r.text
     assert _get(admin_client, m)["frozen"] is False
-    r = admin_client.post(
-        f"/api/v1/changes/{old.id}/reject", json={"note": "Заморозьте на сторінці"}
-    )
+    r = admin_client.post(f"/api/v1/changes/{old}/reject", json={"note": "Заморозьте на сторінці"})
     assert r.status_code == 200, r.text
+
+
+def test_new_memberships_proposed_before_the_periods_can_be_approved(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Every membership proposed by the version before carried ``frozen: false``."""
+    home = club(admin_client, "Дім")
+    plan = _plan(admin_client)
+
+    def proposed(last: str, frozen: bool, start: date = START, end: date = END) -> tuple[str, str]:
+        who = athlete(admin_client, last, home)
+        payload = {
+            "athlete_id": who,
+            "plan_id": plan,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "price": "900",
+            "note": None,
+            "frozen": frozen,
+        }
+        return who, _old_request(db, seed, "create", payload)
+
+    def approve(change_id: str, expect: int = 200) -> Any:
+        r = admin_client.post(f"/api/v1/changes/{change_id}/approve", json={"note": ""})
+        assert r.status_code == expect, r.text
+        return r
+
+    def issued(who: str) -> dict[str, Any] | None:
+        rows = admin_client.get(API, params={"tab": "all"}).json()
+        found = [x["id"] for x in rows if x["athlete_id"] == who]
+        return _get(admin_client, found[0]) if found else None
+
+    # Not frozen (all of them but a few): the membership is issued, without a freeze.
+    who, change = proposed("Звичайна", False)
+    approve(change)
+    got = issued(who)
+    assert got is not None and (got["status"], got["freezes"]) == ("active", [])
+    assert (got["start_date"], got["end_date"]) == ("2026-03-01", "2026-03-20")
+
+    # Asked for frozen: issued with a freeze without a last day from today, which is
+    # what the upgrade made of the flag on the memberships that existed.
+    who, change = proposed("Заморожена", True)
+    approve(change)
+    got = issued(who)
+    assert got is not None and (got["status"], got["frozen_until"]) == ("frozen", None)
+    assert [(f["start_date"], f["end_date"]) for f in got["freezes"]] == [("2026-03-10", None)]
+    # A term that is still to come: from its first day. A term that is over: no freeze.
+    who, change = proposed("Майбутня", True, d(15), d(14, 4))
+    approve(change)
+    got = issued(who)
+    assert got is not None and got["status"] == "active"
+    assert [(f["start_date"], f["state"]) for f in got["freezes"]] == [("2026-03-15", "planned")]
+    who, change = proposed("Минула", True, d(1, 2), d(28, 2))
+    approve(change)
+    got = issued(who)
+    assert got is not None and (got["status"], got["freezes"]) == ("expired", [])
+
+    # With freezing switched off a frozen one is refused and says why; nothing is made.
+    who, change = proposed("Вимкнено", True)
+    _switch(admin_client, False)
+    assert OFF["_"] in approve(change, expect=422).text
+    assert issued(who) is None
+    who_plain, plain = proposed("Вимкнено звичайна", False)
+    approve(plain)  # the flag set to "no" asks for no freeze: the switch does not matter
+    assert issued(who_plain) is not None
+    _switch(admin_client, True)
+    approve(change)
+    got = issued(who)
+    assert got is not None and got["status"] == "frozen"
+
+
+def test_an_old_request_to_unfreeze_ends_the_running_freeze(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    m = _membership(admin_client, athlete(admin_client, "Розморозити", home), _plan(admin_client))
+    _freeze(admin_client, m, d(5))  # what the upgrade made of the flag
+    change = _old_request(db, seed, "update", {"frozen": False, "note": "Повернувся"}, m)
+    r = admin_client.post(f"/api/v1/changes/{change}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    got = _get(admin_client, m)
+    assert (got["status"], got["frozen"], got["note"]) == ("active", False, "Повернувся")
+    assert _periods(admin_client, m) == [("2026-03-05", "2026-03-09")]  # yesterday the last day
+    # Nothing runs: the rest of the request is applied, the periods stay as they are.
+    change = _old_request(db, seed, "update", {"frozen": False, "note": "Ще раз"}, m)
+    r = admin_client.post(f"/api/v1/changes/{change}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    assert _get(admin_client, m)["note"] == "Ще раз"
+    assert _periods(admin_client, m) == [("2026-03-05", "2026-03-09")]
 
 
 # ---- the cabinet -------------------------------------------------------------------------------

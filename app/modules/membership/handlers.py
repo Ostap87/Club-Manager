@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -74,18 +74,44 @@ class MembershipChangeHandler(ChangeHandler):
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        if "frozen" in cr.payload:
-            # Asked for before freezes became periods with dates: there is no flag to
-            # set any more. The administrator rejects it and freezes on the page.
-            raise ValidationFailed({"_": "membership.error.freeze_old_request"})
+        """A request made before freezes became periods may still carry the old flag
+        ``frozen`` (every proposed new membership did: ``false``). What it meant is
+        kept as far as it can be:
+
+        * ``false`` on a new membership: nothing to do, the membership is created.
+        * ``false`` on an existing one ("unfreeze"): the freeze that runs today is
+          ended, as the button under a running period does (``FreezeService.finish``).
+        * ``true`` on a new membership: it gets a freeze without a last day from today
+          (or from its first day when that is later), which is what the upgrade made of
+          the flag; nothing when its term is already over. Refused while freezing is
+          off in the club.
+        * ``true`` on an existing one: refused with an explanation; the administrator
+          rejects the request and freezes on the membership's page, with dates.
+        """
+        payload = dict(cr.payload)
+        flag = payload.pop("frozen", None)
         svc = _service(session, ctx)
+        fsvc = FreezeService(session, ctx, svc.perms)
         existing = None
         if cr.action == "update":
             existing = self._membership(session, ctx, cr)
             if existing is None or existing.deleted_at is not None:
                 raise NotFound(f"Membership {cr.entity_id}")
-        data = svc.clean(dict(cr.payload), existing)
-        return svc.apply(data, existing).id
+            if flag:
+                raise ValidationFailed({"_": "membership.error.freeze_old_request"})
+        elif flag and not fsvc.enabled():
+            raise ValidationFailed({"_": freezes.OFF})
+        m = svc.apply(svc.clean(payload, existing), existing)
+        today = ctx.today()
+        if existing is None and flag:
+            first = max(today, m.start_date)
+            if first <= m.end_date:
+                fsvc.apply(m, {"start_date": first.isoformat()}, None)
+        elif existing is not None and flag is False:
+            running = next((f for f in freezes.live(m) if freezes.span(f).covers(today)), None)
+            if running is not None:
+                fsvc.finish(running, today - timedelta(days=1))
+        return m.id
 
     def url(self, cr: ChangeRequest) -> str | None:
         return f"/membership/{cr.entity_id}" if cr.entity_id else None
