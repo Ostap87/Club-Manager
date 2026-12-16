@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("sport.weights.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 
@@ -69,7 +69,7 @@
       <td>{{ w.age_group or "—" }}</td>
       <td>{{ _("athletes.attire." ~ w.attire) if w.attire else "—" }}</td>
       <td class="font-medium">{{ w.name }}</td>
-      <td class="text-right tabular-nums">{% if w.min_kg is not none and w.max_kg is not none %}{{ w.min_kg }}–{{ w.max_kg }}{% elif w.max_kg is not none %}≤ {{ w.max_kg }}{% elif w.min_kg is not none %}&gt; {{ w.min_kg }}{% else %}—{% endif %} {{ _("athletes.unit.kg") }}</td>
+      <td class="text-right tabular-nums">{% if w.min_kg is not none and w.max_kg is not none %}{{ w.min_kg|num }}–{{ w.max_kg|num }}{% elif w.max_kg is not none %}≤ {{ w.max_kg|num }}{% elif w.min_kg is not none %}&gt; {{ w.min_kg|num }}{% else %}—{% endif %} {{ _("athletes.unit.kg") }}</td>
       <td class="text-right">
         <form method="post" action="/admin/weight-categories/{{ w.id }}/delete" data-confirm="{{ _('sport.weights.delete_confirm') }}">
           {{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" title="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}<span class="sr-only">{{ _("common.delete") }}</span></button>

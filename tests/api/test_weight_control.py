@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from app.core.numbers import fmt_number
 from app.modules.competitions.weight import Limit, evaluate, fmt_kg, parse_limit, table_limit
 from tests.api.conftest_b import athlete, club, set_level
 from tests.conftest import Seed, club_day
@@ -87,6 +88,9 @@ def test_evaluate_and_format() -> None:
     assert evaluate("Light", None, D("70")) == ("no_limit", None)
     assert evaluate(" ", None, D("70")) == ("no_class", None)
     assert [fmt_kg(D(x)) for x in ("77.0", "76.5", "-1.8", "0")] == ["77", "76,5", "1,8", "0"]
+    shown = [fmt_number(x, signed=True) for x in (D("3.5"), -0.04, "88.15", None, "n/a")]
+    assert shown == ["+3,5", "0", "+88,2", "", "n/a"]
+    assert fmt_number(D("1536.0")) == "1536" and fmt_number(D("2.345"), 2) == "2,35"
 
 
 def _category(name: str, max_kg: str, **over: Any) -> SimpleNamespace:

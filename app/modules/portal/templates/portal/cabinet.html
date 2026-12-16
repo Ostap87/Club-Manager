@@ -32,7 +32,7 @@
       {% if athlete.emergency_name or emergency_phone %}
       <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt><dd class="mt-1">{{ [athlete.emergency_name, athlete.emergency_relationship, emergency_phone]|select|join(" · ") }}</dd></div>
       {% endif %}
-      {% if athlete.current_weight_kg %}<div><dt class="stat-label">{{ _("portal.field.weight") }}</dt><dd class="mt-1 tabular-nums">{{ athlete.current_weight_kg }} {{ _("portal.kg") }}</dd></div>{% endif %}
+      {% if athlete.current_weight_kg %}<div><dt class="stat-label">{{ _("portal.field.weight") }}</dt><dd class="mt-1 tabular-nums">{{ athlete.current_weight_kg|num }} {{ _("portal.kg") }}</dd></div>{% endif %}
     </dl>
     <p class="mt-5 text-xs text-ink-500 dark:text-ink-400">{{ _("portal.wrong_data") }}</p>
   </div>

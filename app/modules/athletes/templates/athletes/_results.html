@@ -69,7 +69,7 @@
         </td>
         {% if clubs %}<td class="whitespace-nowrap">{% if v.club %}<span class="inline-flex items-center gap-1.5 text-sm"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>{% endif %}
         <td><div class="flex flex-wrap gap-1">{% for c in v.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div></td>
-        {% if can_weight %}<td class="whitespace-nowrap text-right tabular-nums">{{ _("athletes.kg", value=v.a.current_weight_kg) if v.a.current_weight_kg is not none else "—" }}</td>{% endif %}
+        {% if can_weight %}<td class="whitespace-nowrap text-right tabular-nums">{{ _("athletes.kg", value=v.a.current_weight_kg|num) if v.a.current_weight_kg is not none else "—" }}</td>{% endif %}
         {% if can_contacts %}<td class="hidden whitespace-nowrap tabular-nums 2xl:table-cell">{% if v.phone %}<a href="tel:{{ v.a.phone }}" class="hover:underline">{{ v.phone }}</a>{% else %}—{% endif %}</td>{% endif %}
         <td>{{ status_badge(v.a.status) }}{% if v.a.deleted_at %} <span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}</td>
         <td class="w-0 text-right"><a class="btn-icon" href="/athletes/{{ v.id }}/progress" data-progress-open="/athletes/{{ v.id }}/progress" title="{{ _('athletes.progress.open_for', name=v.a.short_name) }}" aria-label="{{ _('athletes.progress.open_for', name=v.a.short_name) }}">{{ icon("chart", "size-4") }}</a></td>
@@ -99,7 +99,7 @@
         {% endif %}
         <div class="absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2 text-white">
           <span class="whitespace-nowrap text-sm font-medium tabular-nums drop-shadow">{{ ngettext("athletes.years", v.age) }}</span>
-          {% if can_weight and v.a.current_weight_kg is not none %}<span class="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold tabular-nums backdrop-blur">{{ _("athletes.kg", value=v.a.current_weight_kg) }}</span>{% endif %}
+          {% if can_weight and v.a.current_weight_kg is not none %}<span class="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold tabular-nums backdrop-blur">{{ _("athletes.kg", value=v.a.current_weight_kg|num) }}</span>{% endif %}
         </div>
       </div>
       <div class="space-y-2 p-3.5">

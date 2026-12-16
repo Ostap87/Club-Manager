@@ -64,8 +64,8 @@ def test_progress_page_dialog_and_profile(admin_client: TestClient) -> None:
     ):
         assert marker in html
     # Weight summary: first, last, change and range over all weigh-ins.
-    assert "72.5 кг" in html and "74.0 кг" in html and "+1.5 кг" in html
-    assert "70.0–74.0 кг" in html
+    assert "72,5 кг" in html and "74 кг" in html and "+1,5 кг" in html
+    assert "70–74 кг" in html
     # Rank ladder: blue belt 16 months after white; the achievement is listed.
     assert "+16 місяців" in html
     assert "Lviv Cup" in html
@@ -78,6 +78,16 @@ def test_progress_page_dialog_and_profile(admin_client: TestClient) -> None:
     profile = admin_client.get(f"/athletes/{a}").text
     assert 'id="progress"' in profile and 'id="progress-dialog"' in profile
     assert f'data-progress-open="/athletes/{a}/progress"' in profile
+    assert "+1,5 кг за 3 зважування" in profile  # a plural form, a decimal comma
+    r = admin_client.post(
+        f"/api/v1/athletes/{a}/weights", json={"measured_on": "2025-02-01", "weight_kg": "73"}
+    )
+    assert r.status_code == 201, r.text
+    r = admin_client.post(
+        f"/api/v1/athletes/{a}/weights", json={"measured_on": "2025-03-01", "weight_kg": "71.2"}
+    )
+    assert r.status_code == 201, r.text
+    assert "-1,3 кг за 5 зважувань" in admin_client.get(f"/athletes/{a}").text
 
     roster = admin_client.get("/athletes", params={"view": "table"}).text
     assert 'id="progress-dialog"' in roster
@@ -123,7 +133,7 @@ def test_coach_sees_only_permitted_blocks(
     html = coach_client.get(f"/athletes/{a}/progress").text
     assert 'data-progress-block="weight"' not in html
     assert 'data-progress-block="ranks"' not in html
-    assert "72.5 кг" not in html  # weigh-ins leave the timeline too
+    assert "72,5 кг" not in html  # weigh-ins leave the timeline too
     assert 'data-progress-block="achievements"' in html
 
     set_level(admin_client, seed, "athlete.core", "none")

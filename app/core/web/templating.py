@@ -34,6 +34,7 @@ from app.core.modules.registry import (
     TopbarItem,
     registry,
 )
+from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
@@ -66,6 +67,8 @@ def build_environment() -> Environment:
         lstrip_blocks=True,
     )
     env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
+    # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
+    env.filters["num"] = fmt_number
     env.globals["static"] = static_url
     return env
 

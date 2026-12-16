@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.core.numbers import fmt_number
+
 
 @dataclass(frozen=True)
 class ChartPoint:
@@ -54,7 +56,7 @@ def line_chart(
             round(px(dd), 1),
             round(py(v), 1),
             d.strftime("%d.%m.%Y"),
-            f"{v:g}".replace(".", ","),
+            fmt_number(v),
         )
         for (d, _), dd, v in zip(series, days, values, strict=True)
     ]

@@ -73,7 +73,7 @@
       {{ kv(_("athletes.field.status"), _("athletes.status." ~ a.status)) }}
       {{ kv(_("athletes.field.joined_date"), fmt_date(a.joined_date) if a.joined_date else "") }}
       {% if v.can_weight %}
-      {{ kv(_("athletes.field.current_weight"), _("athletes.kg", value=a.current_weight_kg) if a.current_weight_kg is not none else "") }}
+      {{ kv(_("athletes.field.current_weight"), _("athletes.kg", value=a.current_weight_kg|num) if a.current_weight_kg is not none else "") }}
       {{ kv(_("athletes.field.weight_class_target"), a.weight_class_target) }}
       {% endif %}
     </dl>

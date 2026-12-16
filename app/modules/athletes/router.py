@@ -22,6 +22,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import AuditLog, ChangeStatus
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.numbers import fmt_number
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import PREVIEW_ALL, Chip, ReportEngine, ReportState, to_csv
@@ -513,7 +514,7 @@ def _timeline(
             TimelineEntry(
                 w.measured_on,
                 "weight",
-                t.gettext("athletes.kg", value=w.weight_kg),
+                t.gettext("athletes.kg", value=fmt_number(w.weight_kg)),
                 w.note or "",
                 icon="scale",
                 color="sky",
