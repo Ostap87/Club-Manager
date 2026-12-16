@@ -167,8 +167,10 @@ def after_commit(session: Session, fn: Hook) -> None:
 
     Functions run in the order they were registered; one that raises is logged and does
     not stop the others or the caller. They must not use ``session`` (it is between
-    transactions); a subscriber opens a session of its own. Registered while the session
-    has no transaction open, the function belongs to its next one."""
+    transactions); a subscriber opens a session of its own. What such a function
+    registers on ``session`` itself, for the commit or for the rollback, is dropped and
+    never called. Registered while the session has no transaction open, the function
+    belongs to its next one."""
     session.info.setdefault(_HOOKS, []).append((_COMMIT, fn))
 
 
@@ -207,6 +209,9 @@ def _session_committed(session: Session) -> None:
         return
     session.info.pop(_MARKS, None)
     _run(session.info.pop(_HOOKS, []), _COMMIT)
+    # What a function registered meanwhile belongs to no transaction: this one is
+    # committed, and its end, which comes next, must not take it for a rollback.
+    session.info.pop(_HOOKS, None)
 
 
 def _transaction_ended(session: Session, transaction: SessionTransaction) -> None:

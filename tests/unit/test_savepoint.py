@@ -317,6 +317,25 @@ def test_registered_before_a_transaction_it_belongs_to_the_next_one(
         assert calls.seen == [("told", ["a"])]
 
 
+def test_what_an_after_commit_function_registers_is_dropped(session: Session, calls: Calls) -> None:
+    """The transaction is committed: nothing is left to roll back, and nothing more to
+    commit. A function that registers another one on the same session gets neither."""
+
+    def careless() -> None:
+        after_rollback(session, calls("undo, although it was committed"))
+        after_commit(session, calls("late"))
+
+    session.add(Note(text="a"))
+    after_commit(session, careless)
+    after_commit(session, calls("told"))
+    session.commit()
+    assert calls.names == ["told"]
+    session.add(Note(text="b"))
+    session.commit()
+    session.rollback()
+    assert calls.names == ["told"]  # not at the next commit or rollback either
+
+
 def test_a_function_that_fails_is_logged_and_stops_nothing(
     db: Database,
     session: Session,
