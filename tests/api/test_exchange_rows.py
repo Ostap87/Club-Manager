@@ -207,7 +207,7 @@ def test_a_proposed_row_keeps_its_proposal_and_the_administrator_is_told(
     data = _export(
         admin_client, [aid], columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.execute(Athlete.__table__.update().values(deleted_at=core_db.utcnow()))  # gone locally
     db.commit()
     set_level(admin_client, seed, "exchange", "write")
     set_level(admin_client, seed, "athlete.core", "propose")
@@ -237,7 +237,7 @@ def test_the_notices_of_proposed_rows_do_not_depend_on_a_row_that_fails(
     data = _export(
         admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.execute(Athlete.__table__.update().values(deleted_at=core_db.utcnow()))  # gone locally
     db.commit()
     set_level(admin_client, seed, "exchange", "write")
     set_level(admin_client, seed, "athlete.core", "propose")
@@ -319,7 +319,7 @@ def test_somebody_else_gets_to_write_during_a_long_import(
     data = _export(
         admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.execute(Athlete.__table__.update().values(deleted_at=core_db.utcnow()))  # gone locally
     db.commit()
     prev = _preview(admin_client, data, "")
     path = str(get_db().engine.url.database)
@@ -623,7 +623,7 @@ def test_a_stopped_import_of_proposals_does_not_propose_twice(
     data = _export(
         admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.execute(Athlete.__table__.update().values(deleted_at=core_db.utcnow()))  # gone locally
     db.commit()
     set_level(admin_client, seed, "exchange", "write")
     set_level(admin_client, seed, "athlete.core", "propose")
@@ -925,7 +925,7 @@ def test_a_double_click_on_the_page_proposes_each_row_once(
     data = _export(
         admin_client, ids, columns=["full_name", "birth_date"], files=[], passphrase=None
     )
-    db.execute(Athlete.__table__.update().values(deleted_at=func.now()))  # gone locally
+    db.execute(Athlete.__table__.update().values(deleted_at=core_db.utcnow()))  # gone locally
     db.commit()
     set_level(admin_client, seed, "exchange", "write")
     set_level(admin_client, seed, "athlete.core", "propose")

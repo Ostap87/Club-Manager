@@ -53,9 +53,9 @@ from tests.api.test_lessons import _lesson
 from tests.api.test_notifications import _deliveries, _now, _rule, _set_birthday
 from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.api.test_shop_import import _png
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 
 
 @contextmanager
