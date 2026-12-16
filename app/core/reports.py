@@ -119,6 +119,12 @@ class RunContext:
     t: Translator
     today: date
     data: dict[str, Any] = field(default_factory=dict)
+    # The actor's permissions, for filters whose matching depends on a right beyond the
+    # filter's own resource (e.g. the athletes ``q`` matches contacts for their readers).
+    perms: PermissionService | None = None
+
+    def can_read(self, resource: str) -> bool:
+        return self.perms is not None and self.perms.can_read(resource)
 
 
 @dataclass
@@ -335,7 +341,7 @@ class ReportEngine:
     ) -> ReportResult:
         """``restrict`` narrows the dataset's own (already tenant- and visibility-scoped)
         query further, e.g. to a hand-picked selection of rows."""
-        rc = RunContext(self.session, self.ctx, self.t, self.today)
+        rc = RunContext(self.session, self.ctx, self.t, self.today, perms=self.perms)
         stmt = ds.spec.query(self.session, self.ctx)
         if restrict is not None:
             stmt = restrict(stmt)

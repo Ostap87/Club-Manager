@@ -142,7 +142,7 @@ FILTERS = [
         "athletes.filter.search",
         "text",
         CORE,
-        lambda s, v, rc: s.where(queries.search(v)),
+        lambda s, v, rc: s.where(queries.search(v, contacts=rc.can_read(CONTACTS))),
         None,
         G_PROFILE,
         order=1,

@@ -457,7 +457,7 @@ class ExchangeService:
             raise ValidationFailed(errors)
 
         col_keys = {c.key for c in cols}
-        rc = RunContext(self.session, self.ctx, self.t, self.today)
+        rc = RunContext(self.session, self.ctx, self.t, self.today, perms=self.perms)
         for prep in self.share._prepares():
             rc.data.update(prep(self.session, self.ctx, athletes))
         xc = self.xc()

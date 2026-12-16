@@ -227,7 +227,7 @@ class ShareService:
         by_key = {c.key: c for c in self.all_columns()}
         cols = sorted((by_key[k] for k in share.field_keys if k in by_key), key=lambda c: c.order)
         athletes = self.athletes_of(share)
-        rc = RunContext(self.session, self.ctx, self.t, self.today)
+        rc = RunContext(self.session, self.ctx, self.t, self.today, perms=self.perms)
         for prep in self._prepares():
             rc.data.update(prep(self.session, self.ctx, athletes))
         return ShareTable(share, cols, [(a, [c.value(a, rc) for c in cols]) for a in athletes])
