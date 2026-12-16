@@ -7,9 +7,11 @@
    role) and the panel #user-menu [data-user-menu]. The panel holds the links of the
    context variable ``user_menu`` (app/core/usermenu.py) as [data-user-menu-item], the
    theme control (three [data-theme-choice] segments, the saved choice is
-   ``theme_pref``), help on this page (a phone only), the manual, the entry that installs
-   the program, and the sign-out form. static/js/menu.js opens and closes it and handles
-   the keyboard; static/js/theme.js applies the theme.
+   ``theme_pref``; one element of it keeps data-theme-toggle, the hook that switches
+   between light and dark on every page with a theme control), help on this page (a
+   phone only), the manual, the entry that installs the program, and the sign-out form.
+   static/js/menu.js opens and closes it and handles the keyboard; static/js/theme.js
+   applies the theme.
 
    Until task A it draws nothing: the user block at the bottom of the sidebar is in use. #}
 {% macro user_menu() -%}

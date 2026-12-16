@@ -661,7 +661,7 @@ Removed: `help.auto_off`, `help.auto_on`, `help.reset`, `auth.email.title`.
 | `dashboard.tour.user_coach.text` | Тут ваш профіль, особисті налаштування з паролем і безпекою, тема, довідка й вихід. | dashboard, coach |
 | `dashboard.tour.start.text` (changed) | За хвилину покажемо, де що лежить. Огляд можна пропустити й запустити знову кнопкою «?» вгорі. | dashboard |
 | `dashboard.tour.start_coach.text` (changed) | За хвилину покажемо, де що лежить. Ви бачите ті розділи, до яких адміністратор дав вам доступ. Огляд можна пропустити й запустити знову кнопкою «?» вгорі. | dashboard |
-| `dashboard.tour.search.text` (changed) | Знайдіть спортсмена, клуб, тренера чи розділ довідки з будь-якої сторінки: натисніть тут або Ctrl+K і почніть писати. | dashboard |
+| `dashboard.tour.search.text` (changed by task B, not by T2.0: the text is true only once the search covers these) | Знайдіть спортсмена, клуб, тренера чи розділ довідки з будь-якої сторінки: натисніть тут або Ctrl+K і почніть писати. | dashboard |
 | `dashboard.tour.help.title` (changed) | Допомога завжди поруч | dashboard |
 | `dashboard.tour.help.text` (changed) | Кнопка «?» запустить огляд сторінки, на якій ви зараз, і відкриє розділ довідки про неї. | dashboard |
 | `messages.home.announce` | Написати оголошення | messages |
@@ -817,7 +817,7 @@ Reused unchanged:
 One small preparatory task, then four tasks that share no file, then documentation.
 
 **T2.0 Foundation** (first; main stays unchanged for the user)
-- `locale/uk.json` and the module locale files: every key of section 4 (new, changed), and the removed keys once their last user is gone. After T2.0 nobody else edits locale files; a correction goes through the coordinator.
+- `locale/uk.json` and the module locale files: every key of section 4 (new, changed), and the removed keys once their last user is gone. After T2.0 nobody else edits locale files; a correction goes through the coordinator. The one exception is `dashboard.tour.search.text`, which task B changes (see B).
 - `core/partials/_icons.html`: `chevron-down`, `monitor`, `sliders`.
 - `static/src/app.css`: `@import` of `shell.css`, `search.css`, `brand.css`, `home.css` (created empty); the corrections of section 3 (`.btn-sm`, `.nav-link`, `.nav-pin`, `.avatar`, `scroll-padding-top`).
   - If the Tailwind build refuses partial imports, use four marked sections at the end of `app.css` instead, merged in the order below.
@@ -837,35 +837,41 @@ One small preparatory task, then four tasks that share no file, then documentati
   - the avatar contribution from `app/modules/profiles/avatar.py`;
   - `place="user"` on `nav.me`.
 - `docs/manual.md`: the glossary rows.
+- Empty routers `app/core/web/account.py`, `search.py`, `branding.py`, included in `app/main.py`, so that A, B and C add routes to their own file and none edits `main.py`.
+- Tests, owned by the coordinator like the locale files (no task edits them; a correction goes through the coordinator):
+  - `tests/unit/test_shell_contract.py`: the names of the contract table below, the shared files, the sizes of section 3;
+  - `tests/api/test_shell_smoke.py`: only what no task changes: every kind of page renders with the context keys of the shell, a page with a theme control carries `data-theme-toggle`, the three routers are mounted.
+- `tests/api/test_shell_start_{a,b,c,d}.py`: where each task starts (today's layout, the neutral stubs). Each belongs to the task of its letter, which replaces it with its own tests.
 
 **A. Top bar, user menu, theme, «Мої налаштування», help dialog**
 - Owns:
   - `core/layout.html`, `core/partials/_user_menu.html`, `core/partials/_help.html`;
   - `core/account_settings.html` (new), `core/password.html`, `core/account_2fa.html`;
-  - `app/core/usermenu.py`, `app/core/personal.py`, `app/core/web/account.py` (new);
+  - `app/core/usermenu.py`, `app/core/personal.py`, `app/core/web/account.py` (the empty router of T2.0);
   - `app/core/web/templating.py` after T2.0 (`settings_gear` removed, `build_nav` skips `place="user"`);
   - `static/js/theme.js`, `theme-init.js`, `menu.js`; `static/src/shell.css`;
   - `app/modules/profiles/avatar.py`; `app/modules/dashboard/tours.py`.
-- Tests: `tests/api/test_admin.py` (gear), `test_help.py`, `e2e/test_help.py`, `e2e/test_phone.py`, the install lines of `test_pwa.py`; new tests for the menu and the settings page.
+- Tests: `tests/api/test_admin.py` (gear), `test_help.py`, `e2e/test_help.py`, `e2e/test_phone.py`, `e2e/test_storage_cloud.py` (it clicks `[data-theme-toggle]`: the hook stays, see the contract table), the install lines of `test_pwa.py`, `tests/api/test_shell_start_a.py`; new tests for the menu and the settings page.
 - Needs: `club_mark`, `app_mark` (C); `search_trigger`, `search_dialog` (B); `hint` and `hints.set_enabled` (D). The stubs are enough to build and test.
 
 **B. Search with its extension point**
 - Owns:
-  - `app/core/search.py`, `app/core/web/search.py` (new), `core/partials/_search.html`, `core/_search_results.html`;
+  - `app/core/search.py`, `app/core/web/search.py` (the empty router of T2.0), `core/partials/_search.html`, `core/_search_results.html`;
   - `static/js/search.js`, `static/src/search.css`;
   - `app/modules/{athletes,groups,profiles,competitions}/search.py`;
   - the removal of `athletes/quick.py`, its three templates and its `on_startup` line in `athletes/__init__.py`;
-  - the name-only matching (F1) in `athletes/queries.py` and `service.py`.
-- Tests: `tests/api/test_quick_search.py` becomes `test_search.py`; the search lines of `e2e/test_smoke.py`.
+  - the name-only matching (F1) in `athletes/queries.py` and `service.py`;
+  - one text in `app/modules/dashboard/locale/uk.json`: `dashboard.tour.search.text` gets its text of section 4 together with the search that makes it true (T2.0 keeps the old text; the only locale edit outside T2.0).
+- Tests: `tests/api/test_quick_search.py` becomes `test_search.py`; the search lines of `e2e/test_smoke.py`; `tests/api/test_shell_start_b.py`.
 - Needs: the `hint` macro (D) for S1; nothing else.
 
 **C. Club logo, standard mark, application icon**
 - Owns:
-  - `app/core/branding.py`, `app/core/web/branding.py` (new), `app/core/storage/images.py` (`logo()`);
+  - `app/core/branding.py`, `app/core/web/branding.py` (the empty router of T2.0), `app/core/storage/images.py` (`logo()`);
   - `core/partials/_brand.html`, `core/admin/options.html`, `core/admin/_logo.html` (new), `core/login.html` and other core templates with the program's mark;
   - `scripts/make_icons.py`, `static/img/*`, `app/core/web/pwa.py`, `static/src/brand.css`;
   - one line in `clubinfo/templates/clubinfo/form.html`.
-- Tests: new `tests/api/test_branding.py`, image unit tests, the icon lines of `test_pwa.py`.
+- Tests: new `tests/api/test_branding.py`, image unit tests, the icon lines of `test_pwa.py`, `tests/api/test_shell_start_c.py`.
 - Needs: the `hint` macro (D) for S2.
 
 **D. Home page grid and hints**
@@ -875,7 +881,7 @@ One small preparatory task, then four tasks that share no file, then documentati
   - the block templates `app/modules/*/templates/*/_widget*.html`;
   - `app/modules/messages/__init__.py` (the new action);
   - `app/modules/profiles/__init__.py` (removing `home.header`), `profiles/_home_header.html` and its context function.
-- Tests: `tests/api/test_home_today.py`; new tests for the grid, the facts rule, hints and the hint-key check.
+- Tests: `tests/api/test_home_today.py`, `tests/api/test_shell_start_d.py`; new tests for the grid, the facts rule, hints and the hint-key check.
 - Needs: A's settings page to show the switch (A calls `hints.set_enabled`).
 
 **E. Documentation and sweep** (last)
@@ -897,6 +903,7 @@ One small preparatory task, then four tasks that share no file, then documentati
 | `SEARCH_EXTENSION_POINT = "search.entity"`, `SearchEntity`, `SearchPage`, `SearchRow` | B | modules |
 | `NavItem.place`, `HomeAction.caption_key`, `HomeAction.count` | T2.0 | A, D |
 | `data-*` hooks: `data-topbar-row`, `data-user-menu-open`, `data-user-menu`, `data-user-menu-item`, `data-theme-choice`, `data-quick-search-open`, `data-search-scope`, `data-quick-item`, `data-club-mark`, `data-home-actions`, `data-tile`, `data-hint`, `data-hint-pop` | as above | tests, tours |
+| `data-theme-toggle`: every page that has a theme control (the layout of the staff and of the cabinet, the sign-in and setup pages) carries one element with it, wherever the control lives (today the sidebar, after task A the user menu); a click on it, also one made by a script, switches the page between light and dark at once (`static/js/theme.js`) | A | `e2e/test_storage_cloud.py`, `tests/api/test_shell_smoke.py` |
 
 **Order of merging:** T2.0 → A, B, C, D in any order (each rebased on main; they own different files) → E.
 - If they are reviewed one after another, take A first: the other three are easier to check in the final bar.
