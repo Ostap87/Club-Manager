@@ -160,3 +160,87 @@ The athlete pages share a few pieces a module reuses rather than draws again:
 - **Statuses:** `status_badge(tone, text, icon)` in `athletes/_status.html`, tones
   `success`, `warning`, `danger`, `accent`, `muted`. The status is said in words, never by
   colour alone.
+
+## Page behaviour (for template authors)
+
+Every page loads `core/base.html` and `static/js/app.js`, so these rules hold on every
+page without any code in the template. The styles are in `static/src/behaviour.css`.
+
+### A form is sent once
+
+- A POST form (ordinary or HTMX) disables its submit buttons, with `aria-busy="true"`,
+  from the click until the answer comes. A second click, or Enter in a field, sends
+  nothing. This is what stops two quick clicks from creating two records.
+- GET forms (filters, search) are never blocked.
+- The submitter is disabled a moment after the click, so its `name` / `value`, a
+  `formaction` and the CSRF token are sent as usual.
+- The buttons come back:
+  - HTMX: when the request ends in any way (answer, error, no connection, timeout);
+  - an ordinary form: with the next page; when the browser stays on the page (a file
+    download, the back button) on `pageshow`, or after 15 seconds at the latest.
+- A form whose answer opens elsewhere (`target="_blank"`) is not blocked.
+- **Opt out** with `data-allow-resubmit` on the form, the button or a parent of them.
+  Use it for a form that may be sent again at once on purpose; a form that answers with
+  a file download is a good candidate.
+- Buttons the page renders `disabled` stay as they are.
+
+### Loading
+
+- An HTMX request that takes longer than 300 ms shows a thin bar at the top of the
+  page (`<div data-page-progress>`); so does a POST form that waits for its next page.
+- Its target carries `aria-busy="true"` while it loads.
+- With `prefers-reduced-motion` the bar stands still.
+
+### Form errors
+
+- Put the error summary above a form that came back with errors:
+
+  ```html+jinja
+  {% from "core/partials/_form.html" import error_summary with context %}
+  {{ error_summary(errors, {"last_name": _("athletes.field.last_name")}) }}
+  ```
+
+  - `errors`: field -> i18n key (as the services return it), or a list of keys;
+  - `labels`: field -> its label, shown as «Label: message»;
+  - each field links to `#f-<field>` (the ids of the `input` macro); `ids` maps a field
+    to another id; the keys `_` and `form` (the form as a whole) link nowhere;
+  - a list of keys links to `target`, when given.
+- Password forms use `password_errors(errors)` of `core/partials/_password.html`: every
+  message links to the new password field.
+- The summary is `role="alert"`. When a page (or an HTMX answer) comes with it, the
+  focus goes to it; without a summary, to the first field with `aria-invalid="true"`.
+  A field in a hidden tab opens its tab first. A link of the summary focuses its field.
+- Mark every invalid field with `aria-invalid="true"` and `aria-describedby` (the
+  `input` macro does it).
+
+### No connection
+
+- When an HTMX request cannot reach the server, the toast «Немає зв'язку із сервером.»
+  appears.
+- The control whose change started the request (a switch, a select, a pill) goes back to
+  its previous value. Its previous value is the one the page rendered or the last request
+  that succeeded.
+- A form sent with its button keeps what was typed, so it can be sent again.
+
+### Confirm dialog
+
+- `data-confirm="question"` on a form (or `hx-confirm`) opens the dialog of
+  `core/base.html`.
+- It is named by its title and question (`aria-labelledby`, `aria-describedby`), and the
+  focus starts on «Скасувати»: Enter never confirms by itself.
+- Name the action on the trigger (the form, its button or the `hx-confirm` element):
+  - `data-confirm-label`: the button, a verb that says what happens: «Видалити»,
+    «Перемістити у видалені» (a soft delete), «Вийти», «Скасувати запрошення»;
+  - `data-confirm-title`: the title, when the question alone does not say enough.
+- Without them the dialog says «Підтвердіть дію» / «Підтвердити».
+- Do not call the browser's `confirm()`: the dialog would ask a second time.
+
+### Tabs
+
+- Every `role="tablist"` works by keyboard (the WAI-ARIA tabs pattern):
+  - only the selected tab is a Tab stop;
+  - Left / Right move to the previous / next tab and select it, around the ends;
+  - Home / End go to the first / last tab;
+  - with `aria-orientation="vertical"`, Up / Down instead of Left / Right.
+- Tabs with `data-tabs` / `data-tab` / `data-tab-panel` also show their panel and
+  remember the choice, as with a click.
