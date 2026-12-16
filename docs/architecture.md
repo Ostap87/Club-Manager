@@ -209,10 +209,13 @@ written to the audit log and, when invalid, to the server log.
   notification queue and cabinet links use it too, and `tests/unit/test_architecture.py`
   refuses a `begin_nested()` anywhere else): on SQLite a plain `begin_nested()` that is
   the first write of its transaction is committed for good when it is released, so the
-  caller's rollback no longer undoes it. The same test refuses the other spellings
-  (`begin(nested=True)`, `begin(True)`, a `SAVEPOINT` statement written out) and a
-  listener of the session's own `after_commit` / `after_rollback` events: see "After
-  the commit" below.
+  caller's rollback no longer undoes it. The helper begins the transaction itself, with
+  the write lock (`BEGIN IMMEDIATE`): a block that read and then wrote would fail at
+  once with "database is locked" if somebody else committed in between, so it waits
+  its turn at its start instead (for `busy_timeout` at most). The same test refuses the
+  other spellings (`begin(nested=True)`, `begin(True)`, a `SAVEPOINT` statement written
+  out) and a listener of the session's own `after_commit` / `after_rollback` events:
+  see "After the commit" below.
 - **Cache.** The values of a club are kept in the process for 30 seconds
   (`CACHE_SECONDS`), read with one query per club, so an option costs no query on most
   requests. A change drops the club's entry when its transaction ends; until then the

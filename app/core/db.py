@@ -120,6 +120,13 @@ def get_db() -> Database:
     return _db
 
 
+def _begin(dialect: str) -> str | None:
+    """The statement ``savepoint`` begins a transaction with on this database, when none
+    is open; ``None`` where the driver begins one by itself (PostgreSQL: a transaction
+    is open from the first statement, and a savepoint inside it is what it should be)."""
+    return "BEGIN IMMEDIATE" if dialect == "sqlite" else None
+
+
 @contextmanager
 def savepoint(session: Session) -> Iterator[SessionTransaction]:
     """``session.begin_nested()`` that keeps its promise on SQLite too. The only way to
@@ -131,15 +138,25 @@ def savepoint(session: Session) -> Iterator[SessionTransaction]:
     transaction is begun first, and the caller's commit or rollback decides, as on
     PostgreSQL.
 
+    It is begun with the write lock (``BEGIN IMMEDIATE``). In WAL mode a transaction
+    that has read and then writes fails at once with "database is locked" when another
+    connection committed in between (its snapshot is stale; ``busy_timeout`` does not
+    wait for that). A savepoint is opened in order to write, so the block takes the
+    write lock at its start and waits its turn there, for ``busy_timeout`` at most: when
+    the lock does not come, the error is raised before any of the block's code has run.
+    Inside a transaction that is open already (the caller has written: the driver began
+    it, and it holds the lock) nothing is begun: the savepoint joins it.
+
     Leaving the block keeps what it wrote (inside the caller's transaction); an
     exception inside rolls back to the savepoint only and goes on to the caller. The
     block gets the savepoint itself, to give its writes up without an exception:
     ``nested.rollback()``, then leave the block as usual."""
     connection = session.connection()
-    if connection.dialect.name == "sqlite":
+    begin = _begin(connection.dialect.name)
+    if begin is not None:
         raw = connection.connection.dbapi_connection
         if raw is not None and not raw.in_transaction:
-            connection.exec_driver_sql("BEGIN")
+            connection.exec_driver_sql(begin)
     with session.begin_nested() as nested:
         yield nested
 

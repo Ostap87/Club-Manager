@@ -11,15 +11,19 @@ has only read, as a request has, and looks at the database through another conne
 from __future__ import annotations
 
 import logging
+import sqlite3
+import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
-from sqlalchemy import String, func, select
-from sqlalchemy.exc import IntegrityError, PendingRollbackError
+from sqlalchemy import String, event, func, select
+from sqlalchemy.exc import IntegrityError, OperationalError, PendingRollbackError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-from app.core.db import Database, after_commit, after_rollback, savepoint
+from app.core.db import Database, _begin, after_commit, after_rollback, savepoint
 
 
 class _Base(DeclarativeBase):  # not the application's: its tables are checked elsewhere
@@ -148,14 +152,128 @@ def test_a_savepoint_inside_a_savepoint(db: Database, session: Session) -> None:
 def test_after_a_write_of_the_caller_it_is_a_plain_savepoint(
     db: Database, session: Session
 ) -> None:
-    """The transaction is already open: nothing is begun twice."""
+    """The transaction is already open (the driver began it for the write, and it holds
+    the write lock): nothing is begun twice, the savepoint joins it."""
     session.add(Note(text="before"))
     session.flush()
+    sent = _statements(db)
     with savepoint(session):
         session.add(Note(text="inside"))
+    assert sent[0].startswith("SAVEPOINT") and not [s for s in sent if s.startswith("BEGIN")]
     assert _stored(db) == []
     session.commit()
     assert _stored(db) == ["before", "inside"]
+
+
+# ---- the write lock: taken when the block begins --------------------------------------------
+
+
+def _statements(db: Database) -> list[str]:
+    """What the engine sends to the database from now on (the driver's own, implicit
+    ``BEGIN`` before a write is not among it)."""
+    sent: list[str] = []
+
+    def note(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        sent.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", note)
+    return sent
+
+
+@pytest.fixture
+def other(db: Database) -> Iterator[sqlite3.Connection]:
+    """Somebody else: a connection of its own that does not wait for a lock."""
+    assert db.engine.url.database
+    connection = sqlite3.connect(
+        db.engine.url.database, timeout=0, isolation_level=None, check_same_thread=False
+    )
+    yield connection
+    connection.close()
+
+
+def test_the_statement_that_begins_is_chosen_by_the_database() -> None:
+    assert _begin("sqlite") == "BEGIN IMMEDIATE"
+    # Elsewhere the transaction is open from the first statement: nothing is sent.
+    assert _begin("postgresql") is None and _begin("mysql") is None
+
+
+def test_the_first_block_of_a_transaction_begins_it_with_the_write_lock(
+    db: Database, session: Session
+) -> None:
+    sent = _statements(db)
+    with savepoint(session):
+        session.add(Note(text="a"))
+    with savepoint(session):  # the transaction is open now
+        session.add(Note(text="b"))
+    assert [s for s in sent if s.startswith("BEGIN")] == ["BEGIN IMMEDIATE"]
+    assert sent[0] == "BEGIN IMMEDIATE"
+
+
+def test_a_block_that_reads_and_then_writes_is_not_overtaken(
+    db: Database, session: Session, other: sqlite3.Connection
+) -> None:
+    """In WAL mode a transaction that has read cannot write any more once somebody else
+    has committed: "database is locked", at once, whatever the busy timeout. The block
+    holds the write lock from its start, so the other one waits its turn instead."""
+    with savepoint(session):
+        assert _mine(session) == []  # the block reads...
+        try:
+            other.execute("INSERT INTO note (text) VALUES ('theirs')")  # ...somebody writes
+            overtaken = True
+        except sqlite3.OperationalError:
+            overtaken = False  # not now: the block has the lock
+        session.add(Note(text="mine"))  # ...and the block writes
+        session.flush()
+    session.commit()
+    assert not overtaken
+    other.execute("INSERT INTO note (text) VALUES ('theirs')")  # its turn
+    assert _stored(db) == ["mine", "theirs"]
+
+
+def test_a_block_waits_its_turn_for_the_write_lock(
+    db: Database, session: Session, other: sqlite3.Connection
+) -> None:
+    """Somebody else is writing when the block begins: it waits (the busy timeout of the
+    application is 5 seconds) and then does its work, seeing what the other one wrote."""
+    other.execute("BEGIN IMMEDIATE")
+    other.execute("INSERT INTO note (text) VALUES ('theirs')")
+    committing = threading.Event()
+
+    def commit_soon() -> None:
+        time.sleep(0.2)
+        committing.set()
+        other.execute("COMMIT")
+
+    writer = threading.Thread(target=commit_soon)
+    writer.start()
+    try:
+        with savepoint(session):
+            assert committing.is_set()  # not before the other one was through
+            assert _mine(session) == ["theirs"]
+            session.add(Note(text="mine"))
+        session.commit()
+    finally:
+        writer.join()
+    assert _stored(db) == ["mine", "theirs"]
+
+
+def test_a_block_that_does_not_get_the_lock_fails_before_it_starts(
+    db: Database, session: Session, other: sqlite3.Connection
+) -> None:
+    """The lock is held for longer than the block may wait: the error comes from the
+    start of the block. None of its code has run, so there is nothing half done."""
+    session.connection().exec_driver_sql("PRAGMA busy_timeout=100")
+    other.execute("BEGIN IMMEDIATE")
+    ran = []
+    with pytest.raises(OperationalError, match="database is locked"), savepoint(session):
+        ran.append("the block")
+    assert ran == [] and not session.in_nested_transaction()
+    assert not session.info.get("scm.savepoint_marks")
+    other.execute("ROLLBACK")
+    with savepoint(session):  # the session goes on once the lock is free
+        session.add(Note(text="later"))
+    session.commit()
+    assert _stored(db) == ["later"]
 
 
 def test_the_text_of_a_statement_error_carries_no_bound_value(
