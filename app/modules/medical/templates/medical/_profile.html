@@ -19,7 +19,7 @@
     <details class="mt-3 text-sm">
       <summary class="cursor-pointer text-ink-500 dark:text-ink-400">{{ _("medical.history") }}</summary>
       <ul class="mt-2 space-y-1">
-        {% for h in ctx.history %}<li><a class="tabular-nums hover:underline" href="/medical/{{ h.id }}">{{ fmt_date(h.issued_on) }} — {{ fmt_date(h.valid_until) }}</a></li>{% endfor %}
+        {% for h in ctx.history %}<li><a class="tabular-nums hover:underline" href="/medical/{{ h.id }}">{{ fmt_date(h.issued_on) }} – {{ fmt_date(h.valid_until) }}</a></li>{% endfor %}
       </ul>
     </details>
     {% endif %}

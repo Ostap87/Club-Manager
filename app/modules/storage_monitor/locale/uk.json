@@ -1,6 +1,6 @@
 {
   "module.storage_monitor": "Моніторинг сховища",
-  "storage_monitor.tab": "Сховище",
+  "storage_monitor.tab": "Місце на диску",
   "storage_monitor.unknown": "Не вдалося визначити вільне місце на диску.",
   "storage_monitor.level.ok": "Місця достатньо",
   "storage_monitor.level.warn": "Місця мало",

@@ -46,7 +46,7 @@
   "profiles.channel.email": "Електронна пошта",
   "profiles.channel.in_app": "Сповіщення в програмі",
 
-  "profiles.form.has_errors": "Перевірте виділені поля.",
+  "profiles.form.has_errors": "Перевірте поля, позначені червоним.",
   "profiles.form.photo_area": "Фото профілю",
   "profiles.form.photo_drop": "Перетягніть фото сюди або натисніть, щоб вибрати",
   "profiles.form.photo_limits": "JPEG, PNG або WebP, до {mb} МБ",
@@ -87,7 +87,7 @@
   "profiles.admin.edit": "Редагувати призначення",
   "profiles.admin.close": "Завершити сьогодні",
   "profiles.admin.close_confirm": "Завершити призначення тренера {name} сьогоднішньою датою?",
-  "profiles.admin.delete_confirm": "Видалити призначення? Відновити його можна з кошика в налаштуваннях.",
+  "profiles.admin.delete_confirm": "Видалити призначення? Відновити: Налаштування → Система → Видалені записи.",
   "profiles.status.current": "Тренує",
   "profiles.status.upcoming": "Заплановано",
   "profiles.status.former": "Завершено",

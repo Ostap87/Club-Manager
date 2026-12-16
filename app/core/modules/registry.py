@@ -22,7 +22,7 @@ from app.core.models import ModuleSetting, Role
 from app.core.rbac.permissions import Resource, resources
 
 if TYPE_CHECKING:
-    from app.core.context import ClubContext
+    from app.core.context import Actor, ClubContext
 
 
 @dataclass(frozen=True)
@@ -205,6 +205,25 @@ class HomeHeader:
 
 
 TOPBAR_EXTENSION_POINT = "topbar.item"
+
+ACTOR_ROLE_LABEL_EXTENSION_POINT = "core.actor_role_label"
+
+# ``callable(session, actor) -> locale key | None``: how the signed-in person's role is
+# named in the sidebar and the home header, when a module knows better than "role.<value>"
+# (the portal tells a parent's account from the athlete's own). The first key wins.
+ActorRoleLabel = Callable[[Session, "Actor"], str | None]
+
+
+def actor_role_label(session: Session, actor: Actor) -> str:
+    """The locale key naming the actor's role: the main administrator; else the first key
+    a module contributes through ``core.actor_role_label``; else ``role.<value>``."""
+    if actor.is_superadmin:
+        return "admin.users.superadmin"
+    for _module, label in registry.extensions(ACTOR_ROLE_LABEL_EXTENSION_POINT):
+        key = label(session, actor)
+        if key:
+            return str(key)
+    return f"role.{actor.role.value}" if actor.role is not None else ""
 
 
 @dataclass(frozen=True)

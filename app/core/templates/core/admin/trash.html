@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("trash.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trash.hint") }}</p>

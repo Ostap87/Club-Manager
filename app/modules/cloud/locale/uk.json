@@ -3,7 +3,7 @@
   "perm.cloud": "Хмарні копії файлів",
   "cloud.level.read": "Бачити статус",
   "cloud.level.write": "Надсилати файли в хмару",
-  "cloud.tab": "Хмара",
+  "cloud.tab": "Копії в хмарі",
   "cloud.provider.google_drive": "Google Диск",
   "cloud.not_configured.title": "Google Диск ще не налаштовано на сервері",
   "cloud.not_configured.text": "Адміністратор сервера має створити власний OAuth-клієнт Google і задати SCM_CLOUD_GOOGLE_CLIENT_ID та SCM_CLOUD_GOOGLE_CLIENT_SECRET (інструкція в docs/cloud.md). Програма повністю працює і без хмари.",

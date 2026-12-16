@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("exchange.admin.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 <section class="card mb-6 p-5" aria-labelledby="x-inst">

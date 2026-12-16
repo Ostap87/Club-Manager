@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("profiles.admin.tab") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.admin.hint") }}</p>
@@ -36,7 +36,7 @@
           </td>
           <td><span class="chip chip-{{ a.member_club.color }}">{{ a.member_club.label }}</span></td>
           <td class="whitespace-nowrap tabular-nums text-sm">
-            {{ fmt_date(a.since) }} — {{ fmt_date(a.until) if a.until else _("profiles.now") }}
+            {{ fmt_date(a.since) }} – {{ fmt_date(a.until) if a.until else _("profiles.now") }}
             <div class="mt-1">
               {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
               {% elif a.is_current(today) %}<span class="badge badge-success">{{ _("profiles.status.current") }}</span>

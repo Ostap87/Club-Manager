@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("backup.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 {% set st = health.status or {} %}
@@ -62,7 +62,7 @@
       <tr>
         <td class="tabular-nums">{{ fmt_dt(b.created_at) }}</td>
         <td class="font-mono text-xs">{{ b.name }}</td>
-        <td class="text-right tabular-nums">{% if b.size < 1048576 %}{{ "%.1f"|format(b.size / 1024) }} {{ _("backup.kb") }}{% else %}{{ "%.1f"|format(b.size / 1048576) }} {{ _("backup.mb") }}{% endif %}</td>
+        <td class="text-right tabular-nums">{% if b.size < 1048576 %}{{ (b.size / 1024)|num }} {{ _("backup.kb") }}{% else %}{{ (b.size / 1048576)|num }} {{ _("backup.mb") }}{% endif %}</td>
         <td class="text-right">
           <a class="btn btn-ghost btn-sm" href="/admin/backups/{{ b.name }}/download" download>{{ icon("download", "size-4") }}{{ _("backup.list.download") }}</a>
         </td>

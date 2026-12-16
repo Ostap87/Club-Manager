@@ -65,5 +65,5 @@ paths: /telegram
 
 - [Сповіщення й нагадування](/help/notifications)
 - [Чат і оголошення](/help/messages)
-- [Команди на змагання](/help/teams)
+- [Команди](/help/teams)
 - [Контакти](/help/contacts)

@@ -171,7 +171,7 @@ class MembershipFreezeChangeHandler(ChangeHandler):
             m = session.get(Membership, str(value))
             if m is None:
                 return "?"
-            return f"{m.plan.name}, {_day(m.start_date)}-{_day(m.end_date)}"
+            return f"{m.plan.name}, {_day(m.start_date)} \u2013 {_day(m.end_date)}"
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:

@@ -806,7 +806,7 @@ def test_web_pages_render(admin_client: TestClient, seed: Seed, db: Session) -> 
     )
     assert r.status_code == 303
     dash = nav_hrefs(admin_client)
-    assert 'href="/notifications"' in dash and "Найближчі 7 днів" in dash
+    assert 'href="/notifications"' in dash and "Нагадування на 7 днів" in dash
 
 
 def test_module_disabled_hides_routes_nav_and_stops_scan(

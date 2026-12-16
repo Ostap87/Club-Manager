@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
+from app.core.admin.audit_view import AuditView
 from app.core.models import AuditLog, User
 from tests.conftest import Seed, page_csrf
 
@@ -215,6 +218,40 @@ def test_user_update_audit_has_field_diff(
     assert row is not None and row.changes is not None
     assert row.changes["display_name"] == ["Coach", "Coach Renamed"]
     assert db.get(User, seed.coach.id) is not None
+
+
+def test_audit_details_name_fields_and_print_moments_like_the_pages(
+    admin_client: TestClient,
+) -> None:
+    from tests.api.conftest_b import athlete, club
+
+    home = club(admin_client, "Аудит")
+    who = athlete(admin_client, "Журнальний", home)
+    r = admin_client.patch(f"/api/v1/athletes/{who}", json={"last_name": "Змінений"})
+    assert r.status_code == 200, r.text
+    assert admin_client.delete(f"/api/v1/athletes/{who}").status_code in (200, 204)
+    html = admin_client.get(f"/admin/audit?entity_type=athlete&entity_id={who}").text
+    assert '<span title="last_name">Прізвище</span>' in html
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", html)  # no ISO moments
+
+    catalog = {"athletes.field.weight_kg": "Вага", "lessons.field.title": "Назва"}
+    view = AuditView(
+        SimpleNamespace(catalog=catalog),  # type: ignore[arg-type]
+        lambda d: f"dt:{d:%d.%m.%Y %H:%M}",
+        lambda d: f"d:{d:%d.%m.%Y}",
+    )
+    assert view.label("athlete_weight", "weight_kg") == "Вага"
+    assert view.label("club_option", "title") == "Назва"  # one label for it anywhere
+    assert view.label("athlete", "secret_column") == "secret_column"
+    assert view.when("2026-12-16T11:34:05+00:00") == "dt:16.12.2026 11:34"
+    # Naive text: a UTC column (SQLite gives it back so) is converted, a wall-clock
+    # column (TeamLeg.starts_at) and an unknown one are shown as they read.
+    assert view.when("2026-12-16T09:15:00", "athlete", "deleted_at") == "dt:16.12.2026 09:15"
+    assert view.when("2026-12-16T10:00:00", "team_leg", "starts_at") == "16.12.2026 10:00"
+    assert view.when("2026-12-16T10:00:00", "no_such_table", "x") == "16.12.2026 10:00"
+    assert view.when("2026-12-16T10:00:00") == "16.12.2026 10:00"
+    assert view.when("2026-12-16") == "d:16.12.2026"
+    assert view.when("2026-12-16 is a day") is None and view.when(5) is None
 
 
 def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestClient) -> None:

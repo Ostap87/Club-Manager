@@ -8,7 +8,7 @@
     {% if a.groups %}<p class="text-sm text-ink-600 dark:text-ink-300">{{ a.groups|join(", ") }}</p>{% endif %}
     {% if a.note %}<p class="text-xs text-ink-500 dark:text-ink-400">{{ a.note }}</p>{% endif %}
   </div>
-  <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(a.since) }} — {{ fmt_date(a.until) if a.until else _("profiles.now") }}</span>
+  <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(a.since) }} – {{ fmt_date(a.until) if a.until else _("profiles.now") }}</span>
 </li>
 {%- endmacro %}
 {% block title %}{{ card.user.display_name }}{% endblock %}

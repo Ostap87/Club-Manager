@@ -1,14 +1,14 @@
 {
-  "module.exchange": "Обмін даними між установками",
-  "perm.exchange": "Обмін даними (пакети .gce)",
-  "nav.exchange": "Обмін даними",
+  "module.exchange": "Перенесення даних (файл)",
+  "perm.exchange": "Перенесення даних (файл .gce)",
+  "nav.exchange": "Перенесення даних (файл)",
   "exchange.level.read": "Перегляд сторінки",
   "exchange.level.write": "Експорт та імпорт",
-  "exchange.title": "Обмін даними",
+  "exchange.title": "Перенесення даних (файл)",
   "exchange.subtitle": "Передавайте дані спортсменів в іншу установку Sport Club Manager файлом .gce: без хмари та інтернету.",
   "exchange.tab.export": "Експорт",
   "exchange.tab.import": "Імпорт",
-  "exchange.admin.title": "Обмін даними",
+  "exchange.admin.title": "Перенесення даних (файл)",
   "exchange.admin.installation": "Ця установка",
   "exchange.admin.installation_hint": "Ідентифікатор потрапляє в кожен пакет. За ним інша установка впізнає вже імпортованих спортсменів при повторному імпорті.",
   "exchange.admin.history": "Історія імпорту",
@@ -25,7 +25,7 @@
   "exchange.export.athletes": "Спортсмени",
   "exchange.export.athletes_hint": "Доступні лише спортсмени, яких ви бачите.",
   "exchange.export.select_all": "Вибрати всіх у списку",
-  "exchange.export.filter": "Фільтрувати",
+  "exchange.export.filter": "Застосувати",
   "exchange.export.search": "Пошук за ім'ям",
   "exchange.export.all_clubs": "Усі клуби",
   "exchange.export.all_disciplines": "Усі дисципліни",
@@ -112,5 +112,5 @@
   "exchange.error.permission": "Немає права на запис.",
   "exchange.error.field": "Дані не пройшли перевірку.",
   "exchange.error.file_missing": "Оберіть файл пакета.",
-  "entity.exchange": "Обмін даними"
+  "entity.exchange": "Перенесення даних (файл)"
 }

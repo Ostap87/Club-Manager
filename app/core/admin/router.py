@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core import ui
 from app.core.admin import backups, options, trash
+from app.core.admin.audit_view import AuditView
 from app.core.admin.service import (
     AuditFilter,
     AuditQueryService,
@@ -406,6 +407,7 @@ def audit_page(
         pages=pages,
         f=f,
         entity_types=svc.entity_types(),
+        view=AuditView(page.t, page.fmt_dt, page.fmt_date),
         actions=[
             "create",
             "update",

@@ -1,5 +1,5 @@
 """Storage and cloud tabs through the browser: the admin sees disk numbers on
-"Сховище" and the "not connected" state on "Хмара" (light and dark)."""
+"Місце на диску" and the "not connected" state on "Копії в хмарі" (light and dark)."""
 
 from __future__ import annotations
 

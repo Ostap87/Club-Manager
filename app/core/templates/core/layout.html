@@ -85,7 +85,7 @@
         <span class="avatar">{{ (user.display_name or user.username)[:1]|upper }}</span>
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm font-medium">{{ user.display_name }}</p>
-          <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ _("role." ~ actor.role.value) }}</p>
+          <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ role_label(actor) }}</p>
         </div>
         <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
           <span class="dark:hidden">{{ icon("moon") }}</span><span class="hidden dark:inline">{{ icon("sun") }}</span>

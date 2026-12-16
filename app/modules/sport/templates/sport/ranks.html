@@ -36,7 +36,7 @@
 </div>
 {%- endmacro %}
 {% block title %}{{ _("sport.ranks.title") }}{% endblock %}
-{% block heading %}{{ _("nav.admin") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 

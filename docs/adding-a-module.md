@@ -298,7 +298,11 @@ module = ModuleSpec(
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
   `invitation.option` (a choice made when a person is invited, applied when they create
   the account; with `usable` it can declare a waiting invitation void), `club.option` (a
-  setting of the whole club, see "A setting of the club" below) and `profile.tab` (a tab in the user's own area). See the dataclasses in
+  setting of the whole club, see "A setting of the club" below), `core.actor_role_label`
+  (a callable `(session, actor) -> locale key | None` that names the signed-in person's
+  role in the sidebar and the home header better than `role.<value>`: the portal names
+  an athlete-role account «Спортсмен» or «Батьки спортсмена» by its link; read it with
+  `registry.actor_role_label`) and `profile.tab` (a tab in the user's own area). See the dataclasses in
   `app/modules/athletes/extensions.py`, `app/modules/attendance/extensions.py`,
   `app/core/reports.py`,
   `app/core/changes/handlers.py`, `app/core/jobs.py`, `app/core/modules/registry.py`,

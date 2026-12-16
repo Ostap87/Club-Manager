@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% set tones = {"accent": "text-accent-700 dark:text-accent-300", "warning": "text-amber-700 dark:text-amber-400", "danger": "text-rose-600 dark:text-rose-400", "success": "text-emerald-700 dark:text-emerald-400"} %}
 {% block title %}{{ _("nav.dashboard") }}{% endblock %}
-{% block heading %}{{ _("dashboard.today") }}{% endblock %}
+{% block heading %}{{ _("nav.dashboard") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400"><time datetime="{{ today.isoformat() }}">{{ _("dashboard.date", weekday=_("dashboard.weekday." ~ today.isoweekday()), day=today.day, month=_("dashboard.month." ~ today.month)) }}</time></p>{% endblock %}
 {% block actions %}
 {% if can_customize %}<a class="btn btn-ghost btn-sm" href="/dashboard/customize" data-dashboard-customize data-guide="home-customize">{{ icon("grid", "size-4") }}{{ _("dashboard.customize") }}</a>{% endif %}
@@ -15,7 +15,7 @@
   <span class="avatar size-14 text-xl">{{ user.display_name[:1]|upper }}</span>
   <div class="min-w-0 grow basis-64">
     <p class="truncate text-lg font-semibold">{{ _("dashboard.greeting", name=user.display_name) }}</p>
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("role." ~ actor.role.value) }}</p>
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ role_label(actor) }}</p>
   </div>
   {% endif %}
   {% if actions %}

@@ -32,8 +32,10 @@ from app.core.modules.registry import (
     ModuleAccess,
     NavItem,
     TopbarItem,
+    actor_role_label,
     registry,
 )
+from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
@@ -66,6 +68,8 @@ def build_environment() -> Environment:
         lstrip_blocks=True,
     )
     env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
+    # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
+    env.filters["num"] = fmt_number
     env.globals["static"] = static_url
     return env
 
@@ -450,6 +454,13 @@ class Page:
             value = value.replace(tzinfo=UTC)
         return value.astimezone(self.zone()).strftime("%d.%m.%Y %H:%M")
 
+    def role_label(self, actor: Actor | None) -> str:
+        """How the signed-in person's role is named (``actor_role_label``), translated."""
+        if actor is None:
+            return ""
+        key = actor_role_label(self.db, actor)
+        return self.t.gettext(key) if key else ""
+
     def fmt_iso(self, value: object) -> str:
         """A moment kept as ISO text (a status record, the manifest of a package) the way
         ``fmt_dt`` shows one; text that is not a moment is shown as it is."""
@@ -530,6 +541,7 @@ class Page:
             "has_t": self.t.has,
             "fmt_dt": self.fmt_dt,
             "fmt_date": self.fmt_date,
+            "role_label": self.role_label,
             "option": self.option,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,

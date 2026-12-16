@@ -12,6 +12,7 @@ from app.core.changes.handlers import ChangeHandler
 from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
+from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage
 from app.core.tenancy import NotFound
@@ -85,7 +86,7 @@ class AthleteChangeHandler(ChangeHandler):
         if field == "consent_doc":
             return t.gettext("athletes.document_attached")
         if field == "weight_kg":
-            return t.gettext("athletes.kg", value=value)
+            return t.gettext("athletes.kg", value=fmt_number(value))
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
@@ -146,7 +147,7 @@ class WeightChangeHandler(ChangeHandler):
         if field == "measured_on":
             return _fmt_date(value)
         if field == "weight_kg":
-            return t.gettext("athletes.kg", value=value)
+            return t.gettext("athletes.kg", value=fmt_number(value))
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:

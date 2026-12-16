@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% block title %}{{ _("nav.athletes") }}{% endblock %}
-{% block heading %}{% if f.deleted %}{{ _("athletes.recycle_bin") }}{% else %}{{ _("nav.athletes") }}{% endif %}{% endblock %}
+{% block title %}{% if f.deleted %}{{ _("athletes.recycle_bin") }}{% else %}{{ _("nav.athletes.list") }}{% endif %}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.list.subtitle") }}</p>{% endblock %}
 {% block actions %}
 {% if actor.is_admin %}
@@ -79,7 +79,7 @@
 
     {% if "ui:athletes.filter.minor" not in ui_hidden %}
     <fieldset>
-      <legend class="label">{{ _("athletes.filter.minor") }}</legend>
+      <legend class="label">{{ _("athletes.filter.age") }}</legend>
       <div class="segmented w-full">
         {% for val, key in [("", "athletes.filter.any"), ("yes", "athletes.filter.minors"), ("no", "athletes.filter.adults")] %}
         <label class="segmented-item flex-1 cursor-pointer justify-center px-2">
@@ -123,7 +123,7 @@
     </label>
     {% endif %}
 
-    <noscript><button class="btn btn-primary w-full" type="submit">{{ _("athletes.filter.apply") }}</button></noscript>
+    <noscript><button class="btn btn-secondary w-full" type="submit">{{ _("athletes.filter.apply") }}</button></noscript>
     </div>
     </details>
   </aside>

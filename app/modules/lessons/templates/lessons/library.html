@@ -18,7 +18,7 @@
       <label class="sr-only" for="lessons-q">{{ _("lessons.search") }}</label>
       <input class="input max-w-xs" id="lessons-q" name="q" value="{{ q }}" placeholder="{{ _('lessons.search') }}" type="search">
       {% if can_write %}<label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="show" value="all"{% if show_all %} checked{% endif %}>{{ _("lessons.show_inactive") }}</label>{% endif %}
-      <button class="btn btn-secondary btn-sm" type="submit">{{ icon("search", "size-4") }}{{ _("common.filter") }}</button>
+      <button class="btn btn-secondary" type="submit">{{ icon("search", "size-4") }}{{ _("common.filter") }}</button>
     </form>
     {% if rows %}
     {% for s in sections %}{% if by_section.get(s.id) %}

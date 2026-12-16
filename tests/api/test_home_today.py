@@ -1,4 +1,4 @@
-"""The home page "Сьогодні": who is signed in, shortcuts, and what matters today."""
+"""The home page "Головна": who is signed in, shortcuts, and what matters today."""
 
 from __future__ import annotations
 
@@ -76,12 +76,13 @@ def test_header_shortcuts_and_a_quiet_day(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:
     html = _home(admin_client)
-    assert "<h1" in html and "Сьогодні" in html
+    assert "<h1" in html and "Головна" in html
     today = club_today(db, seed.club.id)  # the club's day, not the server's
     assert f'<time datetime="{today.isoformat()}">' in html
     assert MONTHS.split()[today.month - 1] in _block(html, "<time datetime", "time")
     header = _block(html, "data-home-header", "section")
-    assert f"Вітаємо, {seed.admin.display_name}" in header and "Адміністратор" in header
+    assert f"Вітаємо, {seed.admin.display_name}" in header
+    assert "Головний адміністратор" in header  # the seeded admin is the superadmin
     assert 'href="/me"' in header and "Додати фото" in header and "data-home-photo" not in header
     # What an administrator does most: attendance first, then a new athlete, a membership.
     assert _actions(html) == ["/attendance", "/athletes/new", "/membership/new"]

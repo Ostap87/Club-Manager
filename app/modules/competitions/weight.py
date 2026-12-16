@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.numbers import fmt_number
 from app.modules.athletes.models import Athlete, WeightEntry
 from app.modules.competitions.models import Registration
 from app.modules.sport.models import WeightCategory
@@ -214,7 +215,4 @@ def by_urgency(rows: Iterable[WeightCheck]) -> list[WeightCheck]:
 
 def fmt_kg(value: Decimal | None) -> str:
     """``76,5`` / ``77``: one decimal with a comma, whole numbers without it."""
-    if value is None:
-        return ""
-    text = f"{abs(Decimal(value)):.1f}"
-    return (text[:-2] if text.endswith(".0") else text).replace(".", ",")
+    return "" if value is None else fmt_number(abs(Decimal(value)))

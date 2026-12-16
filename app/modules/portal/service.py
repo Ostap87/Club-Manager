@@ -51,6 +51,26 @@ def cabinets_on(session: Session, club_id: str) -> bool:
     return ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
+def role_label(session: Session, actor: Actor) -> str | None:
+    """``core.actor_role_label``: an athlete-role account is named by its live links: the
+    athlete's own account, or a parent's. Both kinds, or none: the plain role name."""
+    if actor.role != Role.ATHLETE or not actor.user_id or not actor.club_id:
+        return None
+    kinds = set(
+        session.scalars(
+            select(PortalLink.relation).where(
+                PortalLink.club_id == actor.club_id,
+                PortalLink.user_id == actor.user_id,
+                PortalLink.deleted_at.is_(None),
+                PortalLink.ended_at.is_(None),
+            )
+        )
+    )
+    if len(kinds) != 1:
+        return None
+    return "portal.role.parent" if kinds == {"parent"} else "portal.role.self"
+
+
 class _LinkRepo(TenantRepository[PortalLink]):
     model = PortalLink
 

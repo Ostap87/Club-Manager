@@ -44,7 +44,7 @@
         <tbody>
           {% for h in history %}
           <tr>
-            <td class="tabular-nums">{{ fmt_date(h.issued_on) }} — {{ fmt_date(h.valid_until) }}</td>
+            <td class="tabular-nums">{{ fmt_date(h.issued_on) }} – {{ fmt_date(h.valid_until) }}</td>
             <td class="text-ink-500">{{ h.issuer or "" }}</td>
             <td class="text-right"><a class="btn btn-ghost btn-sm" href="/medical/{{ h.id }}">{{ icon("chevron-right", "size-4") }}<span class="sr-only">{{ _("medical.open") }}</span></a></td>
           </tr>

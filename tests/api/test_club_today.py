@@ -281,7 +281,8 @@ def test_an_age_changes_on_the_birthday_in_the_club(
         minor
     ]
     quick = admin_client.get("/search?scope=athletes&q=Сьогодні").text
-    assert "18" in quick and "17" not in quick
+    # The age as written ("18 років"), not a bare number: a ULID in the link may hold "17".
+    assert ">18 років<" in quick and ">17 років<" not in quick
 
     # Reports: the age column and the "minor" filter.
     assert _run(admin_client, "athletes", ["last_name", "age"], minor="yes") == [["Завтра", "17"]]
