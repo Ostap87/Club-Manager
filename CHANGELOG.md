@@ -465,6 +465,38 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- An exchange import is stored row by row: each athlete is written and committed on its
+  own. A row that fails unexpectedly is counted under "Помилки", logged with its
+  traceback and without the person's data, and no longer stops or half-loses the
+  import. A long import no longer shuts everybody else out: about once a second it
+  stands still for 0.12 s so that other users' saves and the background jobs get their
+  turn (`SCM_EXCHANGE_IMPORT_YIELD_EVERY_SECONDS`, `SCM_EXCHANGE_IMPORT_YIELD_SECONDS`).
+  Notices about proposed changes and the removal of replaced photos happen per row.
+- When the database cannot be written during an import (locked for more than 5 seconds,
+  or gone), the import stops with a message instead of an error page. What was imported
+  stays, and the package is kept for its hour and remembers which rows are stored.
+  Pressing «Імпортувати» again, or sending the same API request again, imports only the
+  rest: nobody is imported twice and a proposed change is not proposed twice. The same
+  holds for a second click or a request sent again while the first still runs. The page
+  shows the stored rows as done; «Скасувати» gives the package up; «Імпортувати» is
+  switched off by the first click. One import record per package. API: `503` with a
+  `Retry-After` header, `code: "exchange.import.stopped"`, the counts and `done` (row id
+  to outcome); the counts of every answer describe the package, each row once. Upgrade:
+  migration `exchange_0002` adds a column to the parked uploads, and a column with a
+  unique index to the import records.
+- A reminder rule that breaks half way queues nothing of that rule on that scan (it is
+  rolled back whole and tried again at the next scan), and the scan's log counts only
+  what was stored.
+- SQLite 3.35 or newer is required; the application says so and does not start on an
+  older one. Python 3.12 from python.org or installed by uv, and the Docker image
+  (SQLite 3.46), already have a newer SQLite.
+- For developers: `app.core.db.savepoint(session)` is the only way to open a savepoint;
+  on SQLite it begins with the write lock (`BEGIN IMMEDIATE`).
+  `app.core.db.after_commit(session, fn)` and `after_rollback(session, fn)` replace
+  listeners of the session's own events: domain events and after-commit work wait for
+  the commit of the outermost transaction, a rolled-back savepoint takes what was
+  registered inside it. `install_event_hooks()` is removed.
+  `tests/unit/test_architecture.py` enforces all of this, including `begin(True)`.
 - One Ukrainian word for one thing in the interface and the manual (requirement 2.6):
   "Резервні копії" (the settings tab was "Бекапи"), "Електронна пошта" (was "Email",
   "E-mail", "e-mail"), "програма" for the application itself (was also "застосунок",
@@ -555,6 +587,23 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- On SQLite, what a request wrote inside a savepoint as its first write was committed at
+  once, behind the request's own commit or rollback: restoring from the trash, the rows
+  of an exchange import, the first plan of a week, the "watched" mark of a lesson, the
+  notification queue, linking an account to an athlete.
+- An action that reads and then writes inside a savepoint (a row of an exchange import,
+  a restore from the trash) could fail at once with "database is locked" when somebody
+  else saved at the same moment. It now waits its turn, for up to 5 seconds.
+- Administrators were not told about change requests proposed by an exchange import.
+- A photo or scan replaced inside an import row could be deleted although the change was
+  rolled back (the photo then returned 404), and files of a failed row stayed in the
+  storage. The same applied to the photo of a shop item.
+- An exchange package without photos or scans (from about five athletes) was refused at
+  the preview as "too large".
+- While a package was uploaded, exported or imported from the page, every other request
+  waited until it was done. That work now runs in a worker thread, as through the API.
+- The application log and the tracebacks of failures no longer quote the values of a
+  failed SQL statement.
 - Reminders of a deleted or switched-off member club are no longer sent (requirement
   2.5). A rule limited to such a club queues nothing, its group, channel or address
   receives nothing, a rule for all clubs skips the athletes and teams of a switched-off
