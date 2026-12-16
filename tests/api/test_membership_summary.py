@@ -15,9 +15,9 @@ from app.modules.membership.summary import month_key, parse_month
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_membership import _membership, _plan
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
-TODAY = date.today()
+TODAY = club_day()
 THIS = TODAY.replace(day=1)
 PREV = domain.add_months(THIS, -1)
 

@@ -39,7 +39,7 @@ SHOWCASE = ((9, 14), (8, 14), (6, 14), (3, 7))
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
     rng = random.Random()
-    today = date.today()
+    today = ctx.today()
     plans = list(
         db.scalars(
             select(MembershipPlan).where(

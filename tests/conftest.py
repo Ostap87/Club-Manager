@@ -92,26 +92,10 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, exitstatu
         )
 
 
-def _held_moment() -> datetime:
-    """What the club's clock reads in a test that did not set it: the moment of the run.
-
-    T2.2 / follow-up: ``tests/api/test_membership_sessions.py`` (not ours to change while
-    the membership module is rewritten) sets the application's day in its own way, from
-    the time when every module asked ``date.today()``: it replaces the name ``date`` in
-    the application's modules with a stand-in. The club's clock does not read that name,
-    so it is told here: while the stand-in is in place, the clock is on the stand-in's
-    day. Delete this branch when that file sets the moment through ``clock._utcnow``."""
-    stand_in: type[date] = vars(clock).get("date", date)
-    if stand_in is date:
-        return SESSION_MOMENT
-    here = club_now()
-    return datetime.combine(stand_in.today(), here.time(), here.tzinfo).astimezone(UTC)
-
-
 @pytest.fixture(autouse=True)
 def session_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test begins with the club's clock at the moment of the run."""
-    monkeypatch.setattr(clock, "_utcnow", _held_moment)
+    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT)
 
 
 def make_settings(data_dir: Path, **overrides: object) -> Settings:

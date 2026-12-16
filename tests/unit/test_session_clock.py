@@ -3,7 +3,7 @@ one moment for the whole run, and ``SCM_TEST_NOW`` chooses that moment."""
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -27,23 +27,6 @@ def test_a_test_may_set_its_own_moment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2031, 5, 4, 21, 30, tzinfo=UTC))
     assert clock.local_now_in(UTC).isoformat() == "2031-05-04T21:30:00+00:00"
     assert club_day() == SESSION_MOMENT.astimezone(timezones.installation_zone()).date()
-
-
-def test_a_stand_in_for_date_moves_the_clubs_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """T2.2 / follow-up: the membership tests still set the application's day by putting
-    a stand-in for ``date`` into its modules; until they set ``clock._utcnow``, the held
-    clock follows that stand-in, so the sections that ask the club's clock agree."""
-    zone = timezones.installation_zone()
-
-    class Tomorrow(date):
-        @classmethod
-        def today(cls) -> date:
-            return club_day() + timedelta(days=1)
-
-    monkeypatch.setattr(clock, "date", Tomorrow)
-    assert clock.local_now_in(zone).date() == club_day() + timedelta(days=1)
-    monkeypatch.setattr(clock, "date", date)
-    assert clock._utcnow() == SESSION_MOMENT
 
 
 @pytest.mark.parametrize(

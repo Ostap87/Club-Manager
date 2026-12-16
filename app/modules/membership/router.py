@@ -186,7 +186,7 @@ def new_page(
     if q.get("renew"):
         values = svc.renew_defaults(svc.get(q["renew"]), page.today())
     else:
-        values["start_date"] = date.today().isoformat()
+        values["start_date"] = page.today().isoformat()
     return _form_page(page, svc, perms, values)
 
 
@@ -528,7 +528,7 @@ async def payment_save(
     form = _form(await request.form())
     back = form.get("next") if str(form.get("next", "")).startswith("/") else f"/membership/{m.id}"
     try:
-        svc.record_payment(m, form, date.today())
+        svc.record_payment(m, form, ctx.today())
     except ValidationFailed as exc:
         db.rollback()
         return redirect(str(back), flash=("error", next(iter(exc.errors.values()))))
@@ -957,7 +957,7 @@ def api_payment_create(
 ) -> PaymentOut:
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
-    p = svc.record_payment(m, body.model_dump(mode="json"), date.today())
+    p = svc.record_payment(m, body.model_dump(mode="json"), ctx.today())
     db.commit()
     return _payment_out(p)
 
