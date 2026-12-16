@@ -465,6 +465,15 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Easier to read and to hit: muted text, placeholders, icons, field edges, status labels,
+  the brand gradient and the delete button have stronger contrast; every kind of control
+  (button, field, tab, badge) has one size; on a touch screen small links, tabs and pills
+  have a 44 px target; a field in focus shows a clear outline.
+- For developers: semantic colour tokens for light and dark in `static/src/app.css`, the
+  ground for the interface styles (`docs/development/design/ui-styles-spec.md`); new
+  helper classes `.table-scroll`, `.save-bar-page`, `.card-header`, `.page-title`,
+  `.text-muted`, `.badge-on-photo`, `.badge-info`, `.status-tile`, `.fact-tile`; an
+  icon without a size class takes the size of its component.
 - Easier to hit and to read (stage 2, shell foundation): on a touch screen the small
   buttons, the menu links and the pin buttons are 44 px high; a link to a place on the
   page no longer stops under the top bar; the initials on an avatar have enough contrast
