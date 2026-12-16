@@ -244,6 +244,7 @@ def test_audit_details_name_fields_and_print_moments_like_the_pages(
     assert view.label("club_option", "title") == "Назва"  # one label for it anywhere
     assert view.label("athlete", "secret_column") == "secret_column"
     assert view.when("2026-12-16T11:34:05+00:00") == "dt:16.12.2026 11:34"
+    assert view.when("2026-12-16T10:00:00") == "16.12.2026 10:00"  # naive: wall clock as is
     assert view.when("2026-12-16") == "d:16.12.2026"
     assert view.when("2026-12-16 is a day") is None and view.when(5) is None
 

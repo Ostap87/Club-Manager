@@ -56,7 +56,12 @@ class AuditView:
             if _DAY.match(value):
                 return self.fmt_date(date.fromisoformat(value))
             if _MOMENT.match(value):
-                return self.fmt_dt(datetime.fromisoformat(value))
+                moment = datetime.fromisoformat(value)
+                if moment.tzinfo is None:
+                    # a wall-clock time kept without a zone (a team leg starts at 10:00
+                    # in the club): shown as it reads, not shifted from UTC
+                    return moment.strftime("%d.%m.%Y %H:%M")
+                return self.fmt_dt(moment)
         except ValueError:
             return None
         return None
