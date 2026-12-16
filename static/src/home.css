@@ -1,1 +1,43 @@
 /* The home page: action tiles and their grid; hints (the "i" button and its popover). Owner: stage 2, task D. */
+@layer components {
+  /* Tiles of one size: two columns on a phone, four from 768 px (three for five or six). */
+  .tile-grid { @apply grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4; grid-auto-rows: 1fr; }
+  .tile-grid[data-count="1"] { @apply grid-cols-1 md:grid-cols-4; }
+  .tile-grid[data-count="5"], .tile-grid[data-count="6"] { @apply md:grid-cols-3; }
+  .tile-grid > li { @apply flex; }
+  .tile { @apply relative flex min-h-[6.5rem] w-full flex-col gap-2 p-4 active:scale-[0.98]; }
+  .tile-icon {
+    @apply grid size-10 place-items-center rounded-2xl bg-accent-500/10 text-accent-700
+      dark:bg-accent-400/15 dark:text-accent-300;
+  }
+  .tile-icon-first { @apply bg-brand text-white shadow-[var(--shadow-glow)] dark:bg-brand dark:text-white; }
+  .tile-title { @apply line-clamp-2 text-sm font-semibold text-ink-900 dark:text-ink-100; }
+  .tile-caption { @apply hidden truncate text-xs text-ink-500 md:block dark:text-ink-400; }
+  .tile-count { @apply absolute top-3 right-3 tabular-nums; }
+
+  /* The link in the title row of a block: one look for every block. */
+  .block-link { @apply text-sm font-medium text-accent-700 hover:underline dark:text-accent-400; }
+  @media (pointer: coarse) {
+    .block-link { @apply -my-3 py-3; }
+  }
+
+  /* A hint: the round "i" button and the popover that opens on demand. */
+  .hint { @apply relative inline-flex shrink-0 align-middle; }
+  .hint-btn {
+    @apply inline-grid size-6 cursor-pointer place-items-center rounded-full text-ink-500 hover:bg-black/5
+      hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-accent-500 dark:text-ink-400
+      dark:hover:bg-white/8 dark:hover:text-accent-300;
+  }
+  .hint-btn[aria-expanded="true"] { @apply bg-accent-500/10 text-accent-700 dark:text-accent-300; }
+  @media (pointer: coarse) {
+    .hint-btn { @apply -m-2.5 size-11; }
+  }
+  .hint-pop {
+    @apply absolute top-full left-0 z-40 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-black/5 bg-white p-3
+      text-left text-sm font-normal normal-case tracking-normal text-ink-700 shadow-[var(--shadow-lift)]
+      dark:border-white/10 dark:bg-surface-850 dark:text-ink-200;
+  }
+  .hint-pop[hidden] { display: none; }
+  /* The card that holds an open hint stands above its neighbours, so the popover is not covered. */
+  .hint-raised { z-index: 30; }
+}

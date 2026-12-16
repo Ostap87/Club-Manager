@@ -1,14 +1,27 @@
-{# Action tiles of one size. Stage 2, task D owns this file.
+{# Action tiles of one size.
 
    Usage: {% from "core/partials/_tiles.html" import tile_grid with context %}
 
    tile_grid(actions): ``actions`` are what the user may do, in their order; each has
-   ``label_key``, ``href``, ``icon`` and optionally ``caption_key`` and a number
-   ``count`` (see HomeAction in app/core/modules/registry.py). Final behaviour:
+   ``label_key``, ``href``, ``icon`` and optionally ``caption_key`` and a number ``count``
+   (already counted; see HomeAction in app/core/modules/registry.py). Draws
    ul.tile-grid[data-home-actions][data-count="N"] with one a.card.tile[data-tile] per
-   action (at most eight): two columns on a phone, three or four from 768 px, every tile
-   of the same size, the first one in the brand colour.
-
-   Until task D it draws nothing: the home page shows its actions as buttons. #}
+   action, at most eight; the grid classes live in static/src/home.css. #}
+{% from "core/partials/_icons.html" import icon %}
 {% macro tile_grid(actions) -%}
+{%- set shown = (actions | list)[:8] -%}
+{%- if shown -%}
+<ul class="tile-grid" data-home-actions data-guide="home-actions" data-count="{{ shown | length }}">
+  {%- for a in shown %}
+  {%- set title = _(a.label_key) %}
+  {%- set n = a.count if (a.count is defined and a.count is number) else 0 %}
+  <li><a href="{{ a.href }}" class="card card-hover tile" data-tile="{{ a.href }}"{% if n %} aria-label="{{ _('dashboard.tile.count', title=title, n=n) }}"{% endif %}>
+    <span class="tile-icon{% if loop.first %} tile-icon-first{% endif %}">{{ icon(a.icon, "size-5") }}</span>
+    <span class="tile-title">{{ title }}</span>
+    {%- if a.caption_key %}<span class="tile-caption">{{ _(a.caption_key) }}</span>{% endif %}
+    {%- if n %}<span class="badge badge-accent tile-count" aria-hidden="true">{{ "99+" if n > 99 else n }}</span>{% endif %}
+  </a></li>
+  {%- endfor %}
+</ul>
+{%- endif -%}
 {%- endmacro %}

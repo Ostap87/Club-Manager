@@ -1,4 +1,4 @@
-{# A hint: the small "i" button next to an unclear element. Stage 2, task D owns this file.
+{# A hint: the small "i" button next to an unclear element.
 
    Usage: {% from "core/partials/_hint.html" import hint with context %}
           {{ hint("dashboard.hints.actions", about=_("dashboard.actions")) }}
@@ -8,11 +8,13 @@
    names the element for the button's label. Next to a heading the call is a sibling of
    the heading in one "flex items-center gap-1" row, not inside the heading.
 
-   Final behaviour: span[data-hint] with a round button and a popover [data-hint-pop]
-   that static/js/hints.js opens on a click, a tap, Enter or Space (never on hover) and
-   announces to a screen reader. It draws nothing while the context variable
-   ``hints_on`` is false (the user switched hints off, app/core/hints.py).
-
-   Until task D it draws nothing. #}
+   static/js/hints.js opens the popover on a click, a tap, Enter or Space (never on hover)
+   and puts the text from data-text into the status element, so that a screen reader
+   announces it. Nothing is drawn while ``hints_on`` is false (app/core/hints.py). #}
+{% from "core/partials/_icons.html" import icon %}
 {% macro hint(key, about="") -%}
+{%- if hints_on is not defined or hints_on -%}
+{%- set pop_id = "hint-" ~ (key | replace(".", "-") | replace("_", "-")) -%}
+<span class="hint" data-hint="{{ key }}"><button type="button" class="hint-btn" aria-expanded="false" aria-controls="{{ pop_id }}" aria-label="{{ _('hint.open', about=about) }}">{{ icon("info", "size-4") }}</button><span class="hint-pop" id="{{ pop_id }}" role="status" data-hint-pop data-text="{{ _(key) }}" hidden></span></span>
+{%- endif -%}
 {%- endmacro %}
