@@ -354,25 +354,50 @@ def daily_scan(
             zones[rule.club_id] = timezone or _timezone(session, rule.club_id)
         zone = ZoneInfo(zones[rule.club_id])
         local = now.astimezone(zone) if now is not None else local_now_in(zone)
-        if rule.send_time > local.strftime("%H:%M"):
-            continue
         today = local.date()
+        days = _days_to_scan(rule.scanned_on, today, rule.send_time <= local.strftime("%H:%M"))
+        if not days:
+            continue
         try:
             if clubs.club_problem(session, rule.member_club_id) is not None:
                 continue  # its member club is deleted or switched off: silent until it is back
-            # Worked out once: the staff and the cabinets are told about the same items.
-            due = due_items(session, rule, today, memo)
-            queued = queue_items(session, rule, due, recipients_for(session, rule))
-            if rule.to_cabinets and rule_owner_ok(session, rule):
-                queued += cabinet.queue_rule(
-                    session, rule, today, cap=cap, timezone=zone.key, due=due
-                )
+            queued = 0
+            for day in days:
+                # Worked out once: the staff and the cabinets are told about the same items.
+                due = due_items(session, rule, day, memo)
+                queued += queue_items(session, rule, due, recipients_for(session, rule))
+                if rule.to_cabinets and rule_owner_ok(session, rule):
+                    queued += cabinet.queue_rule(
+                        session, rule, day, cap=cap, timezone=zone.key, due=due
+                    )
+            if rule.scanned_on is None or rule.scanned_on < days[-1]:
+                rule.scanned_on = days[-1]
             session.commit()
             n += queued  # counted once it is stored: a rule that breaks queued nothing
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()
             log.error("Reminder rule %s failed: %s", rule.id, type(e).__name__)
     return n
+
+
+def _days_to_scan(done: date | None, today: date, send_time_came: bool) -> list[date]:
+    """The club days a rule is looked at for now: today once its send time has come and,
+    before it, yesterday when the scan never did it although it did the day before.
+
+    That is the day the club's calendar jumped over: the time zone was moved east across
+    midnight while the send time of the old day had not come (or by more than a day).
+    It is done at once, as it would have been on its own day ("today" in its text is
+    that day, the date is written next to it), and nothing is sent twice: the key of a
+    reminder is its occasion, not the day it was sent on. Only this one day: a rule that
+    was not looked at for longer (switched off, the module off, the server down for
+    days) does not send old news when it is back."""
+    days = []
+    yesterday = today - timedelta(days=1)
+    if done is not None and done == yesterday - timedelta(days=1):
+        days.append(yesterday)
+    if send_time_came:
+        days.append(today)
+    return days
 
 
 # ---- dispatch -----------------------------------------------------------------------------

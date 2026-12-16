@@ -73,6 +73,8 @@ class NotificationDestination(BusinessModel, Base):
 
 class ReminderRule(BusinessModel, Base):
     __tablename__ = "reminder_rule"
+    # A mark of the scan, not a change of the rule.
+    __audit_exclude__ = frozenset({"scanned_on"})
 
     name: Mapped[str] = mapped_column(String(120))
     kind: Mapped[str] = mapped_column(String(32), index=True)
@@ -95,6 +97,11 @@ class ReminderRule(BusinessModel, Base):
     # Also remind the personal cabinets (the athlete from 15 and the parents) that own
     # the athletes the rule reports on (see :mod:`.cabinet`).
     to_cabinets: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The latest club day whose reminders the scan queued for this rule (its send time
+    # had come). When the day before today is missing from the row of days (the club's
+    # time zone was moved east across midnight before the send time), the scan does
+    # that day too: ``delivery.daily_scan``.
+    scanned_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class NotificationPref(IdMixin, TimestampMixin, Base):
