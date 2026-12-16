@@ -107,8 +107,6 @@
   "profiles.error.until_before_since": "Дата завершення раніше за дату початку",
   "profiles.error.groups": "Забагато груп (не більше 12)",
   "profiles.error.photo_type": "Потрібне зображення JPEG, PNG або WebP",
-  "profiles.home.open": "Мій профіль",
-  "profiles.home.add_photo": "Додати фото",
   "profiles.search.label": "Тренери",
   "profiles.search.placeholder": "Ім'я або прізвище тренера",
   "profiles.search.hint": "Почніть вводити ім'я або прізвище тренера: щонайменше дві літери.",

@@ -63,7 +63,7 @@ def render_users(
     rows = svc.list(include_deleted=show_deleted)
     context: dict[str, Any] = {
         "rows": rows,
-        # How each person's role is named, as in their own sidebar (``actor_role_label``).
+        # How each person's role is named, as in their own user menu (``actor_role_label``).
         "role_keys": {
             row.user.id: actor_role_label(
                 db,

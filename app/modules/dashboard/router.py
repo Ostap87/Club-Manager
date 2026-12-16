@@ -239,7 +239,7 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
     widgets: list[RenderedWidget] = []
     first_steps: RenderedWidget | None = None
     selectable = 0
-    chosen = 0  # blocks on the page that the user switched on themselves
+    chosen = 0  # blocks the user switched on, or any block that shows a warning
     allowed = permitted_widgets(db, ctx, perms)
     for w in allowed:
         selectable += w.choice_label_key is not None
@@ -253,7 +253,7 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
             first_steps = rendered  # a full-width card above the tiles
         else:
             widgets.append(rendered)
-            chosen += w.choice_label_key is not None
+            chosen += w.choice_label_key is not None or bool(context.get("warning"))
     actions = home_actions(db, ctx, perms)
     shown = frozenset(w.key for w in widgets)
     facts = home_facts(db, ctx, perms, shown)

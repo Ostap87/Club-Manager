@@ -18,7 +18,7 @@ from app.core.modules.registry import HomeAction
 from app.core.web.templating import templates
 from app.modules.dashboard.router import home_tiles
 from tests.api.conftest_b import set_level
-from tests.conftest import Seed
+from tests.conftest import Seed, page_csrf
 
 ROOT = Path(__file__).resolve().parents[2]
 # Rows of the grid per number of tiles (section 2.7): below 768 px and from 768 px.
@@ -137,6 +137,23 @@ def test_hints_on_and_off_for_one_user_only(
     db.commit()
     assert not [p for p in _pref(db, seed.admin.id) if p.key == hints.PREF]
     assert "data-hint" in admin_client.get("/").text
+
+
+def test_the_settings_switch_takes_the_hints_away_and_back(
+    admin_client: TestClient,
+) -> None:
+    assert "hint-btn" in admin_client.get("/").text
+    token = page_csrf(admin_client, "/account/settings")  # the form's own token
+    header = admin_client.headers.pop("X-CSRF-Token")
+    try:
+        for value, shown in (("0", False), (["0", "1"], True)):
+            body = {"hints": value, "csrf_token": token}
+            r = admin_client.post("/account/settings", data=body)
+            assert r.status_code == 204, r.text
+            html = admin_client.get("/").text
+            assert ("hint-btn" in html) is shown and ("data-hint" in html) is shown
+    finally:
+        admin_client.headers["X-CSRF-Token"] = header
 
 
 def test_the_hint_macro() -> None:
