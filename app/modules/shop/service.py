@@ -17,10 +17,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import event, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import after_commit, after_rollback
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import Role, User, UserClub
@@ -82,8 +83,10 @@ def discard_on_rollback(
     session: Session, storage: Storage, keys: Sequence[str]
 ) -> Callable[[], None]:
     """Remove files written for rows that never made it into the database: when the
-    transaction they belong to is rolled back. After its commit they stay. The returned
-    function removes them at once (for a failure the caller sees itself)."""
+    transaction they belong to, or the savepoint they were written in, is rolled back.
+    After the commit of the outermost transaction they stay (the release of a savepoint
+    is not that commit; see ``app.core.db.after_rollback``). The returned function
+    removes them at once (for a failure the caller sees itself)."""
     state = {"settled": False}
 
     def discard() -> None:
@@ -93,14 +96,11 @@ def discard_on_rollback(
         for key in keys:
             storage.delete(key)
 
-    def _rolled_back(_session: Session) -> None:
-        discard()
-
-    def _committed(_session: Session) -> None:
+    def keep() -> None:
         state["settled"] = True
 
-    event.listen(session, "after_rollback", _rolled_back, once=True)
-    event.listen(session, "after_commit", _committed, once=True)
+    after_rollback(session, discard)
+    after_commit(session, keep)
     return discard
 
 

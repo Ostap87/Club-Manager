@@ -1,5 +1,6 @@
 """``app.core.db.savepoint``: a savepoint that belongs to the caller's transaction, on
-SQLite too.
+SQLite too; and ``after_commit`` / ``after_rollback``: what runs once the data is really
+stored, or really given up.
 
 On SQLite a plain ``session.begin_nested()`` that is the first write of its transaction
 is committed for good when it is released: everybody sees what was written inside, and
@@ -9,7 +10,8 @@ has only read, as a request has, and looks at the database through another conne
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,7 @@ from sqlalchemy import String, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-from app.core.db import Database, savepoint
+from app.core.db import Database, after_commit, after_rollback, savepoint
 
 
 class _Base(DeclarativeBase):  # not the application's: its tables are checked elsewhere
@@ -154,3 +156,160 @@ def test_after_a_write_of_the_caller_it_is_a_plain_savepoint(
     assert _stored(db) == []
     session.commit()
     assert _stored(db) == ["before", "inside"]
+
+
+# ---- after the commit, after the rollback -------------------------------------------------
+
+
+class Calls:
+    """Functions to register, by name. ``seen`` lists the names that were called, each
+    with what was committed at that moment."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+        self.seen: list[tuple[str, list[str]]] = []
+
+    def __call__(self, name: str) -> Callable[[], None]:
+        return lambda: self.seen.append((name, _stored(self.db)))
+
+    @property
+    def names(self) -> list[str]:
+        return [name for name, _stored_then in self.seen]
+
+
+@pytest.fixture
+def calls(db: Database, session: Session) -> Iterator[Calls]:
+    yield Calls(db)
+    # Nothing registered in a test outlives its transaction.
+    session.rollback()
+    assert not session.info.get("scm.transaction_hooks")
+    assert not session.info.get("scm.savepoint_marks")
+
+
+def test_after_commit_waits_for_the_outermost_commit(session: Session, calls: Calls) -> None:
+    after_commit(session, calls("before"))
+    with savepoint(session):
+        session.add(Note(text="a"))
+        after_commit(session, calls("inside"))
+    assert calls.seen == []  # the release committed nothing
+    after_commit(session, calls("after"))
+    session.commit()
+    # Once each, in the order registered, and the data was stored by then.
+    assert calls.seen == [("before", ["a"]), ("inside", ["a"]), ("after", ["a"])]
+    session.add(Note(text="b"))
+    session.commit()
+    assert len(calls.seen) == 3  # not again at the next commit
+
+
+def test_a_savepoint_that_is_rolled_back_takes_what_was_registered_inside(
+    session: Session, calls: Calls
+) -> None:
+    after_commit(session, calls("before"))
+    after_rollback(session, calls("undo before"))
+    with pytest.raises(IntegrityError), savepoint(session):
+        after_commit(session, calls("inside"))
+        after_rollback(session, calls("undo inside 1"))
+        after_rollback(session, calls("undo inside 2"))
+        session.add(Note(text="x"))
+        session.add(Note(text="x"))
+    # Given up at once, the latest first; what is outside the savepoint waits.
+    assert calls.names == ["undo inside 2", "undo inside 1"]
+    with savepoint(session) as nested:
+        after_commit(session, calls("inside, given up by hand"))
+        after_rollback(session, calls("undo by hand"))
+        nested.rollback()
+    assert calls.names == ["undo inside 2", "undo inside 1", "undo by hand"]
+    session.commit()
+    assert calls.names[3:] == ["before"]  # the commit drops "undo before"
+
+
+def test_a_rollback_of_the_transaction_takes_everything(session: Session, calls: Calls) -> None:
+    after_commit(session, calls("before"))
+    after_rollback(session, calls("undo before"))
+    with savepoint(session):
+        session.add(Note(text="a"))
+        after_commit(session, calls("inside"))
+        after_rollback(session, calls("undo inside"))  # the savepoint was released...
+    session.rollback()
+    # ...and still its writes are gone with the transaction.
+    assert calls.names == ["undo inside", "undo before"]
+    session.commit()
+    assert len(calls.seen) == 2  # nothing is left for a later commit
+
+    # A session that is closed without a commit gave its work up too.
+    after_commit(session, calls("never"))
+    after_rollback(session, calls("undo at close"))
+    session.add(Note(text="b"))
+    session.flush()
+    session.close()
+    assert calls.names[2:] == ["undo at close"]
+
+
+def test_savepoints_inside_savepoints(session: Session, calls: Calls) -> None:
+    with pytest.raises(RuntimeError), savepoint(session):
+        after_commit(session, calls("outer"))
+        after_rollback(session, calls("undo outer"))
+        with savepoint(session):
+            after_commit(session, calls("inner"))
+            after_rollback(session, calls("undo inner"))
+        raise RuntimeError("the outer one fails after the inner one was released")
+    assert calls.names == ["undo inner", "undo outer"]
+
+    with savepoint(session):
+        after_commit(session, calls("outer kept"))
+        with savepoint(session) as inner:
+            after_commit(session, calls("inner given up"))
+            inner.rollback()
+        with savepoint(session):
+            after_commit(session, calls("inner kept"))
+    session.commit()
+    assert calls.names[2:] == ["outer kept", "inner kept"]
+
+
+def test_a_commit_or_a_rollback_from_inside_a_savepoint_ends_it_all(
+    session: Session, calls: Calls
+) -> None:
+    """Somebody commits or rolls the session back while a savepoint is open: that is the
+    end of the transaction, not the release of a savepoint."""
+    with savepoint(session):
+        session.add(Note(text="a"))
+        after_commit(session, calls("inside"))
+        after_rollback(session, calls("undo"))
+        session.commit()
+    assert calls.seen == [("inside", ["a"])]
+    with savepoint(session):
+        session.add(Note(text="b"))
+        after_commit(session, calls("inside"))
+        after_rollback(session, calls("undo"))
+        session.rollback()
+    assert calls.seen[1:] == [("undo", ["a"])]
+
+
+def test_registered_before_a_transaction_it_belongs_to_the_next_one(
+    db: Database, calls: Calls
+) -> None:
+    with db.session() as fresh:  # nothing read, nothing written: no transaction yet
+        after_commit(fresh, calls("told"))
+        fresh.rollback()  # of nothing
+        assert calls.seen == []
+        fresh.add(Note(text="a"))
+        fresh.commit()
+        assert calls.seen == [("told", ["a"])]
+
+
+def test_a_function_that_fails_is_logged_and_stops_nothing(
+    db: Database,
+    session: Session,
+    calls: Calls,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("no disk")
+
+    session.add(Note(text="a"))
+    after_commit(session, broken)
+    after_commit(session, calls("after the broken one"))
+    with caplog.at_level(logging.ERROR, logger="app.core.db"):
+        session.commit()
+    assert _stored(db) == ["a"] and calls.names == ["after the broken one"]
+    assert any("after the commit failed" in r.getMessage() for r in caplog.records)

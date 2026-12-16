@@ -262,11 +262,10 @@ def _add_jobs_parser(sub: Any) -> None:
 
 def cmd_jobs(settings: Settings, args: argparse.Namespace) -> None:
     from app.core import i18n, jobs
-    from app.core.events.bus import bus, install_event_hooks
+    from app.core.events.bus import bus
 
     init_db(settings.db_url)
     install_audit_hooks()
-    install_event_hooks()
     configure_storage(settings)
     bus.clear()
     registry.load(settings.modules)

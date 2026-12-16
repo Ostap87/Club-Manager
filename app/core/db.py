@@ -1,8 +1,10 @@
-"""Database engine, declarative base, common column mixins and session handling."""
+"""Database engine, declarative base, common column mixins and session handling; the
+savepoint that is safe on SQLite and what runs after a commit or a rollback."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +20,8 @@ from sqlalchemy.orm import (
 )
 
 from app.core.ids import new_id
+
+log = logging.getLogger(__name__)
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -135,6 +139,96 @@ def savepoint(session: Session) -> Iterator[SessionTransaction]:
             connection.exec_driver_sql("BEGIN")
     with session.begin_nested() as nested:
         yield nested
+
+
+# ---- after the commit, after the rollback -------------------------------------------------
+#
+# What must happen only once the data is really stored (tell subscribers, remove a
+# replaced file) or only when it is not (remove a file written for a row that was given
+# up). SQLAlchemy's own ``after_commit`` event is not that moment: it also fires when a
+# savepoint is released, while nothing is committed yet, and ``after_rollback`` fires
+# for the rollback of any savepoint of the session. So nothing in the application
+# listens to those events itself; it registers a function here.
+
+_HOOKS = "scm.transaction_hooks"  # session.info: [(when, function)] in the order registered
+_MARKS = "scm.savepoint_marks"  # session.info: [(open savepoint, hooks registered before it)]
+_COMMIT, _ROLLBACK = "commit", "rollback"
+Hook = Callable[[], object]
+
+
+def after_commit(session: Session, fn: Hook) -> None:
+    """Call ``fn()`` once, when the outermost transaction of ``session`` is committed:
+    the data is stored, and other sessions see it. Releasing a savepoint is not a
+    commit. ``fn`` is dropped, never called, when the transaction is rolled back (or the
+    session closed), and also when the savepoint it was registered in is rolled back.
+
+    Functions run in the order they were registered; one that raises is logged and does
+    not stop the others or the caller. They must not use ``session`` (it is between
+    transactions); a subscriber opens a session of its own. Registered while the session
+    has no transaction open, the function belongs to its next one."""
+    session.info.setdefault(_HOOKS, []).append((_COMMIT, fn))
+
+
+def after_rollback(session: Session, fn: Hook) -> None:
+    """Call ``fn()`` once, when what the caller is writing now is given up: the
+    savepoint ``fn`` was registered in is rolled back, or the whole transaction is (a
+    session closed without a commit counts). ``fn`` is dropped when the outermost
+    transaction commits. For undoing what a rollback does not undo by itself: a file
+    written for a row. The latest registered runs first; one that raises is logged."""
+    session.info.setdefault(_HOOKS, []).append((_ROLLBACK, fn))
+
+
+def _run(hooks: list[tuple[str, Hook]], when: str) -> None:
+    for kind, fn in hooks:
+        if kind != when:
+            continue
+        try:
+            fn()
+        except Exception:
+            log.exception("A function registered for after the %s failed", when)
+
+
+def _savepoint_begun(session: Session, transaction: SessionTransaction) -> None:
+    if transaction.nested:
+        marks = session.info.setdefault(_MARKS, [])
+        marks.append((transaction, len(session.info.get(_HOOKS, ()))))
+
+
+def _session_committed(session: Session) -> None:
+    released = session.get_nested_transaction()
+    if released is not None:
+        # A savepoint is released, nothing is committed: what was registered inside it
+        # now waits for whatever encloses it.
+        marks = session.info.get(_MARKS, [])
+        marks[:] = [mark for mark in marks if mark[0] is not released]
+        return
+    session.info.pop(_MARKS, None)
+    _run(session.info.pop(_HOOKS, []), _COMMIT)
+
+
+def _transaction_ended(session: Session, transaction: SessionTransaction) -> None:
+    """A savepoint that ends with its mark still there was not released: it was rolled
+    back (or the session was closed), and so was everything registered since it began.
+    The outermost transaction that ends with functions still waiting was not committed
+    either: a commit takes them all before the transaction ends."""
+    if transaction.nested:
+        marks = session.info.get(_MARKS, [])
+        for at, (savepoint_, registered_before) in enumerate(marks):
+            if savepoint_ is transaction:
+                del marks[at:]
+                hooks = session.info.get(_HOOKS, [])
+                undone = hooks[registered_before:]
+                del hooks[registered_before:]
+                _run(undone[::-1], _ROLLBACK)
+                break
+    elif transaction.parent is None:
+        session.info.pop(_MARKS, None)
+        _run(session.info.pop(_HOOKS, [])[::-1], _ROLLBACK)
+
+
+event.listen(Session, "after_transaction_create", _savepoint_begun)
+event.listen(Session, "after_commit", _session_committed)
+event.listen(Session, "after_transaction_end", _transaction_ended)
 
 
 def get_session() -> Iterator[Session]:

@@ -15,12 +15,13 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import Select, delete, event, insert, select
+from sqlalchemy import Select, delete, insert, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
+from app.core.db import after_commit
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
@@ -185,16 +186,19 @@ class WeightRecorded(DomainEvent):
 
 
 def delete_after_commit(session: Session, storage: Storage, keys: Iterable[str | None]) -> None:
-    """Remove replaced files only once the transaction that dropped them commits."""
+    """Remove replaced files only once the transaction that dropped them is committed:
+    the outermost one, not a savepoint that is released. When the transaction, or the
+    savepoint this was asked in, is rolled back, the files stay: the record still names
+    them (``app.core.db.after_commit``)."""
     doomed = [k for k in keys if k]
     if not doomed:
         return
 
-    def _cleanup(_session: Session) -> None:
+    def cleanup() -> None:
         for k in doomed:
             storage.delete(k)
 
-    event.listen(session, "after_commit", _cleanup, once=True)
+    after_commit(session, cleanup)
 
 
 def parse_kg(raw: Any) -> Decimal:

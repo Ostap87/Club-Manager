@@ -28,12 +28,14 @@ from sqlalchemy.orm import Session
 from app.core import trash
 from app.core.audit.service import bind_actor
 from app.core.context import Actor, ClubContext
-from app.core.db import get_db
+from app.core.db import get_db, savepoint
 from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus, Role, User
 from app.core.rbac.service import PermissionService
+from app.core.storage import current_storage
 from app.core.trash import TrashError, TrashService
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.service import AthleteService, PhotoUpload
 from app.modules.competitions.models import Tournament
 from app.modules.exchange.extensions import Applied, FieldHandler
 from app.modules.exchange.models import ExchangeLink, ImportRecord
@@ -48,6 +50,8 @@ from app.modules.notifications.messages import Rendered
 from app.modules.notifications.models import Channel, Delivery
 from app.modules.portal.models import PortalLink
 from app.modules.portal.service import PortalService
+from app.modules.shop.models import ShopItem
+from app.modules.shop.service import ShopService
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
@@ -58,6 +62,7 @@ from tests.api.test_lessons import _lesson
 from tests.api.test_member_clubs import _club
 from tests.api.test_notifications import _deliveries, _now, _rule, _set_birthday
 from tests.api.test_portal import _athlete, _born, _invite, _join
+from tests.api.test_shop_import import _png
 from tests.conftest import Seed
 
 TODAY = date.today()
@@ -397,6 +402,81 @@ def test_a_rule_that_breaks_half_way_queues_nothing(
     monkeypatch.setattr(delivery, "render", render)
     assert delivery.daily_scan(db, "Europe/Kyiv", _now(day)) == 2
     assert len(_deliveries(db)) == 2
+
+
+# ---- athletes: the files a change replaces ------------------------------------------------
+
+
+def test_a_replaced_photo_is_removed_by_the_commit_and_not_by_a_savepoint(
+    admin_client: TestClient, seed: Seed
+) -> None:
+    """The old photo goes once the change that replaced it is stored. Releasing a
+    savepoint stores nothing: the change can still be rolled back, and then the athlete
+    names the old files again."""
+    athlete_id = athlete(admin_client, "Перший", None)
+    storage = current_storage()
+    with _request(seed) as (session, ctx):
+        svc = AthleteService(session, ctx, PermissionService(session, ctx.actor), storage)
+        person = svc.repo.get(athlete_id)
+
+        def new_photo(color: tuple[int, int, int]) -> set[str]:
+            svc.save(person, {}, photo=PhotoUpload(_png(color)))
+            assert person.photo_key and person.photo_thumb_key
+            return {person.photo_key, person.photo_thumb_key}
+
+        def stored(keys: set[str]) -> list[bool]:
+            return [storage.exists(key) for key in sorted(keys)]
+
+        first = new_photo((200, 30, 30))
+        session.commit()
+        with savepoint(session):
+            second = new_photo((30, 200, 30))
+        assert not first & second and stored(first) == [True, True]  # released, not stored
+        session.rollback()
+        assert {person.photo_key, person.photo_thumb_key} == first
+        assert stored(first) == [True, True]  # and still served
+
+        with savepoint(session):
+            third = new_photo((30, 30, 200))
+        assert stored(first) == [True, True]
+        session.commit()
+        assert stored(first) == [False, False] and stored(third) == [True, True]
+
+
+# ---- the shop: the photo written for an item ----------------------------------------------
+
+
+def test_the_photo_of_an_item_goes_with_its_transaction_and_not_with_a_savepoint(
+    admin_client: TestClient, seed: Seed
+) -> None:
+    """The files written for an item are removed when the item is rolled back, and only
+    then. Another savepoint of the same transaction decides nothing about them:
+    released, it does not make them permanent; rolled back, it does not take them."""
+    storage = current_storage()
+    with _request(seed) as (session, ctx):
+        svc = ShopService(session, ctx, PermissionService(session, ctx.actor), storage)
+
+        def item(name: str) -> list[str]:
+            saved = svc.save_item({"name": name, "price": "950"}, photo=_png())
+            assert saved.photo_key and saved.photo_thumb_key
+            return [saved.photo_key, saved.photo_thumb_key]
+
+        def stored(keys: list[str]) -> list[bool]:
+            return [storage.exists(key) for key in keys]
+
+        given_up = item("Rashguard")
+        with savepoint(session):  # something else the request does, and keeps
+            pass
+        assert stored(given_up) == [True, True]
+        session.rollback()
+        assert stored(given_up) == [False, False] and _count(ShopItem) == 0
+
+        kept = item("Belt")
+        with savepoint(session) as nested:  # something else the request gives up
+            nested.rollback()
+        assert stored(kept) == [True, True]
+        session.commit()
+        assert stored(kept) == [True, True] and _values(ShopItem.photo_key) == kept[:1]
 
 
 # ---- the personal cabinet: one more athlete for an account --------------------------------
