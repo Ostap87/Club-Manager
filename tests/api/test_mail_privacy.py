@@ -297,6 +297,26 @@ def test_links_respect_viewer_visibility(
     assert r.status_code in (403, 404, 422)
 
 
+def test_link_picker_matches_the_address_for_readers_of_contacts(
+    clients: dict[str, TestClient], db: Session, seed: Seed
+) -> None:
+    admin, coach = clients["admin"], clients["coach"]
+    home = club(admin, "Пошта", [seed.coach.id])
+    body = {**ADULT, "email": "taras@example.org", "member_club": home}
+    athlete_id = admin.post("/api/v1/athletes", json=body).json()["id"]
+
+    def found(c: TestClient, q: str) -> list[str]:
+        return [a["id"] for a in c.get("/mail/link-options", params={"q": q}).json()]
+
+    assert found(admin, "taras@example") == [athlete_id]
+    assert found(admin, "Шевч") == [athlete_id]
+    _grant(db, seed, seed.coach, "athlete.core", "read")
+    assert found(coach, "Шевч") == [athlete_id]
+    assert found(coach, "taras@example") == []
+    _grant(db, seed, seed.coach, "athlete.contacts", "read")
+    assert found(coach, "taras@example") == [athlete_id]
+
+
 def test_compose_from_athlete_prefills_address(
     clients: dict[str, TestClient], server: FakeServer, jobs: list
 ) -> None:
