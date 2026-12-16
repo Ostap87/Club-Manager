@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import Select, or_, select
@@ -35,7 +35,7 @@ COLORS = {
 
 
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
-    today = date.today()
+    today = ctx.today()
     policies = policies_by_athlete(session, ctx, [a.id for a in rows])
     return {KEY: {a.id: athlete_status(policies.get(a.id, []), today) for a in rows}}
 
@@ -66,7 +66,7 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
-    today = date.today()
+    today = rc.today
     covering = select(InsurancePolicy.athlete_id).where(
         InsurancePolicy.club_id == rc.ctx.club_id,
         InsurancePolicy.deleted_at.is_(None),

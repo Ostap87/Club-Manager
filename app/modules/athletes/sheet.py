@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
@@ -51,7 +50,7 @@ def _render(
     tournament_id: str | None,
     auto_print: bool,
 ) -> Response:
-    today = date.today()
+    today = ctx.today()
     groups = AgeGroupService(db, ctx).groups()
     sheets = [
         {
@@ -98,7 +97,7 @@ def athlete_sheets(
     athletes = [found[i] for i in dict.fromkeys(wanted) if i in found]
     if not athletes:
         return page.render(
-            "athletes/sheet.html", sheets=[], printed_on=date.today(), back="/athletes"
+            "athletes/sheet.html", sheets=[], printed_on=ctx.today(), back="/athletes"
         )
     return _render(page, db, ctx, perms, athletes, tournament, print_)
 
@@ -118,7 +117,7 @@ def athlete_consent_form(
     perms.require(f"{DOCUMENTS}.read")
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     a = svc.repo.get(athlete_id)
-    view = AthleteView(a, date.today(), perms, AgeGroupService(db, ctx).groups())
+    view = AthleteView(a, ctx.today(), perms, AgeGroupService(db, ctx).groups())
     return page.render(
         "athletes/consent_form.html",
         a=a,

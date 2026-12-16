@@ -116,7 +116,7 @@ class RankAwardService(RecordService[RankAward]):
         values = {
             "rank_id": rank_id,
             "stripes": stripes,
-            "awarded_on": c.day("awarded_on", required=True, not_future=date.today()),
+            "awarded_on": c.day("awarded_on", required=True, not_future=self.ctx.today()),
             "discipline_id": c.choice("discipline_id", disciplines),
             "federation_id": c.choice("federation_id", feds),
             "awarded_by": c.text("awarded_by", 120),
@@ -158,7 +158,7 @@ class TitleService(RecordService[Title]):
             "kind": c.choice("kind", [k.value for k in TitleKind]) or TitleKind.TITLE.value,
             "name": c.text("name", 200, required=True),
             "discipline_id": c.choice("discipline_id", disciplines),
-            "awarded_on": c.day("awarded_on", not_future=date.today()),
+            "awarded_on": c.day("awarded_on", not_future=self.ctx.today()),
             "issuer": c.text("issuer", 200),
             "notes": c.text("notes", 1000),
         }

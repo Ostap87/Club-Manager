@@ -7,7 +7,6 @@ when a module installed one), so core does not know about athletes.
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
@@ -47,7 +46,7 @@ def quick_results(
         repo = AthleteRepository(db, ctx)
         stmt = repo.query().where(search(q))
         total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-        today = date.today()
+        today = ctx.today()
         for a in repo.list(stmt.order_by(Athlete.sort_name).limit(LIMIT)):
             version = a.updated_at.strftime("%Y%m%d%H%M%S") if a.updated_at else ""
             club = a.live_club

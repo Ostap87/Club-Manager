@@ -95,7 +95,7 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     results_svc = result_service(session, ctx)
     regs_svc = registration_service(session, ctx)
     tsvc = TournamentService(session, ctx, results_svc.perms)
-    today = date.today()
+    today = ctx.today()
     results = results_svc.for_athlete(athlete)
     regs = [r for r in regs_svc.for_athlete(athlete) if r.tournament.last_day >= today]
     regs.sort(key=lambda r: r.tournament.starts_on)
@@ -167,7 +167,7 @@ def _tournaments_page(
     v: dict[str, Any],
 ) -> Response:
     svc = TournamentService(db, ctx, perms)
-    today = date.today()
+    today = ctx.today()
     upcoming = svc.list(upcoming=True, today=today)
     past = svc.list(upcoming=False, today=today)
     common = _form_common(db, ctx)
@@ -263,7 +263,7 @@ def _detail_page(
         if show_results
         else []
     )
-    today = date.today()
+    today = ctx.today()
     common = _form_common(db, ctx)
     sections = _sections(db, ctx, perms, t)
     weight_control = _weight_control(db, ctx, perms, t, regs, today) if show_results else None
@@ -498,7 +498,7 @@ def results_page(
 
 def upcoming_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     perms_svc = TournamentService(db, ctx)
-    today = date.today()
+    today = ctx.today()
     horizon = today + timedelta(days=UPCOMING_DAYS)
     items = [t for t in perms_svc.list(upcoming=True, today=today) if t.starts_on <= horizon]
     counts = perms_svc.registration_counts([t.id for t in items])
@@ -518,7 +518,7 @@ def weight_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     svc = TournamentService(db, ctx)
     if not (svc.perms.can_read(RESULTS) and svc.perms.can_read(WEIGHT)):
         return {}
-    today = date.today()
+    today = ctx.today()
     horizon = today + timedelta(days=WEIGHT_WIDGET_DAYS)
     soon = [t for t in svc.list(upcoming=True, today=today) if today <= t.starts_on <= horizon]
     regs = svc.active_registrations([t.id for t in soon])
@@ -552,7 +552,7 @@ HOME_DAYS = 7
 
 def home_tournaments(db: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
     """Tournaments under way or starting within a week (home page)."""
-    today = date.today()
+    today = ctx.today()
     return [
         (t.name, f"/tournaments/{t.id}")
         for t in TournamentService(db, ctx).list(upcoming=True, today=today)
@@ -679,7 +679,7 @@ def api_weight_control(
     perms.require(f"{WEIGHT}.read")
     svc = TournamentService(db, ctx, perms)
     t = svc.get(tournament_id)
-    today = date.today()
+    today = ctx.today()
     standing = [r for r in svc.registrations(t) if r.status != RegistrationStatus.WITHDRAWN.value]
     return [
         WeightCheckOut(
@@ -769,7 +769,7 @@ mount_record_routes(
     flash_prefix="competitions",
     schema_in=ResultIn,
     schema_out=ResultOut,
-    out=_result_out,
+    out=lambda r, _today: _result_out(r),
     tag="competitions",
 )
 mount_record_routes(
@@ -781,7 +781,7 @@ mount_record_routes(
     flash_prefix="competitions",
     schema_in=RegistrationIn,
     schema_out=RegistrationOut,
-    out=_registration_out,
+    out=lambda r, _today: _registration_out(r),
     tag="competitions",
 )
 

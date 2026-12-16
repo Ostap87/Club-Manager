@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter
@@ -58,7 +57,7 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
         # Not for those from whom the administrator hid the grading list.
         "next_step": None
         if GRADING_NAV in hidden_ui(session, ctx.actor)
-        else grading.for_athlete(athlete, awards, date.today()),
+        else grading.for_athlete(athlete, awards, ctx.today()),
         "awards": awards,
         "titles": titles_svc.for_athlete(athlete),
         "rank_groups": [(s, rs) for s, rs in grouped if rs],
@@ -171,7 +170,7 @@ mount_record_routes(
     flash_prefix="regalia",
     schema_in=RankAwardIn,
     schema_out=RankAwardOut,
-    out=_award_out,
+    out=lambda a, _today: _award_out(a),
     tag="regalia",
 )
 mount_record_routes(
@@ -183,7 +182,7 @@ mount_record_routes(
     flash_prefix="regalia",
     schema_in=TitleIn,
     schema_out=TitleOut,
-    out=_title_out,
+    out=lambda x, _today: _title_out(x),
     tag="regalia",
 )
 

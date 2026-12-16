@@ -165,7 +165,7 @@ def _list_context(
     else:
         f.deleted = False
         stmt = svc_repo.repo.query()
-    today = date.today()
+    today = ctx.today()
     groups = AgeGroupService(db, ctx).groups()
     stmt = queries.apply_filter(stmt, f, today, groups)
     total = svc_repo.repo.count(stmt)
@@ -247,7 +247,7 @@ def athletes_export(
     result = engine.run(ds, state, PREVIEW_ALL)
     record(db, "export", "athlete", None, summary=f"athletes.csv rows={result.total}")
     db.commit()
-    stamp = date.today().strftime("%Y%m%d")
+    stamp = ctx.today().strftime("%Y%m%d")
     return Response(
         to_csv(result.columns, result.rows, page.t),
         media_type="text/csv; charset=utf-8",
@@ -269,6 +269,7 @@ def _form_context(
     create = athlete is None
     decisions = svc.decisions(create=create)
     groups = {g: d.value for g, d in decisions.items()}
+    today = ctx.today()
     return {
         "athlete": athlete,
         "v": values,
@@ -281,8 +282,8 @@ def _form_context(
         "id_doc_types": [t.value for t in IdDocType],
         "statuses": [s.value for s in AthleteStatus],
         "sexes": [s.value for s in Sex],
-        "today": date.today().isoformat(),
-        "adult_cutoff": _adult_cutoff().isoformat(),
+        "today": today.isoformat(),
+        "adult_cutoff": _adult_cutoff(today).isoformat(),
         "photo_url": (
             f"/athletes/{athlete.id}/photo?v={athlete.updated_at:%Y%m%d%H%M%S}"
             if athlete is not None and athlete.photo_key
@@ -299,10 +300,10 @@ def _club_choices(db: Any, ctx: ClubContext, athlete: Athlete | None) -> list[An
     return clubs
 
 
-def _adult_cutoff() -> date:
+def _adult_cutoff(today: date) -> date:
     from app.modules.athletes.domain import ADULT_AGE, years_ago
 
-    return years_ago(date.today(), ADULT_AGE)
+    return years_ago(today, ADULT_AGE)
 
 
 def _form_values(form: FormData, fields: set[str]) -> dict[str, Any]:
@@ -357,7 +358,7 @@ def athlete_new(
 ) -> Response:
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     perms.require(f"{CORE}.create", allow_propose=True)
-    values = {**snapshot(None), "joined_date": date.today().isoformat()}
+    values = {**snapshot(None), "joined_date": ctx.today().isoformat()}
     return page.render("athletes/form.html", **_form_context(db, ctx, svc, None, values))
 
 
@@ -627,7 +628,7 @@ def athlete_profile(
     perms.require(f"{CORE}.read")
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
-    today = date.today()
+    today = ctx.today()
     view = AthleteView(a, today, perms, AgeGroupService(db, ctx).groups())
     weights = list(svc.weight_history(a)) if view.can_weight else []
     chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
@@ -1045,7 +1046,9 @@ def _out(a: Athlete, perms: PermissionService, today: date) -> AthleteOut:
     return AthleteOut.model_validate(data)
 
 
-def _api_result(result: SaveResult, perms: PermissionService, created: bool) -> Response:
+def _api_result(
+    result: SaveResult, perms: PermissionService, today: date, created: bool
+) -> Response:
     if result.change is not None:
         body = ProposalOut(
             change_id=result.change.id,
@@ -1056,7 +1059,7 @@ def _api_result(result: SaveResult, perms: PermissionService, created: bool) -> 
         )
         return JSONResponse(body.model_dump(mode="json"), status_code=202)
     assert result.athlete is not None
-    out = _out(result.athlete, perms, date.today())
+    out = _out(result.athlete, perms, today)
     return JSONResponse(
         out.model_dump(mode="json", exclude_unset=True), status_code=201 if created else 200
     )
@@ -1077,10 +1080,10 @@ def api_list(
     )
     f.deleted = False
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
-    stmt = queries.apply_filter(repo.query(), f, date.today(), AgeGroupService(db, ctx).groups())
+    today = ctx.today()
+    stmt = queries.apply_filter(repo.query(), f, today, AgeGroupService(db, ctx).groups())
     total = repo.count(stmt)
     rows = repo.list(stmt.limit(size).offset((page - 1) * size))
-    today = date.today()
     return AthletePage(
         items=[_out(a, perms, today) for a in rows], total=total, page=page, size=size
     )
@@ -1090,7 +1093,7 @@ def api_list(
 def api_get(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> AthleteOut:
     perms.require(f"{CORE}.read")
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
-    return _out(repo.get(athlete_id), perms, date.today())
+    return _out(repo.get(athlete_id), perms, ctx.today())
 
 
 @api.post("", status_code=201, responses={202: {"model": ProposalOut}}, response_model=AthleteOut)
@@ -1100,7 +1103,7 @@ def api_create(
     svc = _service(db, ctx, perms, storage, 0)
     result = svc.save(None, body.model_dump(exclude_unset=True, mode="json"))
     db.commit()
-    return _api_result(result, perms, created=True)
+    return _api_result(result, perms, ctx.today(), created=True)
 
 
 @api.patch("/{athlete_id}", responses={202: {"model": ProposalOut}}, response_model=AthleteOut)
@@ -1111,7 +1114,7 @@ def api_update(
     a = svc.repo.get(athlete_id)
     result = svc.save(a, body.model_dump(exclude_unset=True, mode="json"))
     db.commit()
-    return _api_result(result, perms, created=False)
+    return _api_result(result, perms, ctx.today(), created=False)
 
 
 @api.delete("/{athlete_id}", status_code=204)
@@ -1142,7 +1145,7 @@ def api_restore(
     a = svc.repo.get(athlete_id, include_deleted=True)
     svc.restore(a)
     db.commit()
-    return _out(a, perms, date.today())
+    return _out(a, perms, ctx.today())
 
 
 @api.get("/{athlete_id}/weights", response_model=list[WeightOut])

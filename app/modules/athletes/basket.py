@@ -155,7 +155,13 @@ def _export(
 
 
 def _csv_response(
-    session: Session, result: ReportResult, t: Any, *, single: bool, columns: list[str]
+    session: Session,
+    result: ReportResult,
+    t: Any,
+    today: date,
+    *,
+    single: bool,
+    columns: list[str],
 ) -> Response:
     record(
         session,
@@ -165,7 +171,7 @@ def _csv_response(
         summary=f"athletes-selection.csv rows={result.total} columns={len(result.columns)}",
     )
     session.commit()
-    stamp = date.today().strftime("%Y%m%d")
+    stamp = today.strftime("%Y%m%d")
     name = f"athlete-{stamp}.csv" if single else f"athletes-selection-{stamp}.csv"
     response = Response(
         to_csv(result.columns, result.rows, t),
@@ -245,7 +251,7 @@ async def csv_download(
         return _page(
             request, page, db, ctx, perms, athlete_id, status=422, errors=e.errors, chosen=columns
         )
-    return _csv_response(db, result, page.t, single=bool(athlete_id), columns=columns)
+    return _csv_response(db, result, page.t, ctx.today(), single=bool(athlete_id), columns=columns)
 
 
 def _back(request_next: str, athlete_id: str) -> str:
@@ -345,7 +351,7 @@ def api_selection_csv(
     engine = ReportEngine(db, ctx, perms, page.t)
     cols = columns or []
     result = _export(engine, _dataset(engine), ids, cols)
-    return _csv_response(db, result, page.t, single=bool(athlete_id), columns=cols)
+    return _csv_response(db, result, page.t, ctx.today(), single=bool(athlete_id), columns=cols)
 
 
 @api.put("/selection/{athlete_id}", response_model=SelectionOut)

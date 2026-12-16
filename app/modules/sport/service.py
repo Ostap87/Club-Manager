@@ -551,7 +551,7 @@ class MembershipService(RecordService[FederationMembership]):
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "sport")
         feds = {f.id for f in FederationService(self.session, self.ctx).list()}
-        today = date.today()
+        today = self.ctx.today()
         fee_paid = c.flag("fee_paid")
         values = {
             "federation_id": c.choice("federation_id", feds, required=True),
