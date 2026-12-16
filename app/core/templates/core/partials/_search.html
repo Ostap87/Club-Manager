@@ -53,7 +53,7 @@
       {% for e in search_scopes %}
       <label class="pill shrink-0">
         <input type="radio" class="sr-only" name="scope" value="{{ e.key }}" data-search-scope="{{ e.key }}"
-               data-placeholder="{{ _(e.placeholder(perms)) }}" data-label="{{ _('search.input', scope=_(e.label_key)) }}" data-hint="{{ _(e.hint(perms)) if e.hint(perms) else '' }}"{% if e.key == qs_first.key %} checked{% endif %}>
+               data-placeholder="{{ _(e.placeholder(perms)) }}" data-label="{{ _('search.input', scope=_(e.label_key)) }}" data-scope-hint="{{ _(e.hint(perms)) if e.hint(perms) else '' }}"{% if e.key == qs_first.key %} checked{% endif %}>
         <span>{{ _(e.label_key) }}</span>
       </label>
       {% endfor %}

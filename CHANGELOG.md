@@ -8,6 +8,10 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Search from any page (the search button in the top bar, or Ctrl+K): it looks for one
+  kind of thing at a time (athletes, groups, coaches, competitions, clubs, users, manual
+  chapters), shows only what the user may open, and opens the result with Enter.
+
 - Freeze periods of a membership (requirement 2.2) instead of the "Заморожений" flag. A
   freeze is a period with a first and a last day, entered on the membership's page; a
   period without a last day runs until somebody ends it. The membership is valid as
@@ -465,6 +469,10 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- For developers: extension point `search.entity` (one provider per entity of the global
+  search); the athlete pickers match names only; the old `/athletes/quick` search is
+  removed.
+
 - Easier to read and to hit: muted text, placeholders, icons, field edges, status labels,
   the brand gradient and the delete button have stronger contrast; every kind of control
   (button, field, tab, badge) has one size; on a touch screen small links, tabs and pills
@@ -626,6 +634,10 @@ All notable changes to Sport Club Manager. The format follows
   keep working; the rules apply when a password is set.
 
 ### Fixed
+
+- A phone number typed as "+380 67…", "067…" or with no prefix finds the athlete; before,
+  only the stored form did. Phone and e-mail are matched only for users who may see
+  contacts, so a coach without that right cannot find an athlete by a phone number.
 
 - A reminder set for a time after 23:45 (the last check of the day) was never sent; it is
   now sent at 23:45 of its own day.

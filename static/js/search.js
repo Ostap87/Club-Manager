@@ -46,7 +46,7 @@
     var chosen = dlg.querySelector("[data-search-scope]:checked");
     applyScope(chosen);
     var hint = dlg.querySelector("#quick-search-results [data-quick-hint]");
-    if (radio && hint && chosen && chosen.dataset.hint) hint.textContent = chosen.dataset.hint;
+    if (radio && hint && chosen && chosen.dataset.scopeHint) hint.textContent = chosen.dataset.scopeHint;
   }
   function search() {
     var input = searchInput();
