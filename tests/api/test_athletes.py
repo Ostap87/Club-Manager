@@ -86,11 +86,17 @@ def test_search_is_case_insensitive_for_cyrillic(admin_client: TestClient) -> No
         assert r.json()["total"] == 1, q
 
 
-# ---- minor badge and the confirmed parent contact ----------------------------------------
+# ---- minor badge and the parents' / guardians' contacts ---------------------------------
+
+PARENT = {"name": "Петро Коваль", "relation": "father", "phone": "067 111 22 33"}
 
 
-def _verify_url(athlete_id: str) -> str:
-    return f"/api/v1/athletes/{athlete_id}/emergency-contact/verify"
+def _verify_url(athlete_id: str, parent_id: str) -> str:
+    return f"/api/v1/athletes/{athlete_id}/parents/{parent_id}/verify"
+
+
+def _first_parent(client: TestClient, athlete_id: str) -> dict:
+    return client.get(f"/api/v1/athletes/{athlete_id}").json()["parents"][0]
 
 
 def test_minor_badge_on_profile_and_list(admin_client: TestClient) -> None:
@@ -105,51 +111,111 @@ def test_minor_badge_on_profile_and_list(admin_client: TestClient) -> None:
         assert listed.count("data-minor-badge") == 1, view
 
 
-def test_admin_verifies_and_unverifies_the_emergency_contact(
-    admin_client: TestClient, seed: Seed
-) -> None:
-    minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
-    page = admin_client.get(f"/athletes/{minor['id']}").text
-    assert "data-emergency-verify-btn" in page and "data-emergency-unverified" in page
-    assert (
-        admin_client.get(f"/api/v1/athletes/{minor['id']}").json()["emergency_verified_at"] is None
+def test_parents_api_round_trip(admin_client: TestClient) -> None:
+    mother = {
+        "name": "Олена Коваль",
+        "relation": "mother",
+        "phone": "067 123 45 67",
+        "email": "Olena@Example.com",
+        "telegram": "https://t.me/olena_koval",
+    }
+    r = admin_client.post(
+        "/api/v1/athletes", json={**MINOR, **EMERGENCY, "parents": [mother, PARENT]}
     )
+    assert r.status_code == 201, r.text
+    parents = r.json()["parents"]
+    assert [p["position"] for p in parents] == [0, 1]
+    assert parents[0]["phone"].startswith("+380") and parents[0]["telegram"] == "olena_koval"
+    assert parents[0]["email"] == "olena@example.com"
+    assert parents[1]["relation"] == "father" and parents[1]["verified_at"] is None
+    page = admin_client.get(f"/athletes/{r.json()['id']}").text
+    assert page.count("data-parent=") == 2 and "t.me/olena_koval" in page
 
-    r = admin_client.post(_verify_url(minor["id"]))
+    # Removing one keeps the other (soft delete of the leftover row).
+    url = f"/api/v1/athletes/{r.json()['id']}"
+    r = admin_client.patch(url, json={"parents": [PARENT]})
     assert r.status_code == 200, r.text
-    assert r.json()["emergency_verified_at"] and r.json()["emergency_verified_by"] == seed.admin.id
+    assert [p["name"] for p in r.json()["parents"]] == ["Петро Коваль"]
+
+
+def test_parents_rules(admin_client: TestClient) -> None:
+    three = [PARENT, {**PARENT, "phone": "067 111 22 34"}, {**PARENT, "phone": "067 111 22 35"}]
+    r = admin_client.post("/api/v1/athletes", json={**ADULT, "parents": three})
+    assert r.status_code == 422 and "parents" in r.text
+    for bad in ({"relation": "uncle"}, {"telegram": "@ab"}, {"name": ""}):
+        r = admin_client.post("/api/v1/athletes", json={**ADULT, "parents": [{**PARENT, **bad}]})
+        assert r.status_code == 422, bad
+    # The mark is not input.
+    r = admin_client.post(
+        "/api/v1/athletes",
+        json={**ADULT, "parents": [{**PARENT, "verified_at": "2026-01-01T00:00:00Z"}]},
+    )
+    assert r.status_code == 422
+    # Adults: the block is optional.
+    r = admin_client.post("/api/v1/athletes", json=ADULT)
+    assert r.status_code == 201 and r.json()["parents"] == []
+
+
+def test_minor_gets_the_emergency_contact_as_first_parent(admin_client: TestClient) -> None:
+    r = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY})
+    assert r.status_code == 201, r.text
+    (parent,) = r.json()["parents"]
+    assert parent["name"] == "Олена Коваль" and parent["relation"] == "mother"
+    assert parent["phone"] == r.json()["emergency_phone"]
+    # A parent with a phone of their own: the emergency contact is not copied.
+    r = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY, "parents": [PARENT]})
+    assert [p["name"] for p in r.json()["parents"]] == ["Петро Коваль"]
+    # A minor with a parent but no phone anywhere is rejected.
+    no_phone = {**MINOR, "emergency_name": "Олена", "parents": [{"name": "Петро"}]}
+    r = admin_client.post("/api/v1/athletes", json=no_phone)
+    assert r.status_code == 422 and "parents" in r.text
+
+
+def test_admin_verifies_and_unverifies_a_parent(admin_client: TestClient, seed: Seed) -> None:
+    minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
+    pid = minor["parents"][0]["id"]
     page = admin_client.get(f"/athletes/{minor['id']}").text
-    assert "data-emergency-verified" in page and "data-emergency-unverify" in page
-    assert "data-emergency-verify-btn" not in page and "data-emergency-unverified" not in page
+    assert "data-parent-verify-btn" in page and "data-parent-unverified" in page
+
+    r = admin_client.post(_verify_url(minor["id"], pid))
+    assert r.status_code == 200, r.text
+    parent = r.json()["parents"][0]
+    assert parent["verified_at"] and parent["verified_by"] == seed.admin.id
+    page = admin_client.get(f"/athletes/{minor['id']}").text
+    assert "data-parent-verified" in page and "data-parent-unverify" in page
+    assert "data-parent-verify-btn" not in page and "data-parent-unverified" not in page
     assert re.search(r"Підтверджено \d\d\.\d\d\.\d{4}, " + seed.admin.display_name, page)
 
-    r = admin_client.delete(_verify_url(minor["id"]))
-    assert r.status_code == 200 and r.json()["emergency_verified_at"] is None
-    assert r.json()["emergency_verified_by"] is None
+    r = admin_client.delete(_verify_url(minor["id"], pid))
+    assert r.status_code == 200
+    assert r.json()["parents"][0]["verified_at"] is None
+    assert r.json()["parents"][0]["verified_by"] is None
+    assert admin_client.post(_verify_url(minor["id"], "nope")).status_code == 404
 
 
 def test_verify_web_form_htmx_and_redirect(admin_client: TestClient) -> None:
     minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
-    base = f"/athletes/{minor['id']}/emergency-contact"
+    base = f"/athletes/{minor['id']}/parents/{minor['parents'][0]['id']}"
     r = admin_client.post(f"{base}/verify", headers={"HX-Request": "true"})
     assert r.status_code == 200
-    assert 'data-emergency-verify="verified"' in r.text and "<html" not in r.text
+    assert 'data-parent-verify="verified"' in r.text and "<html" not in r.text
     r = admin_client.post(f"{base}/unverify", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].endswith("#emergency")
-    assert (
-        admin_client.get(f"/api/v1/athletes/{minor['id']}").json()["emergency_verified_at"] is None
-    )
+    assert r.status_code == 303 and r.headers["location"].endswith("#parents")
+    assert _first_parent(admin_client, minor["id"])["verified_at"] is None
 
 
-def test_adult_without_phone_cannot_be_verified(admin_client: TestClient) -> None:
-    adult = admin_client.post("/api/v1/athletes", json=ADULT).json()
-    assert admin_client.post(_verify_url(adult["id"])).status_code == 422
+def test_parent_without_phone_cannot_be_verified(admin_client: TestClient) -> None:
+    adult = admin_client.post(
+        "/api/v1/athletes", json={**ADULT, "parents": [{"name": "Петро"}]}
+    ).json()
+    pid = adult["parents"][0]["id"]
+    assert admin_client.post(_verify_url(adult["id"], pid)).status_code == 422
     page = admin_client.get(f"/athletes/{adult['id']}").text
-    assert "data-emergency-verify-btn" not in page and "data-emergency-unverified" not in page
+    assert "data-parent-verify-btn" not in page and "data-parent-unverified" not in page
     r = admin_client.post(
-        f"/athletes/{adult['id']}/emergency-contact/verify", headers={"HX-Request": "true"}
+        f"/athletes/{adult['id']}/parents/{pid}/verify", headers={"HX-Request": "true"}
     )
-    assert r.status_code == 204 and r.headers["HX-Redirect"].endswith("#emergency")
+    assert r.status_code == 204 and r.headers["HX-Redirect"].endswith("#parents")
 
 
 def test_only_a_direct_contact_writer_may_verify(
@@ -159,67 +225,67 @@ def test_only_a_direct_contact_writer_may_verify(
     minor = admin_client.post(
         "/api/v1/athletes", json={**MINOR, **EMERGENCY, "member_club": club}
     ).json()
+    url = _verify_url(minor["id"], minor["parents"][0]["id"])
+    web = f"/athletes/{minor['id']}/parents/{minor['parents'][0]['id']}/verify"
     set_level(admin_client, seed, "athlete.core", "read")
     for level in ("read", "propose"):
         set_level(admin_client, seed, "athlete.contacts", level)
-        assert coach_client.post(_verify_url(minor["id"])).status_code == 403, level
-        assert (
-            coach_client.post(
-                f"/athletes/{minor['id']}/emergency-contact/verify", follow_redirects=False
-            ).status_code
-            == 403
-        ), level
+        assert coach_client.post(url).status_code == 403, level
+        assert coach_client.post(web, follow_redirects=False).status_code == 403, level
         page = coach_client.get(f"/athletes/{minor['id']}").text
-        assert "data-emergency-verify-btn" not in page, level
-        assert "data-emergency-unverified" in page, level
+        assert "data-parent-verify-btn" not in page, level
+        assert "data-parent-unverified" in page, level
 
     set_level(admin_client, seed, "athlete.contacts", "write")
-    assert "data-emergency-verify-btn" in coach_client.get(f"/athletes/{minor['id']}").text
-    r = coach_client.post(_verify_url(minor["id"]))
-    assert r.status_code == 200 and r.json()["emergency_verified_by"] == seed.coach.id
+    assert "data-parent-verify-btn" in coach_client.get(f"/athletes/{minor['id']}").text
+    r = coach_client.post(url)
+    assert r.status_code == 200 and r.json()["parents"][0]["verified_by"] == seed.coach.id
     # Unverifying needs the same level.
     set_level(admin_client, seed, "athlete.contacts", "propose")
-    assert coach_client.delete(_verify_url(minor["id"])).status_code == 403
+    assert coach_client.delete(url).status_code == 403
     page = coach_client.get(f"/athletes/{minor['id']}").text
-    assert "data-emergency-verified" in page and "data-emergency-unverify" not in page
+    assert "data-parent-verified" in page and "data-parent-unverify" not in page
 
 
-def test_contact_change_resets_verification(
+def test_parent_change_resets_verification(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
     club = _club(admin_client, "Home", [seed.coach.id])
     minor = admin_client.post(
-        "/api/v1/athletes", json={**MINOR, **EMERGENCY, "member_club": club}
+        "/api/v1/athletes", json={**MINOR, **EMERGENCY, "parents": [PARENT], "member_club": club}
     ).json()
     url = f"/api/v1/athletes/{minor['id']}"
+    pid = minor["parents"][0]["id"]
 
     def verified() -> bool:
-        return admin_client.get(url).json()["emergency_verified_at"] is not None
+        return _first_parent(admin_client, minor["id"])["verified_at"] is not None
 
-    admin_client.post(_verify_url(minor["id"]))
-    # Unrelated fields and the same phone again keep the mark.
+    admin_client.post(_verify_url(minor["id"], pid))
+    # Unrelated fields, e-mail / Telegram and the same phone again keep the mark.
     admin_client.patch(url, json={"nickname": "Кобзар", "emergency_relationship": "мати"})
-    admin_client.patch(url, json={"emergency_phone": EMERGENCY["emergency_phone"]})
+    admin_client.patch(url, json={"parents": [{**PARENT, "email": "petro@example.com"}]})
     assert verified()
+    assert _first_parent(admin_client, minor["id"])["id"] == pid
     # A direct edit of the phone clears it.
-    assert admin_client.patch(url, json={"emergency_phone": "067 765 43 21"}).status_code == 200
+    r = admin_client.patch(url, json={"parents": [{**PARENT, "phone": "067 765 43 21"}]})
+    assert r.status_code == 200, r.text
     assert not verified()
 
     # An approved proposal of the name clears it too.
-    admin_client.post(_verify_url(minor["id"]))
+    admin_client.post(_verify_url(minor["id"], pid))
     set_level(admin_client, seed, "athlete.core", "read")
     set_level(admin_client, seed, "athlete.contacts", "propose")
-    r = coach_client.patch(url, json={"emergency_name": "Ірина Коваль"})
+    renamed = [{**PARENT, "name": "Ірина Коваль", "phone": "067 765 43 21"}]
+    r = coach_client.patch(url, json={"parents": renamed})
     assert r.status_code == 202, r.text
     assert verified()  # nothing changed yet
     r = admin_client.post(f"/api/v1/changes/{r.json()['change_id']}/approve", json={"note": ""})
     assert r.status_code == 200, r.text
     assert not verified()
 
-    # Both steps are in the audit log, with no phone numbers in the new entries.
+    # The marks and their resets are in the audit log of the parent entry.
     rows = db.scalars(
-        select(AuditLog).where(AuditLog.entity_type == "athlete", AuditLog.entity_id == minor["id"])
+        select(AuditLog).where(AuditLog.entity_type == "athlete_parent", AuditLog.entity_id == pid)
     ).all()
-    marks = [r for r in rows if r.changes and "emergency_verified_at" in r.changes]
-    assert len(marks) >= 3
-    assert all("emergency_phone" not in r.changes for r in marks if len(r.changes) == 2)
+    marks = [r for r in rows if r.changes and "verified_at" in r.changes]
+    assert len(marks) >= 4

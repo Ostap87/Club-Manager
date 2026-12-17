@@ -118,12 +118,20 @@ def athlete_consent_form(
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     a = svc.repo.get(athlete_id)
     view = AthleteView(a, ctx.today(), perms, AgeGroupService(db, ctx).groups())
+    # The guardian who signs: the first parent / guardian, otherwise the emergency contact.
+    guardian, relationship = a.emergency_name or "", a.emergency_relationship or ""
+    first = next((p for p in view.parents if p.name), None)
+    if first is not None:
+        guardian = first.name or ""
+        relationship = (
+            page.t.gettext(f"athletes.parents.relation.{first.relation}") if first.relation else ""
+        )
     return page.render(
         "athletes/consent_form.html",
         a=a,
         v=view,
-        guardian=(a.emergency_name or "") if view.can_contacts else "",
-        relationship=(a.emergency_relationship or "") if view.can_contacts else "",
+        guardian=guardian if view.can_contacts else "",
+        relationship=relationship if view.can_contacts else "",
     )
 
 

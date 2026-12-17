@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.changes.service import ChangeRequestService
 from app.core.context import Actor, ClubContext
 from app.core.models import AuditLog, ChangeRequest, Role, User
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import Athlete, AthleteParent
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
@@ -41,6 +41,10 @@ def _requests(db: Session, athlete_id: str) -> list[ChangeRequest]:
             .order_by(ChangeRequest.requested_at, ChangeRequest.id)
         )
     )
+
+
+def _parent(db: Session, athlete_id: str) -> AthleteParent:
+    return _row(db, athlete_id).parents[0]
 
 
 def _row(db: Session, athlete_id: str) -> Athlete:
@@ -110,18 +114,37 @@ def test_a_parents_new_phone_voids_the_confirmed_contact(
 ) -> None:
     child = _athlete(admin_client, "Мала", _born(10))
     parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama")
-    r = admin_client.post(f"/api/v1/athletes/{child}/emergency-contact/verify")
-    assert r.status_code == 200 and _row(db, child).emergency_verified_at is not None
+    (entry,) = admin_client.get(f"/api/v1/athletes/{child}").json()["parents"]
+    r = admin_client.post(f"/api/v1/athletes/{child}/parents/{entry['id']}/verify")
+    assert r.status_code == 200 and _parent(db, child).verified_at is not None
+    form = parent.get(f"/my/edit?a={child}").text
+    assert 'name="parent_0_phone"' in form and 'name="parent_1_name"' in form
 
-    r = _edit(parent, child, last_name="Мала", emergency_name="Олена", emergency_phone=NEW_PHONE)
+    # The parent's own data cannot carry the mark.
+    marked = {"name": "Олена", "phone": NEW_PHONE, "verified_at": "2026-01-01T00:00:00Z"}
+    r = parent.post(f"/api/v1/my/athletes/{child}/changes", json={"parents": [marked]})
+    assert r.status_code == 422
+
+    r = _edit(
+        parent,
+        child,
+        last_name="Мала",
+        parent_0_name="Олена",
+        parent_0_relation="mother",
+        parent_0_phone=NEW_PHONE,
+        parent_0_telegram="@olena_mama",
+        parent_0_verified_at="2026-01-01",
+    )
     assert r.status_code == 303
-    asked = next(w for w in _requests(db, child) if "emergency_phone" in w.payload)
-    assert _row(db, child).emergency_verified_at is not None  # only asked so far
+    asked = next(w for w in _requests(db, child) if "parents" in w.payload)
+    assert "verified_at" not in str(asked.payload)
+    assert _parent(db, child).verified_at is not None  # only asked so far
     r = admin_client.post(f"/api/v1/changes/{asked.id}/approve", json={"note": ""})
     assert r.status_code == 200, r.text
-    row = _row(db, child)
-    assert row.emergency_phone == "+380675554433"
-    assert row.emergency_verified_at is None and row.emergency_verified_by is None
+    row = _parent(db, child)
+    assert (row.phone, row.relation, row.telegram) == ("+380675554433", "mother", "olena_mama")
+    assert row.verified_at is None and row.verified_by is None
+    assert "data-cabinet-parent" in parent.get(f"/my?a={child}").text
 
 
 def test_what_is_asked_is_checked_and_can_be_taken_back(

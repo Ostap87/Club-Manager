@@ -60,6 +60,9 @@ CONTACT_COLUMNS: dict[str, tuple[str, ...]] = {
     "email": ("email",),
     "emergency": ("emergency_name", "emergency_relationship"),
     "emergency_phone": ("emergency_phone",),
+    # The entries travel whole (without the coach's mark: it belongs to this club).
+    "parents": ("parents",),
+    "parents_phone": ("parents",),
 }
 CONSENT_COLUMNS: dict[str, tuple[str, ...]] = {"consent": ("consent_given", "consent_date")}
 IDENTITY_COLUMNS: dict[str, tuple[str, ...]] = {"id_doc_type": FIELD_GROUPS[IDENTITY]}
@@ -85,6 +88,10 @@ def _display(value: Any) -> str:
     if isinstance(value, bool):
         return "✓" if value else "—"
     if isinstance(value, list):
+        if all(isinstance(v, dict) for v in value):  # the parents' entries
+            return "; ".join(
+                " ".join(str(v[k]) for k in ("name", "phone") if v.get(k)) for v in value
+            )
         return ", ".join(str(v) for v in value)
     if isinstance(value, str) and len(value) == 10 and value[4] == "-" and value[7] == "-":
         try:

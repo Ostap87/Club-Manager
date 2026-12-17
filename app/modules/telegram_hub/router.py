@@ -801,11 +801,12 @@ def profile_section(session: Session, ctx: ClubContext, athlete: Any) -> dict[st
         return {"tg_note": "telegram_hub.profile.no_contacts", "tg_rows": []}
     convs = {c.entity_type: c for c in svc.conversations_for_athlete(athlete.id)}
     rows = [{"kind": "athlete", "name": "", "conv": convs.get("athlete")}]
-    if athlete.emergency_name or athlete.emergency_phone or convs.get("guardian"):
+    parent = next((p for p in athlete.parents if p.name or p.phone), None)
+    if parent or athlete.emergency_name or athlete.emergency_phone or convs.get("guardian"):
         rows.append(
             {
                 "kind": "guardian",
-                "name": athlete.emergency_name or "",
+                "name": (parent.name if parent else None) or athlete.emergency_name or "",
                 "conv": convs.get("guardian"),
             }
         )

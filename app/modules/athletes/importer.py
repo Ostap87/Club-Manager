@@ -26,6 +26,7 @@ from app.modules.athletes.service import (
     DATE_FIELDS,
     FILE_FIELDS,
     GROUP_OF,
+    RELATIONS,
     AthleteService,
     MemberClubService,
 )
@@ -33,6 +34,9 @@ from app.modules.athletes.service import (
 MAX_CSV_BYTES = 512 * 1024
 MAX_ROWS = 2000
 FULL_NAME = "full_name"
+# The parents' phones: a column of its own (as the report exports it) that fills the
+# phones of the entries the "parents" column names.
+PARENTS_PHONE = "parents_phone"
 
 # Report/export column keys and common spellings that differ from the field key.
 ALIASES: dict[str, str] = {
@@ -112,7 +116,7 @@ class AthleteImporter:
 
     def _lookup(self) -> dict[str, str]:
         out: dict[str, str] = {}
-        for f in [*self.fields(), FULL_NAME]:
+        for f in [*self.fields(), FULL_NAME, PARENTS_PHONE]:
             out.setdefault(_norm(f), f)
             for n in LABEL_KEYS.get(f, (f"athletes.field.{f}",)):
                 out.setdefault(_norm(n), f)
@@ -132,7 +136,12 @@ class AthleteImporter:
                 f = None  # a second column for the same field is ignored
             if f is not None:
                 seen.add(f)
-            allowed = f is None or f == FULL_NAME or f in editable
+            allowed = (
+                f is None
+                or f == FULL_NAME
+                or (f == PARENTS_PHONE and "parents" in editable)
+                or f in editable
+            )
             cols.append(Column(h or "", f, allowed))
         return cols
 
@@ -221,6 +230,8 @@ class AthleteImporter:
                     if len(parts) > 2 and "patronymic" not in values:
                         raw["patronymic"] = " ".join(parts[2:])
                 continue
+            if f in ("parents", PARENTS_PHONE):
+                continue
             if value == "":
                 continue
             if f in DATE_FIELDS:
@@ -253,7 +264,33 @@ class AthleteImporter:
                 raw[f] = found
             else:
                 raw[f] = value
+        parents = self._parents(values.get("parents", ""), values.get(PARENTS_PHONE, ""))
+        if parents:
+            raw["parents"] = parents
         return raw, errors
+
+    def _parents(self, names: str, phones: str) -> list[dict[str, Any]]:
+        """Entries from "Name (relation); Name 2" and "phone, phone 2" (the report's
+        columns). A phone without a name is left to the service to report."""
+        names, phones = names.lstrip("'"), phones.lstrip("'")
+        name_list = [n for n in re.split(r"\s*[;|]\s*", names.strip()) if n]
+        phone_list = [p for p in SPLIT.split(phones.strip()) if p]
+        out: list[dict[str, Any]] = []
+        for i in range(max(len(name_list), len(phone_list))):
+            text = name_list[i] if i < len(name_list) else ""
+            relation = None
+            found = re.fullmatch(r"(.*?)\s*\(([^()]*)\)", text)
+            if found:
+                text = found.group(1)
+                relation = self._choice(found.group(2), RELATIONS, "athletes.parents.relation")
+            out.append(
+                {
+                    "name": text or None,
+                    "relation": relation,
+                    "phone": phone_list[i] if i < len(phone_list) else None,
+                }
+            )
+        return out
 
     def _lookups(self) -> dict[str, dict[str, str]]:
         disciplines = name_lookup(self.svc.disciplines.list(), _norm)
@@ -324,6 +361,8 @@ class AthleteImporter:
             if f in editable:
                 key = LABEL_KEYS.get(f, (f"athletes.field.{f}",))[0]
                 headers.append(self.t.gettext(key))
+                if f == "parents":
+                    headers.append(self.t.gettext("athletes.field.parents_phone"))
         buf = io.StringIO()
         csv.writer(buf, delimiter=";", lineterminator="\r\n").writerow(headers)
         return ("\ufeff" + buf.getvalue()).encode("utf-8")

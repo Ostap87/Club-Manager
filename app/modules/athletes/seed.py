@@ -19,14 +19,16 @@ from app.core.storage import current_storage, new_key, put_for_row
 from app.core.storage.images import square_photo
 from app.modules.athletes.models import (
     Athlete,
+    AthleteParent,
     AthleteStatus,
     IdDocType,
     MemberClub,
+    ParentRelation,
     Sex,
     WeightEntry,
     member_club_coach,
 )
-from app.modules.athletes.service import DisciplineService, rebuild_search
+from app.modules.athletes.service import DisciplineService, rebuild_search, relation_of
 
 PALETTES = [
     ((99, 102, 241), (236, 72, 153)),
@@ -155,10 +157,30 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             a.emergency_name = f"{fake.first_name()} {a.last_name}"
             a.emergency_relationship = rng.choice(RELATIONS)
             a.emergency_phone = f"+38050{rng.randint(1000000, 9999999)}"
-            # About half of the parents' numbers were checked by a coach: both states show.
+            # The emergency contact is the first parent; about half of the parents'
+            # numbers were checked by a coach: both states show.
+            first = AthleteParent(
+                club_id=ctx.club_id,
+                position=0,
+                name=a.emergency_name,
+                relation=relation_of(a.emergency_relationship) or ParentRelation.OTHER.value,
+                phone=a.emergency_phone,
+            )
             if rng.random() < 0.5:
-                a.emergency_verified_at = utcnow() - timedelta(days=rng.randint(1, 120))
-                a.emergency_verified_by = ctx.actor.user_id
+                first.verified_at = utcnow() - timedelta(days=rng.randint(1, 120))
+                first.verified_by = ctx.actor.user_id
+            a.parent_rows.append(first)
+            if rng.random() < 0.3:
+                a.parent_rows.append(
+                    AthleteParent(
+                        club_id=ctx.club_id,
+                        position=1,
+                        name=f"{fake.first_name()} {a.last_name}",
+                        relation=rng.choice(list(ParentRelation)).value,
+                        phone=f"+38066{rng.randint(1000000, 9999999)}",
+                        email=fake.free_email() if rng.random() < 0.5 else None,
+                    )
+                )
             if a.consent_given:
                 a.consent_date = a.joined_date
         elif rng.random() < 0.5:

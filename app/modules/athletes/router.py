@@ -25,13 +25,21 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on, is_minor
-from app.modules.athletes.models import Athlete, AthleteStatus, Attire, IdDocType, Sex
+from app.modules.athletes.models import (
+    MAX_PARENTS,
+    Athlete,
+    AthleteStatus,
+    Attire,
+    IdDocType,
+    Sex,
+)
 from app.modules.athletes.schemas import (
     AthleteIn,
     AthleteOut,
     AthletePage,
     DisciplineOut,
     MemberClubOut,
+    ParentOut,
     ProposalOut,
     WeightIn,
     WeightOut,
@@ -42,6 +50,7 @@ from app.modules.athletes.service import (
     DISCIPLINE_COLORS,
     DOCUMENTS,
     FIELD_GROUPS,
+    RELATIONS,
     WEIGHT,
     AgeGroupService,
     AthleteService,
@@ -49,6 +58,8 @@ from app.modules.athletes.service import (
     MemberClubService,
     PhotoUpload,
     SaveResult,
+    form_parents,
+    parents_from_form,
     snapshot,
 )
 from app.modules.athletes.views import _discipline_choices, _params, _service
@@ -76,7 +87,9 @@ def _form_context(
     today = ctx.today()
     return {
         "athlete": athlete,
-        "v": values,
+        "v": {**values, **form_parents(values)},
+        "relations": RELATIONS,
+        "max_parents": MAX_PARENTS,
         "errors": dict(errors or {}),
         "groups": groups,
         "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
@@ -119,6 +132,9 @@ def _form_values(form: FormData, fields: set[str]) -> dict[str, Any]:
             raw[f] = [str(v) for v in form.getlist("disciplines")]
         elif f == "consent_given":
             raw[f] = form.get("consent_given") == "true"
+        elif f == "parents":
+            if any(k.startswith("parent_") for k in form):
+                raw[f] = parents_from_form(form.get)
         else:
             v = form.get(f)
             raw[f] = v if isinstance(v, str) else ""
@@ -485,8 +501,7 @@ def _out(a: Athlete, perms: PermissionService, today: date) -> AthleteOut:
     if perms.can_read(DOCUMENTS):
         data["has_consent_doc"] = bool(a.consent_doc_key)
     if perms.can_read(CONTACTS):
-        data["emergency_verified_at"] = a.emergency_verified_at
-        data["emergency_verified_by"] = a.emergency_verified_by
+        data["parents"] = [ParentOut.model_validate(p) for p in a.parents]
     if "disciplines" in data and not perms.actor.is_admin:
         data["disciplines"] = sorted(d.id for d in a.disciplines if d.is_active)
     return AthleteOut.model_validate(data)
@@ -606,30 +621,43 @@ def api_restore(
 
 
 @api.post(
-    "/{athlete_id}/emergency-contact/verify",
+    "/{athlete_id}/parents/{parent_id}/verify",
     response_model=AthleteOut,
     response_model_exclude_unset=True,
 )
-def api_emergency_verify(
-    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+def api_parent_verify(
+    athlete_id: str,
+    parent_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> AthleteOut:
-    """Mark the emergency (parent) contact as confirmed by the coach or administrator."""
+    """Mark a parent's (guardian's) contact as confirmed by the coach or administrator:
+    they phoned the number or met the parents. Changing the name or the phone clears it."""
     svc = _service(db, ctx, perms, storage, 0)
-    a = svc.set_emergency_verified(svc.repo.get(athlete_id), True)
+    a = svc.repo.get(athlete_id)
+    svc.set_parent_verified(a, parent_id, True)
     db.commit()
     return _out(a, perms, ctx.today())
 
 
 @api.delete(
-    "/{athlete_id}/emergency-contact/verify",
+    "/{athlete_id}/parents/{parent_id}/verify",
     response_model=AthleteOut,
     response_model_exclude_unset=True,
 )
-def api_emergency_unverify(
-    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+def api_parent_unverify(
+    athlete_id: str,
+    parent_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> AthleteOut:
     svc = _service(db, ctx, perms, storage, 0)
-    a = svc.set_emergency_verified(svc.repo.get(athlete_id), False)
+    a = svc.repo.get(athlete_id)
+    svc.set_parent_verified(a, parent_id, False)
     db.commit()
     return _out(a, perms, ctx.today())
 

@@ -172,12 +172,6 @@ class Athlete(BusinessModel, Base):
     emergency_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     emergency_relationship: Mapped[str | None] = mapped_column(String(100), nullable=True)
     emergency_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    # A coach/admin confirmed the emergency (parent) contact by phone or in person.
-    # Cleared automatically when the contact's name or phone changes (see listener below).
-    emergency_verified_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    emergency_verified_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -215,6 +209,18 @@ class Athlete(BusinessModel, Base):
         secondary=athlete_discipline, lazy="selectin", order_by="Discipline.sort_order"
     )
     member_club: Mapped[MemberClub | None] = relationship(lazy="selectin")
+    # Every row, removed ones too (soft delete); ``parents`` gives the live ones.
+    parent_rows: Mapped[list[AthleteParent]] = relationship(
+        lazy="selectin",
+        order_by="AthleteParent.position",
+        cascade="all, delete-orphan",
+        back_populates="athlete",
+    )
+
+    @property
+    def parents(self) -> list[AthleteParent]:
+        """The parents / guardians (at most two), in their order."""
+        return [p for p in self.parent_rows if p.deleted_at is None]
 
     @property
     def live_club(self) -> MemberClub | None:
@@ -236,19 +242,52 @@ class Athlete(BusinessModel, Base):
         return (self.first_name[:1] + self.last_name[:1]).upper()
 
 
-def _reset_emergency_verification(target: Athlete, value: object, oldvalue: object, _i: object):
-    """Any change of the contact's name or phone (form, API, approved proposal, import)
+class ParentRelation(StrEnum):
+    MOTHER = "mother"
+    FATHER = "father"
+    GUARDIAN = "guardian"
+    OTHER = "other"
+
+
+MAX_PARENTS = 2
+
+
+class AthleteParent(BusinessModel, Base):
+    """A parent or guardian of the athlete (at most two live ones), part of the
+    athlete's contacts (``athlete.contacts``). A coach or an administrator who phoned
+    the number or met the parents marks it confirmed (``verified_*``)."""
+
+    __tablename__ = "athlete_parent"
+
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    relation: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)  # E.164
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    telegram: Mapped[str | None] = mapped_column(String(64), nullable=True)  # without "@"
+    # Cleared automatically when the name or phone changes (see the listener below).
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+
+    athlete: Mapped[Athlete] = relationship(back_populates="parent_rows")
+
+
+def _reset_parent_verification(
+    target: AthleteParent, value: object, oldvalue: object, _i: object
+) -> object:
+    """Any change of the parent's name or phone (form, API, approved proposal, import)
     voids the confirmation: the new number has not been checked by anyone."""
-    if value != oldvalue and (
-        target.emergency_verified_at is not None or target.emergency_verified_by is not None
-    ):
-        target.emergency_verified_at = None
-        target.emergency_verified_by = None
+    if value != oldvalue and (target.verified_at is not None or target.verified_by is not None):
+        target.verified_at = None
+        target.verified_by = None
     return value
 
 
-for _attr in (Athlete.emergency_phone, Athlete.emergency_name):
-    event.listen(_attr, "set", _reset_emergency_verification, active_history=True, retval=True)
+for _attr in (AthleteParent.phone, AthleteParent.name):
+    event.listen(_attr, "set", _reset_parent_verification, active_history=True, retval=True)
 
 
 class WeightEntry(BusinessModel, Base):

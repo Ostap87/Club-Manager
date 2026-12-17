@@ -12,6 +12,35 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class ParentIn(BaseModel):
+    """A parent or guardian. The coach's confirmation is not input: it is set only by
+    `POST /athletes/{id}/parents/{parent_id}/verify`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    relation: str | None = Field(default=None, description="mother | father | guardian | other")
+    phone: str | None = None
+    email: str | None = None
+    telegram: str | None = Field(default=None, description="Telegram username (without @)")
+
+
+class ParentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    position: int
+    name: str | None = None
+    relation: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    telegram: str | None = None
+    verified_at: datetime | None = Field(
+        default=None, description="When a coach/admin confirmed the contact"
+    )
+    verified_by: str | None = Field(default=None, description="User id who confirmed it")
+
+
 class AthleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -32,6 +61,9 @@ class AthleteIn(BaseModel):
     emergency_name: str | None = None
     emergency_relationship: str | None = None
     emergency_phone: str | None = None
+    parents: list[ParentIn] | None = Field(
+        default=None, description="Parents / guardians, at most two (replaces the list)"
+    )
     notes: str | None = None
     consent_given: bool | None = None
     consent_date: str | None = None
@@ -79,10 +111,7 @@ class AthleteOut(BaseModel):
     emergency_name: str | None = None
     emergency_relationship: str | None = None
     emergency_phone: str | None = None
-    emergency_verified_at: datetime | None = Field(
-        default=None, description="When a coach/admin confirmed the emergency (parent) contact"
-    )
-    emergency_verified_by: str | None = Field(default=None, description="User id who confirmed it")
+    parents: list[ParentOut] | None = None
     notes: str | None = None
     consent_given: bool | None = None
     consent_date: str | None = None

@@ -1,0 +1,37 @@
+{# The parents / guardians block of an edit form (staff form and the cabinet's edit):
+   fields parent_<n>_<key>, at most two entries. The coach's mark is not a field. #}
+{% from "core/partials/_form.html" import field_error with context %}
+{% macro parent_input(n, key, label, v, errors, type="text", maxlength=None, attrs="") -%}
+{% set name = "parent_" ~ n ~ "_" ~ key %}
+{% set invalid = errors.get(name) %}
+<div>
+  <label class="label" for="f-{{ name }}">{{ label }}</label>
+  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ v.get(name) or '' }}" autocomplete="off"
+         {%- if maxlength %} maxlength="{{ maxlength }}"{% endif %}
+         {%- if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %} {{ attrs|safe }}>
+  {{ field_error(errors, name) }}
+</div>
+{%- endmacro %}
+{% macro parents_fields(v, errors, relations, max_parents=2, phone_attrs="") -%}
+<div class="grid gap-4" data-parents-fields>
+  {{ field_error(errors, "parents") }}
+  {% for n in range(max_parents) %}
+  <fieldset class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-parent="{{ n }}">
+    <legend class="mb-2 text-sm font-medium">{{ _("athletes.parents.entry", n=n + 1) }}</legend>
+    {{ parent_input(n, "name", _("athletes.parents.name"), v, errors, maxlength=200) }}
+    {% set rel_name = "parent_" ~ n ~ "_relation" %}
+    <div>
+      <label class="label" for="f-{{ rel_name }}">{{ _("athletes.parents.relation") }}</label>
+      <select class="input{% if errors.get(rel_name) %} input-invalid{% endif %}" id="f-{{ rel_name }}" name="{{ rel_name }}">
+        <option value="">—</option>
+        {% for r in relations %}<option value="{{ r }}"{% if v.get(rel_name) == r %} selected{% endif %}>{{ _("athletes.parents.relation." ~ r) }}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, rel_name) }}
+    </div>
+    {{ parent_input(n, "phone", _("athletes.parents.phone"), v, errors, type="tel", maxlength=32, attrs=phone_attrs if n == 0 else "") }}
+    {{ parent_input(n, "email", _("athletes.parents.email"), v, errors, type="email", maxlength=254) }}
+    {{ parent_input(n, "telegram", _("athletes.parents.telegram"), v, errors, maxlength=64) }}
+  </fieldset>
+  {% endfor %}
+</div>
+{%- endmacro %}

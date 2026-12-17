@@ -31,7 +31,7 @@ from app.core.audit.service import record
 from app.core.clock import club_today
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import Athlete, AthleteParent
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler, linked_pref
 from app.modules.telegram_hub.models import (
     ChatStatus,
@@ -413,6 +413,20 @@ def _link_by_phone(session: Session, conv: TgConversation) -> None:
             matches.append((EntityType.ATHLETE.value, aid))
         if digits(emergency) == tail:
             matches.append((EntityType.GUARDIAN.value, aid))
+    # A parent's / guardian's number from the athlete's contacts is the guardian too.
+    for aid, phone in session.execute(
+        select(AthleteParent.athlete_id, AthleteParent.phone)
+        .join(Athlete, Athlete.id == AthleteParent.athlete_id)
+        .where(
+            AthleteParent.club_id == conv.club_id,
+            AthleteParent.deleted_at.is_(None),
+            Athlete.deleted_at.is_(None),
+            AthleteParent.phone.like(f"%{tail}"),
+        )
+    ):
+        guardian = (EntityType.GUARDIAN.value, aid)
+        if digits(phone) == tail and guardian not in matches:
+            matches.append(guardian)
     if module_enabled_helpers(session, conv.club_id):
         from app.modules.helpers.models import Helper
 

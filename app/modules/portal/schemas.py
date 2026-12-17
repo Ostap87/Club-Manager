@@ -6,6 +6,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.athletes.schemas import ParentIn
+
 
 class MyAthleteOut(BaseModel):
     id: str
@@ -97,3 +99,8 @@ class OwnDataIn(BaseModel):
     emergency_name: str | None = None
     emergency_relationship: str | None = None
     emergency_phone: str | None = None
+    parents: list[ParentIn] | None = Field(
+        default=None,
+        description="Parents / guardians, at most two: the whole list replaces the current "
+        "one. The coach's confirmation mark is not part of it.",
+    )

@@ -195,7 +195,34 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         {{ kv(_("athletes.field.emergency_relationship"), a.emergency_relationship, False, "emergency_relationship") }}
         {{ phone_kv(_("athletes.field.emergency_phone"), a.emergency_phone, v.emergency_phone, "emergency_phone") }}
       </dl>
-      {% include "athletes/_emergency_verify.html" %}
+    {% endcall %}
+
+    {% call block("parents", _("athletes.section.parents"), "users", False) %}
+      {% if v.minor %}<p class="mb-3"><span class="badge {{ 'badge-danger' if v.parents_missing else 'badge-muted' }}">{{ _("athletes.parents.required") }}</span></p>{% endif %}
+      {% if v.parents %}
+      <ul class="space-y-5" data-parents>
+        {% for p in v.parents %}
+        <li class="{% if not loop.first %}border-t border-line-soft pt-4{% endif %}" data-parent="{{ p.id }}">
+          <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+            {{ kv(_("athletes.parents.name"), p.name, False, "parents" if loop.first else None) }}
+            {{ kv(_("athletes.parents.relation"), _("athletes.parents.relation." ~ p.relation) if p.relation else "") }}
+            {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None) }}
+            <div class="min-w-0">
+              <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.parents.email") }}</dt>
+              <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ p.email }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            </div>
+            <div class="min-w-0">
+              <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.parents.telegram") }}</dt>
+              <dd class="mt-0.5 flex min-w-0 items-center">{% if p.telegram %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="https://t.me/{{ p.telegram }}" target="_blank" rel="noopener noreferrer">@{{ p.telegram }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+            </div>
+          </dl>
+          {% include "athletes/_parent_verify.html" %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-sm text-ink-500 dark:text-ink-400" data-parents-empty>{{ _("athletes.parents.empty") }}</p>
+      {% endif %}
     {% endcall %}
     {% endif %}
   </div>

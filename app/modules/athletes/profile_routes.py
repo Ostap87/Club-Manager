@@ -45,7 +45,7 @@ from app.modules.athletes.service import (
     AgeGroupService,
     AthleteService,
 )
-from app.modules.athletes.views import AthleteView, _service, _visible, verifier_name
+from app.modules.athletes.views import AthleteView, _service, _visible, verifier_names
 
 web = APIRouter(include_in_schema=False)
 
@@ -329,7 +329,7 @@ def athlete_profile(
         history=history,
         changes_summary=_changes_summary(history, page),
         has_progress=bool(has_progress),
-        verifier=verifier_name(db, view),
+        verifiers=verifier_names(db, view),
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,
         today=today.isoformat(),
@@ -417,11 +417,12 @@ def athlete_weight_delete(
     return redirect(f"/athletes/{a.id}#weight", flash=("success", "athletes.flash.weight_deleted"))
 
 
-# ---- web: emergency contact verification ----------------------------------------------
+# ---- web: parents' contact verification -----------------------------------------------
 
 
-def _emergency_verify(
+def _parent_verify(
     athlete_id: str,
+    parent_id: str,
     verified: bool,
     page: Any,
     db: Any,
@@ -432,11 +433,11 @@ def _emergency_verify(
     svc = _service(db, ctx, perms, storage, 0)
     a = svc.repo.get(athlete_id)
     try:
-        svc.set_emergency_verified(a, verified)
+        p = svc.set_parent_verified(a, parent_id, verified)
     except ValidationFailed as exc:
         db.rollback()
         return redirect(
-            f"/athletes/{a.id}#emergency",
+            f"/athletes/{a.id}#parents",
             flash=("error", next(iter(exc.errors.values()))),
             htmx=page.is_htmx,
         )
@@ -444,24 +445,36 @@ def _emergency_verify(
     if page.is_htmx:
         view = AthleteView(a, ctx.today(), perms, AgeGroupService(db, ctx).groups())
         return page.render(
-            "athletes/_emergency_verify.html", v=view, a=a, verifier=verifier_name(db, view)
+            "athletes/_parent_verify.html", v=view, a=a, p=p, verifiers=verifier_names(db, view)
         )
-    key = "athletes.flash.emergency_verified" if verified else "athletes.flash.emergency_unverified"
-    return redirect(f"/athletes/{a.id}#emergency", flash=("success", key))
+    key = "athletes.flash.parent_verified" if verified else "athletes.flash.parent_unverified"
+    return redirect(f"/athletes/{a.id}#parents", flash=("success", key))
 
 
-@web.post("/athletes/{athlete_id}/emergency-contact/verify")
-def athlete_emergency_verify(
-    athlete_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+@web.post("/athletes/{athlete_id}/parents/{parent_id}/verify")
+def athlete_parent_verify(
+    athlete_id: str,
+    parent_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
-    return _emergency_verify(athlete_id, True, page, db, ctx, perms, storage)
+    return _parent_verify(athlete_id, parent_id, True, page, db, ctx, perms, storage)
 
 
-@web.post("/athletes/{athlete_id}/emergency-contact/unverify")
-def athlete_emergency_unverify(
-    athlete_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+@web.post("/athletes/{athlete_id}/parents/{parent_id}/unverify")
+def athlete_parent_unverify(
+    athlete_id: str,
+    parent_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
-    return _emergency_verify(athlete_id, False, page, db, ctx, perms, storage)
+    return _parent_verify(athlete_id, parent_id, False, page, db, ctx, perms, storage)
 
 
 # ---- web: lifecycle (admin) -----------------------------------------------------------

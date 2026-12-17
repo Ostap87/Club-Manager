@@ -25,7 +25,13 @@ from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus
 from app.modules.athletes.domain import normalize_email, normalize_phone
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.service import GROUP_OF, MAX_LEN, snapshot, validate_state
+from app.modules.athletes.service import (
+    GROUP_OF,
+    MAX_LEN,
+    clean_parents,
+    snapshot,
+    validate_state,
+)
 
 ENTITY = "athlete"
 # In the order of the form.
@@ -39,6 +45,7 @@ SELF_FIELDS: tuple[str, ...] = (
     "emergency_name",
     "emergency_relationship",
     "emergency_phone",
+    "parents",
 )
 _PHONES = ("phone", "emergency_phone")
 # Requests one account may file in a day: an account that keeps changing its mind (or a
@@ -56,7 +63,9 @@ def clean(raw: Mapping[str, Any]) -> dict[str, Any]:
         value = raw[f]
         text = None if value is None else str(value)
         try:
-            if f in _PHONES:
+            if f == "parents":
+                out[f] = clean_parents(value, errors)
+            elif f in _PHONES:
                 out[f] = normalize_phone(text)
             elif f == "email":
                 out[f] = normalize_email(text)
