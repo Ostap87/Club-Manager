@@ -777,7 +777,7 @@ mount_record_routes(
     api,
     path="registrations",
     factory=_registrations,
-    anchor="results",
+    anchor="registrations",
     flash_prefix="competitions",
     schema_in=RegistrationIn,
     schema_out=RegistrationOut,

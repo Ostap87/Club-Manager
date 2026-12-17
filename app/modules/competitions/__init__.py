@@ -18,7 +18,6 @@ from app.modules.competitions.router import (
     api,
     home_overweight,
     home_tournaments,
-    profile_context,
     timeline,
     upcoming_widget,
     web,
@@ -38,6 +37,12 @@ from app.modules.competitions.service import (
     tournament_label,
 )
 from app.modules.competitions.sheet import SHEET
+from app.modules.competitions.summary import (
+    registrations_context,
+    registrations_summary,
+    results_context,
+    results_summary,
+)
 from app.modules.competitions.tours import TOURS
 from app.modules.competitions.trash import KINDS as TRASH_KINDS
 
@@ -135,7 +140,7 @@ module = ModuleSpec(
                 "tournament_registration",
                 "competitions.entity.tournament_registration",
                 "competitions.field",
-                "results",
+                "registrations",
                 {
                     "tournament_id": tournament_label,
                     "discipline_id": discipline_label,
@@ -145,17 +150,29 @@ module = ModuleSpec(
         ],
         "report.extension": [EXTENSION],
         "athlete.profile_section": [
+            # Registrations first: the two blocks share one profile context (summary.py).
+            ProfileSection(
+                key="registrations",
+                tab="competitions",
+                label_key="competitions.section",
+                template="competitions/_registrations.html",
+                context=registrations_context,
+                resource=RESULTS,
+                icon="calendar",
+                order=10,
+                summary=registrations_summary,
+            ),
             ProfileSection(
                 key="results",
-                tab="sport",
-                label_key="competitions.section",
-                template="competitions/_section.html",
-                context=profile_context,
+                tab="competitions",
+                label_key="competitions.block.results",
+                template="competitions/_results.html",
+                context=results_context,
                 resource=RESULTS,
                 icon="trophy",
                 order=30,
-                wide=True,
-            )
+                summary=results_summary,
+            ),
         ],
         "athlete.progress": [PROGRESS_BLOCK],
         "athlete.timeline": [TimelineProvider(RESULTS, timeline)],
