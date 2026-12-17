@@ -19,7 +19,10 @@ together:
   mailbox, a new folder, a server that renumbered the folder) stops at that day too,
   whatever ``SCM_MAIL_INITIAL_DAYS`` says;
 * a letter whose own date is older than that (the server filed it later than it was
-  written) is skipped when its headers are read.
+  written) is skipped when its headers are read; the sync logs how many (the number
+  only). This follows from the rule below: by its date such a letter would be removed
+  the same night. The price is a new letter from a sender whose clock is more than
+  the retention behind: it is read on the mail server only.
 
 The age of a letter is its ``Date`` (``sent_at``); when it has none, the moment the
 program first saw it. The day is the club's: a letter goes on the day of the club's
@@ -141,7 +144,9 @@ def purge_club(session: Session, club_id: str, *, now: datetime | None = None) -
 
 def _purge_outbox(session: Session, club_id: str, cutoff: datetime) -> int:
     """The letters the program sent itself. One that is still waiting, or failed and can
-    be sent again, is not a stored copy yet and stays."""
+    be sent again, is not a stored copy yet and stays. Only the files uploaded for the
+    letter (``own``) go with it: the other attachments of the outbox are documents of
+    athletes, which belong to their own records and are never touched here."""
     rows = session.scalars(
         select(MailOutbox).where(
             MailOutbox.club_id == club_id,

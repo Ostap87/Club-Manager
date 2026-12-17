@@ -379,6 +379,7 @@ def sync_folder(
         uids = uids[-env.initial_max :]
     batch = uids[: env.batch]
     created: list[MailMessage] = []
+    too_old = 0
     existing = set(
         session.scalars(
             select(MailMessage.uid).where(
@@ -396,7 +397,11 @@ def sync_folder(
             h = parse_headers(b"")
         sent = _aware(h.date)
         if kept_from is not None and sent is not None and sent < kept_from:
-            continue  # filed by the server later than written: too old to keep
+            # Filed by the server later than written (a moved or imported letter; rarely
+            # a sender whose clock is wrong): by its own date the retention would remove
+            # it the same night, so it is not taken at all. It stays on the server.
+            too_old += 1
+            continue
         flags = {f.lower() for f in head.flags}
         msg = MailMessage(
             club_id=mb.club_id,
@@ -428,6 +433,13 @@ def sync_folder(
     if batch:
         folder.last_uid = max(folder.last_uid, max(batch))
     session.commit()
+    if too_old:
+        # The number only: nothing of a letter goes to the log.
+        log.info(
+            "Mail sync: %d letter(s) dated before the club's mail retention were left on "
+            "the server only",
+            too_old,
+        )
     _refresh_flags(session, folder, imap, status.uidvalidity)
     for msg in created:
         auto_link(session, mb, msg)

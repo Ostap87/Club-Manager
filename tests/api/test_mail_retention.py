@@ -5,7 +5,7 @@ touched; and a removed letter does not come back with the next sync."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +18,7 @@ from app.core.models import AuditLog, Club, ClubOptionValue
 from app.core.storage import current_storage
 from app.modules.mail import retention, sync
 from app.modules.mail import service as mail_service
-from app.modules.mail.fake import FakeServer
+from app.modules.mail.fake import FakeImap, FakeServer
 from app.modules.mail.jobs import JOBS
 from app.modules.mail.models import (
     MailAttachment,
@@ -29,6 +29,7 @@ from app.modules.mail.models import (
     OutboxStatus,
 )
 from app.modules.mail.settings import MailEnv
+from app.modules.mail.transport import StdlibImap, imap_date
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
 
 OPTIONS = "/api/v1/admin/options"
@@ -346,3 +347,104 @@ def test_a_coach_cannot_switch_the_mail_retention_off_or_stretch_it(
         assert who.delete(f"{OPTIONS}/mail.retention").status_code in (401, 403)
     options = {o["key"]: o["value"] for o in admin_client.get(OPTIONS).json()}
     assert (options["mail.retention"], options["mail.retention_days"]) == (True, 90)
+
+
+# ---- after the second review ---------------------------------------------------------------
+
+
+def test_documents_of_athletes_attached_to_a_letter_are_never_removed(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    """An attachment of the outbox that was not uploaded for the letter (``own`` is
+    false) is a document of an athlete: it belongs to its own record. The retention
+    takes the old sent letter and leaves that file, also for a letter still waiting."""
+    mb = connect(admin_client)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    club_id = _club_of(db, mb["id"])
+    old = utcnow() - timedelta(days=200)
+    key = f"{club_id}/medical/certificate.pdf"
+    current_storage().put(key, b"%PDF-1.4 scan")
+    scan = {"name": "scan.pdf", "key": key, "type": "", "size": 13, "own": False}
+    sent = MailOutbox(
+        club_id=club_id,
+        mailbox_id=mb["id"],
+        to_addrs=["to@example.org"],
+        status=OutboxStatus.SENT.value,
+        sent_at=old,
+        attachments=[scan],
+    )
+    failed = MailOutbox(
+        club_id=club_id,
+        mailbox_id=mb["id"],
+        to_addrs=["to@example.org"],
+        status=OutboxStatus.ERROR.value,
+        attachments=[scan],
+    )
+    db.add_all([sent, failed])
+    db.flush()
+    failed.created_at = old
+    db.commit()
+    sent_id, failed_id = sent.id, failed.id
+
+    assert _run(db) == {club_id: 1}
+    db.expire_all()
+    assert db.get(MailOutbox, sent_id) is None
+    assert db.get(MailOutbox, failed_id) is not None
+    assert current_storage().exists(key)
+
+
+def test_the_sync_says_how_many_old_letters_it_left_on_the_server(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A server files a letter today whose own date is older than the club keeps (the
+    fake server has no arrival date of its own, so its search is told to let it
+    through). The letter is not taken; the log has the number and nothing of the letter."""
+    mb = connect(admin_client)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    server.add("INBOX", inbox_raw(1, days_ago=120))
+    server.add("INBOX", inbox_raw(2, days_ago=1))
+    plain = FakeImap.uids_since
+    monkeypatch.setattr(
+        FakeImap, "uids_since", lambda self, min_uid, since: plain(self, min_uid, None)
+    )
+    with caplog.at_level("INFO", logger=sync.log.name):
+        full_sync(db, settings, mb["id"])
+    assert _subjects(admin_client, mb["id"]) == ["Лист 2"]
+    assert "1 letter(s) dated before the club's mail retention" in caplog.text
+    assert "Лист 1" not in caplog.text
+    # It is not asked for again.
+    caplog.clear()
+    with caplog.at_level("INFO", logger=sync.log.name):
+        full_sync(db, settings, mb["id"])
+    assert "dated before" not in caplog.text
+
+
+def test_the_search_for_new_letters_is_a_valid_imap_command() -> None:
+    """Every sync now sends ``SINCE``: the command a real server gets (RFC 3501: the
+    day as 01-Feb-2026 with an English month, whatever the locale of the machine)."""
+
+    class Conn:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, ...]] = []
+
+        def uid(self, command: str, *args: str) -> tuple[str, list[bytes]]:
+            self.calls.append((command, *args))
+            return "OK", [b"7 9 12"]
+
+    imap = StdlibImap.__new__(StdlibImap)
+    imap.conn = Conn()  # type: ignore[assignment]
+    assert imap.uids_since(8, date(2026, 2, 1)) == [9, 12]
+    assert imap.uids_since(1, None) == [7, 9, 12]
+    assert imap.conn.calls == [  # type: ignore[attr-defined]
+        ("SEARCH", "UID 8:*", "SINCE 01-Feb-2026"),
+        ("SEARCH", "UID 1:*"),
+    ]
+    assert [imap_date(date(2026, m, 9))[3:6] for m in (1, 5, 8, 12)] == ["Jan", "May", "Aug", "Dec"]
