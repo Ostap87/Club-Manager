@@ -21,7 +21,14 @@ from app.modules.regalia.grading_routes import web as grading_web
 from app.modules.regalia.portal import CARD as PORTAL
 from app.modules.regalia.progress import PROGRESS_BLOCK
 from app.modules.regalia.reports import EXTENSION
-from app.modules.regalia.router import api, header_badges, profile_context, timeline, web
+from app.modules.regalia.router import (
+    achievements_context,
+    api,
+    header_badges,
+    profile_context,
+    timeline,
+    web,
+)
 from app.modules.regalia.seed import seed
 from app.modules.regalia.service import (
     REGALIA,
@@ -32,7 +39,9 @@ from app.modules.regalia.service import (
     title_service,
 )
 from app.modules.regalia.sheet import SHEET
+from app.modules.regalia.summary import achievements_summary, level_summary
 from app.modules.regalia.trash import KINDS as TRASH_KINDS
+from app.modules.sport.service import federation_label
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -73,14 +82,18 @@ module = ModuleSpec(
                 "regalia.entity.rank_award",
                 "regalia.field",
                 "regalia",
-                {"rank_id": rank_label, "discipline_id": discipline_label},
+                {
+                    "rank_id": rank_label,
+                    "discipline_id": discipline_label,
+                    "federation_id": federation_label,
+                },
             ),
             RecordChangeHandler(
                 title_service,
                 "athlete_title",
                 "regalia.entity.athlete_title",
                 "regalia.field",
-                "regalia",
+                "achievements",
                 {"kind": kind_label, "discipline_id": discipline_label},
             ),
         ],
@@ -91,13 +104,25 @@ module = ModuleSpec(
                 key="regalia",
                 tab="sport",
                 label_key="regalia.section",
-                template="regalia/_section.html",
+                template="regalia/_level.html",
                 context=profile_context,
                 resource=REGALIA,
                 icon="star",
-                order=20,
-                wide=True,
-            )
+                order=30,
+                summary=level_summary,
+            ),
+            ProfileSection(
+                key="achievements",
+                tab="sport",
+                label_key="regalia.titles",
+                template="regalia/_achievements.html",
+                context=achievements_context,
+                resource=REGALIA,
+                icon="trophy",
+                order=40,
+                default_open=False,
+                summary=achievements_summary,
+            ),
         ],
         "athlete.header_badges": [HeaderBadgeProvider(REGALIA, header_badges)],
         "athlete.progress": [PROGRESS_BLOCK],

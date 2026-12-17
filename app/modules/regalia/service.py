@@ -17,7 +17,13 @@ from app.modules.athletes.records import Cleaner, RecordService
 from app.modules.athletes.service import DisciplineService
 from app.modules.regalia.models import RankAward, Title, TitleKind
 from app.modules.sport.models import Rank
-from app.modules.sport.service import BELT_SCALES, FederationService, RankService
+from app.modules.sport.service import (
+    BELT_SCALES,
+    FederationService,
+    RankService,
+    discipline_allowed,
+    scale_allowed,
+)
 
 REGALIA = "athlete.regalia"
 BJJ_GROUP = "bjj"
@@ -107,8 +113,8 @@ class RankAwardService(RecordService[RankAward]):
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "regalia")
         ranks = RankService(self.session, self.ctx).by_id()
-        disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
-        feds = {f.id for f in FederationService(self.session, self.ctx).list()}
+        disciplines = {d.id: d for d in DisciplineService(self.session, self.ctx).list()}
+        feds = {f.id: f for f in FederationService(self.session, self.ctx).list()}
         rank_id = c.choice("rank_id", set(ranks), required=True)
         stripes = c.integer("stripes", 0, 10, default=0) or 0
         if rank_id and stripes > ranks[rank_id].max_stripes:
@@ -117,14 +123,21 @@ class RankAwardService(RecordService[RankAward]):
             "rank_id": rank_id,
             "stripes": stripes,
             "awarded_on": c.day("awarded_on", required=True, not_future=self.ctx.today()),
-            "discipline_id": c.choice("discipline_id", disciplines),
-            "federation_id": c.choice("federation_id", feds),
+            "discipline_id": c.choice("discipline_id", set(disciplines)),
+            "federation_id": c.choice("federation_id", set(feds)),
             "awarded_by": c.text("awarded_by", 120),
             "certificate_no": c.text("certificate_no", 60),
             "notes": c.text("notes", 1000),
         }
         if rank_id and not is_belt(ranks[rank_id]) and not values["discipline_id"]:
             c.error("discipline_id", "regalia.error.discipline_required")
+        fed = feds.get(values["federation_id"] or "")
+        if fed is not None:
+            if rank_id and not scale_allowed(fed, ranks[rank_id].scale):
+                c.error("rank_id", "regalia.error.rank_federation")
+            disc = disciplines.get(values["discipline_id"] or "")
+            if disc is not None and not discipline_allowed(fed, disc):
+                c.error("discipline_id", "regalia.error.discipline_federation")
         c.done()
         return values
 
