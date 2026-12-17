@@ -14,7 +14,7 @@ image. Steps are for DSM 7.2 with **Container Manager** from the Package Center.
 - DSM admin account, Container Manager installed.
 - Decide the image tag. The compose file defaults to
   `ghcr.io/ostap87/club-manager:latest`, the newest release. To stay on one version,
-  pin it in `.env`: `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.0.0`. The `edge` tag is the
+  pin it in `.env`: `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.1.0`. The `edge` tag is the
   image built from `main` (not a release).
 - Decide how users reach the app: plain HTTP inside the LAN (`http://<nas-ip>:8000`) or
   HTTPS through the DSM reverse proxy (step 7).
@@ -68,7 +68,7 @@ APP_PORT=8000
 # Only for plain HTTP inside the LAN; remove when using HTTPS (step 7).
 SCM_COOKIE_SECURE=false
 # Optional: stay on one version (see step 0):
-# SCM_IMAGE=ghcr.io/ostap87/club-manager:1.0.0
+# SCM_IMAGE=ghcr.io/ostap87/club-manager:1.1.0
 ```
 
 Leave `SCM_SECRET_KEY` unset: the app generates `data/.secret_key` on first start.
