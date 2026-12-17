@@ -67,7 +67,7 @@
     {% if info.contacts %}
     <section class="card p-6" aria-labelledby="club-people">
       <h2 id="club-people" class="card-title mb-4">{{ icon("users", "size-5") }}{{ _("clubinfo.section.people") }}</h2>
-      <ul class="divide-y divide-black/5 dark:divide-white/8">
+      <ul class="divide-y divide-tint">
         {% for c in info.contacts %}
         <li class="py-3 first:pt-0 last:pb-0" data-club-person>
           <p class="font-medium">{{ c.name }}</p>

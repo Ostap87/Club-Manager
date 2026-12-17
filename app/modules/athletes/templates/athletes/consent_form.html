@@ -27,6 +27,7 @@
 </style>
 {% endblock %}
 {% block body %}
+{# raw on purpose: sits on the fixed-white print sheet; no 80 % surface token (card is 70 % in dark); same as teams/print.html #}
 <div class="consent-toolbar sticky top-0 z-20 mb-6 flex items-center gap-3 border-b border-black/5 bg-white/80 px-6 py-3 backdrop-blur-xl dark:border-white/8 dark:bg-surface-900/80">
   <a class="btn btn-ghost" href="/athletes/{{ a.id }}">{{ icon("chevron-left", "size-4") }}{{ a.short_name }}</a>
   <button type="button" class="btn btn-primary ml-auto" data-print autofocus>{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</button>

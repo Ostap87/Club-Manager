@@ -58,7 +58,7 @@
     {% if athletes %}
     <div class="grid max-h-96 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
       {% for a in athletes %}
-      <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-black/4 dark:hover:bg-white/6">
+      <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-tint/75">
         <input type="checkbox" class="checkbox" name="athletes" value="{{ a.id }}" data-athlete{% if a.id in v.athletes %} checked{% endif %}>
         <span class="truncate">{{ a.full_name }}</span>
         <span class="ml-auto text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ a.birth_date.strftime("%d.%m.%Y") }}</span>
@@ -105,7 +105,7 @@
       {% endif %}
     </fieldset>
 
-    <div class="flex flex-wrap items-end gap-2 border-t border-black/6 pt-4 dark:border-white/8">
+    <div class="flex flex-wrap items-end gap-2 border-t border-line-soft/75 pt-4">
       <div>
         <label class="label" for="x-preset-name">{{ _("exchange.export.preset_name") }}</label>
         <input class="input" id="x-preset-name" name="preset_name" maxlength="80">

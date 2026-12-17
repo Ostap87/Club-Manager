@@ -36,23 +36,10 @@ JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 # (S2.STY0b). Remove a name when its conversion is merged; the check is then strict for it.
 PENDING_MODULES = frozenset(
     {
-        "athletes",
         "attendance",
-        "clubinfo",
-        "dashboard",
-        "exchange",
         "groups",
-        "helpers",
-        "insurance",
-        "lessons",
         "mail",
-        "medical",
-        "portal",
-        "profiles",
-        "regalia",
         "reports",
-        "restrictions",
-        "sport",
     }
 )
 # Single files not converted yet (another change owns them right now).
@@ -79,6 +66,15 @@ _CONV_ROW = (
     "conversation list hover / active row (black @4 %, white @5 % / @8 %): kept raw so "
     "the hover and the active state stay one family (QA)"
 )
+_PRINT_SHEET = "an A4 print sheet: white paper with fixed ink colours in every style and mode"
+_PRINT_TOOLBAR = (
+    "toolbar over the fixed-white print sheet: white @80 % / surface-900 @80 %, "
+    "no token at that opacity (card is 70 % in dark)"
+)
+_KNOCKOUT = "opaque knockout against the page (white / surface-900), no opaque surface token"
+_ON_PHOTO = "white over a photo or a fixed gradient; --color-on-accent is only for the accent fill"
+
+_ATHLETES = "app/modules/athletes/templates/athletes"
 
 # (file, raw class without its variant prefix) -> why it stays.
 CLASS_ALLOW: dict[tuple[str, str], str] = {
@@ -135,6 +131,26 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
         )
         for cls in classes
     },
+    **{
+        (f"{_ATHLETES}/{page}", cls): _PRINT_TOOLBAR
+        for page in ("sheet.html", "consent_form.html")
+        for cls in ("bg-white/80", "border-black/5", "border-white/8")
+    },
+    (f"{_ATHLETES}/_progress.html", "bg-white"): _KNOCKOUT + " (timeline dot)",
+    (f"{_ATHLETES}/_results.html", "ring-white"): _KNOCKOUT + " (avatar ring)",
+    (f"{_ATHLETES}/_weight_chart.html", "fill-white"): _KNOCKOUT + " (chart point)",
+    ("app/modules/regalia/templates/regalia/_progress.html", "ring-white"): (
+        _KNOCKOUT + " (rank ring)"
+    ),
+    (f"{_ATHLETES}/_athlete_card.html", "bg-white/20"): _ON_PHOTO + " (weight pill)",
+    (f"{_ATHLETES}/profile.html", "text-white/90"): _ON_PHOTO + " (initials)",
+    (f"{_ATHLETES}/form.html", "ring-white/70"): _ON_PHOTO + " (new-photo frame)",
+    ("app/modules/profiles/templates/profiles/me.html", "ring-white/70"): (
+        _ON_PHOTO + " (new-photo frame)"
+    ),
+    ("app/modules/dashboard/templates/dashboard/_first_steps.html", "text-white"): (
+        "check mark on the fixed emerald 'done' circle"
+    ),
 }
 
 # (file, hex colour, lower case) -> why it stays.
@@ -169,6 +185,17 @@ HEX_ALLOW: dict[tuple[str, str], str] = {
             "#64748b",
             "#94a3b8",
         )
+    },
+    **{
+        (f"{_ATHLETES}/sheet.html", colour): _PRINT_SHEET
+        for colour in (
+            *("#fff", "#0f172a", "#4f46e5", "#e2e8f0", "#475569"),
+            *("#cbd5e1", "#334155", "#64748b", "#94a3b8"),
+        )
+    },
+    **{
+        (f"{_ATHLETES}/consent_form.html", colour): _PRINT_SHEET
+        for colour in ("#fff", "#0f172a", "#4f46e5", "#cbd5e1", "#64748b", "#475569", "#94a3b8")
     },
 }
 

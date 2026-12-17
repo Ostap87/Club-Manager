@@ -24,13 +24,13 @@
     {% for s in sections %}{% if by_section.get(s.id) %}
     <section class="card p-5" aria-labelledby="sec-{{ s.id }}" data-lesson-section="{{ s.id }}">
       <h2 id="sec-{{ s.id }}" class="card-title">{{ s.name }}{% if not s.is_active %} <span class="badge badge-muted">{{ _("lessons.inactive") }}</span>{% endif %}</h2>
-      <ul class="divide-y divide-black/5 dark:divide-white/10">{% for r in by_section[s.id] %}{{ lesson_row(r, is_admin) }}{% endfor %}</ul>
+      <ul class="divide-y divide-tint dark:divide-line-soft">{% for r in by_section[s.id] %}{{ lesson_row(r, is_admin) }}{% endfor %}</ul>
     </section>
     {% endif %}{% endfor %}
     {% if loose %}
     <section class="card p-5" aria-labelledby="sec-none" data-lesson-section="">
       <h2 id="sec-none" class="card-title">{{ _("lessons.section.none") }}</h2>
-      <ul class="divide-y divide-black/5 dark:divide-white/10">{% for r in loose %}{{ lesson_row(r, is_admin) }}{% endfor %}</ul>
+      <ul class="divide-y divide-tint dark:divide-line-soft">{% for r in loose %}{{ lesson_row(r, is_admin) }}{% endfor %}</ul>
     </section>
     {% endif %}
     {% elif q %}

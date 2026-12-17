@@ -26,7 +26,7 @@
       <h2 id="scan-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("medical.field.file") }}</h2>
       {% if c.file_key and is_image %}
       <a href="/medical/{{ c.id }}/file" target="_blank" rel="noopener">
-        <img src="/medical/{{ c.id }}/file" alt="{{ _('medical.file.preview_alt') }}" class="max-h-[32rem] w-auto rounded-xl border border-black/5 dark:border-white/8">
+        <img src="/medical/{{ c.id }}/file" alt="{{ _('medical.file.preview_alt') }}" class="max-h-[32rem] w-auto rounded-xl border border-tint">
       </a>
       {% elif c.file_key %}
       <a class="btn btn-secondary" href="/medical/{{ c.id }}/file">{{ icon("download", "size-4") }}{{ _("medical.file.pdf") }}</a>

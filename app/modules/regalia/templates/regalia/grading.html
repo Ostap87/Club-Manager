@@ -5,7 +5,7 @@
 {% from "regalia/_duration.html" import duration with context %}
 
 {% macro meter(share, done) -%}
-<div class="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-black/5 dark:bg-white/8" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-emerald-500' if done else 'bg-brand' }}" style="width: {{ share }}%"></div></div>
+<div class="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-emerald-500' if done else 'bg-brand' }}" style="width: {{ share }}%"></div></div>
 {%- endmacro %}
 
 {% macro scale_label(s) -%}{% if s in known_scales %}{{ _("sport.scale." ~ s) }}{% else %}{{ s }}{% endif %}{%- endmacro %}
@@ -118,7 +118,7 @@
             <th scope="col" class="py-2 font-medium">{{ _("regalia.grading.rule.trainings") }}</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-black/5 dark:divide-white/8">
+        <tbody class="divide-y divide-tint">
           <tr>
             <th scope="row" class="py-2 pr-3 text-left font-medium">{{ _("regalia.grading.rule.stripe") }}<span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("regalia.grading.rule.stripe_hint") }}</span></th>
             <td class="py-2 pr-3">{{ number("stripe_months", v.stripe_months if v else rules.stripe.months, "", _("regalia.grading.rule.stripe") ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
@@ -147,7 +147,7 @@
               <th scope="col">{{ _("regalia.grading.rule.trainings") }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-black/5 dark:divide-white/8">
+          <tbody class="divide-y divide-tint">
             {% for k in ranks[:-1] %}
             {% set own = rules.own.get(k.id, (none, none)) %}
             <tr>

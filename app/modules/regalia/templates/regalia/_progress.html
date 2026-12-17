@@ -5,7 +5,7 @@
   {% for ladder in ctx.ladders %}
   <div class="min-w-0">
     <h4 class="mb-2 text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{% if ladder.scale in ctx.known_scales %}{{ _("sport.scale." ~ ladder.scale) }}{% else %}{{ ladder.scale }}{% endif %}</h4>
-    <ol class="relative space-y-3 border-l border-black/8 pl-5 dark:border-white/10">
+    <ol class="relative space-y-3 border-l border-line-soft pl-5">
       {% for s in ladder.steps %}
       <li class="relative">
         <span class="absolute -left-[1.6rem] top-1 size-2.5 rounded-full bg-accent-500 ring-4 ring-white dark:ring-surface-900"></span>
@@ -28,7 +28,7 @@
   {% if ctx.titles %}
   <div class="min-w-0">
     <h4 class="mb-2 text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("regalia.titles") }}</h4>
-    <ul class="divide-y divide-black/5 dark:divide-white/8">
+    <ul class="divide-y divide-tint">
       {% for t in ctx.titles %}
       <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
         <span class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400">{% if t.awarded_on %}{{ fmt_date(t.awarded_on) }}{% else %}—{% endif %}</span>

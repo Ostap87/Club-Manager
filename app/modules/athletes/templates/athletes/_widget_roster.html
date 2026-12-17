@@ -19,7 +19,7 @@
 </dl>
 {% if ctx.active %}
 <div class="mt-4">
-  <div class="flex h-2 overflow-hidden rounded-full bg-black/5 dark:bg-white/8" role="img" aria-label="{{ _('athletes.widget.minor_share', pct=ctx.minor_pct) }}">
+  <div class="flex h-2 overflow-hidden rounded-full bg-tint" role="img" aria-label="{{ _('athletes.widget.minor_share', pct=ctx.minor_pct) }}">
     <div class="bg-brand h-full" style="width: {{ ctx.minor_pct }}%"></div>
   </div>
   <p class="mt-1.5 text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.widget.minor_share", pct=ctx.minor_pct) }} · {{ _("athletes.widget.total", count=ctx.total) }}</p>

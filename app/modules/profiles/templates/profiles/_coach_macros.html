@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% macro coach_avatar(card, url, cls="size-16 text-xl") -%}
 {% if url %}
-<img src="{{ url }}" alt="" class="{{ cls }} shrink-0 rounded-2xl object-cover ring-1 ring-black/5 dark:ring-white/10" loading="lazy">
+<img src="{{ url }}" alt="" class="{{ cls }} shrink-0 rounded-2xl object-cover ring-1 ring-tint dark:ring-line-soft" loading="lazy">
 {% else %}
 <span class="{{ cls }} grid shrink-0 place-items-center rounded-2xl bg-accent-500/10 font-semibold text-accent-700 dark:text-accent-300" aria-hidden="true">{{ (card.user.display_name or card.user.username)[:1]|upper }}</span>
 {% endif %}

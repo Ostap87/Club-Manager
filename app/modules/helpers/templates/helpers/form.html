@@ -84,7 +84,7 @@
         <ul x-show="open" x-cloak @click.outside="open = false"
             class="card absolute z-10 mt-1 max-h-64 w-full overflow-auto p-1 text-sm" role="listbox">
           <template x-for="item in items" :key="item.id">
-            <li><button type="button" class="w-full rounded-lg px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/8" @click="pick(item)" x-text="item.name"></button></li>
+            <li><button type="button" class="w-full rounded-lg px-3 py-2 text-left hover:bg-tint" @click="pick(item)" x-text="item.name"></button></li>
           </template>
           <li x-show="items.length === 0" class="px-3 py-2 text-ink-500 dark:text-ink-400">{{ _("helpers.athlete.no_results") }}</li>
         </ul>

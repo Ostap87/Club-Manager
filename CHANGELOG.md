@@ -19,6 +19,7 @@ All notable changes to Sport Club Manager. The format follows
 - Core templates use the colour tokens of `static/src/app.css` instead of raw white, black and grey classes (styles stage 0, no visible change in the classic style).
 - Templates of the modules cloud, competitions, membership, messages, notifications, shop, storage monitor, teams and Telegram use the colour tokens too (styles stage 0, no visible change).
 - The colour and type values of the styles «Мінімал», «Діловий» and «Контрастний» (light and dark) are in `static/src/styles.css`, with the Inter and Roboto fonts and their licences; they show once a style can be chosen (styles stage 1). The classic style does not change. Two pairs are darker than the mock-up so that text keeps 4.5:1: the dark «Мінімал» primary button `#0066CC` and the light «Контрастний» success badge `#197A5B`.
+- Templates of the athlete, club, home, exchange, helpers, insurance, lessons, medical, portal, profiles, belts, restrictions and sport modules use the colour tokens too (styles stage 0, no visible change).
 
 ### Developers
 
