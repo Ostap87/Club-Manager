@@ -59,7 +59,7 @@
 {% if rows %}
 <section class="card p-5" aria-labelledby="trial-list-h">
   <h2 id="trial-list-h" class="sr-only">{{ _("nav.trials") }}</h2>
-  <ul class="divide-y divide-black/5 dark:divide-white/10" data-trial-list>
+  <ul class="divide-y divide-line-soft" data-trial-list>
     {% for r in rows %}{% include "trials/_row.html" %}{% endfor %}
   </ul>
 </section>

@@ -30,7 +30,7 @@
     {{ input("phone", _("trials.field.phone"), v.get("phone"), type="tel", errors=errors, required=True, autocomplete="tel", maxlength=32) }}
     <div class="sm:col-span-2">{{ input("email", _("trials.field.email"), v.get("email"), type="email", errors=errors, autocomplete="email", maxlength=limits.email) }}</div>
   </div>
-  <fieldset class="grid gap-4 rounded-lg bg-black/[0.035] p-4 sm:grid-cols-2 dark:bg-white/[0.05]" data-trial-public-parent>
+  <fieldset class="grid gap-4 rounded-lg bg-tint/70 p-4 sm:grid-cols-2" data-trial-public-parent>
     <legend class="sr-only">{{ _("trials.public.parent") }}</legend>
     <p class="text-sm sm:col-span-2">{{ _("trials.public.parent_hint") }}</p>
     {{ input("parent_name", _("trials.field.parent_name"), v.get("parent_name"), errors=errors, autocomplete="off", maxlength=limits.parent) }}

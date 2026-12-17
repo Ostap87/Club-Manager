@@ -9,7 +9,7 @@
 {% block content %}
 <section class="card max-w-4xl p-5" aria-labelledby="links-h">
   <h2 id="links-h" class="sr-only">{{ _("trials.links.title") }}</h2>
-  <ul class="divide-y divide-black/5 dark:divide-white/10" data-trial-link-list>
+  <ul class="divide-y divide-line-soft" data-trial-link-list>
     {% for row in rows %}
     {% set club_id = row.member_club.id if row.member_club else "" %}
     <li class="grid gap-2 py-4" data-trial-link-row="{{ club_id }}">
