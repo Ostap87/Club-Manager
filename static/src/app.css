@@ -972,7 +972,7 @@
 @import "./home.css";
 @import "./athletes-list.css";
 @import "./profile.css";
-@import "./behaviour.css"; /* the behaviour of every page (task T2), not a file of the shell */
+@import "./behaviour.css";
 
 @media print {
   .sidebar, header, .skip-link, [data-no-print] { display: none !important; }

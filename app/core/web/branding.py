@@ -12,7 +12,9 @@ under ``<club_id>/branding/``. Without a file it changes only the plate of a log
 already there. ``POST /admin/branding/logo/delete`` removes the file, and the standard
 mark returns. Both are recorded in the audit log (who and when; never the file).
 
-A replaced or removed file is deleted once the change of ``Club.settings`` is committed.
+A replaced or removed file is deleted once the change of ``Club.settings`` is committed,
+and a new file is removed again when that change is given up
+(``app.core.storage.put_for_row`` / ``delete_after_commit``).
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from app.core.auth.deps import AdminActor, DbSession, OptionalAuth
 from app.core.errors import ValidationFailed
 from app.core.models import Club
 from app.core.options import ClubOptions
-from app.core.storage import Storage, StorageDep, new_key
+from app.core.storage import StorageDep, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import logo as fit_logo
 from app.core.web.templating import Page, PageDep, redirect
 
@@ -99,11 +101,6 @@ def _save(db: DbSession, club: Club, value: dict[str, Any] | None, action: str) 
     record(db, action, "club.logo", club.id, changes=changes, club_id=club.id)
 
 
-def _drop(storage: Storage, key: str | None) -> None:
-    if key:
-        storage.delete(key)
-
-
 @web.post("/admin/branding/logo")
 def logo_upload(
     page: PageDep,
@@ -126,13 +123,13 @@ def logo_upload(
     try:
         png = fit_logo(_read(file, page.settings.max_upload_mb), max_mb=page.settings.max_upload_mb)
         key = new_key(club.id, branding.AREA, "png")
-        storage.put(key, png)
+        put_for_row(db, storage, key, png)
     except ValidationFailed as e:
         return _refused(page, db, club, e.errors.get(FIELD) or "error.upload.not_image")
     version = hashlib.sha256(png).hexdigest()[:12]
     _save(db, club, {"key": key, "plate": chosen, "v": version}, "update")
+    delete_after_commit(db, storage, [before["key"] if before is not None else None])
     db.commit()
-    _drop(storage, before["key"] if before is not None else None)
     return redirect(CARD, flash=("success", "branding.logo.saved"))
 
 
@@ -142,6 +139,6 @@ def logo_delete(db: DbSession, actor: AdminActor, storage: StorageDep) -> Respon
     before = branding.stored_logo(club)
     if before is not None:
         _save(db, club, None, "delete")
+        delete_after_commit(db, storage, [before["key"]])
         db.commit()
-        _drop(storage, before["key"])
     return redirect(CARD, flash=("success", "branding.logo.deleted"))

@@ -21,6 +21,7 @@ from app.core import branding
 from app.core.config import Settings
 from app.core.models import AuditLog, Club, Role
 from app.core.web.templating import templates
+from tests.api.test_files_follow_transaction import _commit_refused, _refused
 from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user, web_login
 from tests.unit.test_shell_contract import _oklab, contrast_with_white
@@ -314,6 +315,37 @@ def test_removal_brings_the_standard_mark_back(
     assert 'data-logo-state="generated"' in card and "data-logo-delete" not in card
     # Removing again is harmless.
     assert admin_client.post(DELETE, follow_redirects=False).status_code == 303
+
+
+def _logo_files(settings: Settings, seed: Seed) -> set[str]:
+    folder = settings.uploads_dir / seed.club.id / branding.AREA
+    return {p.name for p in folder.iterdir() if p.is_file()} if folder.is_dir() else set()
+
+
+def test_a_replace_whose_commit_fails_keeps_the_old_logo_and_no_new_file(
+    admin_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    assert upload(admin_client, picture("PNG", (300, 120))).status_code == 303
+    first = stored(db, seed.club)
+    assert first is not None
+    before = _logo_files(settings, seed)
+    with _commit_refused():
+        _refused(lambda: upload(admin_client, picture("PNG", (200, 200))))
+    assert stored(db, seed.club) == first
+    assert _logo_files(settings, seed) == before
+    assert file_of(settings, first["key"]).is_file()
+
+
+def test_a_removal_whose_commit_fails_keeps_the_logo(
+    admin_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    assert upload(admin_client, picture()).status_code == 303
+    found = stored(db, seed.club)
+    assert found is not None
+    with _commit_refused():
+        _refused(lambda: admin_client.post(DELETE, follow_redirects=False))
+    assert stored(db, seed.club) == found
+    assert file_of(settings, found["key"]).is_file()
 
 
 def test_upload_and_removal_are_audited_without_the_file(

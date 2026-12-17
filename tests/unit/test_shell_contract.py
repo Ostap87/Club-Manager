@@ -139,7 +139,7 @@ def test_new_icons_are_drawn() -> None:
 def test_style_sheets_are_merged_in_the_agreed_order() -> None:
     main = (SRC / "app.css").read_text(encoding="utf-8")
     names = re.findall(r'^@import "\./([\w-]+)\.css";$', main, re.M)
-    assert names == ["shell", "search", "brand", "home", "athletes-list", "profile"]
+    assert names == ["shell", "search", "brand", "home", "athletes-list", "profile", "behaviour"]
     # After everything else in app.css, so that a file of the shell can refine a component.
     assert main.index('@import "./shell.css"') > main.index("@media (pointer: coarse)")
     for name in names:
