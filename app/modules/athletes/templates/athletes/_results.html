@@ -4,12 +4,16 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_hint.html" import hint with context %}
 {% from "athletes/_athlete_card.html" import athlete_card, athlete_status, discipline_chips, flag_badges with context %}
+{% from "athletes/_minor_badge.html" import minor_badge with context %}
 {% macro avatar(v, cls="size-10", text="text-sm") -%}
+<span class="relative inline-flex shrink-0">
 {% if v.thumb_url %}
 <img src="{{ v.thumb_url }}" alt="" loading="lazy" class="{{ cls }} shrink-0 rounded-full object-cover ring-2 ring-white dark:ring-surface-800">
 {% else %}
 <span class="avatar {{ cls }} {{ text }}" aria-hidden="true">{{ v.a.initials }}</span>
 {% endif %}
+{{ minor_badge(v, "sm") }}
+</span>
 {%- endmacro %}
 {% macro sort_head(column, label, key) -%}
 {% set asc = f.sort == key %}{% set desc = f.sort == "-" ~ key %}

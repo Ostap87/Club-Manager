@@ -105,6 +105,25 @@ def test_athlete_asks_and_the_administrator_approves(
     assert actions == {"propose", "approve", "reject"}
 
 
+def test_a_parents_new_phone_voids_the_confirmed_contact(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    child = _athlete(admin_client, "Мала", _born(10))
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama")
+    r = admin_client.post(f"/api/v1/athletes/{child}/emergency-contact/verify")
+    assert r.status_code == 200 and _row(db, child).emergency_verified_at is not None
+
+    r = _edit(parent, child, last_name="Мала", emergency_name="Олена", emergency_phone=NEW_PHONE)
+    assert r.status_code == 303
+    asked = next(w for w in _requests(db, child) if "emergency_phone" in w.payload)
+    assert _row(db, child).emergency_verified_at is not None  # only asked so far
+    r = admin_client.post(f"/api/v1/changes/{asked.id}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    row = _row(db, child)
+    assert row.emergency_phone == "+380675554433"
+    assert row.emergency_verified_at is None and row.emergency_verified_by is None
+
+
 def test_what_is_asked_is_checked_and_can_be_taken_back(
     app: FastAPI, admin_client: TestClient, db: Session
 ) -> None:

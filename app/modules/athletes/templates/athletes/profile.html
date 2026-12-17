@@ -4,6 +4,7 @@
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "athletes/_belt.html" import belt %}
 {% from "athletes/_block.html" import block with context %}
+{% from "athletes/_minor_badge.html" import minor_badge with context %}
 {% from "athletes/_weight_chart.html" import weight_chart with context %}
 {% macro messengers(phone) -%}
 {% if phone %}<span class="mt-1 flex flex-wrap gap-1 print:hidden" data-messengers>
@@ -58,6 +59,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         <span class="grid size-full place-items-center text-3xl font-semibold tracking-tight text-white/90 xl:text-5xl" aria-hidden="true">{{ a.initials }}</span>
         {% endif %}
         <span class="badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(a.status, 'badge-muted') }} shadow-sm" data-athlete-status>{{ _("athletes.status." ~ a.status) }}</span>
+        {{ minor_badge(v) }}
       </div>
 
       <div class="min-w-0 flex-1 space-y-3">
@@ -193,6 +195,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         {{ kv(_("athletes.field.emergency_relationship"), a.emergency_relationship, False, "emergency_relationship") }}
         {{ phone_kv(_("athletes.field.emergency_phone"), a.emergency_phone, v.emergency_phone, "emergency_phone") }}
       </dl>
+      {% include "athletes/_emergency_verify.html" %}
     {% endcall %}
     {% endif %}
   </div>

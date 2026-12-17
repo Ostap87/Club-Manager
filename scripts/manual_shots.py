@@ -47,6 +47,11 @@ PHONE = {"width": 390, "height": 844}
 # Addresses may name a record of the demo data: {athlete} is replaced by an id.
 RECORDS = {
     "athlete": "select id from athlete where deleted_at is null order by sort_name limit 1",
+    # A teenager with a photo and a confirmed parent contact: the "<18" mark and the
+    # confirmation show on the profile picture of the manual.
+    "minor": "select id from athlete where deleted_at is null and photo_key is not null"
+    " and birth_date > date('now', '-18 years') and birth_date <= date('now', '-12 years')"
+    " order by emergency_verified_at is null, sort_name limit 1",
     # Somebody under 15: the cabinet of such an athlete belongs to a parent.
     "child": "select id from athlete where deleted_at is null"
     " and birth_date > date('now', '-13 years') order by sort_name limit 1",
@@ -113,7 +118,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("trash-list", "/admin/trash", before="trash"),
     # ---- athletes ----
     Shot("athletes-list", "/athletes?view=grid"),
-    Shot("athlete-profile-tabs", "/athletes/{athlete}"),
+    Shot("athlete-profile-tabs", "/athletes/{minor}"),
     Shot("athlete-profile-progress", "/athletes/{athlete}?tab=history", clip="#progress"),
     Shot("reference-lists-clubs", "/admin/member-clubs"),
     Shot("grading-profile", "/athletes/{athlete}?tab=sport", clip="#regalia"),

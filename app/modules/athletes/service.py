@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.audit.service import record
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
@@ -981,6 +982,33 @@ class AthleteService:
             else:
                 setattr(a, f, v)
         rebuild_search(a)
+
+    # ---- emergency contact verification -----------------------------------------------
+
+    def can_verify_emergency(self) -> bool:
+        """Confirming the parent contact is a direct edit of contact data."""
+        return self.perms.can(f"{CONTACTS}.update")
+
+    def set_emergency_verified(self, a: Athlete, verified: bool) -> Athlete:
+        if not self.can_verify_emergency():
+            raise PermissionDenied(f"{CONTACTS}.update")
+        if verified and not a.emergency_phone:
+            raise ValidationFailed({"emergency_phone": "athletes.emergency.verify_no_phone"})
+        if verified == (a.emergency_verified_at is not None):
+            return a
+        a.emergency_verified_at = utcnow() if verified else None
+        a.emergency_verified_by = self.ctx.actor.user_id if verified else None
+        self.session.flush()
+        bus.publish(
+            self.session,
+            AthleteUpdated(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                athlete_id=a.id,
+                fields=("emergency_verified_at", "emergency_verified_by"),
+            ),
+        )
+        return a
 
     # ---- weight -----------------------------------------------------------------------
 

@@ -3,6 +3,7 @@
    The whole card is one link. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "athletes/_status.html" import status_badge with context %}
+{% from "athletes/_minor_badge.html" import minor_badge with context %}
 {% set status_tones = {"active": "success", "paused": "warning"} %}
 {% macro athlete_status(v) -%}
 {{ status_badge(status_tones.get(v.a.status, "muted"), _("athletes.status." ~ v.a.status)) }}
@@ -24,6 +25,7 @@
     <span class="athlete-card-initials" aria-hidden="true">{{ v.a.initials }}</span>
     {% endif %}
     <div class="athlete-card-overlay" aria-hidden="true"></div>
+    {{ minor_badge(v, "card") }}
     <div class="athlete-card-badges">
       {% if v.a.status != "active" %}{{ athlete_status(v) }}{% endif %}
       {% if v.a.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}

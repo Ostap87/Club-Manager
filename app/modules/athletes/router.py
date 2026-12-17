@@ -484,6 +484,9 @@ def _out(a: Athlete, perms: PermissionService, today: date) -> AthleteOut:
                     data[f] = snap.get(f)
     if perms.can_read(DOCUMENTS):
         data["has_consent_doc"] = bool(a.consent_doc_key)
+    if perms.can_read(CONTACTS):
+        data["emergency_verified_at"] = a.emergency_verified_at
+        data["emergency_verified_by"] = a.emergency_verified_by
     if "disciplines" in data and not perms.actor.is_admin:
         data["disciplines"] = sorted(d.id for d in a.disciplines if d.is_active)
     return AthleteOut.model_validate(data)
@@ -598,6 +601,35 @@ def api_restore(
     svc = _service(db, ctx, perms, storage, 0)
     a = svc.repo.get(athlete_id, include_deleted=True)
     svc.restore(a)
+    db.commit()
+    return _out(a, perms, ctx.today())
+
+
+@api.post(
+    "/{athlete_id}/emergency-contact/verify",
+    response_model=AthleteOut,
+    response_model_exclude_unset=True,
+)
+def api_emergency_verify(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> AthleteOut:
+    """Mark the emergency (parent) contact as confirmed by the coach or administrator."""
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.set_emergency_verified(svc.repo.get(athlete_id), True)
+    db.commit()
+    return _out(a, perms, ctx.today())
+
+
+@api.delete(
+    "/{athlete_id}/emergency-contact/verify",
+    response_model=AthleteOut,
+    response_model_exclude_unset=True,
+)
+def api_emergency_unverify(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> AthleteOut:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.set_emergency_verified(svc.repo.get(athlete_id), False)
     db.commit()
     return _out(a, perms, ctx.today())
 
