@@ -426,6 +426,8 @@ def test_redact_entry_lists_its_fields_as_one_text_and_stays_in_its_club(
 
     html = admin_client.get("/admin/audit").text
     assert "athlete.notes, restriction.title" in html
+    # The two fields of the entry are named in words, not as "rows" / "fields".
+    assert "Записів очищено" in html and "Поля без значень" in html
     assert "medical_certificate.note" not in html and "999" not in html
 
     # The stored entry keeps the list.

@@ -379,6 +379,8 @@
   "audit.private.file_added": "файл додано",
   "audit.private.file_replaced": "файл замінено",
   "audit.private.file_removed": "файл видалено",
+  "audit.private.field.rows": "Записів очищено",
+  "audit.private.field.fields": "Поля без значень",
   "entity.user": "Користувач",
   "entity.user_club": "Членство в клубі",
   "entity.club": "Клуб",
