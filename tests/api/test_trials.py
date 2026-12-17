@@ -3,7 +3,12 @@ and the conversion into memberships.
 
 Until the module is in ``DEFAULT_MODULES`` and core mounts the routers of the extension
 point ``core.public_router``, this file builds its own application with both (see
-``_with_public_routes``): exactly the two changes core needs, and nothing else."""
+``_with_public_routes``): exactly the two changes core needs, and nothing else.
+
+Until then the other tests' databases are migrated without the module, and their checks
+"the migrations match the models" compare with ``Base.metadata``. So this file never
+imports the module while it is collected, and takes the module's tables out of
+``Base.metadata`` again after its tests (``trials_loaded``)."""
 
 from __future__ import annotations
 
@@ -13,7 +18,7 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
@@ -23,16 +28,12 @@ from sqlalchemy.orm import Session
 
 from app.core import migrate
 from app.core.config import Settings
-from app.core.db import get_db, utcnow
+from app.core.db import Base, get_db, utcnow
 from app.core.events.bus import bus
 from app.core.models import Club, Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete
 from app.modules.groups.models import TrainingGroup, TrainingSlot
-from app.modules.trials.models import Trial, TrialLink
-from app.modules.trials.public import PER_IP_HOUR
-from app.modules.trials.public_router import PUBLIC_ROUTER_EXTENSION_POINT
-from app.modules.trials.service import TrialRequested, TrialStatusChanged
 from tests.api.conftest_b import club
 from tests.api.test_admin import set_level
 from tests.conftest import (
@@ -46,9 +47,33 @@ from tests.conftest import (
     web_login,
 )
 
+if TYPE_CHECKING:
+    from app.modules.trials.models import Trial, TrialLink
+    from app.modules.trials.public import PER_IP_HOUR
+    from app.modules.trials.public_router import PUBLIC_ROUTER_EXTENSION_POINT
+    from app.modules.trials.service import TrialRequested, TrialStatusChanged
+
 TRIALS = "app.modules.trials"
 MODULES = TEST_MODULES if TRIALS in TEST_MODULES else [*TEST_MODULES, TRIALS]
 TODAY = club_day()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def trials_loaded() -> Iterator[None]:
+    """Import the module for this file's tests only (see the module's docstring)."""
+    global Trial, TrialLink, PER_IP_HOUR, PUBLIC_ROUTER_EXTENSION_POINT
+    global TrialRequested, TrialStatusChanged
+    from app.modules.trials.models import Trial, TrialLink
+    from app.modules.trials.public import PER_IP_HOUR
+    from app.modules.trials.public_router import PUBLIC_ROUTER_EXTENSION_POINT
+    from app.modules.trials.service import TrialRequested, TrialStatusChanged
+
+    yield
+    if TRIALS not in TEST_MODULES:
+        for name in (Trial.__tablename__, TrialLink.__tablename__):
+            table = Base.metadata.tables.get(name)
+            if table is not None:
+                Base.metadata.remove(table)
 
 
 # ---- an application with the module and its public routes ---------------------------------
@@ -100,6 +125,9 @@ def events() -> Iterator[list[Any]]:
     bus.subscribe(TrialRequested, seen.append)
     bus.subscribe(TrialStatusChanged, seen.append)
     yield seen
+    # The bus is global: take the handlers away again, so they do not pile up.
+    for event_type in (TrialRequested, TrialStatusChanged):
+        bus._handlers[event_type].remove(seen.append)
 
 
 # ---- helpers ------------------------------------------------------------------------------
@@ -581,9 +609,10 @@ def test_conversion_is_counted_from_the_first_contact(
     _membership(db, before["athlete_id"], date(year, 9, 1))
     period = {"date_from": f"{year}-09-01", "date_to": f"{year}-10-31"}
     stats = admin_client.get("/api/v1/trials/stats", params=period).json()
-    assert stats["requests"] == 3 and stats["newcomers"] == 3
+    # «Мав» was a member before the trial: a request, but not a newcomer (the badge rule).
+    assert stats["requests"] == 3 and stats["newcomers"] == 2
     assert stats["converted"] == 1
-    assert stats["conversion_rate"] == pytest.approx(33.3)
+    assert stats["conversion_rate"] == pytest.approx(50.0)
     assert stats["median_days_to_membership"] == 4
     statuses = {
         t["athlete_name"]: t["status"]
@@ -595,7 +624,7 @@ def test_conversion_is_counted_from_the_first_contact(
         "Думає Тест": "scheduled",
     }
     page = admin_client.get("/trials", params={"from": f"{year}-09-01", "to": f"{year}-10-31"})
-    assert "Купили абонемент: 1 з 3 (33,3 %)" in page.text
+    assert "Купили абонемент: 1 з 2 (50 %)" in page.text
     # A membership of a newcomer of today takes the badge away.
     fresh = _trial_on(admin_client, "Свіжий", TODAY)
     assert fresh["newcomer"] is True
@@ -757,3 +786,48 @@ def test_a_preferred_day_in_the_past_is_refused(
         assert _send(c, token, _person(preferred_date=str(TODAY))).status_code == 303
     trial = db.scalars(select(Trial)).one()
     assert trial.trial_date == TODAY == trial.first_contact_on
+
+
+# ---- after the QA review ------------------------------------------------------------------
+
+
+def test_the_required_field_message_is_the_approved_wording() -> None:
+    """W-23: «Обов'язкове поле», the same words as core's ``validation.required``."""
+    import json
+
+    root = Path(__file__).resolve().parents[2]
+    core = json.loads((root / "locale" / "uk.json").read_text(encoding="utf-8"))
+    own = json.loads(
+        (root / "app" / "modules" / "trials" / "locale" / "uk.json").read_text(encoding="utf-8")
+    )
+    assert own["trials.error.required"] == core["validation.required"] == "Обов'язкове поле"
+
+
+def test_requests_wait_for_each_other_between_the_rate_check_and_the_commit(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    """Parallel requests cannot all pass the rate check before one of them is stored."""
+    import threading
+
+    from app.modules.trials.public import SUBMIT_LOCK
+
+    token = _link(admin_client)
+    answers: list[int] = []
+    with _anon(app) as c:
+        form = c.get(f"/api/v1/trials/public/{token}")
+        headers = {"X-CSRF-Token": form.json()["csrf_token"]}
+        body = {k: v for k, v in _person().items() if k != "consent"} | {"consent": True}
+
+        def send() -> None:
+            r = c.post(f"/api/v1/trials/public/{token}", json=body, headers=headers)
+            answers.append(r.status_code)
+
+        with SUBMIT_LOCK:
+            sender = threading.Thread(target=send)
+            sender.start()
+            sender.join(timeout=0.5)
+            assert sender.is_alive() and answers == []  # waits for the lock
+            assert _count(db, Trial) == 0
+        sender.join(timeout=10)
+    assert answers == [202]
+    assert _count(db, Trial) == 1
