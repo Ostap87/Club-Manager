@@ -114,6 +114,13 @@ def test_visible_changes_turn_markers_and_old_values_into_texts() -> None:
     assert visible_changes("user", {"_private": ["x"]}, _t) == {"x": ["hidden", "hidden"]}
     assert visible_changes("user", {"display_name": ["A", "B"]}, _t) == {"display_name": ["A", "B"]}
     assert visible_changes("user", None, _t) is None
+    # The entry of the one-time redaction: its fields as one text, not a pair.
+    stored_redact = {"rows": 7, "fields": ["athlete.notes", "restriction.title"]}
+    assert visible_changes("audit_log", stored_redact, _t, "redact") == {
+        "rows": 7,
+        "fields": "athlete.notes, restriction.title",
+    }
+    assert stored_redact["fields"] == ["athlete.notes", "restriction.title"]  # not mutated
 
 
 def test_migration_keeps_a_frozen_copy_of_the_rule() -> None:
@@ -233,21 +240,24 @@ def test_migration_removes_old_private_values_once_and_keeps_the_guards(tmp_path
     assert changes(weight) == {"_private": ["note"]}
     assert changes(policy) == {"_private": ["notes"]}
 
-    redacts = [r for r in after.values() if r[4] == "redact"]
-    assert len(redacts) == 1
-    row = redacts[0]
-    assert row[1] is None and row[2] is None and row[5] == "audit_log"  # system, all clubs
-    assert json.loads(row[7]) == {
-        "rows": 5,
+    # One "redact" entry per club, in that club's own log (never a system entry every
+    # club would see); a field stored only as [None, None] held nothing and is not named.
+    redacts = {r[1]: r for r in after.values() if r[4] == "redact"}
+    assert set(redacts) == {"club-a", "club-b"}
+    for row in redacts.values():
+        assert row[2] is None and row[3] is None and row[5] == "audit_log"  # system actor
+    assert json.loads(redacts["club-a"][7]) == {
+        "rows": 3,
         "fields": [
-            "athlete.notes",
             "athlete_weight.note",
             "insurance_policy.notes",
             "medical_certificate.file_key",
             "medical_certificate.note",
-            "restriction.note",
-            "restriction.title",
         ],
+    }
+    assert json.loads(redacts["club-b"][7]) == {
+        "rows": 2,
+        "fields": ["athlete.notes", "restriction.title"],
     }
 
     # The table is append-only again.
@@ -264,3 +274,74 @@ def test_migration_removes_old_private_values_once_and_keeps_the_guards(tmp_path
     command.upgrade(cfg, "heads")
     assert _all(engine) == after
     engine.dispose()
+
+
+# ---- after QA: the PostgreSQL branch (CI runs SQLite only) --------------------------------
+
+
+def _load(path: Path, name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _FakeOp:
+    """Records the SQL a migration hands to ``op.execute`` for a given dialect."""
+
+    def __init__(self, dialect: str) -> None:
+        self.sql: list[str] = []
+        self._bind = type("Bind", (), {"dialect": type("D", (), {"name": dialect})()})()
+
+    def execute(self, statement: str) -> None:
+        self.sql.append(statement)
+
+    def get_bind(self) -> Any:
+        return self._bind
+
+
+@pytest.mark.parametrize("dialect", ["postgresql", "sqlite"])
+def test_migration_recreates_the_update_guard_as_core_0001_does(
+    dialect: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = _migration()
+    first = _load(ROOT / "migrations" / "versions" / "core_0001_core_schema.py", "core_0001")
+    fake_first, fake_m = _FakeOp(dialect), _FakeOp(dialect)
+    monkeypatch.setattr(first, "op", fake_first)
+    monkeypatch.setattr(m, "op", fake_m)
+
+    first._create_audit_guards()
+    first._drop_audit_guards()
+    m._drop_update_guard(dialect)
+    m._create_update_guard(dialect)
+    dropped, created = fake_m.sql
+    assert created in fake_first.sql  # the very statement core_0001 runs
+    assert dropped in fake_first.sql
+    if dialect == "postgresql":
+        # Only the trigger is dropped; the function it calls stays.
+        assert "FUNCTION" not in dropped and "BEFORE UPDATE OR DELETE" in created
+    else:
+        assert "no_update" in dropped and "BEFORE UPDATE" in created
+
+
+def test_migration_statements_compile_for_postgresql() -> None:
+    from sqlalchemy import bindparam, insert, select, update
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.types import JSON
+
+    m = _migration()
+    audit = m._audit
+    pg = postgresql.dialect()
+    statements = [
+        select(audit.c.id, audit.c.club_id, audit.c.entity_type, audit.c.changes)
+        .where(audit.c.entity_type.in_(sorted(m.PRIVATE)), audit.c.id > "")
+        .order_by(audit.c.id)
+        .limit(m.BATCH),
+        update(audit)
+        .where(audit.c.id == bindparam("row_id"))
+        .values(changes=bindparam("new_changes", type_=JSON())),
+        insert(audit).values(id="x", action="redact", entity_type="audit_log"),
+    ]
+    for statement in statements:
+        assert str(statement.compile(dialect=pg))

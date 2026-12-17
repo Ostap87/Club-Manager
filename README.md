@@ -305,9 +305,10 @@ weight entry and of an insurance policy (`__audit_private__`). A scan shows as "
 values are masked when read.
 
 * Upgrade (migration `core_0011`): the values already stored in the log are removed
-  once, and one "redact" entry says how many entries were rewritten. They cannot be
-  restored, and earlier backups still hold them. **Take a backup before you upgrade**
-  (`python -m app.cli backup create`; `deploy/windows/update.cmd` does it as its first
+  once, and one "redact" entry in each club's own log says how many of its entries
+  were rewritten. They cannot be restored, and earlier backups still hold them. **Take a
+  backup before you upgrade** (`python -m app.cli backup create`;
+  `deploy/windows/update.cmd` does it as its first
   step, the Docker entrypoint and `db upgrade` do not).
 
 ## Attendance

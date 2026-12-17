@@ -4,7 +4,8 @@ One-time rewrite of the old ``audit_log`` rows of the five entity types whose fi
 now ``__audit_private__``: the values of those fields are removed and the rows get the
 ``_private`` / ``_files`` markers new rows have. Nothing else of a row changes. The
 append-only UPDATE guard is dropped for the rewrite and created again exactly as
-``core_0001`` creates it. One ``redact`` entry records how many rows were rewritten.
+``core_0001`` creates it. One ``redact`` entry per club records how many of the club's
+rows were rewritten.
 
 Values that are removed cannot be restored; earlier backups still hold them.
 
@@ -125,12 +126,18 @@ def _create_update_guard(dialect: str) -> None:
         )
 
 
-def _rewrite(bind: sa.Connection) -> tuple[int, list[str]]:
+def _held_value(value: Any) -> bool:
+    """The stored entry of a private field still holds a value (not only ``None``)."""
+    return any(v is not None for v in _pair(value))
+
+
+def _rewrite(bind: sa.Connection) -> dict[str | None, tuple[int, list[str]]]:
     """Rewrite the rows that still hold a private value, BATCH rows at a time (keyset on
-    the id, so the table is never loaded whole). Returns the rows changed and the
-    fields ("table.field") whose values were removed."""
-    rows = 0
-    fields: set[str] = set()
+    the id, so the table is never loaded whole). Returns, per club, the rows changed and
+    the fields ("table.field") whose values were removed (a field stored only as
+    ``[None, None]`` held nothing and is not named)."""
+    rows: dict[str | None, int] = {}
+    fields: dict[str | None, set[str]] = {}
     last = ""
     update = (
         sa.update(_audit)
@@ -139,7 +146,7 @@ def _rewrite(bind: sa.Connection) -> tuple[int, list[str]]:
     )
     while True:
         batch = bind.execute(
-            sa.select(_audit.c.id, _audit.c.entity_type, _audit.c.changes)
+            sa.select(_audit.c.id, _audit.c.club_id, _audit.c.entity_type, _audit.c.changes)
             .where(_audit.c.entity_type.in_(sorted(PRIVATE)), _audit.c.id > last)
             .order_by(_audit.c.id)
             .limit(BATCH)
@@ -154,24 +161,34 @@ def _rewrite(bind: sa.Connection) -> tuple[int, list[str]]:
             if new == row.changes:
                 continue
             params.append({"row_id": row.id, "new_changes": new})
-            fields.update(f"{row.entity_type}.{k}" for k in row.changes if k in private)
+            rows[row.club_id] = rows.get(row.club_id, 0) + 1
+            fields.setdefault(row.club_id, set()).update(
+                f"{row.entity_type}.{k}"
+                for k, v in row.changes.items()
+                if k in private and _held_value(v)
+            )
         if params:
             bind.execute(update, params)
-            rows += len(params)
-    return rows, sorted(fields)
+    return {club: (n, sorted(fields.get(club, ()))) for club, n in rows.items()}
 
 
 def upgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
     _drop_update_guard(dialect)
-    rows, fields = _rewrite(bind)
+    per_club = _rewrite(bind)
     _create_update_guard(dialect)
-    if rows:
+    # One "redact" entry per club whose entries were rewritten, in that club's own log
+    # (an entry without a club would be shown to every club of the installation, and its
+    # counts would tell one club about the medical entries of another). Nothing was
+    # rewritten -> no entry, so a second run records nothing either.
+    now = datetime.now(UTC)
+    for club_id in sorted(per_club, key=lambda c: c or ""):
+        rows, fields = per_club[club_id]
         bind.execute(
             sa.insert(_audit).values(
                 id=new_id(),
-                club_id=None,
+                club_id=club_id,
                 actor_id=None,
                 actor_name=None,
                 action="redact",
@@ -180,7 +197,7 @@ def upgrade() -> None:
                 changes={"rows": rows, "fields": fields},
                 summary=None,
                 ip=None,
-                created_at=datetime.now(UTC),
+                created_at=now,
             )
         )
 
