@@ -29,7 +29,7 @@
       <h2 class="text-lg font-semibold">{{ _("auth.2fa.codes_title") }}</h2>
     </div>
     <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.codes_hint") }}</p>
-    <ul class="grid grid-cols-2 gap-2 rounded-xl bg-black/4 p-4 font-mono text-sm tracking-wider sm:grid-cols-2 dark:bg-white/5" data-recovery-codes>
+    <ul class="grid grid-cols-2 gap-2 rounded-xl bg-tint/70 p-4 font-mono text-sm tracking-wider sm:grid-cols-2" data-recovery-codes>
       {% for c in codes %}<li>{{ c }}</li>{% endfor %}
     </ul>
     <div class="flex flex-wrap gap-2">
@@ -54,7 +54,7 @@
       <div class="rounded-xl bg-white p-2 text-black" aria-label="{{ _('auth.2fa.qr_label') }}" role="img" data-qr>{{ setup.qr_svg|safe }}</div>
       <div class="min-w-0 space-y-1">
         <p class="label">{{ _("auth.2fa.manual_key") }}</p>
-        <code class="block break-all rounded-lg bg-black/4 px-3 py-2 font-mono text-sm tracking-wider dark:bg-white/5" data-manual-key>{{ setup.manual_key }}</code>
+        <code class="block break-all rounded-lg bg-tint/70 px-3 py-2 font-mono text-sm tracking-wider" data-manual-key>{{ setup.manual_key }}</code>
       </div>
     </div>
     <form method="post" action="/account/2fa/confirm" class="flex flex-wrap items-end gap-3">
