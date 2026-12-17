@@ -17,7 +17,7 @@
 <div class="grid gap-3">
   {% for v in views %}
   <a href="/changes/{{ v.cr.id }}" class="card card-hover flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-    <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-on-accent shadow-sm">{{ icon("inbox", "size-5") }}</span>
+    <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">{{ icon("inbox", "size-5") }}</span>
     <div class="min-w-0 flex-1">
       <p class="truncate font-medium">{{ v.title }}</p>
       <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ ngettext("changes.fields", v.rows|length) }}</p>
