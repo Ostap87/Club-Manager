@@ -1,0 +1,636 @@
+"""Trial sessions: the public form «Записатися на пробне», the staff's trials, newcomers
+and the conversion into memberships.
+
+Until the module is in ``DEFAULT_MODULES`` and core mounts the routers of the extension
+point ``core.public_router``, this file builds its own application with both (see
+``_with_public_routes``): exactly the two changes core needs, and nothing else."""
+
+from __future__ import annotations
+
+import re
+import shutil
+from collections.abc import Iterator
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core import migrate
+from app.core.config import Settings
+from app.core.db import get_db, utcnow
+from app.core.events.bus import bus
+from app.core.models import Club, Role
+from app.core.modules.registry import ModuleAccess, registry
+from app.modules.athletes.models import Athlete
+from app.modules.groups.models import TrainingGroup, TrainingSlot
+from app.modules.trials.models import Trial, TrialLink
+from app.modules.trials.public import PER_IP_HOUR
+from app.modules.trials.public_router import PUBLIC_ROUTER_EXTENSION_POINT
+from app.modules.trials.service import TrialRequested, TrialStatusChanged
+from tests.api.conftest_b import club
+from tests.api.test_admin import set_level
+from tests.conftest import (
+    ADMIN_PASSWORD,
+    CSRF_RE,
+    TEST_MODULES,
+    Seed,
+    add_user,
+    club_day,
+    make_settings,
+    web_login,
+)
+
+TRIALS = "app.modules.trials"
+MODULES = TEST_MODULES if TRIALS in TEST_MODULES else [*TEST_MODULES, TRIALS]
+TODAY = club_day()
+
+
+# ---- an application with the module and its public routes ---------------------------------
+
+
+@pytest.fixture(scope="module")
+def trials_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    data_dir = tmp_path_factory.mktemp("trials-template")
+    settings = make_settings(data_dir, modules=MODULES)
+    cfg = migrate.alembic_config(settings)
+    cfg.attributes["no_logging"] = True
+    from alembic import command
+
+    settings.ensure_dirs()
+    command.upgrade(cfg, "heads")
+    return data_dir / "scm.db"
+
+
+@pytest.fixture
+def settings(tmp_path: Path, trials_template: Path) -> Settings:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    shutil.copy(trials_template, data_dir / "scm.db")
+    return make_settings(data_dir, modules=MODULES)
+
+
+def _with_public_routes(application: FastAPI) -> FastAPI:
+    """What core is asked to do (see the module's docstring): mount the routers of
+    ``core.public_router`` without the module guard. Skipped once core does it."""
+    if "/api/v1/trials/public/{token}" not in application.openapi()["paths"]:
+        for _module, router in registry.extensions(PUBLIC_ROUTER_EXTENSION_POINT):
+            application.include_router(router)
+        application.openapi_schema = None
+    return application
+
+
+@pytest.fixture
+def app(settings: Settings) -> Iterator[FastAPI]:
+    from app.main import create_app
+
+    application = _with_public_routes(create_app(settings))
+    yield application
+    get_db().engine.dispose()
+
+
+@pytest.fixture
+def events() -> Iterator[list[Any]]:
+    seen: list[Any] = []
+    bus.subscribe(TrialRequested, seen.append)
+    bus.subscribe(TrialStatusChanged, seen.append)
+    yield seen
+
+
+# ---- helpers ------------------------------------------------------------------------------
+
+
+def _born(years: int) -> str:
+    return date(TODAY.year - years, 1, 15).isoformat()
+
+
+def _link(admin: TestClient, member_club: str | None = None, *, replace: bool = False) -> str:
+    r = admin.post("/api/v1/trials/links", json={"member_club_id": member_club, "replace": replace})
+    assert r.status_code == 201, r.text
+    return str(r.json()["url"]).rsplit("/", 1)[-1]
+
+
+def _person(**over: str) -> dict[str, str]:
+    data = {
+        "first_name": "Марко",
+        "last_name": "Пробний",
+        "birth_date": _born(25),
+        "phone": "+380501234567",
+        "email": "marko@example.com",
+        "comment": "Хочу спробувати",
+        "consent": "on",
+    }
+    data.update(over)
+    return data
+
+
+def _send(c: TestClient, token: str, data: dict[str, str]) -> Any:
+    page = c.get(f"/trial/{token}")
+    assert page.status_code == 200, page.text
+    match = CSRF_RE.search(page.text)
+    assert match
+    return c.post(
+        f"/trial/{token}", data={**data, "csrf_token": match.group(1)}, follow_redirects=False
+    )
+
+
+def _count(db: Session, model: Any) -> int:
+    db.expire_all()
+    return int(db.scalar(select(func.count(model.id))) or 0)
+
+
+def _anon(app: FastAPI) -> TestClient:
+    return TestClient(app)
+
+
+# ---- the public form ----------------------------------------------------------------------
+
+
+def test_public_form_creates_one_athlete_and_one_trial(
+    app: FastAPI, admin_client: TestClient, db: Session, events: list[Any]
+) -> None:
+    token = _link(admin_client)
+    athletes = _count(db, Athlete)
+    with _anon(app) as c:
+        page = c.get(f"/trial/{token}")
+        assert page.status_code == 200
+        assert 'href="/athletes' not in page.text  # no way into the program
+        assert page.headers["referrer-policy"] == "no-referrer"
+        r = _send(c, token, _person())
+        assert r.status_code == 303, r.text
+        done = c.get(r.headers["location"])
+        assert "Дякуємо, тренер зв&#39;яжеться з вами." in done.text
+    assert _count(db, Athlete) == athletes + 1
+    trial = db.scalars(select(Trial)).one()
+    athlete = db.get(Athlete, trial.athlete_id)
+    assert athlete is not None and athlete.status == "active"
+    assert athlete.phone == "+380501234567"
+    assert trial.status == "requested" and trial.source == "public_form"
+    assert trial.first_contact_on == TODAY and trial.consent_at is not None
+    assert trial.possible_duplicate is False and trial.price == Decimal("0")
+    assert trial.note == "Хочу спробувати"
+    assert [type(e) for e in events] == [TrialRequested]
+    # The staff see it at once, with the «Новачок» badge.
+    listed = admin_client.get("/api/v1/trials").json()
+    assert [t["id"] for t in listed] == [trial.id]
+    assert listed[0]["newcomer"] is True
+    assert "Новачок" in admin_client.get(f"/athletes/{athlete.id}").text
+    assert 'data-trial-row="' in admin_client.get("/trials").text
+    links = admin_client.get("/trials/links")
+    assert links.status_code == 200 and f"/trial/{token}" in links.text
+
+
+def test_a_minor_needs_a_parent_s_phone(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        r = _send(c, token, _person(birth_date=_born(10), parent_name="Олена Пробна"))
+        assert r.status_code == 422
+        assert "f-parent_phone" in r.text
+        assert _count(db, Trial) == 0
+        r = _send(
+            c,
+            token,
+            _person(birth_date=_born(10), parent_name="Олена Пробна", parent_phone="0671112233"),
+        )
+        assert r.status_code == 303
+    trial = db.scalars(select(Trial)).one()
+    athlete = db.get(Athlete, trial.athlete_id)
+    assert athlete is not None
+    assert athlete.emergency_name == "Олена Пробна"
+    assert athlete.emergency_phone == "+380671112233"
+
+
+def test_the_same_phone_does_not_make_a_second_athlete(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        first = _send(c, token, _person())
+        athletes = _count(db, Athlete)
+        second = _send(c, token, _person(first_name="Інший", email="other@example.com"))
+    assert _count(db, Athlete) == athletes
+    trials = list(db.scalars(select(Trial).order_by(Trial.created_at)))
+    assert len(trials) == 2 and trials[0].athlete_id == trials[1].athlete_id
+    assert trials[1].possible_duplicate is True
+    assert trials[1].request_data and trials[1].request_data["first_name"] == "Інший"
+    # The athlete's record was not changed by the anonymous form.
+    athlete = db.get(Athlete, trials[0].athlete_id)
+    assert athlete is not None and athlete.first_name == "Марко"
+    # The same answer for a new and an existing person.
+    assert first.status_code == second.status_code == 303
+    assert first.headers["location"] == second.headers["location"]
+    assert "Можливий дублікат" in admin_client.get("/trials").text
+
+
+def test_an_e_mail_of_an_athlete_of_the_club_attaches_the_request(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    r = admin_client.post(
+        "/api/v1/athletes",
+        json={
+            "last_name": "Відомий",
+            "first_name": "Тест",
+            "birth_date": _born(30),
+            "email": "known@example.com",
+        },
+    )
+    assert r.status_code == 201, r.text
+    token = _link(admin_client)
+    with _anon(app) as c:
+        new = _send(c, token, _person(phone="+380501110000", email="fresh@example.com"))
+        known = _send(c, token, _person(phone="+380502220000", email="Known@Example.com"))
+        assert c.get(new.headers["location"]).text == c.get(known.headers["location"]).text
+    trial = db.scalars(select(Trial).where(Trial.possible_duplicate.is_(True))).one()
+    assert trial.athlete_id == r.json()["id"]
+
+
+def test_the_honeypot_and_the_rate_limit_refuse(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        robot = _send(c, token, _person(website="http://spam.example"))
+        assert robot.status_code == 303  # the same answer, nothing kept
+        assert _count(db, Trial) == 0
+        for i in range(PER_IP_HOUR):
+            r = _send(c, token, _person(phone=f"+38050123450{i}", email=f"p{i}@example.com"))
+            assert r.status_code == 303
+        r = _send(c, token, _person(phone="+380509999999", email="late@example.com"))
+        assert r.status_code == 429
+        assert "Забагато заявок" in r.text
+    assert _count(db, Trial) == PER_IP_HOUR
+
+
+def test_csrf_size_and_files_are_refused(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        assert c.post(f"/trial/{token}", data=_person()).status_code == 403  # no CSRF token
+        page = c.get(f"/trial/{token}")
+        csrf = CSRF_RE.search(page.text)
+        assert csrf
+        long = _person(comment="х" * 20000)
+        r = c.post(f"/trial/{token}", data={**long, "csrf_token": csrf.group(1)})
+        assert r.status_code == 413
+        r = c.post(
+            f"/trial/{token}",
+            data={**_person(), "csrf_token": csrf.group(1)},
+            files={"photo": ("a.jpg", b"x", "image/jpeg")},
+        )
+        assert r.status_code == 415
+        r = _send(c, token, _person(phone="12", email="not-an-address", last_name="П" * 101))
+        assert r.status_code == 422
+        for field in ("f-phone", "f-email", "f-last_name"):
+            assert field in r.text
+        r = _send(c, token, {k: v for k, v in _person().items() if k != "consent"})
+        assert r.status_code == 422
+    assert _count(db, Trial) == 0
+
+
+def test_a_switched_off_or_replaced_link_answers_404(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    old = _link(admin_client)
+    assert _link(admin_client) == old  # switching on again keeps the address
+    new = _link(admin_client, replace=True)
+    assert new != old and len(new) >= 40
+    with _anon(app) as c:
+        assert c.get(f"/trial/{old}").status_code == 404
+        assert c.get(f"/api/v1/trials/public/{old}").status_code == 404
+        assert c.get(f"/trial/{new}").status_code == 200
+        link_id = db.scalar(select(TrialLink.id).where(TrialLink.token == new))
+        assert admin_client.delete(f"/api/v1/trials/links/{link_id}").status_code == 204
+        assert c.get(f"/trial/{new}").status_code == 404
+        assert c.get("/trial/not-a-token").status_code == 404
+
+
+def test_public_api_has_the_same_protection(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    assert "/api/v1/trials/public/{token}" in app.openapi()["paths"]
+    assert "/api/v1/trials" in app.openapi()["paths"]
+    with _anon(app) as c:
+        form = c.get(f"/api/v1/trials/public/{token}")
+        assert form.status_code == 200
+        body = {k: v for k, v in _person().items() if k != "consent"} | {"consent": True}
+        assert c.post(f"/api/v1/trials/public/{token}", json=body).status_code == 403
+        headers = {"X-CSRF-Token": form.json()["csrf_token"]}
+        r = c.post(f"/api/v1/trials/public/{token}", json=body, headers=headers)
+        assert r.status_code == 202 and r.json() == {"status": "accepted"}
+        again = c.post(f"/api/v1/trials/public/{token}", json=body, headers=headers)
+        assert again.json() == r.json()
+        robot = c.post(
+            f"/api/v1/trials/public/{token}", json={**body, "website": "x"}, headers=headers
+        )
+        assert robot.status_code == 202
+        minor = {**body, "birth_date": _born(9), "phone": "+380507770000"}
+        r = c.post(f"/api/v1/trials/public/{token}", json=minor, headers=headers)
+        assert r.status_code == 422 and "parent_phone" in r.json()["errors"]
+    assert _count(db, Trial) == 2
+
+
+def test_groups_of_the_member_club_with_their_times(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    east = club(admin_client, "Клуб Схід")
+    west = club(admin_client, "Клуб Захід")
+    seed_club = db.scalar(select(Club.id).where(Club.slug == "test-club"))
+    groups = {}
+    for name, member, active in (
+        ("Діти 7-10", east, True),
+        ("Дорослі", west, True),
+        ("Стара група", east, False),
+    ):
+        g = TrainingGroup(club_id=seed_club, member_club_id=member, name=name, is_active=active)
+        db.add(g)
+        db.flush()
+        groups[name] = g.id
+    db.add(
+        TrainingSlot(
+            club_id=seed_club,
+            group_id=groups["Діти 7-10"],
+            weekday=2,
+            starts_at="17:00",
+            ends_at="18:00",
+            started_on=TODAY - timedelta(days=30),
+        )
+    )
+    db.commit()
+    with pytest.raises(AssertionError):
+        _link(admin_client)  # a club with member clubs: a link is for one of them
+    token = _link(admin_client, east)
+    with _anon(app) as c:
+        offered = c.get(f"/api/v1/trials/public/{token}").json()["groups"]
+        assert [g["name"] for g in offered] == ["Діти 7-10"]
+        assert offered[0]["times"] == [{"weekdays": [2], "starts_at": "17:00", "ends_at": "18:00"}]
+        assert "17:00" in c.get(f"/trial/{token}").text
+        r = _send(c, token, _person(group_id=groups["Дорослі"]))
+        assert r.status_code == 422  # a group of another member club
+        r = _send(c, token, _person(group_id=groups["Діти 7-10"], preferred_date=str(TODAY)))
+        assert r.status_code == 303
+    trial = db.scalars(select(Trial)).one()
+    athlete = db.get(Athlete, trial.athlete_id)
+    assert athlete is not None and athlete.member_club_id == east
+    assert trial.member_club_id == east and trial.trial_date == TODAY
+
+
+# ---- who sees what ------------------------------------------------------------------------
+
+
+def test_another_club_does_not_see_the_trial(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        assert _send(c, token, _person()).status_code == 303
+    trial_id = db.scalar(select(Trial.id))
+    other = Club(name="Other Club", slug="other-club")
+    db.add(other)
+    db.flush()
+    add_user(db, other, "other-admin", ADMIN_PASSWORD, Role.ADMIN)
+    with TestClient(app) as c:
+        web_login(c, "other-admin", ADMIN_PASSWORD)
+        assert c.get("/api/v1/trials").json() == []
+        assert c.get(f"/api/v1/trials/{trial_id}").status_code == 404
+        assert c.patch(f"/api/v1/trials/{trial_id}", json={"status": "attended"}).status_code == 404
+        assert "data-trial-row" not in c.get("/trials").text
+        assert c.get("/api/v1/trials/stats").json()["requests"] == 0
+
+
+def test_a_coach_needs_trial_read_and_sees_own_member_clubs(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    east = club(admin_client, "Клуб Схід", [seed.coach.id])
+    west = club(admin_client, "Клуб Захід")
+    east_token, west_token = _link(admin_client, east), _link(admin_client, west)
+    with _anon(app) as c:
+        assert _send(c, east_token, _person()).status_code == 303
+        assert _send(c, west_token, _person(phone="+380500000001", email="w@example.com"))
+    assert coach_client.get("/trials").status_code == 403
+    assert coach_client.get("/api/v1/trials").status_code == 403
+    assert coach_client.get("/api/v1/trials/stats").status_code == 403
+    assert "/trials" not in re.findall(r'href="(/trials)"', coach_client.get("/").text)
+    assert set_level(admin_client, seed, "trial", "read") == 204
+    listed = coach_client.get("/api/v1/trials").json()
+    assert len(listed) == 1 and listed[0]["member_club_id"] == east
+    assert (
+        coach_client.post(
+            "/api/v1/trials", json={"athlete_id": listed[0]["athlete_id"]}
+        ).status_code
+        == 403
+    )
+    patch = coach_client.patch(f"/api/v1/trials/{listed[0]['id']}", json={"status": "attended"})
+    assert patch.status_code == 403
+    assert coach_client.get("/trials/links").status_code == 403
+    assert (
+        coach_client.post("/api/v1/trials/links", json={"member_club_id": east}).status_code == 403
+    )
+    assert set_level(admin_client, seed, "trial", "write") == 204
+    patch = coach_client.patch(f"/api/v1/trials/{listed[0]['id']}", json={"status": "attended"})
+    assert patch.status_code == 200 and patch.json()["status"] == "attended"
+    assert coach_client.delete(f"/api/v1/trials/{listed[0]['id']}").status_code == 403
+
+
+# ---- the staff ----------------------------------------------------------------------------
+
+
+def test_staff_add_trials_for_an_athlete_and_for_a_new_person(
+    app: FastAPI, admin_client: TestClient, db: Session, events: list[Any]
+) -> None:
+    r = admin_client.put("/api/v1/admin/options", json={"key": "trials.price", "value": 150})
+    assert r.status_code == 200, r.text
+    created = admin_client.post(
+        "/api/v1/trials",
+        json={
+            "person": {
+                "first_name": "Нова",
+                "last_name": "Людина",
+                "birth_date": _born(12),
+                "parent_name": "Мама Людини",
+                "parent_phone": "+380631234567",
+            },
+            "trial_date": str(TODAY + timedelta(days=2)),
+            "trial_time": "18:30",
+            "note": "Прийде з мамою",
+        },
+    )
+    assert created.status_code == 201, created.text
+    out = created.json()
+    assert out["status"] == "scheduled" and out["source"] == "staff"
+    assert out["trial_time"] == "18:30" and Decimal(out["price"]) == Decimal("150")
+    assert out["newcomer"] is True
+    minor = admin_client.post(
+        "/api/v1/trials",
+        json={"person": {"first_name": "Без", "last_name": "Батьків", "birth_date": _born(9)}},
+    )
+    assert minor.status_code == 422
+    again = admin_client.post(
+        "/api/v1/trials", json={"athlete_id": out["athlete_id"], "trial_time": "25:99"}
+    )
+    assert again.status_code == 422 and "trial_time" in again.json()["errors"]
+    again = admin_client.post("/api/v1/trials", json={"athlete_id": out["athlete_id"]})
+    assert again.status_code == 201 and again.json()["status"] == "requested"
+    changed = admin_client.patch(f"/api/v1/trials/{out['id']}", json={"status": "no_show"})
+    assert changed.json()["status"] == "no_show"
+    assert (
+        admin_client.patch(f"/api/v1/trials/{out['id']}", json={"status": "converted"}).status_code
+        == 422
+    )
+    kinds = [type(e).__name__ for e in events]
+    assert kinds == ["TrialRequested", "TrialRequested", "TrialStatusChanged"]
+
+
+def test_quick_status_change_on_the_page(admin_client: TestClient, db: Session) -> None:
+    created = admin_client.post(
+        "/api/v1/trials",
+        json={"person": {"first_name": "Швидкий", "last_name": "Статус", "birth_date": _born(30)}},
+    ).json()
+    page = admin_client.get("/trials")
+    assert page.status_code == 200 and "Швидкий" in page.text
+    r = admin_client.post(
+        f"/trials/{created['id']}/status",
+        data={"status": "attended", "back": "/trials?status=requested"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/trials?status=requested"
+    htmx = admin_client.post(
+        f"/trials/{created['id']}/status",
+        data={"status": "declined"},
+        headers={"HX-Request": "true"},
+    )
+    assert htmx.status_code == 200 and 'data-trial-status="declined"' in htmx.text
+    form = admin_client.get("/trials/new")
+    assert form.status_code == 200 and "data-trial-form" in form.text
+    r = admin_client.post(
+        "/trials/new",
+        data={"mode": "new", "first_name": "", "last_name": "", "birth_date": ""},
+    )
+    assert r.status_code == 422 and "data-error-summary" in r.text
+
+
+def test_module_switched_off(app: FastAPI, admin_client: TestClient, db: Session) -> None:
+    token = _link(admin_client)
+    club_id = db.scalar(select(Club.id).where(Club.slug == "test-club"))
+    assert club_id is not None
+    ModuleAccess(db, club_id).set("trials", "*", False)
+    db.commit()
+    assert admin_client.get("/trials").status_code == 404
+    assert admin_client.get("/api/v1/trials").status_code == 404
+    assert 'href="/trials"' not in admin_client.get("/").text
+    with _anon(app) as c:
+        assert c.get(f"/trial/{token}").status_code == 404
+        assert c.get(f"/api/v1/trials/public/{token}").status_code == 404
+
+
+# ---- conversion ---------------------------------------------------------------------------
+
+
+def _membership(db: Session, athlete_id: str, start: date) -> None:
+    from app.modules.membership.models import Membership, MembershipPlan
+
+    athlete = db.get(Athlete, athlete_id)
+    assert athlete is not None
+    plan = db.scalar(select(MembershipPlan).where(MembershipPlan.club_id == athlete.club_id))
+    if plan is None:
+        plan = MembershipPlan(club_id=athlete.club_id, name="Місяць", price=Decimal("100"))
+        db.add(plan)
+        db.flush()
+    db.add(
+        Membership(
+            club_id=athlete.club_id,
+            athlete_id=athlete_id,
+            plan_id=plan.id,
+            start_date=start,
+            end_date=start + timedelta(days=30),
+            price=Decimal("100"),
+        )
+    )
+    db.commit()
+
+
+def _trial_on(admin: TestClient, last: str, first_contact: date) -> dict[str, Any]:
+    r = admin.post(
+        "/api/v1/trials",
+        json={
+            "person": {"first_name": "Тест", "last_name": last, "birth_date": _born(30)},
+            "first_contact_on": first_contact.isoformat(),
+            "trial_date": first_contact.isoformat(),
+        },
+    )
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def test_conversion_is_counted_from_the_first_contact(
+    admin_client: TestClient, db: Session
+) -> None:
+    year = TODAY.year - 1
+    bought = _trial_on(admin_client, "Купив", date(year, 10, 1))
+    before = _trial_on(admin_client, "Мав", date(year, 10, 1))
+    _trial_on(admin_client, "Думає", date(year, 10, 3))
+    _membership(db, bought["athlete_id"], date(year, 10, 5))
+    _membership(db, before["athlete_id"], date(year, 9, 1))
+    period = {"date_from": f"{year}-09-01", "date_to": f"{year}-10-31"}
+    stats = admin_client.get("/api/v1/trials/stats", params=period).json()
+    assert stats["requests"] == 3 and stats["newcomers"] == 3
+    assert stats["converted"] == 1
+    assert stats["conversion_rate"] == pytest.approx(33.3)
+    assert stats["median_days_to_membership"] == 4
+    statuses = {
+        t["athlete_name"]: t["status"]
+        for t in admin_client.get("/api/v1/trials", params=period).json()
+    }
+    assert statuses == {
+        "Купив Тест": "converted",
+        "Мав Тест": "scheduled",
+        "Думає Тест": "scheduled",
+    }
+    page = admin_client.get("/trials", params={"from": f"{year}-09-01", "to": f"{year}-10-31"})
+    assert "Купили абонемент: 1 з 3 (33,3 %)" in page.text
+    # A membership of a newcomer of today takes the badge away.
+    fresh = _trial_on(admin_client, "Свіжий", TODAY)
+    assert fresh["newcomer"] is True
+    _membership(db, fresh["athlete_id"], TODAY)
+    assert admin_client.get(f"/api/v1/trials/{fresh['id']}").json()["newcomer"] is False
+
+
+def test_conversion_is_not_claimed_without_memberships(
+    admin_client: TestClient, db: Session
+) -> None:
+    _trial_on(admin_client, "Без", TODAY)
+    club_id = db.scalar(select(Club.id).where(Club.slug == "test-club"))
+    assert club_id is not None
+    ModuleAccess(db, club_id).set("membership", "*", False)
+    db.commit()
+    stats = admin_client.get("/api/v1/trials/stats").json()
+    assert stats["requests"] == 1 and stats["converted"] is None
+    assert "Абонементи в клубі вимкнено" in admin_client.get("/trials").text
+
+
+def test_deleted_trial_goes_to_the_trash(admin_client: TestClient, db: Session) -> None:
+    out = _trial_on(admin_client, "Видалений", TODAY)
+    assert admin_client.delete(f"/api/v1/trials/{out['id']}").status_code == 204
+    assert admin_client.get(f"/api/v1/trials/{out['id']}").status_code == 404
+    trial = db.get(Trial, out["id"])
+    assert trial is not None and trial.deleted_at is not None
+    assert trial.deleted_at <= utcnow().replace(tzinfo=trial.deleted_at.tzinfo)
+
+
+def test_the_cabinet_does_not_see_trials(app: FastAPI, admin_client: TestClient) -> None:
+    from tests.api.test_portal import _athlete, _invite, _join
+
+    aid = _athlete(admin_client, "Кабінетний", date(TODAY.year - 20, 3, 3))
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "trial-cabinet")
+    assert c.get("/trials").status_code == 403
+    assert c.get("/api/v1/trials").status_code == 403
+    assert c.get("/trials/links").status_code == 403
+    assert 'href="/trials"' not in c.get("/my").text
