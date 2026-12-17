@@ -8,6 +8,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Athlete profile: one «Документи та згоди» block with tiles for the identity document, sport passport and consent; each tile shows its status (Наявний / Відсутній / Прострочений / Не підтверджено), dates, how soon it ends, the requirement for minors and a pending change.
 - Hints «i» next to elements; each user can switch them off in «Мої налаштування».
 - «Греплінг Gi» and «Греплінг No-Gi» are variants of «Греплінг»; the disciplines page shows «Варіант дисципліни …».
 - New page «Мої налаштування» (`/account/settings`) with tabs: the theme, the «i» hints
@@ -474,6 +475,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Document numbers moved to a closed «Реквізити документів» section; tiles never show them, and actions follow the permissions.
 - Home page: a greeting with the club's date, tiles of one size (including «Написати оголошення»), a fact shown only when its block is off, and empty states («Перші кроки», no access, a quiet day); the day's facts stay visible next to the no-athletes card.
 - For developers: the unused home header extension point is removed.
 - Migration athletes_0007 turns the old «Grappling (No-Gi)» into a variant, keeps club edits, adopts a club's own row with the same name instead of adding a duplicate, and can be downgraded.
