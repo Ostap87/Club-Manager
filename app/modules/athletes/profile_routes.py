@@ -435,7 +435,11 @@ def _emergency_verify(
         svc.set_emergency_verified(a, verified)
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(f"/athletes/{a.id}#emergency", flash=("error", next(iter(exc.errors.values()))))
+        return redirect(
+            f"/athletes/{a.id}#emergency",
+            flash=("error", next(iter(exc.errors.values()))),
+            htmx=page.is_htmx,
+        )
     db.commit()
     if page.is_htmx:
         view = AthleteView(a, ctx.today(), perms, AgeGroupService(db, ctx).groups())

@@ -142,6 +142,10 @@ def test_adult_without_phone_cannot_be_verified(admin_client: TestClient) -> Non
     assert admin_client.post(_verify_url(adult["id"])).status_code == 422
     page = admin_client.get(f"/athletes/{adult['id']}").text
     assert "data-emergency-verify-btn" not in page and "data-emergency-unverified" not in page
+    r = admin_client.post(
+        f"/athletes/{adult['id']}/emergency-contact/verify", headers={"HX-Request": "true"}
+    )
+    assert r.status_code == 204 and r.headers["HX-Redirect"].endswith("#emergency")
 
 
 def test_only_a_direct_contact_writer_may_verify(
