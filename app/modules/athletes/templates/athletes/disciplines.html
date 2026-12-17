@@ -5,6 +5,7 @@
 <div class="min-w-0">
   <label class="sr-only" for="{{ prefix }}-name">{{ _("athletes.disciplines.name") }}</label>
   <input class="input" id="{{ prefix }}-name" name="name" value="{{ d.name if d else (v.get('name') or '') }}" maxlength="100" required placeholder="{{ _('athletes.disciplines.name') }}">
+  {% if d and d.parent %}<p class="field-hint" data-variant-of="{{ d.parent.id }}">{{ _("athletes.disciplines.variant_of", name=d.parent.name) }}</p>{% endif %}
 </div>
 <div>
   <label class="sr-only" for="{{ prefix }}-attire">{{ _("athletes.disciplines.attire") }}</label>
