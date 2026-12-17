@@ -5,17 +5,32 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trash.hint") }}</p>
+<p class="mb-2 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trash.intro") }}</p>
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'on' if retention.enabled else 'off' }}">
+  {% if retention.enabled %}{{ ngettext("trash.retention.on", retention.days) }}{% else %}{{ _("trash.retention.off") }}{% endif %}
+  <a href="/admin/options#option-core-trash_purge" class="underline">{{ _("trash.retention.change") }}</a>
+</p>
 
 {% if not total %}
 <div class="card empty-state" data-trash-empty>{{ _("trash.empty") }}</div>
 {% else %}
-<nav class="mb-4 flex flex-wrap gap-2" aria-label="{{ _('trash.kinds') }}" data-trash-kinds>
-  <a href="/admin/trash" class="pill{% if not current %} pill-active{% endif %}"{% if not current %} aria-current="page"{% endif %}>{{ _("trash.all") }} <span class="tabular-nums opacity-70">{{ total }}</span></a>
-  {% for k in kinds %}
-  <a href="/admin/trash?kind={{ k.key }}" class="pill{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
-  {% endfor %}
-</nav>
+<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+  <nav class="flex min-w-0 flex-wrap gap-2" aria-label="{{ _('trash.kinds') }}" data-trash-kinds>
+    <a href="/admin/trash" class="pill{% if not current %} pill-active{% endif %}"{% if not current %} aria-current="page"{% endif %}>{{ _("trash.all") }} <span class="tabular-nums opacity-70">{{ total }}</span></a>
+    {% for k in kinds %}
+    <a href="/admin/trash?kind={{ k.key }}" class="pill{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
+    {% endfor %}
+  </nav>
+  {% if purge_total %}
+  <form method="post" action="/admin/trash/purge-all" data-trash-purge-all data-confirm="{{ purge_all_confirm }}" data-confirm-title="{{ _('trash.purge_all.title') }}" data-confirm-label="{{ _('trash.purge_all.label') }}">
+    {{ csrf() }}
+    <button class="btn btn-danger btn-sm" type="submit">{{ icon("trash", "size-4") }}{{ _("trash.purge_all") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% if kept_total %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-kept>{{ _("trash.kept") }}</p>
+{% endif %}
 
 <div class="card overflow-x-auto">
   <table class="table" data-trash-list>
@@ -38,15 +53,26 @@
           <span class="mt-0.5 block text-xs font-normal text-amber-700 dark:text-amber-300">{{ _("trash.blocked", what=_(item.blocked_by)) }}</span>
           {% endif %}
         </td>
-        <td class="whitespace-nowrap tabular-nums">{{ fmt_dt(item.deleted_at) }}</td>
+        <td class="whitespace-nowrap tabular-nums">
+          {{ fmt_dt(item.deleted_at) }}
+          <span class="mt-0.5 block text-xs font-normal text-ink-500 dark:text-ink-400" data-trash-left="{{ item.days_left if item.days_left is not none else '' }}">{{ left[(item.kind.key, item.id)] }}</span>
+        </td>
         <td class="whitespace-nowrap">{{ item.deleted_by or _("trash.nobody") }}</td>
         <td class="text-right">
-          {% if not item.blocked_by %}
-          <form method="post" action="/admin/trash/{{ item.kind.key }}/{{ item.id }}/restore" class="inline">
-            {{ csrf() }}
-            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
-          </form>
-          {% endif %}
+          <div class="flex flex-wrap justify-end gap-1">
+            {% if not item.blocked_by %}
+            <form method="post" action="/admin/trash/{{ item.kind.key }}/{{ item.id }}/restore" class="inline">
+              {{ csrf() }}
+              <button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+            </form>
+            {% endif %}
+            {% if item.purgeable %}
+            <form method="post" action="/admin/trash/{{ item.kind.key }}/{{ item.id }}/purge" class="inline" data-trash-purge data-confirm="{{ confirms[(item.kind.key, item.id)] }}" data-confirm-title="{{ _('trash.purge.title') }}" data-confirm-label="{{ _('trash.purge.label') }}">
+              {{ csrf() }}
+              <button class="btn btn-ghost btn-sm text-danger-fg" type="submit">{{ icon("trash", "size-4") }}{{ _("trash.purge") }}</button>
+            </form>
+            {% endif %}
+          </div>
         </td>
       </tr>
       {% endfor %}
