@@ -21,7 +21,7 @@
   </ul>
   {% endif %}
   {% if h.phone or h.telegram or h.email %}
-  <ul class="mt-auto flex flex-wrap gap-x-4 gap-y-1 border-t border-black/5 pt-3 text-sm dark:border-white/8">
+  <ul class="mt-auto flex flex-wrap gap-x-4 gap-y-1 border-t border-tint pt-3 text-sm">
     {% if h.phone %}<li><a class="inline-flex items-center gap-1.5 hover:underline" href="tel:{{ h.phone }}">{{ icon("phone", "size-4") }}{{ fmt_phone(h.phone) }}</a></li>{% endif %}
     {% if h.telegram %}<li><a class="inline-flex items-center gap-1.5 hover:underline" href="https://t.me/{{ h.telegram }}" target="_blank" rel="noopener noreferrer">{{ icon("send", "size-4") }}@{{ h.telegram }}</a></li>{% endif %}
     {% if h.email %}<li><a class="inline-flex items-center gap-1.5 hover:underline" href="mailto:{{ h.email }}">{{ icon("mail", "size-4") }}{{ h.email }}</a></li>{% endif %}

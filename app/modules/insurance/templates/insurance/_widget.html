@@ -4,7 +4,7 @@
   <a href="/insurance" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
 </div>
 {% if ctx.rows %}
-<ul class="divide-y divide-black/5 dark:divide-white/8">
+<ul class="divide-y divide-tint">
   {% for r in ctx.rows %}
   <li>
     <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">

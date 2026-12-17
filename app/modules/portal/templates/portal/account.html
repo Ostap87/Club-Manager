@@ -24,7 +24,7 @@
     <section class="card p-0" aria-labelledby="links-h">
       <h2 id="links-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("portal.account.links") }}</h2>
       {% if links %}
-      <ul class="divide-y divide-black/5 dark:divide-white/8" data-portal-links>
+      <ul class="divide-y divide-tint" data-portal-links>
         {% for r in links %}
         <li class="flex flex-wrap items-center gap-3 px-5 py-3{% if not r.valid %} opacity-60{% endif %}" data-portal-link="{{ r.link.id }}">
           <span class="avatar">{{ r.user.display_name[:1]|upper }}</span>
@@ -51,7 +51,7 @@
     {% if waiting %}
     <section class="card p-0" aria-labelledby="waiting-h" data-portal-waiting>
       <h2 id="waiting-h" class="card-title p-5 pb-3">{{ icon("send", "size-5") }}{{ _("invite.admin.waiting") }}</h2>
-      <ul class="divide-y divide-black/5 dark:divide-white/8">
+      <ul class="divide-y divide-tint">
         {% for inv, state, relation in waiting %}
         <li class="flex flex-wrap items-center gap-3 px-5 py-3" data-invitation="{{ state }}">
           <span class="min-w-0 flex-1">
@@ -102,7 +102,7 @@
       <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("portal.account.link_note", hours=invite_hours) }}</p>
     </form>
     {% if candidates %}
-    <form method="post" action="/athletes/{{ athlete.id }}/account/link" class="mt-6 grid gap-4 border-t border-black/5 pt-5 dark:border-white/8" data-portal-link-existing>
+    <form method="post" action="/athletes/{{ athlete.id }}/account/link" class="mt-6 grid gap-4 border-t border-tint pt-5" data-portal-link-existing>
       {{ csrf() }}
       <div>
         <h3 class="text-sm font-semibold">{{ _("portal.account.existing") }}</h3>

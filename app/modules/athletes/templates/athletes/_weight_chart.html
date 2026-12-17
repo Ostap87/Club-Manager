@@ -9,7 +9,7 @@
     </linearGradient>
   </defs>
   {% for y, label in chart.ticks %}
-  <line x1="28" x2="{{ chart.width - 28 }}" y1="{{ y }}" y2="{{ y }}" class="stroke-black/6 dark:stroke-white/8" stroke-dasharray="3 4"/>
+  <line x1="28" x2="{{ chart.width - 28 }}" y1="{{ y }}" y2="{{ y }}" class="stroke-line-soft/75" stroke-dasharray="3 4"/>
   <text x="22" y="{{ y + 4 }}" text-anchor="end" class="fill-ink-400 text-[10px] tabular-nums">{{ label }}</text>
   {% endfor %}
   <path d="{{ chart.area }}" fill="url(#{{ gid }})"/>

@@ -74,7 +74,7 @@
     </div>
     {{ club_fields(c, "c-" ~ c.id) }}
     {{ coach_boxes(selected, "c-" ~ c.id) }}
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4 dark:border-white/8">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tint pt-4">
       <label class="flex items-center gap-2 text-sm">
         <span class="switch"><input type="checkbox" class="sr-only" name="is_active" value="true"{% if c.is_active %} checked{% endif %}><span class="switch-track"></span></span>
         {{ _("athletes.clubs.active") }}

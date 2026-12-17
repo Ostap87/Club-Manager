@@ -67,10 +67,10 @@
 
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("sport.federations.hint") }}</p>
 
-<div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
+<div class="card divide-y divide-tint p-0">
   {% for f in items %}
   <details class="group{% if not f.is_active %} opacity-60{% endif %}">
-    <summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+    <summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3 hover:bg-tint/40">
       <span class="pill min-w-16 justify-center font-semibold">{{ f.short_name }}</span>
       <span class="min-w-0 flex-1 truncate text-sm">{{ f.name }}</span>
       <span class="hidden gap-1 lg:flex">
@@ -80,7 +80,7 @@
       {% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener noreferrer" class="text-ink-400 hover:text-accent-600" title="{{ f.url }}" x-data @click.stop>{{ icon("external", "size-4") }}</a>{% endif %}
       <span class="text-ink-400 transition group-open:rotate-90">{{ icon("chevron-right", "size-4") }}</span>
     </summary>
-    <form method="post" action="/admin/federations/{{ f.id }}" class="border-t border-black/5 bg-black/[0.015] px-5 py-4 dark:border-white/8 dark:bg-white/[0.02]">
+    <form method="post" action="/admin/federations/{{ f.id }}" class="border-t border-tint bg-tint/30 px-5 py-4">
       {{ csrf() }}
       {{ fed_fields(f, "f-" ~ f.id) }}
       <div class="mt-4 flex items-center justify-between gap-3">

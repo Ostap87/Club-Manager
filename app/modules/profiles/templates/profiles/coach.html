@@ -78,7 +78,7 @@
     <section class="card p-5" aria-labelledby="current-h">
       <h2 id="current-h" class="card-title mb-2">{{ icon("calendar", "size-5") }}{{ _("profiles.coach.current") }}</h2>
       {% if card.current or upcoming %}
-      <ul class="divide-y divide-black/5 dark:divide-white/8">{% for a in card.current + upcoming %}{{ assignment_row(a) }}{% endfor %}</ul>
+      <ul class="divide-y divide-tint">{% for a in card.current + upcoming %}{{ assignment_row(a) }}{% endfor %}</ul>
       {% else %}
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.coach.no_current") }}</p>
       {% endif %}
@@ -87,7 +87,7 @@
     {% if card.past %}
     <section class="card p-5" aria-labelledby="past-h">
       <h2 id="past-h" class="card-title mb-2">{{ icon("history", "size-5") }}{{ _("profiles.coach.past") }}</h2>
-      <ul class="divide-y divide-black/5 dark:divide-white/8">{% for a in card.past %}{{ assignment_row(a) }}{% endfor %}</ul>
+      <ul class="divide-y divide-tint">{% for a in card.past %}{{ assignment_row(a) }}{% endfor %}</ul>
     </section>
     {% endif %}
   </div>

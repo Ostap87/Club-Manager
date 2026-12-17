@@ -36,7 +36,7 @@
       {% for g in c.groups %}<li class="pill">{{ icon("users", "size-3.5") }}{{ g }}</li>{% endfor %}
     </ul>
     {% endif %}
-    <div class="mt-auto flex flex-wrap gap-1.5 border-t border-black/5 pt-3 dark:border-white/8">
+    <div class="mt-auto flex flex-wrap gap-1.5 border-t border-tint pt-3">
       {% for m in c.clubs %}<span class="chip chip-{{ m.color }}">{{ icon("shield", "size-3.5") }}{{ m.label }}</span>{% endfor %}
     </div>
   </a>

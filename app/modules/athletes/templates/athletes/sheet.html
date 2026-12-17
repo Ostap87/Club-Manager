@@ -43,7 +43,7 @@
 </style>
 {% endblock %}
 {% block body %}
-<div class="sheet-toolbar sticky top-0 z-20 mb-6 flex items-center gap-3 border-b border-black/5 bg-white/80 px-6 py-3 backdrop-blur-xl dark:border-white/8 dark:bg-surface-900/80">
+<div class="sheet-toolbar sticky top-0 z-20 mb-6 flex items-center gap-3 border-b border-tint bg-card px-6 py-3 backdrop-blur-xl">
   <a class="btn btn-ghost" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("athletes.sheet.back") }}</a>
   <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.sheet.count", count=sheets|length) }}</p>
   <button type="button" class="btn btn-primary ml-auto" data-print {% if sheets %}autofocus{% else %}disabled{% endif %}>{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</button>

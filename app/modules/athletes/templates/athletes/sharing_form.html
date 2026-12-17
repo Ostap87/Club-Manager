@@ -66,7 +66,7 @@
       <p class="text-sm text-ink-500 dark:text-ink-400" x-show="!club">{{ _("athletes.sharing.pick_club_first") }}</p>
       <div class="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {% for a in athletes %}
-        <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-black/4 dark:hover:bg-white/6"
+        <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-tint/75"
                x-show='club === {{ a.member_club_id|tojson }} && (!q || {{ a.full_name|lower|tojson }}.includes(q.toLowerCase()))'>
           <input type="checkbox" class="checkbox" name="athletes" value="{{ a.id }}"{% if a.id in v.get('athletes', []) %} checked{% endif %}>
           <span class="truncate">{{ a.full_name }}</span>

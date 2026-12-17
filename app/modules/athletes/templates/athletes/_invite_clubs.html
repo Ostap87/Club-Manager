@@ -4,7 +4,7 @@
   <legend class="label">{{ _("athletes.invite.clubs") }}</legend>
   <div class="grid gap-1 sm:grid-cols-2">
     {% for c in choices %}
-    <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.03] dark:hover:bg-white/[0.05]">
+    <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-tint/60">
       <input type="checkbox" name="opt_member_clubs" value="{{ c.id }}" class="size-4 accent-[var(--color-accent-600)]"{% if choices|length == 1 %} checked{% endif %}>
       <span class="truncate">{{ c.label }}</span>
     </label>

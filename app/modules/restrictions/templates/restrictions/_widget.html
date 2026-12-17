@@ -3,7 +3,7 @@
   <h2 id="{{ wid }}" class="card-title">{{ icon("alert", "size-5") }}{{ _("restrictions.widget.title") }}</h2>
   <span class="badge badge-warning tabular-nums">{{ ctx.total }}</span>
 </div>
-<ul class="divide-y divide-black/5 dark:divide-white/8">
+<ul class="divide-y divide-tint">
   {% for r, a in ctx.rows %}
   <li>
     <a href="/athletes/{{ a.id }}#restrictions" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">

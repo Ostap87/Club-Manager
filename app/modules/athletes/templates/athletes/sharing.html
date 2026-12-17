@@ -24,7 +24,7 @@
     {% if s.expires_on %}<div class="flex gap-1.5"><dt class="text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.expires_on") }}:</dt><dd class="font-medium tabular-nums">{{ s.expires_on.strftime("%d.%m.%Y") }}</dd></div>{% endif %}
   </dl>
   {% if s.note %}<p class="text-sm text-ink-600 dark:text-ink-300">{{ s.note }}</p>{% endif %}
-  <div class="flex flex-wrap gap-2 border-t border-black/5 pt-3 dark:border-white/8">
+  <div class="flex flex-wrap gap-2 border-t border-tint pt-3">
     <a class="btn btn-secondary btn-sm" href="/sharing/{{ s.id }}">{{ icon("table", "size-4") }}{{ _("athletes.sharing.open") }}</a>
     {% if outgoing %}
     <a class="btn btn-ghost btn-sm" href="/sharing/{{ s.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>

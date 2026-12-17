@@ -68,7 +68,7 @@
     <textarea class="input{% if errors.description %} input-invalid{% endif %}" id="f-desc" name="description" rows="3" maxlength="{{ description_max }}">{{ val('description') }}</textarea>
     {{ field_error(errors, "description") }}
   </div>
-  <div class="rounded-lg bg-black/[0.035] p-4 text-sm dark:bg-white/[0.05]" data-lesson-access-hint>
+  <div class="rounded-lg bg-tint/65 p-4 text-sm" data-lesson-access-hint>
     <p class="font-medium">{{ _("lessons.access.title") }}</p>
     <ul class="mt-1 list-disc pl-5 text-ink-600 dark:text-ink-300">
       <li>{{ _("lessons.access.youtube") }}</li>

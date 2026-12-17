@@ -3,8 +3,8 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "athletes/_weight_chart.html" import weight_chart with context %}
 {% macro block(key, label, icn) -%}
-<details class="group rounded-2xl ring-1 ring-black/5 open:bg-black/[0.015] dark:ring-white/8 dark:open:bg-white/[0.025]" data-progress-block="{{ key }}" open>
-  <summary class="flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
+<details class="group rounded-2xl ring-1 ring-tint open:bg-tint/30" data-progress-block="{{ key }}" open>
+  <summary class="flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 hover:bg-tint/55">
     <span class="text-accent-600 dark:text-accent-400">{{ icon(icn, "size-5") }}</span>
     <h3 class="flex-1 text-sm font-semibold">{{ label }}</h3>
     <span class="sr-only">{{ _("athletes.progress.toggle") }}</span>
@@ -47,10 +47,10 @@
 
   {% if progress.timeline %}
   {% call block("timeline", _("athletes.section.timeline"), "history") %}
-  <ol class="relative space-y-4 border-l border-black/8 pl-6 dark:border-white/10" data-progress-timeline>
+  <ol class="relative space-y-4 border-l border-line-soft pl-6" data-progress-timeline>
     {% for e in progress.timeline %}
     <li class="relative">
-      <span class="absolute -left-[2.05rem] top-0 grid size-7 place-items-center rounded-full bg-white ring-1 ring-black/8 dark:bg-surface-900 dark:ring-white/10">
+      <span class="absolute -left-[2.05rem] top-0 grid size-7 place-items-center rounded-full bg-raised ring-1 ring-line-soft">
         <span class="dot dot-{{ e.color }} size-2.5"></span>
       </span>
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">

@@ -4,7 +4,7 @@
   {% set c = ctx.cert %}
   {% if c.file_key and ctx.is_image %}
   <a href="/medical/{{ c.id }}/file" target="_blank" rel="noopener" class="shrink-0">
-    <img src="/medical/{{ c.id }}/file" alt="{{ _('medical.file.preview_alt') }}" class="h-24 w-20 rounded-lg border border-black/5 object-cover dark:border-white/8">
+    <img src="/medical/{{ c.id }}/file" alt="{{ _('medical.file.preview_alt') }}" class="h-24 w-20 rounded-lg border border-tint object-cover">
   </a>
   {% endif %}
   <div class="min-w-0 flex-1">

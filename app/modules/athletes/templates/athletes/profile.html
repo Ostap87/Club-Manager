@@ -151,7 +151,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
   <div {{ panel_attrs("overview") }}>
   {% if pending %}
   {% call block("pending", _("athletes.profile.pending"), "inbox", False) %}
-    <ul class="divide-y divide-black/5 dark:divide-white/8">
+    <ul class="divide-y divide-tint">
       {% for cv in pending %}
       <li class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
         <span>
@@ -292,7 +292,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         </form>
         {% endif %}
         {% if weights %}
-        <ul class="divide-y divide-black/5 text-sm dark:divide-white/8">
+        <ul class="divide-y divide-tint text-sm">
           {% for w in weights %}
           <li class="flex items-center gap-3 py-2">
             <span class="w-24 shrink-0 tabular-nums text-ink-500">{{ fmt_date(w.measured_on) }}</span>
@@ -338,7 +338,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
   {% if actor.is_admin %}
   {% call block("changes", _("athletes.section.history"), "history", True, False, changes_summary) %}
     {% if history %}
-    <ol class="space-y-3 border-l border-black/8 pl-4 text-sm dark:border-white/10">
+    <ol class="space-y-3 border-l border-line-soft pl-4 text-sm">
       {% for h in history %}
       <li class="relative">
         <span class="absolute -left-[1.3rem] top-1.5 size-2 rounded-full bg-accent-500"></span>

@@ -4,7 +4,7 @@
 <ul class="grid gap-3 sm:grid-cols-2">
   {% for c in ctx.cards %}
   <li>
-    <a href="/coaches/{{ c.user.id }}" class="card-hover flex items-center gap-3 rounded-2xl border border-black/5 p-3 dark:border-white/8">
+    <a href="/coaches/{{ c.user.id }}" class="card-hover flex items-center gap-3 rounded-2xl border border-tint p-3">
       {% set url = ("/profiles/" ~ c.user.id ~ "/photo?size=thumb") if c.profile and c.profile.photo_key else none %}
       {{ coach_avatar(c, url, "size-11 text-base") }}
       <div class="min-w-0">
