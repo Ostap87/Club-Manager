@@ -29,19 +29,16 @@ DOC_NO = "ЖЖЖЮЮЮ"  # a document number of letters: never a part of an id
 
 @pytest.fixture(autouse=True)
 def doc_tiles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The profile route passes ``doc_tiles`` once P1 wires it in; until then the same
-    call is made here, exactly as the route will make it. Tests named ``*fallback*``
-    see the page as the route renders it today."""
-    if "fallback" in request.node.name:
+    """The profile route passes ``doc_tiles``. Tests named ``*fallback*`` render the page
+    without it, so the partial's fallback (a page that passes no tiles) stays covered."""
+    if "fallback" not in request.node.name:
         yield
         return
     original = Page.render
 
     def render(self: Page, name: str, *args: Any, **extra: Any) -> Any:
-        if name == "athletes/profile.html" and "doc_tiles" not in extra:
-            extra["doc_tiles"] = documents.tiles(
-                extra["a"], extra["v"], extra["pending"], extra["today"]
-            )
+        if name == "athletes/profile.html":
+            extra.pop("doc_tiles", None)
         return original(self, name, *args, **extra)
 
     monkeypatch.setattr(Page, "render", render)
@@ -449,7 +446,7 @@ def test_fallback_without_tiles_keeps_the_consent_card(
     db: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Before the route passes ``doc_tiles`` the page keeps main's consent card."""
+    """A page that passes no ``doc_tiles`` keeps main's consent card."""
     _stub_cloud_badge(monkeypatch)
     aid = _coach_athlete(admin_client, seed, "Запасний")
     row = db.get(Athlete, aid)

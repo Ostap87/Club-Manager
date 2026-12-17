@@ -21,6 +21,7 @@ from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes import documents
 from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import LineChart, line_chart
 from app.modules.athletes.extensions import (
@@ -323,6 +324,7 @@ def athlete_profile(
         can_edit=svc.can_edit(),
         pending=[changes.view(cr, page.t) for cr in pending],
         pending_fields=_pending_fields(pending),
+        doc_tiles=documents.tiles(a, view, pending, today),
         history=history,
         changes_summary=_changes_summary(history, page),
         has_progress=bool(has_progress),

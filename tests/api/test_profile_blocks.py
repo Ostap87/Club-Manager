@@ -96,6 +96,12 @@ def test_header_has_one_edit_and_no_duplicates(admin_client: TestClient) -> None
     # A minor without a recorded consent: a badge link to the documents block.
     attention = head.split("data-profile-attention")[1].split("</ul>")[0]
     assert 'href="#documents"' in attention and "badge-warning" in attention
+    # The link lands on the real document tiles, first on the health tab.
+    health = _panel(html, "health")
+    assert BLOCK.findall(health)[0] == "documents"
+    tiles = re.findall(r'data-doc-tile="([a-z_]+)" data-doc-status="([a-z]+)"', health)
+    assert tiles == [("identity", "missing"), ("sport_passport", "missing"), ("consent", "missing")]
+    assert "data-doc-fallback" not in html
 
 
 def test_tabs_without_blocks_are_hidden_and_disabled_modules_go(
