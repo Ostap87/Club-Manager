@@ -17,7 +17,17 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
-from app.core import branding, clock, hints, options, personal, search, timezones, usermenu
+from app.core import (
+    branding,
+    clock,
+    hints,
+    options,
+    personal,
+    search,
+    styles,
+    timezones,
+    usermenu,
+)
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
@@ -606,6 +616,10 @@ class Page:
         else:
             # Nobody is signed in (the sign-in page): the installation's only club, if any.
             ctx["brand"] = branding.brand_for(self.db, None)
+        ctx["ui_style"] = styles.for_request(
+            self.db, actor if self.auth is not None else None, self._club_id, ctx["path"]
+        )
+        ctx["theme_colors"] = styles.theme_colors(ctx["ui_style"])
         ctx.update(extra)
         return ctx
 

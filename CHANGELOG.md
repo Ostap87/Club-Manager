@@ -10,6 +10,7 @@ All notable changes to Sport Club Manager. The format follows
 
 - Minor athletes get a small amber "<18" badge on their profile photo and on list avatars, so coaches see at a glance who is under 18. It shows only to users who can already see the athlete's age.
 - The parent (emergency) contact can be marked as verified after the coach calls or meets the parents: a "Confirm" button for users with direct write access to contacts, a "Confirmed on {date}, {who}" status, and API `POST`/`DELETE /api/v1/athletes/{id}/emergency-contact/verify`. The mark clears itself whenever the phone or name changes, and every change is audited.
+- Club setting «Стиль інтерфейсу» and a personal style choice for staff on the account page; the athlete and parent cabinet always uses the club's style, and the style is applied on the first paint. Only the classic style is offered for now; the other three are switched on in a later step.
 
 ### Changed
 

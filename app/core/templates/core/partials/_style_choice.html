@@ -1,0 +1,26 @@
+{# The chooser of the interface style: radio cards, each with a small picture of the style
+   (app/core/styles.py, docs/development/design/ui-styles-spec.md §4). The picture carries
+   data-style, so the tokens of that style draw it; it is never read aloud. Saving is an
+   explicit button and a full reload, so moving through the radios saves nothing.
+   entries: dicts {value, label, about, swatch}; checked: the value that is chosen;
+   focus: the checked radio takes the focus (after the reload of a save). #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro style_options(name, entries, checked, prefix, focus=false) -%}
+<div class="style-options">
+  {% for e in entries %}
+  {% set rid = prefix ~ "-" ~ e.value %}
+  <label class="style-option" for="{{ rid }}" data-style-choice="{{ e.value }}">
+    <input type="radio" id="{{ rid }}" name="{{ name }}" value="{{ e.value }}" class="peer sr-only" aria-describedby="{{ rid }}-about"{% if e.value == checked %} checked{% if focus %} autofocus{% endif %}{% endif %}>
+    <span class="style-swatch" data-style="{{ e.swatch }}" aria-hidden="true">
+      <span class="style-swatch-card"><span></span><span></span></span>
+      <span class="style-swatch-button"></span>
+    </span>
+    <span class="min-w-0 flex-1">
+      <span class="style-option-name">{{ e.label }}</span>
+      <span class="style-option-about" id="{{ rid }}-about">{{ e.about }}</span>
+    </span>
+    <span class="style-option-check" aria-hidden="true">{{ icon("check", "size-4") }}</span>
+  </label>
+  {% endfor %}
+</div>
+{%- endmacro %}

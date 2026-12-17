@@ -231,6 +231,17 @@ def timezone_choices() -> Sequence[OptionChoice]:
     return _zone_choices(*timezones.ordered_zone_names())
 
 
+UI_STYLE = "core.ui_style"
+APPEARANCE_GROUP = "admin.options.group.appearance"
+
+
+def ui_style_choices() -> Sequence[OptionChoice]:
+    """The interface styles that can be chosen now (``app.core.styles``)."""
+    from app.core import styles  # styles reads the club options: imported when asked
+
+    return styles.choices()
+
+
 CORE_OPTIONS: list[ClubOption] = [
     ClubOption(
         key=TIMEZONE,
@@ -240,6 +251,16 @@ CORE_OPTIONS: list[ClubOption] = [
         hint_key="admin.options.core.timezone.hint",
         choices=timezone_choices,
         order=10,
+    ),
+    ClubOption(
+        key=UI_STYLE,
+        kind=OptionKind.CHOICE,
+        default="classic",
+        label_key="style.label",
+        hint_key="style.club_hint",
+        group=APPEARANCE_GROUP,
+        choices=ui_style_choices,
+        order=5,
     ),
 ]
 

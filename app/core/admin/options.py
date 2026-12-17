@@ -9,6 +9,7 @@ from fastapi import APIRouter, Form, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from app.core import styles
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.i18n import Translator, get_translator
 from app.core.options import (
@@ -68,6 +69,8 @@ def describe(
         "error": t.gettext(error.key, **error.params) if error is not None else "",
         "shown": state.value if raw is None else raw,
         "focus": focus,
+        # The interface style is chosen on radio cards with a picture of each style.
+        "style_entries": styles.chooser(t.gettext) if option.key == styles.OPTION else [],
     }
 
 
@@ -118,6 +121,14 @@ def _answer(
     """After a save or a reset. With scripts: the option alone, to replace its row.
     Without: back to the page (a refused value: the page itself, with the reason). In
     both the option's control has the focus again."""
+    if key == styles.OPTION and error is None:
+        # A new style shows only on a whole page: load it again, the option focused (no
+        # #fragment: a browser skips autofocus when the URL points at another element).
+        return redirect(
+            f"{PAGE}?focus={key}",
+            flash=("success", "style.club_saved"),
+            htmx=page.is_htmx,
+        )
     if page.is_htmx:
         row = describe(svc.state(key), page.t, error=error, raw=raw, focus=True)
         status_code = 422 if error is not None else 200

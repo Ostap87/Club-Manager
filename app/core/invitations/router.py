@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.core import styles
 from app.core.admin.router import render_users
 from app.core.auth.deps import (
     AdminActor,
@@ -132,6 +133,8 @@ def _form(
     values: dict[str, str] | None = None,
 ) -> Response:
     club = db.get(Club, inv.club_id)
+    # Signed out, the page cannot know the club by itself: the invitation tells it.
+    style = {} if signed_in else styles.for_club(db, inv.club_id)
     response: Response = page.render(
         "core/invite.html",
         status_code=400 if errors else 200,
@@ -142,6 +145,7 @@ def _form(
         signed_in=signed_in,
         errors=errors or {},
         form=values or {"display_name": inv.display_name or "", "username": "", "email": ""},
+        **style,
     )
     response.headers.update(PRIVATE)
     return response

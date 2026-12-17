@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {# «Мої налаштування», the tab «Вигляд і підказки» (app/core/web/account.py). Every control
-   saves at once with a toast; a failed save puts the control back (static/js/app.js). #}
+   saves at once with a toast; a failed save puts the control back (static/js/app.js). The
+   interface style (staff only) is the exception: a button saves it and the page reloads. #}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_user_menu.html" import account_tabs with context %}
@@ -30,6 +31,9 @@
         <p id="theme-hint" class="field-hint">{{ _("account.settings.theme_hint") }}</p>
       </fieldset>
     </form>
+    {% if staff and style_entries is defined %}
+    {% include "core/_account_style.html" %}
+    {% endif %}
   </section>
 
   <section class="card space-y-5 p-6" aria-labelledby="hints-h">

@@ -6,6 +6,9 @@
    forms are sent as they are. #}
 {% from "core/partials/_form.html" import csrf with context %}
 {% set cid = opt.dom_id %}
+{% if opt.style_entries %}
+{% include "core/admin/_option_style.html" %}
+{% else %}
 <li class="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6" data-option="{{ opt.key }}">
   <div class="min-w-0 sm:flex-1">
     <label class="block text-sm font-medium text-ink-900 dark:text-ink-100" for="{{ cid }}">{{ opt.label }}</label>
@@ -58,3 +61,4 @@
     {% endif %}
   </div>
 </li>
+{% endif %}
