@@ -381,3 +381,56 @@ def test_the_log_stays_closed_to_an_anonymous_visitor_and_a_coach(
     assert client.get("/api/v1/admin/audit").status_code == 401
     assert client.get("/admin/audit", follow_redirects=False).status_code in (302, 303, 401)
     assert coach_client.get("/api/v1/admin/audit").status_code == 403
+
+
+# ---- after QA: the "redact" entry of core_0011 ------------------------------------------
+
+
+def _plant_redact(db: Session, club_id: str, rows: int, fields: list[str]) -> str:
+    """A "redact" entry as migration core_0011 writes it into a club's own log."""
+    row_id = new_id()
+    db.execute(
+        insert(AuditLog.__table__).values(
+            id=row_id,
+            club_id=club_id,
+            actor_id=None,
+            actor_name=None,
+            action="redact",
+            entity_type="audit_log",
+            entity_id=None,
+            changes={"rows": rows, "fields": fields},
+            summary=None,
+            ip=None,
+            created_at=utcnow() + timedelta(minutes=1),
+        )
+    )
+    db.commit()
+    return row_id
+
+
+def test_redact_entry_lists_its_fields_as_one_text_and_stays_in_its_club(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    own = _plant_redact(db, seed.club.id, 7, ["athlete.notes", "restriction.title"])
+    other = Club(name="Other Club", slug="other-club-redact")
+    db.add(other)
+    db.commit()
+    foreign = _plant_redact(db, other.id, 999, ["medical_certificate.note"])
+
+    entries = admin_client.get("/api/v1/admin/audit").json()
+    ids = {e["id"] for e in entries}
+    assert own in ids and foreign not in ids
+    shown = next(e for e in entries if e["id"] == own)["changes"]
+    # Two fields are not a [before, after] pair.
+    assert shown == {"rows": 7, "fields": "athlete.notes, restriction.title"}
+
+    html = admin_client.get("/admin/audit").text
+    assert "athlete.notes, restriction.title" in html
+    assert "medical_certificate.note" not in html and "999" not in html
+
+    # The stored entry keeps the list.
+    db.expire_all()
+    assert db.get(AuditLog, own).changes["fields"] == [  # type: ignore[union-attr]
+        "athlete.notes",
+        "restriction.title",
+    ]

@@ -22,6 +22,7 @@ from app.core.i18n import get_translator
 
 PRIVATE = "_private"
 FILES = "_files"
+REDACT = "redact"  # the entry of a one-time redaction (migration core_0011)
 HIDDEN = "audit.private.hidden"
 FILE_TEXTS = {
     "added": "audit.private.file_added",
@@ -129,6 +130,10 @@ def visible_changes(
             out[field] = [hidden, hidden]
     for field, status in files.items():
         out[field] = [None, gettext(FILE_TEXTS.get(status, HIDDEN))]
+    if action == REDACT and isinstance(out.get("fields"), list):
+        # The fields a one-time redaction emptied, as one text: a list of exactly two
+        # would read as a [before, after] pair.
+        out["fields"] = ", ".join(str(f) for f in out["fields"])
     return out
 
 
