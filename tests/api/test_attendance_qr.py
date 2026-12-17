@@ -1118,3 +1118,119 @@ def test_the_device_routes_are_the_only_plain_routes_of_the_modules(app: FastAPI
     slip past the module guard and the cabinet wall the same way unnoticed."""
     device = qr_routes.DEVICE_PATH + "/{token}"
     assert _plain_routes(app) == {"/api/v1/openapi.json", device, device + "/scan"}
+
+
+# ---- independent QA: the refused side of device management --------------------------------
+
+
+def test_a_coach_changes_no_device_through_the_web_or_the_api(
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Switching off, a new link and deleting are for administrators only, also when a
+    coach writes attendance and names a device by its id."""
+    hall = Hall(admin_client)
+    did = hall.device["id"]
+    set_level(admin_client, seed, "attendance", "write")
+    assert coach_client.patch(f"{API}/devices/{did}", json={"is_active": False}).status_code == 403
+    assert coach_client.post(f"{API}/devices/{did}/link").status_code == 403
+    assert coach_client.delete(f"{API}/devices/{did}").status_code == 403
+    token = page_csrf(coach_client, "/attendance")
+    for action in ("toggle", "link", "delete"):
+        r = coach_client.post(
+            f"{DEVICES}/{did}/{action}", data={"csrf_token": token}, follow_redirects=False
+        )
+        assert r.status_code == 403, (action, r.status_code)
+    r = coach_client.post(
+        DEVICES,
+        data={"csrf_token": token, "name": "Мій вхід", "member_club_id": hall.club},
+        follow_redirects=False,
+    )
+    assert r.status_code == 403
+    db.expire_all()
+    devices = db.scalars(select(AttendanceDevice)).all()
+    assert [(d.id, d.is_active, d.deleted_at) for d in devices] == [(did, True, None)]
+    # The link the administrator handed out still works.
+    _at(monkeypatch, "18:00")
+    assert _scan(app, hall.device, hall.code)["result"] == "marked"
+
+
+def test_the_cabinet_and_an_anonymous_visitor_manage_no_device(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    south = club(admin_client, "Оболонь")
+    mine = portal_athlete(admin_client, "Власний", _born(20), south)
+    device = _device(admin_client, south)
+    did = device["id"]
+    cabinet = _join(app, _invite(admin_client, mine, "self")["url"], "kabinet_qr_dev")
+    assert cabinet.get(DEVICES, follow_redirects=False).status_code in (303, 403, 404)
+    assert cabinet.patch(f"{API}/devices/{did}", json={"is_active": False}).status_code in (
+        403,
+        404,
+    )
+    assert cabinet.post(f"{API}/devices/{did}/link").status_code in (403, 404)
+    assert cabinet.delete(f"{API}/devices/{did}").status_code in (403, 404)
+    r = cabinet.post(f"{API}/devices", json={"name": "Мій", "member_club_id": south})
+    assert r.status_code in (403, 404)
+    with TestClient(app) as anonymous:
+        assert anonymous.patch(f"{API}/devices/{did}", json={"is_active": False}).status_code in (
+            401,
+            403,
+        )
+        assert anonymous.post(f"{API}/devices/{did}/link").status_code in (401, 403)
+        assert anonymous.delete(f"{API}/devices/{did}").status_code in (401, 403)
+        for action in ("toggle", "link", "delete"):
+            r = anonymous.post(f"{DEVICES}/{did}/{action}", follow_redirects=False)
+            assert r.status_code in (303, 401, 403), (action, r.status_code)
+    db.expire_all()
+    row = db.get(AttendanceDevice, did)
+    assert row is not None and row.is_active and row.deleted_at is None
+    assert row.token_hash == qr.hash_token(_path(device).rsplit("/", 1)[-1])
+    with TestClient(app) as kiosk:
+        assert kiosk.get(_path(device)).status_code == 200
+
+
+def test_the_device_of_a_deleted_member_club_is_dead(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    hall = club(admin_client, "Тимчасовий зал")
+    device = _device(admin_client, hall)
+    with TestClient(app) as kiosk:
+        assert kiosk.get(_path(device)).status_code == 200
+    token = page_csrf(admin_client, "/admin/member-clubs")
+    r = admin_client.post(
+        f"/admin/member-clubs/{hall}/delete", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert r.status_code == 303, r.text
+    db.expire_all()
+    gone = db.get(MemberClub, hall)
+    assert gone is not None and gone.deleted_at is not None
+    with TestClient(app) as kiosk:
+        assert kiosk.get(_path(device)).status_code == 404
+        r = kiosk.post(_path(device) + "/scan", json={"code": "0" * qr.CODE_DIGITS})
+        assert r.status_code == 404
+    assert _scans(db) == []
+
+
+def test_a_scanned_code_is_never_echoed_and_a_repeat_scan_uses_nothing(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Five scans of the same card during one training (a queue, a camera that sees the
+    card again): one mark, one training of the membership, no code in any answer."""
+    hall = Hall(admin_client)
+    membership = _membership(admin_client, hall.athlete, _plan(admin_client, sessions=8))
+    _at(monkeypatch, "18:10")
+    answers = [_scan(app, hall.device, hall.code) for _ in range(5)]
+    assert [a["result"] for a in answers] == ["marked"] + ["already"] * 4
+    assert all(hall.code not in str(a) and hall.athlete not in str(a) for a in answers)
+    assert len(_marks(db, hall.athlete)) == 1
+    assert len(db.scalars(select(AttendanceSession)).all()) == 1
+    assert _numbers(admin_client, membership["id"])[2] == 7
+    # Later the same day, outside the training: no second session, nothing used.
+    _at(monkeypatch, "20:30")
+    assert _scan(app, hall.device, hall.code)["result"] == "no_training"
+    assert _numbers(admin_client, membership["id"])[2] == 7
