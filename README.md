@@ -290,7 +290,9 @@ carries a small "QR". The device shows only a first name with the first letter o
 surname, the training and the result; an unknown or replaced code, an athlete who is
 paused, left or deleted, another club's code and a second scan write nothing. The first
 scan records the training, so the coach's sheet of it then shows the rest of the group as
-absent (a sheet nobody recorded shows everybody present). Every scan is in the audit log. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
+absent (a sheet nobody recorded shows everybody present). Once the coach has changed or
+removed a scan's mark, the same card no longer changes it. Every scan is in the audit log,
+except scans over the rate limit. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
 `/api/v1/attendance/devices`. Details: [docs/architecture.md](docs/architecture.md).
 
 ## User manual
