@@ -1138,7 +1138,8 @@ is created by the athletes module with the user's own rights there).
   "Скільки днів спортсмен — «Новачок»", default 30) and who has no membership gets the
   «Новачок» badge in the profile header and next to the name in lists.
 - **Statistics of the period:** requests (first contact in the period), newcomers
-  (first contact ever in the period), trials held, no-shows, and "Купили абонемент: N з M
+  (first contact ever in the period, without a membership that started before it),
+  trials held, no-shows, and "Купили абонемент: N з M
   (x %)" with the median number of days from the first contact to the purchase. It is
   counted from the data every time, never stored. Memberships are read through the
   registry only: with the membership module off the page says so and counts no

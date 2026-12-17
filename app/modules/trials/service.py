@@ -373,7 +373,9 @@ class TrialService:
         """The numbers of the period ``f`` (inclusive), within what the viewer sees:
 
         - requests: trials whose first contact is in the period;
-        - newcomers: athletes whose first contact ever is in the period;
+        - newcomers: athletes whose first contact ever is in the period and who had no
+          membership that started before it (the rule of the newcomer badge: somebody
+          who was already a member is not a newcomer);
         - held / no-shows: trials of the period (by their day) that took place / that
           the person missed;
         - converted: of those newcomers, the ones who bought a membership on the day of
@@ -398,9 +400,10 @@ class TrialService:
                 out.held += 1
             if in_period(day) and t.status == TrialStatus.NO_SHOW.value:
                 out.no_shows += 1
-        fresh = [a for a, d in firsts.items() if in_period(d)]
+        in_range = [a for a, d in firsts.items() if in_period(d)]
+        starts = memberships.start_days(self.session, self.ctx.club_id, in_range)
+        fresh = [a for a in in_range if not any(d < firsts[a] for d in starts.get(a, []))]
         out.newcomers = len(fresh)
-        starts = memberships.start_days(self.session, self.ctx.club_id, fresh)
         for athlete_id in fresh:
             first = firsts[athlete_id]
             bought = memberships.bought_after(starts.get(athlete_id, []), first)
