@@ -8,7 +8,9 @@ touching only what the club did not edit:
    name and order follow the new defaults only while they are still the old defaults.
 2. A ``grappling`` row whose attire the club changed keeps its code: it is the general one.
 3. The missing rows of the three are inserted, active only if the old row was active and
-   not deleted.
+   not deleted. A live row of the club's own (no code) with the same name is adopted instead.
+   A moved No-Gi row whose name the club changed to that of the general row (or Gi) gets
+   the new No-Gi name, so two rows never share a name.
 4. The two variants point to the general row.
 5. «Pankration» under its old default name gets the Ukrainian one.
 
@@ -89,15 +91,38 @@ def _clubs(bind: sa.Connection) -> list[str]:
     return list(bind.scalars(sa.select(D.club_id).distinct().order_by(D.club_id)))
 
 
+def _fold(name: str | None) -> str:
+    return " ".join((name or "").split()).casefold()
+
+
+def _own_by_name(bind: sa.Connection, club_id: str) -> dict[str, Any]:
+    """Live disciplines of the club without a code, by folded name (the oldest one)."""
+    out: dict[str, Any] = {}
+    rows = bind.execute(
+        sa.select(DISCIPLINE)
+        .where(D.club_id == club_id, D.code.is_(None), D.deleted_at.is_(None))
+        .order_by(D.created_at, D.id)
+    )
+    for row in rows:
+        out.setdefault(_fold(row.name), row)
+    return out
+
+
 def add_variants(bind: sa.Connection) -> None:
-    """The data step of the upgrade. Idempotent."""
+    """The data step of the upgrade. Idempotent.
+
+    A live discipline of the club's own (no code) named like a missing built-in is adopted
+    instead of inserting a second one with the same name, so its athletes join the family.
+    """
     now = utcnow()
     for club_id in _clubs(bind):
         rows = _rows(bind, club_id)
         old = rows.get("grappling")
         if old is not None and old.attire == "nogi" and not any(v in rows for v in VARIANTS):
             values: dict[str, Any] = {"code": "grappling_nogi"}
-            if old.name == OLD_GRAPPLING_NAME:
+            others = {_fold(n) for c, (n, *_) in NEW_ROWS.items() if c != "grappling_nogi"}
+            if old.name == OLD_GRAPPLING_NAME or _fold(old.name) in others:
+                # The club's name would clash with the general row (or Gi) inserted below.
                 values["name"] = NEW_NOGI_NAME
             if old.sort_order == OLD_ORDER:
                 values["sort_order"] = NOGI_ORDER
@@ -106,8 +131,14 @@ def add_variants(bind: sa.Connection) -> None:
         source = old if old is not None else rows.get("grappling_nogi")
         if source is not None:
             active = bool(source.is_active) and source.deleted_at is None
+            own = _own_by_name(bind, club_id)
             for code, (name, attire, color, order) in NEW_ROWS.items():
-                if code not in rows:
+                if code in rows:
+                    continue
+                adopted = own.pop(_fold(name), None)
+                if adopted is not None:
+                    _update(bind, adopted.id, now, code=code)
+                else:
                     bind.execute(
                         DISCIPLINE.insert().values(
                             id=new_id(),
@@ -154,8 +185,9 @@ def remove_variants(bind: sa.Connection) -> None:
     """The data step of the downgrade: one ``grappling`` row again, as before.
 
     Of the general row and the No-Gi variant the older one is the club's original row and
-    takes the code ``grappling`` back. The rows the upgrade added are deleted, unless
-    something points to them: then they stay as the club's own disciplines (no code).
+    takes the code ``grappling`` back. The rows the upgrade inserted are deleted, unless
+    something points to them or they were edited or adopted since: then they stay as the
+    club's own disciplines (no code).
     """
     now = utcnow()
     for club_id in _clubs(bind):
@@ -168,7 +200,9 @@ def remove_variants(bind: sa.Connection) -> None:
         for extra in extras:
             if extra is None:
                 continue
-            if _referenced(bind, extra.id):
+            # Delete only what the upgrade inserted and nobody touched since: an adopted row
+            # was the club's own before (its updated_at moved past created_at).
+            if _referenced(bind, extra.id) or extra.updated_at != extra.created_at:
                 _update(bind, extra.id, now, code=None)
             else:
                 bind.execute(DISCIPLINE.delete().where(D.id == extra.id))

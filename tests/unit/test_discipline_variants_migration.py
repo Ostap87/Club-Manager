@@ -1,19 +1,21 @@
 """athletes_0007: the built-in grappling gets a general row and two variants (S2.AD,
 criteria 20-22): untouched defaults, a renamed, switched-off or re-dressed row, a club
-without rows, a second run, and the downgrade."""
+without rows, names that would repeat, an own row adopted, a second run, and the downgrade."""
 
 from __future__ import annotations
 
 import importlib.util
 import sqlite3
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 from alembic import command
 from sqlalchemy import create_engine
 
 from app.core import migrate
+from app.modules.athletes.disciplines import name_lookup
+from app.modules.athletes.domain import fold
 from tests.conftest import make_settings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,6 +73,16 @@ def _seed(db: Path) -> None:
         _club(c, "OFF", is_active=0)
         _club(c, "GONE", deleted_at=NOW)
         _club(c, "DRESSED", attire="gi")
+        # The club named its No-Gi row like the new general one.
+        _club(c, "CLASH", name="Греплінг")
+        # The admin already made «Греплінг Gi» of the club's own (no code).
+        _club(c, "OWNGI")
+        c.execute(
+            "INSERT INTO discipline (id, club_id, code, name, attire, color, sort_order,"
+            " is_active, created_at, updated_at)"
+            " VALUES ('OWNGI-own', 'OWNGI', NULL, ' греплінг  GI ', 'gi', 'slate', 60, 1, ?, ?)",
+            (NOW, NOW),
+        )
         c.execute(
             "INSERT INTO club (id, name, slug, settings, created_at, updated_at)"
             " VALUES ('EMPTY', 'Empty', 'empty', '{}', ?, ?)",
@@ -177,6 +189,40 @@ def test_running_the_update_twice_changes_nothing(tmp_path: Path) -> None:
     assert _all(db) == before
 
 
+def test_names_never_repeat_and_own_rows_are_adopted(tmp_path: Path) -> None:
+    _, db = _upgraded(tmp_path)
+    for club in ("CLASH", "OWNGI"):
+        with sqlite3.connect(db) as c:
+            c.row_factory = sqlite3.Row
+            live = c.execute(
+                "SELECT id, code, name FROM discipline WHERE club_id = ? AND deleted_at IS NULL"
+                " ORDER BY sort_order, name",
+                (club,),
+            ).fetchall()
+        names = [" ".join(r["name"].split()).casefold() for r in live]
+        assert len(names) == len(set(names)), club
+
+    clash = _rows(db, "CLASH")
+    nogi, general = clash["grappling_nogi"], clash["grappling"]
+    assert nogi["id"] == "CLASH-grappling" and nogi["name"] == "Греплінг No-Gi"
+    assert general["name"] == "Греплінг" and nogi["parent_id"] == general["id"]
+    with sqlite3.connect(db) as c:
+        c.row_factory = sqlite3.Row
+        live = c.execute(
+            "SELECT id, code, name FROM discipline WHERE club_id = 'CLASH' ORDER BY sort_order"
+        ).fetchall()
+    lookup = name_lookup([SimpleNamespace(**dict(r)) for r in live], fold)
+    assert lookup[fold("Греплінг")] == general["id"]
+    assert lookup[fold("Grappling (No-Gi)")] == nogi["id"]
+    assert lookup[fold("Греплінг No-Gi")] == nogi["id"]
+
+    owngi = _rows(db, "OWNGI")
+    gi = owngi["grappling_gi"]
+    assert gi["id"] == "OWNGI-own" and "None" not in owngi
+    assert (gi["name"], gi["color"]) == (" греплінг  GI ", "slate")
+    assert gi["parent_id"] == owngi["grappling"]["id"]
+
+
 def test_downgrade_restores_the_old_rows(tmp_path: Path) -> None:
     cfg, db = _upgraded(tmp_path)
     # An athlete marked with a row the upgrade added keeps it, as the club's own.
@@ -202,6 +248,9 @@ def test_downgrade_restores_the_old_rows(tmp_path: Path) -> None:
     assert set(dressed) == {code for code, *_ in OLD}
     assert dressed["grappling"]["id"] == "DRESSED-grappling"
     assert _rows(db, "RENAMED")["grappling"]["name"] == "Грепл"
+    # The adopted row was the club's own before: it stays, without a code again.
+    owngi = _rows(db, "OWNGI")
+    assert owngi["None"]["id"] == "OWNGI-own" and "grappling_gi" not in owngi
     with sqlite3.connect(db) as c:
         columns = {row[1] for row in c.execute('PRAGMA table_info("discipline")')}
         assert "parent_id" not in columns
