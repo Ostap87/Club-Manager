@@ -1,0 +1,17 @@
+{# The active filters, one chip per chosen value. Each remove link is the address without
+   that value (works without JavaScript); static/js/athletes-list.js clears the matching
+   control of the form instead and keeps focus on the row. #}
+{% from "core/partials/_icons.html" import icon %}
+{% if chips %}
+<div class="filter-chips-row">
+  <ul class="filter-chips" data-filter-chips aria-label="{{ _('athletes.filter.chips') }}" role="list">
+    {% for c in chips %}
+    <li class="filter-chip">
+      {% if c.dot %}<span class="dot dot-{{ c.dot }}" aria-hidden="true"></span>{% endif %}<span class="truncate">{{ c.text }}</span>
+      <a class="filter-chip-remove" href="{{ c.href }}" data-filter-remove data-filter-name="{{ c.names }}" data-filter-value="{{ c.value }}" aria-label="{{ _('athletes.filter.remove', name=c.text) }}">{{ icon("x", "size-3.5") }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  <a class="btn btn-ghost btn-sm" href="{{ reset_url }}" data-filter-reset>{{ _("athletes.filter.reset_all") }}</a>
+</div>
+{% endif %}

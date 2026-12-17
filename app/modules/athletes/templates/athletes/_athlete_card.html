@@ -1,0 +1,57 @@
+{# One athlete of the list as a card, and the pieces the table shares with it. From 640 px a
+   photo card; under 640 px a row card (photo 56 px, name, nickname and age, chips, flags).
+   The whole card is one link. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "athletes/_status.html" import status_badge with context %}
+{% set status_tones = {"active": "success", "paused": "warning"} %}
+{% macro athlete_status(v) -%}
+{{ status_badge(status_tones.get(v.a.status, "muted"), _("athletes.status." ~ v.a.status)) }}
+{%- endmacro %}
+{% macro discipline_chips(v, limit) -%}
+{% for c in v.chips[:limit] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}
+{%- if v.chips|length > limit %}{% set more = v.chips|length - limit %}<span class="chip chip-muted" aria-label="{{ _('athletes.disciplines_more', n=more) }}" title="{{ v.chips[limit:]|map(attribute='label')|join(', ') }}">+{{ more }}</span>{% endif %}
+{%- endmacro %}
+{% macro flag_badges(items, limit) -%}
+{% for text, tone in items[:limit] %}<span class="badge {{ tone }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ text }}</span>{% endfor %}
+{%- if items|length > limit %}{% set more = items|length - limit %}<span class="badge badge-muted" aria-label="{{ _('athletes.flag.more', n=more) }}" title="{{ items[limit:]|map(attribute=0)|join(', ') }}">+{{ more }}</span>{% endif %}
+{%- endmacro %}
+{% macro athlete_card(v, items, can_weight, limit_chips, limit_flags) -%}
+<a href="/athletes/{{ v.id }}" class="athlete-card card card-hover group" data-athlete-card>
+  <div class="athlete-card-photo">
+    {% if v.thumb_url %}
+    <img src="{{ v.thumb_url }}" alt="" loading="lazy" class="size-full object-cover transition-transform duration-500 sm:group-hover:scale-105">
+    {% else %}
+    <span class="athlete-card-initials" aria-hidden="true">{{ v.a.initials }}</span>
+    {% endif %}
+    <div class="athlete-card-overlay" aria-hidden="true"></div>
+    <div class="athlete-card-badges">
+      {% if v.a.status != "active" %}{{ athlete_status(v) }}{% endif %}
+      {% if v.a.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}
+    </div>
+    <div class="athlete-card-figures">
+      <span class="whitespace-nowrap text-sm font-medium tabular-nums drop-shadow">{{ ngettext("athletes.years", v.age) }}</span>
+      {% if can_weight and v.a.current_weight_kg is not none %}<span class="whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold tabular-nums backdrop-blur">{{ _("athletes.kg", value=v.a.current_weight_kg|num) }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="athlete-card-body">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <p class="truncate font-semibold leading-tight" title="{{ v.a.full_name }}">{{ v.a.last_name }}<span class="sm:hidden"> {{ v.a.first_name }}</span></p>
+        <p class="truncate text-sm text-ink-500 max-sm:hidden dark:text-ink-400">{{ v.a.first_name }}{% if v.a.nickname %} · «{{ v.a.nickname }}»{% endif %}</p>
+        <p class="truncate text-sm text-ink-500 sm:hidden dark:text-ink-400">{% if v.a.nickname %}«{{ v.a.nickname }}» · {% endif %}{{ ngettext("athletes.years", v.age) }}{% if v.minor %} · <span class="badge badge-accent" title="{{ _('athletes.minor') }}">{{ _("athletes.minor_short") }}</span>{% endif %}</p>
+        {% if v.club %}<p class="mt-1 flex items-center gap-1.5 truncate text-xs text-ink-500 max-sm:hidden dark:text-ink-400"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</p>{% endif %}
+      </div>
+      <div class="flex shrink-0 gap-1 sm:hidden">
+        {% if v.a.status != "active" %}{{ athlete_status(v) }}{% endif %}
+        {% if v.a.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="athlete-card-chips">
+      {% if v.club %}<span class="chip chip-{{ v.club.color }} sm:hidden">{{ v.club.label }}</span>{% endif %}
+      {% if v.minor %}<span class="badge badge-accent max-sm:hidden" title="{{ _('athletes.minor') }}">{{ _("athletes.minor_short") }}</span>{% endif %}
+      {{ discipline_chips(v, limit_chips) }}
+    </div>
+    {% if items %}<div class="athlete-card-flags">{{ flag_badges(items, limit_flags) }}</div>{% endif %}
+  </div>
+</a>
+{%- endmacro %}

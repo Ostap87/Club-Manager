@@ -439,8 +439,7 @@
   /* Radio/checkbox driven variants (input visually hidden inside the label). */
   .segmented-item:has(:checked) { @apply bg-selected text-fg shadow-sm; }
   .segmented-item:has(:focus-visible), .pill:has(:focus-visible) { @apply ring-2 ring-focus/60; }
-  .pill:has(:checked), .pill-active { @apply border-focus bg-accent-soft text-link; }
-  .pill:has(:checked) { @apply shadow-[var(--shadow-glow)]; }
+  .pill:has(:checked), .pill-active { @apply border-accent-600 bg-accent-600 text-white; }
   .segmented-active { @apply bg-selected text-fg shadow-sm; }
 
   .dropzone {

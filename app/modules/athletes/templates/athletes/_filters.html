@@ -1,20 +1,21 @@
-{# Filters of a list page: a labelled group of pills (several from a list) or a segmented
-   control (one of two or three). Pills and segments are real checkboxes and radios, so the
-   state is announced without colour. Foundation stub; task L lays them out and styles them.
-   Use: {% call filter_group("status", _("athletes.field.status")) %}
+{# Filters of a list page: a labelled group of pills (several from a list), a segmented
+   control (one of two or three), a select (one of many) or a range (two inputs). Pills and
+   segments are real checkboxes and radios, so the state is announced without colour; a
+   checked pill is solid accent with a check icon (static/src/app.css).
+   Use: {% call filter_group("status", _("athletes.field.status"), primary=True) %}
           {{ filter_pill("status", "active", _("athletes.status.active"), checked) }}
         {% endcall %} #}
 {% from "core/partials/_icons.html" import icon %}
-{% macro filter_group(key, label, primary=False) -%}
+{% macro filter_group(key, label, primary=False, extra="") -%}
 <div class="filter-group{% if primary %} filter-primary{% endif %}" role="group" aria-labelledby="filter-{{ key }}-label" data-filter-group="{{ key }}">
-  <span id="filter-{{ key }}-label" class="label">{{ label }}</span>
-  <div class="flex flex-wrap gap-1.5">{{ caller() }}</div>
+  <div class="filter-label"><span id="filter-{{ key }}-label" class="label">{{ label }}</span>{{ extra }}</div>
+  <div class="filter-controls">{{ caller() }}</div>
 </div>
 {%- endmacro %}
 {% macro filter_pill(name, value, text, checked=False, dot=None) -%}
 <label class="pill">
   <input type="checkbox" class="sr-only" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}>
-  {%- if checked %}{{ icon("check", "size-3.5") }}{% endif %}
+  <span class="pill-check" aria-hidden="true">{{ icon("check", "size-3.5") }}</span>
   {%- if dot %}<span class="dot dot-{{ dot }}"></span>{% endif %}{{ text }}
 </label>
 {%- endmacro %}
@@ -25,5 +26,20 @@
     <input type="radio" class="sr-only" name="{{ name }}" value="{{ val }}"{% if value == val %} checked{% endif %}>{{ text }}
   </label>
   {% endfor %}
+</div>
+{%- endmacro %}
+{% macro filter_select(name, options, value="", label="") -%}
+<select class="input filter-select" name="{{ name }}"{% if label %} aria-label="{{ label }}"{% endif %}>
+  <option value=""{% if not value %} selected{% endif %}>{{ _("athletes.filter.any") }}</option>
+  {% for val, text in options %}
+  <option value="{{ val }}"{% if value == val %} selected{% endif %}>{{ text }}</option>
+  {% endfor %}
+</select>
+{%- endmacro %}
+{% macro filter_range(min_name, max_name, low, high, min_label, max_label, step="0.1") -%}
+<div class="flex items-center gap-2">
+  <input class="input filter-input" type="number" inputmode="decimal" step="{{ step }}" min="0" name="{{ min_name }}" value="{{ low }}" placeholder="{{ _('athletes.filter.from') }}" aria-label="{{ min_label }}">
+  <span class="text-ink-400" aria-hidden="true">–</span>
+  <input class="input filter-input" type="number" inputmode="decimal" step="{{ step }}" min="0" name="{{ max_name }}" value="{{ high }}" placeholder="{{ _('athletes.filter.to') }}" aria-label="{{ max_label }}">
 </div>
 {%- endmacro %}
