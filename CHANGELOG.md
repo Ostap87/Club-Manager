@@ -17,6 +17,7 @@ All notable changes to Sport Club Manager. The format follows
 - Interface and manual: the belts are named «BJJ» everywhere («Пояси BJJ»), as the disciplines are, instead of «БЖЖ» in some places.
 - An account that is both an athlete and a parent of another athlete is now labelled simply «Спортсмен» (was «Спортсмен і батьки спортсмена»).
 - Core templates use the colour tokens of `static/src/app.css` instead of raw white, black and grey classes (styles stage 0, no visible change in the classic style).
+- Templates of the modules cloud, competitions, membership, messages, notifications, shop, storage monitor, teams and Telegram use the colour tokens too (styles stage 0, no visible change).
 
 ### Developers
 
