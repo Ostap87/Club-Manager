@@ -1,0 +1,21 @@
+{% from "summary/_macros.html" import figure with context %}
+<div class="grid gap-3 sm:grid-cols-3" data-summary-attendance>
+  {{ figure(_("summary.attendance.trainings"), data.trainings, None, "trainings") }}
+  {{ figure(_("summary.attendance.present"), data.present, None, "present") }}
+  <div class="fact-tile rounded-xl bg-tint" data-summary-figure="average">
+    <p class="fact-tile-label">{{ _("summary.attendance.average") }}</p>
+    <p class="fact-tile-value">{{ data.average }}</p>
+    <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("summary.change.before", n=data.average_previous) }}</p>
+  </div>
+</div>
+{% if data.top %}
+<h3 class="mt-4 mb-2 text-sm font-semibold">{{ _("summary.attendance.top") }}</h3>
+<ol class="space-y-1 text-sm" data-summary-top>
+  {% for a in data.top %}
+  <li class="flex items-baseline justify-between gap-3">
+    <span class="min-w-0 truncate">{{ loop.index }}. {% if a.link %}<a class="hover:underline" href="{{ a.link }}">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}</span>
+    <span class="shrink-0 tabular-nums text-ink-500 dark:text-ink-400">{{ ngettext("summary.attendance.times", a.count) }}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}

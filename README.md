@@ -478,6 +478,35 @@ place, and the history of all periods stays on the page.
   period that runs. A request to freeze an existing membership cannot be approved any
   more: reject it and freeze the membership on its page.
 
+## Monthly summary
+
+`/summary` ("Підсумок місяця", menu "Звіти й обмін", and a tile on the home page) shows
+one month of the club on one page, each figure with its change against the month
+before: **athletes** active at the end of the month, new (added in the month) and left
+(their status became "Вибув" in the month, read from the change log); **attendance**
+(trainings held, "Присутній" marks, the average per training, the five who came most;
+while the attendance module is on); **money** ("Отримано за місяць" and "Борг на
+сьогодні", the figures of "Оплати за місяць"; while memberships are on and the viewer
+may read memberships and payments). Default: the previous full month in the club's time
+zone; the picker offers the current month and the 24 before it. Other modules add cards
+through the extension point `summary.section`. Module `summary` (switchable per club);
+permission resource `summary` (read: coaches start at `none`); a coach sees only the
+figures of his member clubs and only the sections his rights open; the personal
+cabinet never sees it.
+
+The club options "Надсилати підсумок місяця" (off by default) and "Хто отримує підсумок
+місяця" (administrators, or also the coaches with the right) send the previous month on
+the 1st at 08:00 of the club's time (job `summary.monthly`, every 15 minutes; a
+machine that was off on the 1st catches up until the end of the 7th): by
+e-mail through the club's mail (`app.core.mailer`; nothing without it) to recipients
+with an address, and to Telegram through the delivery queue of the notifications module
+for those who chose Telegram. Each recipient gets the figures he may see himself;
+totals and a link only, never names, contacts or money of one athlete. A month is sent
+at most once per club (recorded in the audit log as `summary_auto` before it goes).
+"Надіслати зараз" (administrators) sends the shown month again and is audited
+(`summary_send`). API: `GET /api/v1/summary?month=YYYY-MM`,
+`POST /api/v1/summary/send?month=YYYY-MM` (administrators).
+
 ## Medical certificates
 
 `/medical` shows certificates by tab (expiring within 30 days, expired, missing, all)

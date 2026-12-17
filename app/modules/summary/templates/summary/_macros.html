@@ -1,0 +1,14 @@
+{# A number of the month with its change against the month before. fig: {"value", "previous", "change"}. #}
+{% macro figure(label, fig, link=None, key="") -%}
+<div class="fact-tile rounded-xl bg-tint" data-summary-figure="{{ key }}">
+  <p class="fact-tile-label">{{ label }}</p>
+  <p class="fact-tile-value">{% if link %}<a class="hover:underline" href="{{ link }}">{{ fig.value }}</a>{% else %}{{ fig.value }}{% endif %}</p>
+  {{ change(fig.change, fig.previous) }}
+</div>
+{%- endmacro %}
+
+{% macro change(delta, previous) -%}
+<p class="text-xs {% if delta > 0 %}text-success-fg{% elif delta < 0 %}text-danger-fg{% else %}text-ink-500 dark:text-ink-400{% endif %}" data-summary-change="{{ delta }}">
+  {%- if delta > 0 %}{{ _("summary.change.up", n=delta) }}{% elif delta < 0 %}{{ _("summary.change.down", n=-delta) }}{% else %}{{ _("summary.change.same") }}{% endif %} · {{ _("summary.change.before", n=previous) -}}
+</p>
+{%- endmacro %}

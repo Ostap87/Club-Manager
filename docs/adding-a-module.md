@@ -553,6 +553,22 @@ default's value of today keeps it as its own, and "Скинути" makes it foll
 namespace. `tests/api/test_club_options.py` checks every declared option: translated
 texts, a default the option itself accepts, unique keys.
 
+## A card in the monthly summary
+
+The page «Підсумок місяця» (module `summary`) is a list of sections, and a module adds
+its own through the extension point `summary.section`:
+`SummarySection(key, title_key, template, build, lines=None, order=100, icon="chart",
+requires=())` of `app/modules/summary/extensions.py` (declare `summary` in `depends_on`,
+or import the dataclass only where the summary is installed).
+`build(session, ctx, month)` gets the first day of the month and returns a JSON-friendly
+`dict` (the template gets it as `data`, `GET /api/v1/summary` returns it as it is) or
+`None` when there is nothing to say or the viewer may not see it: scope by `ctx` and
+check the viewer's permissions yourself. `lines(data, t)` gives the plain-text lines of
+the letter of the 1st: totals only, never a name, a contact or money of one athlete.
+Compare with the month before with `app.modules.summary.service.figure(value,
+previous)`. A section of a module switched off for the club or the viewer's role is
+skipped, and so is one whose `requires` names such a module.
+
 ## Profile tab and dashboard default
 
 `ProfileSection(..., tab="health")` puts the section on one of the tabs of the athlete

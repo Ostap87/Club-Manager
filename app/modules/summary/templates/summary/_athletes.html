@@ -1,0 +1,7 @@
+{% from "summary/_macros.html" import figure with context %}
+<div class="grid gap-3 sm:grid-cols-3" data-summary-athletes>
+  {{ figure(_("summary.athletes.active"), data.active, data.links.active, "active") }}
+  {{ figure(_("summary.athletes.new"), data.new, data.links.new, "new") }}
+  {{ figure(_("summary.athletes.left"), data.left, data.links.left, "left") }}
+</div>
+<p class="mt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("summary.athletes.hint") }}</p>
