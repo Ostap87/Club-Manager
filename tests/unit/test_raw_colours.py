@@ -186,6 +186,7 @@ HEX_ALLOW: dict[tuple[str, str], str] = {
             "#94a3b8",
         )
     },
+    **{
         (f"{_ATHLETES}/sheet.html", colour): _PRINT_SHEET
         for colour in (
             *("#fff", "#0f172a", "#4f46e5", "#e2e8f0", "#475569"),
