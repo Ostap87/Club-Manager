@@ -1,13 +1,24 @@
 """Training groups: who trains together ("Kids 7-10") and when (weekly slots). Nothing
 here is deleted by a coach: an athlete leaves a group (``left_on``), a slot ends
 (``ended_on``), a group is switched off (``is_active``). A plan says what a group works
-on in one week."""
+on in one week. A group may have a limit of places; whoever does not fit waits in its
+queue and moves in when a place frees up."""
 
 from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, SmallInteger, String, Text, text
+from sqlalchemy import (
+    Boolean,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
@@ -32,6 +43,8 @@ class TrainingGroup(BusinessModel, Base):
     color: Mapped[str] = mapped_column(String(16), default="sky")
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # How many athletes the group takes; None: no limit.
+    capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class TrainingGroupMember(BusinessModel, Base):
@@ -57,6 +70,39 @@ class TrainingGroupMember(BusinessModel, Base):
     )
     joined_on: Mapped[date] = mapped_column(Date)
     left_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class WaitlistEntry(BusinessModel, Base):
+    """An athlete waiting for a place in a group. An entry is never deleted: it ends
+    (``ended_on``) with an ``outcome``, and only an entry that has not ended is in the
+    queue. Who added it and when: ``created_by`` / ``created_at``."""
+
+    __tablename__ = "training_group_waitlist"
+    __table_args__ = (
+        Index(
+            "ux_training_group_waitlist_live",
+            "group_id",
+            "athlete_id",
+            unique=True,
+            sqlite_where=text("ended_on IS NULL AND deleted_at IS NULL"),
+            postgresql_where=text("ended_on IS NULL AND deleted_at IS NULL"),
+        ),
+    )
+
+    group_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("training_group.id", ondelete="CASCADE"), index=True
+    )
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+    # 1 moves in first; the queue is renumbered whenever it changes.
+    position: Mapped[int] = mapped_column(Integer)
+    added_on: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    ended_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Why it ended: "promoted" (a place freed up), "joined" (added to the group by
+    # hand), "removed" (taken out by the staff), "dropped" (the athlete left the club).
+    outcome: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class TrainingSlot(BusinessModel, Base):
