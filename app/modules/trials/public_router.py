@@ -28,6 +28,7 @@ from app.modules.trials.public import (
     MAX_BODY,
     PUBLIC_API_PATH,
     PUBLIC_PATH,
+    SUBMIT_LOCK,
     PublicForm,
     RateLimited,
     find_link,
@@ -134,20 +135,21 @@ async def public_send(
     done.headers.update(PRIVATE)
     if form.is_robot(raw):
         return done  # the same answer, nothing is kept
-    try:
-        form.check_rate()
-    except RateLimited:
-        return _page(page, form, token, values, {"_": "trials.public.too_many"}, 429)
-    try:
-        cleaned = form.clean({**values, "consent": raw.get("consent")})
-    except ValidationFailed as exc:
-        return _page(page, form, token, values, exc.errors, 422)
-    try:
-        form.submit(cleaned)
-    except ValidationFailed as exc:
-        db.rollback()
-        return _page(page, form, token, values, exc.errors, 422)
-    db.commit()
+    with SUBMIT_LOCK:
+        try:
+            form.check_rate()
+        except RateLimited:
+            return _page(page, form, token, values, {"_": "trials.public.too_many"}, 429)
+        try:
+            cleaned = form.clean({**values, "consent": raw.get("consent")})
+        except ValidationFailed as exc:
+            return _page(page, form, token, values, exc.errors, 422)
+        try:
+            form.submit(cleaned)
+        except ValidationFailed as exc:
+            db.rollback()
+            return _page(page, form, token, values, exc.errors, 422)
+        db.commit()
     return done
 
 
@@ -200,12 +202,13 @@ def api_public_send(
     raw = body.model_dump()
     if form.is_robot(raw):
         return accepted
-    try:
-        form.check_rate()
-    except RateLimited as exc:
-        raise HTTPException(status_code=429, detail="too_many_requests") from exc
-    form.submit(form.clean(raw))
-    db.commit()
+    with SUBMIT_LOCK:
+        try:
+            form.check_rate()
+        except RateLimited as exc:
+            raise HTTPException(status_code=429, detail="too_many_requests") from exc
+        form.submit(form.clean(raw))
+        db.commit()
     return accepted
 
 

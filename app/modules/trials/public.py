@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -65,6 +66,12 @@ COMMENT_MAX = 1000
 PREFERRED_AHEAD_DAYS = 180
 # Who the audit log names for what the form writes.
 PUBLIC_ACTOR_NAME = "public form"
+
+
+# One request at a time between the rate check and the commit, so parallel requests from
+# one address cannot all pass the check before any of them is stored (one process; the
+# program runs as a single local server).
+SUBMIT_LOCK = threading.Lock()
 
 
 class RateLimited(Exception):
@@ -395,6 +402,7 @@ __all__ = [
     "MAX_BODY",
     "PER_IP_HOUR",
     "PER_LINK_HOUR",
+    "SUBMIT_LOCK",
     "FormInfo",
     "LinkService",
     "PublicForm",
