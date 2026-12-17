@@ -531,12 +531,16 @@ def test_web_pages(admin_client: TestClient, package: tuple[bytes, str]) -> None
     assert r.status_code == 303 and r.headers["location"] == "/exchange/export"
     page = admin_client.get("/exchange/export")
     assert page.status_code == 200 and "Шевченко" in page.text
+    assert "data-empty=" not in page.text
+    empty = admin_client.get("/exchange/export", params={"q": "nobody-like-this"}).text
+    assert 'data-empty="filtered"' in empty and "data-empty-reset" in empty
     r = admin_client.post(
         "/exchange/import",
         files={"file": ("p.gce", io.BytesIO(data), "application/octet-stream")},
         data={"passphrase": PASS},
     )
     assert r.status_code == 200 and 'data-status="duplicate"' in r.text
+    assert 'role="region"' in r.text and "data-diff-table" in r.text
     r = admin_client.post(
         "/exchange/import", files={"file": ("p.gce", io.BytesIO(b"xx"), "application/octet-stream")}
     )

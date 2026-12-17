@@ -54,19 +54,22 @@
       </label>
       {% endif %}
     </div>
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.export.athletes_hint") }}</p>
+    <p class="text-sm text-muted">{{ _("exchange.export.athletes_hint") }}</p>
     {% if athletes %}
     <div class="grid max-h-96 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
       {% for a in athletes %}
       <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-tint/75">
         <input type="checkbox" class="checkbox" name="athletes" value="{{ a.id }}" data-athlete{% if a.id in v.athletes %} checked{% endif %}>
         <span class="truncate">{{ a.full_name }}</span>
-        <span class="ml-auto text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ a.birth_date.strftime("%d.%m.%Y") }}</span>
+        <span class="ml-auto text-xs tabular-nums text-muted">{{ a.birth_date.strftime("%d.%m.%Y") }}</span>
       </label>
       {% endfor %}
     </div>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.export.empty") }}</p>
+    <div class="empty-state empty-state-inline" data-empty="{{ 'filtered' if params.q or params.club or params.discipline else 'none' }}">
+      {{ icon("users") }}<p>{{ _("exchange.export.empty") }}</p>
+      {% if params.q or params.club or params.discipline %}<a href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset_filters") }}</a>{% endif %}
+    </div>
     {% endif %}
     {{ field_error(errors, "athletes") }}
   </section>
@@ -101,7 +104,7 @@
         {% endfor %}
       </div>
       {% else %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.export.no_files") }}</p>
+      <p class="text-sm text-muted">{{ _("exchange.export.no_files") }}</p>
       {% endif %}
     </fieldset>
 

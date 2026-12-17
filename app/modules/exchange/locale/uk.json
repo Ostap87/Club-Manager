@@ -112,5 +112,8 @@
   "exchange.error.permission": "Немає права на запис.",
   "exchange.error.field": "Дані не пройшли перевірку.",
   "exchange.error.file_missing": "Оберіть файл пакета.",
-  "entity.exchange": "Перенесення даних (файл)"
+  "entity.exchange": "Перенесення даних (файл)",
+  "exchange.export.reset_filters": "Скинути фільтри",
+  "exchange.import.field": "Поле",
+  "exchange.import.changed": "змінено"
 }
