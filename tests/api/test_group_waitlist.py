@@ -1095,9 +1095,11 @@ def test_a_place_freed_unnoticed_goes_to_the_queue_first(
     assert _get(admin_client, gid)["places_free"] == 1 and _queue(admin_client, gid) == [a, b]
     promoted = listen(WaitlistPromoted)
 
-    # Adding somebody else is refused: the place belongs to the first of the queue.
+    # Adding somebody else is refused: the place belongs to the first of the queue, who
+    # has moved in, and stays in although the refused change was rolled back.
     r = _add(admin_client, gid, c)
     assert r.status_code == 422 and r.json()["errors"] == {"athlete_ids": "groups.error.full"}
+    assert _get(admin_client, gid)["places_free"] == 0 and a in _members(admin_client, gid)
     # Adding the first of the queue by hand: the athlete is in, once.
     assert _add(admin_client, gid, a).status_code == 200
     assert _members(admin_client, gid).get(a) == TODAY.isoformat()
@@ -1136,3 +1138,30 @@ def test_a_group_that_does_not_train_moves_nobody_in(
     assert admin_client.patch(f"{API}/{gid}", json={"is_active": True}).status_code == 200
     assert _members(admin_client, gid).get(a) == TODAY.isoformat()
     assert _queue(admin_client, gid) == [] and [e.athlete_id for e in promoted] == [a]
+
+
+def test_a_refusal_from_the_page_agrees_with_the_counter(
+    admin_client: TestClient, db: Session, listen: Listen
+) -> None:
+    """A place freed up unnoticed, and the page asks to add somebody past the queue: the
+    refusal says «Немає місць», and the group really has no free place afterwards."""
+    home, gid, members = _full_group(admin_client)
+    a, c = athlete(admin_client, "Анна", home), athlete(admin_client, "Віра", home)
+    _wait(admin_client, gid, a)
+    gone = db.get(Athlete, members[0])
+    assert gone is not None
+    gone.status = "left"  # straight in the database: no event, nobody moves in
+    db.commit()
+    assert _get(admin_client, gid)["places_free"] == 1
+    promoted = listen(WaitlistPromoted)
+
+    token = page_csrf(admin_client, f"/schedule/groups/{gid}")
+    page = admin_client.post(
+        f"/schedule/groups/{gid}/members", data={"csrf_token": token, "athlete_id": [c]}
+    )
+    assert page.status_code == 422 and "data-add-to-waitlist" in page.text
+    group = _get(admin_client, gid)
+    assert group["places_free"] == 0 and group["places_taken"] == 2
+    assert _members(admin_client, gid).get(a) == TODAY.isoformat()
+    assert c not in _members(admin_client, gid) and _queue(admin_client, gid) == []
+    assert [e.athlete_id for e in promoted] == [a]
