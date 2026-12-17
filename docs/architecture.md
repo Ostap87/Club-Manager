@@ -346,9 +346,24 @@ access rules.
   person; a person changing the mark clears it).
 * **Who writes.** A scan has no user: it reads and writes as an actor without a user id,
   named after the device, with the reach of an administrator's query inside the device's
-  club (`qr._device_actor`). Every result, a refusal too, is an audit row (`scan` on
-  `attendance_device`, with the athlete and the session) and an `AttendanceScanned` event;
-  nothing subscribes to it yet.
+  club (`qr._device_actor`). Every decision about a code, a refusal too, is an audit row
+  (`scan` on `attendance_device`, with the athlete and the session) and an
+  `AttendanceScanned` event; nothing subscribes to it yet. A scan that meets a coach's
+  save of the same mark at the same moment is rolled back and leaves an audit row
+  `conflict` without an event. A scan over the rate limit is answered before anything is
+  looked up and leaves nothing, so a flood cannot fill the audit log.
+* **The coach's word wins.** When a scan has counted the athlete for a training and a
+  person has changed or removed that mark since, a new scan writes nothing and answers
+  `by_coach`: a card at the door does not undo a coach's correction, nor use up a training
+  of the membership again. The mark does not remember that it was a scan's (a person's
+  change clears `source`), so `qr._overruled` reads the `marked` scan rows of the audit
+  log of the last day. An "absent" the coach's save gave a latecomer who has not scanned
+  yet still becomes "present".
+* **Public routes.** The two device routes are plain Starlette routes in the module's web
+  router, outside the core's module guard and the cabinet wall test, which looks at
+  `APIRoute`s only. `tests/api/test_attendance_qr.py` checks that they are the only plain
+  routes of the application besides the core's own; a module that needs another public
+  page must be added there on purpose.
 * **Two scans at once** must not each start a session of the same training. A scan takes
   the write lock before it reads (`savepoint`: `BEGIN IMMEDIATE` on SQLite; the member
   club's row `FOR UPDATE` on PostgreSQL), so scans of several server processes queue up.
