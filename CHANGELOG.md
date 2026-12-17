@@ -480,6 +480,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- README and the manual style guide describe the top bar user menu instead of the removed settings gear; the notification rule hint no longer mentions the gear.
+- For developers: removed the unused `POST /tours/auto` endpoint (tours are switched on «Мої налаштування») and locale keys no page uses any more.
 - New athlete cards with photo, status and flag badges; checked filter pills have one look (solid accent colour).
 - The profile splits «Пояси та розряди» and «Досягнення» into separate blocks, with summaries for them and for federations.
 - A saved weight category, discipline or rank stays valid on edit and approval after it is deleted from the reference lists.
