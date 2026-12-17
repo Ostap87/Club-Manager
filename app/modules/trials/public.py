@@ -107,7 +107,25 @@ def find_link(session: Session, token: str) -> TrialLink:
         club = session.get(MemberClub, link.member_club_id)
         if club is None or club.deleted_at is not None or not club.is_active:
             raise NotFound("TrialLink")
+    elif has_member_clubs(session, link.club_id):
+        # A whole-club link given out before the club had member clubs: its requests
+        # would belong to no member club, so no coach would see them.
+        raise NotFound("TrialLink")
     return link
+
+
+def has_member_clubs(session: Session, club_id: str) -> bool:
+    """Whether the club has an active member club (then every link is a member club's)."""
+    found = session.scalar(
+        select(MemberClub.id)
+        .where(
+            MemberClub.club_id == club_id,
+            MemberClub.deleted_at.is_(None),
+            MemberClub.is_active.is_(True),
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 # ---- the administrator: links ------------------------------------------------------------
@@ -121,6 +139,10 @@ class _LinkRepo(TenantRepository[TrialLink]):
 class LinkRow:
     member_club: MemberClub | None
     link: TrialLink | None
+    # An active link that no longer opens (its member club was switched off or removed,
+    # or it is a whole-club link of a club that has member clubs now): listed so the
+    # administrator can switch it off, never replaced.
+    stale: bool = False
 
 
 class LinkService:
@@ -144,7 +166,13 @@ class LinkService:
         clubs = MemberClubService(self.session, self.ctx).list(active_only=True)
         if not clubs:
             return [LinkRow(None, active.get(None))]
-        return [LinkRow(c, active.get(c.id)) for c in clubs]
+        rows = [LinkRow(c, active.get(c.id)) for c in clubs]
+        listed = {c.id for c in clubs}
+        for club_id, link in active.items():
+            if club_id not in listed:
+                member = self.session.get(MemberClub, club_id) if club_id else None
+                rows.append(LinkRow(member, link, stale=True))
+        return rows
 
     def _club(self, member_club_id: str | None) -> str | None:
         clubs = MemberClubService(self.session, self.ctx).list(active_only=True)
@@ -408,6 +436,7 @@ __all__ = [
     "PublicForm",
     "RateLimited",
     "find_link",
+    "has_member_clubs",
     "groups_payload",
     "hash_ip",
 ]

@@ -340,6 +340,29 @@ def test_a_switched_off_or_replaced_link_answers_404(
         assert c.get("/trial/not-a-token").status_code == 404
 
 
+def test_a_whole_club_link_stops_and_stays_listed_once_member_clubs_exist(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    whole = _link(admin_client)  # no member clubs yet: the link of the whole club
+    east = club(admin_client, "Клуб Схід")
+    with _anon(app) as c:
+        # Its requests would belong to no member club, so no coach would see them.
+        assert c.get(f"/trial/{whole}").status_code == 404
+        assert c.get(f"/api/v1/trials/public/{whole}").status_code == 404
+    listed = admin_client.get("/api/v1/trials/links").json()
+    stale = [x for x in listed if x["url"].endswith(whole)]
+    assert len(stale) == 1 and stale[0]["stale"] is True and stale[0]["member_club_id"] is None
+    page = admin_client.get("/trials/links").text
+    assert f"/trials/links/{stale[0]['id']}/off" in page and "data-trial-link-stale" in page
+    # The administrator can still switch it off, and the member club gets its own link.
+    assert admin_client.delete(f"/api/v1/trials/links/{stale[0]['id']}").status_code == 204
+    assert all(not x["url"].endswith(whole) for x in admin_client.get("/api/v1/trials/links").json())
+    own = _link(admin_client, east)
+    with _anon(app) as c:
+        assert _send(c, own, _person()).status_code == 303
+    assert db.scalar(select(Trial.member_club_id)) == east
+
+
 def test_public_api_has_the_same_protection(
     app: FastAPI, admin_client: TestClient, db: Session
 ) -> None:

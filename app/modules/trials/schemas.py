@@ -97,6 +97,8 @@ class LinkOut(BaseModel):
     member_club_id: str | None
     url: str
     is_active: bool
+    # Active but no longer opens (see ``LinkRow.stale``): only switching off is left.
+    stale: bool = False
 
 
 class GroupTimeOut(BaseModel):

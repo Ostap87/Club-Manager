@@ -93,6 +93,8 @@
   "trials.links.whole_club": "Увесь клуб",
   "trials.links.on": "Увімкнено",
   "trials.links.off": "Вимкнено",
+  "trials.links.stale": "Не діє",
+  "trials.links.stale_hint": "Посилання на весь клуб чи на клуб, якого вже немає серед активних. Форма за ним не відкривається. Вимкніть його і увімкніть посилання потрібного клубу.",
   "trials.links.address": "посилання",
   "trials.links.switch_on": "Увімкнути посилання",
   "trials.links.switch_off": "Вимкнути",

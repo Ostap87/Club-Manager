@@ -15,9 +15,15 @@
     <li class="grid gap-2 py-4" data-trial-link-row="{{ club_id }}">
       <div class="flex flex-wrap items-center gap-2">
         <p class="font-medium">{{ row.member_club.name if row.member_club else _("trials.links.whole_club") }}</p>
-        {% if row.link %}<span class="badge badge-success">{{ _("trials.links.on") }}</span>{% else %}<span class="badge badge-muted">{{ _("trials.links.off") }}</span>{% endif %}
+        {% if row.stale %}<span class="badge badge-warning" data-trial-link-stale>{{ _("trials.links.stale") }}</span>{% elif row.link %}<span class="badge badge-success">{{ _("trials.links.on") }}</span>{% else %}<span class="badge badge-muted">{{ _("trials.links.off") }}</span>{% endif %}
       </div>
-      {% if row.link %}
+      {% if row.stale %}
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("trials.links.stale_hint") }}</p>
+      <form method="post" action="/trials/links/{{ row.link.id }}/off" data-confirm="{{ _('trials.links.off_confirm') }}" data-confirm-title="{{ _('trials.links.off_title') }}" data-confirm-label="{{ _('trials.links.switch_off') }}">
+        {{ csrf() }}
+        <button class="btn btn-ghost btn-sm" type="submit" data-trial-link-off>{{ icon("x", "size-4") }}{{ _("trials.links.switch_off") }}</button>
+      </form>
+      {% elif row.link %}
       <p class="flex min-w-0 items-center gap-2 text-sm">
         <a class="min-w-0 break-all font-mono text-accent-700 hover:underline dark:text-accent-400" href="{{ urls[row.link.id] }}" target="_blank" rel="noopener noreferrer" data-trial-link-url>{{ urls[row.link.id] }}</a>
         {{ copy_btn(urls[row.link.id], _("trials.links.address")) }}

@@ -374,12 +374,15 @@ def api_stats(
     )
 
 
-def _link_out(request: Request, settings: Settings, link: TrialLink) -> LinkOut:
+def _link_out(
+    request: Request, settings: Settings, link: TrialLink, *, stale: bool = False
+) -> LinkOut:
     return LinkOut(
         id=link.id,
         member_club_id=link.member_club_id,
         url=link_url(request, settings, link),
         is_active=link.is_active,
+        stale=stale,
     )
 
 
@@ -387,8 +390,13 @@ def _link_out(request: Request, settings: Settings, link: TrialLink) -> LinkOut:
 def api_links(
     request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: AdminActor
 ) -> list[LinkOut]:
-    """The active public links (administrators)."""
-    return [_link_out(request, settings, r.link) for r in LinkService(db, ctx).rows() if r.link]
+    """The active public links (administrators); ``stale``: no longer opens, only switching
+    off is left."""
+    return [
+        _link_out(request, settings, r.link, stale=r.stale)
+        for r in LinkService(db, ctx).rows()
+        if r.link
+    ]
 
 
 @api.post("/trials/links", response_model=LinkOut, status_code=201)

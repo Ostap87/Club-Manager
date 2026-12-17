@@ -1150,7 +1150,8 @@ is created by the athletes module with the user's own rights there).
   club on `/trials/links` (a whole-club link when the club has no member clubs). The
   address is `/trial/<43 random characters>`; "Замінити посилання" makes a new one and
   the old one answers 404 at once, so does a switched-off link and every link while the
-  module is off for the club. The page opens without signing in and has no navigation.
+  module is off for the club. A whole-club link stops (404) once the club has a member
+  club, and the list marks it «Не діє» so the administrator can switch it off. The page opens without signing in and has no navigation.
   It asks for the names, the birth date, the phone, the e-mail, the group (active
   groups of that member club with their times), a preferred day, a comment and a
   required consent (with a link to the club option "Посилання на текст про обробку
