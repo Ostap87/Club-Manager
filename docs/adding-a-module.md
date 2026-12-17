@@ -557,6 +557,42 @@ texts, a default the option itself accepts, unique keys.
 profile: `overview` (default), `training`, `health`, `sport`, `competitions`, `contact`,
 `history`. `payments`, the old key of `training`, is still accepted.
 
+The profile wraps every section in a block (`athletes/_block.html`): the card with the
+title (`label_key`) and the `icon`; your template is only its body and gets the result of
+`context` as `ctx`. Blocks of one tab follow `order`; on «Огляд» and «Спорт» an order below
+50 comes before the core's «Нотатки» and «Вага», 50 and above after them.
+
+- `collapsible=True` (default) makes the block a `<details>` that folds by its head.
+  Nothing interactive goes into the head: actions and forms stay in the body. The state
+  the user chooses is kept in the browser per `key` (`localStorage["scm-block:<key>"]`)
+  for every athlete; under 640 px only the first block of each tab starts open unless a
+  choice was remembered; printing opens every block. `collapsible=False` is for a block
+  that must never hide its content.
+- `default_open` is the state before any remembered choice. `context` may put
+  `block_open` into its result to decide it for one athlete ("open while a restriction is
+  active").
+- `summary(ctx, t)` returns a `BlockSummary(text, status, pending, attention)` or
+  `None`. `text` is one short line shown while the block is folded ("BJJ: синій пояс,
+  2 смужки"); `status` is a `BlockStatus(label, tone, icon)` badge and `pending` the
+  number of changes waiting for approval («На схваленні: 2»), both shown open or folded;
+  `attention=True` puts a warning icon before the line. Tones are `success`, `warning`,
+  `danger`, `accent` and `muted`, the same as `status_badge(tone, text, icon)` of
+  `athletes/_status.html`, which draws a status anywhere on the athlete pages.
+- `records.pending_count(session, ctx, entity_type, athlete, record_ids)` counts the
+  change requests of one block that the viewer may see: proposed new records of the
+  athlete and proposed edits of `record_ids`. It is
+  `ChangeRequestService.count_pending(*where)` with the conditions of a
+  `RecordService`; call that directly for records of another shape.
+
+A filter of your `report.extension` on the `athletes` dataset is also offered in the
+filter panel of the athlete list when it sets `ReportFilter(..., list_filter=True)` and
+its kind is `choice`, `multi`, `bool` or `range`. The list shows it to those who may read
+its `resource` while the module is on for them and the panel is not hidden in
+*Settings → Інтерфейс*; the address carries it as `f.<key>` (`f.<key>.min` /
+`f.<key>.max` for a range), a value the filter does not offer is dropped, a chosen value
+gets a chip, and the CSV export applies it like the report builder does. Its `options`
+are the choices of the panel, so keep them short.
+
 `ModuleSpec.home_actions` and `ModuleSpec.home_facts` put a module on the top of the home
 page ("Сьогодні"): a `HomeAction` is a shortcut shown to users whose level on its
 permission is at least "propose"; a `HomeFact` is a number worth knowing today, given

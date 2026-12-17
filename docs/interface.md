@@ -18,7 +18,9 @@ The page lists every part that can be hidden, grouped by module:
   - **Спортсмени:**
     - the member-club tabs;
     - the filter panel as a whole, or any of its filters: disciplines, attire, age group,
-      minors, status, weight, missing consent.
+      minors, status, weight, missing consent. Hiding the panel also takes away the chips
+      of the chosen filters and the filters other modules add to it (the membership
+      state).
   - **Абонементи:**
     - the tabs "Закінчуються", "Прострочені", "Боржники" and "Усі" ("Активні" always
       stays);
@@ -47,8 +49,8 @@ coaches. If a coach needs more, the administrator turns it on for that coach.
 - Athlete photos stay reachable when "Спортсмени" is hidden, because attendance,
   memberships and teams show them. Links to an athlete's page from those sections
   answer 404 for that coach.
-- **A hidden filter** disappears from the page and is ignored when its parameter is
-  passed by hand: in the list, the CSV export and `GET /api/v1/athletes`.
+- **A hidden filter** disappears from the page, with its chip, and is ignored when its
+  parameter is passed by hand: in the list, the CSV export and `GET /api/v1/athletes`.
 - **A hidden list tab** falls back to "Активні", in the web page and in
   `GET /api/v1/membership`.
 
@@ -118,6 +120,12 @@ switching it on again restores everything.
 Administrators still see switched-off disciplines in the admin tab and the API, so they
 can switch them back on.
 
+A discipline may be a variant of another one (`Discipline.parent_id`: «Греплінг Gi» and
+«Греплінг No-Gi» are variants of «Греплінг»). Choosing the general discipline in the
+athletes filter, the CSV export or `GET /api/v1/athletes?discipline=` also finds the
+athletes of its variants (`athletes.disciplines.expand_ids`); choosing a variant finds
+only that variant.
+
 ## For module authors
 
 Add hideable parts to `ModuleSpec.ui_elements`:
@@ -137,3 +145,18 @@ those path prefixes. A menu entry whose routes do not all live under its `href` 
 the other prefixes in `NavItem(paths=...)`; `NavItem(allow=...)` takes regular
 expressions of paths that stay reachable. Use `app.core.ui.module_hidden(db, actor,
 module)` when showing another module's contribution on your page.
+
+The athlete pages share a few pieces a module reuses rather than draws again:
+
+- **Filters of a list:** `filter_group`, `filter_pill`, `filter_segment`,
+  `filter_select` and `filter_range` in `athletes/_filters.html`. Pills and segments are
+  real checkboxes and radios; a checked pill is solid accent with a check icon. Every
+  chosen value gets a chip in the row «Активні фільтри» with its own remove link and
+  «Скинути все»; a module's filter gets its panel group and chip by
+  `ReportFilter(..., list_filter=True)` (see [adding-a-module.md](adding-a-module.md)).
+- **Blocks of the profile:** `block(key, title, icon, collapsible, open, summary)` in
+  `athletes/_block.html`; a `ProfileSection` gets it without asking. A collapsible block
+  folds to its one-line summary, its status and «На схваленні: N» badges stay visible.
+- **Statuses:** `status_badge(tone, text, icon)` in `athletes/_status.html`, tones
+  `success`, `warning`, `danger`, `accent`, `muted`. The status is said in words, never by
+  colour alone.

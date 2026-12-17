@@ -147,7 +147,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 
 | Point | Owner | Contribution | Example |
 | --- | --- | --- | --- |
-| `athlete.profile_section` | athletes | `ProfileSection` (template + context) | belts, results, insurance blocks on the profile |
+| `athlete.profile_section` | athletes | `ProfileSection` (template + context; `tab`, `order`, `collapsible`, `default_open`, `summary`) | a block on one tab of the profile: «Пояси та розряди» on «Спорт», «Страхування» on «Здоров'я й документи». A collapsible block is a `<details>` whose open state each browser remembers per block key; `summary(context, t)` returns a `BlockSummary` (one line, a `BlockStatus` badge, the number of pending changes) shown while it is folded; `context` may set `block_open` to open it for this athlete (an active restriction) |
 | `athlete.timeline` | athletes | `TimelineProvider` | belt awarded, result, weigh-in on the timeline |
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
@@ -158,7 +158,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
-| `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields) |
+| `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
