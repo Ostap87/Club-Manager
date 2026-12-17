@@ -766,7 +766,9 @@ same day, as many athletes as there are free places, in the transaction of the c
 that freed the place (when an athlete leaves the club or is deleted: right after it, by
 the athletes' event); the audit log has it as `waitlist_promoted`. An athlete who left
 the club ("Вибув"), is in "Видалені" or moved to another member club drops out of
-every queue. Queue entries are never deleted: they end with an outcome. The cabinet
+every queue and gives up the place in every group with a limit: the membership ends
+that day, so coming back never takes a group over its limit (the athlete is added
+again or waits). Queue entries are never deleted: they end with an outcome. The cabinet
 shows the athlete (or the parent) the queues the athlete waits in and the own position,
 never who else waits. Events for other modules: `GroupPlaceFreed` (group, free places)
 and `WaitlistPromoted` (group, athlete), in `app/modules/groups/waitlist.py`. API: the
