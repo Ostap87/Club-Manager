@@ -409,7 +409,7 @@ def audit_page(
     date_to: str | None = None,
     p: int = Query(1, ge=1),
 ) -> Response:
-    svc = AuditQueryService(db, actor)
+    svc = AuditQueryService(db, actor, page.t.gettext)
     f = AuditFilter(
         entity_type=entity_type or None,
         entity_id=entity_id or None,

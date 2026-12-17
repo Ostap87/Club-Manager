@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import clock, timezones
+from app.core.audit.privacy import AuditEntry, Gettext, default_gettext, visible_entry
 from app.core.audit.service import record
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import AuthService, normalize_username
@@ -450,13 +451,16 @@ class AuditFilter:
 class AuditQueryService:
     PAGE_SIZE = 50
 
-    def __init__(self, db: Session, actor: Actor) -> None:
+    def __init__(self, db: Session, actor: Actor, gettext: Gettext | None = None) -> None:
         if not actor.is_admin:
             raise PermissionDenied("admin.audit")
         self.db = db
         self.club_id = actor.club_id
+        self.gettext = gettext or default_gettext()
 
-    def query(self, f: AuditFilter, page: int = 1) -> tuple[list[AuditLog], int]:
+    def query(self, f: AuditFilter, page: int = 1) -> tuple[list[AuditEntry], int]:
+        """One page of entries, newest first, with the private fields masked (also in
+        old rows that still hold their values; see ``app/core/audit/privacy.py``)."""
         stmt = select(AuditLog).where(
             (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None)
         )
@@ -478,7 +482,7 @@ class AuditQueryService:
             .limit(self.PAGE_SIZE)
             .offset((max(page, 1) - 1) * self.PAGE_SIZE)
         ).all()
-        return list(rows), total
+        return [visible_entry(r, self.gettext) for r in rows], total
 
     def _day_start(self, day: date) -> datetime:
         """The moment the day begins in the club. The dates of the filter are the club's

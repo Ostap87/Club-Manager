@@ -11,6 +11,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import or_, select
 
+from app.core.audit.privacy import AuditEntry, visible_entry
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
@@ -243,7 +244,7 @@ def _weight_summary(weights: Sequence[Any], t: Translator) -> BlockSummary:
     return BlockSummary(text)
 
 
-def _changes_summary(history: Sequence[AuditLog], page: Any) -> BlockSummary:
+def _changes_summary(history: Sequence[AuditEntry], page: Any) -> BlockSummary:
     if not history:
         return BlockSummary(page.t.gettext("athletes.profile.no_history"))
     return BlockSummary(
@@ -264,7 +265,7 @@ def _pending_fields(pending: Sequence[ChangeRequest]) -> set[str]:
 _PARENT_HIDDEN = frozenset({"id", "athlete_id", "club_id", "position"})
 
 
-def _history(rows: list[AuditLog], a: Athlete, t: Translator) -> list[dict[str, Any]]:
+def _history(rows: list[AuditEntry], a: Athlete, t: Translator) -> list[dict[str, Any]]:
     """The profile's history entries: the athlete's own and their parent entries' ones,
     the latter labelled with the entry's number and without the technical columns."""
     numbers = {p.id: p.position + 1 for p in a.parent_rows}
@@ -301,8 +302,9 @@ def athlete_profile(
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
     history: list[dict[str, Any]] = []
     if ctx.actor.is_admin:
-        rows = list(
-            db.scalars(
+        rows = [
+            visible_entry(row, page.t.gettext)
+            for row in db.scalars(
                 select(AuditLog)
                 .where(
                     AuditLog.club_id == ctx.club_id,
@@ -315,7 +317,7 @@ def athlete_profile(
                 .order_by(AuditLog.created_at.desc())
                 .limit(15)
             )
-        )
+        ]
         history = _history(rows, a, page.t)
     by_tab = _sections_by_tab(_sections(db, ctx, perms, a, page.t))
     progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)

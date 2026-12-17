@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.audit.privacy import default_gettext, visible_entry
 from app.core.backup import current_health, mirror
 from app.core.context import ClubContext
 from app.core.db import Base
@@ -24,7 +25,9 @@ def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
         .order_by(AuditLog.created_at.desc())
         .limit(8)
     ).all()
-    return {"rows": rows}
+    # Plain views: the private fields of medical details and notes are never shown.
+    gettext = default_gettext()
+    return {"rows": [visible_entry(r, gettext) for r in rows]}
 
 
 def team(db: Session, ctx: ClubContext) -> dict[str, Any]:
