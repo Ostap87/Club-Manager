@@ -1121,6 +1121,7 @@ class AthleteService:
             row.deleted_at = utcnow()
             row.verified_at = None
             row.verified_by = None
+        a.parent_rows.sort(key=lambda p: p.position)
 
     def _assign(self, a: Athlete, values: Mapping[str, Any]) -> None:
         for f, v in values.items():

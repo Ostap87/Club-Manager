@@ -289,3 +289,16 @@ def test_parent_change_resets_verification(
     ).all()
     marks = [r for r in rows if r.changes and "verified_at" in r.changes]
     assert len(marks) >= 4
+
+
+def test_reordered_parents_keep_their_marks_in_the_new_order(admin_client: TestClient) -> None:
+    mother = {"name": "Олена", "relation": "mother", "phone": "067 123 45 00"}
+    minor = admin_client.post(
+        "/api/v1/athletes", json={**MINOR, **EMERGENCY, "parents": [PARENT, mother]}
+    ).json()
+    admin_client.post(_verify_url(minor["id"], minor["parents"][0]["id"]))
+    r = admin_client.patch(f"/api/v1/athletes/{minor['id']}", json={"parents": [mother, PARENT]})
+    assert r.status_code == 200, r.text
+    got = [(p["name"], p["verified_at"] is not None) for p in r.json()["parents"]]
+    assert got == [("Олена", False), ("Петро Коваль", True)]
+
