@@ -45,6 +45,7 @@ def test_the_days_trainings_open_their_sheets(admin_client: TestClient, seed: Se
     assert "data-trainings" not in sheet.text  # the sheet is chosen: no list above it
     assert 'data-fold-narrow="1"' in sheet.text and "data-pick-summary" in sheet.text
     assert "data-save-bar" in sheet.text and "Вечірня" in sheet.text
+    assert sheet.text.count("data-sheet-count") == 1  # the save bar counts, not twice
 
     # Once marked, the shortcut says how many came.
     marks = {f"mark.{a}": "present", f"mark.{b}": "absent"}
@@ -123,6 +124,7 @@ def test_a_coach_gets_the_trainings_the_coach_may_see(
     sheet = coach_client.get(f"/attendance?club={south}").text
     assert "data-save-bar" not in sheet and '<span class="badge"' in sheet
     assert '<span class="badge max-sm:hidden"' not in sheet
+    assert sheet.count("data-sheet-count") == 1  # without the save bar the head counts
     # The schedule hidden from the coach hides its shortcuts too.
     assert set_level(admin_client, seed, "attendance", "write") == 204
     ui_set(admin_client, "nav:/schedule", False, seed.coach.id)

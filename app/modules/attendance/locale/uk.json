@@ -184,5 +184,6 @@
   "attendance.scan.notice": "Зверніться до тренера",
   "attendance.scan.failed": "Немає зв'язку із сервером. Спробуйте ще раз.",
   "attendance.scan.retry": "Код не встигли прочитати. Відскануйте ще раз.",
-  "attendance.scan.gone": "Цей пристрій вимкнено. Зверніться до адміністратора."
+  "attendance.scan.gone": "Цей пристрій вимкнено. Зверніться до адміністратора.",
+  "attendance.sessions.reset": "Скинути фільтри"
 }
