@@ -2,7 +2,9 @@
 server) connected by a user of the club. Messages are synced in the background, read in
 a three-pane page (HTML sanitized and shown in a sandboxed frame), answered and sent
 through a queue. A mailbox is private to its owner until shared with chosen users
-(read or write). Messages are linked to athletes and helpers by address."""
+(read or write). Messages are linked to athletes and helpers by address. The program
+keeps its copies of the letters for the club's mail retention (90 days by default) and
+never deletes anything on the mail server."""
 
 from pathlib import Path
 
@@ -10,10 +12,12 @@ from fastapi import APIRouter
 
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.mail.fake import install_demo_if_enabled
 from app.modules.mail.jobs import JOBS
+from app.modules.mail.options import OPTIONS
 from app.modules.mail.router import (
     api,
     install_template_globals,
@@ -70,6 +74,7 @@ module = ModuleSpec(
     on_startup=_startup,
     extensions={
         JOB_EXTENSION_POINT: JOBS,
+        CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         PROFILE_SECTION: [
             ProfileSection(
                 key="mail",
