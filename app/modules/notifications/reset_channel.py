@@ -26,9 +26,12 @@ TEST_TELEGRAM_OUTBOX: deque[tuple[str, str]] = deque(maxlen=50)
 
 
 def _chat(session: Session, user_id: str) -> str | None:
-    return session.scalar(
+    """The account's personal chat. Only a private chat has a positive id: a group or a
+    channel (negative id) never gets a reset link, whatever was stored."""
+    chat = session.scalar(
         select(NotificationPref.telegram_chat_id).where(NotificationPref.user_id == user_id)
     )
+    return chat if chat and chat.isdigit() and int(chat) > 0 else None
 
 
 class TelegramResetChannel:

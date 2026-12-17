@@ -180,7 +180,7 @@ def test_link_works_once(app: FastAPI, admin_client: TestClient, db: Session, se
     rows = list(db.scalars(select(PasswordReset).where(PasswordReset.user_id == seed.coach.id)))
     assert len(rows) == 1 and rows[0].token_hash != token and rows[0].used_at is not None
     actions = set(db.scalars(select(AuditLog.action).where(AuditLog.entity_id == seed.coach.id)))
-    assert {"password_reset_requested", "password_reset_by_email"} <= actions
+    assert {"password_reset_requested", "password_reset_by_link"} <= actions
 
 
 def test_expired_link_and_newer_request(

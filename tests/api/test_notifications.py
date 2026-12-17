@@ -674,7 +674,10 @@ def test_telegram_link_by_code_and_unlink(
     bot = FakeBot()
     bot.updates = [
         {"update_id": 10, "message": {"chat": {"id": 555}, "text": "/start WRONG"}},
-        {"update_id": 11, "message": {"chat": {"id": 777}, "text": f"/start {code}"}},
+        {
+            "update_id": 11,
+            "message": {"chat": {"id": 777, "type": "private"}, "text": f"/start {code}"},
+        },
         {"update_id": 12, "message": {"chat": {"id": -100}, "text": "/chatid@scm_bot"}},
     ]
     s = _live(telegram_bot_token="123:SECRET")
@@ -700,11 +703,40 @@ def test_telegram_link_by_code_and_unlink(
 def test_expired_link_code_is_rejected(coach_client: TestClient, seed: Seed, db: Session) -> None:
     code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
     bot = FakeBot()
-    bot.updates = [{"update_id": 1, "message": {"chat": {"id": 9}, "text": f"/start {code}"}}]
+    bot.updates = [
+        {
+            "update_id": 1,
+            "message": {"chat": {"id": 9, "type": "private"}, "text": f"/start {code}"},
+        }
+    ]
     later = utcnow() + timedelta(minutes=16)
     assert (
         delivery.telegram_poll(db, _live(telegram_bot_token="1:x"), bot.channel(), now=later) == 0
     )
+
+
+def test_link_code_works_only_in_a_private_chat(
+    coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """A group would get the person's messages and reset links; the code it saw dies."""
+    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    bot = FakeBot()
+    group = {"id": -100777, "type": "supergroup", "title": "Club"}
+    bot.updates = [{"update_id": 1, "message": {"chat": group, "text": f"/start@scm_bot {code}"}}]
+    s = _live(telegram_bot_token="1:x")
+    assert delivery.telegram_poll(db, s, bot.channel()) == 0
+    assert "особистому" in bot.sent()[-1]["text"]
+    pref = db.scalars(
+        select(NotificationPref).where(NotificationPref.user_id == seed.coach.id)
+    ).one()
+    db.refresh(pref)
+    assert pref.telegram_chat_id is None and pref.link_code is None
+    # The code seen by the group does not work in a private chat either.
+    private = {"id": 4242, "type": "private"}
+    bot.updates = [{"update_id": 2, "message": {"chat": private, "text": f"/start {code}"}}]
+    assert delivery.telegram_poll(db, s, bot.channel()) == 0
+    db.refresh(pref)
+    assert pref.telegram_chat_id is None
 
 
 # ---- admin pages, destinations, events, module toggle -------------------------------------

@@ -16,13 +16,16 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.reset_channels import RESET_CHANNEL_EXTENSION_POINT
 from app.core.config import Settings
-from app.core.models import PasswordReset, Role, User
+from app.core.models import AuditLog, PasswordReset, Role, User
 from app.core.modules.registry import registry
+from app.modules.notifications import delivery
 from app.modules.notifications.channels import TelegramChannel
 from app.modules.notifications.models import NotificationPref
 from app.modules.notifications.outgoing import TEST_OUTBOX
 from app.modules.notifications.reset_channel import TEST_TELEGRAM_OUTBOX
 from app.modules.notifications.settings import get_notify_settings
+from tests.api.conftest_b import disable_module
+from tests.api.test_notifications import FakeBot, _live
 from tests.api.test_password_reset import (
     NEW_PASSWORD,
     PUBLIC,
@@ -33,7 +36,7 @@ from tests.api.test_password_reset import (
     _reset,
     _set_email,
 )
-from tests.conftest import COACH_PASSWORD, Seed, add_user, make_settings
+from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, make_settings
 
 CHAT = "424242"
 
@@ -253,3 +256,125 @@ def test_new_admin_needs_an_address_coach_does_not(admin_client: TestClient, db:
     emails = dict(db.execute(select(User.username, User.email)).all())
     assert emails["boss2"] == "boss2@club.example" and emails["coach2"] is None
     assert "boss3" not in emails
+
+
+def test_promoting_to_admin_needs_an_address(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    url = f"/api/v1/admin/users/{seed.coach.id}"
+    body = {"display_name": "Coach", "role": "admin", "is_active": True}
+    r = admin_client.patch(url, json=body)
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"]["email"] == "admin.users.error.email_required"
+    assert admin_client.patch(url, json={**body, "email": ""}).status_code == 422
+    db.expire_all()
+    assert db.get(User, seed.coach.id).memberships[0].role == Role.COACH.value  # type: ignore[union-attr]
+    r = admin_client.patch(url, json={**body, "email": "coach@example.com"})
+    assert r.status_code == 200, r.text
+
+
+def test_an_admin_address_can_be_replaced_not_removed(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _set_email(db, seed.coach, "coach@example.com")
+    url = f"/api/v1/admin/users/{seed.coach.id}"
+    body = {"display_name": "Coach", "role": "admin", "is_active": True}
+    assert admin_client.patch(url, json=body).status_code == 200  # now an administrator
+    r = admin_client.patch(url, json={**body, "email": ""})
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"]["email"] == "admin.users.error.email_required"
+    r = admin_client.patch(url, json={**body, "email": "new@example.com"})
+    assert r.status_code == 200 and r.json()["email"] == "new@example.com"
+    # A coach's address may still be removed.
+    body["role"] = "coach"
+    assert admin_client.patch(url, json={**body, "email": ""}).status_code == 200
+
+    # The administrator's own address: replaced, not removed (self-service).
+    _set_email(db, seed.admin, "admin@example.com")
+    own = {"current_password": ADMIN_PASSWORD}
+    r = admin_client.put("/api/v1/auth/email", json={**own, "email": ""})
+    assert r.status_code == 400
+    assert r.json()["errors"] == {"email": "auth.email.required_admin"}
+    r = admin_client.put("/api/v1/auth/email", json={**own, "email": "boss@example.com"})
+    assert r.status_code == 200 and r.json() == {"email": "boss@example.com"}
+
+
+# ---- review fixes: group chats, linking notice, confirmation, module off -----------------
+
+
+def test_reset_link_never_goes_to_a_group_chat(app: FastAPI, db: Session, seed: Seed) -> None:
+    _link_chat(db, seed.coach.id, "-100123456")
+    with TestClient(app) as guest:
+        assert _api_forgot(guest, "coach").status_code == 202
+    assert not TEST_TELEGRAM_OUTBOX
+
+
+def test_no_telegram_reset_when_notifications_are_off_for_the_club(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _link_chat(db, seed.coach.id)
+    disable_module(admin_client, "notifications")
+    with TestClient(app) as guest:
+        assert "data-forgot-link" not in guest.get("/login").text
+        assert _api_forgot(guest, "coach").status_code == 404
+    assert not TEST_TELEGRAM_OUTBOX and not TEST_OUTBOX
+
+
+def test_password_changed_notice_goes_to_telegram_too(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _mail_on(admin_client)
+    _set_email(db, seed.coach, "coach@example.com")
+    _link_chat(db, seed.coach.id)
+    with TestClient(app) as guest:
+        assert _api_forgot(guest, "coach").status_code == 202
+        token = _links(TEST_TELEGRAM_OUTBOX[0][1])[0]
+        assert _reset(guest, token).status_code == 303
+    assert len(TEST_OUTBOX) == 2 and len(TEST_TELEGRAM_OUTBOX) == 2
+    chat, text = TEST_TELEGRAM_OUTBOX[1]
+    assert chat == CHAT and "змінено" in text and not _links(text)
+    assert TEST_OUTBOX[1][2] == text  # the same words as the confirmation letter
+    actions = set(db.scalars(select(AuditLog.action).where(AuditLog.entity_id == seed.coach.id)))
+    assert "password_reset_by_link" in actions and "password_reset_by_email" not in actions
+
+
+def test_linking_telegram_is_told_to_the_address(
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    seed: Seed,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
+    _mail_on(admin_client)
+    _set_email(db, seed.coach, "coach@example.com")
+    db.expire_all()  # the poll reads the account through this session
+    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    bot = FakeBot()
+    chat = {"id": int(CHAT), "type": "private"}
+    bot.updates = [{"update_id": 1, "message": {"chat": chat, "text": f"/start {code}"}}]
+    assert delivery.telegram_poll(db, _live(telegram_bot_token="1:x"), bot.channel()) == 1
+    assert len(TEST_OUTBOX) == 1
+    to, subject, body = TEST_OUTBOX[0]
+    assert to == "coach@example.com" and "Telegram" in subject
+    assert "«coach»" in body and CHAT not in body  # the chat id never leaves the module
+
+
+def test_linking_without_an_address_sends_no_letter(
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
+    _mail_on(admin_client)
+    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    bot = FakeBot()
+    chat = {"id": int(CHAT), "type": "private"}
+    bot.updates = [{"update_id": 1, "message": {"chat": chat, "text": f"/start {code}"}}]
+    assert delivery.telegram_poll(db, _live(telegram_bot_token="1:x"), bot.channel()) == 1
+    assert not TEST_OUTBOX

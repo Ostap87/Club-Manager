@@ -802,6 +802,14 @@ def _handle_update(upd: TelegramUpdate) -> None:
     if pref is None:
         return  # maybe another module's code; the poll loop answers if nobody took it
     upd.handled = True
+    if upd.chat.get("type") != "private":
+        # A personal chat only: in a group everybody would get the person's messages
+        # and password reset links. The code was seen by the group: it stops working.
+        pref.link_code = None
+        pref.link_code_expires_at = None
+        session.commit()
+        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.private_only"))
+        return
     expires = _aware(pref.link_code_expires_at)
     if expires is None or expires < upd.now:
         upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
@@ -815,6 +823,25 @@ def _handle_update(upd: TelegramUpdate) -> None:
     session.commit()
     upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.linked"))
     upd.notes["notifications_linked"] = 1
+    _tell_linked(session, pref.user_id, t.gettext("notifications.reset.channel.telegram"))
+
+
+def _tell_linked(session: Session, user_id: str, channel: str) -> None:
+    """A letter to the account's address: a reset link now also goes to this chat, so a
+    stolen session must not add the chat silently."""
+    from app.core.auth.reset import channel_linked_letter, deliver
+    from app.core.config import get_settings
+
+    user = session.get(User, user_id)
+    if user is None:
+        return
+    settings = get_settings()
+    try:
+        letter = channel_linked_letter(session, settings, user, channel)
+        if letter is not None:
+            deliver(session, settings, [letter])
+    except Exception:  # the link is made; a mail problem must not stop the poll loop
+        log.exception("Telegram link notice failed")
 
 
 STOPPED_NOTE = "notifications_stopped"

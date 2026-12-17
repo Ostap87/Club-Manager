@@ -99,9 +99,11 @@ offers a second copy of the backups on another disk:
 - If the cloud module is on, a third card offers Google Drive ([cloud.md](cloud.md)).
 
 **Command line instead of the wizard.** `python -m app.cli create-admin` asks for the
-username, display name and password (and, when there is no club yet, its name); the
+username, display name, e-mail and password (and, when there is no club yet, its name); the
 first account it creates is the super-admin. With `--username`, `--display-name`,
-`--club-name` and `--password-stdin` it runs without questions. Once that account
+`--club-name`, `--email` and `--password-stdin` it runs without questions. The e-mail is
+where password reset links go, so it is required; `--no-email` skips it (tests and demos
+only: such an account cannot recover its password). Once that account
 exists the wizard is gone. The command does not delete `data/setup-code`: delete the
 file yourself. It does not ask about the second copy either: open `/setup/storage`
 after signing in.
@@ -208,7 +210,8 @@ non-interactively (for scripts), reading the password from stdin:
 
 ```bash
 docker compose exec -T app python -m app.cli create-admin \
-  --username admin --display-name "Admin" --club-name "My Club" --password-stdin < password.txt
+  --username admin --display-name "Admin" --club-name "My Club" \
+  --email admin@example.com --password-stdin < password.txt
 ```
 
 **Updating:**

@@ -44,6 +44,8 @@ class UserAdminService:
         self.actor = actor
         self.club_id: str = actor.club_id
         self.settings = settings
+        # Accounts whose address set_email(commit=False) removed: update() decides.
+        self._emails_removed: set[str] = set()
 
     def list(self, *, include_deleted: bool = False) -> list[UserRow]:
         stmt = (
@@ -154,6 +156,12 @@ class UserAdminService:
             errors = self._validate(None, display_name, Role.COACH.value)
         else:
             errors = self._validate(None, display_name, role)
+        stays_admin = role == Role.ADMIN.value or row.user.is_superadmin
+        email_removed = row.user.id in self._emails_removed
+        if stays_admin and not row.user.email and (row.role != Role.ADMIN or email_removed):
+            # A new administrator needs an address, and an administrator's address is
+            # replaced, not removed (an older administrator without one keeps the hint).
+            errors["email"] = "admin.users.error.email_required"
         if errors:
             raise ValidationFailed(errors)
         demoting = row.role == Role.ADMIN and role != Role.ADMIN.value
@@ -204,7 +212,8 @@ class UserAdminService:
     def set_email(self, user_id: str, raw: str | None, *, commit: bool = True) -> str | None:
         """Set the account's e-mail address. Returns the previous address when it changed
         (the caller tells it), otherwise None. A super-admin's address is changed only by
-        a super-admin: the address is where a password reset link goes. With
+        a super-admin: the address is where a password reset link goes. An administrator's
+        or a super-admin's address can be replaced, not removed. With
         ``commit=False`` the change waits for the caller's commit (the user form checks
         the address before it saves anything else)."""
         from app.core.auth.email import InvalidEmail, normalize_email
@@ -218,8 +227,14 @@ class UserAdminService:
             return None
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        if email is None and commit and (row.role == Role.ADMIN or row.user.is_superadmin):
+            # The address is the minimum way an administrator gets a reset link back.
+            # With commit=False, update() checks it against the role after the change.
+            raise ValidationFailed({"email": "admin.users.error.email_required"})
         old = row.user.email
         row.user.email = email
+        if email is None:
+            self._emails_removed.add(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if commit:
             self.db.commit()

@@ -1,4 +1,4 @@
-"""Password reset by e-mail.
+"""Password reset by a link sent by e-mail and through other channels (Telegram).
 
 A person who forgot the password asks for a link with the login name or the account's
 e-mail address. The answer never says whether an account matched (no enumeration). Each
@@ -286,18 +286,19 @@ class PasswordResetService:
 
     def complete(
         self, token: str, new: str, confirm: str, ip: str
-    ) -> tuple[list[str], OutgoingMail | None]:
-        """Set the new password. Returns (error keys, confirmation letter). The error
-        ``auth.reset.invalid`` means the link no longer works."""
+    ) -> tuple[list[str], list[OutgoingMail | OutgoingNotice]]:
+        """Set the new password. Returns (error keys, confirmations): a letter to the
+        account's address and a notice through every other channel that reaches it. The
+        error ``auth.reset.invalid`` means the link no longer works."""
         found = self.lookup(token)
         if found is None:
-            return ["auth.reset.invalid"], None
+            return ["auth.reset.invalid"], []
         row, user = found
         if new != confirm:
-            return ["auth.password.mismatch"], None
+            return ["auth.password.mismatch"], []
         errors = AuthService(self.db, self.settings).check_policy(new, user.username)
         if errors:
-            return errors, None
+            return errors, []
         now = utcnow()
         claimed = self.db.execute(
             update(PasswordReset)
@@ -311,7 +312,7 @@ class PasswordResetService:
         )
         if claimed.rowcount != 1:  # type: ignore[attr-defined]
             self.db.rollback()
-            return ["auth.reset.invalid"], None
+            return ["auth.reset.invalid"], []
         club_id = self._mail_club(user) or self._clubs(user)[0]
         with acting_as(Actor(user.id, user.display_name, club_id, None, ip=ip)):
             user.password_hash = hash_password(new)
@@ -320,31 +321,32 @@ class PasswordResetService:
             auth.revoke_all(user.id)
             auth.cancel_resets(user.id)
             auth.clear_lockout(user.username)
-            record(self.db, "password_reset_by_email", "user", user.id, club_id=club_id)
+            record(self.db, "password_reset_by_link", "user", user.id, club_id=club_id)
             self.db.commit()
-        letter = None
+        t = self.t
+        club = self._club_name(club_id)
+        text = "\n".join(
+            [
+                t.gettext("auth.reset.mail.greeting"),
+                "",
+                t.gettext(
+                    "auth.reset.done_mail.body",
+                    club=club,
+                    username=user.username,
+                    at=self._local_time(now, club_id),
+                    ip=self._shown_ip(ip),
+                ),
+                "",
+                t.gettext("auth.reset.done_mail.not_you"),
+            ]
+        )
+        out: list[OutgoingMail | OutgoingNotice] = []
         if user.email:
-            t = self.t
-            club = self._club_name(club_id)
-            text = "\n".join(
-                [
-                    t.gettext("auth.reset.mail.greeting"),
-                    "",
-                    t.gettext(
-                        "auth.reset.done_mail.body",
-                        club=club,
-                        username=user.username,
-                        at=self._local_time(now, club_id),
-                        ip=self._shown_ip(ip),
-                    ),
-                    "",
-                    t.gettext("auth.reset.done_mail.not_you"),
-                ]
-            )
-            letter = OutgoingMail(
-                club_id, user.email, t.gettext("auth.reset.done_mail.subject", club=club), text
-            )
-        return [], letter
+            subject = t.gettext("auth.reset.done_mail.subject", club=club)
+            out.append(OutgoingMail(club_id, user.email, subject, text))
+        for key, (channel_club, _channel) in self.other_channels(user).items():
+            out.append(OutgoingNotice(channel_club, user.id, key, text))
+        return [], out
 
 
 def email_changed_letter(
@@ -369,6 +371,40 @@ def email_changed_letter(
     return OutgoingMail(club_id, old, t.gettext("auth.email.changed_mail.subject", club=name), text)
 
 
+def channel_linked_letter(
+    db: Session, settings: Settings, user: User, channel: str
+) -> OutgoingMail | None:
+    """Told to the account's address when a module links another way to reach the
+    account (``channel`` is its translated name, e.g. "Telegram"): reset links go there
+    too from now on, so a stolen session must not add one silently. None when the
+    account has no address or no club of the account can send mail."""
+    if not user.email:
+        return None
+    svc = PasswordResetService(db, settings)
+    mail_club = svc._mail_club(user)
+    if mail_club is None:
+        return None
+    t = svc.t
+    name = svc._club_name(mail_club)
+    text = "\n".join(
+        [
+            t.gettext("auth.reset.mail.greeting"),
+            "",
+            t.gettext(
+                "auth.channel_linked_mail.body",
+                club=name,
+                username=user.username,
+                channel=channel,
+                at=svc._local_time(utcnow(), mail_club),
+            ),
+            "",
+            t.gettext("auth.channel_linked_mail.not_you", channel=channel),
+        ]
+    )
+    subject = t.gettext("auth.channel_linked_mail.subject", club=name, channel=channel)
+    return OutgoingMail(mail_club, user.email, subject, text)
+
+
 def _send_notice(session: Session, settings: Settings, notice: OutgoingNotice) -> None:
     channel = channel_by_key(session, settings, notice.club_id, notice.channel)
     if channel is None:
@@ -382,6 +418,28 @@ def _send_notice(session: Session, settings: Settings, notice: OutgoingNotice) -
         log.warning("Password reset notice could not be sent (%s)", notice.channel)
 
 
+def deliver(
+    session: Session, settings: Settings, letters: list[OutgoingMail | OutgoingNotice]
+) -> None:
+    """Send prepared letters and notices now, in the caller's session. Never raises."""
+    for letter in letters:
+        if isinstance(letter, OutgoingNotice):
+            _send_notice(session, settings, letter)
+            continue
+        mailer = mailer_for(session, settings, letter.club_id)
+        if mailer is None:
+            continue
+        try:
+            ok = mailer.send(
+                session, settings, letter.club_id, letter.to, letter.subject, letter.text
+            )
+        except Exception:  # never let a mail problem surface to the person
+            log.exception("Password reset mail failed")
+            ok = False
+        if not ok:
+            log.warning("Password reset mail could not be sent")
+
+
 def send_letters(letters: list[OutgoingMail | OutgoingNotice], settings: Settings) -> None:
     """Send prepared letters and notices with a session of their own (runs after the
     response)."""
@@ -390,22 +448,7 @@ def send_letters(letters: list[OutgoingMail | OutgoingNotice], settings: Setting
     from app.core.db import get_db
 
     with get_db().session() as session:
-        for letter in letters:
-            if isinstance(letter, OutgoingNotice):
-                _send_notice(session, settings, letter)
-                continue
-            mailer = mailer_for(session, settings, letter.club_id)
-            if mailer is None:
-                continue
-            try:
-                ok = mailer.send(
-                    session, settings, letter.club_id, letter.to, letter.subject, letter.text
-                )
-            except Exception:  # never let a mail problem surface to the person
-                log.exception("Password reset mail failed")
-                ok = False
-            if not ok:
-                log.warning("Password reset mail could not be sent")
+        deliver(session, settings, letters)
 
 
 __all__ = [
@@ -413,6 +456,8 @@ __all__ = [
     "OutgoingMail",
     "OutgoingNotice",
     "PasswordResetService",
+    "channel_linked_letter",
+    "deliver",
     "email_changed_letter",
     "send_letters",
 ]

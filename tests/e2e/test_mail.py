@@ -66,6 +66,7 @@ def mail_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "--club-name",
         "Mail Club",
         "--password-stdin",
+        "--no-email",
         stdin=f"{PASSWORD}\n".encode(),
     )
     port = _free_port()

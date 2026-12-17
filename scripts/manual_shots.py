@@ -258,6 +258,7 @@ def demo_server(count: int) -> Iterator[tuple[str, Path]]:
             "--club-name",
             CLUB,
             "--password-stdin",
+            "--no-email",
             stdin=f"{PASSWORD}\n".encode(),
         )
         cli("seed-demo", "--count", str(count))
