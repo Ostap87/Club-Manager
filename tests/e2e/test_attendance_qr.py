@@ -31,14 +31,18 @@ def test_scanner_types_the_code_and_the_device_answers(
     if now.hour == 23 and now.minute >= 50:
         pytest.skip("a training cannot run over midnight")
     start = max(now - timedelta(minutes=20), now.replace(hour=0, minute=0))
-    made = page.request.post(
-        "/admin/member-clubs",
-        form={"name": "Вхідний", "color": "blue", "sort_order": "1", "csrf_token": token},
-        max_redirects=0,
-    )
-    assert made.status in (200, 303), made.status
+    # The e2e tests share one server: a member club another test made is good enough,
+    # and the lists and filters the later tests look at stay as they were.
     clubs = page.request.get("/api/v1/member-clubs").json()
-    club_id = next(c["id"] for c in clubs if c["name"] == "Вхідний")
+    if not clubs:
+        made = page.request.post(
+            "/admin/member-clubs",
+            form={"name": "Вхідний", "color": "blue", "sort_order": "1", "csrf_token": token},
+            max_redirects=0,
+        )
+        assert made.status in (200, 303), made.status
+        clubs = page.request.get("/api/v1/member-clubs").json()
+    club_id = clubs[0]["id"]
     athlete = {
         "last_name": "Сканенко",
         "first_name": "Марко",
@@ -111,3 +115,10 @@ def test_scanner_types_the_code_and_the_device_answers(
     )
     expect(page.locator(f"#m-{athlete_id}")).to_be_checked()
     expect(page.locator("[data-qr-mark]")).to_have_count(1)
+
+    # Leave the shared server as it was found: no device, no extra athlete.
+    headers = {"X-CSRF-Token": token}
+    gone = page.request.delete(f"/api/v1/attendance/devices/{device['id']}", headers=headers)
+    assert gone.status == 204, gone.text()
+    gone = page.request.delete(f"/api/v1/athletes/{athlete_id}", headers=headers)
+    assert gone.status == 204, gone.text()
