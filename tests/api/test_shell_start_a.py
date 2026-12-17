@@ -52,8 +52,9 @@ def test_menu_items_by_role(
         "logout",
     ]
     assert 'href="/admin"' in _menu(admin)
-    # The role under the name comes from the same wording as the rest of the program.
-    assert "data-user-role>Головний адміністратор<" in admin
+    # The role under the name comes from the same wording as the rest of the program;
+    # the super-administrator's role is never shown.
+    assert "data-user-role" not in admin
     coach = coach_client.get("/").text
     assert _items(coach) == ["profile", *every]
     assert "data-user-role>Тренер<" in coach

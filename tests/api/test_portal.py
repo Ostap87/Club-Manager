@@ -180,16 +180,18 @@ def test_cabinet_account_is_named_by_its_link(app: FastAPI, admin_client: TestCl
     parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama_dytyny")
     assert _role_line(athlete.get("/my").text) == "Спортсмен"
     assert _role_line(parent.get("/my").text) == "Батьки спортсмена"
-    # The staff keeps the role names of the core: the main administrator is named so.
-    assert _role_line(admin_client.get("/athletes").text) == "Головний адміністратор"
+    # The staff keeps the role names of the core; the super-administrator has none shown.
+    assert "data-user-role" not in admin_client.get("/athletes").text
 
 
 def _positions(html: str) -> dict[str, str]:
-    """The role under each name on the users page of the administrator, by login."""
-    cards = re.findall(
-        r'data-user-card="([^"]+)".*?data-user-position>([^<]*)</span>', html, flags=re.S
-    )
-    return dict(cards)
+    """The role under each name on the users page of the administrator, by login ("" when
+    none is shown)."""
+    found = {}
+    for login, summary in re.findall(r'data-user-card="([^"]+)"(.*?)</summary>', html, flags=re.S):
+        position = re.search(r"data-user-position>([^<]*)</span>", summary)
+        found[login] = position.group(1) if position else ""
+    return found
 
 
 def test_athlete_who_is_also_a_parent_is_named_by_both_links(
@@ -206,7 +208,7 @@ def test_athlete_who_is_also_a_parent_is_named_by_both_links(
     assert _role_line(both.get("/my").text) == "Спортсмен і батьки спортсмена"
     # The administrator's list names every account as its own sidebar does.
     assert _positions(admin_client.get("/admin/users").text) == {
-        "admin": "Головний адміністратор",
+        "admin": "",
         "coach": "Тренер",
         "sam_i_tato": "Спортсмен і батьки спортсмена",
         "lyshe_mama": "Батьки спортсмена",

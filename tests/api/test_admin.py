@@ -349,7 +349,10 @@ def test_users_are_compact_cards_with_their_position(admin_client: TestClient) -
         and "<table" not in page.split("data-users-list", 1)[1].split("</ul>", 1)[0]
     )
     card = page.split('data-user-card="admin"', 1)[1].split("</details>", 1)[0]
-    assert "Головний адміністратор" in card.split("</summary>", 1)[0]
+    # The owner decided the super-administrator's role is never shown.
+    assert "data-user-position" not in card.split("</summary>", 1)[0]
+    coach = page.split('data-user-card="coach"', 1)[1].split("</summary>", 1)[0]
+    assert "data-user-position>Тренер<" in coach
     assert "Останній вхід" in card and "Відкрити й змінити" in card
 
 

@@ -177,7 +177,7 @@ def test_users_fit_a_phone_screen(page: Page) -> None:
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto("/admin/users")
     card = page.locator(f"[data-user-card={ADMIN_USER}]")
-    expect(card.locator("[data-user-position]")).to_have_text("Головний адміністратор")
+    expect(card.locator("[data-user-position]")).to_have_count(0)
     card.locator("summary").click()
     expect(card.get_by_role("link", name="Відкрити й змінити")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390

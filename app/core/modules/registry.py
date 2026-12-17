@@ -205,10 +205,11 @@ ActorRoleLabel = Callable[[Session, "Actor"], str | None]
 
 
 def actor_role_label(session: Session, actor: Actor) -> str:
-    """The locale key naming the actor's role: the main administrator; else the first key
-    a module contributes through ``core.actor_role_label``; else ``role.<value>``."""
+    """The locale key naming the actor's role: none for the super-administrator (the owner
+    decided it is never shown); else the first key a module contributes through
+    ``core.actor_role_label``; else ``role.<value>``."""
     if actor.is_superadmin:
-        return "admin.users.superadmin"
+        return ""
     for _module, label in registry.extensions(ACTOR_ROLE_LABEL_EXTENSION_POINT):
         key = label(session, actor)
         if key:

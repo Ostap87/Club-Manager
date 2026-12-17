@@ -37,7 +37,7 @@
     {{ _avatar(name) }}
     <span class="hidden min-w-0 text-left lg:block">
       <span class="block max-w-40 truncate text-sm font-medium leading-tight">{{ name }}</span>
-      <span class="block max-w-40 truncate text-xs text-ink-500 dark:text-ink-400" data-user-role>{{ role }}</span>
+      {% if role %}<span class="block max-w-40 truncate text-xs text-ink-500 dark:text-ink-400" data-user-role>{{ role }}</span>{% endif %}
     </span>
     <span class="user-chevron hidden lg:inline-flex">{{ icon("chevron-down", "size-4") }}</span>
   </button>
@@ -46,7 +46,7 @@
       {{ _avatar(name, "size-10") }}
       <span class="min-w-0">
         <span class="block truncate text-sm font-medium">{{ name }}</span>
-        <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ role }}</span>
+        {% if role %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ role }}</span>{% endif %}
       </span>
     </div>
     {% for item in links %}
