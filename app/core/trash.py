@@ -18,7 +18,22 @@ says how it goes. Three ways lead to the same ``purge`` of a kind:
   (``core.trash_purge``, ``core.trash_days``: 90 days unless the club chose 30-365),
   the records deleted that many days ago, by the club's clock. Seven days before, the
   club's administrators are told once (``TrashPurgeSoon``, and a letter through
-  ``app.core.mailer`` when the club has mail).
+  ``app.core.mailer`` when the club has mail; a letter that could not be sent is made
+  up for by the next one).
+
+Nothing goes unannounced. The first time the job sees a club, and every time it finds
+that the club changed the option (switched it on again, or chose other days), it holds
+its hand for ``NOTICE_DAYS`` days (``TrashService.hold_until``; the mark is an audit
+entry): the backlog that would have gone at once is announced that day and goes when
+the hold ends, so the administrators have the same seven days as for any other record.
+A day the job did not run loses no notice either: the next notice counts everything
+that goes within seven days and was not announced yet. After more than a week without
+the job, records whose day came meanwhile were never announced: the job holds its hand
+again (a new mark for the same choice) and announces them first.
+
+The page says that a record is removed automatically only when that is true: the
+club's option is on, the kind has a purge and the job is known to the scheduler
+(``job_scheduled``).
 
 Files leave the disk after the commit only (``delete_after_commit`` in the module's
 purge); backups made earlier are not touched and still hold the record.
@@ -44,7 +59,7 @@ from app.core.db import BusinessModel, savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import get_translator
-from app.core.jobs import ScheduledJob, session_job
+from app.core.jobs import ScheduledJob, find_job, session_job
 from app.core.mailer import mailer_for
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -62,10 +77,18 @@ PAGE = "/admin/trash"
 
 # The administrators are told this many days before records go for good.
 NOTICE_DAYS = 7
-# Who the audit log names for what the daily job removed.
-AUTO_ACTOR_NAME = "automatic removal"
+# Who the audit log names for what the daily job removed: the page "Хто що змінив"
+# prints the name as it is, so it is a text of the interface (a locale key).
+AUTO_ACTOR_KEY = "trash.auto.actor"
+JOB_ID = "core.trash_retention"
 AUDIT_ENTITY = "trash"
 AUDIT_NOTICE = "notice"
+# The mark of a hold: its ``entity_id`` is the day the hold began, its ``changes`` say
+# for which choice of the club ({"days": [None, 90]}; None: switched off).
+AUDIT_HOLD = "retention"
+# A notice is said in two ways, each with its own mark of the day.
+NOTICE_EVENT = "event"
+NOTICE_MAIL = "mail"
 SOURCE_AUTO = "automatic"
 SOURCE_ALL = "manual, all"
 
@@ -116,7 +139,8 @@ class TrashItem:
     # The kind has a purge: the record can be removed for good, by hand and by the job.
     purgeable: bool = False
     # The day the job removes it (the club's calendar) and the days until then; None
-    # when it is not removed automatically (the option is off, or the kind has no purge).
+    # when it is not removed automatically (the option is off, the kind has no purge, or
+    # the scheduler does not have the job).
     purge_on: date | None = None
     days_left: int | None = None
     # What goes with the record when it is purged, in words (when a translator was given).
@@ -145,9 +169,10 @@ class PurgeReport:
 
 @dataclass(frozen=True, kw_only=True)
 class TrashPurgeSoon(DomainEvent):
-    """``count`` deleted records of the club go for good on ``purge_on``, in ``days``
-    days. Published once a day at most; a module that tells people (notifications)
-    subscribes and tells the club's administrators, linking to ``PAGE``."""
+    """``count`` deleted records of the club go for good by ``purge_on``, within
+    ``days`` days (on a usual day: exactly then). Published once a day at most and each
+    record is counted once; a module that tells people (notifications) subscribes and
+    tells the club's administrators, linking to ``PAGE``."""
 
     count: int
     days: int
@@ -183,6 +208,18 @@ def retention(session: Session, club_id: str) -> Retention:
     return Retention(bool(options.get(TRASH_PURGE)), int(options.get(TRASH_DAYS)))
 
 
+def job_scheduled() -> bool:
+    """Does the scheduler know the daily job? Without it nothing is removed
+    automatically, whatever the club's option says, and the page must not promise it."""
+    return find_job(registry, JOB_ID) is not None
+
+
+def auto_actor_name(settings: Settings | None = None) -> str:
+    """The name the audit log shows for the daily job, in the installation's language."""
+    settings = settings or get_settings()
+    return get_translator(settings.default_locale).gettext(AUTO_ACTOR_KEY)
+
+
 def _utc(moment: datetime) -> datetime:
     """A stored moment: SQLite gives it back without its (UTC) offset."""
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
@@ -214,12 +251,80 @@ class TrashService:
         self.session = session
         self.ctx = ctx
         self._retention: Retention | None = None
+        self._automatic: bool | None = None
+        self._hold: date | None = None
 
     @property
     def retention(self) -> Retention:
         if self._retention is None:
             self._retention = retention(self.session, self.ctx.club_id)
         return self._retention
+
+    @property
+    def automatic(self) -> bool:
+        """Are deleted records of this club removed by the daily job at all? The option
+        is on, the scheduler has the job and some kind of the club can be purged."""
+        if self._automatic is None:
+            self._automatic = (
+                self.retention.enabled
+                and any(k.purge is not None for k in self.kinds())
+                and job_scheduled()
+            )
+        return self._automatic
+
+    def hold_until(
+        self, today: date | None = None, *, start: bool = False, renew: bool = False
+    ) -> date:
+        """The first day the job removes anything for this club. The job holds its hand
+        for ``NOTICE_DAYS`` days from the day it first sees the club's present choice
+        (its first run ever, the option switched on again, other days chosen), so that
+        whatever that choice makes due at once is announced first.
+
+        ``start`` (the job only): write the mark when the choice is new. Without it a
+        choice the job has not seen yet counts from today: the earliest it can be.
+        ``renew`` (with ``start``): begin a new hold today for the same choice (the job
+        found records whose day came while nobody was told about them)."""
+        if self._hold is not None and not start:
+            return self._hold
+        today = today or self.ctx.today()
+        keep = self.retention
+        state = keep.days if keep.enabled else None
+        mark = self.session.execute(
+            select(AuditLog.entity_id, AuditLog.changes)
+            .where(
+                AuditLog.club_id == self.ctx.club_id,
+                AuditLog.action == AUDIT_HOLD,
+                AuditLog.entity_type == AUDIT_ENTITY,
+            )
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+            .limit(1)
+        ).first()
+        began = None
+        if (
+            not (start and renew)
+            and mark is not None
+            and (mark.changes or {}).get("days", [None, None])[1] == state
+        ):
+            try:
+                began = date.fromisoformat(mark.entity_id or "")
+            except ValueError:
+                began = None
+        if began is None:
+            began = today
+            if start:
+                before = (mark.changes or {}).get("days", [None, None])[1] if mark else None
+                record(
+                    self.session,
+                    AUDIT_HOLD,
+                    AUDIT_ENTITY,
+                    today.isoformat(),
+                    summary=f"days={state if state is not None else 'off'}"
+                    + (", missed notices" if renew else ""),
+                    changes={"days": [before, state]},
+                    club_id=self.ctx.club_id,
+                )
+        self._hold = began + timedelta(days=NOTICE_DAYS)
+        return self._hold
 
     def kinds(self) -> list[TrashKind]:
         """Kinds of the modules that are switched on for the administrator."""
@@ -293,11 +398,19 @@ class TrashService:
         item = self._item(kind, row, None)
         try:
             self._purge(kind, row)
+        except (PermissionDenied, NotFound):
+            raise
         except ValidationFailed as e:
             raise TrashError(next(iter(e.errors.values()), "trash.error.purge")) from e
         except IntegrityError as e:
             # Something that is not deleted still refers to the record.
             raise TrashError("trash.error.purge") from e
+        except Exception as e:
+            # Whatever else a module's purge stumbles on: the savepoint put the record
+            # back whole, and the page says so instead of failing. The type only: a
+            # message may carry personal data.
+            log.error("Trash: %s %s was not purged: %s", kind.key, id_, type(e).__name__)
+            raise TrashError("trash.error.failed") from e
         return item
 
     def purge_all(self) -> PurgeReport:
@@ -309,72 +422,106 @@ class TrashService:
     def purge_expired(self, today: date | None = None) -> PurgeReport:
         """The daily job for this club: the records whose day has come (deleted
         ``retention.days`` days ago or earlier, by the club's calendar). Nothing when the
-        club switched the removal off. Doing it twice removes nothing more."""
+        club switched the removal off, and nothing while the hold lasts (``hold_until``;
+        this is where a new choice of the club is marked). Doing it twice removes nothing
+        more."""
         keep = self.retention
-        if not keep.enabled:
-            return PurgeReport()
         today = today or self.ctx.today()
+        hold = self.hold_until(today, start=True)
+        if not keep.enabled or today < hold:
+            return PurgeReport()
+        if self._unannounced(today, hold):
+            # The job did not run for longer than a week (the machine was off): records
+            # whose day came meanwhile were never announced. They get their week too.
+            self.hold_until(today, start=True, renew=True)
+            return PurgeReport()
         # Deleted on the day ``today - days`` or before: the first moment that stays is
         # the start of the next day.
         before = _day_start(today - timedelta(days=keep.days - 1), self._zone())
         return self._purge_many(before, f"{SOURCE_AUTO}, {keep.days} days")
 
-    def expiring(self, today: date | None = None, ahead: int = NOTICE_DAYS) -> int:
-        """How many records the job removes in exactly ``ahead`` days."""
+    def expiring(self, today: date | None = None, channel: str = NOTICE_EVENT) -> int:
+        """How many records the next notice of ``channel`` is about: those that go
+        within ``NOTICE_DAYS`` days and were not announced there yet. On a usual day
+        these are the records that go in exactly ``NOTICE_DAYS`` days; after days the
+        job did not run (or the letter could not be sent), also those of the missed
+        days; the first notice ever is about all that goes within those days; on the
+        day a hold begins, about the whole backlog that goes when it ends."""
         keep = self.retention
         if not keep.enabled:
             return 0
         today = today or self.ctx.today()
-        first = today + timedelta(days=ahead - keep.days)
-        start = _day_start(first, self._zone())
-        end = _day_start(first + timedelta(days=1), self._zone())
+        last = today + timedelta(days=NOTICE_DAYS)
+        # Days up to ``told`` were announced (or are past): a notice of the day D
+        # covers what goes up to D + NOTICE_DAYS.
+        told = today
+        said = self._last_notice(channel)
+        if said is not None:
+            told = min(last - timedelta(days=1), max(said + timedelta(days=NOTICE_DAYS), today))
+        hold = self.hold_until(today)
+        if hold > last:
+            return 0
+        zone = self._zone()
+        # A record goes on the later of its own day and the end of the hold. Its own
+        # day is ``days`` after its deletion, so "goes by ``last``" is "deleted before
+        # the day after ``last - days``". When the hold ends inside the days not
+        # announced yet, everything older goes with it.
+        before = _day_start(last - timedelta(days=keep.days - 1), zone)
+        since = None
+        if not told < hold <= last:
+            since = _day_start(told - timedelta(days=keep.days - 1), zone)
+        return self._count_deleted(before, since)
+
+    def _unannounced(self, today: date, hold: date) -> bool:
+        """Are there records whose day has come (by ``today``) that no notice was about?
+        The hold's own notice covered what goes by its end, each later notice of the day
+        D what goes by D + ``NOTICE_DAYS``; the notices follow one another without a gap
+        while the job runs every day."""
+        through = hold
+        said = self._last_notice(NOTICE_EVENT)
+        if said is not None:
+            through = max(through, said + timedelta(days=NOTICE_DAYS))
+        if through >= today:
+            return False
+        days = self.retention.days
+        zone = self._zone()
+        return (
+            self._count_deleted(
+                _day_start(today - timedelta(days=days - 1), zone),
+                _day_start(through - timedelta(days=days - 1), zone),
+            )
+            > 0
+        )
+
+    def _count_deleted(self, before: datetime, since: datetime | None) -> int:
+        """Deleted records of the purgeable kinds, deleted before ``before`` (and not
+        before ``since``)."""
         total = 0
         for kind in self.kinds():
             if kind.purge is None:
                 continue
-            total += int(
-                self.session.scalar(
-                    select(func.count())
-                    .select_from(kind.model)
-                    .where(
-                        kind.model.club_id == self.ctx.club_id,
-                        kind.model.deleted_at >= start,
-                        kind.model.deleted_at < end,
-                    )
-                )
-                or 0
+            stmt = (
+                select(func.count())
+                .select_from(kind.model)
+                .where(kind.model.club_id == self.ctx.club_id, kind.model.deleted_at < before)
             )
+            if since is not None:
+                stmt = stmt.where(kind.model.deleted_at >= since)
+            total += int(self.session.scalar(stmt) or 0)
         return total
 
     def notify_expiring(self, today: date | None = None) -> int:
-        """Tell the administrators, once a day at most, that records go for good in
+        """Tell the administrators, once a day at most, that records go for good within
         ``NOTICE_DAYS`` days. Returns how many records the notice is about (0: nothing
         was said). The audit entry of the day is the mark that it was said: a second run,
         or a second worker, finds it. The caller commits; the event goes out then."""
         today = today or self.ctx.today()
-        count = self.expiring(today)
+        if self._last_notice(NOTICE_EVENT) == today:
+            return 0
+        count = self.expiring(today, NOTICE_EVENT)
         if not count:
             return 0
-        said = self.session.scalar(
-            select(AuditLog.id)
-            .where(
-                AuditLog.club_id == self.ctx.club_id,
-                AuditLog.action == AUDIT_NOTICE,
-                AuditLog.entity_type == AUDIT_ENTITY,
-                AuditLog.entity_id == today.isoformat(),
-            )
-            .limit(1)
-        )
-        if said is not None:
-            return 0
-        record(
-            self.session,
-            AUDIT_NOTICE,
-            AUDIT_ENTITY,
-            today.isoformat(),
-            summary=f"{count} record(s) go for good in {NOTICE_DAYS} days",
-            club_id=self.ctx.club_id,
-        )
+        self._mark_notice(today, NOTICE_EVENT, count)
         bus.publish(
             self.session,
             TrashPurgeSoon(
@@ -385,6 +532,94 @@ class TrashService:
             ),
         )
         return count
+
+    def mail_expiring(self, settings: Settings, today: date | None = None) -> int:
+        """The same notice as a letter to the club's administrators, when the club has
+        mail (``app.core.mailer``); once a day at most. It keeps its own mark, written
+        only when a letter went out: after a day the mail did not work, the next letter
+        is also about that day's records. Returns the number of records the letter was
+        about. Never raises and never logs an address; the caller commits."""
+        today = today or self.ctx.today()
+        try:
+            mailer = mailer_for(self.session, settings, self.ctx.club_id)
+            if mailer is None or self._last_notice(NOTICE_MAIL) == today:
+                return 0
+            count = self.expiring(today, NOTICE_MAIL)
+            if not count:
+                return 0
+            t = get_translator(settings.default_locale)
+            link = f"{settings.public_url.rstrip('/')}{PAGE}" if settings.public_url else ""
+            text = "\n".join(
+                line
+                for line in (
+                    t.ngettext("trash.notice.text", count, days=NOTICE_DAYS),
+                    t.gettext("trash.notice.where"),
+                    link,
+                )
+                if line
+            )
+            addresses = self.session.scalars(
+                select(User.email)
+                .join(UserClub, UserClub.user_id == User.id)
+                .where(
+                    UserClub.club_id == self.ctx.club_id,
+                    UserClub.role == Role.ADMIN.value,
+                    User.deleted_at.is_(None),
+                    User.is_active.is_(True),
+                    User.email.is_not(None),
+                )
+            )
+            subject = t.gettext("trash.notice.subject")
+            sent = [
+                mailer.send(self.session, settings, self.ctx.club_id, to, subject, text)
+                for to in sorted({a for a in addresses if a})
+            ]
+            if not any(sent):
+                if sent:
+                    log.warning(
+                        "Trash notice was not mailed for club %s: it is sent with the next one",
+                        self.ctx.club_id,
+                    )
+                return 0
+            self._mark_notice(today, NOTICE_MAIL, count)
+            return count
+        except Exception as e:
+            log.error(
+                "Trash notice was not mailed for club %s: %s", self.ctx.club_id, type(e).__name__
+            )
+            return 0
+
+    def _mark_notice(self, today: date, channel: str, count: int) -> None:
+        record(
+            self.session,
+            AUDIT_NOTICE,
+            AUDIT_ENTITY,
+            today.isoformat(),
+            summary=f"{channel}: {count} record(s) go for good within {NOTICE_DAYS} days",
+            changes={"channel": [None, channel], "count": [None, count]},
+            club_id=self.ctx.club_id,
+        )
+
+    def _last_notice(self, channel: str) -> date | None:
+        """The day of the club's latest notice of this channel."""
+        rows = self.session.execute(
+            select(AuditLog.entity_id, AuditLog.changes)
+            .where(
+                AuditLog.club_id == self.ctx.club_id,
+                AuditLog.action == AUDIT_NOTICE,
+                AuditLog.entity_type == AUDIT_ENTITY,
+            )
+            .order_by(AuditLog.entity_id.desc())
+            .limit(4 * NOTICE_DAYS)
+        )
+        for day_, changes in rows:
+            if (changes or {}).get("channel", [None, None])[1] != channel:
+                continue
+            try:
+                return date.fromisoformat(day_ or "")
+            except ValueError:
+                continue
+        return None
 
     def restore(self, key: str, id_: str) -> TrashItem:
         kind = self.kind(key)
@@ -431,8 +666,8 @@ class TrashService:
     def _item(self, kind: TrashKind, row: Any, deleted_by: str | None, t: Any = None) -> TrashItem:
         keep = self.retention
         purge_on = days_left = None
-        if kind.purge is not None and keep.enabled:
-            purge_on = purge_day(row.deleted_at, keep.days, self._zone())
+        if kind.purge is not None and self.automatic:
+            purge_on = max(purge_day(row.deleted_at, keep.days, self._zone()), self.hold_until())
             days_left = max(0, (purge_on - self.ctx.today()).days)
         return TrashItem(
             kind=kind,
@@ -568,22 +803,24 @@ def run_retention(session: Session, settings: Settings | None = None) -> dict[st
 
 
 def _club_retention(session: Session, settings: Settings, club_id: str) -> PurgeReport | None:
-    if not retention(session, club_id).enabled:
-        return None
     # Purges are for administrators: the job acts as one that has no user, and the audit
     # log names it instead of a person.
-    actor = Actor(None, AUTO_ACTOR_NAME, club_id, Role.ADMIN)
+    actor = Actor(None, auto_actor_name(settings), club_id, Role.ADMIN)
     before = session.info.get("actor")
     bind_actor(session, actor)
     try:
         with acting_as(actor):
             svc = TrashService(session, clock.club_context(session, club_id, actor))
+            # Also for a club that switched the removal off: the mark of it is what
+            # makes the job hold its hand when the club switches it on again.
             report = svc.purge_expired()
             session.commit()
-            count = svc.notify_expiring()
+            if not svc.retention.enabled:
+                return None
+            svc.notify_expiring()
             session.commit()
-            if count:
-                _mail_notice(session, settings, club_id, count)
+            svc.mail_expiring(settings)
+            session.commit()
     finally:
         if before is None:
             session.info.pop("actor", None)
@@ -596,41 +833,6 @@ def _club_retention(session: Session, settings: Settings, club_id: str) -> Purge
     return report
 
 
-def _mail_notice(session: Session, settings: Settings, club_id: str, count: int) -> None:
-    """The notice as a letter to the club's administrators, when the club has mail
-    (``app.core.mailer``). Never raises and never logs an address."""
-    try:
-        mailer = mailer_for(session, settings, club_id)
-        if mailer is None:
-            return
-        t = get_translator(settings.default_locale)
-        link = f"{settings.public_url.rstrip('/')}{PAGE}" if settings.public_url else ""
-        text = "\n".join(
-            line
-            for line in (
-                t.ngettext("trash.notice.text", count, days=NOTICE_DAYS),
-                t.gettext("trash.notice.where"),
-                link,
-            )
-            if line
-        )
-        addresses = session.scalars(
-            select(User.email)
-            .join(UserClub, UserClub.user_id == User.id)
-            .where(
-                UserClub.club_id == club_id,
-                UserClub.role == Role.ADMIN.value,
-                User.deleted_at.is_(None),
-                User.is_active.is_(True),
-                User.email.is_not(None),
-            )
-        )
-        for to in sorted({a for a in addresses if a}):
-            mailer.send(session, settings, club_id, to, t.gettext("trash.notice.subject"), text)
-    except Exception as e:
-        log.error("Trash notice was not mailed for club %s: %s", club_id, type(e).__name__)
-
-
 def _retention_job(session: Session) -> None:
     run_retention(session)
 
@@ -639,7 +841,7 @@ def _retention_job(session: Session) -> None:
 # (``app.core.jobs.collect_jobs``) has to take these next to the jobs of the modules.
 JOBS = [
     ScheduledJob(
-        "core.trash_retention",
+        JOB_ID,
         session_job(_retention_job),
         {"hour": 4, "minute": 10},
         description="Remove deleted records for good after the club's retention (90 days)",

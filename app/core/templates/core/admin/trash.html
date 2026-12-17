@@ -6,8 +6,8 @@
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 <p class="mb-2 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trash.intro") }}</p>
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'on' if retention.enabled else 'off' }}">
-  {% if retention.enabled %}{{ ngettext("trash.retention.on", retention.days) }}{% else %}{{ _("trash.retention.off") }}{% endif %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'off' if not retention.enabled else ('on' if automatic else 'idle') }}">
+  {% if not retention.enabled %}{{ _("trash.retention.off") }}{% elif automatic %}{{ ngettext("trash.retention.on", retention.days) }}{% else %}{{ _("trash.retention.idle") }}{% endif %}
   <a href="/admin/options#option-core-trash_purge" class="underline">{{ _("trash.retention.change") }}</a>
 </p>
 

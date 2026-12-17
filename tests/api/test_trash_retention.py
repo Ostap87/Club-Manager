@@ -4,7 +4,12 @@ and of all, the daily job and the notice seven days before.
 On ``main`` no module gives its kinds a ``purge`` yet (the modules' ``trash.py`` are not
 part of this change), so the tests give the athlete the purge its module already has
 (``AthleteService.purge``) and a member club the plain one: exactly the two lines the
-modules add.
+modules add. For the same reason the scheduler does not have the daily job yet
+(``app.core.jobs.collect_jobs`` is not part of this change either): the tests say it
+has, except those about the page of an installation where it has not.
+
+The job holds its hand for seven days when it first sees a club or a new choice of the
+club; ``settled`` puts the club past that, as a club is after its first week.
 """
 
 from __future__ import annotations
@@ -23,8 +28,10 @@ from app.core import clock, timezones, trash
 from app.core.audit.service import bind_actor
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.events.bus import bus
+from app.core.ids import new_id
+from app.core.jobs import find_job
 from app.core.models import AuditLog, Club, Role
 from app.core.modules.registry import registry
 from app.core.rbac.permissions import resources
@@ -32,7 +39,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import current_storage
 from app.core.tenancy import NotFound
 from app.core.trash import (
-    AUTO_ACTOR_NAME,
+    JOB_ID,
     TRASH_EXTENSION_POINT,
     TrashPurgeSoon,
     TrashService,
@@ -80,6 +87,61 @@ def purgeable_kinds(app: object) -> Iterator[None]:
     kinds[:] = before
 
 
+@pytest.fixture(autouse=True)
+def scheduled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scheduler has the daily job (see the note at the top)."""
+    monkeypatch.setattr(trash, "job_scheduled", lambda: True)
+
+
+def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
+    """The job saw this choice of the club a month ago: its hold is long over."""
+    db.add(
+        AuditLog(
+            id=new_id(),
+            club_id=club_id,
+            action=trash.AUDIT_HOLD,
+            entity_type=trash.AUDIT_ENTITY,
+            entity_id=(club_day() - timedelta(days=30)).isoformat(),
+            changes={"days": [None, days]},
+            created_at=utcnow(),
+        )
+    )
+    db.commit()
+
+
+def _announced(db: Session, club_id: str) -> None:
+    """The job has run every day: yesterday's notice was about what goes within the
+    week, so a record whose day has come today was announced (the letter has no mark)."""
+    db.add(
+        AuditLog(
+            id=new_id(),
+            club_id=club_id,
+            action=trash.AUDIT_NOTICE,
+            entity_type=trash.AUDIT_ENTITY,
+            entity_id=(club_day() - timedelta(days=1)).isoformat(),
+            changes={"channel": [None, trash.NOTICE_EVENT], "count": [None, 0]},
+            created_at=utcnow(),
+        )
+    )
+    db.commit()
+
+
+@pytest.fixture(autouse=True)
+def settled(request: pytest.FixtureRequest, db: Session, seed: Seed) -> None:
+    # The audit log is append-only: the test of the very first run asks for no mark.
+    if "first_run" not in request.node.name:
+        _settle(db, seed.club.id)
+
+
+def _on_day(monkeypatch: pytest.MonkeyPatch, days: int) -> None:
+    """It is ``days`` days later than the tests' moment."""
+    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=days))
+
+
+def _auto_name(settings: Settings) -> str:
+    return trash.auto_actor_name(settings)
+
+
 def _ago(days: int) -> datetime:
     return SESSION_MOMENT - timedelta(days=days)
 
@@ -98,6 +160,13 @@ def _backdate(db: Session, athlete_id: str, days_ago: int) -> None:
     assert row is not None
     row.deleted_at = _ago(days_ago)
     db.commit()
+
+
+def _club_of(db: Session, athlete_id: str) -> str:
+    db.expire_all()
+    row = db.get(Athlete, athlete_id)
+    assert row is not None
+    return str(row.club_id)
 
 
 def _exists(db: Session, athlete_id: str) -> bool:
@@ -136,7 +205,11 @@ def _audit(db: Session, **where: object) -> list[AuditLog]:
 def test_retention_is_on_for_90_days_and_only_an_administrator_changes_it(
     admin_client: TestClient, coach_client: TestClient, client: TestClient, db: Session
 ) -> None:
-    assert admin_client.get(TRASH).json()["retention"] == {"enabled": True, "days": 90}
+    assert admin_client.get(TRASH).json()["retention"] == {
+        "enabled": True,
+        "days": 90,
+        "automatic": True,
+    }
     options = {o["key"]: o for o in admin_client.get(OPTIONS).json()}
     assert options["core.trash_purge"]["value"] is True
     assert (options["core.trash_days"]["min"], options["core.trash_days"]["max"]) == (30, 365)
@@ -149,11 +222,19 @@ def test_retention_is_on_for_90_days_and_only_an_administrator_changes_it(
         401,
         403,
     )
-    assert admin_client.get(TRASH).json()["retention"] == {"enabled": True, "days": 90}
+    assert admin_client.get(TRASH).json()["retention"] == {
+        "enabled": True,
+        "days": 90,
+        "automatic": True,
+    }
 
     assert _set(admin_client, "core.trash_days", 30) == 200
     assert _set(admin_client, "core.trash_purge", False) == 200
-    assert admin_client.get(TRASH).json()["retention"] == {"enabled": False, "days": 30}
+    assert admin_client.get(TRASH).json()["retention"] == {
+        "enabled": False,
+        "days": 30,
+        "automatic": False,
+    }
     # Both changes are in the audit log.
     changed = [row for row in _audit(db, entity_type="club_option") if row.action == "create"]
     assert len(changed) == 2
@@ -324,6 +405,7 @@ def test_the_job_removes_after_90_days_and_not_before(
     young = _deleted_athlete(admin_client, db, "Молодий", 89)
     live = athlete(admin_client, "Живий", None)
 
+    _announced(db, seed.club.id)
     reports = _job(db, settings)
     assert reports[seed.club.id].counts == {"athlete": 1} and reports[seed.club.id].failed == 0
     assert not _exists(db, athlete_id)
@@ -334,10 +416,13 @@ def test_the_job_removes_after_90_days_and_not_before(
     # The audit log says it was automatic: nobody's name on the record, and one entry
     # with the counts.
     (row,) = _audit(db, action="purge", entity_type="athlete", entity_id=athlete_id)
-    assert row.actor_id is None and row.actor_name == AUTO_ACTOR_NAME
+    assert row.actor_id is None and row.actor_name == _auto_name(settings)
     (summary,) = _audit(db, action="purge", entity_type="trash")
     assert summary.summary == "automatic, 90 days: athlete=1; failed=0"
-    assert summary.actor_name == AUTO_ACTOR_NAME
+    assert summary.actor_name == _auto_name(settings)
+    # The page "Хто що змінив" prints that name as it is: it is in the club's language.
+    assert _auto_name(settings) == "Програма (автоматичне видалення)"
+    assert _auto_name(settings) in admin_client.get("/admin/audit?action=purge").text
 
     # A second run (a restart, another worker) removes nothing more and writes nothing.
     assert _job(db, settings)[seed.club.id].total == 0
@@ -346,13 +431,17 @@ def test_the_job_removes_after_90_days_and_not_before(
 
 
 def test_the_job_follows_the_days_the_club_chose(
-    admin_client: TestClient, db: Session, settings: Settings
+    admin_client: TestClient, db: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     older = _deleted_athlete(admin_client, db, "Сорок", 40)
-    assert _set(admin_client, "core.trash_days", 41) == 200
+    assert _set(admin_client, "core.trash_days", 60) == 200
+    _settle(db, _club_of(db, older), 60)
     _job(db, settings)
     assert _exists(db, older)
-    assert _set(admin_client, "core.trash_days", 40) == 200
+    _on_day(monkeypatch, 19)
+    _job(db, settings)
+    assert _exists(db, older)
+    _on_day(monkeypatch, 20)
     _job(db, settings)
     assert not _exists(db, older)
 
@@ -392,6 +481,7 @@ def test_the_job_of_one_club_leaves_the_records_of_another(
     db.commit()
     bind_actor(db, Actor(None, "test", None, None))
 
+    _announced(db, seed.club.id)
     reports = _job(db, settings)
     assert set(reports) == {seed.club.id}
     assert not _exists(db, mine)
@@ -411,6 +501,7 @@ def test_the_job_of_one_club_leaves_the_records_of_another(
     trash.ClubOptions(db, other.id).reset("core.trash_purge", admin)
     db.commit()
     bind_actor(db, Actor(None, "test", None, None))
+    _settle(db, other.id)
     assert _job(db, settings)[other.id].counts == {"athlete": 1}
     assert not _exists(db, their_id)
     (row,) = _audit(db, action="purge", entity_type="athlete", entity_id=their_id)
@@ -439,6 +530,7 @@ def test_one_record_that_fails_does_not_stop_the_others(
         _purge_athlete(session, ctx, a)
 
     kinds[index] = replace(kinds[index], purge=purge)
+    _announced(db, seed.club.id)
     report = _job(db, settings)[seed.club.id]
     assert report.counts == {"athlete": 1} and report.failed == 1
     # What the failed purge had already done is undone: the record is whole.
@@ -484,27 +576,31 @@ def test_the_administrators_are_told_once_seven_days_before(
 
     for last in ("Сьомий", "Восьмий"):
         _deleted_athlete(admin_client, db, last, 83)  # 90 - 7
-    _deleted_athlete(admin_client, db, "Рано", 82)
+    _deleted_athlete(admin_client, db, "Рано", 82)  # goes in 8 days: tomorrow's notice
+    # Goes in 6 days and nobody was told yet (the first notice of the club): counted.
     _deleted_athlete(admin_client, db, "Пізно", 84)
     t = _tournament(admin_client, name="Кубок літа")
     assert admin_client.delete(f"/api/v1/tournaments/{t['id']}").status_code == 204
 
     _job(db, settings)
     (event,) = events
-    assert (event.club_id, event.count, event.days) == (seed.club.id, 2, 7)
+    assert (event.club_id, event.count, event.days) == (seed.club.id, 3, 7)
     assert event.purge_on == club_day() + timedelta(days=7)
     # A letter to the administrator only, never to a coach.
     ((to, subject, text),) = mailer.sent
     assert to == "admin@example.org"
     assert subject == "Видалені записи: скоро остаточне видалення"
-    assert "2 записи буде видалено назавжди через 7 днів." in text
+    assert "3 записи буде видалено назавжди протягом 7 днів." in text
     assert "Видалені записи" in text
 
     # The same day again: nothing more is said.
     _job(db, settings)
     _job(db, settings)
     assert len(events) == 1 and len(mailer.sent) == 1
-    assert len(_audit(db, action="notice", entity_type="trash")) == 1
+    # One mark of the day for each way it was said.
+    marks = _audit(db, action="notice", entity_type="trash")
+    assert sorted(m.changes["channel"][1] for m in marks) == ["event", "mail"]
+    assert {m.entity_id for m in marks} == {club_day().isoformat()}
 
 
 def test_no_notice_when_nothing_goes_or_the_option_is_off(
@@ -524,8 +620,18 @@ def test_no_notice_when_nothing_goes_or_the_option_is_off(
 
 def test_the_job_is_declared_for_the_scheduler() -> None:
     (job,) = trash.JOBS
-    assert job.id == "core.trash_retention"
+    assert job.id == JOB_ID == "core.trash_retention"
     assert job.cron == {"hour": 4, "minute": 10}
+
+
+@pytest.mark.xfail(
+    strict=False,
+    reason="app/core/jobs.py::collect_jobs has to take app.core.trash.JOBS (the "
+    "coordinator's change: core is not a module and cannot use scheduler.job)",
+)
+def test_the_scheduler_has_the_job() -> None:
+    job = find_job(registry, JOB_ID)
+    assert job is not None and job.cron == {"hour": 4, "minute": 10}
 
 
 # ---- checks added by the independent review -----------------------------------------------
@@ -564,6 +670,7 @@ def test_the_day_a_record_goes_is_the_clubs_day_not_the_utc_day(
     assert "буде видалено назавжди найближчим часом" in page
 
     # What the page promises is what the job does: "today" goes, "in 1 day" stays.
+    _announced(db, seed.club.id)
     assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
     assert not _exists(db, due) and _exists(db, later)
 
@@ -589,6 +696,7 @@ def test_a_purge_that_fails_keeps_the_scans_of_the_record(
             raise RuntimeError("after the files were asked to go")
 
     kinds[index] = replace(kinds[index], purge=purge)
+    _announced(db, seed.club.id)
     report = _job(db, settings)[seed.club.id]
     assert report.counts == {"athlete": 1} and report.failed == 1
     assert _exists(db, athlete_id) and not _exists(db, fine)
@@ -615,7 +723,7 @@ def test_the_notice_of_the_next_day_is_about_the_next_records_only(
     _job(db, settings)
     assert [e.count for e in events] == [1]
 
-    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=1))
+    _on_day(monkeypatch, 1)
     _job(db, settings)
     _job(db, settings)
     assert [e.count for e in events] == [1, 2]
@@ -672,3 +780,321 @@ def test_a_record_restored_in_time_is_not_removed(
     assert admin_client.post(f"{TRASH}/athlete/{athlete_id}/restore").status_code == 204
     _job(db, settings)
     assert _exists(db, athlete_id)
+
+
+# ---- after the second review: what is promised, the hold, missed days, failures -----------
+
+
+def test_the_page_promises_no_automatic_removal_the_scheduler_does_not_do(
+    admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The club's option is on, but the scheduler does not have the job: no row and no
+    heading may say that records go by themselves."""
+    monkeypatch.setattr(trash, "job_scheduled", lambda: False)
+    gone = _deleted_athlete(admin_client, db, "Десять", 10)
+
+    data = admin_client.get(TRASH).json()
+    assert data["retention"] == {"enabled": True, "days": 90, "automatic": False}
+    (item,) = data["items"]
+    assert item["id"] == gone and item["purgeable"] is True
+    assert item["days_left"] is None and item["purge_on"] is None
+
+    page = admin_client.get("/admin/trash").text
+    assert 'data-trash-retention="idle"' in page
+    assert "Автоматичне видалення назавжди зараз не працює" in page
+    assert "автоматично через 90 днів" not in page and "буде видалено назавжди" not in page
+    assert "не видаляється автоматично" in page
+    # By hand it still goes.
+    assert page.count("data-trash-purge ") == 1
+
+
+def test_the_page_promises_nothing_while_no_kind_can_be_purged(
+    admin_client: TestClient, db: Session
+) -> None:
+    """As on an installation whose modules gave no purge: the option alone removes
+    nothing, and the page says so instead of naming the 90 days."""
+    gone = _deleted_athlete(admin_client, db, "Десять", 10)
+    spec = registry.get("athletes")
+    assert spec is not None
+    kinds = spec.extensions[TRASH_EXTENSION_POINT]
+    kinds[:] = [replace(k, purge=None, purge_note=None) for k in kinds]
+
+    data = admin_client.get(TRASH).json()
+    assert data["retention"]["automatic"] is False
+    assert not any(k["purgeable"] for k in data["kinds"])
+    assert _items(admin_client)[gone]["days_left"] is None
+    page = admin_client.get("/admin/trash").text
+    assert 'data-trash-retention="idle"' in page
+    assert "автоматично через 90 днів" not in page
+    assert "data-trash-purge" not in page
+
+
+def test_the_first_run_announces_the_backlog_and_removes_it_a_week_later(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job comes to a club with old deleted records (the day of the upgrade): they
+    must not go that night, unannounced."""
+    assert _audit(db, action=trash.AUDIT_HOLD) == []
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    ancient = _deleted_athlete(admin_client, db, "Давній", 400)
+    old = _deleted_athlete(admin_client, db, "Старий", 91)
+    soon = _deleted_athlete(admin_client, db, "Скоро", 85)  # its own day: in 5 days
+    later = _deleted_athlete(admin_client, db, "Згодом", 80)  # in 10 days
+
+    # Before the job ever ran the page already counts from today: seven days at least.
+    items = _items(admin_client)
+    assert [items[i]["days_left"] for i in (ancient, old, soon, later)] == [7, 7, 7, 10]
+
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert all(_exists(db, i) for i in (ancient, old, soon, later))
+    assert [e.count for e in events] == [3]
+    (mark,) = _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
+    assert mark.entity_id == club_day().isoformat() and mark.changes == {"days": [None, 90]}
+    assert mark.actor_name == _auto_name(settings)
+    assert _items(admin_client)[ancient]["days_left"] == 7
+
+    # The following days: only what was not announced yet; nothing goes.
+    _on_day(monkeypatch, 1)
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert [e.count for e in events] == [3]
+    _on_day(monkeypatch, 3)
+    _job(db, settings)
+    assert [e.count for e in events] == [3, 1]  # "later": in 7 days now
+    _on_day(monkeypatch, 6)
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert all(_exists(db, i) for i in (ancient, old, soon, later))
+
+    # The hold ends: the backlog goes, with the record whose own day came meanwhile.
+    _on_day(monkeypatch, 7)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 3}
+    assert _exists(db, later)
+    assert len(_audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)) == 1
+    _on_day(monkeypatch, 10)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+
+
+def test_a_shorter_period_gives_a_week_before_anything_goes(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    caught = _deleted_athlete(admin_client, db, "Спійманий", 50)
+    young = _deleted_athlete(admin_client, db, "Молодий", 10)
+    assert _job(db, settings)[seed.club.id].total == 0 and events == []
+
+    assert _set(admin_client, "core.trash_days", 30) == 200
+    # The page at once: not "today", a week.
+    assert _items(admin_client)[caught]["days_left"] == 7
+    assert _items(admin_client)[young]["days_left"] == 20
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert _exists(db, caught)
+    assert [e.count for e in events] == [1]
+    marks = _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
+    assert marks[-1].changes == {"days": [90, 30]}
+
+    _on_day(monkeypatch, 6)
+    assert _job(db, settings)[seed.club.id].total == 0
+    _on_day(monkeypatch, 7)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+    assert not _exists(db, caught) and _exists(db, young)
+
+
+def test_switching_the_removal_on_again_gives_a_week_too(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = _deleted_athlete(admin_client, db, "Давній", 200)
+    assert _set(admin_client, "core.trash_purge", False) == 200
+    assert seed.club.id not in _job(db, settings)
+    _on_day(monkeypatch, 30)
+    assert seed.club.id not in _job(db, settings)
+    assert _set(admin_client, "core.trash_purge", True) == 200
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert _exists(db, old)
+    _on_day(monkeypatch, 36)
+    assert _job(db, settings)[seed.club.id].total == 0
+    _on_day(monkeypatch, 37)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+    states = [
+        m.changes["days"][1]
+        for m in _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
+    ]
+    assert states == [90, None, 90]
+
+
+def test_a_day_the_job_did_not_run_loses_no_notice(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    _deleted_athlete(admin_client, db, "Перший", 83)  # announced on day 0
+    _deleted_athlete(admin_client, db, "Другий", 82)  # the notice of day 1: missed
+    _deleted_athlete(admin_client, db, "Третій", 81)  # the notice of day 2
+    _deleted_athlete(admin_client, db, "Далекий", 70)
+
+    _job(db, settings)
+    assert [e.count for e in events] == [1]
+    # The machine was off on day 1.
+    _on_day(monkeypatch, 2)
+    _job(db, settings)
+    _job(db, settings)
+    assert [e.count for e in events] == [1, 2]
+    _on_day(monkeypatch, 3)
+    _job(db, settings)
+    assert [e.count for e in events] == [1, 2]
+
+
+def test_after_a_week_without_the_job_nothing_goes_unannounced(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The machine was off for twelve days: the records whose day came meanwhile were
+    never announced. The job gives them a week first, and then they go."""
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    told = _deleted_athlete(admin_client, db, "Названий", 83)  # its day: day 7
+    missed = _deleted_athlete(admin_client, db, "Пропущений", 81)  # day 9
+    late = _deleted_athlete(admin_client, db, "Пізній", 78)  # day 12
+
+    _job(db, settings)
+    assert [e.count for e in events] == [1]
+
+    _on_day(monkeypatch, 12)
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert all(_exists(db, i) for i in (told, missed, late))
+    assert [e.count for e in events] == [1, 3]
+    marks = _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
+    assert marks[-1].changes == {"days": [90, 90]}
+    assert marks[-1].entity_id == (club_day() + timedelta(days=12)).isoformat()
+    assert _items(admin_client)[missed]["days_left"] == 7
+
+    _on_day(monkeypatch, 18)
+    assert _job(db, settings)[seed.club.id].total == 0
+    _on_day(monkeypatch, 19)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 3}
+    # The next day is a usual one again: no new hold.
+    _on_day(monkeypatch, 20)
+    _job(db, settings)
+    assert len(_audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)) == 2
+
+
+def test_a_letter_that_was_not_sent_is_made_up_for_by_the_next_one(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Flaky(_Mailer):
+        works = False
+
+        def send(self, *args: Any) -> bool:
+            return super().send(*args) if self.works else False
+
+    mailer = Flaky()
+    monkeypatch.setattr(trash, "mailer_for", lambda *_a: mailer)
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    seed.admin.email = "admin@example.org"
+    db.commit()
+    _deleted_athlete(admin_client, db, "Перший", 83)
+    _deleted_athlete(admin_client, db, "Другий", 82)
+
+    # Day 0: the mail does not work. The event is out; no letter, and no mark of one.
+    _job(db, settings)
+    assert [e.count for e in events] == [1] and mailer.sent == []
+    marks = _audit(db, action="notice", entity_type="trash")
+    assert [m.changes["channel"][1] for m in marks] == ["event"]
+
+    # Day 1: it works again. The event is about the new record only, the letter about both.
+    mailer.works = True
+    _on_day(monkeypatch, 1)
+    _job(db, settings)
+    _job(db, settings)
+    assert [e.count for e in events] == [1, 1]
+    ((_to, _subject, text),) = mailer.sent
+    assert "2 записи буде видалено назавжди протягом 7 днів." in text
+
+
+def test_a_purge_that_breaks_is_an_answer_not_a_server_error(
+    admin_client: TestClient, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    athlete_id, keys = _with_documents(admin_client)
+    assert admin_client.delete(f"/api/v1/athletes/{athlete_id}").status_code == 204
+    spec = registry.get("athletes")
+    assert spec is not None
+    kinds = spec.extensions[TRASH_EXTENSION_POINT]
+    index = next(i for i, k in enumerate(kinds) if k.key == "athlete")
+
+    def purge(session: Session, ctx: ClubContext, a: Athlete) -> None:
+        _purge_athlete(session, ctx, a)
+        session.flush()
+        raise RuntimeError("a secret that must not reach the log")
+
+    kinds[index] = replace(kinds[index], purge=purge)
+    r = admin_client.delete(f"{TRASH}/athlete/{athlete_id}")
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["errors"] == {"_": "trash.error.failed"}
+    web = admin_client.post(f"/admin/trash/athlete/{athlete_id}/purge", follow_redirects=False)
+    assert web.status_code == 303 and web.headers["location"] == "/admin/trash"
+    assert "Запис залишився серед видалених без змін" in admin_client.get("/admin/trash").text
+    # The record is whole, with its documents and their scans.
+    assert _exists(db, athlete_id) and _rows(db, athlete_id) == (2, 1)
+    storage = current_storage()
+    assert [storage.exists(k) for k in keys] == [True, True, True]
+    assert "RuntimeError" in caplog.text and "a secret" not in caplog.text
+
+
+def test_purge_all_does_not_guess_why_a_record_stayed(
+    admin_client: TestClient, db: Session
+) -> None:
+    broken = _deleted_athlete(admin_client, db, "Зламаний", 3)
+    fine = _deleted_athlete(admin_client, db, "Справний", 2)
+    spec = registry.get("athletes")
+    assert spec is not None
+    kinds = spec.extensions[TRASH_EXTENSION_POINT]
+    index = next(i for i, k in enumerate(kinds) if k.key == "athlete")
+
+    def purge(session: Session, ctx: ClubContext, a: Athlete) -> None:
+        if a.id == broken:
+            raise RuntimeError("not a reference from another record")
+        _purge_athlete(session, ctx, a)
+
+    kinds[index] = replace(kinds[index], purge=purge)
+    r = admin_client.post("/admin/trash/purge-all", follow_redirects=False)
+    assert r.status_code == 303
+    page = admin_client.get("/admin/trash").text
+    assert "Частину записів видалити не вдалося" in page
+    assert "посилаються інші записи" not in page
+    assert _exists(db, broken) and not _exists(db, fine)
+    failed = [r for r in _audit(db, action="purge", entity_type="trash") if r.entity_id == broken]
+    assert [r.summary for r in failed] == ["manual, all: failed, athlete, RuntimeError"]
+
+
+def test_the_marks_of_the_job_have_names_on_the_audit_page(
+    admin_client: TestClient, db: Session, settings: Settings
+) -> None:
+    _deleted_athlete(admin_client, db, "Сьомий", 83)
+    _job(db, settings)
+    page = admin_client.get("/admin/audit?entity_type=trash").text
+    assert "Нагадування" in page and "Відлік перед автоматичним видаленням" in page
+    assert "Видалені записи" in page

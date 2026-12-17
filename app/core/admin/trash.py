@@ -48,8 +48,12 @@ class TrashItemOut(BaseModel):
 
 
 class RetentionOut(BaseModel):
+    # What the club chose.
     enabled: bool
     days: int
+    # True when records really are removed automatically: the option is on, the daily
+    # job is scheduled and some kind of the club can be purged.
+    automatic: bool = False
 
 
 class TrashOut(BaseModel):
@@ -134,6 +138,7 @@ def trash_page(page: PageDep, db: DbSession, actor: AdminActor, kind: str = "") 
         left={(i.kind.key, i.id): _left(i, page.t) for i in items},
         confirms={(i.kind.key, i.id): _purge_confirm(i, page.t) for i in items if i.purgeable},
         retention=svc.retention,
+        automatic=svc.automatic,
         purge_total=sum(purgeable.values()),
         purge_all_confirm=_purge_all_confirm(purge_kinds, purgeable, page.t),
         kept_total=sum(counts.values()) - sum(purgeable.values()),
@@ -202,15 +207,16 @@ def api_trash(
             for k in svc.kinds()
         ],
         items=[_item_out(i) for i in items],
-        retention=RetentionOut(enabled=keep.enabled, days=keep.days),
+        retention=RetentionOut(enabled=keep.enabled, days=keep.days, automatic=svc.automatic),
     )
 
 
 @api.post("/purge-all", response_model=PurgeAllOut)
 def api_trash_purge_all(db: DbSession, actor: AdminActor) -> PurgeAllOut:
     """Remove for good every deleted record that can be removed (kinds with
-    ``purgeable``). It cannot be undone. A record that something still refers to stays
-    and is counted in ``failed``."""
+    ``purgeable``). It cannot be undone. A record that could not be removed (something
+    still refers to it, or its module's purge failed) stays whole and is counted in
+    ``failed``; the audit log has an entry for each."""
     report = _service(db, actor).purge_all()
     db.commit()
     return PurgeAllOut(purged=report.counts, failed=report.failed)
@@ -232,8 +238,8 @@ def api_trash_restore(kind: str, item_id: str, db: DbSession, actor: AdminActor)
 @api.delete("/{kind}/{item_id}", status_code=204)
 def api_trash_purge(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
     """Remove one deleted record for good, with what belongs to it. It cannot be undone.
-    404: no such deleted record in the club; 422: its kind cannot be purged, or another
-    record still refers to it."""
+    404: no such deleted record in the club; 422: its kind cannot be purged, another
+    record still refers to it, or its module's purge failed (the record stays whole)."""
     try:
         _service(db, actor).purge(kind, item_id)
     except NotFound as e:
