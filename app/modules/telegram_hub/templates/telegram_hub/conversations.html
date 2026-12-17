@@ -18,7 +18,7 @@
     {% if convs %}
     <ul class="space-y-1">
       {% for c in convs %}
-      <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-tint/70 {% if current and current.id == c.id %}bg-black/4 dark:bg-white/8{% endif %}" href="/telegram{{ qs(c=c.id, q=q, unread=unread) }}" data-conversation="{{ c.id }}">
+      <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5 {% if current and current.id == c.id %}bg-black/4 dark:bg-white/8{% endif %}" href="/telegram{{ qs(c=c.id, q=q, unread=unread) }}" data-conversation="{{ c.id }}">
         <span class="min-w-0 flex-1">
           <span class="block truncate font-medium">{{ labels.get(c.id) or c.name }}</span>
           <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.last_text }}</span>
