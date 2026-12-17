@@ -5,8 +5,10 @@ out of a queue, what another club and the cabinet may see."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterator
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -78,10 +80,26 @@ def _full_group(client: TestClient, capacity: int = 2) -> tuple[str, str, list[s
     return home, gid, members
 
 
-def _events(kind: type[DomainEvent]) -> list[Any]:
-    seen: list[Any] = []
-    bus.subscribe(kind, seen.append)
-    return seen
+Listen = Callable[[type[DomainEvent]], list[Any]]
+
+
+@pytest.fixture
+def listen() -> Iterator[Listen]:
+    """``listen(Kind)``: the list the events of that kind are collected in. The
+    subscriptions end with the test, whatever the application does with the bus."""
+    added: list[tuple[type[DomainEvent], Callable[[Any], None]]] = []
+
+    def start(kind: type[DomainEvent]) -> list[Any]:
+        seen: list[Any] = []
+        bus.subscribe(kind, seen.append)
+        added.append((kind, seen.append))
+        return seen
+
+    yield start
+    for kind, handler in added:
+        handlers = bus._handlers.get(kind, [])
+        if handler in handlers:
+            handlers.remove(handler)
 
 
 # ---- the limit ------------------------------------------------------------------------
@@ -235,7 +253,9 @@ def test_over_the_limit_is_for_an_administrator_and_audited(
     row = db.scalars(select(AuditLog).where(AuditLog.action == "group_over_limit")).one()
     assert row.entity_type == "training_group" and row.entity_id == gid
     assert row.actor_id == seed.admin.id
-    assert row.changes["athlete_ids"] == [None, [third]] and row.changes["members"] == [2, 3]
+    assert row.changes["added_athlete_ids"] == [None, [third]]
+    assert row.changes["places_taken"] == [2, 3]
+    assert row.changes["added_athletes"] == [None, "Третій Тест"]
     entry = db.scalars(select(WaitlistEntry)).one()
     assert entry.outcome == "joined" and entry.ended_on == TODAY
 
@@ -334,12 +354,12 @@ def test_an_athlete_in_two_queues(admin_client: TestClient) -> None:
 
 
 def test_a_member_leaves_and_the_first_of_the_queue_moves_in(
-    admin_client: TestClient, seed: Seed, db: Session
+    admin_client: TestClient, seed: Seed, db: Session, listen: Listen
 ) -> None:
     home, gid, members = _full_group(admin_client)
     a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
     _wait(admin_client, gid, a, b)
-    freed, promoted = _events(GroupPlaceFreed), _events(WaitlistPromoted)
+    freed, promoted = listen(GroupPlaceFreed), listen(WaitlistPromoted)
 
     assert admin_client.delete(f"{API}/{gid}/members/{members[0]}").status_code == 204
     now = _members(admin_client, gid)
@@ -359,7 +379,9 @@ def test_a_member_leaves_and_the_first_of_the_queue_moves_in(
     assert member.joined_on == TODAY and member.left_on is None
     row = db.scalars(select(AuditLog).where(AuditLog.action == "waitlist_promoted")).one()
     assert row.entity_type == "training_group_member" and row.entity_id == member.id
-    assert row.changes["automatic"] == [None, True] and row.changes["athlete_id"] == [None, a]
+    assert row.changes["automatic"] == [None, True]
+    assert row.changes["promoted_athlete_id"] == [None, a]
+    assert row.changes["promoted_group_id"] == [None, gid]
     assert row.club_id == seed.club.id
     entry = db.scalars(select(WaitlistEntry).where(WaitlistEntry.athlete_id == a)).one()
     assert entry.outcome == "promoted" and entry.ended_on == TODAY
@@ -376,11 +398,11 @@ def test_a_member_leaves_and_the_first_of_the_queue_moves_in(
     assert [e.athlete_id for e in promoted] == [a, b]
 
 
-def test_raising_the_limit_by_two_takes_two(admin_client: TestClient) -> None:
+def test_raising_the_limit_by_two_takes_two(admin_client: TestClient, listen: Listen) -> None:
     home, gid, members = _full_group(admin_client)
     a, b, c = (athlete(admin_client, name, home) for name in ("Анна", "Борис", "Віра"))
     _wait(admin_client, gid, a, b, c)
-    promoted = _events(WaitlistPromoted)
+    promoted = listen(WaitlistPromoted)
     # Lowering the limit moves nobody (and nobody is put out of the group).
     assert admin_client.patch(f"{API}/{gid}", json={"capacity": 1}).status_code == 200
     assert set(_members(admin_client, gid)) == set(members) and promoted == []
@@ -442,11 +464,13 @@ def test_an_athlete_who_left_or_was_deleted_leaves_the_queue(
     assert _queue(admin_client, gid) == [c]
 
 
-def test_a_member_who_left_the_club_frees_the_place(admin_client: TestClient) -> None:
+def test_a_member_who_left_the_club_frees_the_place(
+    admin_client: TestClient, listen: Listen
+) -> None:
     home, gid, members = _full_group(admin_client)
     a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
     _wait(admin_client, gid, a, b)
-    promoted = _events(WaitlistPromoted)
+    promoted = listen(WaitlistPromoted)
 
     r = admin_client.patch(f"/api/v1/athletes/{members[0]}", json={"status": "left"})
     assert r.status_code == 200, r.text
@@ -637,14 +661,14 @@ def test_a_parent_sees_the_position_of_the_child_only(
     assert _queue(admin_client, gid) == [ahead, child]
 
 
-def test_a_repeated_request_changes_nothing_twice(admin_client: TestClient) -> None:
+def test_a_repeated_request_changes_nothing_twice(admin_client: TestClient, listen: Listen) -> None:
     """Double submits: the second identical request moves nobody and adds nothing."""
     home, gid, members = _full_group(admin_client)
     a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
     _wait(admin_client, gid, a, b)
     _wait(admin_client, gid, a, b)
     assert _queue(admin_client, gid) == [a, b]
-    promoted = _events(WaitlistPromoted)
+    promoted = listen(WaitlistPromoted)
     gone = f"{API}/{gid}/members/{members[0]}"
     assert admin_client.delete(gone).status_code == 204
     assert admin_client.delete(gone).status_code == 404
@@ -704,12 +728,14 @@ def test_a_pause_keeps_the_place_and_leaving_frees_it(admin_client: TestClient) 
     assert _queue(admin_client, gid) == []
 
 
-def test_a_group_with_members_keeps_its_club_and_its_queue(admin_client: TestClient) -> None:
+def test_a_group_with_members_keeps_its_club_and_its_queue(
+    admin_client: TestClient, listen: Listen
+) -> None:
     home, gid, members = _full_group(admin_client)
     south = club(admin_client, "Південь")
     a = athlete(admin_client, "Анна", home)
     _wait(admin_client, gid, a)
-    promoted = _events(WaitlistPromoted)
+    promoted = listen(WaitlistPromoted)
     # Raising the limit in a request that is refused for another reason moves nobody.
     r = admin_client.patch(f"{API}/{gid}", json={"member_club_id": south, "capacity": 9})
     assert r.status_code == 422, r.text
@@ -739,3 +765,127 @@ def test_a_coach_cannot_queue_an_athlete_of_a_club_he_does_not_see(
     # The names of the queue are those of the coach's own member club only.
     names = [row["athlete_name"] for row in coach_client.get(f"{API}/{gid}/waitlist").json()]
     assert names == []
+
+
+# ---- after the independent check: coming back, repeated events, the journal -----------
+
+
+def test_coming_back_never_takes_a_group_over_its_limit(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    home = club(admin_client, "Північ", [seed.coach.id])
+    south = club(admin_client, "Південь")
+    gid = _group(admin_client, home, capacity=3)
+    members = [athlete(admin_client, f"Учасник{i}", home) for i in range(3)]
+    assert _add(admin_client, gid, *members).status_code == 200
+    a, b, c = (athlete(admin_client, name, home) for name in ("Анна", "Борис", "Віра"))
+    _wait(admin_client, gid, a, b, c)
+    assert set_level(admin_client, seed, "athlete.core", "write") == 204
+
+    def state() -> tuple[int, int, set[str]]:
+        got = _get(admin_client, gid)
+        return got["places_taken"], got["capacity"], set(_members(admin_client, gid))
+
+    # «Вибув» and back, by a coach who may edit the athlete: the place went to the queue.
+    for status in ("left", "active"):
+        r = coach_client.patch(f"/api/v1/athletes/{members[0]}", json={"status": status})
+        assert r.status_code == 200, r.text
+    assert state() == (3, 3, {members[1], members[2], a})
+    # «Видалені» and restored.
+    assert admin_client.delete(f"/api/v1/athletes/{members[1]}").status_code == 204
+    assert admin_client.post(f"/api/v1/athletes/{members[1]}/restore").status_code == 200
+    assert state() == (3, 3, {members[2], a, b})
+    # Another member club and back.
+    for where in (south, home):
+        r = admin_client.patch(f"/api/v1/athletes/{members[2]}", json={"member_club": where})
+        assert r.status_code == 200, r.text
+    assert state() == (3, 3, {a, b, c})
+    assert _queue(admin_client, gid) == []
+
+    # The membership ended the day the athlete left; nothing is deleted.
+    db.expire_all()
+    rows = db.scalars(
+        select(TrainingGroupMember).where(TrainingGroupMember.athlete_id.in_(members))
+    ).all()
+    assert len(rows) == 3 and all(m.left_on == TODAY and m.deleted_at is None for m in rows)
+    assert db.scalars(select(AuditLog).where(AuditLog.action == "group_over_limit")).all() == []
+    # Who came back is refused like anybody and may wait.
+    r = _add(admin_client, gid, members[0])
+    assert r.status_code == 422 and r.json()["errors"] == {"athlete_ids": "groups.error.full"}
+    _wait(admin_client, gid, members[0])
+    assert _queue(admin_client, gid) == [members[0]]
+
+
+def test_a_group_without_a_limit_keeps_whoever_left(admin_client: TestClient, db: Session) -> None:
+    home = club(admin_client, "Північ")
+    gid = _group(admin_client, home)
+    stays, leaves = athlete(admin_client, "Лишається", home), athlete(admin_client, "Іде", home)
+    assert _add(admin_client, gid, stays, leaves).status_code == 200
+    r = admin_client.patch(f"/api/v1/athletes/{leaves}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    # As before the limit existed: the row of the membership stays.
+    assert set(_members(admin_client, gid)) == {stays, leaves}
+
+    # A limit from now on: who left gives the place up, and does not come back over it.
+    assert admin_client.patch(f"{API}/{gid}", json={"capacity": 1}).status_code == 200
+    assert set(_members(admin_client, gid)) == {stays}
+    r = admin_client.patch(f"/api/v1/athletes/{leaves}", json={"status": "active"})
+    assert r.status_code == 200, r.text
+    got = _get(admin_client, gid)
+    assert (got["places_taken"], got["capacity"]) == (1, 1)
+    db.expire_all()
+    row = db.scalars(
+        select(TrainingGroupMember).where(TrainingGroupMember.athlete_id == leaves)
+    ).one()
+    assert row.left_on == TODAY
+
+
+def test_a_place_is_told_as_freed_once(admin_client: TestClient, listen: Listen) -> None:
+    home = club(admin_client, "Північ")
+    gid = _group(admin_client, home, capacity=3)
+    members = [athlete(admin_client, f"Учасник{i}", home) for i in range(2)]
+    other = athlete(admin_client, "Сторонній", home)
+    assert _add(admin_client, gid, *members).status_code == 200
+    freed = listen(GroupPlaceFreed)
+
+    r = admin_client.patch(f"/api/v1/athletes/{members[0]}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    assert [(e.group_id, e.free) for e in freed] == [(gid, 2)]
+    # The card is saved again with every field, as the web form sends it; somebody who
+    # is in no group leaves; the one who left comes back: no place was freed by that.
+    for body in ({"status": "left", "first_name": "Інше"}, {"status": "active"}):
+        r = admin_client.patch(f"/api/v1/athletes/{members[0]}", json=body)
+        assert r.status_code == 200, r.text
+    r = admin_client.patch(f"/api/v1/athletes/{other}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    assert len(freed) == 1
+
+
+def test_the_journal_names_the_fields_and_the_people(admin_client: TestClient) -> None:
+    home, gid, members = _full_group(admin_client)
+    a = athlete(admin_client, "Черговий", home, first="Назар")
+    extra = athlete(admin_client, "Понадлімітний", home, first="Остап")
+    _wait(admin_client, gid, a)
+    assert admin_client.delete(f"{API}/{gid}/members/{members[0]}").status_code == 204
+    assert _add(admin_client, gid, extra, over_limit=True).status_code == 200
+
+    page = admin_client.get("/admin/audit").text
+    for raw in (
+        "automatic",
+        "promoted_",
+        "places_taken",
+        "added_athlete",
+        "joined_on",
+        "left_on",
+        ">members<",
+    ):
+        assert raw not in re.sub(r'title="[^"]*"', "", page), raw
+    for text in (
+        "Автоматично",
+        "Черговий Назар",
+        "Понадлімітний Остап",
+        "Зайнято місць",
+        "Додані спортсмени",
+        "У групі з",
+    ):
+        assert text in page, text
