@@ -336,6 +336,10 @@ class GroupService:
         if moved:  # the queue of the old club's athletes does not follow the group
             waitlist.drop_gone(self.session, self.ctx.club_id, today, group_id=group.id)
         after = group.capacity
+        if before is None and after is not None:
+            # A limit from now on: whoever left the club gives the place up (see
+            # ``waitlist.release_gone``), so nobody comes back over the limit.
+            waitlist.release_gone(self.session, self.ctx.club_id, today, group_id=group.id)
         if before is not None and (after is None or after > before):
             # The limit was raised or taken off: those who wait move in.
             waitlist.place_freed(self.session, self.ctx.club_id, group, today)
@@ -447,16 +451,22 @@ class GroupService:
         # Whoever waited for this group is in it now.
         waitlist.leave_queue(self.session, self.ctx.club_id, group.id, new, today)
         if new and over:
+            names = self.session.scalars(
+                select(Athlete).where(Athlete.id.in_(new)).order_by(Athlete.sort_name)
+            )
             record(
                 self.session,
                 waitlist.AUDIT_OVER_LIMIT,
                 "training_group",
                 group.id,
                 summary="members added over the limit of places",
+                # Field names with a label of their own (``groups.field.<name>``), and
+                # names next to the ids: the journal is read by people.
                 changes={
                     "capacity": [group.capacity, group.capacity],
-                    "members": [held, held + len(new)],
-                    "athlete_ids": [None, new],
+                    "places_taken": [held, held + len(new)],
+                    "added_athletes": [None, ", ".join(a.full_name for a in names)],
+                    "added_athlete_ids": [None, new],
                 },
             )
         return len(new)

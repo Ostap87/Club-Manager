@@ -8,7 +8,9 @@ change that freed the place.
 Who holds a place: a current member whose athlete is in the database, in the member club
 of the group and has not left the club for good (somebody on a pause keeps the place).
 The same people may wait in a queue; an athlete who left the club, was deleted or moved
-to another member club drops out of every queue.
+to another member club drops out of every queue, and gives up the place in every group
+with a limit: the membership ends that day (``release_gone``), so coming back never
+takes a group over its limit. The athlete is added again, or waits in the queue.
 
 This file knows nothing about permissions: ``GroupService`` checks them and calls it. It
 needs only a session and the club, so the subscriber of the athletes' events (an athlete
@@ -214,6 +216,46 @@ def drop_gone(
         session.flush()
 
 
+def release_gone(
+    session: Session,
+    club_id: str,
+    today: date,
+    *,
+    group_id: str | None = None,
+    athlete_id: str | None = None,
+) -> list[TrainingGroup]:
+    """End the membership, in groups with a limit (of one group, of one athlete, or
+    all), of whoever holds a place no longer: left the club for good, is deleted, or is
+    in another member club now. Otherwise the athlete would take the place back by
+    coming back, over the limit and past the queue. Answers with the groups touched."""
+    where = [
+        TrainingGroupMember.club_id == club_id,
+        TrainingGroupMember.deleted_at.is_(None),
+        TrainingGroupMember.left_on.is_(None),
+        TrainingGroup.deleted_at.is_(None),
+        TrainingGroup.capacity.is_not(None),
+        _gone(),
+    ]
+    if group_id is not None:
+        where.append(TrainingGroupMember.group_id == group_id)
+    if athlete_id is not None:
+        where.append(TrainingGroupMember.athlete_id == athlete_id)
+    rows = session.execute(
+        select(TrainingGroupMember, TrainingGroup)
+        .join(Athlete, Athlete.id == TrainingGroupMember.athlete_id)
+        .join(TrainingGroup, TrainingGroup.id == TrainingGroupMember.group_id)
+        .where(*where)
+        .order_by(TrainingGroup.id)
+    ).all()
+    groups: dict[str, TrainingGroup] = {}
+    for member, group in rows:
+        member.left_on = today
+        groups[group.id] = group
+    if rows:
+        session.flush()
+    return list(groups.values())
+
+
 def leave_queue(
     session: Session, club_id: str, group_id: str, athlete_ids: Sequence[str], today: date
 ) -> None:
@@ -275,10 +317,14 @@ def fill(session: Session, club_id: str, group: TrainingGroup, today: date) -> l
             "training_group_member",
             member.id,
             summary="automatic: a place freed up, the first of the waiting list moved in",
+            # Field names with a label of their own (``groups.field.<name>``), and
+            # names next to the ids: the journal is read by people.
             changes={
                 "automatic": [None, True],
-                "group_id": [None, group.id],
-                "athlete_id": [None, athlete.id],
+                "promoted_group": [None, group.name],
+                "promoted_athlete": [None, athlete.full_name],
+                "promoted_group_id": [None, group.id],
+                "promoted_athlete_id": [None, athlete.id],
                 "joined_on": [None, today.isoformat()],
             },
             club_id=club_id,
@@ -304,6 +350,9 @@ def place_freed(session: Session, club_id: str, group: TrainingGroup, today: dat
     session.flush()
     free: int | None = None
     if group.capacity is not None:
+        # Whoever left the club and still has a row here (an earlier reaction to the
+        # athlete's change failed) gives the place up now.
+        release_gone(session, club_id, today, group_id=group.id)
         free = group.capacity - taken(session, club_id, [group.id]).get(group.id, 0)
         if free <= 0:
             return []
@@ -323,27 +372,15 @@ def place_freed(session: Session, club_id: str, group: TrainingGroup, today: dat
 
 def athlete_changed(session: Session, club_id: str, athlete_id: str, today: date) -> None:
     """The athlete left the club, was deleted or moved to another member club: out of
-    the queues, and the places the athlete held go to those who wait."""
+    the queues and out of the groups with a limit, and the places the athlete held go
+    to those who wait. Does nothing for an athlete who holds no such place (any more),
+    so saving the card again tells nobody that a place was freed."""
     athlete = session.get(Athlete, athlete_id)
     if athlete is None or athlete.club_id != club_id:
         return
     drop_gone(session, club_id, today, athlete_id=athlete_id)
-    gone = athlete.deleted_at is not None or athlete.status == AthleteStatus.LEFT.value
-    groups = session.scalars(
-        select(TrainingGroup)
-        .join(TrainingGroupMember, TrainingGroupMember.group_id == TrainingGroup.id)
-        .where(
-            TrainingGroup.club_id == club_id,
-            TrainingGroup.deleted_at.is_(None),
-            TrainingGroup.capacity.is_not(None),
-            TrainingGroupMember.athlete_id == athlete_id,
-            TrainingGroupMember.deleted_at.is_(None),
-            TrainingGroupMember.left_on.is_(None),
-        )
-    ).all()
-    for group in groups:
-        if gone or athlete.member_club_id != group.member_club_id:
-            place_freed(session, club_id, group, today)
+    for group in release_gone(session, club_id, today, athlete_id=athlete_id):
+        place_freed(session, club_id, group, today)
 
 
 def _on_athlete(evt: AthleteDeleted | AthleteUpdated) -> None:

@@ -181,5 +181,15 @@
   "groups.portal.waiting_hint": "Коли місце звільниться, перший із черги переходить до групи автоматично.",
   "audit.action.waitlist_promoted": "Із черги до групи (автоматично)",
   "audit.action.group_over_limit": "Додано понад ліміт місць",
+  "groups.field.automatic": "Автоматично",
+  "groups.field.promoted_group": "Група",
+  "groups.field.promoted_athlete": "Спортсмен",
+  "groups.field.promoted_group_id": "Код групи",
+  "groups.field.promoted_athlete_id": "Код спортсмена",
+  "groups.field.joined_on": "У групі з",
+  "groups.field.left_on": "Вийшов із групи",
+  "groups.field.places_taken": "Зайнято місць",
+  "groups.field.added_athletes": "Додані спортсмени",
+  "groups.field.added_athlete_ids": "Коди доданих спортсменів",
   "groups.portal.this_week": "Цього тижня відпрацьовуємо"
 }
