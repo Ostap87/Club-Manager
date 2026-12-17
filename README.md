@@ -306,10 +306,12 @@ values are masked when read.
 
 * Upgrade (migration `core_0011`): the values already stored in the log are removed
   once, and one "redact" entry in each club's own log says how many of its entries
-  were rewritten. They cannot be restored, and earlier backups still hold them. **Take a
-  backup before you upgrade** (`python -m app.cli backup create`;
-  `deploy/windows/update.cmd` does it as its first
-  step, the Docker entrypoint and `db upgrade` do not).
+  held such a value and which fields. They cannot be restored, and earlier backups still
+  hold them. **Take a backup before you upgrade** (`python -m app.cli backup create`;
+  `deploy/windows/update.cmd` does it as its first step). `deploy/windows/run.cmd` (the
+  autostart task), the Docker entrypoint and `db upgrade` itself apply migrations on
+  start without a backup: after a `git pull`, run `update.cmd` or take the backup by hand
+  before you restart.
 
 ## Attendance
 
