@@ -41,7 +41,9 @@ what of it exists already, what is missing and in which order it is being built.
   restored first. API: `/api/v1/admin/trash`.
   - *Retention.* Deleted records are removed for good after 90 days: the club options
     `core.trash_purge` (on) and `core.trash_days` (30-365), changed by administrators
-    only and audited. Every row shows the days left (`days_left`, `purge_on`).
+    only and audited. Every row shows the days left (`days_left`, `purge_on`), and
+    only when the record really goes by itself (`retention.automatic`: the option is
+    on, the kind has a `purge` and the scheduler has the job).
   - *Removal for good.* "Видалити назавжди" (`DELETE /api/v1/admin/trash/{kind}/{id}`)
     and "Очистити все" (`POST /api/v1/admin/trash/purge-all`), administrators only,
     each behind a confirm dialog that names what goes. A kind is purgeable only when its
@@ -52,8 +54,12 @@ what of it exists already, what is missing and in which order it is being built.
     club and by the club's clock, what was deleted N days ago or earlier; one failing
     record is logged and audited and the rest go on. Seven days before, the
     administrators are told once a day at most (the event `TrashPurgeSoon`, and a
-    letter through `core.mailer` when the club has mail). The audit log names
-    "automatic removal" instead of a person.
+    letter through `core.mailer` when the club has mail; a missed day or a letter that
+    could not be sent is made up for by the next notice). Nothing goes unannounced:
+    on its first run for a club, and after the club switches the option on again or
+    changes the days, the job removes nothing for 7 days and announces the backlog
+    first; so it does when it finds records whose day came while it did not run. The audit log names the program ("Програма (автоматичне видалення)")
+    instead of a person.
   - *Backups* are not touched: a purged record still exists in older backups until
     they rotate out.
 - **Club options:** the settings of the whole club in one place ("Налаштування → Система
@@ -1298,7 +1304,9 @@ server. A removed letter is not downloaded again: the folder's high-water mark
 the oldest day that is kept (IMAP `SINCE`), also when a folder is read from its start
 again; so the first sync never reaches further back than the retention, whatever
 `SCM_MAIL_INITIAL_DAYS` says. A letter still waiting to be sent, or with a change not
-yet written to the server, stays.
+yet written to the server, stays. The age of a letter is its `Date`: a letter dated
+before the retention is never taken, even if it has just arrived (the sync logs how
+many it left on the server).
 
 ## Storage and cloud copies
 
