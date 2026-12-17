@@ -30,7 +30,7 @@
   "reports.templates.empty_save": "Шаблонів ще немає. Налаштуйте фільтри й колонки та натисніть «Зберегти шаблон».",
   "reports.template.save": "Зберегти шаблон",
   "reports.template.name": "Назва шаблону",
-  "reports.template.name_placeholder": "Напр.: Заявка на чемпіонат, БЖЖ дорослі",
+  "reports.template.name_placeholder": "Напр.: Заявка на чемпіонат, BJJ дорослі",
   "reports.template.description": "Опис (необов'язково)",
   "reports.template.save_hint": "Зберігаються фільтри, колонки та сортування. Шаблон з такою самою назвою буде перезаписано.",
   "reports.template.loaded": "Відкрито шаблон «{name}»",

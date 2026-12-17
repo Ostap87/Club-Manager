@@ -6,6 +6,10 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Interface and manual: the belts are named «BJJ» everywhere («Пояси BJJ»), as the disciplines are, instead of «БЖЖ» in some places.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

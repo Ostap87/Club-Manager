@@ -74,7 +74,7 @@ the code named; each task re-checks its own part before it starts.
 |---|---|---|---|
 | 4.1 | Roles | partial | Roles: admin, coach, athlete (athlete or parent by the link's relation), plus the super-admin flag. "Head coach" and "assistant" are permission presets, not roles. Levels none / read / propose / write per resource; export follows read on exportable resources; delete is administrators only. The super-admin's reach into other clubs is not limited |
 | 4.2 | Creating and inviting users | done | Temporary password, invitation link with a role and 72 hours, club and rights checked |
-| 4.3 | Password reset | partial | By e-mail (30 minutes, limits, sessions revoked, audited). No reset by phone (needs an SMS service: **ask**). An administrator sets a temporary password; he cannot send the owner of the account a reset link |
+| 4.3 | Password reset | partial | By e-mail (30 minutes, limits, sessions revoked, audited). No reset by phone (owner, 17.12: no SMS; e-mail or linked Telegram, see Q1). An administrator sets a temporary password; he cannot send the owner of the account a reset link |
 
 ### 5–8. Trainings, QR, equipment, finance
 
@@ -135,24 +135,30 @@ the code named; each task re-checks its own part before it starts.
 | 17.2 | Storage by category | partial | "Сховище" shows the areas of `data/`; to be made easier to read |
 | 17.3 | Trash | partial | Soft delete everywhere; "Кошик" lists 23 kinds with a restore (#69, #72); no 90 days, no automatic removal, no permanent delete or "empty" from the trash |
 
-## Questions for the owner (work goes on with the stated default)
+## Owner's decisions (17.12.2026)
 
-| # | Question | Default until answered |
+The owner answered the questions Q1–Q14 and the question about athletes and parents on
+17.12.2026. The decisions replace the earlier defaults; the tasks that build them follow
+this table.
+
+| # | Topic | Decision |
 |---|---|---|
-| Q1 | 4.3: reset by phone needs a paid SMS service (or Telegram as the second channel). Which? | E-mail only; a code through the linked Telegram is offered as the second channel |
-| Q2 | 4.1: are "head coach", "assistant" and "parent" to become separate roles, or stay presets of the coach role and a relation of the cabinet? | Keep the three technical roles; make the seven names visible as positions with their own default rights |
-| Q3 | 2.5: "club" there means a branch (member club) of the installation? | Yes: a deleted or switched-off member club |
-| Q4 | 17.3: automatic removal after 90 days replaces the earlier rule "nothing is destroyed without an explicit action". Confirm | Build it switchable per club, 90 days by default, with a notice 7 days before |
-| Q5 | 12.4: the list of associations and their fees is entered by the club itself? | Yes; ZRadiola, ZR and Gracie Barra are examples in the demo data only |
-| Q6 | Switch on branch protection for `main` (required CI checks)? Only the owner can | Not set; the merge rule above is followed |
-| Q7 | 2.6: the application calls itself «програма» (as the manual does). The owner's document says «застосунок» and «система». Which? | «програма» |
-| Q8 | 2.6: «головний адміністратор» (in the interface since #77) or «Суперадміністратор» (the owner's document, 4.1)? | «головний адміністратор»; decided again with the roles in stage 3 |
-| Q9 | 3.2: the application installed on a phone shows the program's icon with the club's name under it. Should it show the club's own logo instead? | The program's icon (one recognisable mark; a club logo as the installed icon needs a manifest per club and generated icon files: a separate task) |
-| Q10 | 12.3: the owner's document names the federation «AGP». The reference list has no such name; the closest is «AJP» (Abu Dhabi Jiu-Jitsu Pro). Is it AJP, or another organisation? | Examples use IBJJF and AJP; if AGP is another organisation, the club adds it under «Федерації» |
-| Q11 | Discipline names say «BJJ» (the owner's word); six older texts say «БЖЖ» («Пояси БЖЖ»). One name? | «BJJ» everywhere |
-| Q12 | The style «Контрастний» uses the Roboto font, bundled like Inter (about 50–100 KB, loaded only in that style). Acceptable? | yes; Inter if not |
-| Q13 | Medical values recorded in the change log before stage 2 stay in the database and in backups (the log cannot be edited). Remove them with a one-time, reviewed migration in stage 3? | yes, in stage 3 with 9.2 |
-| Q14 | The styles specification (`design/ui-styles-spec.md`, section 8) has ten small choices: the band gradient of «Діловий» only to the right of the text, five colour corrections (M1–M4, B2), field edges at 3:1 in every style, an outline danger button and a dark phone bar in «Контрастний», the staff choice in «Мої налаштування», the club option as swatch cards, no structural «Мінімал» looks now, equal control heights, `classic` on sign-in pages of several clubs | the recommended defaults of section 8 |
+| Q1 | Password reset (4.3) | No SMS. The code goes to the e-mail, or to Telegram when the account has linked it. E-mail is the minimum: a club and its first administrator cannot be registered without an e-mail, and that is where the code goes. Where an account has neither an e-mail nor a linked Telegram, the account page and the user form say plainly that it cannot reset its password by itself until one is set up |
+| Q2 | Roles (4.1) | Head coach, assistant, parent and athlete become separate roles, next to coach and club administrator, each with its own default rights the administrator can change. Replaces "presets of the coach role" |
+| Q3 | What a club is (2.5) | A club is a gym, or a network of gyms, with its coaches, assistants and athletes: the network is the installation's organisation, each gym a member club. 2.5 (no reminders of a deleted or switched-off club) is per member club, as built in T2.5. Associations and federations are not part of the system: the club only tags the ones it works with |
+| Q4 | Trash (17.3) | Confirmed: records in the trash are removed automatically after 90 days (switchable per club, a notice 7 days before). The owner said "e-mails": the retention of the mail module's messages is a separate point, to confirm with him |
+| Q5 | Associations and fees (12.4) | The club fills its own list; the point is to see whether the club has paid, or collected, the fee of each athlete. Examples only ZR and Gracie Barra (not ZRadiola); more are added later |
+| Q6 | Branch protection of `main` | Explained again on 17.12; the owner decides |
+| Q7 | Name of the application | «програма» (the owner left it to the coordinator): used in the interface and the manual, fits the computer, the browser and the phone alike, contradicts nothing |
+| Q8 | Super-administrator (4.1) | The owner is the only «Суперадміністратор», with every right. Only he creates administrators, assigns each to the clubs of a network and grants their rights; an administrator's default rights are much narrower. The interface name «головний адміністратор» becomes «Суперадміністратор». For the owner this replaces the last sentence of 4.1 (no automatic access to other clubs' sensitive data) |
+| Q9 | Icon on the phone | The program's icon. A club logo as the installed icon is a later task: remind the owner when he asks about it |
+| Q10 | «AGP» | It is AJP; there is no AGP |
+| Q11 | «BJJ» or «БЖЖ» | «BJJ» everywhere (done on 17.12) |
+| Q12 | Font of «Контрастний» | Roboto (free, Apache 2.0, bundled) |
+| Q13 | Medical values in the change log | Remove them with a one-time, reviewed migration in stage 3, with 9.2 |
+| Q14 | Ten style choices (`design/ui-styles-spec.md`, section 8) | The recommended defaults of section 8, chosen by the coordinator for readability and ease of use |
+| — | Athlete and parents | The profile is filled in by the athlete or by a parent. When the date of birth makes the athlete a minor, the form asks for a parent's phone. The coach or the club administrator checks that the parents know about the profile and that the data and numbers are right, and marks it; the parents do not have to confirm anything in the application |
+| — | Live checks (GEEKOM, Google Drive, Telegram) | The very last task of the programme |
 
 ## Stages and tasks
 
@@ -237,6 +243,7 @@ the stage starts.
 - 17.12.2026, day: merged the discipline variants S2.AD (#113), the home page S2.D (#111), documents and consents S2.AP2 (#114), federations and sport level S2.AP3 (#115) and the athlete list S2.AL (#116). Every task had an independent review; each finding was fixed before the merge. S2.AP1 (profile structure) is rebasing onto them; S2.AE (manual) follows it.
 - 17.12.2026, evening: merged the leftovers cleanup (#118), the profile structure S2.AP1 (#119) and the athlete pages manual and docs S2.AE (#120). Each had an independent review with its findings fixed before the merge. The athlete pages programme is done; S2.T2, S2.C and C1 to C4 stay with the second AI.
 - 17.12.2026, late evening: at the owner's request the progress block «Досягнення» was renamed «Результати змагань» and release 1.1.0 was made (tag `v1.1.0`, image `ghcr.io/ostap87/club-manager:1.1.0`). Hardware checks not re-run; an upgrade from `v1.0.0` data was checked without Docker.
+- 17.12.2026, after the release: the owner answered Q1–Q14 and the question about athletes and parents ("Owner's decisions" above); the live checks (GEEKOM, Google Drive, Telegram) are the last task. «BJJ» is now the one name in the interface and the manual.
 - 16.12.2026, 22:40: merged S2.T1 (#101), S2.B (#102), S2.W (#103) and the review follow-ups
   T2.9 (#105). The C tasks of the second AI can start: the shell foundation is merged; its
   C3 is open as #104. Started in their own worktrees: S2.A (top bar, user menu,
