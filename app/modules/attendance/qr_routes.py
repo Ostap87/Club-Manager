@@ -67,7 +67,9 @@ LINK_COOKIE = "scm_device_link"
 LINK_COOKIE_SECONDS = 600
 SCAN_BODY_MAX = 2048  # bytes: a code is 40 digits
 # One scan at a time in this process, so that two scans of it do not queue for the
-# database's write lock; across processes ``qr.scan`` takes that lock itself.
+# database's write lock; across processes ``qr.scan`` takes that lock itself. Only a
+# scan of a working device within its rate limit waits for it: an unknown link and a
+# scan over the limit are answered before, so a flood of them holds no worker here.
 _SCAN_LOCK = threading.Lock()
 
 # The device page may use the camera of its own origin (the core's default forbids it).
@@ -83,6 +85,7 @@ TONES = {
     qr.OTHER_CLUB: "error",
     qr.INACTIVE: "error",
     qr.UNKNOWN: "error",
+    qr.BY_COACH: "warning",
     qr.RATE_LIMITED: "warning",
 }
 
@@ -418,25 +421,33 @@ def _device_scan(request: Request, code: object) -> Response:
     token = str(request.path_params.get("token") or "")
     db = get_db().session()
     try:
+        device = qr.device_by_token(db, token)
+        if device is None:
+            return JSONResponse({"detail": "not_found"}, status_code=404)
+        if not qr.limiter.allow(device.id):
+            db.rollback()
+            return JSONResponse(
+                answer(t, qr.ScanOutcome(qr.RATE_LIMITED)),
+                status_code=429,
+                headers={"Retry-After": str(int(qr.RATE_WINDOW))},
+            )
+        ip = client_ip(request)
         with _SCAN_LOCK:
+            # The device may have been switched off while this scan waited for the lock.
+            db.rollback()
             device = qr.device_by_token(db, token)
             if device is None:
                 return JSONResponse({"detail": "not_found"}, status_code=404)
-            outcome = qr.scan(db, device, code, ip=client_ip(request))
-            if outcome.result == qr.RATE_LIMITED:
-                db.rollback()
-                return JSONResponse(
-                    answer(t, outcome),
-                    status_code=429,
-                    headers={"Retry-After": str(int(qr.RATE_WINDOW))},
-                )
+            outcome = qr.scan(db, device, code, ip=ip)
             try:
                 db.commit()
             except IntegrityError:
                 # The coach saved the same athlete's mark on the same sheet at the same
                 # moment (one mark per athlete and session): nothing is lost, the next
-                # scan of the card finds it.
+                # scan of the card finds it. The audit log keeps the attempt.
                 db.rollback()
+                qr.record_conflict(db, device, ip=ip)
+                db.commit()
                 return JSONResponse({"detail": "conflict"}, status_code=409)
         return JSONResponse(answer(t, outcome))
     finally:

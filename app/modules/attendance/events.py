@@ -23,7 +23,8 @@ class AttendanceScanned(DomainEvent):
     """An athlete's QR code was scanned at an entrance device (dispatched after commit),
     whatever came of it. ``result`` is one of ``app.modules.attendance.qr.RESULTS``:
     "marked" (a present mark was written), "already", "no_training", "other_club",
-    "inactive", "unknown". Ids only: ``athlete_id`` is None for a code nobody has, and
+    "inactive", "unknown", "by_coach" (the coach has set another status on the sheet).
+    Ids only: ``athlete_id`` is None for a code nobody has, and
     ``session_id`` is the training the scan was counted for (or was already counted
     for). ``notice``: the device told the athlete to see the coach."""
 

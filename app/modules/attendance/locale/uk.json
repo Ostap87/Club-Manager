@@ -176,6 +176,7 @@
   "attendance.scan.other_club": "Це код іншого клубу. Зверніться до тренера.",
   "attendance.scan.inactive": "Код зараз не діє. Зверніться до тренера.",
   "attendance.scan.unknown": "Код не розпізнано. Зверніться до тренера.",
+  "attendance.scan.by_coach": "Тренер уже поставив іншу позначку. Зверніться до тренера.",
   "attendance.scan.rate_limited": "Забагато спроб. Зачекайте хвилину.",
   "attendance.scan.notice": "Зверніться до тренера",
   "attendance.scan.failed": "Немає зв'язку із сервером. Спробуйте ще раз.",

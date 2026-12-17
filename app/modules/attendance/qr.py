@@ -38,7 +38,7 @@ import time as monotonic_clock
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import segno
@@ -54,7 +54,7 @@ from app.core.db import get_db, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
-from app.core.models import Role
+from app.core.models import AuditLog, Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
@@ -104,8 +104,16 @@ NO_TRAINING = "no_training"
 OTHER_CLUB = "other_club"
 INACTIVE = "inactive"
 UNKNOWN = "unknown"
+# The coach has changed or removed this athlete's QR mark of this training: the card does
+# not undo the correction.
+BY_COACH = "by_coach"
+RESULTS = (MARKED, ALREADY, NO_TRAINING, OTHER_CLUB, INACTIVE, UNKNOWN, BY_COACH)
+# Answers that are not a decision about the code; never an ``AttendanceScanned`` event.
+# Over the rate limit nothing is looked up or written, not even the audit log (a flood
+# of scans would fill it). A conflict with a coach's save at the same moment is rolled
+# back and then written to the audit log on its own (``record_conflict``).
 RATE_LIMITED = "rate_limited"
-RESULTS = (MARKED, ALREADY, NO_TRAINING, OTHER_CLUB, INACTIVE, UNKNOWN)
+CONFLICT = "conflict"
 
 # Colours of ``athlete.flags`` that send the athlete to the coach: the red warnings of
 # the attendance sheet (no trainings left on the membership, a ban on training).
@@ -519,6 +527,14 @@ def _decide(
             session_id=existing.id,
             **told,
         )
+    if existing is not None and _overruled(session, ctx, athlete.id, existing.id):
+        # This card was counted for this training, and a person has changed or removed
+        # the mark since (the athlete left, or somebody else's card was scanned). The
+        # card at the door does not undo the correction, nor use up a training of the
+        # membership again; the coach changes it on the sheet. An "absent" that the
+        # coach's save gave a latecomer, who has not scanned yet, is not a correction:
+        # the scan turns it into "present".
+        return ScanOutcome(BY_COACH, session_id=existing.id, **told)
     notice = needs_coach(session, ctx, athlete.id, day)
     data: dict[str, object] = {"marks": {athlete.id: MarkStatus.PRESENT.value}}
     if existing is None:
@@ -534,6 +550,35 @@ def _decide(
     return ScanOutcome(MARKED, notice=notice, session_id=saved.id, **told)
 
 
+def _overruled(session: Session, ctx: ClubContext, athlete_id: str, session_id: str) -> bool:
+    """Was the athlete's mark on the session written by a scan and then changed by a
+    person? The mark itself does not remember (a person's change clears its source), the
+    audit log does: a ``marked`` scan row of this athlete and session. Only scans of the
+    last day are read (a scan counts for a training of today)."""
+    rows = session.scalars(
+        select(AuditLog.changes).where(
+            AuditLog.club_id == ctx.club_id,
+            AuditLog.created_at >= utcnow() - timedelta(days=1),
+            AuditLog.entity_type == DEVICE_ENTITY,
+            AuditLog.action == "scan",
+            AuditLog.summary == MARKED,
+        )
+    )
+    for changes in rows:
+        if not isinstance(changes, dict):
+            continue
+        athlete = changes.get("athlete_id")
+        sheet = changes.get("session_id")
+        if (
+            isinstance(athlete, list)
+            and isinstance(sheet, list)
+            and athlete[-1:] == [athlete_id]
+            and sheet[-1:] == [session_id]
+        ):
+            return True
+    return False
+
+
 def public_name(athlete: Athlete) -> str:
     """What the device may show of a person: "Ivan K."."""
     initial = athlete.last_name.strip()[:1]
@@ -544,16 +589,15 @@ def scan(
     session: Session, device: AttendanceDevice, raw: object, *, ip: str | None = None
 ) -> ScanOutcome:
     """One scan at ``device``: decide, write the mark when there is one to write, put the
-    result into the audit log and publish ``AttendanceScanned``. The caller commits.
-    Over the rate limit nothing is read or written at all.
+    result into the audit log and publish ``AttendanceScanned``. The caller commits,
+    and asks ``limiter.allow(device.id)`` first: over the rate limit the caller answers
+    without calling this, so nothing is read or written at all.
 
     Two scans of one training at once, also in two server processes, must not each find
     "no sheet of this training yet" and each start one (the training would be counted
     twice). So the scan takes the write lock before it reads: ``savepoint`` begins the
     transaction with it on SQLite, and on PostgreSQL the row of the member club is
     locked; the other scan waits and then finds the sheet the first one started."""
-    if not limiter.allow(device.id):
-        return ScanOutcome(RATE_LIMITED)
     actor = _device_actor(device, ip)
     bind_actor(session, actor)
     with savepoint(session):
@@ -589,3 +633,19 @@ def scan(
             ),
         )
     return outcome
+
+
+def record_conflict(session: Session, device: AttendanceDevice, *, ip: str | None = None) -> None:
+    """The audit row of a scan whose transaction was rolled back (``CONFLICT``: a coach
+    saved the same athlete's mark on the same sheet at the same moment). Nothing else is
+    written and no event is published: the scan changed nothing. The caller commits."""
+    bind_actor(session, _device_actor(device, ip))
+    record(
+        session,
+        "scan",
+        DEVICE_ENTITY,
+        device.id,
+        summary=CONFLICT,
+        changes={"result": [None, CONFLICT]},
+        club_id=device.club_id,
+    )
