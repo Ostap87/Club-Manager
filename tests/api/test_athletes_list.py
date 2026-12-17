@@ -3,6 +3,7 @@ export, the club switch, the empty states and the discipline family rule."""
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date
 from decimal import Decimal
@@ -208,6 +209,33 @@ def test_selection_over_the_limit_keeps_nothing_and_says_why(
     r = admin_client.post("/athletes/csv/select", data={"csrf_token": token, "a": ids, "on": "1"})
     assert r.status_code == 422 and "toast" in r.headers.get("hx-trigger", "")
     assert "Вибрані для експорту" in r.text and "Вибрані для експорту: " not in r.text
+
+
+def test_page_select_skips_athletes_out_of_reach(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """A stale page (an athlete deleted or moved meanwhile) still adds the rest."""
+    own = club(admin_client, "Досяжний", [seed.coach.id])
+    other = club(admin_client, "Недосяжний", [])
+    valid = athlete(admin_client, "Доступний", own)
+    gone = athlete(admin_client, "Видалений", own)
+    foreign = athlete(admin_client, "Чужий", other)
+    assert admin_client.delete(f"/api/v1/athletes/{gone}").status_code in (200, 204)
+    set_level(admin_client, seed, "athlete.core", "write")
+    token = page_csrf(coach_client, "/athletes")
+    r = coach_client.post(
+        "/athletes/csv/select",
+        data={"csrf_token": token, "a": [gone, valid, foreign], "on": "1"},
+    )
+    assert r.status_code == 200 and "Вибрані для експорту: 1" in r.text
+    trigger = json.loads(r.headers["hx-trigger"])["toast"]
+    assert trigger["level"] == "warning" and trigger["message"].startswith("Не додано")
+    picked = {a["id"] for a in coach_client.get("/api/v1/athletes/selection").json()["athletes"]}
+    assert picked == {valid}
+    # Taking them off never fails, reachable or not.
+    r = coach_client.post("/athletes/csv/select", data={"csrf_token": token, "a": [foreign, valid]})
+    assert r.status_code == 200 and "hx-trigger" not in r.headers
+    assert "Вибрані для експорту: " not in r.text
 
 
 def _api_names(client: TestClient, **params: str) -> set[str]:

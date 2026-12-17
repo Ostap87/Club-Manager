@@ -30,6 +30,7 @@ from app.core.reports import (
     ResolvedDataset,
     to_csv,
 )
+from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteBasketItem
 from app.modules.athletes.reports import EXPORT_COLUMNS
@@ -278,10 +279,16 @@ async def csv_select(
     ids = list(dict.fromkeys(str(a) for a in form.getlist("a") if a))[:SELECT_MAX]
     on = form.get("on") == "1"
     basket = Basket(db, ctx, perms)
+    skipped = 0
     try:
         for athlete_id in ids:
             if on:
-                basket.add(athlete_id)
+                try:
+                    basket.add(athlete_id)
+                except NotFound:
+                    # Deleted, moved out of the coach's clubs, or never theirs: the rest
+                    # of the page is still added.
+                    skipped += 1
             else:
                 basket.remove(athlete_id)
     except ValidationFailed as e:
@@ -291,7 +298,10 @@ async def csv_select(
         )
         return page.toast(response, e.errors["form"], level="error")
     db.commit()
-    return page.render("athletes/_basket_button.html", basket_count=basket.count(), oob=True)
+    response = page.render("athletes/_basket_button.html", basket_count=basket.count(), oob=True)
+    if skipped:
+        return page.toast(response, "athletes.csv.skipped", level="warning", count=skipped)
+    return response
 
 
 @web.post("/athletes/{athlete_id}/csv-selection")

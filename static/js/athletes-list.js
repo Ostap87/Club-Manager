@@ -257,6 +257,11 @@
         } else {
           boxes.forEach(function (b) { b.defaultChecked = on; });
           syncPageBox();
+          // Some athletes could not be added (deleted or out of reach): the server says so.
+          try {
+            var note = JSON.parse(resp.headers.get("HX-Trigger") || "{}").toast;
+            if (note) toast(note.level, note.message);
+          } catch (err) { /* no note */ }
         }
       });
     }).catch(function () {
