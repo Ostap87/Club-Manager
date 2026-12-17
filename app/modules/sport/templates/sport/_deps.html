@@ -1,0 +1,46 @@
+{# Dependent fields of a membership form: the discipline and the weight category of the chosen
+   federation. deps: see membership_deps() in sport/router.py. Re-rendered by
+   /athletes/{id}/federations/fields when the federation or the discipline changes. #}
+{% macro category_text(w) -%}
+{{ w.name }}{% if w.min_kg is not none and w.max_kg is not none %} · {{ _("sport.category.range", min=w.min_kg|num, max=w.max_kg|num) }}{% elif w.max_kg is not none %} · {{ _("sport.category.to", max=w.max_kg|num) }}{% elif w.min_kg is not none %} · {{ _("sport.category.over", min=w.min_kg|num) }}{% endif %}
+{%- endmacro %}
+
+{% macro deps_fields(deps) -%}
+{% set p = deps.prefix %}
+<div id="{{ p }}-deps" class="grid gap-3 transition-opacity sm:grid-cols-2" data-deps x-bind:aria-busy="busy ? 'true' : 'false'" x-bind:class="{ 'opacity-50': busy }">
+  {% if deps.federation is none %}
+  <p class="field-hint mt-0 sm:col-span-2">{{ _("sport.deps.wait") }}</p>
+  {% else %}
+  <div>
+    <label class="label" for="{{ p }}-disc">{{ _("sport.field.discipline_id") }}</label>
+    <select class="input" id="{{ p }}-disc" name="discipline_id"
+            hx-get="{{ deps.url }}" hx-trigger="change" hx-target="#{{ p }}-deps" hx-swap="outerHTML"
+            hx-include="closest form" hx-sync="closest form:replace" hx-vals='{"prefix": "{{ p }}"}'>
+      <option value="">—</option>
+      {% for d in deps.disciplines %}<option value="{{ d.id }}"{% if d.id == deps.discipline_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ p }}-cat">{{ _("sport.field.weight_category_id") }}</label>
+    {% if deps.category_groups %}
+    <select class="input" id="{{ p }}-cat" name="weight_category_id">
+      <option value="">—</option>
+      {% for group, items in deps.category_groups %}
+      <optgroup label="{{ group or _('sport.category.no_age') }}">
+        {% for w in items %}<option value="{{ w.id }}"{% if w.id == deps.weight_category_id %} selected{% endif %}>{{ category_text(w) }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+    {% else %}
+    <input type="hidden" name="weight_category_id" value="">
+    <p class="field-hint mt-0" id="{{ p }}-cat">{{ _("sport.deps.no_categories") }}{% if actor.is_admin %} <a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/admin/weight-categories">{{ _("sport.deps.add_categories") }}</a>{% endif %}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% for key, name in deps.notes %}<p class="field-hint mt-0 sm:col-span-2" data-reset>{{ _(key, name=name) }}</p>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro deps_status(deps, oob=false) -%}
+<p id="{{ deps.prefix }}-status" class="sr-only" role="status"{% if oob %} hx-swap-oob="true"{% endif %}>{% if oob and deps.federation is not none %}{{ _("sport.deps.updated", name=deps.federation.short_name) }}{% for key, name in deps.notes %} {{ _(key, name=name) }}{% endfor %}{% endif %}</p>
+{%- endmacro %}

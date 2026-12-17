@@ -13,8 +13,16 @@ from app.modules.athletes.records import RecordChangeHandler
 from app.modules.sport.reports import EXTENSION
 from app.modules.sport.router import api, profile_context, web
 from app.modules.sport.seed import seed
-from app.modules.sport.service import MEMBERSHIP, REFERENCE, federation_label, membership_service
+from app.modules.sport.service import (
+    MEMBERSHIP,
+    REFERENCE,
+    category_label,
+    discipline_label,
+    federation_label,
+    membership_service,
+)
 from app.modules.sport.sheet import SHEET
+from app.modules.sport.summary import federations_summary
 from app.modules.sport.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
@@ -53,7 +61,11 @@ module = ModuleSpec(
                 "sport.entity.membership",
                 "sport.field",
                 "federations",
-                {"federation_id": federation_label},
+                {
+                    "federation_id": federation_label,
+                    "discipline_id": discipline_label,
+                    "weight_category_id": category_label,
+                },
             )
         ],
         "report.extension": [EXTENSION],
@@ -66,7 +78,9 @@ module = ModuleSpec(
                 context=profile_context,
                 resource=MEMBERSHIP,
                 icon="shield",
-                order=60,
+                order=10,
+                default_open=False,
+                summary=federations_summary,
             )
         ],
     },

@@ -15,6 +15,7 @@ class FederationOut(BaseModel):
     short_name: str
     scope: str
     disciplines: list[str] = Field(description="Discipline codes")
+    rank_scales: list[str] = Field(default_factory=list, description="Rank scales; empty = any")
     url: str | None
     is_active: bool
 
@@ -46,6 +47,8 @@ class MembershipIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     federation_id: str | None = None
+    discipline_id: str | None = None
+    weight_category_id: str | None = None
     season: int | str | None = None
     member_number: str | None = None
     fee_paid: bool | None = None
@@ -60,6 +63,8 @@ class MembershipOut(BaseModel):
     athlete_id: str
     federation_id: str
     federation: str
+    discipline_id: str | None = None
+    weight_category_id: str | None = None
     season: int
     member_number: str | None
     fee_paid: bool
