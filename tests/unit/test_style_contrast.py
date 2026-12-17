@@ -1,8 +1,8 @@
 """Contrast of the three selectable styles (docs/development/design/ui-styles.md, section 5;
 ui-styles-spec.md, sections 2 and 7). static/src/styles.css gives each style a light block
 and a dark block of tokens; every text pair measured here reaches WCAG 4.5:1, every edge of
-a control and every focus ring 3:1. Translucent colours are laid over the surface they sit
-on. Run this file as a script to print the table."""
+a control, icon, status dot and focus ring 3:1. Translucent colours are laid over the
+surface they sit on. Run this file as a script to print the table."""
 
 import re
 from pathlib import Path
@@ -14,24 +14,40 @@ SRC = ROOT / "static" / "src"
 FONTS = ROOT / "static" / "fonts"
 STYLES = ("minimal", "business", "contrast")
 MODES = ("light", "dark")
+STATUSES = ("success", "warning", "danger", "info")
+BADGES = ("success", "warning", "danger")
+PHOTO = ":is(.profile-photo, .athlete-card-badges)"
 
-_BLOCK = re.compile(r'(\[data-style="(\w+)"\](\.dark)?[^{]*)\{([^{}]*)\}')
+_BLOCK = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _DECL = re.compile(r"(--[\w-]+)\s*:\s*([^;]+);")
-_SOLID = re.compile(r"^linear-gradient\(\s*(#[0-9a-f]{6})\s*,\s*\1\s*\)$")
 
 Rgba = tuple[float, float, float, float]
 
 
-def _blocks() -> dict[tuple[str, str], dict[str, str]]:
-    css = re.sub(r"/\*.*?\*/", "", (SRC / "styles.css").read_text(encoding="utf-8"), flags=re.S)
-    found: dict[tuple[str, str], dict[str, str]] = {}
+def _selectors(style: str, tail: str = "") -> dict[str, str]:
+    light = f'[data-style="{style}"]{tail}'
+    dark = f'[data-style="{style}"].dark{tail}, .dark [data-style="{style}"]{tail}'
+    return {light: "light", dark: "dark"}
+
+
+def _blocks() -> tuple[dict, dict]:
+    css = (SRC / "styles.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = css.replace("@layer base {", "")
+    roots: dict[tuple[str, str], dict[str, str]] = {}
+    photos: dict[tuple[str, str], dict[str, str]] = {}
     for match in _BLOCK.finditer(css):
-        mode = "dark" if match.group(3) else "light"
-        found[(match.group(2), mode)] = dict(_DECL.findall(match.group(4)))
-    return found
+        selector = " ".join(match.group(1).split())
+        decls = dict(_DECL.findall(match.group(2)))
+        for style in STYLES:
+            if selector in _selectors(style):
+                roots[(style, _selectors(style)[selector])] = decls
+            if selector in _selectors(style, f" {PHOTO}"):
+                photos[(style, _selectors(style, f" {PHOTO}")[selector])] = decls
+    return roots, photos
 
 
-BLOCKS = _blocks()
+BLOCKS, PHOTO_BLOCKS = _blocks()
 
 
 def tokens(style: str, mode: str) -> dict[str, str]:
@@ -42,11 +58,36 @@ def tokens(style: str, mode: str) -> dict[str, str]:
     return merged
 
 
+def _args(value: str) -> list[str]:
+    """The top-level arguments of a function such as linear-gradient(...)."""
+    inner = value[value.index("(") + 1 : value.rindex(")")]
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(inner):
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == "," and depth == 0:
+            out.append(inner[start:i].strip())
+            start = i + 1
+    out.append(inner[start:].strip())
+    return out
+
+
+def stops(value: str) -> list[str]:
+    """The colours of a gradient (angles and positions dropped)."""
+    colours = []
+    for arg in _args(value):
+        if re.match(r"^[\d.]+deg$", arg):
+            continue
+        colours.append(re.sub(r"\s+[\d.]+(%|rem|px)?$", "", arg) if arg.startswith("#") else arg)
+    return colours
+
+
 def parse(value: str) -> Rgba:
     value = value.strip().lower()
-    solid = _SOLID.match(value)
-    if solid:
-        value = solid.group(1)
+    if value.startswith("linear-gradient("):
+        colours = set(stops(value))
+        assert len(colours) == 1, f"not a solid fill: {value!r}"
+        value = colours.pop()
     if re.fullmatch(r"#[0-9a-f]{6}", value):
         return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16), 1.0)
     rgb = re.fullmatch(r"rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:/\s*([\d.]+)\s*)?\)", value)
@@ -74,54 +115,83 @@ def ratio(fg: Rgba, bg: Rgba) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+WHITE = parse("#ffffff")
+BLACK = parse("#000000")
+
+
 def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
     """(label, contrast, required minimum) for one style in one mode."""
     t = tokens(style, mode)
-    c = {
-        name.removeprefix("--color-"): parse(v)
-        for name, v in t.items()
-        if name.startswith("--color-")
-    }
+    c = {k.removeprefix("--color-"): parse(v) for k, v in t.items() if k.startswith("--color-")}
     page = c["page"]
     card = over(c["card"], page)
-    raised = over(c["raised"], page)
+    surfaces = {
+        "page": page,
+        "card": card,
+        "raised": over(c["raised"], page),
+        "field": over(c["field"], card),
+    }
     chrome = over(c["chrome"], page)
-    white = parse("#ffffff")
+    chrome_active = over(parse(t["--chrome-active-bg"]), chrome)
+    selected = over(c["selected"], over(c["tint"], card))
     primary = parse(t["--btn-primary-bg"])
-    danger_fill = (
-        card if t["--btn-danger-bg"] == "none" else over(parse(t["--btn-danger-bg"]), card)
-    )
+    danger_bg = t["--btn-danger-bg"]
+    danger_fill = card if danger_bg == "none" else over(parse(danger_bg), card)
 
     out = [
         ("on-primary / primary button", ratio(c["on-primary"], primary), 4.5),
         ("on-accent / accent", ratio(c["on-accent"], c["accent"]), 4.5),
         ("on-danger / danger button", ratio(c["on-danger"], danger_fill), 4.5),
-        ("white / accent-600", ratio(white, c["accent-600"]), 4.5),
+        ("white / accent-600", ratio(WHITE, c["accent-600"]), 4.5),
         ("fg-on-tint / tint on page", ratio(c["fg-on-tint"], over(c["tint"], page)), 4.5),
         ("fg-on-tint / tint on card", ratio(c["fg-on-tint"], over(c["tint"], card)), 4.5),
+        ("fg / selected", ratio(c["fg"], selected), 4.5),
+        ("fg-muted / selected", ratio(c["fg-muted"], selected), 4.5),
         ("link / accent-soft on card", ratio(c["link"], over(c["accent-soft"], card)), 4.5),
-        ("chrome-fg / chrome", ratio(c["chrome-fg"], chrome), 4.5),
-        ("chrome-fg-muted / chrome", ratio(c["chrome-fg-muted"], chrome), 4.5),
-        ("chrome-active-fg / chrome", ratio(c["chrome-active-fg"], chrome), 4.5),
-        ("field-line / card (edge)", ratio(c["field-line"], card), 3.0),
-        ("focus / page (ring)", ratio(c["focus"], page), 3.0),
+        ("line-strong / card (edge)", ratio(c["line-strong"], card), 3.0),
     ]
     for ink in ("fg", "fg-soft", "fg-muted", "fg-faint", "link"):
-        for name, surface in (("page", page), ("card", card), ("raised", raised)):
+        for name, surface in surfaces.items():
             out.append((f"{ink} / {name}", ratio(c[ink], surface), 4.5))
-    for status in ("success", "warning", "danger", "info"):
-        out.append(
-            (
-                f"{status}-fg / {status}-soft",
-                ratio(c[f"{status}-fg"], over(c[f"{status}-soft"], card)),
-                4.5,
-            )
-        )
-    for status in ("success", "warning", "danger"):
+    for name, surface in surfaces.items():
+        if name != "field":
+            out.append((f"field-line / {name} (edge)", ratio(c["field-line"], surface), 3.0))
+            out.append((f"focus / {name} (ring)", ratio(c["focus"], surface), 3.0))
+            out.append((f"icon / {name}", ratio(c["icon"], surface), 3.0))
+    for stop in stops(t["--gradient-text"]):
+        out.append((f"gradient-text {stop} / page", ratio(parse(stop), page), 4.5))
+    for status in STATUSES:
+        soft = over(c[f"{status}-soft"], card)
+        out.append((f"{status}-fg / {status}-soft", ratio(c[f"{status}-fg"], soft), 4.5))
+        out.append((f"{status}-dot / card", ratio(c[f"{status}-dot"], card), 3.0))
+    for status in BADGES:
         badge = over(c[f"{status}-badge"], card)
-        out.append(
-            (f"{status}-on-badge / {status}-badge", ratio(c[f"{status}-on-badge"], badge), 4.5)
-        )
+        fg = c[f"{status}-on-badge"]
+        out.append((f"{status}-on-badge / {status}-badge", ratio(fg, badge), 4.5))
+
+    # The side menu: its own text, icon, hover, divider and focus colours (app.css .sidebar).
+    hover = over(c["chrome-hover"], chrome)
+    out += [
+        ("chrome-fg / chrome", ratio(c["chrome-fg"], chrome), 4.5),
+        ("chrome-fg-muted / chrome", ratio(c["chrome-fg-muted"], chrome), 4.5),
+        ("chrome-fg / chrome-hover", ratio(c["chrome-fg"], hover), 4.5),
+        ("chrome-active-fg / active-bg", ratio(c["chrome-active-fg"], chrome_active), 4.5),
+        ("chrome-active-icon / active-bg", ratio(c["chrome-active-icon"], chrome_active), 3.0),
+        ("chrome-icon / chrome", ratio(c["chrome-icon"], chrome), 3.0),
+        ("chrome-focus / chrome (ring)", ratio(c["chrome-focus"], chrome), 3.0),
+    ]
+
+    # A status badge on a photo stands on its own backing, over any picture (black..white).
+    if (style, "light") not in PHOTO_BLOCKS and (style, mode) not in PHOTO_BLOCKS:
+        return out
+    photo = {**t, **PHOTO_BLOCKS.get((style, "light"), {})}
+    if mode == "dark":
+        photo.update(PHOTO_BLOCKS.get((style, "dark"), {}))
+    for status in BADGES:
+        fg = parse(photo[f"--color-{status}-on-badge"])
+        badge = parse(photo[f"--color-{status}-badge"])
+        worst = min(ratio(fg, over(badge, BLACK)), ratio(fg, over(badge, WHITE)))
+        out.append((f"{status}-on-badge / badge on a photo", worst, 4.5))
     return out
 
 
@@ -130,27 +200,31 @@ CASES = [(s, m) for s in STYLES for m in MODES]
 
 @pytest.mark.parametrize(("style", "mode"), CASES)
 def test_every_pair_reaches_wcag_aa(style: str, mode: str) -> None:
-    failing = [
-        f"{label}: {value:.2f} < {need}"
-        for label, value, need in pairs(style, mode)
-        if value < need
-    ]
+    failing = [f"{label}: {v:.2f} < {need}" for label, v, need in pairs(style, mode) if v < need]
     assert not failing, failing
 
 
 def test_the_owner_approved_fixes() -> None:
-    white = parse("#ffffff")
     minimal_dark = tokens("minimal", "dark")
     assert parse(minimal_dark["--color-accent"]) == parse("#0066cc")
     assert parse(minimal_dark["--btn-primary-bg"]) == parse("#0066cc")
-    assert ratio(white, parse("#0066cc")) >= 5.5
+    assert ratio(WHITE, parse("#0066cc")) >= 5.5
     contrast_light = tokens("contrast", "light")
     assert parse(contrast_light["--color-success-badge"]) == parse("#197a5b")
-    assert ratio(white, parse("#197a5b")) >= 5.2
+    assert ratio(WHITE, parse("#197a5b")) >= 5.2
 
 
 def test_each_style_has_a_light_and_a_dark_block() -> None:
     assert set(BLOCKS) == {(s, m) for s in STYLES for m in MODES}
+
+
+def test_solid_badges_get_a_readable_backing_on_photos() -> None:
+    # The photo rules (profile.css, athletes-list.css) put a badge's text on a white or
+    # near-black backing; where a style's badge text is white, the style re-scopes it there.
+    for style, mode in CASES:
+        t = tokens(style, mode)
+        if any(parse(t[f"--color-{s}-on-badge"]) == WHITE for s in BADGES):
+            assert (style, mode) in PHOTO_BLOCKS, (style, mode)
 
 
 @pytest.mark.parametrize("style", STYLES)
@@ -171,8 +245,8 @@ def test_dark_redeclares_every_colour(style: str) -> None:
 def test_dividers_stay_translucent(style: str, mode: str) -> None:
     # Templates use tint and line-soft for dividers too (divide-tint, border-tint).
     t = tokens(style, mode)
-    for name in ("--color-tint", "--color-line-soft"):
-        assert 0 < parse(t[name])[3] <= 0.25, name
+    for name in ("tint", "line-soft", "chrome-hover", "chrome-line-soft"):
+        assert 0 < parse(t[f"--color-{name}"])[3] <= 0.25, name
 
 
 def test_roboto_is_bundled_for_the_contrast_style() -> None:
@@ -188,4 +262,5 @@ def test_roboto_is_bundled_for_the_contrast_style() -> None:
 if __name__ == "__main__":
     for style, mode in CASES:
         for label, value, need in pairs(style, mode):
-            print(f"{style:9} {mode:5} {label:36} {value:5.2f} (>= {need})")
+            mark = "" if value >= need else "  FAIL"
+            print(f"{style:9} {mode:5} {label:38} {value:5.2f} (>= {need}){mark}")

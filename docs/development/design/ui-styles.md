@@ -537,3 +537,18 @@ Added to the programme as tasks S2.STY-spec, S2.STY0a–c, S2.STY1, S2.STY2a–c
      `#F0EFFF` (link on it 4.74:1); «Контрастний» `accent-600` is `#128263` (white on it
      4.77:1). `tint` and `line-soft` stay translucent in every style, because templates use
      them for dividers too.
+   - **QA round** (all for contrast, classic unchanged):
+     - The sidebar has its own tokens: `chrome-icon`, `chrome-hover`, `chrome-line-soft`,
+       `chrome-focus` and `chrome-active-icon`. In classic they equal `icon`, `tint`,
+       `line-soft`, `focus` and the active accent. `.sidebar` takes `chrome-fg` as its text
+       colour and maps the general tokens to these inside, so the dark «Контрастний»
+       sidebar is readable. Its focus ring is `#45C29A`.
+     - In «Контрастний», a status badge on a photo stands on white/90 (dark: near-black/90)
+       with dark (light) text, instead of a solid fill.
+     - Light `field-line` and `line-strong` and the light status dots are darker, so they
+       reach 3:1 on the page and on cards.
+     - Dark «Мінімал» and dark «Діловий» get their own `gradient-text` (`#409CFF`;
+       `#A09AFF`→`#C9C5FF`).
+     - The selected segment is darker in dark «Мінімал» (`#3A3A3C`, `fg-muted` `#AEAEB2`),
+       and `fg-muted` is lighter in dark «Контрастний» (`#B0BFCC`), so muted text on it is
+       at least 4.5:1.

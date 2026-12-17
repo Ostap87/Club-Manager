@@ -66,6 +66,11 @@
     --color-chrome-fg: #000000;
     --color-chrome-fg-muted: #3a3a3c;
     --color-chrome-active-fg: #0066cc;
+    --color-chrome-icon: #7c7c80;
+    --color-chrome-hover: rgb(118 118 128 / 0.12);
+    --color-chrome-line-soft: rgb(60 60 67 / 0.12);
+    --color-chrome-focus: #007aff;
+    --color-chrome-active-icon: #0066cc;
     --color-bar: rgb(249 249 249 / 0.94);
     --color-field: #ffffff;
     --color-field-hover: #ffffff;
@@ -81,9 +86,9 @@
     --color-icon: #7c7c80;
     --color-line: #c6c6c8;
     --color-line-soft: rgb(60 60 67 / 0.12);
-    --color-line-strong: #c6c6c8;
+    --color-line-strong: #949498;
     --color-card-line: #c6c6c8;
-    --color-field-line: #8e8e93;
+    --color-field-line: #8a8a8e;
     --color-accent: #0066cc;
     --color-on-accent: #ffffff;
     --color-link: #0066cc;
@@ -99,8 +104,8 @@
     --color-warning-soft: rgb(255 149 0 / 0.15);
     --color-danger-soft: rgb(255 59 48 / 0.12);
     --color-info-soft: rgb(0 122 255 / 0.12);
-    --color-success-dot: #34c759;
-    --color-warning-dot: #ff9500;
+    --color-success-dot: #248a3d;
+    --color-warning-dot: #c77700;
     --color-danger-dot: #ff3b30;
     --color-info-dot: #007aff;
     --color-success-badge: rgb(52 199 89 / 0.15);
@@ -149,22 +154,27 @@
     --color-chrome-fg: #ffffff;
     --color-chrome-fg-muted: #e5e5ea;
     --color-chrome-active-fg: #409cff;
+    --color-chrome-icon: #8e8e93;
+    --color-chrome-hover: rgb(118 118 128 / 0.24);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.1);
+    --color-chrome-focus: #0a84ff;
+    --color-chrome-active-icon: #409cff;
     --color-bar: rgb(22 22 24 / 0.9);
     --color-field: #2c2c2e;
     --color-field-hover: #3a3a3c;
     --color-field-disabled: rgb(118 118 128 / 0.12);
     --color-tint: rgb(118 118 128 / 0.24);
-    --color-selected: #636366;
+    --color-selected: #3a3a3c;
     --color-overlay: rgb(0 0 0 / 0.6);
     --color-fg: #ffffff;
     --color-fg-soft: #e5e5ea;
-    --color-fg-muted: #98989d;
+    --color-fg-muted: #aeaeb2;
     --color-fg-on-tint: #aeaeb2;
     --color-fg-faint: #98989d;
     --color-icon: #8e8e93;
     --color-line: #38383a;
     --color-line-soft: rgb(255 255 255 / 0.1);
-    --color-line-strong: #48484a;
+    --color-line-strong: #6e6e73;
     --color-card-line: #38383a;
     --color-field-line: #7c7c80;
     /* The fill behind white text stays #0066CC (5.57:1); #0A84FF is for focus only. */
@@ -199,6 +209,7 @@
     --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.5);
     --page-decoration: none;
     --chrome-active-bg: linear-gradient(rgb(10 132 255 / 0.18), rgb(10 132 255 / 0.18));
+    --gradient-text: linear-gradient(#409cff, #409cff);
   }
 
   /* ---- business «Діловий» ---- */
@@ -230,6 +241,11 @@
     --color-chrome-fg: #0a2540;
     --color-chrome-fg-muted: #425466;
     --color-chrome-active-fg: #3b3687;
+    --color-chrome-icon: #6b7c93;
+    --color-chrome-hover: rgb(10 37 64 / 0.07);
+    --color-chrome-line-soft: rgb(10 37 64 / 0.08);
+    --color-chrome-focus: #5a52f0;
+    --color-chrome-active-icon: #5a52f0;
     --color-bar: rgb(255 255 255 / 0.95);
     --color-field: #ffffff;
     --color-field-hover: #ffffff;
@@ -245,9 +261,9 @@
     --color-icon: #6b7c93;
     --color-line: #e3e8ee;
     --color-line-soft: rgb(10 37 64 / 0.08);
-    --color-line-strong: #cbd4de;
+    --color-line-strong: #8a96a5;
     --color-card-line: #e3e8ee;
-    --color-field-line: #8792a2;
+    --color-field-line: #85909f;
     --color-accent: #5a52f0;
     --color-on-accent: #ffffff;
     --color-link: #5a52f0;
@@ -264,8 +280,8 @@
     --color-warning-soft: #fff1c2;
     --color-danger-soft: #fee4e2;
     --color-info-soft: #cff5f6;
-    --color-success-dot: #2fb344;
-    --color-warning-dot: #f5a623;
+    --color-success-dot: #23943a;
+    --color-warning-dot: #b97a0e;
     --color-danger-dot: #e5484d;
     --color-info-dot: #0073e6;
     --color-success-badge: #d7f7c2;
@@ -314,6 +330,11 @@
     --color-chrome-fg: #f6f9fc;
     --color-chrome-fg-muted: #a3b3c7;
     --color-chrome-active-fg: #c9c5ff;
+    --color-chrome-icon: #7f93ab;
+    --color-chrome-hover: rgb(255 255 255 / 0.08);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.08);
+    --color-chrome-focus: #8f88ff;
+    --color-chrome-active-icon: #a09aff;
     --color-bar: rgb(10 25 41 / 0.95);
     --color-field: #0a1929;
     --color-field-hover: #0f2236;
@@ -329,7 +350,7 @@
     --color-icon: #7f93ab;
     --color-line: #1e3a5f;
     --color-line-soft: rgb(255 255 255 / 0.08);
-    --color-line-strong: #2a4a70;
+    --color-line-strong: #5a7699;
     --color-card-line: #1e3a5f;
     --color-field-line: #6a819c;
     /* Buttons keep #5A52F0 behind white text; text on the dark page uses a light indigo
@@ -366,6 +387,7 @@
     --btn-primary-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
     --page-decoration: none;
     --chrome-active-bg: linear-gradient(rgb(143 136 255 / 0.16), rgb(143 136 255 / 0.16));
+    --gradient-text: linear-gradient(120deg, #a09aff, #c9c5ff);
     --band-opacity: 0.7;
   }
 
@@ -400,6 +422,11 @@
     --color-chrome-fg: #ffffff;
     --color-chrome-fg-muted: #b8c6d4;
     --color-chrome-active-fg: #ffffff;
+    --color-chrome-icon: #9fb0c0;
+    --color-chrome-hover: rgb(255 255 255 / 0.08);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.12);
+    --color-chrome-focus: #45c29a;
+    --color-chrome-active-icon: #45c29a;
     --color-bar: #ffffff;
     --color-field: #ffffff;
     --color-field-hover: #ffffff;
@@ -415,9 +442,9 @@
     --color-icon: #7a8a9a;
     --color-line: #e4e9ee;
     --color-line-soft: rgb(44 62 80 / 0.08);
-    --color-line-strong: #cbd3db;
+    --color-line-strong: #8996a3;
     --color-card-line: #e4e9ee;
-    --color-field-line: #8394a6;
+    --color-field-line: #7a8b9d;
     --color-accent: #1f7a5e;
     --color-on-accent: #ffffff;
     --color-link: #1f7a5e;
@@ -434,8 +461,8 @@
     --color-warning-soft: #fdf3da;
     --color-danger-soft: #fdecea;
     --color-info-soft: #e6f0f7;
-    --color-success-dot: #45c29a;
-    --color-warning-dot: #f0b429;
+    --color-success-dot: #1d9a74;
+    --color-warning-dot: #a87a00;
     --color-danger-dot: #d64545;
     --color-info-dot: #3a8bc2;
     /* Solid badges; white on #197A5B is 5.28:1 (white on #1F8F6C would be only 4.04). */
@@ -488,6 +515,11 @@
     --color-chrome-fg: #ffffff;
     --color-chrome-fg-muted: #b8c6d4;
     --color-chrome-active-fg: #ffffff;
+    --color-chrome-icon: #7f93a6;
+    --color-chrome-hover: rgb(255 255 255 / 0.08);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.1);
+    --color-chrome-focus: #45c29a;
+    --color-chrome-active-icon: #45c29a;
     --color-bar: #1f2c38;
     --color-field: #17212b;
     --color-field-hover: #1b2733;
@@ -497,13 +529,13 @@
     --color-overlay: rgb(0 0 0 / 0.6);
     --color-fg: #e8eef3;
     --color-fg-soft: #e8eef3;
-    --color-fg-muted: #9fb0c0;
+    --color-fg-muted: #b0bfcc;
     --color-fg-on-tint: #9fb0c0;
     --color-fg-faint: #9fb0c0;
     --color-icon: #7f93a6;
     --color-line: #2d3d4d;
     --color-line-soft: rgb(255 255 255 / 0.08);
-    --color-line-strong: #3a4d60;
+    --color-line-strong: #647a90;
     --color-card-line: #2d3d4d;
     --color-field-line: #6b7f94;
     /* In dark the teal is the fill, with dark text on it. */
@@ -544,5 +576,27 @@
     --btn-primary-shadow: none;
     --btn-danger-bg: none;
     --btn-danger-line: #ff8a80;
+  }
+
+  /* A status badge on a photo (profile.css, athletes-list.css) keeps its text but stands on
+     a white (light) or near-black (dark) backing, whatever the picture. «Контрастний» fills
+     its badges solid with white text, so there the text takes the tone instead. The badge
+     tokens are the backing too, so a badge in that container reads right off the photo. */
+  [data-style="contrast"] :is(.profile-photo, .athlete-card-badges) {
+    --color-success-badge: rgb(255 255 255 / 0.9);
+    --color-warning-badge: rgb(255 255 255 / 0.9);
+    --color-danger-badge: rgb(255 255 255 / 0.9);
+    --color-success-on-badge: #146c50;
+    --color-warning-on-badge: #6b4500;
+    --color-danger-on-badge: #a8201a;
+  }
+  [data-style="contrast"].dark :is(.profile-photo, .athlete-card-badges),
+  .dark [data-style="contrast"] :is(.profile-photo, .athlete-card-badges) {
+    --color-success-badge: rgb(24 24 27 / 0.9);
+    --color-warning-badge: rgb(24 24 27 / 0.9);
+    --color-danger-badge: rgb(24 24 27 / 0.9);
+    --color-success-on-badge: #45c29a;
+    --color-warning-on-badge: #f7d27c;
+    --color-danger-on-badge: #ff8a80;
   }
 }
