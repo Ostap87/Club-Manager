@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,6 +16,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor, ClubContext
+from app.core.db import utcnow
 from app.core.ids import new_id
 from app.core.models import AuditLog, Club, Role
 from app.modules.athletes.models import WeightEntry
@@ -223,7 +224,7 @@ def _plant(db: Session, club_id: str, entity_type: str, entity_id: str, changes:
             changes=changes,
             summary=None,
             ip=None,
-            created_at=datetime.now(UTC) + timedelta(minutes=1),
+            created_at=utcnow() + timedelta(minutes=1),
         )
     )
     db.commit()
