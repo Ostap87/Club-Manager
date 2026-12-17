@@ -258,6 +258,39 @@ written to the audit log and, when invalid, to the server log.
 - **Reading.** In a template `option("membership.freeze")`, in a route
   `page.option(key)`, in a service `ClubOptions(session, ctx.club_id).get(key)`.
 
+### Pages without signing in (`core.public_router`, trials)
+
+The `web_router` and `api_router` of a module get the module guard, which needs a
+signed-in user, so a module cannot serve a page to somebody who is not signed in through
+them. The trials module needs one (the public form «Записатися на пробне») and contributes
+it to the extension point `core.public_router`: a list of `APIRouter`s with full paths
+(`/trial/{token}`, `/api/v1/trials/public/{token}`), meant to be included by
+`create_app` as they are, without the module guard:
+
+```python
+for _module, router in registry.extensions("core.public_router"):
+    app.include_router(router)
+```
+
+Core does not include them yet (core is not changed by the module's task); until it
+does, the tests of the module mount them themselves. Such a router is responsible for
+itself:
+
+- it decides whether its module is on for the club the page belongs to (the trials
+  link names the club; switched off: 404) and never shows anything of another club;
+- the global CSRF check of core still applies: before signing in the token is bound to
+  the pre-session cookie (`csrf_token_for`), so a form page sets it and an API client
+  reads the token from a `GET` first;
+- it protects itself from abuse (a hidden field, a rate limit, size limits, no files)
+  and never tells whether a person is in the database;
+- the paths are public: `tests/api/test_portal.py` lists them in `PUBLIC` once they are
+  mounted.
+
+The trials module reads memberships without depending on the membership module
+(`app/modules/trials/memberships.py`): only while the module is installed and on for
+the club, from its table as the loaded metadata describes it. It publishes
+`TrialRequested` and `TrialStatusChanged`.
+
 ## Domain events
 
 ```mermaid

@@ -1123,6 +1123,67 @@ ends by itself. Permission resource `athlete.restriction`; a coach with *propose
 changes for approval. Module `restrictions`; API:
 `/api/v1/athletes/{id}/restrictions`, `/api/v1/restrictions/active`.
 
+## Trial sessions
+
+> **Not active yet.** The module is not in `DEFAULT_MODULES`, and core does not mount the
+> routers of the extension point `core.public_router` (`docs/architecture.md`, "Pages
+> without signing in"). Until both changes land, the program does not load the module
+> and `/trial/<token>` does not exist; only the module's own tests mount it.
+
+"Пробні заняття" (`/trials`, in the menu under the schedule) lists the trials of a period
+with filters by period, member club and status, a quick change of the status and a link
+to the athlete. Statuses: «Заявка», «Призначено», «Прийшов», «Не прийшов», «Відмовився»
+and «Купив абонемент»; the last one is never set by hand: whenever trials are read (and
+by the hourly job `trials.conversions`) a trial whose athlete has a membership that
+starts on the day of the athlete's first contact or later gets it. Staff with
+`trial.create` add a trial for an athlete of the club or for a new person (the athlete
+is created by the athletes module with the user's own rights there).
+
+- **Newcomers:** an athlete whose first trial is within the last N days (club option
+  "Скільки днів спортсмен — «Новачок»", default 30) and who has no membership gets the
+  «Новачок» badge in the profile header and next to the name in lists.
+- **Statistics of the period:** requests (first contact in the period), newcomers
+  (first contact ever in the period, without a membership that started before it),
+  trials held, no-shows, and "Купили абонемент: N з M
+  (x %)" with the median number of days from the first contact to the purchase. It is
+  counted from the data every time, never stored. Memberships are read through the
+  registry only: with the membership module off the page says so and counts no
+  conversion.
+- **Price:** the club option "Вартість пробного заняття" (default 0, free) is copied
+  onto every new trial and shown there. There is no payment flow.
+- **Public form "Записатися на пробне":** an administrator switches on a link per member
+  club on `/trials/links` (a whole-club link when the club has no member clubs). The
+  address is `/trial/<43 random characters>`; "Замінити посилання" makes a new one and
+  the old one answers 404 at once, so does a switched-off link and every link while the
+  module is off for the club. A whole-club link stops (404) once the club has a member
+  club, and the list marks it «Не діє» so the administrator can switch it off. The page opens without signing in and has no navigation.
+  It asks for the names, the birth date, the phone, the e-mail, the group (active
+  groups of that member club with their times), a preferred day, a comment and a
+  required consent (with a link to the club option "Посилання на текст про обробку
+  персональних даних" when it is set); a minor needs a parent's name and phone. A
+  request creates an active athlete and a trial «Заявка» with the first contact today.
+  A request whose phone or e-mail and birth date are those of an athlete of the club
+  becomes a new trial of that athlete with «Можливий дублікат» (what was typed is kept on
+  the trial for those who read contacts; the athlete's record is not changed). The same
+  contact with another birth date (a parent's phone for a second child) creates its own
+  athlete, also marked «Можливий дублікат» with a link to the athlete it shares the
+  contact with. The answer is always
+  "Дякуємо, тренер зв'яжеться з вами".
+- **Abuse protection of the form:** CSRF (the pre-session cookie of core), a hidden
+  field (`website`), 5 requests an hour per network address and 30 per link (429), a
+  16 KB limit on the request (413; a request without `Content-Length` is refused, 411)
+  and a limit on every field, phone and e-mail validation, no files (415).
+- **Coaches** see the trials of the athletes they see and the requests sent through the
+  form of their member clubs. Permission resource `trial` (none / read / write; no
+  propose); deleting is for administrators (the trash has the kind `trial`). The
+  cabinet does not see the module.
+- **API:** `/api/v1/trials` (`GET`, `POST`), `/api/v1/trials/{id}` (`GET`, `PATCH`,
+  `DELETE`), `/api/v1/trials/stats`, `/api/v1/trials/links` (administrators); the
+  anonymous `GET` / `POST /api/v1/trials/public/{token}` (the `GET` returns the CSRF
+  token to send back as `X-CSRF-Token`; the `POST` answers `202 {"status": "accepted"}`
+  for a new and an existing person alike). Events `TrialRequested`, `TrialStatusChanged`.
+  Module `trials`.
+
 ## Club page
 
 `/club` ("Про клуб") tells every signed-in user what the club is and how to reach it: a
