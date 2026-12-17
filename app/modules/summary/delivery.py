@@ -178,7 +178,13 @@ def letters(session: Session, settings: Settings, club_id: str, first: date) -> 
 
 def _telegram_targets(session: Session, club_id: str, user_id: str) -> list[str]:
     """The Telegram chats the user receives notifications in; none while the
-    notifications module is not installed or switched off for the club."""
+    notifications module is not installed or switched off for the club.
+
+    The user's choice of reminder kinds (``delivery.wants``) is not asked: the monthly
+    letter is not one of the kinds that choice offers, so a user who limited it could
+    never get the letter back. Whether he gets it is the club option
+    ``summary.recipients``, as for the notices of ``storage_monitor`` and of change
+    requests."""
     if "notifications" not in registry or not ModuleAccess(session, club_id).is_enabled(
         "notifications"
     ):

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core import clock, options, timezones
 from app.core.config import Settings
 from app.core.db import get_db
+from app.core.i18n import get_translator
 from app.core.ids import new_id
 from app.core.jobs import collect_jobs
 from app.core.models import AuditLog, Club, Role, User
@@ -636,6 +637,29 @@ def test_the_letter_of_the_1st_follows_the_club_time_zone(
     assert feb == date(2026, 2, 1)
     # 00:30 of 2 March in Tokyo (22:30 of 1 March in Kyiv): too late.
     assert delivery.due_month(db, club_id, datetime(2026, 3, 1, 15, 30, tzinfo=UTC)) is None
+
+
+def test_the_delivery_log_names_the_monthly_kind(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _world(admin_client, db, seed)
+    _option(admin_client, "summary.send", True)
+    # The administrator limited his reminder kinds: the monthly letter is not one of them
+    # (that choice does not offer it), and the club option decides who gets it.
+    db.add(
+        NotificationPref(
+            user_id=seed.admin.id,
+            channels=["telegram"],
+            telegram_chat_id="100200300",
+            kinds=["birthday"],
+        )
+    )
+    db.commit()
+    assert _job(app) == 1
+    assert get_translator("uk").gettext(f"notifications.kind.{delivery.KIND}") == "Підсумок місяця"
+    page = admin_client.get("/admin/notifications")
+    assert page.status_code == 200
+    assert f"notifications.kind.{delivery.KIND}" not in page.text
 
 
 def test_send_now_on_the_page_is_refused_to_others(

@@ -70,5 +70,6 @@
   "summary.options.recipients.admins_coaches": "Адміністратори й тренери",
   "audit.action.summary_send": "Надсилання підсумку",
   "audit.action.summary_auto": "Підсумок місяця 1-го числа",
-  "entity.summary_letter": "Підсумок місяця"
+  "entity.summary_letter": "Підсумок місяця",
+  "notifications.kind.summary_monthly": "Підсумок місяця"
 }
