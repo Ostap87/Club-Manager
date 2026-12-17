@@ -4,7 +4,7 @@ export, the club switch, the empty states and the discipline family rule."""
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -225,7 +225,7 @@ def test_api_ignores_filters_on_data_the_actor_cannot_read(
     light = db.get(Athlete, athlete(admin_client, "Легкий", c))
     assert heavy is not None and light is not None
     heavy.current_weight_kg, light.current_weight_kg = Decimal("90.5"), Decimal("55.5")
-    light.birth_date, light.consent_given = date.today() - timedelta(days=365 * 12), False
+    light.birth_date, light.consent_given = date(2015, 1, 1), False
     db.commit()
     # With the rights the filters work.
     assert _api_names(admin_client, wmin="80") == {"Важкий"}
