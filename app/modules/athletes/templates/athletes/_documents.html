@@ -1,64 +1,104 @@
-{# The documents of the athlete on the health tab: the consent and identity cards.
-   Context: the profile page (a, v). #}
+{# Documents and consents of the athlete on the health tab (spec 2.9): one grid of tiles and
+   the details of the documents. Context: the profile page (a, v, perms) and doc_tiles =
+   documents.tiles(a, v, pending, today). Edit actions are shown only when the actor may
+   write or propose the tile's group. Without doc_tiles (the route does not pass it yet)
+   the consent card of main is drawn instead of the tiles, then the details. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
+{% from "core/partials/_hint.html" import hint with context %}
+{% from "athletes/_status.html" import status_badge %}
 {% macro kv(label, value, mono=False) -%}
 <div class="min-w-0">
   <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ label }}</dt>
   <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}</dd>
 </div>
 {%- endmacro %}
-    {% if v.can_documents or v.can_identity %}
-    <div class="grid gap-6 xl:grid-cols-2">
-      {% if v.can_documents %}
-      <section class="card p-5" aria-labelledby="consent-h">
-        <h2 id="consent-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("athletes.section.consent") }}
-          <span class="badge {{ 'badge-success' if a.consent_given else ('badge-warning' if v.minor else 'badge-muted') }} ml-auto">{{ _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing") }}</span>
-        </h2>
-        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-          {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
-          <div class="min-w-0">
-            <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
-            <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
-            {% if a.consent_doc_key %}<dd class="mt-1">{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
-          </div>
-        </dl>
-        {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
-      </section>
+{% macro doc_text(t) -%}
+{% if t.n is not none %}{{ ngettext(t.key, t.n) }}{% elif t.date %}{{ _(t.key, date=fmt_date(t.date)) }}{% else %}{{ _(t.key) }}{% endif %}
+{%- endmacro %}
+{% if v.can_documents or v.can_identity %}
+{% set tiles = doc_tiles if doc_tiles is defined else none %}
+<section id="documents" class="card block scroll-mt-6 p-5" aria-labelledby="sec-documents" x-data>
+  <div class="mb-4 flex items-center gap-1">
+    <h2 id="sec-documents" class="card-title">{{ icon("document", "size-5") }}{{ _("athletes.section.documents") }}</h2>
+    {{ hint("athletes.hints.doc_status", about=_("athletes.section.documents")) }}
+  </div>
+  {% if tiles is not none %}
+  <ul class="doc-grid grid gap-3 md:grid-cols-3">
+    {% for t in tiles %}
+    {% set may_edit = perms.decision(t.resource ~ ".update").value != "deny" %}
+    {% set acts = (t.actions|selectattr("edit", "false")|list) if not may_edit else t.actions|list %}
+    {% set acts = acts[:2] %}
+    <li class="doc-tile flex min-h-[8.5rem] flex-col gap-1 rounded-2xl bg-black/[0.025] p-3 ring-1 ring-black/5 dark:bg-white/[0.04] dark:ring-white/8" data-doc-tile="{{ t.key }}" data-doc-status="{{ t.status }}" aria-labelledby="doc-{{ t.key }}-h">
+      <div class="flex flex-wrap items-center justify-between gap-2 md:flex-col md:items-start">
+        <h3 id="doc-{{ t.key }}-h" class="text-sm font-medium">{{ _(t.title_key) }}</h3>
+        {{ status_badge(t.tone, _(t.status_key), t.icon) }}
+      </div>
+      <p class="text-xs tabular-nums text-ink-600 dark:text-ink-400" data-doc-facts>{% for f in t.facts %}{% if not loop.first %} · {% endif %}{{ doc_text(f) }}{% endfor %}</p>
+      {% if t.key == "consent" and a.consent_doc_key and not a.deleted_at %}<div class="text-xs" data-doc-cloud>{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</div>{% endif %}
+      {% for n in t.notes %}
+      <p class="flex items-center gap-1 text-xs {{ 'text-rose-700 dark:text-rose-300' if n.tone == 'rose' else 'text-amber-800 dark:text-amber-300' }}" data-doc-note="{{ n.text.key }}">{{ icon(n.icon, "size-3.5") }}{{ doc_text(n.text) }}</p>
+      {% endfor %}
+      {% if acts %}
+      <p class="mt-auto flex flex-wrap gap-1 pt-1 print:hidden">
+        {% for act in acts %}
+        <a class="btn btn-ghost btn-sm" href="{{ act.href }}" data-doc-action="{{ act.key }}"{% if act.hook %} data-{{ act.hook }}{% endif %}{% if act.new_tab %} target="_blank" rel="noopener"{% endif %}{% if act.key == "details" %} @click="$refs.docDetails.open = true"{% endif %}>{{ icon(act.icon, "size-4") }}{{ _(act.label_key) }}</a>
+        {% endfor %}
+      </p>
       {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif v.can_documents %}
+  <div data-doc-fallback>
+    <p class="mb-3">{{ status_badge("success" if a.consent_given else ("warning" if v.minor else "muted"), _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing"), "check" if a.consent_given else ("alert" if v.minor else "x")) }}</p>
+    {% if v.minor and not a.consent_given %}<p class="mb-3 flex items-center gap-1 text-xs text-rose-700 dark:text-rose-300">{{ icon("alert", "size-3.5") }}{{ _("athletes.doc.required_minor") }}</p>{% endif %}
+    <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+      {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
+      <div class="min-w-0">
+        <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
+        <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc" target="_blank" rel="noopener">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+        {% if a.consent_doc_key and not a.deleted_at %}<dd class="mt-1" data-doc-cloud>{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
+      </div>
+    </dl>
+    {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
+  </div>
+  {% endif %}
 
-      {% if v.can_identity %}
-      <section class="card p-5 xl:col-span-2" aria-labelledby="identity-h">
-        <h2 id="identity-h" class="card-title mb-4">{{ icon("shield", "size-5") }}{{ _("athletes.section.identity") }}</h2>
-        <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          <div>
-            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
-            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-              {{ kv(_("athletes.field.id_doc_number"), ((a.id_doc_series or "") ~ " " ~ (a.id_doc_number or "")).strip(), True) }}
-              {{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no, True) }}
-              {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on), True) }}
-              {{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until), True) }}
-              <div class="col-span-2">{{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by) }}</div>
-              {{ kv(_("athletes.field.tax_number"), a.tax_number, True) }}
-            </dl>
-          </div>
-          <div>
-            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
-            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-              {{ kv(_("athletes.field.birth_cert_number"), ((a.birth_cert_series or "") ~ " " ~ (a.birth_cert_number or "")).strip(), True) }}
-              {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on), True) }}
-              <div class="col-span-2">{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by) }}</div>
-            </dl>
-          </div>
-          <div>
-            <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
-            <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-              {{ kv(_("athletes.field.sport_passport_number"), a.sport_passport_number, True) }}
-              {{ kv(_("athletes.field.sport_passport_issued_on"), fmt_date(a.sport_passport_issued_on), True) }}
-            </dl>
-          </div>
-        </div>
-      </section>
-      {% endif %}
+  {% if v.can_identity %}
+  <details id="doc-details" class="fold mt-4 rounded-2xl ring-1 ring-black/5 dark:ring-white/8" data-doc-details x-ref="docDetails">
+    <summary class="fold-summary px-3 py-2.5">
+      <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>{{ _("athletes.doc.details") }}
+    </summary>
+    <div class="grid gap-6 border-t border-black/5 p-4 sm:grid-cols-2 xl:grid-cols-3 dark:border-white/8">
+      <div>
+        <h3 id="doc-details-identity-h" class="mb-3 text-sm font-semibold">{{ _("athletes.identity.id_doc") }}{% if a.id_doc_type %} <span class="badge badge-muted ml-1">{{ _("athletes.id_doc_type." ~ a.id_doc_type) }}</span>{% endif %}</h3>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+          {{ kv(_("athletes.field.id_doc_number"), ((a.id_doc_series or "") ~ " " ~ (a.id_doc_number or "")).strip(), True) }}
+          {{ kv(_("athletes.field.id_doc_record_no"), a.id_doc_record_no, True) }}
+          {{ kv(_("athletes.field.id_doc_issued_on"), fmt_date(a.id_doc_issued_on), True) }}
+          {{ kv(_("athletes.field.id_doc_valid_until"), fmt_date(a.id_doc_valid_until), True) }}
+          <div class="col-span-2">{{ kv(_("athletes.field.id_doc_issued_by"), a.id_doc_issued_by) }}</div>
+          {{ kv(_("athletes.field.tax_number"), a.tax_number, True) }}
+        </dl>
+      </div>
+      <div>
+        <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.birth_cert") }}</h3>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+          {{ kv(_("athletes.field.birth_cert_number"), ((a.birth_cert_series or "") ~ " " ~ (a.birth_cert_number or "")).strip(), True) }}
+          {{ kv(_("athletes.field.birth_cert_issued_on"), fmt_date(a.birth_cert_issued_on), True) }}
+          <div class="col-span-2">{{ kv(_("athletes.field.birth_cert_issued_by"), a.birth_cert_issued_by) }}</div>
+        </dl>
+      </div>
+      <div>
+        <h3 class="mb-3 text-sm font-semibold">{{ _("athletes.identity.sport_passport") }}</h3>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+          {{ kv(_("athletes.field.sport_passport_number"), a.sport_passport_number, True) }}
+          {{ kv(_("athletes.field.sport_passport_issued_on"), fmt_date(a.sport_passport_issued_on), True) }}
+        </dl>
+      </div>
     </div>
-    {% endif %}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
