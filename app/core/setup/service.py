@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.admin.service import USERNAME_ALLOWED
+from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings
@@ -168,6 +169,7 @@ class SetupForm:
     club_name: str = ""
     display_name: str = ""
     username: str = ""
+    email: str = ""
     password: str = ""
     password2: str = ""
 
@@ -184,6 +186,13 @@ def validate(settings: Settings, form: SetupForm) -> dict[str, str]:
     username = normalize_username(form.username)
     if not 3 <= len(username) <= 64 or not set(username) <= USERNAME_ALLOWED:
         errors["username"] = "admin.users.error.username_format"
+    # The manager's e-mail is required: it is the minimum channel a password reset
+    # link goes to (Telegram can be added later).
+    try:
+        if normalize_email(form.email) is None:
+            errors["email"] = "setup.error.email"
+    except InvalidEmail:
+        errors["email"] = "auth.email.invalid"
     policy = password_policy_errors(
         form.password, min_length=settings.password_min_length, username=username
     )
@@ -209,6 +218,7 @@ def create_club_and_manager(db: Session, form: SetupForm) -> tuple[Club, User]:
         username=normalize_username(form.username),
         display_name=form.display_name.strip(),
         password_hash=hash_password(form.password),
+        email=normalize_email(form.email),
         is_superadmin=True,
     )
     db.add(user)

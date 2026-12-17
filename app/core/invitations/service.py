@@ -343,6 +343,10 @@ class InvitationService:
         except InvalidEmail:
             errors["email"] = "auth.email.invalid"
             address = None
+        else:
+            if address is None and inv.role == Role.ADMIN.value:
+                # An administrator's account needs the minimum recovery channel.
+                errors["email"] = "admin.users.error.email_required"
         if errors:
             raise ValidationFailed(errors)
         inviter = self.inviter(inv)

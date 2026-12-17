@@ -130,10 +130,13 @@ def users_create(
     display_name: Annotated[str, Form(max_length=200)] = "",
     role: Annotated[str, Form()] = "",
     password: Annotated[str, Form(max_length=1024)] = "",
+    email: Annotated[str, Form(max_length=300)] = "",
 ) -> Response:
     svc = UserAdminService(db, actor, settings)
     try:
-        svc.create(username=username, display_name=display_name, role=role, password=password)
+        svc.create(
+            username=username, display_name=display_name, role=role, password=password, email=email
+        )
     except ValidationFailed as e:
         db.rollback()
         return render_users(
@@ -143,7 +146,7 @@ def users_create(
             actor,
             status_code=400,
             errors=e.errors,
-            form={"username": username, "display_name": display_name, "role": role},
+            form={"username": username, "display_name": display_name, "role": role, "email": email},
             open_create=True,
         )
     return redirect("/admin/users", flash=("success", "admin.users.created"))
@@ -470,6 +473,7 @@ class UserCreateIn(BaseModel):
     display_name: str = Field(max_length=200)
     role: str
     password: str = Field(max_length=1024)
+    email: str | None = Field(default=None, max_length=300)
 
 
 class UserUpdateIn(BaseModel):

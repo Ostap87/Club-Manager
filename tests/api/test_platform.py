@@ -41,18 +41,24 @@ def test_create_admin_cli(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO("Very-Secret-Pass-1\n"))
-    cmd_create_admin(settings, _admin_args())
+    cmd_create_admin(settings, _admin_args(email="Boss@Club.example"))
+    out = capsys.readouterr().out
+    assert "super-admin" in out and "Warning: no --email" not in out
     monkeypatch.setattr("sys.stdin", io.StringIO("Second-Secret-Pass-2\n"))
     cmd_create_admin(settings, _admin_args(username="deputy", display_name="Deputy"))
+    assert "Warning: no --email" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cmd_create_admin(settings, _admin_args(username="third", email="a@b.c, d@e.f"))
 
     engine = create_engine(settings.db_url)
     with engine.connect() as conn:
         clubs = list(conn.scalars(select(Club.name)))
         supers = dict(conn.execute(select(User.username, User.is_superadmin)).all())
+        emails = dict(conn.execute(select(User.username, User.email)).all())
     engine.dispose()
     assert clubs == ["Fresh Club"]
     assert supers == {"boss": True, "deputy": False}
-    assert "super-admin" in capsys.readouterr().out
+    assert emails == {"boss": "boss@club.example", "deputy": None}
 
 
 def test_create_admin_rejects_weak_password(

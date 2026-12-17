@@ -41,6 +41,7 @@
         <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("setup.manager.hint") }}</p>
         {{ field("display_name", "setup.display_name", value=form.display_name, autocomplete="name") }}
         {{ field("username", "setup.username", value=form.username, hint="setup.username.hint", autocomplete="username", maxlength=64) }}
+        {{ field("email", "setup.email", type="email", value=form.email, hint="setup.email.hint", autocomplete="email", maxlength=254) }}
         {{ field("password", "setup.password", type="password", autocomplete="new-password", maxlength=1024, rules="f-password2") }}
         {{ field("password2", "setup.password2", type="password", autocomplete="new-password", maxlength=1024) }}
       </section>

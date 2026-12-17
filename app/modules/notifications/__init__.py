@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.auth.reset_channels import RESET_CHANNEL_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.mailer import MAILER_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
@@ -24,6 +25,7 @@ from app.modules.notifications.cabinet_router import web as cabinet_web
 from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER
 from app.modules.notifications.jobs import JOBS, on_startup
 from app.modules.notifications.outgoing import MAILER
+from app.modules.notifications.reset_channel import RESET_CHANNEL
 from app.modules.notifications.router import ME_TAB, PROFILE_TAB, api, web
 from app.modules.notifications.seed import seed
 from app.modules.notifications.service import NOTIFICATION, unread_for
@@ -94,6 +96,8 @@ module = ModuleSpec(
         TELEGRAM_UPDATE_HANDLER: [NOTIFICATIONS_HANDLER],
         # The core's own letters (password reset) go out through the club's mail.
         MAILER_EXTENSION_POINT: [MAILER],
+        # ...and the reset link also to the Telegram chat the person linked.
+        RESET_CHANNEL_EXTENSION_POINT: [RESET_CHANNEL],
         PROFILE_TAB: [ME_TAB],
         # Bell with the unread in-app count next to the user card.
         TOPBAR_EXTENSION_POINT: [

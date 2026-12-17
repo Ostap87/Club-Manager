@@ -328,6 +328,7 @@
   "notifications.msg.test.body": "Адресат «{name}» налаштовано правильно. Надіслав: {sent_by}.",
 
   "notifications.telegram.linked": "Готово: сповіщення клубу надходитимуть у цей чат. Відключити можна в програмі: Мій профіль → Сповіщення.",
+  "notifications.reset.channel.telegram": "Telegram (чат, підключений у налаштуваннях сповіщень)",
   "notifications.telegram.bad_code": "Код недійсний або застарів. Отримайте новий у програмі: Мій профіль → Сповіщення.",
   "notifications.telegram.chat_id": "Id цього чату: {id}"
 }

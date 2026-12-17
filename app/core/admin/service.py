@@ -79,13 +79,33 @@ class UserAdminService:
             errors["role"] = "validation.invalid_choice"
         return errors
 
-    def create(self, *, username: str, display_name: str, role: str, password: str) -> User:
+    def create(
+        self,
+        *,
+        username: str,
+        display_name: str,
+        role: str,
+        password: str,
+        email: str | None = None,
+    ) -> User:
+        """Create an account in the club. A new administrator needs an e-mail address:
+        it is the minimum channel a password reset link goes to."""
+        from app.core.auth.email import InvalidEmail, normalize_email
+
         uname = normalize_username(username)
         errors = self._validate(uname, display_name, role)
         for key in password_policy_errors(
             password, min_length=self.settings.password_min_length, username=uname
         ):
             errors.setdefault("password", key)
+        clean_email: str | None = None
+        try:
+            clean_email = normalize_email(email)
+        except InvalidEmail:
+            errors["email"] = "auth.email.invalid"
+        else:
+            if clean_email is None and role == Role.ADMIN.value:
+                errors["email"] = "admin.users.error.email_required"
         if errors:
             raise ValidationFailed(errors)
         user = User(
@@ -93,6 +113,7 @@ class UserAdminService:
             display_name=display_name.strip(),
             password_hash=hash_password(password),
             must_change_password=True,
+            email=clean_email,
         )
         self.db.add(user)
         self.db.flush()
