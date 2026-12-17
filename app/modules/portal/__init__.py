@@ -44,7 +44,8 @@ module = ModuleSpec(
                 context=profile_context,
                 resource=ACCOUNT,
                 icon="key",
-                order=90,
+                order=30,
+                collapsible=False,
             )
         ],
     },

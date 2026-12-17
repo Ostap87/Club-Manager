@@ -31,6 +31,7 @@ from app.modules.membership.handlers import (
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.options import OPTIONS
 from app.modules.membership.portal import CARD as PORTAL
+from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
 from app.modules.membership.seed import seed
@@ -113,13 +114,14 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="membership",
-                tab="payments",
+                tab="training",
                 label_key="membership.profile.title",
                 template="membership/_profile.html",
                 context=widgets.profile,
                 resource=MEMBERSHIP,
                 icon="wallet",
-                order=50,
+                order=10,
+                summary=block_summary,
             )
         ],
     },

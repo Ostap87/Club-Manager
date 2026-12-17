@@ -79,7 +79,7 @@ module = ModuleSpec(
                 context=profile_section,
                 resource=RESOURCE,
                 icon="mail",
-                order=95,
+                order=40,
             )
         ],
     },

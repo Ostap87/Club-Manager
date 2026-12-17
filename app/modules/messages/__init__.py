@@ -88,7 +88,8 @@ module = ModuleSpec(
                 context=profile_context,
                 resource=MESSAGE,
                 icon="message",
-                order=85,
+                order=10,
+                collapsible=False,
             )
         ],
     },
