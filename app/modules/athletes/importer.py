@@ -19,6 +19,7 @@ from typing import Any
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionDenied
+from app.modules.athletes.disciplines import name_lookup
 from app.modules.athletes.models import AthleteStatus, IdDocType, Sex
 from app.modules.athletes.service import (
     CORE,
@@ -255,11 +256,7 @@ class AthleteImporter:
         return raw, errors
 
     def _lookups(self) -> dict[str, dict[str, str]]:
-        disciplines: dict[str, str] = {}
-        for d in self.svc.disciplines.list():
-            for n in (d.code, d.name):
-                if n:
-                    disciplines.setdefault(_norm(n), d.id)
+        disciplines = name_lookup(self.svc.disciplines.list(), _norm)
         clubs: dict[str, str] = {}
         for c in MemberClubService(self.svc.session, self.svc.ctx).visible():
             for n in (c.name, c.short_name):

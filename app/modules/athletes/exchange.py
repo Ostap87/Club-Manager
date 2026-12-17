@@ -15,6 +15,7 @@ from typing import Any
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
+from app.modules.athletes.disciplines import name_lookup
 from app.modules.athletes.domain import fold
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import (
@@ -102,12 +103,9 @@ def _current(xc: ExchangeContext, athlete: Athlete | None) -> dict[str, Any]:
 
 def _discipline_ids(xc: ExchangeContext, names: Any) -> list[str]:
     """Map discipline names/codes from the package to this installation's ids
-    (unknown ones are dropped: disciplines are configuration, not athlete data)."""
-    lookup: dict[str, str] = {}
-    for d in _service(xc).disciplines.list():
-        for n in (d.code, d.name):
-            if n:
-                lookup.setdefault(fold(n), d.id)
+    (unknown ones are dropped: disciplines are configuration, not athlete data).
+    Names the built-ins had before their variants came still match."""
+    lookup = name_lookup(_service(xc).disciplines.list(), fold)
     return sorted({lookup[fold(str(n))] for n in names or [] if fold(str(n)) in lookup})
 
 

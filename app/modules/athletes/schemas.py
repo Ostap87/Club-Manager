@@ -139,6 +139,9 @@ class DisciplineOut(BaseModel):
     color: str
     sort_order: int
     is_active: bool
+    parent_id: str | None = Field(
+        default=None, description="General discipline this one is a variant of"
+    )
 
 
 class MemberClubOut(BaseModel):
