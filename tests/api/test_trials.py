@@ -952,3 +952,74 @@ def test_requests_wait_for_each_other_between_the_rate_check_and_the_commit(
         sender.join(timeout=10)
     assert answers == [202]
     assert _count(db, Trial) == 1
+
+
+# ---- QA review: edges of the person, the newcomer window and the coach's rights ------------
+
+
+def test_qa_a_minor_needs_a_parent_s_name_too(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    athletes = _count(db, Athlete)
+    with _anon(app) as c:
+        r = _send(c, token, _person(birth_date=_born(10), parent_phone="0671112233"))
+        assert r.status_code == 422
+        assert "f-parent_name" in r.text
+    assert _count(db, Trial) == 0
+    assert _count(db, Athlete) == athletes
+
+
+def test_qa_a_phone_typed_another_way_is_the_same_person(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        first = _send(c, token, _person())
+        athletes = _count(db, Athlete)
+        second = _send(c, token, _person(phone="050 123 45 67", email="another@example.com"))
+    assert first.status_code == second.status_code == 303
+    assert _count(db, Athlete) == athletes
+    trials = list(db.scalars(select(Trial).order_by(Trial.created_at)))
+    assert len(trials) == 2 and trials[0].athlete_id == trials[1].athlete_id
+    assert trials[1].possible_duplicate is True
+
+
+def test_qa_the_newcomer_badge_lasts_the_club_s_number_of_days(
+    admin_client: TestClient, db: Session
+) -> None:
+    r = admin_client.put("/api/v1/admin/options", json={"key": "trials.newcomer_days", "value": 10})
+    assert r.status_code == 200, r.text
+    inside = _trial_on(admin_client, "Межа", TODAY - timedelta(days=10))
+    outside = _trial_on(admin_client, "Давній", TODAY - timedelta(days=11))
+    assert inside["newcomer"] is True
+    assert outside["newcomer"] is False
+    # A later trial does not make an old contact a newcomer again: the first contact counts.
+    again = admin_client.post("/api/v1/trials", json={"athlete_id": outside["athlete_id"]})
+    assert again.status_code == 201 and again.json()["newcomer"] is False
+
+
+def test_qa_a_coach_who_may_not_create_athletes_cannot_add_a_new_person(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    assert set_level(admin_client, seed, "trial", "write") == 204
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    athletes = _count(db, Athlete)
+    r = coach_client.post(
+        "/api/v1/trials",
+        json={"person": {"first_name": "Без", "last_name": "Права", "birth_date": _born(30)}},
+    )
+    assert r.status_code == 403, r.text
+    assert _count(db, Athlete) == athletes
+    assert _count(db, Trial) == 0
+
+
+def test_qa_an_anonymous_visitor_cannot_use_the_staff_api_or_an_unknown_link(
+    app: FastAPI, admin_client: TestClient
+) -> None:
+    _link(admin_client)
+    with _anon(app) as c:
+        assert c.get("/trial/" + "x" * 43).status_code == 404
+        assert c.get("/api/v1/trials/public/" + "x" * 43).status_code == 404
+        assert c.get("/api/v1/trials/links").status_code in (401, 403)
+        assert c.get("/api/v1/trials/stats").status_code in (401, 403)
