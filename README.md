@@ -751,6 +751,30 @@ longer meets is switched off and its attendance records stay. An athlete who mov
 another member club is no longer counted in the group. The athlete profile lists the groups
 the athlete trains in.
 
+**Places and the waiting list.** A group may have a limit, "Кількість місць" (empty: no
+limit, the default, and nothing changes for a club that does not use it). The group's
+page and the list show the places as "12 / 15", a full group says "Немає місць". A place
+is held by every current member who has not left the club (a pause keeps the place).
+Adding to a full group is refused with the offer "Додати в чергу"; a coach has no
+override, an administrator may tick "Понад ліміт" (written to the audit log as
+`group_over_limit`). The queue ("Черга") of a full group lists who waits, with the
+position, the date and a note; staff with the write level add, move up or down and
+take out entries. An athlete waits at most once per group and never for a group the
+athlete is in. When a place frees up (a member is taken out, leaves the club or is
+deleted, the limit is raised or taken off) the first of the queue becomes a member the
+same day, as many athletes as there are free places, in the transaction of the change
+that freed the place (when an athlete leaves the club or is deleted: right after it, by
+the athletes' event); the audit log has it as `waitlist_promoted`. An athlete who left
+the club ("Вибув"), is in "Видалені" or moved to another member club drops out of
+every queue. Queue entries are never deleted: they end with an outcome. The cabinet
+shows the athlete (or the parent) the queues the athlete waits in and the own position,
+never who else waits. Events for other modules: `GroupPlaceFreed` (group, free places)
+and `WaitlistPromoted` (group, athlete), in `app/modules/groups/waitlist.py`. API: the
+group schemas carry `capacity`, `places_taken`, `places_free`, `is_full` and `waiting`;
+`POST /api/v1/groups/{id}/members` takes `over_limit`; `GET` and `POST
+/api/v1/groups/{id}/waitlist`, `DELETE /api/v1/groups/{id}/waitlist/{entry_id}`,
+`POST /api/v1/groups/{id}/waitlist/{entry_id}/move` (`position` or `direction`).
+
 "План тижня" (`/schedule/plans`) says what each group works on in a week: a theme in a
 few words and the details (techniques, drills, tasks for sparring). The theme shows in
 every cell of the schedule and the plan of the current week on the group's page. "Продовжити план"
