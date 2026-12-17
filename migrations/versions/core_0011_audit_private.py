@@ -20,8 +20,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
-
-from app.core.ids import new_id
+from ulid import ULID
 
 revision: str = "core_0011"
 down_revision: str | Sequence[str] | None = "core_0010"
@@ -132,10 +131,12 @@ def _held_value(value: Any) -> bool:
 
 
 def _rewrite(bind: sa.Connection) -> dict[str | None, tuple[int, list[str]]]:
-    """Rewrite the rows that still hold a private value, BATCH rows at a time (keyset on
-    the id, so the table is never loaded whole). Returns, per club, the rows changed and
-    the fields ("table.field") whose values were removed (a field stored only as
-    ``[None, None]`` held nothing and is not named)."""
+    """Rewrite the rows whose ``changes`` differ from the redacted form, BATCH rows at a
+    time (keyset on the id, so the table is never loaded whole). Returns, per club, the
+    rows that held a private value and the fields ("table.field") whose values were
+    removed. A row whose private field was stored only as ``[None, None]`` (an athlete
+    created without notes) is rewritten to the shape new rows have, but it held nothing:
+    it is neither counted nor named."""
     rows: dict[str | None, int] = {}
     fields: dict[str | None, set[str]] = {}
     last = ""
@@ -161,15 +162,17 @@ def _rewrite(bind: sa.Connection) -> dict[str | None, tuple[int, list[str]]]:
             if new == row.changes:
                 continue
             params.append({"row_id": row.id, "new_changes": new})
-            rows[row.club_id] = rows.get(row.club_id, 0) + 1
-            fields.setdefault(row.club_id, set()).update(
+            held = {
                 f"{row.entity_type}.{k}"
                 for k, v in row.changes.items()
                 if k in private and _held_value(v)
-            )
+            }
+            if held:
+                rows[row.club_id] = rows.get(row.club_id, 0) + 1
+                fields.setdefault(row.club_id, set()).update(held)
         if params:
             bind.execute(update, params)
-    return {club: (n, sorted(fields.get(club, ()))) for club, n in rows.items()}
+    return {club: (n, sorted(fields[club])) for club, n in rows.items()}
 
 
 def upgrade() -> None:
@@ -178,16 +181,16 @@ def upgrade() -> None:
     _drop_update_guard(dialect)
     per_club = _rewrite(bind)
     _create_update_guard(dialect)
-    # One "redact" entry per club whose entries were rewritten, in that club's own log
+    # One "redact" entry per club whose entries held a private value, in that club's own log
     # (an entry without a club would be shown to every club of the installation, and its
     # counts would tell one club about the medical entries of another). Nothing was
-    # rewritten -> no entry, so a second run records nothing either.
+    # removed -> no entry, so a second run records nothing either.
     now = datetime.now(UTC)
     for club_id in sorted(per_club, key=lambda c: c or ""):
         rows, fields = per_club[club_id]
         bind.execute(
             sa.insert(_audit).values(
-                id=new_id(),
+                id=str(ULID()),  # not app.core.ids: a migration stays frozen
                 club_id=club_id,
                 actor_id=None,
                 actor_name=None,

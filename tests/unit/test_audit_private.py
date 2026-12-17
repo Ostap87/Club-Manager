@@ -214,6 +214,10 @@ def test_migration_removes_old_private_values_once_and_keeps_the_guards(tmp_path
         untouched = _insert(conn, "club-a", "athlete", "update", {"city": ["A", "B"]})
         other = _insert(conn, "club-a", "member_club", "update", {"notes": ["keep", "this"]})
         empty = _insert(conn, "club-a", "athlete", "delete", None)
+        # An athlete created without notes: the empty key goes, but nothing was removed.
+        no_notes = _insert(
+            conn, "club-c", "athlete", "create", {"notes": [None, None], "city": [None, "Y"]}
+        )
 
     before = _all(engine)
     command.upgrade(cfg, "heads")
@@ -239,9 +243,11 @@ def test_migration_removes_old_private_values_once_and_keeps_the_guards(tmp_path
     assert changes(proposal) == {"city": [None, "X"], "_private": ["notes"]}
     assert changes(weight) == {"_private": ["note"]}
     assert changes(policy) == {"_private": ["notes"]}
+    assert changes(no_notes) == {"city": [None, "Y"]}
 
     # One "redact" entry per club, in that club's own log (never a system entry every
-    # club would see); a field stored only as [None, None] held nothing and is not named.
+    # club would see); a field stored only as [None, None] held nothing and is neither
+    # named nor counted, so club-c, whose only row held nothing, gets no entry.
     redacts = {r[1]: r for r in after.values() if r[4] == "redact"}
     assert set(redacts) == {"club-a", "club-b"}
     for row in redacts.values():
@@ -345,3 +351,90 @@ def test_migration_statements_compile_for_postgresql() -> None:
     ]
     for statement in statements:
         assert str(statement.compile(dialect=pg))
+
+
+# ---- after the independent review ---------------------------------------------------------
+
+
+def test_migration_pages_through_batches_without_skipping_or_repeating_a_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BATCH = 2 over 11 rows of mixed entity types: every private row is rewritten
+    exactly once and the keyset paging reaches the last one."""
+    from sqlalchemy import event
+
+    settings = make_settings(tmp_path)
+    settings.ensure_dirs()
+    cfg = migrate.alembic_config(settings)
+    cfg.attributes["no_logging"] = True
+    command.upgrade(cfg, "heads")
+    command.downgrade(cfg, "core_0010")
+    engine = create_engine(settings.db_url)
+
+    held: list[str] = []
+    with engine.begin() as conn:
+        for i in range(7):
+            held.append(_insert(conn, "club-a", "athlete", "update", {"notes": [f"OLD{i}", "N"]}))
+            if i % 2:
+                _insert(conn, "club-a", "member_club", "update", {"notes": ["keep", "it"]})
+        done = _insert(conn, "club-a", "restriction", "update", {"_private": ["title"]})
+
+    m = _migration()
+    monkeypatch.setattr(m, "BATCH", 2)
+    updated: list[str] = []
+    selects: list[int] = []
+
+    def spy(conn: Any, cursor: Any, statement: str, params: Any, context: Any, many: bool) -> None:
+        if statement.lstrip().upper().startswith("UPDATE AUDIT_LOG"):
+            rows = params if many else [params]
+            updated.extend(p[-1] for p in rows)
+        elif statement.lstrip().upper().startswith("SELECT"):
+            selects.append(1)
+
+    event.listen(engine, "before_cursor_execute", spy)
+
+    class Op:
+        def __init__(self, conn: Any) -> None:
+            self.conn = conn
+
+        def get_bind(self) -> Any:
+            return self.conn
+
+        def execute(self, sql: str) -> None:
+            self.conn.execute(text(sql))
+
+    with engine.begin() as conn:
+        monkeypatch.setattr(m, "op", Op(conn))
+        m.upgrade()
+    event.remove(engine, "before_cursor_execute", spy)
+
+    assert sorted(updated) == sorted(held)  # each held row once, the marked one never
+    assert len(selects) >= 5  # 8 private rows in batches of 2, plus the empty last page
+    after = _all(engine)
+    for row_id in held:
+        assert "OLD" not in after[row_id][7]
+    assert json.loads(after[done][7]) == {"_private": ["title"]}
+    redacts = [r for r in after.values() if r[4] == "redact"]
+    assert len(redacts) == 1
+    assert json.loads(redacts[0][7]) == {"rows": 7, "fields": ["athlete.notes"]}
+    with engine.connect() as conn, pytest.raises(DatabaseError):
+        conn.execute(text("UPDATE audit_log SET action = 'x'"))
+    engine.dispose()
+
+
+def test_the_change_log_names_the_fields_of_a_redact_entry_in_words() -> None:
+    from types import SimpleNamespace
+
+    from app.core.admin.audit_view import AuditView
+
+    catalog = {
+        "audit.private.field.rows": "Rows cleared",
+        "audit.private.field.fields": "Fields without values",
+        "athletes.field.notes": "Notes",
+    }
+    view = AuditView(SimpleNamespace(catalog=catalog), str, str)  # type: ignore[arg-type]
+    assert view.label("audit_log", "rows") == "Rows cleared"
+    assert view.label("audit_log", "fields") == "Fields without values"
+    # Another entry with a column of the same name keeps the column name.
+    assert view.label("training_plan", "rows") == "rows"
+    assert view.label("athlete", "notes") == "Notes"
