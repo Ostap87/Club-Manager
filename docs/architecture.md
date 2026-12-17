@@ -158,6 +158,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
+| `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer) | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
@@ -298,7 +299,7 @@ Published today:
 
 `AthleteCreated`, `AthleteUpdated`, `AthleteDeleted`, `AthleteRestored`,
 `WeightRecorded`, `RankAwarded`, `AthleteRegistered`, `ResultAdded`,
-`AttendanceRecorded`, `PaymentRecorded`, `MembershipExpiring`, `MedicalCertExpiring`,
+`AttendanceRecorded`, `AttendanceScanned`, `PaymentRecorded`, `MembershipExpiring`, `MedicalCertExpiring`,
 `ChangeProposed`, `ChangeDecided`, `MessageSent`, `AnnouncementPublished`,
 `NotificationSent`.
 
@@ -307,6 +308,47 @@ for example, notifications subscribes to `ResultAdded` to send medal congratulat
 to `MessageSent`, `AnnouncementPublished` and `ChangeDecided` to tell the personal
 cabinets (below). Events carry ids only; a subscriber reads the rows itself, with its own
 access rules.
+
+### QR attendance and the entrance device
+
+`app/modules/attendance/qr.py` (the rules) and `qr_routes.py` (the pages and the API).
+
+* **The code** of an athlete is 40 random decimal digits (about 133 bits) in
+  `attendance_code`, one row per athlete, shown as a QR code on the printable card
+  (`/attendance/codes/<athlete>`: the right to read attendance and contacts) and in the
+  personal cabinet (a `PortalCard`, only while the club has a device switched on). Digits,
+  because a scanner types what it reads and digits survive any keyboard layout. A new code
+  (the write right on attendance) replaces the old one in place.
+* **The device** (`attendance_device`, administrators only, `/admin/attendance-devices`) is
+  a link with a 256-bit token for one member club; only the SHA-256 of the token is stored,
+  and the link is shown once. Switched off, deleted or given a new link, the old address
+  answers 404 at once.
+* **The device's page is the one page of a module that opens without an account**:
+  `GET /attendance/device/<token>` and `POST /attendance/device/<token>/scan`. The core
+  mounts module routers behind `module_guard`, which needs a signed-in person, so these two
+  are plain Starlette routes appended to the module's web router: FastAPI gives router-level
+  and application-level dependencies to its own path operations only. They do the checks
+  themselves: the token, the module switch of the device's club (404 while attendance is
+  off), JSON-only scans (no CSRF token: there is no session to ride on, and another site
+  cannot send JSON without a preflight), a limit of 30 scans a minute per device (per
+  process), their own `Permissions-Policy` (the camera for the page itself) and a filter
+  that masks the token in the access log. The page shows no person until a scan, and after
+  it only a first name with the first letter of the surname, the training and the result.
+  The club it shows is the device's own (the token names it), as the standard mark of
+  letters: an uploaded logo is served to signed-in people only.
+* **Which training.** Attendance does not import groups. A scan reads the roster sources
+  (`attendance.roster_source`): `trainings(day)` names the sheets of the day (the roster
+  and the start are in `Training.href`, the end in the optional `Training.end`; without it
+  a training is taken as 90 minutes long), `resolve` says who is in a roster. A scan counts
+  from 30 minutes before the start to the end, on the club's clock; of several trainings
+  the nearest start wins. The mark goes through `AttendanceService.apply` into the session
+  the coach's sheet uses, with `AttendanceMark.source = "qr"` (empty for a mark set by a
+  person; a person changing the mark clears it).
+* **Who writes.** A scan has no user: it reads and writes as an actor without a user id,
+  named after the device, with the reach of an administrator's query inside the device's
+  club (`qr._device_actor`). Every result, a refusal too, is an audit row (`scan` on
+  `attendance_device`, with the athlete and the session) and an `AttendanceScanned` event;
+  nothing subscribes to it yet.
 
 ## Scheduled jobs
 

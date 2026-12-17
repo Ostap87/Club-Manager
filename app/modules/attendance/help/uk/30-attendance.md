@@ -65,6 +65,7 @@ paths: /attendance, /attendance/sessions
 
 ## Дивіться також
 
+- [Відмітка QR-кодом на вході](/help/attendance-qr)
 - [Групи й розклад](/help/schedule)
 - [Профіль спортсмена](/help/athlete-profile)
 - [Запити на зміни](/help/change-requests)

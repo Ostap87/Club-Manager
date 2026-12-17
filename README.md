@@ -276,6 +276,22 @@ visit" and a "no visits for N days" filter. Coaches with *propose* mark today di
 while edits of past sessions go to the admin as change requests. API:
 `/api/v1/attendance`.
 
+**QR attendance.** Every athlete has a personal QR code: staff who may read attendance and
+contacts print it as a card from the profile (`/attendance/codes/<athlete>`; "Створити
+новий код" replaces a lost one at once), and the athlete or a parent sees it in the
+personal cabinet. An administrator creates an entrance device for a member club at
+`/admin/attendance-devices`: a long random link, shown once, that opens the scan page on a
+tablet or a computer without signing in, and that can be switched off, replaced or deleted.
+A USB or Bluetooth scanner (it types the code and Enter) always works; the camera is
+offered where the browser has `BarcodeDetector`; nothing is loaded from the internet. A
+scan marks the athlete present at the training of their group that is on now (from 30
+minutes before the start to the end) on the same sheet the coach opens, where the mark
+carries a small "QR". The device shows only a first name with the first letter of the
+surname, the training and the result; an unknown or replaced code, an athlete who is
+paused, left or deleted, another club's code and a second scan write nothing. Every scan
+is in the audit log. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
+`/api/v1/attendance/devices`. Details: [docs/architecture.md](docs/architecture.md).
+
 ## User manual
 
 "Довідка" (`/help`, at the bottom of the menu for every role) is the manual for the people
