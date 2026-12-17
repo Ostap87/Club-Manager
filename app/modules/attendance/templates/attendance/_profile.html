@@ -1,3 +1,4 @@
+{% from "core/partials/_icons.html" import icon %}
 {% set st = ctx.stats %}
 {# The profile column can be narrow: stats wrap and the chart sits below them. #}
 <div class="grid gap-5">
@@ -8,6 +9,7 @@
       <div class="stat"><span class="stat-label">{{ _("attendance.profile.last_visit") }}</span><span class="text-lg font-semibold tabular-nums">{{ fmt_date(st.last_visit) or "—" }}</span></div>
     </div>
     <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("attendance.profile.period_hint", total=st.total, excused=st.excused) }}</p>
+    {% if ctx.code_href %}<p class="print:hidden"><a class="btn btn-secondary btn-sm" href="{{ ctx.code_href }}" data-attendance-code-link>{{ icon("id-badge", "size-4") }}{{ _("attendance.code.open") }}</a></p>{% endif %}
     {% if ctx.recent %}
     <ul class="flex flex-wrap gap-1.5" aria-label="{{ _('attendance.profile.recent') }}">
       {% for day, status in ctx.recent %}

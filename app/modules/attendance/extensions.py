@@ -5,7 +5,17 @@ athletes, for example the members of a training group. A source has a key; the s
 asked for it as ``?source=<key>:<value>`` and the session remembers it, so a reopened
 session shows the same people. A source may also name the trainings of a day
 (``trainings``): the marking page offers them as one-tap shortcuts, which is how the
-sheet is opened from a phone.
+sheet is opened from a phone. A scan of an athlete's QR code at an entrance device reads
+the same trainings to find the one the athlete came to (``app.modules.attendance.qr``):
+the sheet a training links to names its roster and its start, and ``Training.end`` says
+when it is over.
+
+``attendance.scan_notice``: a module that knows a reason to send a scanned athlete to
+the coach (the membership ran out) says so. The device then shows one neutral line and
+nothing about the reason; the mark is written all the same. A contribution is a
+``ScanNotice`` or a plain function with the signature of ``ScanNotice.check``: a module
+that does not depend on attendance (membership) contributes the function under the
+string key and imports nothing of this module.
 """
 
 from __future__ import annotations
@@ -19,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 
 ROSTER_SOURCE = "attendance.roster_source"
+SCAN_NOTICE = "attendance.scan_notice"
 
 
 @dataclass(frozen=True)
@@ -43,6 +54,10 @@ class Training:
     total: int = 0  # athletes on the list
     present: int | None = None  # None: not marked yet
     own: bool = False  # the viewer leads it: listed first
+    # "19:30": when the training is over. A QR scan counts for a training from half an
+    # hour before its start until its end; a source that does not say is taken as
+    # ``app.modules.attendance.qr.DEFAULT_LENGTH`` long.
+    end: str = ""
 
 
 @dataclass(frozen=True)
@@ -53,3 +68,14 @@ class RosterSource:
     resolve: Callable[[Session, ClubContext, str, date], Roster | None]
     # (session, ctx, day) -> the trainings of that day, in the order of the day
     trainings: Callable[[Session, ClubContext, date], list[Training]] | None = None
+
+
+@dataclass(frozen=True)
+class ScanNotice:
+    """``attendance.scan_notice``: asked when an athlete's QR code is scanned, before the
+    mark is written. No viewer: the entrance device is nobody's account, so the check
+    reads by club and athlete only. True: the device adds "see the coach" to its
+    answer, without saying why."""
+
+    # (session, club id, athlete id, day of the training) -> the athlete should see the coach
+    check: Callable[[Session, str, str, date], bool]

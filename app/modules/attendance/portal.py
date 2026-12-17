@@ -1,16 +1,19 @@
-"""The personal cabinet: how often the athlete trains."""
+"""The personal cabinet: how often the athlete trains, and the athlete's QR code for
+the entrance device."""
 
 from __future__ import annotations
 
 from datetime import date
 from typing import Any
 
+from markupsafe import Markup
 from sqlalchemy.orm import Session
 
 from app.core.context import SYSTEM, ClubContext
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.extensions import PortalCard
 from app.modules.athletes.models import Athlete
+from app.modules.attendance import qr
 from app.modules.attendance.service import AttendanceService
 
 MONTHS = 3
@@ -36,4 +39,27 @@ CARD = PortalCard(
     context=card,
     icon="calendar",
     order=20,
+)
+
+
+def code_card(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> dict[str, Any] | None:
+    """The athlete's own QR code, to show at the entrance from the phone. Only in a club
+    that scans codes somewhere (it has a device that is switched on): a code nobody
+    reads is nothing to show."""
+    if not qr.has_live_device(session, club_id):
+        return None
+    code = qr.ensure_code(session, club_id, athlete.id)
+    # Drawn by segno from the digits of the code: nothing a person typed is in it.
+    return {"code": code, "svg": Markup(qr.qr_svg(code))}  # noqa: S704
+
+
+CODE_CARD = PortalCard(
+    key="attendance_code",
+    label_key="attendance.code.portal.title",
+    template="attendance/_portal_code.html",
+    context=code_card,
+    icon="id-badge",
+    order=15,
 )

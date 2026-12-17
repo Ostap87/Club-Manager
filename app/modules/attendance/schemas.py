@@ -39,6 +39,9 @@ class MarkOut(BaseModel):
     athlete_id: str
     athlete_name: str
     status: MarkStatus
+    source: str | None = Field(
+        default=None, description='"qr": written by a scan at an entrance device'
+    )
 
 
 class SessionOut(BaseModel):

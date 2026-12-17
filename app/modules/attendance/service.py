@@ -543,9 +543,15 @@ class AttendanceService:
         return SaveResult(session=self.apply(data, existing), created=created)
 
     def apply(
-        self, data: Mapping[str, Any], existing: AttendanceSession | None
+        self,
+        data: Mapping[str, Any],
+        existing: AttendanceSession | None,
+        *,
+        mark_source: str | None = None,
     ) -> AttendanceSession:
-        """Write an already validated payload (also used when a proposal is approved)."""
+        """Write an already validated payload (also used when a proposal is approved).
+        ``mark_source`` is kept on every mark this call writes or changes: None for the
+        coach's sheet, "qr" for a scan. A mark that stays as it was keeps its own."""
         s = existing
         if s is None:
             s = AttendanceSession(
@@ -569,12 +575,15 @@ class AttendanceService:
             mark = current.get(aid)
             if mark is None:
                 s.marks.append(
-                    AttendanceMark(club_id=self.ctx.club_id, athlete_id=aid, status=status)
+                    AttendanceMark(
+                        club_id=self.ctx.club_id, athlete_id=aid, status=status, source=mark_source
+                    )
                 )
                 changes[f"marks.{aid}"] = [None, status]
             elif mark.status != status:
                 changes[f"marks.{aid}"] = [mark.status, status]
                 mark.status = status
+                mark.source = mark_source
         self.session.flush()
         if changes:
             record(self.session, "update", ENTITY, s.id, changes=changes)

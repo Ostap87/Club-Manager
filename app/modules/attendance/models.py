@@ -1,14 +1,27 @@
-"""Attendance tables: training sessions and per-athlete marks."""
+"""Attendance tables: training sessions and per-athlete marks; the athletes' personal
+attendance codes (QR) and the entrance devices that scan them."""
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, datetime, time
 from enum import StrEnum
 
-from sqlalchemy import Date, ForeignKey, Index, String, Time, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Time,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.db import Base, BusinessModel
+from app.core.db import Base, BusinessModel, utcnow
+
+# ``AttendanceMark.source`` of a mark written by a scan of the athlete's QR code.
+MARK_SOURCE_QR = "qr"
 
 
 class MarkStatus(StrEnum):
@@ -70,5 +83,44 @@ class AttendanceMark(BusinessModel, Base):
     )
     status: Mapped[str] = mapped_column(String(16), default=MarkStatus.PRESENT.value)
     note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # How the mark got here: None, the coach's sheet; "qr", a scan at an entrance device.
+    # A mark the coach changes afterwards is the coach's again.
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     session: Mapped[AttendanceSession] = relationship(back_populates="marks")
+
+
+class AttendanceCode(BusinessModel, Base):
+    """The athlete's personal attendance code: what the QR code of the card says. One row
+    per athlete; a new code replaces ``token`` in place, so the old one stops working at
+    once. The token is a random number that says nothing about the athlete and is never
+    written to the audit log."""
+
+    __tablename__ = "attendance_code"
+    __audit_exclude__ = frozenset({"token"})
+    __table_args__ = (UniqueConstraint("athlete_id"), UniqueConstraint("token"))
+
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE")
+    )
+    token: Mapped[str] = mapped_column(String(64))
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AttendanceDevice(BusinessModel, Base):
+    """An entrance device ("Reception"): a link that opens the scan page of one member
+    club without signing in. Only the hash of the link's token is kept, so the link is
+    shown once, when it is made. Switched off or deleted, the link is dead at once."""
+
+    __tablename__ = "attendance_device"
+    # The hash is a secret of its own kind; the last use changes with every scan.
+    __audit_exclude__ = frozenset({"token_hash", "last_used_at"})
+    __table_args__ = (UniqueConstraint("token_hash"),)
+
+    member_club_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    token_hash: Mapped[str] = mapped_column(String(64))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

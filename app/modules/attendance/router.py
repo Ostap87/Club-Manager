@@ -21,7 +21,7 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.flags import athlete_flags
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
-from app.modules.attendance.models import AttendanceSession, MarkStatus
+from app.modules.attendance.models import MARK_SOURCE_QR, AttendanceSession, MarkStatus
 from app.modules.attendance.schemas import (
     AthleteAttendanceOut,
     MarkOut,
@@ -134,6 +134,10 @@ def _sheet_context(
             svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day, training=True
         ),
         "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
+        # Whom the entrance device marked: a small "QR" next to the name.
+        "scanned": {m.athlete_id for m in existing.marks if m.source == MARK_SOURCE_QR}
+        if existing
+        else set(),
         # Shortcuts into the sheet, while no training is chosen: the phone's way in.
         # Not above a training's own sheet or a session opened by its id.
         "trainings": [] if (source or sid) else svc.trainings(day),
@@ -251,6 +255,7 @@ def session_page(
         clubs={c.id: c for c in svc.clubs()},
         disciplines={d.id: d for d in svc.disciplines()},
         badge=STATUS_BADGE,
+        qr_source=MARK_SOURCE_QR,
         can_edit=svc.decision(s) != Decision.DENY,
     )
 
@@ -301,6 +306,7 @@ def _out(db: Any, s: AttendanceSession, *, with_marks: bool = False) -> SessionO
                 athlete_id=m.athlete_id,
                 athlete_name=names.get(m.athlete_id, ""),
                 status=MarkStatus(m.status),
+                source=m.source,
             )
             for m in s.marks
         ]

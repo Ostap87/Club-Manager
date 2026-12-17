@@ -1,8 +1,16 @@
-"""Attendance module: fast session marking, history, profile statistics, report columns."""
+"""Attendance module: fast session marking, history, profile statistics, report columns;
+QR attendance: the athletes' personal codes and the entrance devices that scan them."""
 
 from pathlib import Path
 
-from app.core.modules.registry import DashboardWidget, HomeAction, HomeFact, ModuleSpec, NavItem
+from app.core.modules.registry import (
+    AdminTab,
+    DashboardWidget,
+    HomeAction,
+    HomeFact,
+    ModuleSpec,
+    NavItem,
+)
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
@@ -15,9 +23,11 @@ from app.modules.athletes.extensions import (
     VisitSource,
 )
 from app.modules.attendance import widgets
-from app.modules.attendance.events import AttendanceRecorded
+from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
+from app.modules.attendance.portal import CODE_CARD as PORTAL_CODE
+from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
 from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
@@ -26,7 +36,7 @@ from app.modules.attendance.summary import summary as block_summary
 from app.modules.attendance.tours import TOURS
 from app.modules.attendance.trash import KINDS as TRASH_KINDS
 
-__all__ = ["AttendanceRecorded", "module"]
+__all__ = ["AttendanceRecorded", "AttendanceScanned", "module"]
 
 module = ModuleSpec(
     tours=list(TOURS),
@@ -72,13 +82,18 @@ module = ModuleSpec(
             order=10,
         )
     ],
+    admin_tabs=[
+        AdminTab("attendance_devices", "attendance.devices.title", DEVICES_PATH, "id-badge", 58)
+    ],
+    # ``qr_routes`` put the QR pages on these routers, the device's own (public) ones too.
     api_router=api,
     web_router=web,
+    on_startup=install_log_mask,
     models="app.modules.attendance.models",
     seed=seed,
     extensions={
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        PORTAL_CARD: [PORTAL],
+        PORTAL_CARD: [PORTAL, PORTAL_CODE],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
         TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],
