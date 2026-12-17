@@ -71,7 +71,7 @@
   "trials.flash.created": "Пробне заняття записано.",
   "trials.flash.saved": "Збережено.",
   "trials.flash.status": "Статус змінено.",
-  "trials.error.required": "Заповніть поле.",
+  "trials.error.required": "Обов'язкове поле",
   "trials.error.too_long": "Задовгий текст.",
   "trials.error.date": "Невірна дата.",
   "trials.error.date_far": "Дата надто далеко в майбутньому.",
