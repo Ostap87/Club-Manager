@@ -36,7 +36,14 @@ from tests.api.test_password_reset import (
     _reset,
     _set_email,
 )
-from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, make_settings
+from tests.conftest import (
+    ADMIN_PASSWORD,
+    COACH_PASSWORD,
+    Seed,
+    add_user,
+    make_settings,
+    page_csrf,
+)
 
 CHAT = "424242"
 
@@ -351,7 +358,9 @@ def test_linking_telegram_is_told_to_the_address(
     _mail_on(admin_client)
     _set_email(db, seed.coach, "coach@example.com")
     db.expire_all()  # the poll reads the account through this session
-    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    code = coach_client.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    ).json()["code"]
     bot = FakeBot()
     chat = {"id": int(CHAT), "type": "private"}
     bot.updates = [{"update_id": 1, "message": {"chat": chat, "text": f"/start {code}"}}]
@@ -372,9 +381,84 @@ def test_linking_without_an_address_sends_no_letter(
 ) -> None:
     monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
     _mail_on(admin_client)
-    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    code = coach_client.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    ).json()["code"]
     bot = FakeBot()
     chat = {"id": int(CHAT), "type": "private"}
     bot.updates = [{"update_id": 1, "message": {"chat": chat, "text": f"/start {code}"}}]
     assert delivery.telegram_poll(db, _live(telegram_bot_token="1:x"), bot.channel()) == 1
     assert not TEST_OUTBOX
+
+
+LINK = "/api/v1/notifications/telegram/link"
+
+
+def test_a_link_code_needs_the_current_password(coach_client: TestClient, db: Session) -> None:
+    assert coach_client.post(LINK).status_code == 422  # no password at all
+    for wrong in ("", "not-the-password"):
+        r = coach_client.post(LINK, json={"current_password": wrong})
+        assert r.status_code == 400
+        assert r.json()["errors"] == {"current_password": "auth.password.current_wrong"}
+    assert db.scalar(select(NotificationPref.link_code)) is None
+    r = coach_client.post(LINK, json={"current_password": COACH_PASSWORD})
+    assert r.status_code == 200 and r.json()["code"]
+
+
+def test_the_link_form_asks_for_the_password(coach_client: TestClient, db: Session) -> None:
+    page = coach_client.get("/me/notifications")
+    assert 'name="current_password"' in page.text
+    token = page_csrf(coach_client, "/me/notifications")
+    r = coach_client.post(
+        "/me/notifications/telegram",
+        data={"csrf_token": token, "current_password": "wrong"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 422 and "Поточний пароль невірний" in r.text
+    assert db.scalar(select(NotificationPref.link_code)) is None
+    r = coach_client.post(
+        "/me/notifications/telegram",
+        data={"csrf_token": token, "current_password": COACH_PASSWORD},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.scalar(select(NotificationPref.link_code))
+
+
+def _outstanding_token(app: FastAPI) -> str:
+    TEST_TELEGRAM_OUTBOX.clear()
+    with TestClient(app) as guest:
+        assert _api_forgot(guest, "coach").status_code == 202
+    return _links(TEST_TELEGRAM_OUTBOX[-1][1])[0]
+
+
+def _token_works(app: FastAPI, token: str) -> bool:
+    with TestClient(app) as guest:
+        r = guest.post(
+            "/api/v1/auth/password/reset", json={"token": token, "new_password": NEW_PASSWORD}
+        )
+    return r.status_code == 204
+
+
+def test_unlinking_the_chat_cancels_the_links_sent_there(
+    app: FastAPI, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _link_chat(db, seed.coach.id)
+    token = _outstanding_token(app)
+    assert coach_client.delete(LINK).status_code == 200
+    assert not _token_works(app, token)
+
+
+def test_linking_another_chat_cancels_the_links_sent_to_the_old_one(
+    app: FastAPI, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _link_chat(db, seed.coach.id)
+    token = _outstanding_token(app)
+    code = coach_client.post(LINK, json={"current_password": COACH_PASSWORD}).json()["code"]
+    bot = FakeBot()
+    chat = {"id": 515151, "type": "private"}
+    bot.updates = [{"update_id": 1, "message": {"chat": chat, "text": f"/start {code}"}}]
+    assert delivery.telegram_poll(db, _live(telegram_bot_token="1:x"), bot.channel()) == 1
+    assert not _token_works(app, token)
+    assert _token_works(app, _outstanding_token(app))  # the new chat's link works

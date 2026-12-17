@@ -7,9 +7,9 @@ Web requests never send anything: they only queue deliveries; the dispatch job s
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
@@ -42,6 +42,7 @@ from app.modules.notifications.schemas import (
     DeliveryOut,
     DestinationIn,
     DestinationOut,
+    LinkIn,
     LinkOut,
     NotificationOut,
     PrefIn,
@@ -363,8 +364,18 @@ async def prefs_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCt
 
 
 @web.post("/me/notifications/telegram")
-def prefs_link(db: DbSession, ctx: ClubCtx) -> Response:
-    PrefService(db, ctx).start_link()
+def prefs_link(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    current_password: Annotated[str, Form(max_length=1024)] = "",
+) -> Response:
+    svc = PrefService(db, ctx)
+    try:
+        svc.start_link(current_password)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _prefs_page(page, db, ctx, svc.get(), errors=exc.errors, status=422)
     db.commit()
     return redirect("/me/notifications#telegram")
 
@@ -609,9 +620,18 @@ def api_prefs_save(body: PrefIn, db: DbSession, ctx: ClubCtx) -> PrefOut:
     return _pref_out(p)
 
 
-@api.post("/telegram/link", response_model=LinkOut)
-def api_link(db: DbSession, ctx: ClubCtx) -> LinkOut:
-    p = PrefService(db, ctx).start_link()
+def link_refused(exc: ValidationFailed) -> JSONResponse:
+    """The answer of PUT /api/v1/auth/email to a wrong password, for the same check."""
+    return JSONResponse({"detail": "invalid", "errors": exc.errors}, status_code=400)
+
+
+@api.post("/telegram/link", response_model=LinkOut, responses={400: {}})
+def api_link(body: LinkIn, db: DbSession, ctx: ClubCtx) -> LinkOut | JSONResponse:
+    try:
+        p = PrefService(db, ctx).start_link(body.current_password)
+    except ValidationFailed as exc:
+        db.rollback()
+        return link_refused(exc)
     db.commit()
     assert p.link_code and p.link_code_expires_at
     return LinkOut(

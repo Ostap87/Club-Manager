@@ -118,6 +118,7 @@
   "notifications.me.telegram_not_linked": "Telegram не підключено.",
   "notifications.me.telegram_link": "Підключити Telegram",
   "notifications.me.telegram_new_code": "Отримати новий код",
+  "notifications.me.telegram_password_hint": "У цей чат приходитимуть і посилання для відновлення пароля, тому для коду потрібен ваш поточний пароль.",
   "notifications.me.telegram_unlink": "Відключити",
   "notifications.me.telegram_unlink_confirm": "Відключити Telegram? Сповіщення туди більше не надходитимуть.",
   "notifications.me.telegram_steps": "Відкрийте бота{bot} у Telegram і надішліть йому команду нижче. Код діє 15 хвилин; підключення з'явиться тут протягом хвилини.",

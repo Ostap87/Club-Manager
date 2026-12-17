@@ -30,7 +30,7 @@ from app.modules.notifications.telegram import TelegramUpdate
 from app.modules.portal.models import PortalLink
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_notifications import FAKE_TOKEN, FakeBot, FakeSMTP, _smtp
-from tests.api.test_portal import _athlete, _born, _invite, _join, _link
+from tests.api.test_portal import PASSWORD, _athlete, _born, _invite, _join, _link
 from tests.conftest import Seed, club_day
 
 TZ = ZoneInfo("Europe/Kyiv")
@@ -158,7 +158,9 @@ def _bot_says(db: Session, chat_id: int, text: str) -> _Bot:
 
 
 def _link_telegram(db: Session, c: TestClient, chat_id: int) -> None:
-    code = c.post("/api/v1/my/notifications/telegram/link").json()["code"]
+    code = c.post(
+        "/api/v1/my/notifications/telegram/link", json={"current_password": PASSWORD}
+    ).json()["code"]
     _bot_says(db, chat_id, f"/start {code}")
 
 

@@ -41,7 +41,7 @@ from app.modules.notifications.models import (
 from app.modules.notifications.rules import birthday_on
 from app.modules.notifications.settings import NotifySettings
 from tests.api.conftest_b import athlete, club, disable_module, nav_hrefs, set_level
-from tests.conftest import Seed, add_user
+from tests.conftest import COACH_PASSWORD, Seed, add_user
 
 TZ = ZoneInfo("Europe/Kyiv")
 RULES = "/api/v1/notifications/rules"
@@ -667,7 +667,9 @@ def test_dry_run_in_dev_and_in_app_inbox(admin_client: TestClient, seed: Seed, d
 def test_telegram_link_by_code_and_unlink(
     coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
-    r = coach_client.post("/api/v1/notifications/telegram/link")
+    r = coach_client.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    )
     assert r.status_code == 200
     code = r.json()["code"]
     assert r.json()["command"] == f"/start {code}"
@@ -701,7 +703,9 @@ def test_telegram_link_by_code_and_unlink(
 
 
 def test_expired_link_code_is_rejected(coach_client: TestClient, seed: Seed, db: Session) -> None:
-    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    code = coach_client.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    ).json()["code"]
     bot = FakeBot()
     bot.updates = [
         {
@@ -719,7 +723,9 @@ def test_link_code_works_only_in_a_private_chat(
     coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
     """A group would get the person's messages and reset links; the code it saw dies."""
-    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    code = coach_client.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    ).json()["code"]
     bot = FakeBot()
     group = {"id": -100777, "type": "supergroup", "title": "Club"}
     bot.updates = [{"update_id": 1, "message": {"chat": group, "text": f"/start@scm_bot {code}"}}]

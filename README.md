@@ -663,10 +663,13 @@ Two-step sign-in stays on. The token is kept out of the access log and the `Refe
 the person linked a private Telegram chat in "Мої сповіщення", the same single-use link
 (one token, the same expiry and limits) is also sent to that chat, through the core's
 `core.reset_channel` extension point; the answer on the page is the same whether the
-account exists or not. Only a private chat can be linked (a code sent in a group stops
-working), and linking a chat is reported by a letter to the account's address, so a
-borrowed session cannot add a recovery channel silently. Asking for the password before
-linking is a possible later step. E-mail is the minimum: an administrator's address can
+account exists or not. A link code is given only for the account's current password
+(`POST /api/v1/notifications/telegram/link` and `/api/v1/my/notifications/telegram/link`
+take `current_password`; a wrong one gets the same 400 as `PUT /api/v1/auth/email`), so
+a borrowed session cannot add a recovery channel. Only a private chat can be linked (a
+code sent in a group stops working), and linking a chat is reported by a letter to the
+account's address. Unlinking the chat, linking another one or `/stop` cancels the links
+already sent. E-mail is the minimum: an administrator's address can
 be replaced but not removed (`create-admin` needs `--email`), and the password page
 tells a person without an address that the password cannot be recovered.
 

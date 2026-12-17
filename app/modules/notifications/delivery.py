@@ -814,6 +814,8 @@ def _handle_update(upd: TelegramUpdate) -> None:
     if expires is None or expires < upd.now:
         upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
         return
+    if pref.telegram_chat_id and pref.telegram_chat_id != str(chat_id):
+        cancel_resets(session, pref.user_id)
     pref.telegram_chat_id = str(chat_id)
     pref.telegram_linked_at = upd.now
     pref.link_code = None
@@ -824,6 +826,14 @@ def _handle_update(upd: TelegramUpdate) -> None:
     upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.linked"))
     upd.notes["notifications_linked"] = 1
     _tell_linked(session, pref.user_id, t.gettext("notifications.reset.channel.telegram"))
+
+
+def cancel_resets(session: Session, user_id: str) -> None:
+    """Reset links already sent to a chat that is no longer the account's stop working."""
+    from app.core.auth.service import AuthService
+    from app.core.config import get_settings
+
+    AuthService(session, get_settings()).cancel_resets(user_id)
 
 
 def _tell_linked(session: Session, user_id: str, channel: str) -> None:
@@ -872,6 +882,7 @@ def _stop(upd: TelegramUpdate, chat_id: int) -> None:
     for pref in cabinets:
         if Channel.TELEGRAM.value in (pref.channels or []):
             pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
+        cancel_resets(session, pref.user_id)  # links already in this chat stop working
     session.commit()
     upd.telegram.send_plain(chat_id, upd.t.gettext("notifications.telegram.stopped"))
     upd.notes[STOPPED_NOTE] = len(cabinets)
