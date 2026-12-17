@@ -40,8 +40,10 @@ AS_CLUB = "club"
 
 
 class ThemeColors(NamedTuple):
-    """The colour of the browser's bar (``<meta name="theme-color">``): the page
-    background of the style, light and dark."""
+    """The colour of the browser's bar (``<meta name="theme-color">``), light and dark:
+    the page background of the style (``--color-page``), but the top bar
+    (``--color-chrome``) for contrast. tests/unit/test_styles.py checks it against the
+    CSS."""
 
     light: str
     dark: str
@@ -128,7 +130,10 @@ def theme_colors(style: str) -> ThemeColors:
 
 def for_club(db: Session, club_id: str | None) -> dict[str, object]:
     """The style of a signed-out page that knows its club (an invitation): render keywords
-    that take the place of what ``for_request`` found without it."""
+    that take the place of what ``for_request`` found without it (none while only one
+    style is offered: nothing to read)."""
+    if len(offered()) <= 1:
+        return {}
     style = club_style(db, club_id)
     return {"ui_style": style, "theme_colors": theme_colors(style)}
 

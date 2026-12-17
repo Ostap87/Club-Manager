@@ -69,8 +69,8 @@ def save_style(
 ) -> Response:
     """The user's own interface style; ``club`` forgets it. Athletes have no choice
     (404). After saving the whole page is loaded again, in the new style."""
-    if actor.role == Role.ATHLETE:
-        raise HTTPException(404)
+    if actor.role == Role.ATHLETE or not actor.user_id or actor.club_id is None:
+        raise HTTPException(404)  # no choice of one's own, or nowhere to keep it
     if style != styles.AS_CLUB and not styles.is_offered(style):
         return _render(page, actor, style_error=page.t.gettext("admin.options.error.choice"))
     styles.set_personal(db, actor, None if style == styles.AS_CLUB else style)
