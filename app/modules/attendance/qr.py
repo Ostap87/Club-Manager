@@ -50,7 +50,7 @@ from app.core.audit.service import bind_actor, record
 from app.core.clock import club_context, club_timezone
 from app.core.config import get_settings
 from app.core.context import Actor, ClubContext
-from app.core.db import get_db, utcnow
+from app.core.db import get_db, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
@@ -435,10 +435,12 @@ def needs_coach(session: Session, ctx: ClubContext, athlete_id: str, day: date) 
     red warning next to the athlete (no trainings left on the membership)."""
     access = ModuleAccess(session, ctx.club_id)
     for module, item in registry.extensions(SCAN_NOTICE):
+        # A ScanNotice, or the bare function of a module that does not import attendance.
+        check = item.check if isinstance(item, ScanNotice) else item
         if (
-            isinstance(item, ScanNotice)
+            callable(check)
             and access.is_enabled(module)
-            and item.check(session, ctx.club_id, athlete_id, day)
+            and check(session, ctx.club_id, athlete_id, day)
         ):
             return True
     flags = athlete_flags(
@@ -543,37 +545,47 @@ def scan(
 ) -> ScanOutcome:
     """One scan at ``device``: decide, write the mark when there is one to write, put the
     result into the audit log and publish ``AttendanceScanned``. The caller commits.
-    Over the rate limit nothing is read or written at all."""
+    Over the rate limit nothing is read or written at all.
+
+    Two scans of one training at once, also in two server processes, must not each find
+    "no sheet of this training yet" and each start one (the training would be counted
+    twice). So the scan takes the write lock before it reads: ``savepoint`` begins the
+    transaction with it on SQLite, and on PostgreSQL the row of the member club is
+    locked; the other scan waits and then finds the sheet the first one started."""
     if not limiter.allow(device.id):
         return ScanOutcome(RATE_LIMITED)
     actor = _device_actor(device, ip)
     bind_actor(session, actor)
-    ctx = club_context(session, device.club_id, actor)
-    outcome = _decide(session, ctx, device, raw)
-    device.last_used_at = utcnow()
-    record(
-        session,
-        "scan",
-        DEVICE_ENTITY,
-        device.id,
-        summary=outcome.result,
-        changes={
-            "result": [None, outcome.result],
-            "athlete_id": [None, outcome.athlete_id],
-            "session_id": [None, outcome.session_id],
-        },
-        club_id=device.club_id,
-    )
-    bus.publish(
-        session,
-        AttendanceScanned(
+    with savepoint(session):
+        session.scalar(
+            select(MemberClub.id).where(MemberClub.id == device.member_club_id).with_for_update()
+        )
+        ctx = club_context(session, device.club_id, actor)
+        outcome = _decide(session, ctx, device, raw)
+        device.last_used_at = utcnow()
+        record(
+            session,
+            "scan",
+            DEVICE_ENTITY,
+            device.id,
+            summary=outcome.result,
+            changes={
+                "result": [None, outcome.result],
+                "athlete_id": [None, outcome.athlete_id],
+                "session_id": [None, outcome.session_id],
+            },
             club_id=device.club_id,
-            device_id=device.id,
-            member_club_id=device.member_club_id,
-            result=outcome.result,
-            athlete_id=outcome.athlete_id,
-            session_id=outcome.session_id,
-            notice=outcome.notice,
-        ),
-    )
+        )
+        bus.publish(
+            session,
+            AttendanceScanned(
+                club_id=device.club_id,
+                device_id=device.id,
+                member_club_id=device.member_club_id,
+                result=outcome.result,
+                athlete_id=outcome.athlete_id,
+                session_id=outcome.session_id,
+                notice=outcome.notice,
+            ),
+        )
     return outcome

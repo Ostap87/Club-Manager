@@ -66,8 +66,8 @@ DEVICE_PATH = "/attendance/device"
 LINK_COOKIE = "scm_device_link"
 LINK_COOKIE_SECONDS = 600
 SCAN_BODY_MAX = 2048  # bytes: a code is 40 digits
-# One scan at a time in this process: two devices at two doors must not both find "no
-# sheet of this training yet" and each start one.
+# One scan at a time in this process, so that two scans of it do not queue for the
+# database's write lock; across processes ``qr.scan`` takes that lock itself.
 _SCAN_LOCK = threading.Lock()
 
 # The device page may use the camera of its own origin (the core's default forbids it).
@@ -433,8 +433,9 @@ def _device_scan(request: Request, code: object) -> Response:
             try:
                 db.commit()
             except IntegrityError:
-                # The coach saved the same mark at the same moment: nothing is lost, the
-                # next scan of the card finds it.
+                # The coach saved the same athlete's mark on the same sheet at the same
+                # moment (one mark per athlete and session): nothing is lost, the next
+                # scan of the card finds it.
                 db.rollback()
                 return JSONResponse({"detail": "conflict"}, status_code=409)
         return JSONResponse(answer(t, outcome))

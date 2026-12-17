@@ -5,8 +5,10 @@ is on now. The people and clubs are invented."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
+import threading
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -19,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock, options, timezones
 from app.core.context import Actor
+from app.core.db import get_db
 from app.core.events.bus import bus
 from app.core.models import AuditLog, Club, Role
 from app.core.modules.registry import registry
@@ -26,7 +29,7 @@ from app.core.options import ClubOptions
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.attendance import qr
 from app.modules.attendance.events import AttendanceScanned
-from app.modules.attendance.extensions import SCAN_NOTICE, ScanNotice
+from app.modules.attendance.extensions import ROSTER_SOURCE, SCAN_NOTICE, ScanNotice
 from app.modules.attendance.models import (
     AttendanceCode,
     AttendanceDevice,
@@ -368,9 +371,16 @@ def test_scan_sends_to_the_coach_when_no_trainings_are_left(
     assert "абонемент" not in str(told).lower()
 
 
+@pytest.mark.parametrize("wrapped", [True, False], ids=["ScanNotice", "plain function"])
 def test_scan_notice_extension_point(
-    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    wrapped: bool,
 ) -> None:
+    """A module contributes a ``ScanNotice``, or, when it does not depend on attendance
+    (membership: an expired membership), the bare function under the string key."""
     hall = Hall(admin_client)
     asked: list[tuple[str, str]] = []
 
@@ -378,9 +388,8 @@ def test_scan_notice_extension_point(
         asked.append((athlete_id, day.isoformat()))
         return True
 
-    monkeypatch.setitem(
-        registry.get("attendance").extensions, SCAN_NOTICE, [ScanNotice(check=check)]
-    )
+    item: object = ScanNotice(check=check) if wrapped else check
+    monkeypatch.setitem(registry.get("attendance").extensions, SCAN_NOTICE, [item])
     _at(monkeypatch, "18:00")
     told = _scan(app, hall.device, hall.code)
     assert told["result"] == "marked" and told["notice"] == "Зверніться до тренера"
@@ -882,3 +891,76 @@ def test_parent_cabinet_shows_the_childs_code_only(
     assert shown == [_code(admin_client, child)]
     assert _code(admin_client, stranger) not in page
     assert parent.get(f"{API}/codes/{child}").status_code in (403, 404)
+
+
+def test_scan_counts_until_the_end_the_schedule_gives(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A roster source that names the end of a training (``Training.end``) is believed:
+    a training of 18:00-21:00 still takes a scan at 20:00, long after the 90 minutes a
+    training without an end is taken for."""
+    hall = Hall(admin_client)
+    groups = registry.get("groups").extensions
+    source = groups[ROSTER_SOURCE][0]
+    assert source.trainings is not None
+    day_trainings = source.trainings
+
+    def with_end(session: Session, ctx: Any, day: Any) -> list[Any]:
+        return [dataclasses.replace(t, end="21:00") for t in day_trainings(session, ctx, day)]
+
+    _at(monkeypatch, "20:00")
+    assert _scan(app, hall.device, hall.code)["result"] == "no_training"
+    monkeypatch.setitem(groups, ROSTER_SOURCE, [dataclasses.replace(source, trainings=with_end)])
+    told = _scan(app, hall.device, hall.code)
+    assert told["result"] == "marked" and told["training"] == "Дорослі вечір · 18:00"
+    _at(monkeypatch, "21:01")
+    qr.limiter.reset()
+    assert _scan(app, hall.device, hall.code)["result"] == "no_training"
+
+
+def test_scans_in_two_server_processes_start_one_sheet(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another server process scans a second athlete of the same training and has not
+    committed yet. This process's scan waits for it and then joins the sheet it started:
+    one session, two marks, never two sessions of one training."""
+    hall = Hall(admin_client)
+    second = athlete(admin_client, "Петренко", hall.club, first="Олег")
+    _members(admin_client, hall.group["id"], second)
+    second_code = _code(admin_client, second)
+    _at(monkeypatch, "18:00")
+
+    other = get_db().session()  # the other process: its own connection, no shared lock
+    try:
+        device = qr.device_by_token(other, _path(hall.device).rsplit("/", 1)[-1])
+        assert device is not None
+        assert qr.scan(other, device, second_code).result == "marked"
+        answers: list[dict[str, Any]] = []
+        worker = threading.Thread(target=lambda: answers.append(_scan(app, hall.device, hall.code)))
+        worker.start()
+        worker.join(0.5)
+        assert worker.is_alive()  # waiting for the other process's write lock
+        other.commit()
+    finally:
+        other.close()
+    worker.join(10)
+    assert [a["result"] for a in answers] == ["marked"]
+    db.expire_all()
+    sessions = db.scalars(select(AttendanceSession)).all()
+    assert len(sessions) == 1
+    assert {m.athlete_id for m in sessions[0].marks} == {hall.athlete, second}
+
+
+def test_scan_in_the_audit_log_names_its_fields(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hall = Hall(admin_client)
+    _at(monkeypatch, "18:00")
+    _scan(app, hall.device, hall.code)
+    html = admin_client.get("/admin/audit?entity_type=attendance_device").text
+    for field, label in (
+        ("result", "Результат"),
+        ("athlete_id", "Спортсмен"),
+        ("session_id", "Тренування"),
+    ):
+        assert f'<span title="{field}">{label}</span>' in html

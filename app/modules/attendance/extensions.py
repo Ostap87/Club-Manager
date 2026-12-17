@@ -12,7 +12,10 @@ when it is over.
 
 ``attendance.scan_notice``: a module that knows a reason to send a scanned athlete to
 the coach (the membership ran out) says so. The device then shows one neutral line and
-nothing about the reason; the mark is written all the same.
+nothing about the reason; the mark is written all the same. A contribution is a
+``ScanNotice`` or a plain function with the signature of ``ScanNotice.check``: a module
+that does not depend on attendance (membership) contributes the function under the
+string key and imports nothing of this module.
 """
 
 from __future__ import annotations
