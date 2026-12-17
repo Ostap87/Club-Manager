@@ -297,3 +297,87 @@ def test_another_clubs_old_rows_stay_invisible(
     planted = _plant(db, other.id, "medical_certificate", new_id(), OLD_CERT)
     entries = admin_client.get("/api/v1/admin/audit").json()
     assert planted not in {e["id"] for e in entries}
+
+
+# ---- review additions -------------------------------------------------------------------
+
+
+def test_restriction_title_and_athlete_notes_stay_out_on_create_and_delete(
+    admin_client: TestClient, db: Session
+) -> None:
+    home = club(admin_client, "Дім")
+    r = admin_client.post(
+        "/api/v1/athletes",
+        json={
+            "last_name": "Створенко",
+            "first_name": "Тест",
+            "birth_date": "1995-05-05",
+            "member_club": home,
+            "disciplines": [],
+            "notes": "SECRET-BORN-WITH",
+        },
+    )
+    assert r.status_code == 201, r.text
+    a = r.json()["id"]
+    url = f"/api/v1/athletes/{a}/restrictions"
+    body = {"title": "SECRET-TITLE", "note": "SECRET-RNOTE", "level": "limited"}
+    r = admin_client.post(url, json=body)
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    assert admin_client.delete(f"{url}/{rid}").status_code == 204
+    assert admin_client.delete(f"/api/v1/athletes/{a}").status_code == 204
+
+    rows = _rows(db, "restriction", rid) + _rows(db, "athlete", a)
+    stored = _text(rows)
+    for secret in ("SECRET-BORN-WITH", "SECRET-TITLE", "SECRET-RNOTE"):
+        assert secret not in stored
+    athlete_created = _by_action(_rows(db, "athlete", a), "create")[0]
+    assert "notes" in athlete_created["_private"]
+    assert athlete_created["last_name"] == [None, "Створенко"]  # not private
+    [created] = _by_action(_rows(db, "restriction", rid), "create")
+    assert created["_private"] == ["note", "title"]
+    assert _by_action(_rows(db, "restriction", rid), "delete")
+    assert _by_action(_rows(db, "athlete", a), "delete")
+
+    # The readers show the field name with «приховано» and never the value.
+    entries = admin_client.get("/api/v1/admin/audit", params={"entity_id": rid}).json()
+    shown = next(e for e in entries if e["action"] == "create")["changes"]
+    assert shown["title"] == [None, HIDDEN] and shown["note"] == [None, HIDDEN]
+    html = admin_client.get("/admin/audit").text
+    assert "SECRET-" not in html
+
+
+def test_rejected_and_withdrawn_proposals_carry_no_private_value(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    a = athlete(admin_client, "Відхиленко", club(admin_client, "Дім", [seed.coach.id]))
+    assert set_level(admin_client, seed, "athlete.restriction", "propose") == 204
+    url = f"/api/v1/athletes/{a}/restrictions"
+    body = {"title": "SECRET-REJECTED", "note": "SECRET-RJ-NOTE", "level": "limited"}
+    r = coach_client.post(url, json=body)
+    assert r.status_code == 202, r.text
+    first = r.json()["change_id"]
+    r = admin_client.post(f"/api/v1/changes/{first}/reject", json={"note": ""})
+    assert r.status_code == 200, r.text
+    r = coach_client.post(url, json={**body, "title": "SECRET-WITHDRAWN"})
+    assert r.status_code == 202, r.text
+    second = r.json()["change_id"]
+    assert coach_client.post(f"/api/v1/changes/{second}/withdraw").status_code == 200
+
+    rows = _rows(db, "restriction")
+    assert {r.action for r in rows} >= {"propose", "reject", "withdraw"}
+    stored = _text(rows)
+    for secret in ("SECRET-REJECTED", "SECRET-RJ-NOTE", "SECRET-WITHDRAWN"):
+        assert secret not in stored
+    for action in ("propose", "reject", "withdraw"):
+        for changes in _by_action(rows, action):
+            assert changes["_private"] == ["note", "title"]
+            assert changes["level"] == [None, "limited"]  # not private: kept
+
+
+def test_the_log_stays_closed_to_an_anonymous_visitor_and_a_coach(
+    client: TestClient, coach_client: TestClient
+) -> None:
+    assert client.get("/api/v1/admin/audit").status_code == 401
+    assert client.get("/admin/audit", follow_redirects=False).status_code in (302, 303, 401)
+    assert coach_client.get("/api/v1/admin/audit").status_code == 403
