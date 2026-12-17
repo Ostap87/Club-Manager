@@ -2,7 +2,7 @@
    the details of the documents. Context: the profile page (a, v, perms) and doc_tiles =
    documents.tiles(a, v, pending, today). Edit actions are shown only when the actor may
    write or propose the tile's group. Without doc_tiles (the route does not pass it yet)
-   only the consent status, the form and the details are drawn. #}
+   the consent card of main is drawn instead of the tiles, then the details. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_hint.html" import hint with context %}
@@ -35,6 +35,7 @@
         {{ status_badge(t.tone, _(t.status_key), t.icon) }}
       </div>
       <p class="text-xs tabular-nums text-ink-600 dark:text-ink-400" data-doc-facts>{% for f in t.facts %}{% if not loop.first %} · {% endif %}{{ doc_text(f) }}{% endfor %}</p>
+      {% if t.key == "consent" and a.consent_doc_key and not a.deleted_at %}<div class="text-xs" data-doc-cloud>{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</div>{% endif %}
       {% for n in t.notes %}
       <p class="flex items-center gap-1 text-xs {{ 'text-rose-700 dark:text-rose-300' if n.tone == 'rose' else 'text-amber-800 dark:text-amber-300' }}" data-doc-note="{{ n.text.key }}">{{ icon(n.icon, "size-3.5") }}{{ doc_text(n.text) }}</p>
       {% endfor %}
@@ -49,10 +50,19 @@
     {% endfor %}
   </ul>
   {% elif v.can_documents %}
-  <p class="flex flex-wrap items-center gap-2">
-    {{ status_badge("success" if a.consent_given else "muted", _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing"), "check" if a.consent_given else "x") }}
-    {% if not a.deleted_at %}<a class="btn btn-ghost btn-sm print:hidden" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a>{% endif %}
-  </p>
+  <div data-doc-fallback>
+    <p class="mb-3">{{ status_badge("success" if a.consent_given else ("warning" if v.minor else "muted"), _("athletes.consent_recorded") if a.consent_given else _("athletes.consent_missing"), "check" if a.consent_given else ("alert" if v.minor else "x")) }}</p>
+    {% if v.minor and not a.consent_given %}<p class="mb-3 flex items-center gap-1 text-xs text-rose-700 dark:text-rose-300">{{ icon("alert", "size-3.5") }}{{ _("athletes.doc.required_minor") }}</p>{% endif %}
+    <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
+      {{ kv(_("athletes.field.consent_date"), fmt_date(a.consent_date), True) }}
+      <div class="min-w-0">
+        <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.consent_doc") }}</dt>
+        <dd class="mt-0.5">{% if a.consent_doc_key %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="/athletes/{{ a.id }}/consent-doc" target="_blank" rel="noopener">{{ icon("download", "size-4") }}{{ _("athletes.document_attached") }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+        {% if a.consent_doc_key and not a.deleted_at %}<dd class="mt-1" data-doc-cloud>{% with file_key=a.consent_doc_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</dd>{% endif %}
+      </div>
+    </dl>
+    {% if not a.deleted_at %}<p class="mt-4 print:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/consent-form" data-consent-form>{{ icon("printer", "size-4") }}{{ _("athletes.consent.form") }}</a></p>{% endif %}
+  </div>
   {% endif %}
 
   {% if v.can_identity %}

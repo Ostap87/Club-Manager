@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from jinja2 import pass_context
+from markupsafe import Markup
 from sqlalchemy.orm import Session
 
 from app.core.i18n import load_catalog
-from app.core.web.templating import Page
+from app.core.web.templating import Page, templates
 from app.modules.athletes import documents
 from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete, club, set_level
@@ -26,9 +28,13 @@ DOC_NO = "ЖЖЖЮЮЮ"  # a document number of letters: never a part of an id
 
 
 @pytest.fixture(autouse=True)
-def doc_tiles(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def doc_tiles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The profile route passes ``doc_tiles`` once P1 wires it in; until then the same
-    call is made here, exactly as the route will make it."""
+    call is made here, exactly as the route will make it. Tests named ``*fallback*``
+    see the page as the route renders it today."""
+    if "fallback" in request.node.name:
+        yield
+        return
     original = Page.render
 
     def render(self: Page, name: str, *args: Any, **extra: Any) -> Any:
@@ -398,3 +404,73 @@ def test_proposed_change_is_unconfirmed_until_decided(
     html = _page(coach_client, aid)
     assert ("sport_passport", "present") in TILE.findall(html)
     assert "Зміна очікує схвалення" not in html
+
+
+def _stub_cloud_badge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cloud badge global, as the cloud module installs it, drawing a marker."""
+
+    @pass_context
+    def file_badge(context: Any, key: str) -> Markup:
+        return Markup('<span data-stub-badge="{}"></span>').format(key)
+
+    monkeypatch.setitem(templates().env.globals, "file_badge", file_badge)
+
+
+def _scan(db: Session, athlete_id: str, key: str) -> None:
+    row = db.get(Athlete, athlete_id)
+    assert row is not None
+    row.consent_given, row.consent_date, row.consent_doc_key = True, TODAY, key
+    db.commit()
+
+
+def test_cloud_badge_on_the_consent_tile(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_cloud_badge(monkeypatch)
+    aid = _coach_athlete(admin_client, seed, "Хмара")
+    _scan(db, aid, "athletes/consent-scan.pdf")
+    html = _page(admin_client, aid)
+    assert 'data-stub-badge="athletes/consent-scan.pdf"' in _tile(html, "consent")
+    assert f'href="/athletes/{aid}/consent-doc"' in _tile(html, "consent")
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    assert "data-stub-badge" not in _page(coach_client, aid)
+    assert admin_client.delete(f"/api/v1/athletes/{aid}").status_code == 204
+    assert "data-stub-badge" not in _page(admin_client, aid)
+
+
+def test_fallback_without_tiles_keeps_the_consent_card(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Before the route passes ``doc_tiles`` the page keeps main's consent card."""
+    _stub_cloud_badge(monkeypatch)
+    aid = _coach_athlete(admin_client, seed, "Запасний")
+    row = db.get(Athlete, aid)
+    assert row is not None
+    row.birth_date = TODAY.replace(year=TODAY.year - 10, day=1)
+    db.commit()
+    html = _page(admin_client, aid)
+    assert "data-doc-tile" not in html and "data-doc-fallback" in html
+    card = html.split("data-doc-fallback")[1].split("data-consent-form")[0]
+    assert "badge-warning" in card and "Обов&#39;язково для неповнолітніх" in card
+    assert "data-consent-form" in html and "data-doc-details" in html
+    assert f"/athletes/{aid}/consent-doc" not in html
+
+    _scan(db, aid, "athletes/consent-scan.pdf")
+    html = _page(admin_client, aid)
+    assert f'href="/athletes/{aid}/consent-doc"' in html and "Дата згоди" in html
+    assert 'data-stub-badge="athletes/consent-scan.pdf"' in html
+    card = html.split("data-doc-fallback")[1].split("data-consent-form")[0]
+    assert "Обов&#39;язково для неповнолітніх" not in card and "badge-success" in card
+    # a coach without document read sees neither the card nor the scan
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    coach = _page(coach_client, aid)
+    assert "data-doc-fallback" not in coach and "consent-doc" not in coach
+    assert "data-stub-badge" not in coach
