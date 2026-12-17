@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | stage 1: T2.8 (pictures), T2.3 (release 1.1.0, waits for the owner); stage 2: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3 merged; in review: S2.AP1; next: S2.AE; S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
+| Task in progress | stage 1: T2.8 (pictures), T2.3 (release 1.1.0, waits for the owner); stage 2: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
@@ -197,10 +197,10 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | done | #110, merged 17.12 as `904b3b6` | full suite locally; CI green | reviewer: accept | after S2.W and S2.T1 |
 | S2.AD | Disciplines and their variants (3.5) | done | #113, merged | CI green; 609 targeted tests | reviewer: one migration finding (duplicate names), fixed | after S2.AP0 and S2.B |
 | S2.AL | Athlete list: filters, chips, cards, selection for the export (3.5; audit R35) | done | #116, merged | CI green; targeted suites and e2e smoke/phone | reviewer: one finding (page selection), fixed; JSON list API filter oracle closed | after S2.AP0 and S2.B |
-| S2.AP1 | Profile structure: header, tabs, blocks with summaries (12.1; audit R121–R123) | in review | `feat/profile-structure` (worktree `scm-dev-ap1`), rebasing onto P2, P3 and L |  |  | after S2.AP0 |
+| S2.AP1 | Profile structure: header, tabs, blocks with summaries (12.1; audit R121–R123) | done | #119, merged | CI green; profile suites and e2e | reviewer: two findings (pending counts beyond the viewer's scope, withdrawn registrations in the summary), fixed; e2e updated to the new tabs | after S2.AP0 |
 | S2.AP2 | Documents and consents (12.2) | done | #114, merged | CI green; 155 targeted tests | reviewer: two findings (fallback card, cloud badge), fixed | after S2.AP0 |
 | S2.AP3 | Federations and sport level (12.3) | done | #115, merged | CI green; about 650 targeted tests | reviewer: one finding (soft-deleted references), fixed | after S2.AP0 |
-| S2.AE | Manual chapters and pictures of the athlete pages | planned | | | | last of the athlete tasks |
+| S2.AE | Manual chapters and pictures of the athlete pages | done | #120, merged | CI green; help tests and e2e; sweep at 1280/820/390 px in both themes | reviewer: one finding (consent tile statuses), fixed | last of the athlete tasks |
 | S2.F | Forms and dialogs of the modules: one field size, required marks, the save bar above the phone navigation (M-2), the payment dialog as a real dialog (A15) | planned | | | | after S2.T1 and S2.T2 |
 | S2.S0 | Settings, foundation (spec `design/settings.md`, section 9, T16.0): locale keys, registry fields, `settings_nav.py`, split of `core/admin/router.py`, the new settings layout in the 25 settings templates, stubs | planned | | | | after S2.W, S2.T1, S2.T2, S2.C |
 | S2.SA | Settings navigation and home page (16.1; audit R161-1…3, R161-5) | planned | | | | after S2.S0 |
@@ -235,6 +235,7 @@ the stage starts.
 
 - 17.12.2026, night: merged the review follow-ups (#107), the top bar and user menu S2.A (#108) and the athlete pages foundation S2.AP0 (#110). S2.D (#111) is in its last fixes. S2.AP1, S2.AP2, S2.AP3 and S2.AD started in parallel in their own worktrees; S2.AL follows.
 - 17.12.2026, day: merged the discipline variants S2.AD (#113), the home page S2.D (#111), documents and consents S2.AP2 (#114), federations and sport level S2.AP3 (#115) and the athlete list S2.AL (#116). Every task had an independent review; each finding was fixed before the merge. S2.AP1 (profile structure) is rebasing onto them; S2.AE (manual) follows it.
+- 17.12.2026, evening: merged the leftovers cleanup (#118), the profile structure S2.AP1 (#119) and the athlete pages manual and docs S2.AE (#120). Each had an independent review with its findings fixed before the merge. The athlete pages programme is done; S2.T2, S2.C and C1 to C4 stay with the second AI.
 - 16.12.2026, 22:40: merged S2.T1 (#101), S2.B (#102), S2.W (#103) and the review follow-ups
   T2.9 (#105). The C tasks of the second AI can start: the shell foundation is merged; its
   C3 is open as #104. Started in their own worktrees: S2.A (top bar, user menu,
