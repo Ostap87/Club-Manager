@@ -274,7 +274,11 @@ def test_an_e_mail_of_an_athlete_of_the_club_attaches_the_request(
     token = _link(admin_client)
     with _anon(app) as c:
         new = _send(c, token, _person(phone="+380501110000", email="fresh@example.com"))
-        known = _send(c, token, _person(phone="+380502220000", email="Known@Example.com"))
+        known = _send(
+            c,
+            token,
+            _person(phone="+380502220000", email="Known@Example.com", birth_date=_born(30)),
+        )
         assert c.get(new.headers["location"]).text == c.get(known.headers["location"]).text
     trial = db.scalars(select(Trial).where(Trial.possible_duplicate.is_(True))).one()
     assert trial.athlete_id == r.json()["id"]
@@ -1023,3 +1027,52 @@ def test_qa_an_anonymous_visitor_cannot_use_the_staff_api_or_an_unknown_link(
         assert c.get("/api/v1/trials/public/" + "x" * 43).status_code == 404
         assert c.get("/api/v1/trials/links").status_code in (401, 403)
         assert c.get("/api/v1/trials/stats").status_code in (401, 403)
+
+
+def test_a_parent_s_phone_for_a_second_child_makes_a_second_athlete(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    """QA (D4): a parent types their own phone for each of two children. The second child
+    is another person (another birth date): an athlete of their own, marked for the staff
+    with the athlete that has the same contact; the answer stays the same."""
+    token = _link(admin_client)
+    parent = {"parent_name": "Батько Тестовий", "parent_phone": "+380671112233"}
+    with _anon(app) as c:
+        first = _send(c, token, _person(first_name="Старший", birth_date=_born(12), **parent))
+        athletes = _count(db, Athlete)
+        second = _send(c, token, _person(first_name="Молодший", birth_date=_born(9), **parent))
+        assert c.get(first.headers["location"]).text == c.get(second.headers["location"]).text
+    assert first.status_code == second.status_code == 303
+    assert _count(db, Athlete) == athletes + 1
+    trials = list(db.scalars(select(Trial).order_by(Trial.created_at)))
+    assert len(trials) == 2 and trials[0].athlete_id != trials[1].athlete_id
+    assert trials[0].possible_duplicate is False
+    assert trials[1].possible_duplicate is True
+    assert trials[1].request_data == {"similar_athlete_id": trials[0].athlete_id}
+    younger = db.get(Athlete, trials[1].athlete_id)
+    assert younger is not None and younger.first_name == "Молодший"
+    page = admin_client.get("/trials").text
+    assert "data-trial-similar" in page and f"/athletes/{trials[0].athlete_id}" in page
+    # The same child again (same contact and birth date) is attached to their own record.
+    with _anon(app) as c:
+        again = _send(c, token, _person(first_name="Молодший", birth_date=_born(9), **parent))
+        assert again.status_code == 303
+    db.expire_all()
+    third = db.scalars(select(Trial).order_by(Trial.created_at.desc()).limit(1)).one()
+    assert third.athlete_id == trials[1].athlete_id and third.possible_duplicate is True
+    assert _count(db, Athlete) == athletes + 1
+
+
+def test_the_link_to_the_similar_athlete_needs_the_right_to_read_contacts(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    east = club(admin_client, "Клуб Схід", [seed.coach.id])
+    token = _link(admin_client, east)
+    with _anon(app) as c:
+        assert _send(c, token, _person()).status_code == 303
+        assert _send(c, token, _person(birth_date=_born(40))).status_code == 303
+    assert set_level(admin_client, seed, "trial", "read") == 204
+    assert set_level(admin_client, seed, "athlete.contacts", "none") == 204
+    listed = coach_client.get("/api/v1/trials").json()
+    assert len(listed) == 2 and all(t["request_data"] is None for t in listed)
+    assert "data-trial-similar" not in coach_client.get("/trials").text

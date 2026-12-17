@@ -4,7 +4,8 @@ A trial is one visit somebody tries before buying a membership: it is asked for 
 the public form of a member club (``source = public_form``) or written down by the staff
 (``source = staff``). The athlete is always a row of the athletes module: a request through
 the form creates one, or is attached to an athlete of the club with the same phone or
-e-mail (then ``possible_duplicate`` asks the staff to check).
+e-mail and birth date (then ``possible_duplicate`` asks the staff to check; the same
+contact with another birth date creates an athlete and is marked as well).
 
 ``first_contact_on`` is the day the person first got in touch for this trial; the
 conversion into a membership is counted from the earliest one of the athlete.

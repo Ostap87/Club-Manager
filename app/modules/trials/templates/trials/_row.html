@@ -3,13 +3,14 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "athletes/_status.html" import status_badge %}
 {% set t = r.trial %}
+{% set similar_id = (t.request_data or {}).get("similar_athlete_id") %}
 <li class="flex flex-wrap items-start gap-x-4 gap-y-2 py-3" data-trial-row="{{ t.id }}" data-trial-status="{{ t.status }}">
   <div class="min-w-0 flex-1 basis-60">
     <p class="flex flex-wrap items-center gap-2 font-medium">
       {% if r.athlete_visible %}<a class="text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ r.athlete.id }}" data-trial-athlete>{{ r.athlete.last_name }} {{ r.athlete.first_name }}</a>
       {% else %}<span data-trial-athlete>{{ r.athlete.last_name }} {{ r.athlete.first_name }}</span>{% endif %}
       {% if r.newcomer %}<span class="badge badge-success" title="{{ _('trials.newcomer_hint') }}" data-trial-newcomer>{{ _("trials.newcomer") }}</span>{% endif %}
-      {% if t.possible_duplicate %}<span class="badge badge-warning" title="{{ _('trials.duplicate_hint') }}" data-trial-duplicate>{{ icon("alert", "size-3.5") }}{{ _("trials.duplicate") }}</span>{% endif %}
+      {% if t.possible_duplicate %}<span class="badge badge-warning" title="{{ _('trials.duplicate_new_hint') if similar_id else _('trials.duplicate_hint') }}" data-trial-duplicate>{{ icon("alert", "size-3.5") }}{{ _("trials.duplicate") }}</span>{% endif %}
     </p>
     <p class="mt-0.5 text-sm text-ink-500 dark:text-ink-400">
       {% if t.trial_date %}<span class="tabular-nums">{{ fmt_date(t.trial_date) }}{% if t.trial_time %} {{ t.trial_time }}{% endif %}</span> · {% endif %}
@@ -19,7 +20,11 @@
       {% if t.price %} · {{ _("trials.price_value", price=t.price|int, currency=t.currency) }}{% else %} · {{ _("trials.free") }}{% endif %}
     </p>
     {% if t.note %}<p class="mt-1 text-sm whitespace-pre-line">{{ t.note }}</p>{% endif %}
-    {% if t.possible_duplicate and t.request_data and can_contacts %}
+    {% if t.possible_duplicate and similar_id and can_contacts %}
+    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-trial-similar>{{ _("trials.duplicate_new_hint") }}
+      <a class="text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ similar_id }}">{{ _("trials.similar_athlete") }}</a>
+    </p>
+    {% elif t.possible_duplicate and t.request_data and can_contacts %}
     <p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-trial-request-data>{{ _("trials.request_data") }}
       {{ t.request_data.get("last_name", "") }} {{ t.request_data.get("first_name", "") }}{% if t.request_data.get("birth_date") %}, {{ t.request_data.get("birth_date") }}{% endif %}{% if t.request_data.get("phone") %}, {{ t.request_data.get("phone") }}{% endif %}{% if t.request_data.get("email") %}, {{ t.request_data.get("email") }}{% endif %}{% if t.request_data.get("emergency_name") %}; {{ _("trials.field.parent_name") }}: {{ t.request_data.get("emergency_name") }} {{ t.request_data.get("emergency_phone") or "" }}{% endif %}
     </p>

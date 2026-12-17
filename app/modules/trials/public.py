@@ -7,8 +7,11 @@ requests per network address and per link (counted from the stored trials), a si
 on every field and on the whole request, phone and e-mail validation, and no files.
 
 What it answers never tells whether the person was already in the club: a request with
-the phone or the e-mail of an athlete of the club becomes a new trial of that athlete
-(``possible_duplicate``), and the answer is the same thanks either way.
+the phone or the e-mail and the birth date of an athlete of the club becomes a new trial
+of that athlete (``possible_duplicate``), and the answer is the same thanks either way.
+Parents often type their own phone for each of their children: a request whose contact
+matches an athlete born on another day is another person, so it gets its own athlete,
+still marked ``possible_duplicate`` with the athlete it resembles (``SIMILAR_KEY``).
 """
 
 from __future__ import annotations
@@ -66,6 +69,8 @@ COMMENT_MAX = 1000
 PREFERRED_AHEAD_DAYS = 180
 # Who the audit log names for what the form writes.
 PUBLIC_ACTOR_NAME = "public form"
+# ``request_data`` of a trial whose new athlete shares a contact with another athlete.
+SIMILAR_KEY = "similar_athlete_id"
 
 
 # One request at a time between the rate check and the commit, so parallel requests from
@@ -318,25 +323,34 @@ class PublicForm:
 
     # ---- the request --------------------------------------------------------------------
 
-    def _existing(self, person: Mapping[str, Any]) -> Athlete | None:
-        """An athlete of the club with the same phone or e-mail (not deleted)."""
+    def _matches(self, person: Mapping[str, Any]) -> tuple[Athlete | None, Athlete | None]:
+        """``(same, similar)``: the athlete of the club (not deleted) with the same phone
+        or e-mail and the same birth date, else ``None`` and the first athlete with that
+        contact but another birth date (a brother or a sister on a parent's phone)."""
         conds = []
         if person.get("phone"):
             conds.append(Athlete.phone == person["phone"])
         if person.get("email"):
             conds.append(func.lower(Athlete.email) == str(person["email"]).lower())
         if not conds:
-            return None
-        return self.session.scalar(
-            select(Athlete)
-            .where(
-                Athlete.club_id == self.link.club_id,
-                Athlete.deleted_at.is_(None),
-                or_(*conds),
+            return None, None
+        found = list(
+            self.session.scalars(
+                select(Athlete)
+                .where(
+                    Athlete.club_id == self.link.club_id,
+                    Athlete.deleted_at.is_(None),
+                    or_(*conds),
+                )
+                .order_by(Athlete.created_at, Athlete.id)
             )
-            .order_by(Athlete.created_at)
-            .limit(1)
         )
+        birth = person.get("birth_date")
+        born = date.fromisoformat(birth) if isinstance(birth, str) else birth
+        same = next((a for a in found if a.birth_date == born), None)
+        if same is not None:
+            return same, None
+        return None, (found[0] if found else None)
 
     def submit(self, values: Mapping[str, Any]) -> Trial:
         """Create (or find) the athlete and the trial ``requested``, first contact today.
@@ -365,13 +379,15 @@ class PublicForm:
         # Cleaned before looking for the person, so a new and a known person get the same
         # answer for the same input.
         athlete_values = _canonical(svc, raw)
-        existing = self._existing(person)
+        existing, similar = self._matches(person)
         request_data: dict[str, Any] | None = None
         if existing is not None:
             athlete = existing
             request_data = {k: v for k, v in person.items() if v}
         else:
             athlete = svc.create_from(athlete_values)
+            if similar is not None:
+                request_data = {SIMILAR_KEY: similar.id}
         trial = Trial(
             club_id=self.link.club_id,
             athlete_id=athlete.id,
@@ -386,7 +402,7 @@ class PublicForm:
             price=Decimal(int(ClubOptions(self.session, self.link.club_id).get(PRICE))),
             currency=self.settings.currency,
             note=values["comment"] or None,
-            possible_duplicate=existing is not None,
+            possible_duplicate=existing is not None or similar is not None,
             request_data=request_data,
             consent_at=utcnow(),
             link_id=self.link.id,
@@ -439,6 +455,7 @@ __all__ = [
     "MAX_BODY",
     "PER_IP_HOUR",
     "PER_LINK_HOUR",
+    "SIMILAR_KEY",
     "SUBMIT_LOCK",
     "FormInfo",
     "LinkService",
