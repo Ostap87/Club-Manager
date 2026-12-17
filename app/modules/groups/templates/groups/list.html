@@ -37,7 +37,14 @@
         {% if not g.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
       </div>
       <div class="flex flex-wrap gap-2 text-sm">
+        {% set pl = places[g.id] %}
+        {% if pl.capacity is not none %}
+        <span class="pill tabular-nums" title="{{ _('groups.count.places') }}" data-places>{{ icon("users", "size-3.5") }}{{ pl.taken }} / {{ pl.capacity }}</span>
+        {% if pl.full %}<span class="badge badge-muted">{{ _("groups.places.full") }}</span>{% endif %}
+        {% if pl.waiting %}<span class="badge badge-muted tabular-nums">{{ _("groups.waitlist.count", n=pl.waiting) }}</span>{% endif %}
+        {% else %}
         <span class="pill tabular-nums" title="{{ _('groups.count.members') }}">{{ icon("users", "size-3.5") }}{{ counts.get(g.id, 0) }}</span>
+        {% endif %}
         {% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endif %}
         {% if mc and clubs|length > 1 %}<span class="chip chip-{{ mc.color }}">{{ mc.label }}</span>{% endif %}
       </div>

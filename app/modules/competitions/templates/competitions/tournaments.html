@@ -5,8 +5,8 @@
 {% set c = {"federations": federations, "levels": levels} %}
 
 {% macro row(t, past) -%}
-<a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
-  <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-black/[0.035] py-1.5 text-center dark:bg-white/[0.05]{% if past %} opacity-70{% endif %}">
+<a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-tint/40">
+  <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-tint/70 py-1.5 text-center{% if past %} opacity-70{% endif %}">
     <span class="text-lg font-semibold leading-none tabular-nums">{{ t.starts_on.day }}</span>
     <span class="text-[11px] uppercase text-ink-500 dark:text-ink-400">{{ _("competitions.month_short." ~ t.starts_on.month) }}</span>
   </div>
@@ -36,7 +36,7 @@
 {% block content %}
 <section aria-labelledby="up-h" data-guide="tournament-list">
   <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
-  <div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
+  <div class="card divide-y divide-tint p-0">
     {% for t in upcoming %}{{ row(t, false) }}{% else %}
     <div class="empty-state">
       {{ icon("calendar") }}<p>{{ _("competitions.tournaments.empty_upcoming") }}</p>
@@ -49,7 +49,7 @@
 {% if past %}
 <section class="mt-8" aria-labelledby="past-h">
   <h2 id="past-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("history", "size-4") }}{{ _("competitions.tournaments.past") }}</h2>
-  <div class="card divide-y divide-black/5 p-0 dark:divide-white/8">
+  <div class="card divide-y divide-tint p-0">
     {% for t in past %}{{ row(t, true) }}{% endfor %}
   </div>
 </section>

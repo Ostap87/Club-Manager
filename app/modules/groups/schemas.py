@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +18,12 @@ class GroupIn(BaseModel):
     color: str | None = None
     note: str | None = None
     is_active: bool | None = None
+    capacity: int | None = Field(
+        default=None,
+        ge=1,
+        le=1000,
+        description="Limit of places; null (the default): no limit",
+    )
 
 
 class SlotIn(BaseModel):
@@ -50,6 +57,14 @@ class GroupOut(BaseModel):
     note: str | None
     is_active: bool
     members: int
+    # Places: the limit (null: none), how many are taken (current members who have
+    # not left the club; a pause keeps the place), how many are free (null without a
+    # limit) and how many athletes wait in the queue.
+    capacity: int | None
+    places_taken: int
+    places_free: int | None
+    is_full: bool
+    waiting: int
     slots: list[SlotOut]
 
 
@@ -57,12 +72,42 @@ class MembersIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     athlete_ids: list[str] = Field(max_length=500)
+    over_limit: bool = Field(
+        default=False,
+        description="Add over the limit of places: administrators only, audited",
+    )
 
 
 class MemberOut(BaseModel):
     athlete_id: str
     athlete_name: str
     joined_on: date
+
+
+class WaitlistIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    athlete_ids: list[str] = Field(max_length=500)
+    note: str | None = Field(default=None, description="Up to 500 characters")
+
+
+class WaitlistMoveIn(BaseModel):
+    """Either the new ``position`` (1 is the first) or one step ``direction``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    position: int | None = Field(default=None, ge=1)
+    direction: Literal["up", "down"] | None = None
+
+
+class WaitlistEntryOut(BaseModel):
+    id: str
+    athlete_id: str
+    athlete_name: str
+    position: int
+    added_on: date
+    note: str | None
+    added_by: str | None = Field(description="The user who put the athlete in the queue")
 
 
 class ScheduleCellOut(BaseModel):

@@ -32,7 +32,7 @@
         </div>
       </div>
       {% if regs %}
-      <ul class="divide-y divide-black/5 dark:divide-white/8">
+      <ul class="divide-y divide-tint">
         {% for r in regs %}
         <li class="flex flex-wrap items-center gap-3 py-2.5{% if r.status == 'withdrawn' %} opacity-60{% endif %}">
           <a href="/athletes/{{ r.athlete_id }}#results" class="min-w-0 flex-1 truncate text-sm font-medium hover:text-accent-700 dark:hover:text-accent-300">{{ r.athlete.full_name }}</a>
@@ -59,7 +59,7 @@
       {% if reg_decision != "deny" and not is_past and candidates %}
       <details class="mt-4 print:hidden" x-data="{ q: '' }">
         <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.tournament.register_athletes") }}</summary>
-        <form method="post" action="/tournaments/{{ t.id }}/register" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+        <form method="post" action="/tournaments/{{ t.id }}/register" class="mt-3 grid gap-3 rounded-xl bg-tint/40 p-4">
           {{ csrf() }}
           <div class="relative">
             <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400">{{ icon("search", "size-4") }}</span>
@@ -67,7 +67,7 @@
           </div>
           <div class="grid max-h-64 gap-1 overflow-y-auto sm:grid-cols-2">
             {% for a in candidates %}
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.03] dark:hover:bg-white/[0.05]" data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-tint/60" data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
               <input type="checkbox" name="athlete_ids" value="{{ a.id }}" class="size-4 accent-[var(--color-accent-600)]">
               <span class="truncate">{{ a.full_name }}</span>
             </label>
@@ -119,7 +119,7 @@
               <th class="py-2 font-medium">{{ _("competitions.age") }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-black/5 dark:divide-white/8">
+          <tbody class="divide-y divide-tint">
             {% for r in results %}
             <tr>
               <td class="py-2 pr-3">{{ medal(r.place) }}</td>
@@ -140,7 +140,7 @@
       {% if res_decision != "deny" and is_past and (registered_athletes or candidates) %}
       <details class="mt-4 print:hidden">
         <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.add_result") }}</summary>
-        <form method="post" action="/tournaments/{{ t.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+        <form method="post" action="/tournaments/{{ t.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-tint/40 p-4">
           {{ csrf() }}
           <div>
             <label class="label" for="res-a">{{ _("competitions.athlete") }}</label>

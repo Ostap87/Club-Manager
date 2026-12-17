@@ -30,7 +30,7 @@
           {% if weight.decision != "deny" %}<th scope="col" class="py-2 font-medium print:hidden">{{ _("competitions.weight.weigh") }}</th>{% endif %}
         </tr>
       </thead>
-      <tbody class="divide-y divide-black/5 dark:divide-white/8">
+      <tbody class="divide-y divide-tint">
         {% for c in weight.rows %}
         <tr data-weight-state="{{ c.state }}">
           <td class="py-2 pr-3"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ c.athlete.id }}?tab=sport#weight">{{ c.athlete.full_name }}</a></td>

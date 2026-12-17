@@ -18,7 +18,7 @@
   {% for i in items %}
   <li>
     <a href="/my/shop/items/{{ i.id }}" class="card card-hover flex h-full flex-col overflow-hidden p-0" data-shop-item="{{ i.id }}">
-      <div class="grid aspect-square place-items-center bg-black/[0.035] text-ink-300 dark:bg-white/[0.05] dark:text-ink-600">
+      <div class="grid aspect-square place-items-center bg-tint/70 text-ink-300 dark:text-ink-600">
         {% if i.photo_key %}<img class="size-full object-cover" src="{{ photo_url(i, 'thumb') }}" alt="" loading="lazy">{% else %}{{ icon("package", "size-12") }}{% endif %}
       </div>
       <div class="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">

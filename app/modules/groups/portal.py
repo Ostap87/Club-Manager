@@ -1,5 +1,6 @@
 """The personal cabinet: the athlete's groups, when they train and what the week is
-about."""
+about; and the queues the athlete waits in, with the own position only (never who else
+waits)."""
 
 from __future__ import annotations
 
@@ -12,11 +13,43 @@ from sqlalchemy.orm import Session
 from app.core.models import User
 from app.modules.athletes.extensions import PortalCard
 from app.modules.athletes.models import Athlete
-from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingPlan, TrainingSlot
+from app.modules.groups import waitlist
+from app.modules.groups.models import (
+    TrainingGroup,
+    TrainingGroupMember,
+    TrainingPlan,
+    TrainingSlot,
+    WaitlistEntry,
+)
 from app.modules.groups.service import monday_of
 
 
+def _waiting(session: Session, club_id: str, athlete: Athlete) -> list[dict[str, Any]]:
+    """Groups the athlete waits for a place in, each with the athlete's own position."""
+    groups = session.scalars(
+        select(TrainingGroup)
+        .join(WaitlistEntry, WaitlistEntry.group_id == TrainingGroup.id)
+        .where(
+            TrainingGroup.club_id == club_id,
+            TrainingGroup.deleted_at.is_(None),
+            TrainingGroup.is_active.is_(True),
+            WaitlistEntry.club_id == club_id,
+            WaitlistEntry.athlete_id == athlete.id,
+            WaitlistEntry.deleted_at.is_(None),
+            WaitlistEntry.ended_on.is_(None),
+        )
+        .order_by(TrainingGroup.name)
+    ).unique()
+    rows = []
+    for group in groups:
+        position = waitlist.position_of(session, club_id, group.id, athlete.id)
+        if position is not None:
+            rows.append({"group": group, "position": position})
+    return rows
+
+
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+    waiting = _waiting(session, club_id, athlete)
     groups = list(
         session.scalars(
             select(TrainingGroup)
@@ -33,7 +66,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             .order_by(TrainingGroup.name)
         ).unique()
     )
-    if not groups:
+    if not groups and not waiting:
         return None
     ids = [g.id for g in groups]
     slots: dict[str, list[TrainingSlot]] = {}
@@ -76,6 +109,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             }
             for g in groups
         ],
+        "waiting": waiting,
         "weekday": today.isoweekday(),
     }
 

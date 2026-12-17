@@ -28,7 +28,7 @@
     <h2 id="req-h" class="card-title mb-1">{{ icon("inbox", "size-5") }}{{ _("telegram_hub.requests.title") }}</h2>
     <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.requests.intro") }}</p>
     {% if requests %}
-    <ul class="divide-y divide-black/5 dark:divide-white/8">
+    <ul class="divide-y divide-tint">
       {% for r in requests %}
       <li class="py-3" data-request="{{ r.id }}" data-status="{{ r.status }}">
         <div class="flex flex-wrap items-center gap-2">
@@ -55,7 +55,7 @@
   <section class="card p-5" aria-labelledby="posts-h">
     <h2 id="posts-h" class="card-title mb-4">{{ icon("send", "size-5") }}{{ _("telegram_hub.section.posts") }}</h2>
     {% if posts %}
-    <ul class="divide-y divide-black/5 dark:divide-white/8">
+    <ul class="divide-y divide-tint">
       {% for p in posts %}
       <li class="py-3" data-post="{{ p.id }}">
         <a class="flex flex-wrap items-center gap-2" href="/telegram/posts/{{ p.id }}">

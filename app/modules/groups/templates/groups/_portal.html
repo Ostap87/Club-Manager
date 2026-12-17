@@ -1,4 +1,6 @@
-{# The personal cabinet: groups, their days and the plan of this week. #}
+{# The personal cabinet: groups, their days and the plan of this week; then the queues the
+   athlete waits in, with the own position only. #}
+{% if card.groups %}
 <ul class="grid gap-4" data-portal-groups>
   {% for row in card.groups %}
   <li>
@@ -27,3 +29,18 @@
   </li>
   {% endfor %}
 </ul>
+{% endif %}
+{% if card.waiting %}
+<div class="{% if card.groups %}mt-4 border-t border-black/5 pt-4 dark:border-white/8{% endif %}" data-portal-waitlist>
+  <p class="stat-label">{{ _("groups.portal.waiting") }}</p>
+  <ul class="mt-2 grid gap-2 text-sm">
+    {% for row in card.waiting %}
+    <li class="flex flex-wrap items-center gap-2" data-portal-waiting="{{ row.group.id }}">
+      <span class="chip chip-{{ row.group.color }}">{{ row.group.name }}</span>
+      <span class="badge badge-muted tabular-nums">{{ _("groups.portal.position", n=row.position) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.portal.waiting_hint") }}</p>
+</div>
+{% endif %}

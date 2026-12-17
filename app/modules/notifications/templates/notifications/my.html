@@ -12,7 +12,7 @@
     {% if notices %}
     <ul class="grid gap-2">
       {% for n in notices %}
-      <li class="rounded-xl border border-black/8 p-3 dark:border-white/10{% if n.id in unread %} bg-accent-500/5{% endif %}">
+      <li class="rounded-xl border border-line-soft p-3{% if n.id in unread %} bg-accent-500/5{% endif %}">
         <p class="flex items-start justify-between gap-3 text-sm font-medium">
           <span class="min-w-0 break-words">{{ n.title }}</span>
           {% if n.id in unread %}<span class="badge badge-info shrink-0">{{ _("notifications.my.new") }}</span>{% endif %}
@@ -74,7 +74,7 @@
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_not_linked") }}</p>
       {% if pref.link_code %}
       <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}</p>
-      <code class="block select-all rounded-xl bg-black/5 px-4 py-3 text-center font-mono text-lg tracking-wider dark:bg-white/8">/start {{ pref.link_code }}</code>
+      <code class="block select-all rounded-xl bg-tint px-4 py-3 text-center font-mono text-lg tracking-wider">/start {{ pref.link_code }}</code>
       <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
       {% if bot_url %}<a class="btn btn-secondary" href="{{ bot_url }}" target="_blank" rel="noopener">{{ icon("external", "size-4") }}{{ _("notifications.me.telegram_open_bot") }}</a>{% endif %}
       {% endif %}

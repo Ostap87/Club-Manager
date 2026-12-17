@@ -3,7 +3,7 @@
   <h2 id="{{ wid }}" class="card-title">{{ icon("bell", "size-5") }}{{ _("notifications.widget.title") }}</h2>
 </div>
 {% if ctx.events %}
-<ul class="divide-y divide-black/5 dark:divide-white/8">
+<ul class="divide-y divide-tint">
   {% for e in ctx.events %}
   <li>
     <a href="{{ e.href }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">

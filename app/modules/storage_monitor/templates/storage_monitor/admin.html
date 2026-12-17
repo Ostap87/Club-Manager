@@ -3,7 +3,7 @@
 {% block title %}{{ _("storage_monitor.tab") }}{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
 {% macro bar(percent, level) %}
-<div class="h-2.5 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
+<div class="h-2.5 overflow-hidden rounded-full bg-line-soft">
   <div class="h-full {% if level == 'critical' %}bg-rose-500{% elif level == 'warn' %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ [percent, 100]|min }}%"></div>
 </div>
 {% endmacro %}
