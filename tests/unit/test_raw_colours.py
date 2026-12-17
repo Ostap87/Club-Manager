@@ -20,8 +20,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # Any variant prefix (``dark:``, ``hover:``, ``lg:``, ``group-hover/x:``) ends with ``:``, so
 # the class name itself starts after a non-word character.
 RAW_CLASS = re.compile(
-    r"(?<![\w/-])(?:bg|text|border(?:-[xytblrse])?|ring|divide|outline|placeholder|shadow"
-    r"|fill|stroke|from|via|to)-(?:white|black|zinc|gray|slate|neutral)"
+    r"(?<![\w/-])(?:bg|text|border(?:-[xytblrse])?|ring|ring-offset|divide|outline|placeholder"
+    r"|shadow|inset-shadow|inset-ring|drop-shadow|text-shadow|caret|accent|decoration"
+    r"|fill|stroke|from|via|to)-(?:white|black|zinc|gray|slate|neutral|stone)"
     r"(?:-\d+)?(?:/(?:\d+|\[[\d.]+\]))?(?![\w/-])"
 )
 # ``href="#abc"`` is a link to an anchor, not a colour.
@@ -164,7 +165,7 @@ def test_the_check_catches_a_planted_raw_colour(tmp_path: Path) -> None:
         '     style="color: #12ab34" :class="{ \'text-black/[0.6]\': open }">\n'
         '  <a href="#add" class="bg-card border-line text-fg-muted bg-tint/70">'
         "{# bg-black is only mentioned #}</a>\n"
-        '  <svg class="fill-white border-t-gray-200 to-slate-900/40"></svg>\n'
+        '  <svg class="fill-white border-t-gray-200 to-slate-900/40 ring-offset-stone-50"></svg>\n'
         "</div>\n",
         encoding="utf-8",
     )
@@ -180,6 +181,7 @@ def test_the_check_catches_a_planted_raw_colour(tmp_path: Path) -> None:
         f"{rel}:4: fill-white",
         f"{rel}:4: border-t-gray-200",
         f"{rel}:4: to-slate-900/40",
+        f"{rel}:4: ring-offset-stone-50",
         f"{rel}:2: #12ab34",
     ]
 
