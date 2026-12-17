@@ -1125,6 +1125,11 @@ changes for approval. Module `restrictions`; API:
 
 ## Trial sessions
 
+> **Not active yet.** The module is not in `DEFAULT_MODULES`, and core does not mount the
+> routers of the extension point `core.public_router` (`docs/architecture.md`, "Pages
+> without signing in"). Until both changes land, the program does not load the module
+> and `/trial/<token>` does not exist; only the module's own tests mount it.
+
 "Пробні заняття" (`/trials`, in the menu under the schedule) lists the trials of a period
 with filters by period, member club and status, a quick change of the status and a link
 to the athlete. Statuses: «Заявка», «Призначено», «Прийшов», «Не прийшов», «Відмовився»
