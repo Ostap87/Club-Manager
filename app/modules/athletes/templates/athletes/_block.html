@@ -1,10 +1,38 @@
-{# A block of the athlete profile. Foundation stub: renders today's card; collapsible, open
-   and summary (a BlockSummary or none) are accepted and wired up by task P1.
-   Use: {% call block(key, title, icon) %}…{% endcall %} #}
+{# A block of the athlete profile (spec 2.8).
+   Use: {% from "athletes/_block.html" import block with context %}
+        {% call block(key, title, icon, collapsible, open, summary) %}…body…{% endcall %}
+   collapsible: a native details/summary whose state static/js/blocks.js remembers per key;
+   open: its state before any remembered choice; summary: a BlockSummary or none (its
+   text shows while the block is closed, its status and pending badges always).
+   Nothing interactive goes into the head: actions and forms live in the body. #}
 {% from "core/partials/_icons.html" import icon as draw_icon %}
+{% from "athletes/_status.html" import status_badge %}
+{% macro badges(summary) -%}
+{% if summary and (summary.pending or summary.status) %}
+<span class="block-badges">
+  {%- if summary.pending %}<span class="badge change-pending" data-block-pending>{{ draw_icon("clock", "size-3.5") }}{{ _("athletes.block.pending", n=summary.pending) }}</span>{% endif -%}
+  {%- if summary.status %}{{ status_badge(summary.status.tone, summary.status.label, summary.status.icon) }}{% endif -%}
+</span>
+{% endif %}
+{%- endmacro %}
 {% macro block(key, title, icon="info", collapsible=True, open=True, summary=None) -%}
-<section id="{{ key }}" class="card scroll-mt-6 p-5" aria-labelledby="sec-{{ key }}">
-  <h2 id="sec-{{ key }}" class="card-title mb-4">{{ draw_icon(icon, "size-5") }}{{ title }}</h2>
-  {{ caller() }}
+{% if collapsible %}
+<details id="{{ key }}" class="card block scroll-mt-6" data-block="{{ key }}" data-block-default="{{ '1' if open else '0' }}"{% if open %} open{% endif %}>
+  <summary class="block-head">
+    <h2 id="sec-{{ key }}" class="card-title">{{ draw_icon(icon, "size-5") }}{{ title }}</h2>
+    {% if summary and summary.text %}<span class="block-summary" data-block-summary>{% if summary.attention %}{{ draw_icon("alert", "block-attention size-4") }}{% endif %}{{ summary.text }}</span>{% endif %}
+    {{ badges(summary) }}
+    <span class="block-chevron" aria-hidden="true">{{ draw_icon("chevron-right", "size-5") }}</span>
+  </summary>
+  <div class="block-body">{{ caller() }}</div>
+</details>
+{% else %}
+<section id="{{ key }}" class="card block scroll-mt-6" aria-labelledby="sec-{{ key }}">
+  <div class="block-head">
+    <h2 id="sec-{{ key }}" class="card-title">{{ draw_icon(icon, "size-5") }}{{ title }}</h2>
+    {{ badges(summary) }}
+  </div>
+  <div class="block-body">{{ caller() }}</div>
 </section>
+{% endif %}
 {%- endmacro %}
