@@ -60,23 +60,22 @@ def _new_athlete(admin: TestClient) -> str:
 
 def test_admin_sees_all_tabs_and_overview_first(admin_client: TestClient) -> None:
     html = _profile(admin_client, _new_athlete(admin_client))
-    assert TAB.findall(html) == ["overview", "training", "health", "sport", "contact", "history"]
+    tabs = ["overview", "training", "health", "sport", "competitions", "contact", "history"]
+    assert TAB.findall(html) == tabs
     panels = {key: off == "" for off, key in PANEL.findall(html)}
-    assert panels == {
-        "overview": True,
-        "training": False,
-        "health": False,
-        "sport": False,
-        "contact": False,
-        "history": False,
-    }
-    # Sections sit in the panel of their tab; the membership still says tab="payments".
+    assert panels == {key: key == "overview" for key in tabs}
+    # Blocks sit in the panel of their tab.
     training = html.split('data-tab-panel="training"')[1].split('data-tab-panel="health"')[0]
     health = html.split('data-tab-panel="health"')[1].split('data-tab-panel="sport"')[0]
-    sport = html.split('data-tab-panel="sport"')[1].split('data-tab-panel="contact"')[0]
-    assert 'id="weight"' in sport and 'id="results"' in sport and 'id="regalia"' in sport
+    sport = html.split('data-tab-panel="sport"')[1].split('data-tab-panel="competitions"')[0]
+    competitions = html.split('data-tab-panel="competitions"')[1].split('data-tab-panel="contact"')[
+        0
+    ]
+    assert 'id="weight"' in sport and 'id="regalia"' in sport
+    assert 'id="registrations"' in competitions and 'id="results"' in competitions
+    assert 'id="teams"' in competitions and 'id="results"' not in sport
     assert 'id="medical"' in health and 'id="insurance"' in health and "identity-h" in health
-    assert 'id="membership"' in training
+    assert 'id="membership"' in training and 'id="attendance"' in training
     assert 'id="membership"' not in sport and 'id="weight"' not in health
     # The progress dialog is outside every panel: inside a hidden one it would open
     # invisibly and block the page.
@@ -122,7 +121,7 @@ def test_coach_gets_only_tabs_with_something_to_show(
     assert set_level(admin_client, seed, "medical", "read") == 204
     assert set_level(admin_client, seed, "attendance", "read") == 204
     tabs = TAB.findall(_profile(coach_client, athlete_id))
-    assert tabs == ["overview", "health", "sport", "history"]
+    assert tabs == ["overview", "training", "health", "history"]
 
 
 # ---- dashboard widgets ------------------------------------------------------------------

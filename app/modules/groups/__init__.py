@@ -20,6 +20,7 @@ from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.search import SEARCH
 from app.modules.groups.seed import seed
 from app.modules.groups.service import GROUP, SOURCE_KEY, day_trainings, resolve_roster
+from app.modules.groups.summary import summary as block_summary
 from app.modules.groups.tours import TOURS
 
 api_router = APIRouter()
@@ -73,13 +74,14 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="groups",
-                tab="sport",
+                tab="training",
                 label_key="groups.profile.title",
                 template="groups/_profile.html",
                 context=profile_context,
                 resource=GROUP,
                 icon="users",
-                order=25,
+                order=30,
+                summary=block_summary,
             )
         ],
     },

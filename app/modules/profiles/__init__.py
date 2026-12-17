@@ -16,6 +16,7 @@ from app.modules.profiles.router import api, web
 from app.modules.profiles.search import SEARCH
 from app.modules.profiles.seed import seed
 from app.modules.profiles.service import COACH, PROFILE
+from app.modules.profiles.summary import summary as block_summary
 from app.modules.profiles.trash import KINDS as TRASH_KINDS
 from app.modules.profiles.widgets import athlete_coaches
 
@@ -68,12 +69,14 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="coaches",
+                tab="overview",
                 label_key="profiles.athlete_section",
                 template="profiles/_athlete_section.html",
                 context=athlete_coaches,
                 resource=COACH,
                 icon="id-badge",
-                order=15,
+                order=40,
+                summary=block_summary,
             )
         ],
     },

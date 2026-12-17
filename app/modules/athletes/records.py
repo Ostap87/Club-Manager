@@ -15,13 +15,13 @@ Subclasses only declare the model, resource and fields, and implement :meth:`cle
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar
 
-from sqlalchemy import Select
+from sqlalchemy import Select, and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
@@ -289,6 +289,25 @@ class RecordService[M: BusinessModel]:
         if not self.ctx.actor.is_admin:
             raise PermissionDenied(f"{self.resource}.delete")
         self.repo.soft_delete(obj)
+
+
+def pending_count(
+    session: Session,
+    ctx: ClubContext,
+    entity_type: str,
+    athlete: Athlete,
+    record_ids: Iterable[str] = (),
+) -> int:
+    """Change requests waiting for approval in one profile block: proposed new records of
+    the athlete (``entity_id`` is the athlete) and proposed edits of the block's records.
+    Only requests the actor may see count: an administrator sees all, a coach their own
+    and those they may decide."""
+    ids = [rid for rid in record_ids if rid]
+    creates = and_(ChangeRequest.action == "create", ChangeRequest.entity_id == athlete.id)
+    target = or_(creates, ChangeRequest.entity_id.in_(ids)) if ids else creates
+    return ChangeRequestService(session, ctx).count_pending(
+        ChangeRequest.entity_type == entity_type, target
+    )
 
 
 # ---- change handler -------------------------------------------------------------------

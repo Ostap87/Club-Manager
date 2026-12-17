@@ -190,6 +190,11 @@ class ChangeRequestService:
         to_decide = base.where(self._decidable())
         return int(self.session.scalar(to_decide) or 0), int(self.session.scalar(mine) or 0)
 
+    def count_pending(self, *where: ColumnElement[bool]) -> int:
+        """Pending requests this actor may see (``_base``) that match ``where``."""
+        stmt = self._base().where(ChangeRequest.status == ChangeStatus.PENDING.value, *where)
+        return int(self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+
     def list(
         self, status: str | None = None, *, page: int = 1, entity_id: str | None = None
     ) -> tuple[Sequence[ChangeRequest], int]:

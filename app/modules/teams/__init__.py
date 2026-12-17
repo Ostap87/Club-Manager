@@ -14,6 +14,7 @@ from app.modules.teams.changes import TeamChangeHandler, TeamMemberChangeHandler
 from app.modules.teams.router import api, profile_context, tournament_context, upcoming_widget, web
 from app.modules.teams.seed import seed
 from app.modules.teams.service import TEAM
+from app.modules.teams.summary import summary as block_summary
 from app.modules.teams.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
@@ -57,13 +58,14 @@ module = ModuleSpec(
         "athlete.profile_section": [
             ProfileSection(
                 key="teams",
-                tab="sport",
+                tab="competitions",
                 label_key="teams.section.profile",
                 template="teams/_profile.html",
                 context=profile_context,
                 resource=TEAM,
                 icon="bus",
-                order=46,
+                order=20,
+                summary=block_summary,
             )
         ],
         "tournament.section": [

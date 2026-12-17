@@ -130,10 +130,14 @@ def test_add_athlete(page: Page) -> None:
 def test_add_result(page: Page) -> None:
     login(page)
     create_athlete(page, "Результатенко", "Марко", "1998-08-08")
-    # The profile has tabs: results live under "sport", hidden until the tab is opened.
-    summary = page.locator("details:has(form[action$='/results']) > summary")
+    # The profile has tabs: results live in a block under "competitions",
+    # hidden until the tab is opened.
+    block = page.locator("details[data-block=results]")
+    summary = block.locator("details:has(form[action$='/results']) > summary")
     expect(summary).to_be_hidden()
-    page.click("[data-tabs] [data-tab=sport]")
+    page.click("[data-tabs] [data-tab=competitions]")
+    if block.get_attribute("open") is None:
+        block.locator("> summary").click()
     summary.click()
     page.fill("#rs-new-name", "Кубок E2E")
     page.fill("#rs-new-date", server_day().isoformat())
@@ -141,13 +145,13 @@ def test_add_result(page: Page) -> None:
     page.locator("form[action$='/results'] button[type=submit]").click()
     page.wait_for_load_state("networkidle")
     # Back on the profile the same tab is open again.
-    expect(page.locator("[data-tabs] [data-tab=sport]")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("[data-tabs] [data-tab=competitions]")).to_have_attribute(
+        "aria-selected", "true"
+    )
     expect(page.get_by_text("Кубок E2E").first).to_be_visible()
-    # The progress dialog opens from any tab (it must not live inside a hidden panel).
-    page.click("[data-tabs] [data-tab=overview]")
-    page.click("[data-progress-open]")
-    expect(page.locator("#progress-dialog")).to_be_visible()
-    page.keyboard.press("Escape")
+    # Progress is the first block of the "history" tab (no header button any more).
+    page.click("[data-tabs] [data-tab=history]")
+    expect(page.locator("section#progress")).to_be_visible()
     page.goto("/results")
     expect(page.get_by_text("Результатенко").first).to_be_visible()
 

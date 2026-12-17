@@ -23,6 +23,7 @@ from app.modules.medical.router import api, web
 from app.modules.medical.seed import seed
 from app.modules.medical.service import MEDICAL
 from app.modules.medical.sheet import SHEET
+from app.modules.medical.summary import summary as block_summary
 from app.modules.medical.trash import KINDS as TRASH_KINDS
 
 __all__ = ["MedicalCertExpiring", "daily_check", "module"]
@@ -83,7 +84,9 @@ module = ModuleSpec(
                 context=widgets.profile,
                 resource=MEDICAL,
                 icon="heart",
-                order=60,
+                order=30,
+                default_open=False,
+                summary=block_summary,
             )
         ],
     },

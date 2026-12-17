@@ -23,7 +23,6 @@ from app.modules.restrictions.portal import CARD as PORTAL
 from app.modules.restrictions.router import (
     api,
     home_restricted,
-    profile_context,
     web,
     widget_context,
 )
@@ -35,6 +34,8 @@ from app.modules.restrictions.service import (
     list_flags,
     restriction_service,
 )
+from app.modules.restrictions.summary import context as summary_context
+from app.modules.restrictions.summary import summary as block_summary
 from app.modules.restrictions.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
@@ -91,10 +92,11 @@ module = ModuleSpec(
                 tab="health",
                 label_key="restrictions.section",
                 template="restrictions/_section.html",
-                context=profile_context,
+                context=summary_context,
                 resource=RESTRICTION,
                 icon="alert",
-                order=55,
+                order=20,
+                summary=block_summary,
             )
         ],
         HEADER_BADGES: [HeaderBadgeProvider(RESTRICTION, header_badges)],

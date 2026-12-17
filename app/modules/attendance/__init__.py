@@ -22,6 +22,7 @@ from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
 from app.modules.attendance.service import ATTENDANCE, present_visits, trainings_since
+from app.modules.attendance.summary import summary as block_summary
 from app.modules.attendance.tours import TOURS
 from app.modules.attendance.trash import KINDS as TRASH_KINDS
 
@@ -85,13 +86,14 @@ module = ModuleSpec(
         PROFILE_SECTION: [
             ProfileSection(
                 key="attendance",
-                tab="sport",
+                tab="training",
                 label_key="attendance.profile.title",
                 template="attendance/_profile.html",
                 context=widgets.profile,
                 resource=ATTENDANCE,
                 icon="calendar",
-                order=30,
+                order=20,
+                summary=block_summary,
             )
         ],
     },

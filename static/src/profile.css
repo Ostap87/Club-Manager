@@ -1,1 +1,66 @@
 /* The athlete profile: header, tabs, blocks and document tiles. Owner: stage 2, tasks S2.AP1 and S2.AP2. */
+@layer components {
+  /* ---- Header card ---- */
+  .profile-photo {
+    @apply relative size-20 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500
+      sm:size-28 xl:size-40;
+  }
+  .profile-photo .badge { @apply absolute bottom-1.5 left-1.5 shadow-sm xl:bottom-2.5 xl:left-2.5; }
+  /* "Age" and "Weight": two figures side by side. */
+  .profile-facts { @apply grid grid-cols-2 gap-2; }
+  .profile-fact { @apply rounded-xl bg-black/[0.025] px-3 py-2 dark:bg-white/[0.04]; }
+  .profile-fact dt { @apply text-xs text-ink-600 dark:text-ink-400; }
+  .profile-fact dd { @apply text-xl font-semibold tabular-nums; }
+
+  /* ---- Tab bar: one row; it scrolls sideways when it does not fit, its cut edge fades ---- */
+  .profile-tabs {
+    @apply flex-nowrap overflow-x-auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .profile-tabs::-webkit-scrollbar { display: none; }
+  .profile-tabs[data-overflow="end"] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+  .profile-tabs[data-overflow="start"] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+  }
+  .profile-tabs[data-overflow="both"] {
+    mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+  }
+  .profile-tabs .tab { @apply shrink-0; }
+  .profile-tabs .tab svg { @apply hidden xl:block; }
+
+  /* ---- Blocks (spec 2.8) ---- */
+  .block { @apply p-0; }
+  .block-head {
+    @apply flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-[var(--radius-card)] px-5 py-3;
+  }
+  .block-head::-webkit-details-marker { display: none; }
+  summary.block-head:hover { @apply bg-black/[0.03] dark:bg-white/[0.04]; }
+  summary.block-head:focus-visible { outline-offset: -2px; }
+  div.block-head { @apply cursor-auto; }
+  .block-head .card-title { @apply min-w-0 shrink-0; }
+  .block-summary { @apply min-w-0 flex-1 truncate text-sm text-ink-600 dark:text-ink-400; }
+  .block-attention { @apply mr-1 inline-block align-[-0.2em] text-warning-fg; }
+  .block-badges { @apply ml-auto flex shrink-0 flex-wrap items-center gap-1.5; }
+  .block-chevron { @apply ml-auto shrink-0 text-icon transition-transform duration-150 print:hidden; }
+  .block-badges + .block-chevron { @apply ml-0; }
+  .block[open] > .block-head .block-chevron { @apply rotate-90; }
+  .block[open] > .block-head .block-summary { display: none; }
+  .block-body { @apply px-5 pt-1 pb-5; }
+
+  /* 390 px: the head wraps; line 1 title, badges, chevron; line 2 the summary, two lines at most. */
+  @media (max-width: 639px) {
+    .block-head { @apply flex-wrap gap-y-1; }
+    .block-head .card-title { @apply shrink; }
+    .block-summary {
+      @apply order-last basis-full whitespace-normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+    .block-chevron { @apply ml-auto; }
+  }
+}

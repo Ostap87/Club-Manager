@@ -15,7 +15,7 @@ from app.modules.competitions.service import RegistrationCheck
 from app.modules.insurance.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.insurance.portal import CARD as PORTAL
 from app.modules.insurance.reports import EXTENSION
-from app.modules.insurance.router import api, expiry_widget, profile_context, web
+from app.modules.insurance.router import api, expiry_widget, web
 from app.modules.insurance.seed import seed
 from app.modules.insurance.service import (
     INSURANCE,
@@ -24,6 +24,8 @@ from app.modules.insurance.service import (
     tournament_label,
 )
 from app.modules.insurance.sheet import SHEET
+from app.modules.insurance.summary import context as summary_context
+from app.modules.insurance.summary import summary as block_summary
 from app.modules.insurance.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
@@ -77,10 +79,12 @@ module = ModuleSpec(
                 tab="health",
                 label_key="insurance.section",
                 template="insurance/_section.html",
-                context=profile_context,
+                context=summary_context,
                 resource=INSURANCE,
                 icon="shield",
-                order=70,
+                order=40,
+                default_open=False,
+                summary=block_summary,
             )
         ],
         "tournament.registration_check": [RegistrationCheck(INSURANCE, registration_check)],

@@ -258,7 +258,8 @@ def test_athlete_profile_keeps_desk_actions_off_a_phone(admin_client: TestClient
     aid = _athlete(admin_client, "Вузький", _born(20))
     html = admin_client.get(f"/athletes/{aid}").text
     assert "data-profile-photo" in html
-    sheet = html[html.index(f'href="/athletes/{aid}/sheet"') - 60 :][:60]
-    assert "max-sm:hidden" in sheet
+    # Print and export wait in the "more" fold; the edit button stays in sight.
+    fold = html.split('<details class="fold">')[1].split("</details>")[0]
+    assert f'href="/athletes/{aid}/sheet"' in fold and "data-csv-one" in fold
     edit = html[html.index(f'href="/athletes/{aid}/edit"') - 60 :][:60]
     assert "max-sm:hidden" not in edit

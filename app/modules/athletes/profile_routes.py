@@ -15,11 +15,13 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.models import AuditLog, ChangeStatus
+from app.core.i18n import Translator
+from app.core.models import AuditLog, ChangeRequest, ChangeStatus
 from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes import documents
 from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import LineChart, line_chart
 from app.modules.athletes.extensions import (
@@ -27,6 +29,7 @@ from app.modules.athletes.extensions import (
     PROFILE_SECTION,
     PROGRESS,
     TIMELINE,
+    BlockSummary,
     HeaderBadge,
     HeaderBadgeProvider,
     ProfileSection,
@@ -45,14 +48,36 @@ from app.modules.athletes.views import AthleteView, _service, _visible
 
 web = APIRouter(include_in_schema=False)
 
+# The entity type of change requests to the core record (athletes/service.py).
+ATHLETE_ENTITY = "athlete"
 
-def _sections(db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete) -> list[Any]:
+
+@dataclass(frozen=True)
+class ProfileBlock:
+    """A module block as the profile renders it: the section, its context, whether it
+    starts open and its head line."""
+
+    section: ProfileSection
+    ctx: dict[str, Any]
+    open: bool
+    summary: BlockSummary | None
+
+
+def _block(section: ProfileSection, sctx: dict[str, Any], t: Translator) -> ProfileBlock:
+    summary = section.summary(sctx, t) if section.summary is not None else None
+    is_open = bool(sctx.get("block_open", section.default_open))
+    return ProfileBlock(section, sctx, is_open or not section.collapsible, summary)
+
+
+def _sections(
+    db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete, t: Translator
+) -> list[ProfileBlock]:
     out = [
-        (item, item.context(db, ctx, a))
+        _block(item, item.context(db, ctx, a), t)
         for item in _visible(db, ctx, perms, PROFILE_SECTION)
         if isinstance(item, ProfileSection)
     ]
-    return sorted(out, key=lambda x: x[0].order)
+    return sorted(out, key=lambda b: b.section.order)
 
 
 def _header_badges(
@@ -196,12 +221,41 @@ def _tab_key(tab: str) -> str:
     return TAB_ALIASES.get(tab, tab)
 
 
-def _sections_by_tab(sections: list[Any]) -> dict[str, list[Any]]:
-    out: dict[str, list[Any]] = {}
-    for section, sctx in sections:
-        tab = _tab_key(section.tab)
+def _sections_by_tab(blocks: list[ProfileBlock]) -> dict[str, list[ProfileBlock]]:
+    out: dict[str, list[ProfileBlock]] = {}
+    for b in blocks:
+        tab = _tab_key(b.section.tab)
         tab = tab if tab in _TAB_KEYS else "overview"
-        out.setdefault(tab, []).append((section, sctx))
+        out.setdefault(tab, []).append(b)
+    return out
+
+
+def _weight_summary(weights: Sequence[Any], t: Translator) -> BlockSummary:
+    if not weights:
+        return BlockSummary(t.gettext("athletes.weight.empty"))
+    last = weights[-1]
+    text = t.gettext(
+        "athletes.summary.weight",
+        value=fmt_number(last.weight_kg),
+        date=last.measured_on.strftime("%d.%m.%Y"),
+    )
+    return BlockSummary(text)
+
+
+def _changes_summary(history: Sequence[AuditLog], page: Any) -> BlockSummary:
+    if not history:
+        return BlockSummary(page.t.gettext("athletes.profile.no_history"))
+    return BlockSummary(
+        page.t.gettext("athletes.summary.changes", when=page.fmt_dt(history[0].created_at))
+    )
+
+
+def _pending_fields(pending: Sequence[ChangeRequest]) -> set[str]:
+    """Core fields named in a pending request: they get the "awaits approval" mark."""
+    out: set[str] = set()
+    for cr in pending:
+        if cr.entity_type == ATHLETE_ENTITY and cr.action == "update":
+            out.update(cr.payload or {})
     return out
 
 
@@ -239,7 +293,7 @@ def athlete_profile(
                 .limit(15)
             )
         )
-    by_tab = _sections_by_tab(_sections(db, ctx, perms, a))
+    by_tab = _sections_by_tab(_sections(db, ctx, perms, a, page.t))
     progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
     has_progress = progress["weight"] is not None or progress["blocks"] or progress["timeline"]
     shown = {
@@ -264,11 +318,16 @@ def athlete_profile(
         weights=list(reversed(weights))[:8],
         weight_count=len(weights),
         weight_delta=(weights[-1].weight_kg - weights[0].weight_kg) if len(weights) > 1 else None,
+        weight_summary=_weight_summary(weights, page.t),
         chart=chart,
         weight_decision=perms.decision(f"{WEIGHT}.create").value,
         can_edit=svc.can_edit(),
         pending=[changes.view(cr, page.t) for cr in pending],
+        pending_fields=_pending_fields(pending),
+        doc_tiles=documents.tiles(a, view, pending, today),
         history=history,
+        changes_summary=_changes_summary(history, page),
+        has_progress=bool(has_progress),
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,
         today=today.isoformat(),
