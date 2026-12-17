@@ -973,6 +973,9 @@
 @import "./athletes-list.css";
 @import "./profile.css";
 @import "./behaviour.css";
+/* The three selectable styles (ui-styles.md): token overrides in the base layer, last so
+   that they come after the classic light and ".dark" values. */
+@import "./styles.css";
 
 @media print {
   .sidebar, header, .skip-link, [data-no-print] { display: none !important; }

@@ -6,7 +6,7 @@ part of it, in source or binary form, without prior written permission from the
 copyright holder.
 
 Third-party components bundled in this repository (for example htmx, Alpine.js,
-Swagger UI and the Inter font under static/vendor and static/fonts) remain under
+Swagger UI and the Inter and Roboto fonts under static/vendor and static/fonts) remain under
 their own licenses.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
