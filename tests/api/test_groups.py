@@ -259,6 +259,10 @@ def test_week_view(admin_client: TestClient) -> None:
     html = admin_client.get("/schedule").text
     assert html.count("data-slot=") == 3 and f'data-day="{TODAY.isoformat()}"' in html
     assert 'aria-current="date"' in html
+    # The week has no "new group" button of its own: that is on the Groups tab, which the
+    # tour points at (audit D19). A day without trainings is an inline empty state.
+    assert 'href="/schedule/groups/new"' not in html and 'data-guide="groups-tab"' in html
+    assert html.count("data-day-free") == 5
     nxt = admin_client.get(f"/schedule?week={(MONDAY + timedelta(days=7)).isoformat()}").text
     assert 'aria-current="date"' not in nxt and "Цей тиждень" in nxt
     assert "data-mark" not in nxt  # nothing to mark in the future
@@ -701,3 +705,34 @@ def test_home_fact_and_switching_modules_off(
     assert admin_client.get("/api/v1/groups").status_code == 404
     assert 'href="/schedule"' not in admin_client.get("/").text
     assert fact(admin_client) == ""
+
+
+
+def test_empty_schedule_and_plans_say_what_to_do(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    def create(html: str) -> bool:
+        return 'href="/schedule/groups/new" class="btn btn-primary mt-3" data-empty-actions' in html
+
+    home = club(admin_client, "Північ", [seed.coach.id])
+    south = club(admin_client, "Південь")
+    assert create(admin_client.get("/schedule").text)
+    assert create(admin_client.get("/schedule/plans").text)
+    # A reader of groups and plans gets the explanation without the button.
+    set_level(admin_client, seed, "training.group", "read")
+    set_level(admin_client, seed, "training.plan", "write")
+    assert not create(coach_client.get("/schedule/plans").text)
+
+    _slot(admin_client, _group(admin_client, home, "Діти")["id"])
+    # A week before the group's first training: the way to the groups, to add times.
+    past = (TODAY - timedelta(days=14)).isoformat()
+    empty = admin_client.get(f"/schedule?week={past}").text
+    assert 'href="/schedule/groups" data-empty-actions' in empty
+    assert 'href="/schedule/groups" data-empty-actions' not in coach_client.get(
+        f"/schedule?week={past}"
+    ).text
+    # A filter that found nothing offers to drop it.
+    week = admin_client.get(f"/schedule?club={south}").text
+    assert 'data-filter-reset' in week and "data-empty-actions" not in week
+    plans = admin_client.get(f"/schedule/plans?club={south}").text
+    assert "data-filter-reset" in plans and not create(plans)

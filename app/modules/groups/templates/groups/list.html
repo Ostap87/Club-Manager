@@ -18,7 +18,7 @@
     {% for c in clubs.values() %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
   </select>
   {% endif %}
-  <noscript><button class="btn btn-secondary btn-sm" type="submit">{{ _("common.filter") }}</button></noscript>
+  <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
 </form>
 
 {% if groups %}

@@ -3,9 +3,6 @@
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
-{% block actions %}
-{% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary" data-guide="group-add">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
-{% endblock %}
 {% block content %}
 {% include "groups/_tabs.html" %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -16,8 +13,10 @@
 <div class="card empty-state">
   {{ icon("clock") }}
   {% if has_groups %}<p>{{ _("groups.schedule.empty_week") }}</p>
+  {% if club_id or mine %}<a class="btn btn-secondary mt-3" href="/schedule?week={{ monday.isoformat() }}" data-filter-reset>{{ _("groups.filter.reset") }}</a>
+  {% elif can_write %}<a class="btn btn-secondary mt-3" href="/schedule/groups" data-empty-actions>{{ icon("users", "size-4") }}{{ _("groups.schedule.to_groups") }}</a>{% endif %}
   {% else %}<p class="font-medium">{{ _("groups.empty") }}</p><p class="text-sm">{{ _("groups.empty_hint") }}</p>
-  {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary mt-3">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}{% endif %}
+  {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary mt-3" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}{% endif %}
 </div>
 {% else %}
 <ol class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" data-schedule data-guide="schedule-week">
@@ -46,7 +45,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="px-1 py-3 text-sm text-ink-400">{{ _("groups.schedule.free") }}</p>
+    <p class="empty-state empty-state-inline" data-day-free>{{ _("groups.schedule.free") }}</p>
     {% endif %}
   </li>
   {% endfor %}

@@ -86,6 +86,7 @@ def _page(
         mine=only_mine,
         query=query,
         can_write=svc.can_write(),
+        can_create_group=svc.groups.can_write(),
         errors=errors or {},
         failed=failed,
     )
