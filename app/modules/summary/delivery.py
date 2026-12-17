@@ -301,29 +301,39 @@ def monthly_job(session: Session, settings: Settings, now: datetime | None = Non
     Runs every quarter of an hour; does something only on the 1st from 08:00 (each club
     by its own time). Returns the number of messages sent or queued; commits."""
     total = 0
-    for club_id in session.scalars(select(Club.id).order_by(Club.id)):
-        if not ModuleAccess(session, club_id).is_enabled(MODULE):
-            continue
-        options = ClubOptions(session, club_id)
-        if not options.get(SEND):
-            continue
-        first = due_month(session, club_id, now)
-        if first is None or already_sent(session, club_id, first):
-            continue
-        found = letters(session, settings, club_id, first)
-        if not found or not reachable(session, settings, club_id, found):
-            continue  # nobody to tell yet: a mailer set up later today still sends
-        # Claimed before it goes: a restart in the middle never sends the month twice.
-        record(
-            session,
-            AUTO,
-            ENTITY,
-            month_key(first),
-            summary=f"month={month_key(first)}",
-            club_id=club_id,
-        )
-        session.commit()
-        result = deliver(session, settings, club_id, found, first, "auto")
-        session.commit()
-        total += result.sent
+    for club_id in list(session.scalars(select(Club.id).order_by(Club.id))):
+        try:
+            total += _send_due(session, settings, club_id, now)
+        except Exception:  # one club's failure must not stop the letters of the others
+            session.rollback()
+            log.exception("Monthly summary failed for a club")
     return total
+
+
+def _send_due(session: Session, settings: Settings, club_id: str, now: datetime | None) -> int:
+    """The job's work for one club; the number of messages sent or queued. Commits."""
+    if not ModuleAccess(session, club_id).is_enabled(MODULE):
+        return 0
+    options = ClubOptions(session, club_id)
+    if not options.get(SEND):
+        return 0
+    first = due_month(session, club_id, now)
+    if first is None or already_sent(session, club_id, first):
+        return 0
+    found = letters(session, settings, club_id, first)
+    if not found or not reachable(session, settings, club_id, found):
+        return 0  # nobody to tell yet: a mailer set up later today still sends
+    # Claimed before it goes: a restart in the middle never sends the month twice (at
+    # most once: a letter the mail server refuses after the claim is not sent again).
+    record(
+        session,
+        AUTO,
+        ENTITY,
+        month_key(first),
+        summary=f"month={month_key(first)}",
+        club_id=club_id,
+    )
+    session.commit()
+    result = deliver(session, settings, club_id, found, first, "auto")
+    session.commit()
+    return result.sent

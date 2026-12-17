@@ -672,3 +672,51 @@ def test_coach_with_the_right_but_module_off_for_coaches_is_refused(
     db.commit()
     assert coach_client.get("/api/v1/summary").status_code in (403, 404)
     assert coach_client.get("/summary").status_code in (403, 404)
+
+
+# ---- fixes after the review ---------------------------------------------------------------------
+
+
+def test_a_drop_to_zero_keeps_the_athletes_card(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Every athlete paused in February: 0 active, 0 new, 0 left, but 3 active a month
+    before. The card stays and shows the drop; the page is not empty."""
+    w = _world(admin_client, db, seed)
+    for name in ("Андрієнко", "Бойко", "Василенко"):
+        _status(db, seed.club.id, w[name], "active", "paused", datetime(2026, 2, 10, tzinfo=UTC))
+    s = _summary(admin_client)
+    assert not s["empty"]
+    a = _section(s, "athletes")
+    assert a is not None
+    assert a["active"] == {"value": 0, "previous": 3, "change": -3}
+    assert a["new"]["value"] == 0 and a["left"]["value"] == 0
+
+
+def test_one_club_failing_does_not_stop_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+) -> None:
+    _world(admin_client, db, seed)
+    _email(db, seed.admin, "boss@example.com")
+    _mail_on(admin_client)
+    _option(admin_client, "summary.send", True)
+    # A club whose id sorts first, so the job meets it before ours.
+    broken = Club(id="0" * 26, name="Зламаний клуб", slug="broken-club", created_at=LONG_AGO)
+    db.add(broken)
+    db.commit()
+    assert broken.id < seed.club.id
+    real = delivery.ModuleAccess
+
+    def access(session: Session, club_id: str) -> ModuleAccess:
+        if club_id == broken.id:
+            raise RuntimeError("broken club")
+        return real(session, club_id)
+
+    monkeypatch.setattr(delivery, "ModuleAccess", access)
+    assert _job(app) == 1
+    assert [to for to, _subject, _text in TEST_OUTBOX] == ["boss@example.com"]
+    assert _sent_marks(db) == [FEB]
