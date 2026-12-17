@@ -35,7 +35,8 @@
 <div class="card empty-state" data-home-empty="quiet">{{ icon("check") }}<p>{{ _("dashboard.empty.quiet") }}</p></div>
 {% elif no_athletes %}
 <div class="card empty-state" data-home-empty="no_athletes">{{ icon("users") }}<p>{{ _("dashboard.empty.no_athletes") }}</p></div>
-{% elif facts %}
+{% endif %}
+{% if facts %}
 <section aria-labelledby="home-facts-h">
   <div class="mb-3 flex items-center gap-1">
     <h2 id="home-facts-h" class="section-title mb-0">{{ _("dashboard.facts") }}</h2>
