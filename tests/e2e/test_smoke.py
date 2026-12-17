@@ -165,7 +165,7 @@ def test_import_csv(page: Page, tmp_path: Path) -> None:
     page.click("#import-commit")
     expect(page.locator("#import-done")).to_be_visible()
     page.goto("/athletes?q=Імпортенко")
-    expect(page.get_by_text("Імпортенко").first).to_be_visible()
+    expect(page.locator("#results [data-athlete-card]", has_text="Імпортенко")).to_be_visible()
 
 
 def test_users_fit_a_phone_screen(page: Page) -> None:

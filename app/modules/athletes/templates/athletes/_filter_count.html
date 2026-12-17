@@ -1,3 +1,11 @@
-{# The number of active filters on the folded panel. The list answers a filter change
-   with this element again (out of band), so it follows the filters. #}
-<span id="filter-count" class="badge badge-accent tabular-nums" data-filter-count{% if oob %} hx-swap-oob="true"{% endif %}{% if not f.active_count %} hidden{% endif %}>{{ f.active_count }}</span>
+{# The counts of active filters on the filter button (CSS shows one of the two by width)
+   and the number of results on the phone sheet's button. The list answers a filter
+   change with these elements again (out of band), so they follow the filters. #}
+{% macro count_badge(id, n, swap=False) -%}
+<span id="{{ id }}" class="badge badge-accent tabular-nums" data-filter-count{% if swap %} hx-swap-oob="true"{% endif %}{% if not n %} hidden{% endif %}><span aria-hidden="true">{{ n }}</span><span class="sr-only">{{ _("athletes.filter.count_label", n=n) }}</span></span>
+{%- endmacro %}
+{% if oob %}
+{{ count_badge("filter-count-more", f.panel_count, True) }}
+{{ count_badge("filter-count-all", f.active_count, True) }}
+<span id="filter-apply-count" hx-swap-oob="true">{{ _("athletes.filter.sheet_done", n=total) }}</span>
+{% endif %}

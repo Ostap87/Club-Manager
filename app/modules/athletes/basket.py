@@ -30,6 +30,7 @@ from app.core.reports import (
     ResolvedDataset,
     to_csv,
 )
+from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteBasketItem
 from app.modules.athletes.reports import EXPORT_COLUMNS
@@ -263,6 +264,44 @@ def csv_clear(db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     Basket(db, ctx, perms).clear()
     db.commit()
     return redirect("/athletes/csv", flash=("success", "athletes.csv.flash.cleared"))
+
+
+SELECT_MAX = 100  # ids per request: a page of the list holds 24
+
+
+@web.post("/athletes/csv/select")
+async def csv_select(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """The checkboxes of the athlete list: ``a`` repeated, ``on=1`` adds, without it
+    removes. Answers with the header link of the selection and its count (out of band)."""
+    form = await request.form()
+    ids = list(dict.fromkeys(str(a) for a in form.getlist("a") if a))[:SELECT_MAX]
+    on = form.get("on") == "1"
+    basket = Basket(db, ctx, perms)
+    skipped = 0
+    try:
+        for athlete_id in ids:
+            if on:
+                try:
+                    basket.add(athlete_id)
+                except NotFound:
+                    # Deleted, moved out of the coach's clubs, or never theirs: the rest
+                    # of the page is still added.
+                    skipped += 1
+            else:
+                basket.remove(athlete_id)
+    except ValidationFailed as e:
+        db.rollback()
+        response = page.render(
+            "athletes/_basket_button.html", status_code=422, basket_count=basket.count(), oob=True
+        )
+        return page.toast(response, e.errors["form"], level="error")
+    db.commit()
+    response = page.render("athletes/_basket_button.html", basket_count=basket.count(), oob=True)
+    if skipped:
+        return page.toast(response, "athletes.csv.skipped", level="warning", count=skipped)
+    return response
 
 
 @web.post("/athletes/{athlete_id}/csv-selection")

@@ -1,179 +1,179 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_hint.html" import hint with context %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "athletes/_filters.html" import filter_group, filter_pill, filter_segment, filter_select, filter_range with context %}
+{% from "athletes/_filter_count.html" import count_badge with context %}
 {% block title %}{% if f.deleted %}{{ _("athletes.recycle_bin") }}{% else %}{{ _("nav.athletes.list") }}{% endif %}{% endblock %}
 {% block head %}<script src="{{ static('js/athletes-list.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.list.subtitle") }}</p>{% endblock %}
 {% block actions %}
+{% if not no_clubs %}
 {% if actor.is_admin %}
-<a class="btn btn-ghost" href="/athletes{{ '' if f.deleted else '?deleted=1' }}">{{ icon("restore" if not f.deleted else "users", "size-4") }}{{ _("athletes.list.show_active") if f.deleted else _("athletes.recycle_bin") }}</a>
+<a class="btn btn-ghost" href="/athletes{{ '' if f.deleted else '?deleted=1' }}">{{ icon("users" if f.deleted else "trash", "size-4") }}{{ _("athletes.list.show_active") if f.deleted else _("athletes.recycle_bin") }}</a>
 {% endif %}
 {% if can_export and not f.deleted %}
 <a class="btn btn-secondary max-sm:hidden" id="export-link" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
-<a class="btn btn-ghost max-sm:hidden" href="/athletes/csv" title="{{ _('athletes.csv.subtitle') }}">{{ icon("table", "size-4") }}{{ _("athletes.csv.selection") }}</a>
+{% include "athletes/_basket_button.html" %}
 {% endif %}
 {% if can_create and not f.deleted %}
 <a class="btn btn-secondary max-sm:hidden" href="/athletes/import" data-guide="athletes-import">{{ icon("upload", "size-4") }}{{ _("athletes.import.button") }}</a>
 <a class="btn btn-primary" href="/athletes/new" data-guide="athletes-add">{{ icon("plus", "size-4") }}{{ _("athletes.new") }}</a>
 {% endif %}
+{% endif %}
 {% endblock %}
 {% block content %}
-<form id="athlete-filters" method="get" action="/athletes"
-      hx-get="/athletes" hx-target="#results" hx-push-url="true" hx-indicator="#results"
-      hx-trigger="change, input from:#q delay:300ms, submit"
-      class="grid gap-6{% if 'ui:athletes.filters' not in ui_hidden %} xl:grid-cols-[17rem_1fr]{% endif %}">
+{% if no_clubs %}
+<div class="card empty-state" data-empty="no-clubs">
+  {{ icon("shield") }}
+  <p>{{ _("athletes.list.no_clubs.title") }}</p>
+  <p class="text-sm">{{ _("athletes.list.no_clubs.text") }}</p>
+</div>
+{% else %}
+{% set filters_on = "ui:athletes.filters" not in ui_hidden %}
+{% set panel_class = (" is-open" if panel_open else "") ~ (" is-remembered" if panel_remembered else "") %}
+<form id="athlete-filters" class="athletes-bar" method="get" action="/athletes"
+      hx-get="/athletes" hx-target="#results" hx-push-url="true" hx-indicator="#results" hx-sync="this:replace"
+      hx-trigger="change, input from:#q delay:300ms, submit">
   {% if f.deleted %}<input type="hidden" name="deleted" value="1">{% endif %}
   <input type="hidden" name="view" value="{{ view }}" id="view-input">
+  {% if panel_open %}<input type="hidden" name="panel" value="1" data-panel-param>{% endif %}
 
-  {# ---- Filters (the administrator may hide the panel: Settings -> Interface) ---- #}
-  {% if "ui:athletes.filters" not in ui_hidden %}
-  <aside class="glass h-fit rounded-[var(--radius-card)] xl:sticky xl:top-6" aria-label="{{ _('athletes.filter.title') }}">
-    {# A phone gets the list first: the panel is folded there (static/js/app.js). #}
-    <details class="fold" open data-fold-narrow="1" data-filters>
-    <summary class="fold-summary">
-      {{ icon("filter", "size-4") }}<span class="min-w-0 flex-1">{{ _("athletes.filter.title") }}</span>
-      {% include "athletes/_filter_count.html" %}
-      <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
-    </summary>
-    <div class="space-y-5 px-5 pb-5 pt-2">
-    {% include "athletes/_filter_reset.html" %}
-
-    {% if "ui:athletes.filter.discipline" not in ui_hidden %}
-    <fieldset>
-      <legend class="label">{{ _("athletes.field.disciplines") }}</legend>
-      <div class="flex flex-wrap gap-1.5">
-        {% for d in disciplines %}
-        <label class="pill">
-          <input type="checkbox" class="sr-only" name="discipline" value="{{ d.id }}"{% if d.id in f.disciplines %} checked{% endif %}>
-          <span class="dot dot-{{ d.color }}"></span>{{ d.name }}
-        </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-
-    {% if "ui:athletes.filter.attire" not in ui_hidden %}
-    <fieldset>
-      <legend class="label">{{ _("athletes.filter.attire") }}</legend>
-      <div class="segmented w-full">
-        {% for val, key in [("", "athletes.filter.any"), ("gi", "athletes.attire.gi"), ("nogi", "athletes.attire.nogi")] %}
-        <label class="segmented-item flex-1 cursor-pointer justify-center px-2">
-          <input type="radio" class="sr-only" name="attire" value="{{ val }}"{% if f.attire == val %} checked{% endif %}>{{ _(key) }}
-        </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-
-    {% if "ui:athletes.filter.age" not in ui_hidden %}
-    <fieldset>
-      <legend class="label">{{ _("athletes.filter.age_group") }}</legend>
-      <div class="flex flex-wrap gap-1.5">
-        {% for g in age_groups %}
-        <label class="pill">
-          <input type="checkbox" class="sr-only" name="age" value="{{ g.key }}"{% if g.key in f.age_groups %} checked{% endif %}>{{ g.name or _(g.label_key) }}
-        </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-
-    {% if "ui:athletes.filter.minor" not in ui_hidden %}
-    <fieldset>
-      <legend class="label">{{ _("athletes.filter.age") }}</legend>
-      <div class="segmented w-full">
-        {% for val, key in [("", "athletes.filter.any"), ("yes", "athletes.filter.minors"), ("no", "athletes.filter.adults")] %}
-        <label class="segmented-item flex-1 cursor-pointer justify-center px-2">
-          <input type="radio" class="sr-only" name="minor" value="{{ val }}"{% if f.minor == val %} checked{% endif %}>{{ _(key) }}
-        </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-
-    {% if "ui:athletes.filter.status" not in ui_hidden %}
-    <fieldset>
-      <legend class="label">{{ _("athletes.field.status") }}</legend>
-      <div class="flex flex-wrap gap-1.5">
-        {% for s in statuses %}
-        <label class="pill">
-          <input type="checkbox" class="sr-only" name="status" value="{{ s }}"{% if s in f.statuses %} checked{% endif %}>{{ _("athletes.status." ~ s) }}
-        </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-
-    {% if can_weight %}
-    {% if "ui:athletes.filter.weight" not in ui_hidden %}
-    <fieldset>
-      <legend class="label">{{ _("athletes.filter.weight") }}</legend>
-      <div class="flex items-center gap-2">
-        <input class="input" type="number" inputmode="decimal" step="0.1" min="0" name="wmin" value="{{ f.weight_min if f.weight_min is not none else '' }}" placeholder="{{ _('athletes.filter.from') }}" aria-label="{{ _('athletes.filter.weight_min') }}">
-        <span class="text-ink-400">–</span>
-        <input class="input" type="number" inputmode="decimal" step="0.1" min="0" name="wmax" value="{{ f.weight_max if f.weight_max is not none else '' }}" placeholder="{{ _('athletes.filter.to') }}" aria-label="{{ _('athletes.filter.weight_max') }}">
-      </div>
-    </fieldset>
-    {% endif %}
-    {% endif %}
-
-    {% if can_documents and "ui:athletes.filter.consent" not in ui_hidden %}
-    <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" class="checkbox" name="consent" value="missing"{% if f.consent_missing %} checked{% endif %}>
-      {{ _("athletes.consent_missing") }}
+  {# ---- 1. Club ---- #}
+  {% if show_club_switch %}
+  <div class="segmented club-switch" role="radiogroup" aria-label="{{ _('athletes.field.member_club') }}" data-club-switch>
+    {% set tabs = [("", _("athletes.clubs.all"), none)] %}
+    {% for c in clubs %}{% set _x = tabs.append((c.id, c.label, c.color)) %}{% endfor %}
+    {% if actor.is_admin %}{% set _x = tabs.append((no_club, _("athletes.clubs.none"), none)) %}{% endif %}
+    {% for val, label, color in tabs %}
+    <label class="segmented-item cursor-pointer whitespace-nowrap">
+      <input type="radio" class="sr-only" name="club" value="{{ val }}"{% if club_tab == val %} checked{% endif %}>
+      {%- if color %}<span class="dot dot-{{ color }}"></span>{% endif %}{{ label }}
     </label>
-    {% endif %}
-
-    <noscript><button class="btn btn-secondary w-full" type="submit">{{ _("athletes.filter.apply") }}</button></noscript>
-    </div>
-    </details>
-  </aside>
+    {% endfor %}
+    {% if club_tab is none %}{% for c in f.clubs %}<input type="hidden" name="club" value="{{ c }}" data-club-hidden>{% endfor %}{% endif %}
+  </div>
+  {% else %}
+  {% for c in f.clubs %}<input type="hidden" name="club" value="{{ c }}">{% endfor %}
   {% endif %}
 
-  {# ---- Results ---- #}
-  <div class="min-w-0 space-y-4">
-    {% if clubs and "ui:athletes.club_tabs" not in ui_hidden %}
-    <div class="flex gap-1 overflow-x-auto rounded-2xl bg-black/4 p-1 dark:bg-white/6" role="radiogroup" aria-label="{{ _('athletes.field.member_club') }}">
-      {% set tabs = [("", _("athletes.clubs.all"), none)] %}
-      {% for c in clubs %}{% set _x = tabs.append((c.id, c.label, c.color)) %}{% endfor %}
-      {% set _x = tabs.append((no_club, _("athletes.clubs.none"), none)) %}
-      {% for val, label, color in tabs %}
-      <label class="club-tab relative">
-        <input type="radio" class="peer sr-only" name="club" value="{{ val }}"{% if club_tab == val %} checked{% endif %}>
-        <span class="flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-sm font-medium text-ink-600 transition peer-checked:bg-white peer-checked:text-ink-900 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-accent-500 hover:text-ink-900 dark:text-ink-300 dark:peer-checked:bg-white/12 dark:peer-checked:text-white dark:hover:text-white">
-          {% if color %}<span class="dot dot-{{ color }}"></span>{% endif %}{{ label }}
-        </span>
-      </label>
-      {% endfor %}
-      {% if club_tab is none %}{% for c in f.clubs %}<input type="hidden" name="club" value="{{ c }}">{% endfor %}{% endif %}
+  {# ---- Toolbar ---- #}
+  <div class="athletes-toolbar">
+    <div class="input-icon athletes-search">
+      {{ icon("search") }}
+      <input id="q" data-guide="athletes-search" class="input" type="search" name="q" value="{{ f.q }}" autocomplete="off"
+             placeholder="{{ _('athletes.search.placeholder.contacts') if can_contacts else _('athletes.search.placeholder') }}" aria-label="{{ _('athletes.list.search') }}">
     </div>
+    {% if filters_on %}
+    <a class="btn btn-secondary filter-toggle" href="{{ url(panel=1) }}" data-filter-toggle aria-controls="filter-panel" aria-expanded="{{ 'true' if panel_open else 'false' }}">
+      {{ icon("filter", "size-4") }}
+      <span class="filter-toggle-wide">{{ _("athletes.filter.more") }}</span>
+      <span class="filter-toggle-narrow">{{ _("athletes.filter.title") }}</span>
+      <span class="filter-toggle-wide">{{ count_badge("filter-count-more", f.panel_count) }}</span>
+      <span class="filter-toggle-narrow">{{ count_badge("filter-count-all", f.active_count) }}</span>
+    </a>
     {% endif %}
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="relative min-w-[12rem] flex-1">
-        <span class="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ink-400">{{ icon("search", "size-4") }}</span>
-        <input id="q" data-guide="athletes-search" class="input pl-9" type="search" name="q" value="{{ f.q }}" autocomplete="off"
-               placeholder="{{ _('athletes.search_placeholder') }}" aria-label="{{ _('athletes.search_placeholder') }}">
-      </div>
-      <label class="sr-only" for="sort">{{ _("athletes.sort.label") }}</label>
-      <select id="sort" name="sort" class="input w-auto">
-        {% for s in ["name", "-name", "age", "-age", "joined", "-joined"] + (["weight", "-weight"] if can_weight else []) %}
-        <option value="{{ s }}"{% if f.sort == s %} selected{% endif %}>{{ _("athletes.sort." ~ s.replace("-", "desc_")) }}</option>
-        {% endfor %}
-      </select>
-      <div class="segmented" role="group" aria-label="{{ _('athletes.view.label') }}" x-data>
-        {% for v, ic in [("grid", "grid"), ("table", "table")] %}
-        <button type="button" class="segmented-item{% if view == v %} segmented-active{% endif %}" data-view="{{ v }}"
-                aria-pressed="{{ 'true' if view == v else 'false' }}" title="{{ _('athletes.view.' ~ v) }}"
-                @click="document.getElementById('view-input').value='{{ v }}'; $el.parentElement.querySelectorAll('[data-view]').forEach(b => { b.classList.toggle('segmented-active', b === $el); b.setAttribute('aria-pressed', b === $el) }); htmx.trigger('#athlete-filters', 'submit')">
-          {{ icon(ic, "size-4") }}<span class="sr-only">{{ _("athletes.view." ~ v) }}</span>
-        </button>
-        {% endfor %}
-      </div>
-    </div>
-    <div id="results" data-guide="athletes-results" class="transition-opacity [&.htmx-request]:opacity-50">
-      {% include "athletes/_results.html" %}
+    <label class="sr-only" for="sort">{{ _("athletes.sort.label") }}</label>
+    <select id="sort" name="sort" class="input athletes-sort">
+      {% for s in ["name", "-name", "age", "-age", "joined", "-joined"] + (["weight", "-weight"] if can_weight else []) %}
+      <option value="{{ s }}"{% if f.sort == s %} selected{% endif %}>{{ _("athletes.sort." ~ s.replace("-", "desc_")) }}</option>
+      {% endfor %}
+    </select>
+    <div class="segmented view-switch" role="group" aria-label="{{ _('athletes.view.label') }}">
+      {% for v, ic in [("grid", "grid"), ("table", "table")] %}
+      <a class="segmented-item{% if view == v %} segmented-active{% endif %}" href="{{ url(view=v) }}" data-view="{{ v }}"
+         aria-pressed="{{ 'true' if view == v else 'false' }}" title="{{ _('athletes.view.' ~ v) }}">{{ icon(ic, "size-4") }}<span class="sr-only">{{ _("athletes.view." ~ v) }}</span></a>
+      {% endfor %}
     </div>
   </div>
+
+  {# ---- Filters (the administrator may hide them: Settings -> Interface) ---- #}
+  {% if filters_on %}
+  <div id="filter-panel" class="filter-panel{{ panel_class }}" data-filter-panel role="region" aria-label="{{ _('athletes.filter.title') }}">
+    <div class="filter-sheet-head">
+      <h2 class="text-lg font-semibold">{{ _("athletes.filter.title") }}</h2>
+      <a class="btn-icon" href="{{ url() }}" data-filter-close aria-label="{{ _('common.close') }}" title="{{ _('common.close') }}">{{ icon("x") }}</a>
+    </div>
+    <div class="filter-primary-row">
+      {% if "ui:athletes.filter.discipline" not in ui_hidden %}
+      {% call filter_group("discipline", _("athletes.field.disciplines"), primary=True, extra=hint("athletes.hints.discipline_family", about=_("athletes.field.disciplines")) if family_hint else "") %}
+        {% for d in disciplines %}{{ filter_pill("discipline", d.id, d.name, d.id in f.disciplines, d.color) }}{% endfor %}
+      {% endcall %}
+      {% endif %}
+      {% if "ui:athletes.filter.status" not in ui_hidden %}
+      {% call filter_group("status", _("athletes.field.status"), primary=True) %}
+        {% for s in statuses %}{{ filter_pill("status", s, _("athletes.status." ~ s), s in f.statuses) }}{% endfor %}
+      {% endcall %}
+      {% endif %}
+    </div>
+    <div class="filter-more">
+      {% if "ui:athletes.filter.attire" not in ui_hidden %}
+      {% call filter_group("attire", _("athletes.filter.attire")) %}
+        {{ filter_segment("attire", [("", _("athletes.filter.any")), ("gi", _("athletes.attire.gi")), ("nogi", _("athletes.attire.nogi"))], f.attire) }}
+      {% endcall %}
+      {% endif %}
+      {% if "ui:athletes.filter.age" not in ui_hidden %}
+      {% call filter_group("age", _("athletes.filter.age_group")) %}
+        {% for g in age_groups %}{{ filter_pill("age", g.key, g.name or _(g.label_key), g.key in f.age_groups) }}{% endfor %}
+      {% endcall %}
+      {% endif %}
+      {% if "ui:athletes.filter.minor" not in ui_hidden %}
+      {% call filter_group("minor", _("athletes.filter.adulthood")) %}
+        {{ filter_segment("minor", [("", _("athletes.filter.any")), ("yes", _("athletes.filter.minors")), ("no", _("athletes.filter.adults"))], f.minor) }}
+      {% endcall %}
+      {% endif %}
+      {% if can_weight and "ui:athletes.filter.weight" not in ui_hidden %}
+      {% call filter_group("weight", _("athletes.filter.weight")) %}
+        {{ filter_range("wmin", "wmax", f.weight_min if f.weight_min is not none else "", f.weight_max if f.weight_max is not none else "", _("athletes.filter.weight_min"), _("athletes.filter.weight_max")) }}
+      {% endcall %}
+      {% endif %}
+      {% if can_documents and "ui:athletes.filter.consent" not in ui_hidden %}
+      {% call filter_group("consent", _("athletes.filter.consent")) %}
+        {{ filter_pill("consent", "missing", _("athletes.filter.consent_missing"), f.consent_missing) }}
+      {% endcall %}
+      {% endif %}
+      {% for lf in module_filters %}
+      {% set value = f.extra.get(lf.key) %}
+      {% call filter_group("f-" ~ lf.key, _(lf.spec.label_key)) %}
+        {% if lf.kind == "multi" %}
+          {% for val, text in lf.options %}{{ filter_pill(lf.param, val, text, value and val in value) }}{% endfor %}
+        {% elif lf.kind == "bool" %}
+          {{ filter_segment(lf.param, [("", _("athletes.filter.any")), ("yes", _("common.yes")), ("no", _("common.no"))], value or "") }}
+        {% elif lf.kind == "range" %}
+          {{ filter_range(lf.param ~ ".min", lf.param ~ ".max", value[0] if value and value[0] is not none else "", value[1] if value and value[1] is not none else "", _(lf.spec.label_key) ~ ": " ~ _("athletes.filter.from"), _(lf.spec.label_key) ~ ": " ~ _("athletes.filter.to"), "any") }}
+        {% else %}
+          {{ filter_select(lf.param, lf.options, value or "", _(lf.spec.label_key)) }}
+        {% endif %}
+      {% endcall %}
+      {% endfor %}
+      <noscript><div class="filter-noscript"><button class="btn btn-secondary" type="submit">{{ _("athletes.filter.apply") }}</button></div></noscript>
+    </div>
+    <div class="filter-sheet-foot">
+      <a class="btn btn-ghost" href="{{ reset_url }}" data-filter-reset>{{ _("athletes.filter.reset_all") }}</a>
+      <button type="button" class="btn btn-primary flex-1" data-filter-close><span id="filter-apply-count">{{ _("athletes.filter.sheet_done", n=total) }}</span></button>
+    </div>
+  </div>
+  {% endif %}
 </form>
+
+{% if can_export and not f.deleted %}
+<form id="csv-select-form" method="post" action="/athletes/csv/select" class="hidden" data-select-form>{{ csrf() }}</form>
+{% endif %}
+
+<div id="results" data-guide="athletes-results" class="results transition-opacity [&.htmx-request]:opacity-50">
+  {% include "athletes/_results.html" %}
+</div>
+
+<template id="results-error">
+  <div class="alert alert-error mb-4" role="alert" data-results-error>
+    {{ icon("alert") }}
+    <div class="flex flex-1 flex-wrap items-center justify-between gap-3">
+      <p>{{ _("athletes.list.error") }}</p>
+      <button type="button" class="btn btn-secondary btn-sm" data-results-retry>{{ _("common.retry") }}</button>
+    </div>
+  </div>
+</template>
 {% include "athletes/_progress_shell.html" %}
+{% endif %}
 {% endblock %}

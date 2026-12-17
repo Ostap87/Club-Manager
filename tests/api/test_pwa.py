@@ -216,36 +216,42 @@ def test_sign_in_page_has_no_bar(client: TestClient, seed: Seed) -> None:
 # ---- Pages rearranged for a narrow screen ------------------------------------------------
 
 
-def test_athlete_filters_fold_on_a_phone(admin_client: TestClient) -> None:
+def test_athlete_filters_open_as_a_sheet_on_a_phone(admin_client: TestClient) -> None:
     html = admin_client.get("/athletes").text
-    # Open in the markup (a wide screen); static/js/app.js folds it on a narrow one.
-    assert '<details class="fold" open data-fold-narrow="1" data-filters>' in html
-    assert re.search(r"data-filter-count hidden>0<", html)
-    assert re.search(r'id="filter-reset"[^>]* hidden>', html)
+    # A link opens the panel without a script; static/js/athletes-list.js makes it a
+    # sheet on a narrow screen. Nothing chosen: the count is hidden, no chips.
+    assert re.search(r'href="/athletes\?[^"]*panel=1[^"]*"[^>]*data-filter-toggle', html)
+    assert not re.search(r'id="filter-panel" class="[^"]*is-open', html)
+    assert re.search(r'id="filter-count-all"[^>]* hidden>', html)
+    assert "data-filter-remove" not in html
     html = admin_client.get("/athletes?status=active&minor=yes").text
-    assert re.search(r"data-filter-count>2<", html)
-    assert not re.search(r'id="filter-reset"[^>]* hidden>', html)
+    assert re.search(r'id="filter-count-all"[^>]*><span aria-hidden="true">2<', html)
+    assert html.count("data-filter-remove") == 2
 
 
 def test_filter_count_and_desk_actions_follow_a_filter_change(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     """The list answers a filter change with the list only; what stands outside it (the
-    count on the folded panel, "reset", the export link) comes along out of band."""
+    counts on the filter button, the export link) comes along out of band."""
     headers = {"HX-Request": "true", "HX-Target": "results"}
     part = admin_client.get("/athletes?status=active", headers=headers).text
     assert "<html" not in part
-    assert re.search(r'id="filter-count"[^>]*hx-swap-oob="true">1<', part)
-    assert re.search(r'id="filter-reset"[^>]*hx-swap-oob="true">', part)
+    assert re.search(
+        r'id="filter-count-all"[^>]*hx-swap-oob="true"><span aria-hidden="true">1<', part
+    )
+    assert "data-filter-chips" in part and "data-filter-reset" in part
     # The export link stays a desktop thing after the swap.
     assert re.search(r'class="btn btn-secondary max-sm:hidden" id="export-link"', part)
     part = admin_client.get("/athletes", headers=headers).text
-    assert re.search(r'id="filter-count"[^>]*hx-swap-oob="true" hidden>0<', part)
+    assert re.search(r'id="filter-count-all"[^>]*hx-swap-oob="true" hidden>', part)
     # A coach without the panel gets nothing to swap into it.
     ui_set(admin_client, "ui:athletes.filters", False)
     assert set_level(admin_client, seed, "athlete.core", "read") == 204
     part = coach_client.get("/athletes", headers=headers).text
-    assert "filter-count" not in part and "data-filters" not in coach_client.get("/athletes").text
+    assert (
+        "filter-count" not in part and "data-filter-panel" not in coach_client.get("/athletes").text
+    )
 
 
 def test_athlete_profile_keeps_desk_actions_off_a_phone(admin_client: TestClient) -> None:
