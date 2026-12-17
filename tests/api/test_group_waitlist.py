@@ -893,6 +893,45 @@ def test_the_journal_names_the_fields_and_the_people(admin_client: TestClient) -
         assert text in page, text
 
 
+def test_the_journal_names_the_fields_of_a_queue_entry(admin_client: TestClient) -> None:
+    """The queue's own rows: no column names, and never the label another module gives
+    a field of the same name («position» of the helpers)."""
+    home, gid, _members = _full_group(admin_client)
+    a = athlete(admin_client, "Перший", home, first="Іван")
+    b = athlete(admin_client, "Другий", home, first="Петро")
+    _wait(admin_client, gid, a, b, note="Просили вечірню групу")
+    entry_b = _entry(admin_client, gid, b)
+    r = admin_client.post(f"{API}/{gid}/waitlist/{entry_b}/move", json={"position": 1})
+    assert r.status_code == 200, r.text
+    assert admin_client.delete(f"{API}/{gid}/waitlist/{entry_b}").status_code == 204
+
+    page = re.sub(r'title="[^"]*"', "", admin_client.get("/admin/audit").text)
+    assert "Посада або за що відповідає" not in page
+    # ... nor in the rows of the group (created by _full_group) and of its members.
+    for raw in (
+        "position",
+        "added_on",
+        "ended_on",
+        "outcome",
+        "group_id",
+        "athlete_id",
+        "note",
+        "name",
+        "color",
+        "is_active",
+    ):
+        assert f"<span>{raw}</span>" not in page, raw
+    for text in (
+        "Черга групи",
+        "Місце в черзі",
+        "У черзі з",
+        "Вийшов із черги",
+        "Як вийшов із черги",
+        "Нотатка до черги",
+    ):
+        assert text in page, text
+
+
 # ---- second independent check: the club's day, a lowered limit, the page's override ---
 
 
