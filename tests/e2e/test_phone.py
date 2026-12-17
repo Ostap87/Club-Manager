@@ -62,7 +62,7 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     expect(filters).not_to_have_class(re.compile(r"\bis-open\b"))
     expect(count).to_contain_text("1")
     expect(page.locator("[data-filter-chips] [data-filter-remove]")).to_have_count(1)
-    expect(page.locator("[data-filter-reset]").first).to_be_visible()
+    expect(page.locator(".filter-chips-row [data-filter-reset]")).to_be_visible()
     # Export stays on the desktop, also after the list was swapped.
     expect(page.locator("#export-link")).not_to_be_visible()
     assert page.evaluate(OVERFLOW) <= 1
