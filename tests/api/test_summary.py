@@ -463,9 +463,9 @@ def test_job_sends_once_a_month_only_when_asked_and_with_mail(
     # No mail of the club: nothing sent, nothing marked (it goes once mail is set up).
     assert _job(app) == 0 and list(TEST_OUTBOX) == [] and _sent_marks(db) == []
     _mail_on(admin_client)
-    # Before 08:00 of the 1st, and on the 2nd: not yet / no more.
+    # Before 08:00 of the 1st, and after the 7th: not yet / no more.
     assert _job(app, datetime(2026, 3, 1, 5, 30, tzinfo=UTC)) == 0  # 07:30 in Kyiv
-    assert _job(app, datetime(2026, 3, 2, 7, 0, tzinfo=UTC)) == 0
+    assert _job(app, datetime(2026, 3, 7, 22, 30, tzinfo=UTC)) == 0  # 00:30 of the 8th
     assert _job(app) == 1
     assert len(TEST_OUTBOX) == 1 and _sent_marks(db) == [FEB]
     to, subject, text = TEST_OUTBOX[0]
@@ -635,8 +635,26 @@ def test_the_letter_of_the_1st_follows_the_club_time_zone(
     # 08:30 of 1 March in Tokyo, while Kyiv is still on 28 February: February is due.
     feb = delivery.due_month(db, club_id, datetime(2026, 2, 28, 23, 30, tzinfo=UTC))
     assert feb == date(2026, 2, 1)
-    # 00:30 of 2 March in Tokyo (22:30 of 1 March in Kyiv): too late.
-    assert delivery.due_month(db, club_id, datetime(2026, 3, 1, 15, 30, tzinfo=UTC)) is None
+    # 00:30 of 8 March in Tokyo (17:30 of 7 March in Kyiv): too late.
+    assert delivery.due_month(db, club_id, datetime(2026, 3, 7, 15, 30, tzinfo=UTC)) is None
+    # 23:30 of 7 March in Tokyo: the last moment of the catch-up window.
+    assert delivery.due_month(db, club_id, datetime(2026, 3, 7, 14, 30, tzinfo=UTC)) == feb
+
+
+def test_a_machine_off_on_the_1st_catches_up_once(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _world(admin_client, db, seed)
+    _email(db, seed.admin, "boss@example.com")
+    _option(admin_client, "summary.send", True)
+    _mail_on(admin_client)
+    # The program was not running on the 1st; it starts on the 3rd: February goes then.
+    assert _job(app, datetime(2026, 3, 3, 10, 0, tzinfo=UTC)) == 1
+    assert _sent_marks(db) == [FEB] and len(TEST_OUTBOX) == 1
+    # Later runs of the window send nothing more.
+    assert _job(app, datetime(2026, 3, 5, 10, 0, tzinfo=UTC)) == 0
+    assert _job(app, datetime(2026, 3, 7, 20, 0, tzinfo=UTC)) == 0
+    assert len(TEST_OUTBOX) == 1
 
 
 def test_the_delivery_log_names_the_monthly_kind(

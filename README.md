@@ -496,7 +496,8 @@ cabinet never sees it.
 
 The club options "Надсилати підсумок місяця" (off by default) and "Хто отримує підсумок
 місяця" (administrators, or also the coaches with the right) send the previous month on
-the 1st at 08:00 of the club's time (job `summary.monthly`, every 15 minutes): by
+the 1st at 08:00 of the club's time (job `summary.monthly`, every 15 minutes; a
+machine that was off on the 1st catches up until the end of the 7th): by
 e-mail through the club's mail (`app.core.mailer`; nothing without it) to recipients
 with an address, and to Telegram through the delivery queue of the notifications module
 for those who chose Telegram. Each recipient gets the figures he may see himself;

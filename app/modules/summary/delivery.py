@@ -54,6 +54,9 @@ AUTO = "summary_auto"  # the job's letter of a month (at most one per club and m
 MANUAL = "summary_send"  # «Надіслати зараз»
 KIND = "summary_monthly"  # the kind of a Telegram delivery of the notifications module
 SEND_HOUR = 8  # the club's time on the 1st
+# The program runs on the club's own machine: when it is off for the whole 1st, the
+# month's letter still goes at the first run up to the end of this day of the month.
+CATCH_UP_LAST_DAY = 7
 
 
 @dataclass(frozen=True)
@@ -294,18 +297,20 @@ def already_sent(session: Session, club_id: str, first: date) -> bool:
 
 def due_month(session: Session, club_id: str, now: datetime | None = None) -> date | None:
     """The month to send for this club now: the previous one, from 08:00 of the 1st (the
-    club's time) to the end of that day. None at any other time."""
+    club's time) to the end of the 7th (a machine that was off on the 1st catches up).
+    None at any other time; the claim of ``already_sent`` keeps it to one letter."""
     local = now.astimezone(clock.club_timezone(session, club_id)) if now else None
     local = local or clock.club_local_now(session, club_id)
-    if local.day != 1 or local.hour < SEND_HOUR:
+    if local.day > CATCH_UP_LAST_DAY or (local.day == 1 and local.hour < SEND_HOUR):
         return None
     return default_month(local.date())
 
 
 def monthly_job(session: Session, settings: Settings, now: datetime | None = None) -> int:
     """Send the letter of the previous month to every club that asked for it, once.
-    Runs every quarter of an hour; does something only on the 1st from 08:00 (each club
-    by its own time). Returns the number of messages sent or queued; commits."""
+    Runs every quarter of an hour; does something only from 08:00 of the 1st to the end
+    of the 7th (each club by its own time). Returns the number of messages sent or
+    queued; commits."""
     total = 0
     for club_id in list(session.scalars(select(Club.id).order_by(Club.id))):
         try:
@@ -328,7 +333,7 @@ def _send_due(session: Session, settings: Settings, club_id: str, now: datetime 
         return 0
     found = letters(session, settings, club_id, first)
     if not found or not reachable(session, settings, club_id, found):
-        return 0  # nobody to tell yet: a mailer set up later today still sends
+        return 0  # nobody to tell yet: a mailer set up later in the window still sends
     # Claimed before it goes: a restart in the middle never sends the month twice (at
     # most once: a letter the mail server refuses after the claim is not sent again).
     record(
