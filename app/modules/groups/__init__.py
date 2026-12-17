@@ -1,7 +1,7 @@
 """Groups module: training groups ("Kids 7-10") with their members and a weekly
 schedule. The schedule opens the attendance sheet with the group's own list, so the
 coach marks the people of this training, not the whole club. A plan of the week says
-what each group works on."""
+what each group works on. A group may have a limit of places and a waiting list."""
 
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from app.modules.groups.seed import seed
 from app.modules.groups.service import GROUP, SOURCE_KEY, day_trainings, resolve_roster
 from app.modules.groups.summary import summary as block_summary
 from app.modules.groups.tours import TOURS
+from app.modules.groups.waitlist import on_startup
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -67,6 +68,8 @@ module = ModuleSpec(
     models="app.modules.groups.models",
     depends_on=["athletes", "attendance"],
     seed=seed,
+    # An athlete who leaves the club gives up the places and the queues.
+    on_startup=on_startup,
     extensions={
         PORTAL_CARD: [PORTAL],
         ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings)],
