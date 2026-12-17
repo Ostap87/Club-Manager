@@ -235,8 +235,10 @@ def auto_actor_name(settings: Settings | None = None) -> str:
 
 
 def _utc(moment: datetime) -> datetime:
-    """A stored moment: SQLite gives it back without its (UTC) offset."""
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    """A moment in UTC: SQLite gives a stored one back without its (UTC) offset, and a
+    moment sent by a client may carry any offset (SQLite compares the stored text, so a
+    bound moment must be the UTC one)."""
+    return moment.astimezone(UTC) if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _day_start(day: date, zone: tzinfo) -> datetime:
