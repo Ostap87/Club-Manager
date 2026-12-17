@@ -331,6 +331,16 @@ class GroupService:
                 self.member_repo.update(stale, {"left_on": today})
         moved = data["member_club_id"] != group.member_club_id
         before = group.capacity
+        if (
+            before is not None
+            and data["capacity"] is None
+            and not moved
+            and waitlist.waiting(self.session, self.ctx.club_id, [group.id])
+        ):
+            # Taking the limit off would move the whole queue in at once, and its order
+            # could not be had back: the queue is emptied first, or the limit raised.
+            raise ValidationFailed({"capacity": "groups.error.capacity_has_queue"})
+        was_active = group.is_active
         self.repo.update(group, data)
         self.session.flush()
         if moved:  # the queue of the old club's athletes does not follow the group
@@ -340,8 +350,10 @@ class GroupService:
             # A limit from now on: whoever left the club gives the place up (see
             # ``waitlist.release_gone``), so nobody comes back over the limit.
             waitlist.release_gone(self.session, self.ctx.club_id, today, group_id=group.id)
-        if before is not None and (after is None or after > before):
-            # The limit was raised or taken off: those who wait move in.
+        raised = before is not None and (after is None or after > before)
+        if raised or (group.is_active and not was_active):
+            # The limit was raised or taken off, or the group trains again: those who
+            # wait move in.
             waitlist.place_freed(self.session, self.ctx.club_id, group, today)
         return group
 
@@ -432,6 +444,8 @@ class GroupService:
         wanted = list(dict.fromkeys(str(a) for a in athlete_ids if a))
         if not wanted:
             raise ValidationFailed({"athlete_ids": "groups.error.pick"})
+        # A place that freed up unnoticed goes to the queue first, never past it.
+        self._settle(group, today)
         already = set(self.member_ids(group))
         allowed = {a.id for a in self.candidates(group)}
         if any(a not in allowed and a not in already for a in wanted):
@@ -487,6 +501,17 @@ class GroupService:
 
     # ---- places and the waiting list ----------------------------------------------------
 
+    def _settle(self, group: TrainingGroup, today: date) -> None:
+        """A group with free places and people in its queue: the queue moves in now.
+        Normally the change that freed the place did it; this catches a place freed
+        without it (the reaction to an athlete who left the club failed, or the
+        application stopped right after that change)."""
+        if group.capacity is None or not group.is_active:
+            return
+        here = self.places([group])[group.id]
+        if here.free and here.waiting:
+            waitlist.place_freed(self.session, self.ctx.club_id, group, today)
+
     def places(self, groups: Sequence[TrainingGroup]) -> dict[str, Places]:
         """The limit, the taken places and the length of the queue of each group."""
         return waitlist.places(self.session, self.ctx.club_id, groups)
@@ -521,6 +546,9 @@ class GroupService:
             raise ValidationFailed(errors)
         if group.capacity is None:
             raise ValidationFailed({"athlete_ids": "groups.error.no_limit"})
+        if not group.is_active:
+            raise ValidationFailed({"athlete_ids": "groups.error.waitlist_inactive"})
+        self._settle(group, today)
         if not self.places([group])[group.id].full:
             raise ValidationFailed({"athlete_ids": "groups.error.has_places"})
         if set(wanted) & set(self.member_ids(group)):

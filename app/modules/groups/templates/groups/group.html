@@ -106,7 +106,7 @@
       {% if candidates %}
       <form method="post" action="/schedule/groups/{{ group.id }}/members" class="grid gap-3 px-5 pb-5" x-data="{ q: '' }">
         {{ csrf() }}
-        {% if places.full %}<p class="alert alert-info text-sm" data-full-hint>{{ _("groups.places.full_hint") }}</p>{% endif %}
+        {% if places.full and group.is_active %}<p class="alert alert-info text-sm" data-full-hint>{{ _("groups.places.full_hint") }}</p>{% elif places.full %}<p class="alert alert-info text-sm" data-inactive-hint>{{ _("groups.places.inactive_hint") }}</p>{% endif %}
         <div class="input-icon">{{ icon("search") }}<input class="input" type="search" x-model="q" aria-label="{{ _('groups.members.search') }}" placeholder="{{ _('groups.members.search') }}"></div>
         <ul class="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2" role="list">
           {% for a in candidates %}
@@ -119,7 +119,7 @@
           </li>
           {% endfor %}
         </ul>
-        {% if places.full %}
+        {% if places.full and group.is_active %}
         <div>
           <label class="label" for="w-note">{{ _("groups.waitlist.note") }}</label>
           <input class="input" id="w-note" name="waitlist_note" maxlength="500" placeholder="{{ _('groups.waitlist.note_hint') }}">
@@ -133,7 +133,7 @@
         {% endif %}
         <div class="flex flex-wrap gap-2">
           {% if places.full %}
-          <button class="btn btn-primary" type="submit" formaction="/schedule/groups/{{ group.id }}/waitlist" data-add-to-waitlist>{{ icon("clock", "size-4") }}{{ _("groups.waitlist.add") }}</button>
+          {% if group.is_active %}<button class="btn btn-primary" type="submit" formaction="/schedule/groups/{{ group.id }}/waitlist" data-add-to-waitlist>{{ icon("clock", "size-4") }}{{ _("groups.waitlist.add") }}</button>{% endif %}
           {% if is_admin %}<button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.members.add_selected") }}</button>{% endif %}
           {% else %}
           <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.members.add_selected") }}</button>

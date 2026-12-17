@@ -346,8 +346,11 @@ def place_freed(session: Session, club_id: str, group: TrainingGroup, today: dat
     """Call after a change that may have freed a place (a member left, the limit was
     raised or taken off, an athlete left the club): tells the subscribers of
     ``GroupPlaceFreed`` and lets the queue move in. Does nothing while the group is
-    still full."""
+    still full, and while the group does not train («Група тренується» is off): its
+    queue waits until the group trains again."""
     session.flush()
+    if not group.is_active:
+        return []
     free: int | None = None
     if group.capacity is not None:
         # Whoever left the club and still has a row here (an earlier reaction to the
