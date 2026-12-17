@@ -277,7 +277,9 @@ returned by the API and never written to the audit log.
      - **Local copy (preferred).** If you still have the zip, run `python -m app.cli
        backup restore <zip> --yes`.
      - **Only in the cloud.** If the backup exists only in Drive, start the app, go
-       through the first-run setup, connect Google Drive (same Google account, same
+       through the [first-run wizard](deployment.md#first-run-the-setup-wizard)
+       (`/setup`; the club and manager it creates are replaced by the restore below),
+       connect Google Drive (same Google account, same
        OAuth client) and run:
 
        ```powershell

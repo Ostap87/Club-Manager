@@ -86,20 +86,78 @@ Back that file up separately (step 6): two-factor authentication depends on it.
    **Log**: a "Permission denied" on `/data` means PUID/PGID or the folder owner is wrong
    (step 2).
 
-## 5. First administrator and first login
+## 5. First run: the setup wizard
 
-1. **Container -> scm-app-1 -> Action -> Open terminal -> Create -> bash** (or over SSH
-   `sudo docker exec -it scm-app-1 bash`) and run:
+There are no default credentials. The club and its manager (the first administrator)
+are registered in the browser; the screens and fields are described in
+[deployment.md](deployment.md#first-run-the-setup-wizard).
 
+1. Find the one-time setup code. Either:
+   - **Container Manager -> Container -> scm-app-1 -> Log**: the line
+     `First run: open /setup in the browser and enter the setup code XXXX-XXXX-XXXX`
+     among the start-up lines; or
+   - **File Station -> docker -> scm -> data -> `setup-code`**: download the file (or
+     open it with the Text Editor package) and read the code.
+
+   The log line is printed only when the code is created, not on every restart. If the
+   code is lost, read `setup-code`; for a new one delete that file in File Station and
+   open the page again.
+2. Open `http://<nas-ip>:8000` (or the HTTPS address of step 7). Every page leads to the
+   wizard «Перше налаштування»: enter the code, «Назва клубу» and the manager
+   («Ім'я та прізвище», «Логін», «Пароль», «Повторіть пароль»), then
+   «Зареєструвати клуб». Do it right after the first start: until then anybody who
+   reaches the port sees the wizard (registering still needs the code).
+3. Sign in as the manager. The next screen is «Де зберігаються дані»: see
+   [5a](#5a-the-storage-step-a-second-copy-on-another-folder). «Пропустити» leaves it for
+   later (*Settings → Сховище*).
+4. Turn on two-factor authentication for the manager at `/account/2fa`. Store the
+   recovery codes outside the NAS.
+5. Optional demo data on a test installation only: in **Container -> scm-app-1 ->
+   Action -> Open terminal -> Create -> bash** run
+   `python -m app.cli seed-demo --count 40`.
+
+Command-line alternative: in that terminal (or over SSH
+`sudo docker exec -it scm-app-1 python -m app.cli create-admin`) run
+`python -m app.cli create-admin` and answer the questions. Afterwards the wizard is gone;
+delete `data/setup-code` in File Station.
+
+### 5a. The storage step: a second copy on another folder
+
+The container sees only its own file system: `/data` is `docker/scm/data` on the NAS.
+A path such as `/volume1/...` typed into «Де створити папку з копіями» does not exist
+inside the container, and a folder inside `/data` is refused. To keep the second copy
+of backups in another shared folder (ideally on another volume or a USB disk):
+
+1. Create the folder in File Station, e.g. `/volume2/backup/scm-copy`, and give the
+   `scm` user read/write permission on it (or `sudo chown -R 1027:100` it over SSH).
+2. Add it to the project: **Container Manager -> Project -> scm -> Action -> Stop**,
+   then edit `docker/scm/docker-compose.yml` (Text Editor package, over SSH, or the
+   project's YAML editor in Container Manager) and add one line under
+   `services: app: volumes:`:
+
+   ```yaml
+       volumes:
+         - ./data:/data
+         - /volume2/backup/scm-copy:/backup
    ```
-   python -m app.cli create-admin
-   ```
 
-   Answer the questions (club name, username, display name, password). There are no
-   default credentials.
-2. Open `http://<nas-ip>:8000`, sign in, and turn on two-factor authentication for the
-   admin at `/account/2fa`. Store the recovery codes outside the NAS.
-3. Optional demo data on a test installation only: `python -m app.cli seed-demo --count 40`.
+   Start the project again.
+3. On the storage page enter `/backup` and press «Зберегти». The application creates
+   the folder «`<club name>` — Sport Club Manager» there and puts a copy of each new
+   backup into it.
+
+Hyper Backup (step 6) remains the copy that leaves the NAS.
+
+### 5b. Moving an existing installation from a PC
+
+To move from a PC (with or without Docker): stop the app on the PC and copy its whole
+`data/` folder into `docker/scm/data` (over SSH with `scp`/`rsync`, or a USB disk).
+The hidden file `.secret_key` must come along: File Station does not show names that
+start with a dot, so check it over SSH (`ls -a /volume1/docker/scm/data`). Give the
+folder to the container user
+(`sudo chown -R 1027:100 /volume1/docker/scm/data`) and start the project. The
+database already has users, so the setup wizard does **not** appear: sign in with the
+existing accounts. Details: [deployment.md](deployment.md#moving-to-another-host).
 
 ## 6. Backups: built-in + Hyper Backup
 

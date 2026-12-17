@@ -153,9 +153,15 @@ On a fresh installation (no users yet) every page redirects to `/setup`. Enter t
 one-time setup code, printed in the server log and stored in `data/setup-code`, then
 the club name and the club manager (head coach / administrator). The manager becomes
 the installation's super-admin; afterwards `/setup` is gone and the code file is
-deleted. A "Перші кроки" checklist on the dashboard then leads to adding coaches,
-disciplines and athletes. The CLI path still works for scripted installs:
-`python -m app.cli create-admin` (asks for the club name on first run).
+deleted. After the first sign-in the wizard asks where a second copy of the backups
+should go (`/setup/storage`; "Пропустити" leaves it for later). The code is printed
+only when it is created: if it is lost, read `data/setup-code`, or delete that file and
+open `/setup` again for a new one. A "Перші кроки" checklist on the dashboard then
+leads to adding coaches, disciplines and athletes. The CLI path still works for
+scripted installs: `python -m app.cli create-admin` (asks for the club name on first
+run). The wizard never appears on an installation whose data already has users (a
+moved `data/` folder, a restored backup). Docker, NAS and VPS specifics:
+[docs/deployment.md](docs/deployment.md#first-run-the-setup-wizard).
 
 Administration lives in the **user menu in the top right corner** (the avatar and name):
 "Налаштування клубу", shown to administrators only; this guide calls it *Settings*. The
