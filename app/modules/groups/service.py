@@ -3,7 +3,8 @@
 Visibility: an administrator sees every group; a coach sees the groups of the member
 clubs they are assigned to. Writing needs the "write" level of ``training.group``; there
 is nothing to propose here. Nothing is deleted: an athlete leaves a group, a slot ends,
-a group is switched off.
+a group is switched off. A group may have a limit of places and a waiting list
+(``app/modules/groups/waitlist.py``).
 """
 
 from __future__ import annotations
@@ -17,12 +18,13 @@ from urllib.parse import urlencode
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.audit.service import record
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.permissions import Decision, Role
-from app.core.rbac.service import PermissionService
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_path
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
@@ -31,7 +33,14 @@ from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, M
 from app.modules.attendance.extensions import Roster, Training
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import ATTENDANCE, counts_by_session
-from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSlot
+from app.modules.groups import waitlist
+from app.modules.groups.models import (
+    TrainingGroup,
+    TrainingGroupMember,
+    TrainingSlot,
+    WaitlistEntry,
+)
+from app.modules.groups.waitlist import Places
 
 GROUP = "training.group"
 SOURCE_KEY = "group"  # "group:<id>" names a group's roster on the attendance sheet
@@ -39,7 +48,7 @@ WEEKDAYS = (1, 2, 3, 4, 5, 6, 7)
 COLORS = DISCIPLINE_COLORS
 NAME_MAX, PLACE_MAX, NOTE_MAX = 120, 120, 2000
 FIRST_YEAR, LAST_YEAR = 2000, 2100
-OPTIONAL = ("discipline_id", "coach_user_id", "note")  # "" clears them
+OPTIONAL = ("discipline_id", "coach_user_id", "note", "capacity")  # "" clears them
 
 
 class _GroupRepo(TenantRepository[TrainingGroup]):
@@ -52,6 +61,10 @@ class _MemberRepo(TenantRepository[TrainingGroupMember]):
 
 class _SlotRepo(TenantRepository[TrainingSlot]):
     model = TrainingSlot
+
+
+class _WaitRepo(TenantRepository[WaitlistEntry]):
+    model = WaitlistEntry
 
 
 def source_of(group_id: str) -> str:
@@ -116,6 +129,15 @@ class Day:
     cells: list[Cell] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """One athlete in the queue of a group."""
+
+    position: int
+    entry: WaitlistEntry
+    athlete: Athlete
+
+
 def slot_summary(slots: Iterable[TrainingSlot]) -> list[tuple[tuple[int, ...], str, str]]:
     """Slots as "Mon, Wed, Fri 18:00-19:30": (weekdays, start, end), earliest day first."""
     by_time: dict[tuple[str, str], list[int]] = {}
@@ -133,6 +155,7 @@ class GroupService:
         self.repo = _GroupRepo(session, ctx)
         self.member_repo = _MemberRepo(session, ctx)
         self.slot_repo = _SlotRepo(session, ctx)
+        self.wait_repo = _WaitRepo(session, ctx)
 
     # ---- reference data -----------------------------------------------------------------
 
@@ -265,9 +288,19 @@ class GroupService:
         active = value("is_active", True)
         if isinstance(active, str):
             active = active.lower() in ("1", "true", "on", "yes")
+        capacity: int | None = None
+        raw_capacity = value("capacity")
+        if raw_capacity is not None and str(raw_capacity).strip() != "":
+            try:
+                capacity = int(str(raw_capacity).strip())
+            except ValueError:
+                capacity = 0
+            if not 1 <= capacity <= waitlist.CAPACITY_MAX:
+                errors["capacity"] = "groups.error.capacity"
         if errors:
             raise ValidationFailed(errors)
         return {
+            "capacity": capacity,
             "name": name,
             "member_club_id": club_id,
             "discipline_id": discipline_id or None,
@@ -296,7 +329,33 @@ class GroupService:
                 self._live_members().where(TrainingGroupMember.group_id == group.id)
             ):
                 self.member_repo.update(stale, {"left_on": today})
-        return self.repo.update(group, data)
+        moved = data["member_club_id"] != group.member_club_id
+        before = group.capacity
+        if (
+            before is not None
+            and data["capacity"] is None
+            and not moved
+            and waitlist.waiting(self.session, self.ctx.club_id, [group.id])
+        ):
+            # Taking the limit off would move the whole queue in at once, and its order
+            # could not be had back: the queue is emptied first, or the limit raised.
+            raise ValidationFailed({"capacity": "groups.error.capacity_has_queue"})
+        was_active = group.is_active
+        self.repo.update(group, data)
+        self.session.flush()
+        if moved:  # the queue of the old club's athletes does not follow the group
+            waitlist.drop_gone(self.session, self.ctx.club_id, today, group_id=group.id)
+        after = group.capacity
+        if before is None and after is not None:
+            # A limit from now on: whoever left the club gives the place up (see
+            # ``waitlist.release_gone``), so nobody comes back over the limit.
+            waitlist.release_gone(self.session, self.ctx.club_id, today, group_id=group.id)
+        raised = before is not None and (after is None or after > before)
+        if raised or (group.is_active and not was_active):
+            # The limit was raised or taken off, or the group trains again: those who
+            # wait move in.
+            waitlist.place_freed(self.session, self.ctx.club_id, group, today)
+        return group
 
     # ---- members ------------------------------------------------------------------------
 
@@ -367,21 +426,63 @@ class GroupService:
         )
         return list(self.session.scalars(scoped(stmt, self.ctx)))
 
-    def add_members(self, group: TrainingGroup, athlete_ids: Iterable[str], today: date) -> int:
+    def add_members(
+        self,
+        group: TrainingGroup,
+        athlete_ids: Iterable[str],
+        today: date,
+        *,
+        over_limit: bool = False,
+    ) -> int:
+        """Add athletes to the group. A group with a limit takes only as many as it has
+        free places: more is refused (the queue is for them). ``over_limit`` adds them
+        anyway; only an administrator may ask for it, and it is written to the audit
+        log."""
         self.perms.require(f"{GROUP}.update")
+        if over_limit and not self.ctx.actor.is_admin:
+            raise PermissionDenied(f"{GROUP}.over_limit")
         wanted = list(dict.fromkeys(str(a) for a in athlete_ids if a))
         if not wanted:
             raise ValidationFailed({"athlete_ids": "groups.error.pick"})
+        # A place that freed up unnoticed goes to the queue first, never past it.
+        self._settle(group, today)
         already = set(self.member_ids(group))
         allowed = {a.id for a in self.candidates(group)}
         if any(a not in allowed and a not in already for a in wanted):
             raise ValidationFailed({"athlete_ids": "groups.error.athlete"})
         new = [a for a in wanted if a not in already]
+        held = waitlist.taken(self.session, self.ctx.club_id, [group.id]).get(group.id, 0)
+        over = group.capacity is not None and held + len(new) > group.capacity
+        if new and over and not over_limit:
+            full = group.capacity is not None and held >= group.capacity
+            key = "groups.error.full" if full else "groups.error.not_enough_places"
+            raise ValidationFailed({"athlete_ids": key})
         for athlete_id in new:
             self.member_repo.add(
                 TrainingGroupMember(group_id=group.id, athlete_id=athlete_id, joined_on=today)
             )
         self.session.flush()
+        # Whoever waited for this group is in it now.
+        waitlist.leave_queue(self.session, self.ctx.club_id, group.id, new, today)
+        if new and over:
+            names = self.session.scalars(
+                select(Athlete).where(Athlete.id.in_(new)).order_by(Athlete.sort_name)
+            )
+            record(
+                self.session,
+                waitlist.AUDIT_OVER_LIMIT,
+                "training_group",
+                group.id,
+                summary="members added over the limit of places",
+                # Field names with a label of their own (``groups.field.<name>``), and
+                # names next to the ids: the journal is read by people.
+                changes={
+                    "capacity": [group.capacity, group.capacity],
+                    "places_taken": [held, held + len(new)],
+                    "added_athletes": [None, ", ".join(a.full_name for a in names)],
+                    "added_athlete_ids": [None, new],
+                },
+            )
         return len(new)
 
     def remove_member(self, group: TrainingGroup, athlete_id: str, today: date) -> None:
@@ -395,6 +496,140 @@ class GroupService:
         if member is None:
             raise NotFound(f"TrainingGroupMember {athlete_id}")
         self.member_repo.update(member, {"left_on": today})
+        # The place goes to the first of the queue, in this transaction.
+        waitlist.place_freed(self.session, self.ctx.club_id, group, today)
+
+    # ---- places and the waiting list ----------------------------------------------------
+
+    def _settle(self, group: TrainingGroup, today: date) -> None:
+        """A group with free places and people in its queue: the queue moves in now.
+        Normally the change that freed the place did it; this catches a place freed
+        without it (the reaction to an athlete who left the club failed, or the
+        application stopped right after that change)."""
+        if group.capacity is None or not group.is_active:
+            return
+        here = self.places([group])[group.id]
+        if here.free and here.waiting:
+            waitlist.place_freed(self.session, self.ctx.club_id, group, today)
+
+    def places(self, groups: Sequence[TrainingGroup]) -> dict[str, Places]:
+        """The limit, the taken places and the length of the queue of each group."""
+        return waitlist.places(self.session, self.ctx.club_id, groups)
+
+    def waiting(self, group: TrainingGroup) -> list[Waiting]:
+        """The queue of the group with positions; only athletes the viewer may see."""
+        rows = waitlist.queue(self.session, self.ctx.club_id, group.id)
+        if not rows:
+            return []
+        stmt = select(Athlete.id).where(Athlete.id.in_([a.id for _e, a in rows]))
+        visible = set(self.session.scalars(scoped(stmt, self.ctx)))
+        return [
+            Waiting(position, entry, athlete)
+            for position, (entry, athlete) in enumerate(rows, start=1)
+            if athlete.id in visible
+        ]
+
+    def add_waiting(
+        self, group: TrainingGroup, athlete_ids: Iterable[str], note: Any, today: date
+    ) -> int:
+        """Put athletes at the end of the queue of a full group; those already in it are
+        skipped. A member of the group never waits for it."""
+        self.perms.require(f"{GROUP}.update")
+        wanted = list(dict.fromkeys(str(a) for a in athlete_ids if a))
+        text = " ".join(str(note or "").split())
+        errors: dict[str, str] = {}
+        if not wanted:
+            errors["athlete_ids"] = "groups.error.pick"
+        if len(text) > waitlist.NOTE_MAX:
+            errors["note"] = "groups.error.waitlist_note_long"
+        if errors:
+            raise ValidationFailed(errors)
+        if group.capacity is None:
+            raise ValidationFailed({"athlete_ids": "groups.error.no_limit"})
+        if not group.is_active:
+            raise ValidationFailed({"athlete_ids": "groups.error.waitlist_inactive"})
+        self._settle(group, today)
+        if not self.places([group])[group.id].full:
+            raise ValidationFailed({"athlete_ids": "groups.error.has_places"})
+        if set(wanted) & set(self.member_ids(group)):
+            raise ValidationFailed({"athlete_ids": "groups.error.already_member"})
+        rows = waitlist.queue(self.session, self.ctx.club_id, group.id)
+        in_queue = {a.id for _e, a in rows}
+        allowed = {a.id for a in self.candidates(group)}
+        if any(a not in allowed and a not in in_queue for a in wanted):
+            raise ValidationFailed({"athlete_ids": "groups.error.athlete"})
+        new = [a for a in wanted if a not in in_queue]
+        for index, athlete_id in enumerate(new, start=len(rows) + 1):
+            self.wait_repo.add(
+                WaitlistEntry(
+                    group_id=group.id,
+                    athlete_id=athlete_id,
+                    position=index,
+                    added_on=today,
+                    note=text or None,
+                )
+            )
+        self.session.flush()
+        waitlist.renumber(self.session, self.ctx.club_id, group.id)
+        return len(new)
+
+    def move_waiting(
+        self,
+        group: TrainingGroup,
+        entry_id: str,
+        *,
+        position: int | None = None,
+        direction: str = "",
+    ) -> None:
+        """Move an entry to ``position`` (1 is the first), or one step "up" / "down"."""
+        self.perms.require(f"{GROUP}.update")
+        entries = [e for e, _a in waitlist.queue(self.session, self.ctx.club_id, group.id)]
+        index = next((i for i, e in enumerate(entries) if e.id == entry_id), None)
+        if index is None:
+            raise NotFound(f"WaitlistEntry {entry_id}")
+        if position is not None:
+            target = position - 1
+        elif direction in ("up", "down"):
+            target = index + (-1 if direction == "up" else 1)
+        else:
+            raise ValidationFailed({"position": "groups.error.position"})
+        if position is not None and position < 1:
+            raise ValidationFailed({"position": "groups.error.position"})
+        target = max(0, min(target, len(entries) - 1))
+        entries.insert(target, entries.pop(index))
+        for number, entry in enumerate(entries, start=1):
+            if entry.position != number:
+                self.wait_repo.update(entry, {"position": number})
+        self.session.flush()
+
+    def remove_waiting(self, group: TrainingGroup, entry_id: str, today: date) -> None:
+        """Take an entry out of the queue; the record that the athlete waited stays."""
+        self.perms.require(f"{GROUP}.update")
+        entry = self.wait_repo.get(entry_id)
+        if entry.group_id != group.id or entry.ended_on is not None:
+            raise NotFound(f"WaitlistEntry {entry_id}")
+        waitlist.end(entry, today, waitlist.REMOVED)
+        self.session.flush()
+        waitlist.renumber(self.session, self.ctx.club_id, group.id)
+        self.session.flush()
+
+    def waiting_of_athlete(self, athlete: Athlete) -> list[tuple[TrainingGroup, int]]:
+        """Groups (visible to the viewer) the athlete waits for, with the position."""
+        visible = {g.id: g for g in self.groups()}
+        stmt = self.wait_repo.query().where(
+            WaitlistEntry.athlete_id == athlete.id, WaitlistEntry.ended_on.is_(None)
+        )
+        found = []
+        for entry in self.wait_repo.list(stmt):
+            group = visible.get(entry.group_id)
+            position = (
+                waitlist.position_of(self.session, self.ctx.club_id, group.id, athlete.id)
+                if group is not None
+                else None
+            )
+            if group is not None and position is not None:
+                found.append((group, position))
+        return sorted(found, key=lambda row: row[0].name)
 
     # ---- slots --------------------------------------------------------------------------
 

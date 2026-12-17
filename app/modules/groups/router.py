@@ -25,6 +25,9 @@ from app.modules.groups.schemas import (
     ScheduleCellOut,
     SlotIn,
     SlotOut,
+    WaitlistEntryOut,
+    WaitlistIn,
+    WaitlistMoveIn,
 )
 from app.modules.groups.service import (
     COLORS,
@@ -41,7 +44,17 @@ from app.modules.groups.service import (
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["groups"])
 
-FIELDS = ("name", "member_club_id", "discipline_id", "coach_user_id", "color", "note")
+FIELDS = (
+    "name",
+    "member_club_id",
+    "discipline_id",
+    "coach_user_id",
+    "color",
+    "note",
+    "capacity",
+)
+# Refusals of "add to the group" that the page answers with the offer of the queue.
+PLACE_ERRORS = ("groups.error.full", "groups.error.not_enough_places")
 
 
 def _day(raw: str | None) -> date | None:
@@ -120,6 +133,7 @@ def groups_page(
         "groups/list.html",
         groups=groups,
         counts=svc.member_counts([g.id for g in groups]),
+        places=svc.places(groups),
         summary={g.id: slot_summary(s for s in slots if s.group_id == g.id) for g in groups},
         clubs={c.id: c for c in svc.clubs()},
         club_id=club_id,
@@ -188,8 +202,11 @@ def _group_page(
     group: TrainingGroup,
     errors: dict[str, str],
     slot: dict[str, Any],
+    picked: list[str] | None = None,
 ) -> Response:
     can_write = svc.can_write()
+    waiting = svc.waiting(group)
+    in_queue = {w.athlete.id for w in waiting}
     plans = PlanService(svc.session, svc.ctx, svc.perms)
     today = svc.ctx.today()
     return page.render(  # type: ignore[no-any-return]
@@ -206,7 +223,12 @@ def _group_page(
         coach=next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
         today=today,
         members=svc.members(group),
-        candidates=svc.candidates(group) if can_write else [],
+        # Whoever waits already is not offered again.
+        candidates=[a for a in svc.candidates(group) if a.id not in in_queue] if can_write else [],
+        places=svc.places([group])[group.id],
+        waiting=waiting,
+        picked=set(picked or ()),
+        is_admin=svc.ctx.actor.is_admin,
         slots=svc.slots([group], today),
         weekdays=WEEKDAYS,
         can_write=can_write,
@@ -252,18 +274,23 @@ async def group_update(
 
 @web.post("/schedule/groups/{group_id}/members")
 async def members_add(
-    group_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
+    group_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
     form = await request.form()
     back = f"/schedule/groups/{group.id}#members"
+    ids = [str(v) for v in form.getlist("athlete_id")]
     try:
-        svc.add_members(group, [str(v) for v in form.getlist("athlete_id")], ctx.today())
+        svc.add_members(group, ids, ctx.today(), over_limit=bool(form.get("over_limit")))
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
+        key = next(iter(exc.errors.values()))
+        if key in PLACE_ERRORS:
+            # No place: the page says so and keeps the choice for "add to the queue".
+            return _group_page(page, svc, group, {"athlete_ids": key}, {}, ids)
+        return redirect(back, flash=("error", key))
     db.commit()
     return redirect(back, flash=("success", "groups.flash.members_added"))
 
@@ -279,6 +306,57 @@ def member_remove(
     db.commit()
     return redirect(
         f"/schedule/groups/{group.id}#members", flash=("success", "groups.flash.member_removed")
+    )
+
+
+@web.post("/schedule/groups/{group_id}/waitlist")
+async def waitlist_add(
+    group_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    perms.require(f"{GROUP}.update")
+    svc = GroupService(db, ctx, perms)
+    group = svc.get(group_id)
+    form = await request.form()
+    back = f"/schedule/groups/{group.id}#waitlist"
+    ids = [str(v) for v in form.getlist("athlete_id")]
+    try:
+        svc.add_waiting(group, ids, str(form.get("waitlist_note") or ""), ctx.today())
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
+    db.commit()
+    return redirect(back, flash=("success", "groups.flash.waitlist_added"))
+
+
+@web.post("/schedule/groups/{group_id}/waitlist/{entry_id}/move")
+async def waitlist_move(
+    group_id: str, entry_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    perms.require(f"{GROUP}.update")
+    svc = GroupService(db, ctx, perms)
+    group = svc.get(group_id)
+    form = await request.form()
+    back = f"/schedule/groups/{group.id}#waitlist"
+    try:
+        svc.move_waiting(group, entry_id, direction=str(form.get("direction") or ""))
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
+    db.commit()
+    return redirect(back, flash=("success", "groups.flash.waitlist_moved"))
+
+
+@web.post("/schedule/groups/{group_id}/waitlist/{entry_id}/remove")
+def waitlist_remove(
+    group_id: str, entry_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    perms.require(f"{GROUP}.update")
+    svc = GroupService(db, ctx, perms)
+    group = svc.get(group_id)
+    svc.remove_waiting(group, entry_id, ctx.today())
+    db.commit()
+    return redirect(
+        f"/schedule/groups/{group.id}#waitlist", flash=("success", "groups.flash.waitlist_removed")
     )
 
 
@@ -319,7 +397,11 @@ def slot_remove(group_id: str, slot_id: str, db: DbSession, ctx: ClubCtx, perms:
 
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
-    return {"groups": group_service(session, ctx).of_athlete(athlete, ctx.today())}
+    svc = group_service(session, ctx)
+    return {
+        "groups": svc.of_athlete(athlete, ctx.today()),
+        "waiting": svc.waiting_of_athlete(athlete),
+    }
 
 
 def home_today(session: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
@@ -357,6 +439,7 @@ def _slot_out(s: TrainingSlot) -> SlotOut:
 
 def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
     counts = svc.member_counts([g.id for g in groups])
+    places = svc.places(groups)
     slots = svc.slots(groups, svc.ctx.today())
     return [
         GroupOut(
@@ -369,6 +452,11 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
             note=g.note,
             is_active=g.is_active,
             members=counts.get(g.id, 0),
+            capacity=g.capacity,
+            places_taken=places[g.id].taken,
+            places_free=places[g.id].free,
+            is_full=places[g.id].full,
+            waiting=places[g.id].waiting,
             slots=[_slot_out(s) for s in slots if s.group_id == g.id],
         )
         for g in groups
@@ -434,11 +522,15 @@ def api_members_add(
     group_id: str, body: MembersIn, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> list[MemberOut]:
     """Add active athletes of the group's member club; those already in it are skipped.
-    Answers with the members of the group."""
+    Answers with the members of the group. A group with a limit of places refuses more
+    athletes than it has free places (422, ``groups.error.full`` or
+    ``groups.error.not_enough_places``): put them in the queue with
+    ``POST /groups/{group_id}/waitlist``. ``over_limit: true`` adds them anyway; only an
+    administrator may send it (403 otherwise) and it is written to the audit log."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
-    svc.add_members(group, body.athlete_ids, ctx.today())
+    svc.add_members(group, body.athlete_ids, ctx.today(), over_limit=body.over_limit)
     db.commit()
     return _members_out(svc, group)
 
@@ -447,10 +539,77 @@ def api_members_add(
 def api_member_remove(
     group_id: str, athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
-    """The athlete leaves the group today (nothing is deleted; needs the write level)."""
+    """The athlete leaves the group today (nothing is deleted; needs the write level).
+    In a group with a limit the freed place goes to the first of the queue at once."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     svc.remove_member(svc.get(group_id), athlete_id, ctx.today())
+    db.commit()
+    return Response(status_code=204)
+
+
+def _waitlist_out(svc: GroupService, group: TrainingGroup) -> list[WaitlistEntryOut]:
+    return [
+        WaitlistEntryOut(
+            id=w.entry.id,
+            athlete_id=w.athlete.id,
+            athlete_name=w.athlete.full_name,
+            position=w.position,
+            added_on=w.entry.added_on,
+            note=w.entry.note,
+            added_by=w.entry.created_by,
+        )
+        for w in svc.waiting(group)
+    ]
+
+
+@api.get("/groups/{group_id}/waitlist", response_model=list[WaitlistEntryOut])
+def api_waitlist(
+    group_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> list[WaitlistEntryOut]:
+    """The queue of the group: who waits for a place, the first to move in first."""
+    perms.require(f"{GROUP}.read")
+    svc = GroupService(db, ctx, perms)
+    return _waitlist_out(svc, svc.get(group_id))
+
+
+@api.post("/groups/{group_id}/waitlist", response_model=list[WaitlistEntryOut], status_code=201)
+def api_waitlist_add(
+    group_id: str, body: WaitlistIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> list[WaitlistEntryOut]:
+    """Put active athletes of the group's member club at the end of the queue; those
+    already in it are skipped. Only a group with a limit and without free places has a
+    queue, and a member of the group never waits for it. Answers with the queue."""
+    perms.require(f"{GROUP}.update")
+    svc = GroupService(db, ctx, perms)
+    group = svc.get(group_id)
+    svc.add_waiting(group, body.athlete_ids, body.note, ctx.today())
+    db.commit()
+    return _waitlist_out(svc, group)
+
+
+@api.post("/groups/{group_id}/waitlist/{entry_id}/move", response_model=list[WaitlistEntryOut])
+def api_waitlist_move(
+    group_id: str, entry_id: str, body: WaitlistMoveIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> list[WaitlistEntryOut]:
+    """Move an entry to ``position`` (1 is the first; past the end means the last), or
+    one step ``direction``. Answers with the queue."""
+    perms.require(f"{GROUP}.update")
+    svc = GroupService(db, ctx, perms)
+    group = svc.get(group_id)
+    svc.move_waiting(group, entry_id, position=body.position, direction=body.direction or "")
+    db.commit()
+    return _waitlist_out(svc, group)
+
+
+@api.delete("/groups/{group_id}/waitlist/{entry_id}", status_code=204)
+def api_waitlist_remove(
+    group_id: str, entry_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """Take an entry out of the queue (needs the write level)."""
+    perms.require(f"{GROUP}.update")
+    svc = GroupService(db, ctx, perms)
+    svc.remove_waiting(svc.get(group_id), entry_id, ctx.today())
     db.commit()
     return Response(status_code=204)
 
