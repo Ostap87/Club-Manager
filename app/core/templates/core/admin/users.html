@@ -46,7 +46,7 @@
         {% elif not u.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}
         <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
       </summary>
-      <div class="border-t border-black/5 px-4 pb-4 pt-3 dark:border-white/8">
+      <div class="border-t border-line-soft/72 px-4 pb-4 pt-3">
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
           <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.username") }}</dt>
           <dd class="break-all font-mono text-xs leading-5">{{ u.username }}</dd>

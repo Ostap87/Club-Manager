@@ -17,7 +17,7 @@
     {% endif %}
     <div class="manual mt-6">{{ shown.html|safe }}</div>
 
-    <div class="mt-10 flex flex-wrap justify-between gap-3 border-t border-black/5 pt-5 dark:border-white/8" data-no-print>
+    <div class="mt-10 flex flex-wrap justify-between gap-3 border-t border-line-soft/72 pt-5" data-no-print>
       {% if previous %}
       <a class="btn btn-ghost max-w-full" href="{{ previous.href }}" rel="prev">{{ icon("chevron-left", "size-4") }}<span class="truncate">{{ previous.title }}</span></a>
       {% else %}<span></span>{% endif %}
@@ -31,7 +31,7 @@
     {% if shown.headings|length > 1 %}
     <nav class="max-xl:hidden" aria-labelledby="on-page-h">
       <h2 id="on-page-h" class="section-title mb-2">{{ _("manual.on_this_page") }}</h2>
-      <ul class="space-y-1 border-l border-black/8 text-sm dark:border-white/10">
+      <ul class="space-y-1 border-l border-line-soft text-sm">
         {% for h in shown.headings %}
         <li><a class="block py-0.5 pl-3 text-ink-600 hover:text-accent-700 dark:text-ink-400 dark:hover:text-accent-300" href="#{{ h.anchor }}">{{ h.text }}</a></li>
         {% endfor %}

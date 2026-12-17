@@ -173,6 +173,15 @@ trash files and `app/modules/mail/**`), D3 group places and the waiting list (N2
 do not touch those files: S2.F and S2.X leave attendance, groups and mail for later, and
 S2.S0 (it moves the trash page into the settings) starts after D2.
 
+Group E (another AI, started 17.12.2026): E1 monthly summary (N3, `feat/monthly-summary`,
+new module `summary`, reads other modules without editing them), E2 medical details and
+notes out of the change log (Q13 brought forward, `feat/audit-private`, owns
+`app/core/audit/**`, the audit functions of `app/core/admin/`, `dashboard/widgets.py`
+`recent_changes`, the `AuditLog` lines of `athletes/profile_routes.py`, one
+`__audit_private__` line in the medical, restriction, athlete, weight and insurance models,
+and migration `core_0011_audit_private`). The coordinator does not touch those files until
+they merge; the irreversible E2 migration gets a separate review before merging.
+
 Planned (placed in the stages below):
 
 | Id | Feature | Stage |
@@ -254,7 +263,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.W | Wording pass (audit section 7, W-1…W-24): one word per thing in menus, headings and messages. **The owner approved all 24 replacements as proposed (16.12)**. S2.W does the texts (locale catalogs, page titles, plural forms W-19, decimal comma W-20, field labels and dates in the audit details W-21); W-14 («Допомога» in the top bar) goes with S2.A, W-15 (the confirm button names its action) with S2.T2, the button style of W-17 with S2.X. The manual and its pictures follow in S2.E | done | #103, merged 16.12 as `d100351` | targeted suites locally; CI green after a flaky test was fixed (a ULID in a link contained «17») | reviewer: accept after seven fixes, all done | right after S2.0 merges (S2.0 touches the shared catalog); before S2.A and S2.D, in parallel with S2.T1, S2.T2, S2.C |
 | S2.STY-spec | Specification of the four interface styles (`design/ui-styles.md`, decided by the owner 16.12): final names of the semantic tokens, place of the staff choice, swatches, the `business` band per page type | done | `design/ui-styles-spec.md` | | coordinator: accepted, decisions in its section 9 (question Q14) | — |
 | S2.STY0b | Styles, stage 0 in the module templates: raw white / black classes and hex colours onto tokens, no visible change; in groups of modules | planned | | | | after S2.T1 (with S2.STY0a), before S2.AP0, S2.F, S2.X |
-| S2.STY0c | Styles, stage 0 in the core templates (layout, home, sign-in, setup, admin) and the strict raw-colour check | planned | | | | after S2.A, S2.C, S2.D |
+| S2.STY0c | Styles, stage 0 in the core templates (layout, home, sign-in, setup, admin) and the strict raw-colour check | review | `style/tokens-core` | pixel difference at most 2/255 in light and dark; unit, API and e2e green locally | QA: pass after two fixes; reviewer: no high or medium findings, regex widened | merge; `core/admin/trash.html` after D2 |
 | S2.STY1 | Styles, stage 1: club option «Стиль інтерфейсу», personal choice of staff, the cabinet always in the club's style, `data-style` on the first paint, `classic` only | planned | | | | after S2.STY0c and S2.A |
 | S2.STY2a | Style «Мінімал» (light and dark; dark primary button `#0066CC`, see `ui-styles.md` decision 8) | planned | | | | after S2.STY1 |
 | S2.STY2b | Style «Діловий» (light and dark, the band at the top) | planned | | | | after S2.STY1 |
