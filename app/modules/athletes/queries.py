@@ -42,6 +42,9 @@ class AthleteFilter:
     consent_missing: bool = False
     deleted: bool = False  # admin: show the recycle bin instead
     sort: str = "name"
+    # Filters of other modules (``ReportFilter.list_filter``), in the report builder's
+    # format: key -> list of values (multi), [min, max] (range) or one value.
+    extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_params(cls, params: Mapping[str, Sequence[str]]) -> AthleteFilter:
@@ -68,20 +71,33 @@ class AthleteFilter:
         )
 
     @property
-    def active_count(self) -> int:
+    def primary_count(self) -> int:
+        """Active filters of the row that is always shown on a wide screen."""
+        return bool(self.disciplines) + bool(self.statuses)
+
+    @property
+    def panel_count(self) -> int:
+        """Active filters of the folded panel (one per filter, whatever its values)."""
         return sum(
             bool(x)
             for x in (
-                self.clubs,
-                self.disciplines,
                 self.attire,
                 self.age_groups,
                 self.minor,
-                self.statuses,
                 self.weight_min is not None or self.weight_max is not None,
                 self.consent_missing,
             )
-        )
+        ) + sum(1 for v in self.extra.values() if v not in (None, "", []))
+
+    @property
+    def active_count(self) -> int:
+        """Every active filter; the club and the search are not counted."""
+        return self.primary_count + self.panel_count
+
+    @property
+    def narrowed(self) -> bool:
+        """Something limits the list: a filter, the search or a club."""
+        return bool(self.active_count or self.q or self.clubs)
 
     def to_params(self, **override: Any) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
@@ -101,12 +117,49 @@ class AthleteFilter:
             out.append(("wmax", str(self.weight_max)))
         if self.consent_missing:
             out.append(("consent", "missing"))
+        out += extra_params(self.extra)
         if self.deleted:
             out.append(("deleted", "1"))
         sort = override.get("sort", self.sort)
         if sort != "name":
             out.append(("sort", sort))
         return out
+
+
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else str(v)
+
+
+def extra_params(extra: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Module filters as address parameters, in the report builder's format: ``f.<key>``
+    repeated for several values, ``f.<key>.min`` / ``.max`` for a range."""
+    out: list[tuple[str, str]] = []
+    for key, value in extra.items():
+        if (
+            isinstance(value, list)
+            and len(value) == 2
+            and any(isinstance(x, int | float) for x in value)
+        ):
+            if value[0] is not None:
+                out.append((f"f.{key}.min", _fmt(value[0])))
+            if value[1] is not None:
+                out.append((f"f.{key}.max", _fmt(value[1])))
+        elif isinstance(value, list):
+            out += [(f"f.{key}", str(v)) for v in value]
+        elif value not in (None, ""):
+            out.append((f"f.{key}", str(value)))
+    return out
+
+
+def drop_unreadable(f: AthleteFilter, *, weight: bool, documents: bool) -> AthleteFilter:
+    """A filter on data the viewer may not read filters nothing (and shows no chip)."""
+    if not weight:
+        f.weight_min = f.weight_max = None
+        if f.sort in ("weight", "-weight"):
+            f.sort = "name"
+    if not documents:
+        f.consent_missing = False
+    return f
 
 
 # ---- interface elements the administrator can hide (Settings -> Interface) -----
@@ -275,14 +328,18 @@ def apply_filter(
     groups: Sequence[AgeGroup] = AGE_GROUPS,
     *,
     contacts: bool = False,
+    discipline_ids: Sequence[str] | None = None,
 ) -> Select[Any]:
-    """``contacts``: the viewer may read contacts, so ``q`` matches phones and e-mails."""
+    """``contacts``: the viewer may read contacts, so ``q`` matches phones and e-mails.
+    ``discipline_ids``: the chosen disciplines with their families already expanded
+    (``disciplines.expand_ids``); without it the chosen ids are used as they are."""
     if f.q:
         stmt = stmt.where(search(f.q, contacts=contacts))
     if f.clubs:
         stmt = stmt.where(in_clubs(f.clubs))
     if f.disciplines:
-        stmt = stmt.where(has_disciplines(f.disciplines))
+        ids = f.disciplines if discipline_ids is None else discipline_ids
+        stmt = stmt.where(has_disciplines(ids))
     if f.attire:
         stmt = stmt.where(has_attire(f.attire))
     if f.age_groups:

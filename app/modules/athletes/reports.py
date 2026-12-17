@@ -12,6 +12,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, RunContext
 from app.modules.athletes import queries
+from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_group, age_on, format_phone, is_minor
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire
 from app.modules.athletes.service import (
@@ -152,7 +153,7 @@ FILTERS = [
         "athletes.field.disciplines",
         "multi",
         CORE,
-        lambda s, v, rc: s.where(queries.has_disciplines(v)),
+        lambda s, v, rc: s.where(queries.has_disciplines(expand_ids(rc.session, rc.ctx, v))),
         _discipline_options,
         G_TRAINING,
         order=10,
@@ -444,4 +445,5 @@ def report_filters(f: queries.AthleteFilter) -> dict[str, Any]:
         ]
     if f.consent_missing:
         out["consent"] = "missing"
+    out.update(f.extra)  # module filters (``list_filter``) keep their own keys
     return out

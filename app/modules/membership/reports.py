@@ -115,6 +115,7 @@ EXTENSION = DatasetExtension(
             _options,
             GROUP,
             order=300,
+            list_filter=True,
         )
     ],
     columns=[

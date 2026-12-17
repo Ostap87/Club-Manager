@@ -265,6 +265,35 @@ def csv_clear(db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     return redirect("/athletes/csv", flash=("success", "athletes.csv.flash.cleared"))
 
 
+SELECT_MAX = 100  # ids per request: a page of the list holds 24
+
+
+@web.post("/athletes/csv/select")
+async def csv_select(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """The checkboxes of the athlete list: ``a`` repeated, ``on=1`` adds, without it
+    removes. Answers with the header link of the selection and its count (out of band)."""
+    form = await request.form()
+    ids = list(dict.fromkeys(str(a) for a in form.getlist("a") if a))[:SELECT_MAX]
+    on = form.get("on") == "1"
+    basket = Basket(db, ctx, perms)
+    try:
+        for athlete_id in ids:
+            if on:
+                basket.add(athlete_id)
+            else:
+                basket.remove(athlete_id)
+    except ValidationFailed as e:
+        db.rollback()
+        response = page.render(
+            "athletes/_basket_button.html", status_code=422, basket_count=basket.count(), oob=True
+        )
+        return page.toast(response, e.errors["form"], level="error")
+    db.commit()
+    return page.render("athletes/_basket_button.html", basket_count=basket.count(), oob=True)
+
+
 @web.post("/athletes/{athlete_id}/csv-selection")
 async def csv_add(
     athlete_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
