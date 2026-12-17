@@ -31,5 +31,5 @@
 {%- endmacro %}
 {% macro app_mark(size="md") -%}
 {%- set box = {"xs": "size-4 rounded", "sm": "size-8 rounded-xl", "md": "size-10 rounded-2xl", "lg": "size-14 rounded-[1.1rem] shadow-[var(--shadow-glow)]"} -%}
-<span class="bg-brand grid {{ box.get(size, box.md) }} shrink-0 place-items-center text-white" data-app-mark aria-hidden="true">{{ _app_glyph("size-full") }}</span>
+<span class="bg-brand grid {{ box.get(size, box.md) }} shrink-0 place-items-center text-on-primary" data-app-mark aria-hidden="true">{{ _app_glyph("size-full") }}</span>
 {%- endmacro %}
