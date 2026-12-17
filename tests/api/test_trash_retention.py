@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import trash
+from app.core import clock, timezones, trash
 from app.core.audit.service import bind_actor
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
@@ -526,3 +526,149 @@ def test_the_job_is_declared_for_the_scheduler() -> None:
     (job,) = trash.JOBS
     assert job.id == "core.trash_retention"
     assert job.cron == {"hour": 4, "minute": 10}
+
+
+# ---- checks added by the independent review -----------------------------------------------
+
+
+def _at_club_time(day: date, hour: int, minute: int) -> datetime:
+    """A moment of the club's own day, as it is stored (UTC)."""
+    zone = timezones.installation_zone()
+    return datetime.combine(day, time(hour, minute), tzinfo=zone).astimezone(UTC)
+
+
+def _set_deleted_at(db: Session, athlete_id: str, moment: datetime) -> None:
+    db.expire_all()
+    row = db.get(Athlete, athlete_id)
+    assert row is not None
+    row.deleted_at = moment
+    db.commit()
+
+
+def test_the_day_a_record_goes_is_the_clubs_day_not_the_utc_day(
+    admin_client: TestClient, db: Session, settings: Settings, seed: Seed
+) -> None:
+    """The club is east of Greenwich, so half past midnight in the club is still the day
+    before in UTC. A record deleted then, 89 days ago by the club's calendar, is 90 days
+    old by the UTC calendar: it must stay, and the one deleted the evening before goes."""
+    due_day = club_day() - timedelta(days=90)
+    due = _deleted_athlete(admin_client, db, "Вчасний", 1)
+    _set_deleted_at(db, due, _at_club_time(due_day, 23, 30))
+    later = _deleted_athlete(admin_client, db, "Завтрашній", 1)
+    _set_deleted_at(db, later, _at_club_time(due_day + timedelta(days=1), 0, 30))
+
+    items = _items(admin_client)
+    assert items[due]["days_left"] == 0 and items[due]["purge_on"] == club_day().isoformat()
+    assert items[later]["days_left"] == 1
+    page = admin_client.get("/admin/trash").text
+    assert "буде видалено назавжди найближчим часом" in page
+
+    # What the page promises is what the job does: "today" goes, "in 1 day" stays.
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+    assert not _exists(db, due) and _exists(db, later)
+
+
+def test_a_purge_that_fails_keeps_the_scans_of_the_record(
+    admin_client: TestClient, db: Session, settings: Settings, seed: Seed
+) -> None:
+    """The module's purge asked for the files to be removed and then failed: the record
+    comes back whole, so its files must still be on the disk after the commit."""
+    athlete_id, keys = _with_documents(admin_client)
+    assert admin_client.delete(f"/api/v1/athletes/{athlete_id}").status_code == 204
+    _backdate(db, athlete_id, 100)
+    fine = _deleted_athlete(admin_client, db, "Справний", 100)
+    spec = registry.get("athletes")
+    assert spec is not None
+    kinds = spec.extensions[TRASH_EXTENSION_POINT]
+    index = next(i for i, k in enumerate(kinds) if k.key == "athlete")
+
+    def purge(session: Session, ctx: ClubContext, a: Athlete) -> None:
+        _purge_athlete(session, ctx, a)
+        session.flush()
+        if a.id == athlete_id:
+            raise RuntimeError("after the files were asked to go")
+
+    kinds[index] = replace(kinds[index], purge=purge)
+    report = _job(db, settings)[seed.club.id]
+    assert report.counts == {"athlete": 1} and report.failed == 1
+    assert _exists(db, athlete_id) and not _exists(db, fine)
+    assert _rows(db, athlete_id) == (2, 1)
+    storage = current_storage()
+    assert [storage.exists(k) for k in keys] == [True, True, True]
+
+
+def test_the_notice_of_the_next_day_is_about_the_next_records_only(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once a day, not once for ever: tomorrow's notice counts tomorrow's records, and
+    the record of today's notice is not announced again."""
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    first = _deleted_athlete(admin_client, db, "Сьогоднішній", 83)
+    _deleted_athlete(admin_client, db, "Завтрашній", 82)
+    _deleted_athlete(admin_client, db, "Післязавтрашній", 82)
+
+    _job(db, settings)
+    assert [e.count for e in events] == [1]
+
+    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=1))
+    _job(db, settings)
+    _job(db, settings)
+    assert [e.count for e in events] == [1, 2]
+    assert events[1].purge_on == club_day() + timedelta(days=8)
+    assert len(_audit(db, action="notice", entity_type="trash")) == 2
+    assert _exists(db, first)
+
+    # Seven days after its notice the first record goes, and not a day earlier.
+    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=6))
+    _job(db, settings)
+    assert _exists(db, first)
+    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=7))
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+    assert not _exists(db, first)
+
+
+def test_the_page_is_closed_to_a_visitor_and_a_second_click_does_no_harm(
+    admin_client: TestClient, client: TestClient, db: Session
+) -> None:
+    one = _deleted_athlete(admin_client, db, "Перший", 5)
+    two = _deleted_athlete(admin_client, db, "Другий", 5)
+
+    # Nobody without a session: neither the page nor its buttons.
+    for method, path in (
+        ("GET", "/admin/trash"),
+        ("POST", f"/admin/trash/athlete/{one}/purge"),
+        ("POST", "/admin/trash/purge-all"),
+    ):
+        r = client.request(method, path, follow_redirects=False)
+        assert r.status_code in (303, 401, 403), f"{method} {path}: {r.status_code}"
+        if r.status_code == 303:
+            assert r.headers["location"].startswith("/login")
+    assert _exists(db, one) and _exists(db, two)
+
+    # The same button twice: the second click finds nothing and removes nothing else.
+    url = f"/admin/trash/athlete/{one}/purge"
+    assert admin_client.post(url, follow_redirects=False).status_code == 303
+    assert admin_client.post(url, follow_redirects=False).status_code == 404
+    assert not _exists(db, one) and _exists(db, two)
+    assert len(_audit(db, action="purge", entity_type="athlete")) == 1
+
+    # «Очистити все» twice: one summary entry, and the page says it is done both times.
+    for _ in range(2):
+        r = admin_client.post("/admin/trash/purge-all", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/admin/trash"
+    assert not _exists(db, two)
+    assert len(_audit(db, action="purge", entity_type="trash")) == 1
+
+
+def test_a_record_restored_in_time_is_not_removed(
+    admin_client: TestClient, db: Session, settings: Settings
+) -> None:
+    athlete_id = _deleted_athlete(admin_client, db, "Повернений", 200)
+    assert admin_client.post(f"{TRASH}/athlete/{athlete_id}/restore").status_code == 204
+    _job(db, settings)
+    assert _exists(db, athlete_id)

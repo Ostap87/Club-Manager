@@ -269,3 +269,80 @@ def test_sent_copies_go_and_waiting_letters_stay_and_other_clubs_are_left(
 def test_the_job_is_scheduled_daily() -> None:
     job = next(j for j in JOBS if j.id == "mail.retention")
     assert job.cron == {"hour": 3, "minute": 50}
+
+
+# ---- checks added by the independent review -----------------------------------------------
+
+
+def _old_letters(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> tuple[dict, dict[str, str]]:
+    """A mailbox with two letters of 91 days ago that were synced while the club kept a
+    year of mail; the club is back to 90 days. Returns the mailbox and the letters' ids."""
+    server.add("INBOX", inbox_raw(1, days_ago=91))
+    server.add("INBOX", inbox_raw(2, days_ago=91))
+    assert _set(admin_client, "mail.retention_days", 365) == 200
+    mb = connect(admin_client)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    ids = {m["subject"]: m["id"] for m in messages(admin_client, mb["id"])}
+    assert sorted(ids) == ["Лист 1", "Лист 2"]
+    assert admin_client.delete(f"{OPTIONS}/mail.retention_days").status_code == 204
+    return mb, ids
+
+
+def _kept(db: Session, ids: dict[str, str]) -> list[str]:
+    db.expire_all()
+    return sorted(s for s, id_ in ids.items() if db.get(MailMessage, id_) is not None)
+
+
+def test_a_letter_with_a_change_not_yet_on_the_server_waits(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb, ids = _old_letters(admin_client, db, settings, server, jobs)
+    club_id = _club_of(db, mb["id"])
+    waiting = db.get(MailMessage, ids["Лист 2"])
+    assert waiting is not None
+    waiting.pending = {"seen": True}
+    db.commit()
+
+    assert _run(db) == {club_id: 1}
+    assert _kept(db, ids) == ["Лист 2"]
+
+    # Once the change is written to the server the letter goes with the next run.
+    waiting = db.get(MailMessage, ids["Лист 2"])
+    assert waiting is not None
+    waiting.pending = None
+    db.commit()
+    assert _run(db) == {club_id: 1}
+    assert _kept(db, ids) == []
+    assert sorted(server.folders["INBOX"].messages) == [1, 2]
+
+
+def test_nothing_is_removed_while_the_module_is_switched_off(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb, ids = _old_letters(admin_client, db, settings, server, jobs)
+    club_id = _club_of(db, mb["id"])
+    switch = {"module": "mail", "role": "*", "enabled": False}
+    assert admin_client.put("/api/v1/admin/modules", json=switch).status_code == 204
+    assert _run(db) == {club_id: 0}
+    assert _kept(db, ids) == ["Лист 1", "Лист 2"]
+
+    switch["enabled"] = True
+    assert admin_client.put("/api/v1/admin/modules", json=switch).status_code == 204
+    assert _run(db) == {club_id: 2}
+    assert _kept(db, ids) == []
+
+
+def test_a_coach_cannot_switch_the_mail_retention_off_or_stretch_it(
+    admin_client: TestClient, coach_client: TestClient, client: TestClient
+) -> None:
+    for who in (coach_client, client):
+        for key, value in (("mail.retention", False), ("mail.retention_days", 365)):
+            r = who.put(OPTIONS, json={"key": key, "value": value})
+            assert r.status_code in (401, 403), f"{key}: {r.status_code}"
+        assert who.delete(f"{OPTIONS}/mail.retention").status_code in (401, 403)
+    options = {o["key"]: o["value"] for o in admin_client.get(OPTIONS).json()}
+    assert (options["mail.retention"], options["mail.retention_days"]) == (True, 90)
