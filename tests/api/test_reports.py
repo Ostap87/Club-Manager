@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -47,6 +48,20 @@ def test_admin_builder_filters_and_exports(admin_client: TestClient, db: Session
         select(AuditLog).where(AuditLog.action == "export", AuditLog.entity_type == "report")
     ).all()
     assert len(exports) == 1
+
+
+def test_empty_states_and_reset(admin_client: TestClient) -> None:
+    html = admin_client.get("/reports", params={"ds": "athletes"}).text
+    assert "data-templates-empty" in html
+    assert 'data-empty="none"' in html and "data-empty-reset" not in html
+    assert "data-filters-reset" not in html
+    html = admin_client.get("/reports", params={"ds": "athletes", "f.minor": "yes"}).text
+    assert 'data-empty="filtered"' in html and "data-empty-reset" in html
+    assert "Скинути фільтри" in html and "data-filters-reset" in html
+    _add(admin_client, "Дитина", 10)
+    html = admin_client.get("/reports", params={"ds": "athletes"}).text
+    assert re.search(r'<div [^>]*role="region"[^>]*data-report-table', html)
+    assert "data-empty=" not in html
 
 
 def test_coach_read_level_can_view_but_not_export_or_save(

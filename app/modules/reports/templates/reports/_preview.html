@@ -9,21 +9,22 @@
 {% endif %}
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-  <p class="text-sm text-ink-600 dark:text-ink-300">
+  <p class="text-sm text-fg-soft">
     {{ ngettext("reports.found", result.total) }}
-    {% if active_filters %}<span class="text-ink-400">· {{ ngettext("reports.filters_active", active_filters) }}</span>{% endif %}
+    {% if active_filters %}<span class="text-muted">· {{ ngettext("reports.filters_active", active_filters) }}</span>{% endif %}
   </p>
   {% if result.truncated %}<span class="badge badge-warning">{{ icon("alert") }}{{ _("reports.truncated") }}</span>{% endif %}
 </div>
 
 {% if not result.total %}
-<div class="card grid place-items-center gap-2 py-14 text-center">
-  <span class="grid size-12 place-items-center rounded-2xl bg-accent-50 text-accent-600 dark:bg-accent-500/15 dark:text-accent-300">{{ icon("search", "size-6") }}</span>
-  <p class="font-medium">{{ _("reports.empty.title") }}</p>
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("reports.empty.hint") }}</p>
+<div class="card empty-state" data-empty="{{ 'filtered' if active_filters else 'none' }}">
+  {{ icon("search") }}
+  <p class="font-medium text-fg">{{ _("reports.empty.title") }}</p>
+  <p>{{ _("reports.empty.hint") }}</p>
+  {% if active_filters %}<a href="/reports?ds={{ ds.key }}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("reports.reset_filters") }}</a>{% endif %}
 </div>
 {% else %}
-<div class="card overflow-x-auto p-0">
+<div class="card table-scroll p-0" tabindex="0" role="region" aria-label="{{ _(ds.spec.label_key) }}" data-report-table>
   <table class="table">
     <thead>
       <tr>
@@ -31,7 +32,7 @@
         {% set active = state.sort == c.key %}
         <th scope="col" class="{{ 'text-right' if c.kind == 'number' else '' }}"{% if active %} aria-sort="{{ 'descending' if state.desc else 'ascending' }}"{% endif %}>
           <a href="{{ sort_url(c.key) }}" hx-get="{{ sort_url(c.key) }}" hx-target="#report-results" hx-push-url="true"
-             class="group inline-flex items-center gap-1 whitespace-nowrap hover:text-ink-900 dark:hover:text-white{% if active %} text-accent-700 dark:text-accent-300{% endif %}">
+             class="th-sort group whitespace-nowrap{% if active %} text-link{% endif %}">
             {{ _(c.label_key) }}
             {% if active %}<span aria-hidden="true">{{ "↓" if state.desc else "↑" }}</span>{% else %}<span class="opacity-0 group-hover:opacity-40" aria-hidden="true">↕</span>{% endif %}
           </a>
@@ -45,8 +46,8 @@
         {% for cell in row %}
         {% set kind = result.columns[loop.index0].kind %}
         <td class="{{ 'text-right tabular-nums whitespace-nowrap' if cell.kind == 'number' else '' }}{{ ' whitespace-nowrap' if kind == 'date' else '' }}">
-          {% if cell.kind == "empty" %}<span class="text-ink-300 dark:text-ink-600">—</span>
-          {% elif cell.kind == "link" %}<a class="font-medium text-ink-900 hover:text-accent-700 dark:text-white dark:hover:text-accent-300" href="{{ cell.href }}">{{ cell.label }}</a>
+          {% if cell.kind == "empty" %}<span class="text-fg-faint">—</span>
+          {% elif cell.kind == "link" %}<a class="font-medium text-fg hover:text-link" href="{{ cell.href }}">{{ cell.label }}</a>
           {% elif cell.kind == "chips" %}<div class="flex flex-wrap gap-1">{% for c in cell.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div>
           {% elif cell.kind == "bool" %}<span class="badge {{ 'badge-success' if cell.value else 'badge-muted' }}">{{ cell.label }}</span>
           {% else %}{{ cell.label }}{% endif %}
@@ -60,7 +61,7 @@
 {% if result.pages > 1 %}
 <nav class="mt-5 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
 {% if result.page > 1 %}<a class="btn btn-ghost btn-sm" href="{{ page_url(result.page - 1) }}" hx-get="{{ page_url(result.page - 1) }}" hx-target="#report-results" hx-push-url="true">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
-<span class="text-sm text-ink-500">{{ _("common.page_of", page=result.page, pages=result.pages) }}</span>
+<span class="text-sm text-muted">{{ _("common.page_of", page=result.page, pages=result.pages) }}</span>
 {% if result.page < result.pages %}<a class="btn btn-ghost btn-sm" href="{{ page_url(result.page + 1) }}" hx-get="{{ page_url(result.page + 1) }}" hx-target="#report-results" hx-push-url="true">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
