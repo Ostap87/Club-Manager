@@ -89,6 +89,13 @@
   --color-chrome-fg: var(--color-ink-900);
   --color-chrome-fg-muted: var(--color-ink-600);
   --color-chrome-active-fg: var(--color-accent-700);
+  /* Inside the side menu these stand in for icon, tint, line-soft and focus (".sidebar"),
+     so that a style can make the menu dark on a light page. */
+  --color-chrome-icon: var(--color-icon);
+  --color-chrome-hover: var(--color-tint);
+  --color-chrome-line-soft: var(--color-line-soft);
+  --color-chrome-focus: var(--color-focus);
+  --color-chrome-active-icon: var(--color-accent-600);
   --color-bar: rgb(255 255 255 / 0.95);
   --color-field: rgb(255 255 255 / 0.9);
   --color-field-hover: #fff;
@@ -223,6 +230,7 @@
     --color-chrome-fg: var(--color-ink-100);
     --color-chrome-fg-muted: var(--color-ink-400);
     --color-chrome-active-fg: var(--color-accent-200);
+    --color-chrome-active-icon: var(--color-accent-300);
     --color-bar: color-mix(in oklab, var(--color-surface-900) 95%, transparent);
     --color-field: rgb(255 255 255 / 0.05);
     --color-field-hover: rgb(255 255 255 / 0.1);
@@ -717,6 +725,14 @@
       lg:inset-y-3 lg:left-3 lg:translate-x-0 lg:rounded-[var(--radius-dialog)] lg:border;
     -webkit-backdrop-filter: var(--backdrop-bar);
     backdrop-filter: var(--backdrop-bar);
+    /* The menu has its own text, icon, hover, divider and focus colours (dark in
+       «Контрастний» on a light page); in classic they equal the page ones. */
+    color: var(--color-chrome-fg);
+    --color-fg: var(--color-chrome-fg);
+    --color-icon: var(--color-chrome-icon);
+    --color-tint: var(--color-chrome-hover);
+    --color-line-soft: var(--color-chrome-line-soft);
+    --color-focus: var(--color-chrome-focus);
   }
   .nav-link {
     @apply relative flex items-center gap-3 px-3 py-2 text-sm font-medium text-chrome-fg-muted transition-all
@@ -734,7 +750,7 @@
   .nav-link-active::before {
     @apply absolute top-2 bottom-2 -left-3 w-1 rounded-r-full bg-brand content-[''];
   }
-  .nav-link-active svg { @apply text-accent-600 dark:text-accent-300; }
+  .nav-link-active svg { @apply text-chrome-active-icon; }
   /* Menu groups: <details> with the entries inside; the chevron turns when open. */
   .nav-group > summary { @apply cursor-pointer list-none select-none; }
   .nav-group > summary::-webkit-details-marker { display: none; }
@@ -973,6 +989,9 @@
 @import "./athletes-list.css";
 @import "./profile.css";
 @import "./behaviour.css";
+/* The three selectable styles (ui-styles.md): token overrides in the base layer, last so
+   that they come after the classic light and ".dark" values. */
+@import "./styles.css";
 
 @media print {
   .sidebar, header, .skip-link, [data-no-print] { display: none !important; }
