@@ -40,8 +40,8 @@ module = ModuleSpec(
             paths=("/api/v1/coach-assignments",),
             group="club",
         ),
-        # place="user": its home is the user menu of the top bar (it stays in the sidebar
-        # until that menu exists, see build_nav).
+        # place="user": it is shown in the user menu of the top bar, not in the sidebar
+        # (build_nav skips it; app/core/usermenu.py lists it).
         NavItem(
             "nav.me",
             "/me",

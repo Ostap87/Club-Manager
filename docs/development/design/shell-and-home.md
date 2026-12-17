@@ -637,13 +637,11 @@ Plural keys follow `.one / .few / .many`. Every text was checked by hand against
 | `help.title` | Допомога на цій сторінці |
 | `help.here` | Огляд цієї сторінки: |
 | `help.none_here` | Для цієї сторінки огляду немає. |
-| `help.flash.auto_off` | Огляди більше не запускатимуться самі. Їх завжди можна відкрити кнопкою «?». |
-| `help.flash.auto_on` | Огляд запускатиметься на сторінках, які ви відкриваєте вперше. |
 | `help.flash.reset` | Огляди знову запускатимуться на кожній сторінці. |
 | `pwa.install.prompt` | Додайте значок програми на головний екран — і клуб відкриватиметься одним дотиком, на весь екран. |
 | `pwa.install.ios` | Торкніться «Поділитися» внизу браузера, а потім «На початковий екран». Значок програми з'явиться поруч з іншими програмами. |
 
-Removed: `help.auto_off`, `help.auto_on`, `help.reset`, `auth.email.title`.
+Removed: `help.auto_off`, `help.auto_on`, `help.reset`, `auth.email.title`, and (with the `POST /tours/auto` route) `help.flash.auto_off`, `help.flash.auto_on`.
 
 **Modules**
 

@@ -157,9 +157,10 @@ deleted. A "Перші кроки" checklist on the dashboard then leads to addi
 disciplines and athletes. The CLI path still works for scripted installs:
 `python -m app.cli create-admin` (asks for the club name on first run).
 
-Administration lives behind the **gear in the top right corner** ("Налаштування"), shown
-to administrators only; this guide calls it *Settings*. Each user's password and
-two-factor sign-in are under "Пароль і безпека" in the sidebar and on the profile page.
+Administration lives in the **user menu in the top right corner** (the avatar and name):
+"Налаштування клубу", shown to administrators only; this guide calls it *Settings*. The
+same menu has everyone's own "Мої налаштування" (theme, hints, tours) with the tab
+"Пароль і безпека" for the password and two-factor sign-in.
 
 ### Giving access to a coach
 
@@ -184,8 +185,8 @@ next to an entry pins it to the top of the menu.
 
 "Пошук спортсмена" in the top bar (or Ctrl+K) finds an athlete from any page.
 
-The home page ("Сьогодні") opens with who is signed in (the photo and coach card of the
-profile), shortcuts for what the user may do (mark attendance, add an athlete, a new
+The home page ("Сьогодні") opens with shortcuts for what the user may do (mark attendance,
+add an athlete, a new
 membership) and what matters today: the trainings on the schedule, trainings recorded,
 injuries and restrictions, birthdays, tournaments within a week, athletes above their weight class. Everything
 follows the user's permissions and member clubs. Below are a handful of blocks;
@@ -195,9 +196,10 @@ The first time a user opens the home page, the athletes, the tournaments, attend
 the schedule or (an administrator) the users page, a short tour points at what is where:
 a ring around the element and a card with a few sentences, "Далі" / "Назад", and
 "Пропустити" or Esc at any step. Each role gets the steps for what it has on the page. A
-tour starts by itself once; the "?" button in the top bar starts the tours of the
-current page again, leads to the welcome tour, switches the automatic start off for the
-user ("Не показувати підказки автоматично") or shows everything again.
+tour starts by itself once; the "?" button in the top bar ("Допомога на цій сторінці")
+starts the tours of the current page again and leads to the welcome tour and to the
+page's chapter of the manual. "Мої налаштування" switch the automatic start off for the
+user ("Запускати огляд сторінки під час першого відвідування") or show every tour again.
 `SCM_TOURS_AUTO=false` switches the automatic start off for the installation.
 
 ## Deployment
@@ -237,7 +239,7 @@ touched:
 
 What a club changes in everyday work (modules per club and role, permissions, the
 interface, reminder rules, the club's mail, the second copy of the data) is set in the
-application, behind the gear, not in the environment.
+application, in "Налаштування клубу" of the user menu, not in the environment.
 
 ## Backups
 

@@ -1,4 +1,5 @@
-"""Guided tours: what the user has seen and whether tours start by themselves."""
+"""Guided tours: what the user has seen. The automatic start is switched on the page of
+personal settings (app/core/web/account.py)."""
 
 from __future__ import annotations
 
@@ -23,20 +24,6 @@ def tour_seen(
         return Response(status_code=404)
     db.commit()
     return Response(status_code=204)
-
-
-@web.post("/tours/auto")
-def tour_auto(
-    db: DbSession,
-    actor: ActorDep,
-    on: Annotated[str, Form(max_length=1)] = "1",
-    next: Annotated[str, Form(max_length=2000)] = "/",
-) -> Response:
-    """Switch the automatic start of tours on or off for the user."""
-    tours.set_auto(db, actor, on == "1")
-    db.commit()
-    key = "help.flash.auto_on" if on == "1" else "help.flash.auto_off"
-    return redirect(safe_next(next), flash=("success", key))
 
 
 @web.post("/tours/reset")

@@ -874,7 +874,10 @@ def _fetch_backup_by_listing(
         if a.status == AccountStatus.CONNECTED
     ]
     if not accounts:
-        raise SystemExit("No cloud account is connected: connect it in Settings (the gear) first.")
+        raise SystemExit(
+            "No cloud account is connected: connect it in the club settings "
+            "(user menu in the top bar) first."
+        )
     settings.backups_dir.mkdir(parents=True, exist_ok=True)
     for account in accounts:
         provider = _provider(account, env, settings)
