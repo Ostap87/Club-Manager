@@ -302,3 +302,11 @@ def test_reordered_parents_keep_their_marks_in_the_new_order(admin_client: TestC
     got = [(p["name"], p["verified_at"] is not None) for p in r.json()["parents"]]
     assert got == [("Олена", False), ("Петро Коваль", True)]
 
+
+def test_parent_marks_show_in_the_profile_history(admin_client: TestClient) -> None:
+    minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
+    admin_client.post(_verify_url(minor["id"], minor["parents"][0]["id"]))
+    page = admin_client.get(f"/athletes/{minor['id']}").text
+    assert "verified_at" in page
+    audit = admin_client.get("/admin/audit", params={"entity_type": "athlete_parent"}).text
+    assert "Батьки / опікуни" in audit

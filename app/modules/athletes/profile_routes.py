@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.changes.service import ChangeRequestService
@@ -287,8 +287,11 @@ def athlete_profile(
                 select(AuditLog)
                 .where(
                     AuditLog.club_id == ctx.club_id,
-                    AuditLog.entity_type.in_(("athlete",)),
-                    AuditLog.entity_id == a.id,
+                    or_(
+                        (AuditLog.entity_type == "athlete") & (AuditLog.entity_id == a.id),
+                        (AuditLog.entity_type == "athlete_parent")
+                        & AuditLog.entity_id.in_([p.id for p in a.parent_rows]),
+                    ),
                 )
                 .order_by(AuditLog.created_at.desc())
                 .limit(15)

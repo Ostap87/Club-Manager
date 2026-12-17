@@ -32,6 +32,7 @@
   "entity.athlete": "Спортсмен",
   "entity.athlete_weight": "Зважування",
   "entity.athlete_discipline": "Дисципліна спортсмена",
+  "entity.athlete_parent": "Батьки / опікуни",
   "entity.discipline": "Дисципліна",
   "athletes.weight_entry": "Запис ваги",
   "athletes.new": "Новий спортсмен",
