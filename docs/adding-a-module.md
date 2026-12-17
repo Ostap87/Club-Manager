@@ -47,6 +47,16 @@ class Injury(BusinessModel, Base):
     recovered_on: Mapped[date | None] = mapped_column(Date)
 ```
 
+**Private fields.** The audit log keeps the before / after value of every column. Mark a
+column private when it holds medical details (a diagnosis, an issuer, a scan) or free
+text about a person (notes, where health details end up): for the example above,
+`__audit_private__ = frozenset({"description"})` next to `__tablename__`. The log then
+records that the field changed, never its value; a file column (`*_key`) shows as added /
+replaced / removed (see [architecture.md](architecture.md#audit-log)). Secrets (password
+hashes, tokens) go into `__audit_exclude__` instead: they do not appear at all. A field
+you make private later keeps its old values in the log until a migration removes them,
+as `core_0011` did.
+
 ## 2. Service: permissions, tenancy, events
 
 * Declare a **resource** key; permissions are `<resource>.<action>`
