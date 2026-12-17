@@ -4,13 +4,15 @@ export, the club switch, the empty states and the discipline family rule."""
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from typing import Any
+from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
-from app.modules.athletes import basket, list_routes, reports
+from app.modules.athletes import basket
+from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete, club, discipline
 from tests.api.test_admin import set_level
 from tests.conftest import Seed, page_csrf
@@ -109,7 +111,7 @@ def test_weight_and_consent_filters_ignored_without_rights(
     set_level(admin_client, seed, "athlete.core", "read")
     set_level(admin_client, seed, "athlete.weight", "none")
     set_level(admin_client, seed, "athlete.documents", "none")
-    page = coach_client.get("/athletes?wmin=200&consent=1").text
+    page = coach_client.get("/athletes?wmin=200&consent=missing").text
     assert 'name="wmin"' not in page and 'name="consent"' not in page
     assert _chips(page) == [] and "Легкий" in _results(page)
     # The admin's filter does filter.
@@ -148,26 +150,23 @@ def test_coach_without_clubs_sees_a_hint_not_a_list(
     assert "Невидимий" not in page and 'href="/athletes/new"' not in page
 
 
-def test_family_rule_widens_the_discipline_filter(
-    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    d0, d1 = discipline(admin_client, 0), discipline(admin_client, 1)
-    athlete(admin_client, "Батьківський", None, [d0])
-    athlete(admin_client, "Варіантний", None, [d1])
-
-    def expand(_db: Any, _ctx: Any, ids: Sequence[str]) -> list[str]:
-        return [*ids, d1] if d0 in ids else list(ids)
-
-    page = admin_client.get(f"/athletes?discipline={d0}").text
-    assert "Варіантний" not in _results(page)
-    monkeypatch.setattr(list_routes, "expand_ids", expand)
-    monkeypatch.setattr(reports, "expand_ids", expand)
-    page = admin_client.get(f"/athletes?discipline={d0}").text
+def test_family_rule_widens_the_discipline_filter(admin_client: TestClient) -> None:
+    codes = {d["code"]: d["id"] for d in admin_client.get("/api/v1/disciplines").json()}
+    general, gi, nogi = codes["grappling"], codes["grappling_gi"], codes["grappling_nogi"]
+    athlete(admin_client, "Гішний", None, [gi])
+    athlete(admin_client, "Ноугішний", None, [nogi])
+    athlete(admin_client, "Сторонній", None, [codes["mma"]])
+    # The family: both variants.
+    page = admin_client.get(f"/athletes?discipline={general}").text
     results = _results(page)
-    assert "Батьківський" in results and "Варіантний" in results
+    assert "Гішний" in results and "Ноугішний" in results and "Сторонній" not in results
     assert _chips(page) == ["discipline"]  # the chip names the chosen one only
-    csv = admin_client.get(f"/athletes/export.csv?discipline={d0}").content.decode("utf-8-sig")
-    assert "Варіантний" in csv
+    assert 'data-hint="athletes.hints.discipline_family"' in page
+    csv = admin_client.get(f"/athletes/export.csv?discipline={general}").content
+    assert "Ноугішний" in csv.decode("utf-8-sig")
+    # A variant: only it.
+    results = _results(admin_client.get(f"/athletes?discipline={gi}").text)
+    assert "Гішний" in results and "Ноугішний" not in results
 
 
 def test_selection_from_the_list(
@@ -209,3 +208,49 @@ def test_selection_over_the_limit_keeps_nothing_and_says_why(
     r = admin_client.post("/athletes/csv/select", data={"csrf_token": token, "a": ids, "on": "1"})
     assert r.status_code == 422 and "toast" in r.headers.get("hx-trigger", "")
     assert "Вибрані для експорту" in r.text and "Вибрані для експорту: " not in r.text
+
+
+def _api_names(client: TestClient, **params: str) -> set[str]:
+    r = client.get("/api/v1/athletes", params=params)
+    assert r.status_code == 200, r.text
+    return {a["last_name"] for a in r.json()["items"]}
+
+
+def test_api_ignores_filters_on_data_the_actor_cannot_read(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """No filtering oracle: a filter or sort on hidden data must not narrow or order."""
+    c = club(admin_client, "Апішний", [seed.coach.id])
+    heavy = db.get(Athlete, athlete(admin_client, "Важкий", c))
+    light = db.get(Athlete, athlete(admin_client, "Легкий", c))
+    assert heavy is not None and light is not None
+    heavy.current_weight_kg, light.current_weight_kg = Decimal("90.5"), Decimal("55.5")
+    light.birth_date, light.consent_given = date.today() - timedelta(days=365 * 12), False
+    db.commit()
+    # With the rights the filters work.
+    assert _api_names(admin_client, wmin="80") == {"Важкий"}
+    assert _api_names(admin_client, consent="missing") == {"Легкий"}
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "athlete.weight", "read")
+    set_level(admin_client, seed, "athlete.documents", "read")
+    assert _api_names(coach_client, wmin="80") == {"Важкий"}
+    # Without them: everybody, as if the filter were not there.
+    set_level(admin_client, seed, "athlete.weight", "none")
+    set_level(admin_client, seed, "athlete.documents", "none")
+    assert _api_names(coach_client, wmin="80") == {"Важкий", "Легкий"}
+    assert _api_names(coach_client, wmax="60") == {"Важкий", "Легкий"}
+    assert _api_names(coach_client, consent="missing") == {"Важкий", "Легкий"}
+    for sort in ("weight", "-weight"):
+        r = coach_client.get("/api/v1/athletes", params={"sort": sort}).json()["items"]
+        assert [a["last_name"] for a in r] == ["Важкий", "Легкий"]  # by name
+        assert all("current_weight_kg" not in a for a in r)
+    # Module filters are not part of the API: a membership filter changes nothing.
+    assert _api_names(coach_client, **{"f.membership_state": "active"}) == {"Важкий", "Легкий"}
+
+
+def test_api_discipline_filter_follows_the_family_rule(admin_client: TestClient) -> None:
+    codes = {d["code"]: d["id"] for d in admin_client.get("/api/v1/disciplines").json()}
+    athlete(admin_client, "Гішний", None, [codes["grappling_gi"]])
+    athlete(admin_client, "Ноугішний", None, [codes["grappling_nogi"]])
+    assert _api_names(admin_client, discipline=codes["grappling"]) == {"Гішний", "Ноугішний"}
+    assert _api_names(admin_client, discipline=codes["grappling_nogi"]) == {"Ноугішний"}

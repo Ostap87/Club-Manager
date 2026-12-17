@@ -23,6 +23,7 @@ from app.core.storage.images import CropBox
 from app.core.ui import hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
+from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on, is_minor
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire, IdDocType, Sex
 from app.modules.athletes.schemas import (
@@ -520,11 +521,20 @@ def api_list(
     f = queries.restrict(
         queries.AthleteFilter.from_params(_params(request)), hidden_ui(db, ctx.actor)
     )
+    # As in the web list: a filter (or sort) on data the actor may not read does nothing,
+    # so the answer cannot reveal hidden values.
+    queries.drop_unreadable(f, weight=perms.can_read(WEIGHT), documents=perms.can_read(DOCUMENTS))
     f.deleted = False
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
     today = ctx.today()
+    ids = expand_ids(db, ctx, f.disciplines) if f.disciplines else None
     stmt = queries.apply_filter(
-        repo.query(), f, today, AgeGroupService(db, ctx).groups(), contacts=perms.can_read(CONTACTS)
+        repo.query(),
+        f,
+        today,
+        AgeGroupService(db, ctx).groups(),
+        contacts=perms.can_read(CONTACTS),
+        discipline_ids=ids,
     )
     total = repo.count(stmt)
     rows = repo.list(stmt.limit(size).offset((page - 1) * size))
