@@ -63,10 +63,6 @@ _OFFLINE = (
     "the offline page stands alone on the device (no app.css, no scripts): "
     "its colours are the classic page, text and brand values written out"
 )
-_THEME_COLOR = (
-    "<meta name=theme-color> takes a colour value, not a CSS variable; "
-    "theme-init.js copies data-light / data-dark (the classic --color-page)"
-)
 # A hairline or chip at black @5 % in light and white @10 % in dark: --color-tint is white
 # @8 % in dark (5 levels lighter on a card), --color-line-soft black @8 % in light (7 darker).
 _FIVE_TEN = "black @5 % light / white @10 % dark: no token within 3 RGB levels in both modes"
@@ -139,8 +135,6 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
 
 # (file, hex colour, lower case) -> why it stays.
 HEX_ALLOW: dict[tuple[str, str], str] = {
-    ("app/core/templates/core/base.html", "#f5f5f7"): _THEME_COLOR,
-    ("app/core/templates/core/base.html", "#0c0c12"): _THEME_COLOR,
     **{
         ("app/core/templates/core/offline.html", colour): _OFFLINE
         for colour in (

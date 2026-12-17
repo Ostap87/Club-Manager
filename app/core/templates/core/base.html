@@ -1,12 +1,15 @@
 <!doctype html>
 {# data-theme: the theme saved with the account ("light", "dark", "auto"; empty: not chosen
-   or nobody signed in). static/js/theme-init.js reads it before the first paint. #}
-<html lang="{{ lang }}" class="h-full" data-theme="{{ theme_pref }}" data-offline-message="{{ _('common.network_error') }}" data-copied-message="{{ _('common.copied') }}" data-copy-failed-message="{{ _('common.copy_failed') }}" data-password-show="{{ _('auth.password.show') }}" data-password-hide="{{ _('auth.password.hide') }}">
+   or nobody signed in). static/js/theme-init.js reads it before the first paint.
+   data-style: the interface style (app/core/styles.py), written by the server, so the
+   page is drawn in its style from the first paint. #}
+<html lang="{{ lang }}" class="h-full" data-theme="{{ theme_pref }}" data-style="{{ ui_style | default('classic') }}" data-offline-message="{{ _('common.network_error') }}" data-copied-message="{{ _('common.copied') }}" data-copy-failed-message="{{ _('common.copy_failed') }}" data-password-show="{{ _('auth.password.show') }}" data-password-hide="{{ _('auth.password.hide') }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {# The colour of the browser's bar; static/js/theme-init.js switches it with the theme. #}
-  <meta name="theme-color" content="#f5f5f7" data-light="#f5f5f7" data-dark="#0c0c12">
+  {% set _bar = theme_colors | default(none) %}
+  {% if _bar %}<meta name="theme-color" content="{{ _bar.light }}" data-light="{{ _bar.light }}" data-dark="{{ _bar.dark }}">{% endif %}
   {# historyCacheSize 0: htmx keeps no copies of pages in the browser's storage (they
      would stay there after signing out); "back" asks the server for the page again. #}
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
