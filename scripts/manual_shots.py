@@ -96,6 +96,9 @@ BUSIEST_TRAINING = """() => {
   if (all.length) all.sort((a, b) => count(a) - count(b)).pop().click();
 }"""
 
+# Opens a profile block that is closed by default (its id is the section key).
+OPEN_BLOCK = "() => { const b = document.getElementById('%s'); if (b) b.open = true; }"
+
 SHOTS: tuple[Shot, ...] = (
     # ---- core chapters ----
     Shot("login", "/login", role="guest", height=640),
@@ -111,14 +114,24 @@ SHOTS: tuple[Shot, ...] = (
     # ---- athletes ----
     Shot("athletes-list", "/athletes?view=grid"),
     Shot("athlete-profile-tabs", "/athletes/{athlete}"),
-    Shot("athlete-profile-progress", "/athletes/{athlete}/progress"),
+    Shot("athlete-profile-progress", "/athletes/{athlete}?tab=history", clip="#progress"),
     Shot("reference-lists-clubs", "/admin/member-clubs"),
     Shot("grading-profile", "/athletes/{athlete}?tab=sport", clip="#regalia"),
     Shot("grading-list", "/grading?show=all"),
     Shot("medical-list", "/medical?tab=all"),
     Shot("insurance-list", "/insurance"),
-    Shot("insurance-profile", "/athletes/{athlete}?tab=health", clip="#insurance"),
-    Shot("restrictions-profile", "/athletes/{athlete}?tab=health", clip="#restrictions"),
+    Shot(
+        "insurance-profile",
+        "/athletes/{athlete}?tab=health",
+        steps=(("js", OPEN_BLOCK % "insurance"),),
+        clip="#insurance",
+    ),
+    Shot(
+        "restrictions-profile",
+        "/athletes/{athlete}?tab=health",
+        steps=(("js", OPEN_BLOCK % "restrictions"),),
+        clip="#restrictions",
+    ),
     # ---- trainings, memberships, the club ----
     Shot("attendance-sheet", "/attendance", steps=(("js", BUSIEST_TRAINING),)),
     Shot("attendance-phone", "/attendance", phone=True, steps=(("js", BUSIEST_TRAINING),)),
