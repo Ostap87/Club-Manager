@@ -15,6 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, client_ip, csrf_token_for
@@ -70,11 +71,19 @@ def _link(db: Session, token: str) -> TrialLink:
         raise HTTPException(status_code=404) from exc
 
 
-def _too_big(request: Request) -> bool:
+def _check_size(request: Request) -> None:
+    """The size limit of the whole request. It is read from ``Content-Length``, so a
+    request without one (chunked) is refused too (411): browsers and HTTP clients send
+    it for a form or a JSON body this small."""
+    length = request.headers.get("content-length")
+    if length is None:
+        raise HTTPException(status_code=411)
     try:
-        return int(request.headers.get("content-length") or 0) > MAX_BODY
-    except ValueError:
-        return True
+        size = int(length)
+    except ValueError as exc:
+        raise HTTPException(status_code=400) from exc
+    if size > MAX_BODY:
+        raise HTTPException(status_code=413)
 
 
 def _is_form(request: Request) -> bool:
@@ -124,8 +133,7 @@ async def public_send(
     token: str, request: Request, page: PageDep, db: DbSession, settings: SettingsDep
 ) -> Response:
     link = _link(db, token)
-    if _too_big(request):
-        raise HTTPException(status_code=413)
+    _check_size(request)
     if not _is_form(request):
         raise HTTPException(status_code=415)  # no files, ever
     raw = await request.form()
@@ -135,13 +143,29 @@ async def public_send(
     done.headers.update(PRIVATE)
     if form.is_robot(raw):
         return done  # the same answer, nothing is kept
+    # The lock and the database work run in the thread pool, like the API route's: waiting
+    # for the lock must never block the event loop (and every other request with it).
+    return await run_in_threadpool(
+        _store, page, db, form, token, values, raw.get("consent"), done
+    )
+
+
+def _store(
+    page: Any,
+    db: Session,
+    form: PublicForm,
+    token: str,
+    values: dict[str, str],
+    consent: Any,
+    done: Response,
+) -> Response:
     with SUBMIT_LOCK:
         try:
             form.check_rate()
         except RateLimited:
             return _page(page, form, token, values, {"_": "trials.public.too_many"}, 429)
         try:
-            cleaned = form.clean({**values, "consent": raw.get("consent")})
+            cleaned = form.clean({**values, "consent": consent})
         except ValidationFailed as exc:
             return _page(page, form, token, values, exc.errors, 422)
         try:
@@ -195,8 +219,7 @@ def api_public_send(
     rate limit and the field limits of the web form apply). The answer is the same for a
     new person and for one the club already knows; 429 when too many requests came."""
     link = _link(db, token)
-    if _too_big(request):
-        raise HTTPException(status_code=413)
+    _check_size(request)
     form = PublicForm(db, settings, link, client_ip(request))
     accepted = JSONResponse(PublicAcceptedOut().model_dump(), status_code=202, headers=PRIVATE)
     raw = body.model_dump()

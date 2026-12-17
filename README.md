@@ -1163,8 +1163,8 @@ is created by the athletes module with the user's own rights there).
   "Дякуємо, тренер зв'яжеться з вами".
 - **Abuse protection of the form:** CSRF (the pre-session cookie of core), a hidden
   field (`website`), 5 requests an hour per network address and 30 per link (429), a
-  16 KB limit on the request and a limit on every field, phone and e-mail validation,
-  no files (415).
+  16 KB limit on the request (413; a request without `Content-Length` is refused, 411)
+  and a limit on every field, phone and e-mail validation, no files (415).
 - **Coaches** see the trials of the athletes they see and the requests sent through the
   form of their member clubs. Permission resource `trial` (none / read / write; no
   propose); deleting is for administrators (the trash has the kind `trial`). The

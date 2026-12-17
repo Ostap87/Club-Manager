@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode
 
 import pytest
 from fastapi import FastAPI
@@ -314,6 +315,14 @@ def test_csrf_size_and_files_are_refused(
             files={"photo": ("a.jpg", b"x", "image/jpeg")},
         )
         assert r.status_code == 415
+        # Without Content-Length (chunked) the size cannot be checked first: refused.
+        body = urlencode({**_person(), "csrf_token": csrf.group(1)}).encode()
+        r = c.post(
+            f"/trial/{token}",
+            content=iter([body]),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        assert r.status_code == 411
         r = _send(c, token, _person(phone="12", email="not-an-address", last_name="П" * 101))
         assert r.status_code == 422
         for field in ("f-phone", "f-email", "f-last_name"):
