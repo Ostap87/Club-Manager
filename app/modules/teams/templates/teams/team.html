@@ -178,7 +178,7 @@
   <ol class="relative ml-3 border-l border-line-soft" data-legs>
     {% for x in legs %}{% set leg = x.leg %}
     <li class="relative mb-4 pl-6" x-data="{ edit: false }" data-leg="{{ leg.id }}">
-      <span class="absolute -left-[7px] top-1.5 size-3 rounded-full bg-accent-500 ring-4 ring-white dark:ring-surface-900" aria-hidden="true"></span>
+      <span class="absolute -left-[7px] top-1.5 size-3 rounded-full bg-accent-500 ring-4 ring-card" aria-hidden="true"></span>
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span class="text-sm font-medium tabular-nums text-ink-600 dark:text-ink-300">{{ x.when }}</span>
         <span class="badge badge-muted">{{ x.kind }}</span>

@@ -51,7 +51,7 @@
 
     <ol class="mb-4 grid max-h-[32rem] gap-3 overflow-y-auto" data-tg-messages>
       {% for m in messages %}
-      <li class="max-w-[85%] rounded-2xl px-4 py-2 text-sm {% if m.direction == 'out' %}ml-auto bg-accent-500/10 dark:bg-accent-500/15{% else %}bg-black/4 dark:bg-white/8{% endif %}" data-message="{{ m.direction }}">
+      <li class="max-w-[85%] rounded-2xl px-4 py-2 text-sm {% if m.direction == 'out' %}ml-auto bg-accent-500/10 dark:bg-accent-500/15{% else %}bg-tint{% endif %}" data-message="{{ m.direction }}">
         <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-500 dark:text-ink-400">
           <span>{{ authors.get(m.author_user_id) or m.sender_name or current.name }}</span>
           <span>{{ fmt_dt(m.created_at) }}</span>

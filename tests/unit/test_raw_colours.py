@@ -38,9 +38,7 @@ PENDING_MODULES = frozenset(
     {
         "athletes",
         "attendance",
-        "cloud",
         "clubinfo",
-        "competitions",
         "dashboard",
         "exchange",
         "groups",
@@ -49,19 +47,12 @@ PENDING_MODULES = frozenset(
         "lessons",
         "mail",
         "medical",
-        "membership",
-        "messages",
-        "notifications",
         "portal",
         "profiles",
         "regalia",
         "reports",
         "restrictions",
-        "shop",
         "sport",
-        "storage_monitor",
-        "teams",
-        "telegram_hub",
     }
 )
 # Single files not converted yet (another change owns them right now).
@@ -76,6 +67,18 @@ _THEME_COLOR = (
     "<meta name=theme-color> takes a colour value, not a CSS variable; "
     "theme-init.js copies data-light / data-dark (the classic --color-page)"
 )
+# A hairline or chip at black @5 % in light and white @10 % in dark: --color-tint is white
+# @8 % in dark (5 levels lighter on a card), --color-line-soft black @8 % in light (7 darker).
+_FIVE_TEN = "black @5 % light / white @10 % dark: no token within 3 RGB levels in both modes"
+_ON_ACCENT_600 = (
+    "text on a fixed bg-accent-600 fill; --color-on-accent belongs to the accent token "
+    "and other styles make it dark"
+)
+_PRINT = "the printed A4 team sheet is always light, whatever the theme or style"
+_CONV_ROW = (
+    "conversation list hover / active row (black @4 %, white @5 % / @8 %): kept raw so "
+    "the hover and the active state stay one family (QA)"
+)
 
 # (file, raw class without its variant prefix) -> why it stays.
 CLASS_ALLOW: dict[tuple[str, str], str] = {
@@ -88,6 +91,46 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/core/templates/core/changes/list.html", "text-white"): (
         "icon on a fixed amber gradient tile"
     ),
+    ("app/modules/membership/templates/membership/_macros.html", "bg-black/40"): (
+        "payment dialog scrim (black @40 %, as the phone menu)"
+    ),
+    # Medal colours are data: silver is slate in every style.
+    ("app/modules/competitions/templates/competitions/_macros.html", "bg-slate-300"): (
+        "silver medal (data colour)"
+    ),
+    ("app/modules/competitions/templates/competitions/_macros.html", "bg-slate-400"): (
+        "silver medal in dark (data colour)"
+    ),
+    ("app/modules/messages/templates/messages/_macros.html", "text-white"): _ON_ACCENT_600,
+    ("app/modules/messages/templates/messages/_macros.html", "text-white/80"): _ON_ACCENT_600,
+    ("app/modules/telegram_hub/templates/telegram_hub/conversations.html", "bg-black/4"): (
+        _CONV_ROW
+    ),
+    ("app/modules/telegram_hub/templates/telegram_hub/conversations.html", "bg-white/5"): (
+        _CONV_ROW
+    ),
+    ("app/modules/telegram_hub/templates/telegram_hub/conversations.html", "bg-white/8"): (
+        _CONV_ROW
+    ),
+    **{
+        (rel, cls): _FIVE_TEN
+        for rel, classes in (
+            ("app/modules/cloud/templates/cloud/_connecting.html", ("bg-black/5", "bg-white/10")),
+            (
+                "app/modules/telegram_hub/templates/telegram_hub/compose.html",
+                ("border-black/5", "border-white/10"),
+            ),
+            (
+                "app/modules/telegram_hub/templates/telegram_hub/settings.html",
+                ("border-black/5", "border-white/10"),
+            ),
+            (
+                "app/modules/telegram_hub/templates/telegram_hub/team.html",
+                ("border-black/5", "border-white/10"),
+            ),
+        )
+        for cls in classes
+    },
 }
 
 # (file, hex colour, lower case) -> why it stays.
@@ -107,6 +150,20 @@ HEX_ALLOW: dict[tuple[str, str], str] = {
             "#7c3aed",
             "#ec4899",
             "#fff",  # text on the brand gradient
+        )
+    },
+    **{
+        ("app/modules/teams/templates/teams/print.html", colour): _PRINT
+        for colour in (
+            "#fff",
+            "#0f172a",
+            "#4f46e5",
+            "#475569",
+            "#334155",
+            "#e2e8f0",
+            "#cbd5e1",
+            "#64748b",
+            "#94a3b8",
         )
     },
 }
