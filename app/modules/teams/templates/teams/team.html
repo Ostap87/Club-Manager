@@ -175,7 +175,7 @@
 <section class="card p-5" aria-labelledby="logistics">
   <h2 id="logistics" class="card-title mb-3">{{ icon("bus", "size-5") }}{{ _("teams.section.logistics") }}</h2>
   {% if legs %}
-  <ol class="relative ml-3 border-l border-black/10 dark:border-white/10" data-legs>
+  <ol class="relative ml-3 border-l border-line-soft" data-legs>
     {% for x in legs %}{% set leg = x.leg %}
     <li class="relative mb-4 pl-6" x-data="{ edit: false }" data-leg="{{ leg.id }}">
       <span class="absolute -left-[7px] top-1.5 size-3 rounded-full bg-accent-500 ring-4 ring-white dark:ring-surface-900" aria-hidden="true"></span>
