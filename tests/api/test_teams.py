@@ -382,6 +382,23 @@ def test_web_pages_and_inline_edit(admin_client: TestClient, world: dict[str, st
     assert world["a2"] in picker.text and world["a1"] not in picker.text
 
 
+def test_web_empty_states_and_reset(
+    admin_client: TestClient, coach_client: TestClient, world: dict[str, str], seed: Seed
+) -> None:
+    t = _team(admin_client, world["north"])
+    html = admin_client.get(f"/teams/{t['id']}").text
+    assert 'id="roster-add"' in html and "data-roster-empty" in html
+    assert re.search(r"data-roster-empty>.*?data-empty-actions", html, re.S)
+    assert "data-staff-empty" in html and "data-legs-empty" in html
+    page = admin_client.get("/teams?q=nothing-like-this").text
+    assert "data-empty-reset" in page and "Скинути фільтри" in page
+    assert "data-empty-reset" not in admin_client.get("/teams").text
+    # Without the right to add, the empty roster offers nothing to press.
+    set_level(admin_client, seed, "team", "read")
+    html = coach_client.get(f"/teams/{t['id']}").text
+    assert "data-roster-empty" in html and "data-empty-actions" not in html
+
+
 def test_dashboard_widget_and_profile_section(
     admin_client: TestClient, world: dict[str, str]
 ) -> None:

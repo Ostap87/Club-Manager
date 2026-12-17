@@ -3,8 +3,8 @@
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "teams/_macros.html" import status_badge, period, hidden_note with context %}
 
-{% macro roster_table(rows) -%}
-<div class="relative overflow-x-auto">
+{% macro roster_table(rows, label_id) -%}
+<div class="table-scroll" tabindex="0" role="region" aria-labelledby="{{ label_id }}">
   <table class="table" data-roster>
     <thead><tr>{% for c in roster.columns %}<th scope="col" class="whitespace-nowrap{{ ' text-right' if c.kind == 'number' else '' }}">{{ _(c.label_key) }}</th>{% endfor %}<th scope="col"><span class="sr-only">{{ _("teams.remove") }}</span></th></tr></thead>
     <tbody>
@@ -21,7 +21,7 @@
 <div><label class="label" for="{{ prefix }}-name">{{ _("teams.staff.or_name") }}</label><input class="input{% if not s and errors.name %} input-invalid{% endif %}" id="{{ prefix }}-name" name="name" maxlength="200" value="{{ s.name or '' if s else '' }}">{% if not s %}{{ field_error(errors, "name") }}{% endif %}</div>
 <div><label class="label" for="{{ prefix }}-phone">{{ _("teams.field.phone") }}</label><input class="input" type="tel" id="{{ prefix }}-phone" name="phone" maxlength="40" value="{{ s.phone or '' if s else '' }}"></div>
 <div><label class="label" for="{{ prefix }}-notes">{{ _("teams.field.notes") }}</label><input class="input" id="{{ prefix }}-notes" name="notes" maxlength="1000" value="{{ s.notes or '' if s else '' }}"></div>
-<label class="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" class="size-4" name="travels" value="1"{% if not s or s.travels %} checked{% endif %}>{{ _("teams.field.travels") }}</label>
+<label class="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" class="checkbox" name="travels" value="1"{% if not s or s.travels %} checked{% endif %}>{{ _("teams.field.travels") }}</label>
 {%- endmacro %}
 
 {% macro leg_fields(x, prefix) -%}
@@ -96,19 +96,22 @@
 {% if team.notes %}<p class="card whitespace-pre-line p-4 text-sm">{{ team.notes }}</p>{% endif %}
 
 <section class="card p-0" aria-labelledby="roster">
-  <div class="flex flex-wrap items-center justify-between gap-3 px-5 pt-5">
+  <div class="card-header">
     <h2 id="roster" class="card-title">{{ icon("users", "size-5") }}{{ _("teams.section.roster") }}</h2>
     <p class="text-sm tabular-nums text-ink-600 dark:text-ink-300" data-counter>{{ _("teams.counter", confirmed=roster.confirmed, total=roster.rows|length) }}</p>
   </div>
   <div class="px-5">{{ hidden_note(roster.hidden) }}</div>
-  {% if athletes %}{{ roster_table(athletes) }}{% elif not reserves %}<div class="empty-state">{{ icon("users") }}<p>{{ _("teams.roster.empty") }}</p></div>{% endif %}
+  {% if athletes %}{{ roster_table(athletes, "roster") }}{% elif not reserves %}
+  <div class="empty-state empty-state-inline mx-5 mb-5" data-roster-empty>{{ icon("users") }}<p>{{ _("teams.roster.empty") }}</p>
+    {% if can_write and not team.deleted_at %}<button class="btn btn-primary" type="button" x-data @click="const d = document.getElementById('roster-add'); d.open = true; d.querySelector('summary').focus()" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("teams.roster.add") }}</button>{% endif %}
+  </div>{% endif %}
   {% if reserves %}
-  <h3 class="px-5 pt-4 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("teams.section.reserves") }}</h3>
-  {{ roster_table(reserves) }}
+  <h3 id="reserves" class="px-5 pt-4 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("teams.section.reserves") }}</h3>
+  {{ roster_table(reserves, "reserves") }}
   {% endif %}
 
   {% if can_write and not team.deleted_at %}
-  <details class="border-t border-tint p-5"{% if pick.values()|select|list %} open{% endif %}>
+  <details id="roster-add" class="border-t border-tint p-5"{% if pick.values()|select|list %} open{% endif %}>
     <summary class="btn btn-secondary w-fit cursor-pointer">{{ icon("plus", "size-4") }}{{ _("teams.roster.add") }}</summary>
     <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" hx-get="/teams/{{ team.id }}" hx-trigger="input changed delay:300ms from:input, change from:select" hx-target="#picker" hx-swap="outerHTML" hx-include="this">
       <div class="lg:col-span-2"><label class="label" for="p-q">{{ _("teams.roster.search") }}</label><div class="input-icon">{{ icon("search") }}<input class="input" type="search" id="p-q" name="q" value="{{ pick.q }}"></div></div>
@@ -127,7 +130,7 @@
       {% include "teams/_picker_list.html" %}
       <div class="flex flex-wrap items-center gap-3">
         <button class="btn btn-primary" type="submit" :disabled="count === 0" data-add-selected>{{ icon("plus", "size-4") }}{{ _("teams.roster.add_selected") }} (<span x-text="count">0</span>)</button>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="size-4" name="role" value="reserve">{{ _("teams.roster.as_reserve") }}</label>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="role" value="reserve">{{ _("teams.roster.as_reserve") }}</label>
       </div>
     </form>
   </details>
@@ -144,8 +147,8 @@
       <span class="font-medium">{{ staff_names[s.id] }}</span>
       {% if s.phone %}<a class="inline-flex items-center gap-1 text-sm text-accent-700 hover:underline dark:text-accent-400" href="tel:{{ s.phone }}">{{ icon("phone", "size-3.5") }} {{ s.phone }}</a>{% endif %}
       {% if not s.travels %}<span class="badge badge-muted">{{ _("teams.field.travels") }}: {{ _("common.no") }}</span>{% endif %}
-      {% if s.notes %}<span class="text-sm text-ink-500">{{ s.notes }}</span>{% endif %}
-      {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/staff/{{ s.id }}/delete" class="ml-auto" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost px-2 py-1" type="submit" aria-label="{{ _('teams.remove') }}: {{ staff_names[s.id] }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
+      {% if s.notes %}<span class="text-sm text-muted">{{ s.notes }}</span>{% endif %}
+      {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/staff/{{ s.id }}/delete" class="ml-auto" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-icon-sm" type="submit" aria-label="{{ _('teams.remove') }}: {{ staff_names[s.id] }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
       {% if can_write and not team.deleted_at %}
       <details class="w-full" data-staff-edit>
         <summary class="btn btn-ghost btn-sm w-fit cursor-pointer">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</summary>
@@ -159,7 +162,7 @@
     </li>
     {% endfor %}
   </ul>
-  {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("teams.staff.empty") }}</p>{% endif %}
+  {% else %}<div class="empty-state empty-state-inline" data-staff-empty>{{ icon("user") }}<p>{{ _("teams.staff.empty") }}</p></div>{% endif %}
   {% if can_write and not team.deleted_at %}
   <details class="mt-4"{% if errors.name or errors.role %} open{% endif %}>
     <summary class="btn btn-secondary w-fit cursor-pointer">{{ icon("plus", "size-4") }}{{ _("teams.staff.add") }}</summary>
@@ -183,20 +186,20 @@
         <span class="text-sm font-medium tabular-nums text-ink-600 dark:text-ink-300">{{ x.when }}</span>
         <span class="badge badge-muted">{{ x.kind }}</span>
         <span class="font-medium">{{ leg.title }}</span>
-        {% if x.transport %}<span class="inline-flex items-center gap-1 text-sm text-ink-500">{{ icon("bus", "size-3.5") }} {{ x.transport }}</span>{% endif %}
+        {% if x.transport %}<span class="inline-flex items-center gap-1 text-sm text-muted">{{ icon("bus", "size-3.5") }} {{ x.transport }}</span>{% endif %}
       </div>
       <p class="flex flex-wrap items-center gap-1 text-sm text-ink-600 dark:text-ink-300">
         {% if leg.place %}{{ icon("map-pin", "size-3.5") }} {{ leg.place }}{% endif %}
         {% if leg.map_url %} · <a class="text-accent-700 hover:underline dark:text-accent-400" href="{{ leg.map_url }}" target="_blank" rel="noopener noreferrer">{{ _("teams.legs.map") }}</a>{% endif %}
       </p>
-      {% if leg.details %}<p class="text-sm text-ink-500">{{ leg.details }}</p>{% endif %}
-      <p class="text-xs text-ink-500">{% if x.everyone %}{{ _("teams.legs.everyone") }}{% else %}{{ x.who|join(", ") }}{% if x.hidden %}{{ ", " if x.who }}{{ ngettext("teams.hidden", x.hidden) }}{% endif %}{% endif %}</p>
+      {% if leg.details %}<p class="text-sm text-muted">{{ leg.details }}</p>{% endif %}
+      <p class="text-xs text-muted">{% if x.everyone %}{{ _("teams.legs.everyone") }}{% else %}{{ x.who|join(", ") }}{% if x.hidden %}{{ ", " if x.who }}{{ ngettext("teams.hidden", x.hidden) }}{% endif %}{% endif %}</p>
       {% if can_write and not team.deleted_at %}
       <div class="mt-1 flex flex-wrap gap-1">
-        <form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}/move">{{ csrf() }}<input type="hidden" name="direction" value="up"><button class="btn btn-ghost px-2 py-1" type="submit"{% if loop.first %} disabled{% endif %} aria-label="{{ _('teams.legs.up') }}: {{ leg.title }}">{{ icon("arrow-up", "size-4") }}</button></form>
-        <form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}/move">{{ csrf() }}<input type="hidden" name="direction" value="down"><button class="btn btn-ghost px-2 py-1" type="submit"{% if loop.last %} disabled{% endif %} aria-label="{{ _('teams.legs.down') }}: {{ leg.title }}">{{ icon("arrow-down", "size-4") }}</button></form>
-        <button class="btn btn-ghost px-2 py-1" type="button" @click="edit = !edit" :aria-expanded="edit" aria-label="{{ _('teams.legs.edit') }}: {{ leg.title }}">{{ icon("pencil", "size-4") }}</button>
-        {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}/delete" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost px-2 py-1" type="submit" aria-label="{{ _('teams.remove') }}: {{ leg.title }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
+        <form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}/move">{{ csrf() }}<input type="hidden" name="direction" value="up"><button class="btn btn-ghost btn-icon-sm" type="submit"{% if loop.first %} disabled{% endif %} aria-label="{{ _('teams.legs.up') }}: {{ leg.title }}">{{ icon("arrow-up", "size-4") }}</button></form>
+        <form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}/move">{{ csrf() }}<input type="hidden" name="direction" value="down"><button class="btn btn-ghost btn-icon-sm" type="submit"{% if loop.last %} disabled{% endif %} aria-label="{{ _('teams.legs.down') }}: {{ leg.title }}">{{ icon("arrow-down", "size-4") }}</button></form>
+        <button class="btn btn-ghost btn-icon-sm" type="button" @click="edit = !edit" :aria-expanded="edit" aria-label="{{ _('teams.legs.edit') }}: {{ leg.title }}">{{ icon("pencil", "size-4") }}</button>
+        {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}/delete" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-icon-sm" type="submit" aria-label="{{ _('teams.remove') }}: {{ leg.title }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
       </div>
       <form method="post" action="/teams/{{ team.id }}/legs/{{ leg.id }}" class="mt-3 rounded-xl border border-tint p-4" x-show="edit" x-cloak>
         {{ csrf() }}{{ leg_fields(x, "l" ~ loop.index) }}
@@ -206,7 +209,7 @@
     </li>
     {% endfor %}
   </ol>
-  {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("teams.legs.empty") }}</p>{% endif %}
+  {% else %}<div class="empty-state empty-state-inline" data-legs-empty>{{ icon("bus") }}<p>{{ _("teams.legs.empty") }}</p></div>{% endif %}
   {% if can_write and not team.deleted_at %}
   <details class="mt-4"{% if errors.title or errors.map_url or errors.ends_at %} open{% endif %}>
     <summary class="btn btn-secondary w-fit cursor-pointer">{{ icon("plus", "size-4") }}{{ _("teams.legs.add") }}</summary>

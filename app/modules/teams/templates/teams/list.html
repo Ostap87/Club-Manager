@@ -60,9 +60,9 @@
         {{ status_badge(t.status) }}
       </div>
       <div class="flex flex-wrap gap-2 text-sm">
-        <span class="pill tabular-nums" title="{{ _('teams.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.total }}</span>
-        <span class="pill tabular-nums" title="{{ _('teams.count.confirmed') }}">{{ icon("check", "size-3.5") }}{{ c.confirmed }}</span>
-        <span class="pill tabular-nums" title="{{ _('teams.count.staff') }}">{{ icon("user", "size-3.5") }}{{ c.staff }}</span>
+        <span class="pill tabular-nums" title="{{ _('teams.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.total }}<span class="sr-only"> {{ _("teams.count.members") }}</span></span>
+        <span class="pill tabular-nums" title="{{ _('teams.count.confirmed') }}">{{ icon("check", "size-3.5") }}{{ c.confirmed }}<span class="sr-only"> {{ _("teams.count.confirmed") }}</span></span>
+        <span class="pill tabular-nums" title="{{ _('teams.count.staff') }}">{{ icon("user", "size-3.5") }}{{ c.staff }}<span class="sr-only"> {{ _("teams.count.staff") }}</span></span>
         {% if t.member_club %}<span class="chip chip-{{ t.member_club.color }}">{{ t.member_club.short_name or t.member_club.name }}</span>{% endif %}
       </div>
       {% if c.next_leg %}
@@ -76,7 +76,8 @@
 <div class="card empty-state">
   {{ icon("bus") }}
   {% if filtered %}<p>{{ _("teams.empty_filtered") }}</p>
-  {% else %}<p class="font-medium">{{ _("teams.empty") }}</p><p class="text-sm">{{ _("teams.empty_hint") }}</p>
+  <a href="/teams" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("teams.filter.reset_all") }}</a>
+  {% else %}<p class="font-medium">{{ _("teams.empty") }}</p><p>{{ _("teams.empty_hint") }}</p>
   {% if can_write %}<a href="/teams/new" class="btn btn-primary mt-3">{{ icon("plus", "size-4") }}{{ _("teams.new") }}</a>{% endif %}{% endif %}
 </div>
 {% endif %}
