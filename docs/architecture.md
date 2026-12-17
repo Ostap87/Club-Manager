@@ -158,7 +158,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
-| `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer) | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
+| `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
@@ -349,6 +349,10 @@ access rules.
   club (`qr._device_actor`). Every result, a refusal too, is an audit row (`scan` on
   `attendance_device`, with the athlete and the session) and an `AttendanceScanned` event;
   nothing subscribes to it yet.
+* **Two scans at once** must not each start a session of the same training. A scan takes
+  the write lock before it reads (`savepoint`: `BEGIN IMMEDIATE` on SQLite; the member
+  club's row `FOR UPDATE` on PostgreSQL), so scans of several server processes queue up.
+  The rate limit is counted in each process.
 
 ## Scheduled jobs
 

@@ -288,8 +288,9 @@ scan marks the athlete present at the training of their group that is on now (fr
 minutes before the start to the end) on the same sheet the coach opens, where the mark
 carries a small "QR". The device shows only a first name with the first letter of the
 surname, the training and the result; an unknown or replaced code, an athlete who is
-paused, left or deleted, another club's code and a second scan write nothing. Every scan
-is in the audit log. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
+paused, left or deleted, another club's code and a second scan write nothing. The first
+scan records the training, so the coach's sheet of it then shows the rest of the group as
+absent (a sheet nobody recorded shows everybody present). Every scan is in the audit log. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
 `/api/v1/attendance/devices`. Details: [docs/architecture.md](docs/architecture.md).
 
 ## User manual
