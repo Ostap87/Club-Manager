@@ -8,6 +8,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Athlete list: a chip for each chosen filter with its own remove link, plus «Скинути все»; filters open as a sheet on phones; a membership filter for users with that right.
+- Athletes can be added to «Вибрані для експорту» with checkboxes in the table, one row or a whole page at a time; athletes no longer reachable are skipped with a note.
+- Choosing a discipline also finds its variants, in the list, the CSV export and the API.
 - Federation memberships record a discipline and a weight category; the lists follow the chosen federation, and the server rejects combinations that don't fit.
 - Federations list the rank scales they award; rank awards offer only those ranks and that federation's disciplines.
 - Athlete profile: one «Документи та згоди» block with tiles for the identity document, sport passport and consent; each tile shows its status (Наявний / Відсутній / Прострочений / Не підтверджено), dates, how soon it ends, the requirement for minors and a pending change.
@@ -477,6 +480,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- New athlete cards with photo, status and flag badges; checked filter pills have one look (solid accent colour).
 - The profile splits «Пояси та розряди» and «Досягнення» into separate blocks, with summaries for them and for federations.
 - A saved weight category, discipline or rank stays valid on edit and approval after it is deleted from the reference lists.
 - Demo data adds AJP weight categories.
@@ -672,6 +676,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- The athlete list API ignores weight and consent filters and the weight sort for users without those rights, so hidden values cannot be inferred.
 - Reports: the athletes filter «Пошук» again matches phone and e-mail for users who may
   read contacts, and only for them.
 - Mail: the «link to athlete» picker again finds an athlete by e-mail address (for readers
