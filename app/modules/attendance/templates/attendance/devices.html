@@ -1,0 +1,83 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error, error_summary with context %}
+{% block title %}{{ _("attendance.devices.title") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.devices.hint") }}</p>
+
+{% if new_link %}
+<section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-device-link>
+  <h2 id="new-link-h" class="card-title">{{ icon("id-badge", "size-5") }}{{ _("attendance.devices.link_title", name=new_link.device.name) }}</h2>
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="sr-only" for="device-url">{{ _("attendance.devices.link") }}</label>
+    <input class="input min-w-0 flex-1 font-mono text-xs" id="device-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+  </div>
+  <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("attendance.devices.link_hint") }}</p>
+</section>
+{% endif %}
+
+<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+  <section aria-labelledby="devices-h">
+    <h2 id="devices-h" class="sr-only">{{ _("attendance.devices.list") }}</h2>
+    {% if devices %}
+    <ul class="grid gap-3 md:grid-cols-2" role="list" data-devices>
+      {% for d in devices %}
+      {% set c = clubs|selectattr("id", "equalto", d.member_club_id)|first %}
+      <li class="card grid gap-3 p-5{% if not d.is_active %} opacity-80{% endif %}" data-device="{{ d.id }}">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <h3 class="min-w-0 font-semibold break-words">{{ d.name }}</h3>
+          {% if d.is_active %}<span class="badge badge-success">{{ icon("check", "size-3.5") }}{{ _("attendance.devices.state.on") }}</span>{% else %}<span class="badge badge-muted">{{ icon("x", "size-3.5") }}{{ _("attendance.devices.state.off") }}</span>{% endif %}
+        </div>
+        <dl class="grid gap-2 text-sm">
+          <div><dt class="stat-label">{{ _("attendance.field.member_club_id") }}</dt><dd class="mt-1">{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}—{% endif %}</dd></div>
+          <div><dt class="stat-label">{{ _("attendance.devices.last_used") }}</dt><dd class="mt-1 tabular-nums" data-device-last-used>{{ fmt_dt(d.last_used_at) if d.last_used_at else _("attendance.devices.never_used") }}</dd></div>
+        </dl>
+        <div class="flex flex-wrap gap-2 border-t border-black/5 pt-3 dark:border-white/8">
+          <form method="post" action="/admin/attendance-devices/{{ d.id }}/toggle">
+            {{ csrf() }}
+            <button class="btn btn-secondary btn-sm" type="submit">{{ icon("toggle", "size-4") }}{{ _("attendance.devices.switch_off") if d.is_active else _("attendance.devices.switch_on") }}</button>
+          </form>
+          <form method="post" action="/admin/attendance-devices/{{ d.id }}/link"
+                data-confirm="{{ _('attendance.devices.new_link_confirm') }}" data-confirm-title="{{ _('attendance.devices.new_link') }}" data-confirm-label="{{ _('attendance.devices.new_link') }}">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("refresh", "size-4") }}{{ _("attendance.devices.new_link") }}</button>
+          </form>
+          <form method="post" action="/admin/attendance-devices/{{ d.id }}/delete"
+                data-confirm="{{ _('attendance.devices.delete_confirm', name=d.name) }}" data-confirm-title="{{ _('attendance.devices.delete_title') }}" data-confirm-label="{{ _('common.delete') }}">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="card empty-state">{{ icon("id-badge") }}<p>{{ _("attendance.devices.empty") }}</p></div>
+    {% endif %}
+  </section>
+
+  <form method="post" action="/admin/attendance-devices" class="card grid gap-4 p-5" aria-labelledby="device-new-h" data-device-new>
+    {{ csrf() }}
+    <h2 id="device-new-h" class="card-title">{{ icon("plus", "size-5") }}{{ _("attendance.devices.new") }}</h2>
+    {{ error_summary(errors, {"name": _("attendance.devices.name"), "member_club_id": _("attendance.field.member_club_id")}) }}
+    <div>
+      <label class="label" for="f-name">{{ _("attendance.devices.name") }}</label>
+      <input class="input{% if errors.get('name') %} input-invalid{% endif %}" id="f-name" name="name" maxlength="80" required value="{{ v.get('name') or '' }}" aria-describedby="f-name-hint{% if errors.get('name') %} name-error{% endif %}"{% if errors.get("name") %} aria-invalid="true"{% endif %}>
+      <p class="field-hint" id="f-name-hint">{{ _("attendance.devices.name_hint") }}</p>
+      {{ field_error(errors, "name") }}
+    </div>
+    <div>
+      <label class="label" for="f-member_club_id">{{ _("attendance.field.member_club_id") }}</label>
+      <select class="input{% if errors.get('member_club_id') %} input-invalid{% endif %}" id="f-member_club_id" name="member_club_id" required{% if errors.get("member_club_id") %} aria-invalid="true" aria-describedby="member_club_id-error"{% endif %}>
+        {% if clubs|length != 1 %}<option value="">{{ _("attendance.mark.choose") }}</option>{% endif %}
+        {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == v.get("member_club_id") %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, "member_club_id") }}
+    </div>
+    <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("attendance.devices.create") }}</button></div>
+  </form>
+</div>
+{% endblock %}

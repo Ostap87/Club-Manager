@@ -1,0 +1,35 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_brand.html" import club_mark with context %}
+{# The athlete's attendance card. On paper it is the name, the club's mark and the QR code,
+   nothing else: the head of the page and the actions are not printed. #}
+{% block title %}{{ _("attendance.code.title") }} · {{ athlete.short_name }}{% endblock %}
+{% block header %}
+<div class="mb-6 flex flex-wrap items-end justify-between gap-4" data-no-print>
+  <div>
+    <a class="breadcrumb" href="/athletes/{{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ athlete.short_name }}</a>
+    <h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">{{ _("attendance.code.title") }}</h1>
+    <p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.code.hint") }}</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2" x-data>
+    <button type="button" class="btn btn-primary" @click="window.print()">{{ icon("printer", "size-4") }}{{ _("attendance.code.print") }}</button>
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+<div class="mx-auto w-full max-w-xs">
+  <section class="card p-6 text-center" aria-label="{{ _('attendance.code.title') }}" data-attendance-card>
+    <div class="flex justify-center [print-color-adjust:exact]">{{ club_mark("lg") }}</div>
+    <div class="mx-auto mt-4 w-56 max-w-full rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full" data-attendance-qr>{{ svg }}</div>
+    <p class="mt-4 text-lg font-semibold break-words">{{ athlete.short_name }}</p>
+  </section>
+  {% if can_renew %}
+  <form method="post" action="/attendance/codes/{{ athlete.id }}/renew" class="mt-4 text-center" data-no-print
+        data-confirm="{{ _('attendance.code.renew_confirm') }}" data-confirm-title="{{ _('attendance.code.renew') }}" data-confirm-label="{{ _('attendance.code.renew') }}">
+    {{ csrf() }}
+    <button class="btn btn-secondary" type="submit" data-code-renew>{{ icon("refresh", "size-4") }}{{ _("attendance.code.renew") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

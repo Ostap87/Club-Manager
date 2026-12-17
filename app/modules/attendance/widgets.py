@@ -12,6 +12,7 @@ from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
+from app.modules.athletes.service import CONTACTS
 from app.modules.attendance.charts import bar_chart
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import AttendanceService, attended_since, club_scope
@@ -73,6 +74,8 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         "stats": stats,
         "chart": bar_chart(stats.months),
         "recent": svc.recent_sessions(athlete.id, 6),
+        # The athlete's QR card, for those who may also read contacts (it names the person).
+        "code_href": f"/attendance/codes/{athlete.id}" if svc.perms.can_read(CONTACTS) else "",
     }
 
 
