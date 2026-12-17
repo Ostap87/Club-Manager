@@ -15,9 +15,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.routing import Route
 
 from app.core import clock, options, timezones
 from app.core.context import Actor
@@ -27,7 +29,7 @@ from app.core.models import AuditLog, Club, Role
 from app.core.modules.registry import registry
 from app.core.options import ClubOptions
 from app.modules.athletes.models import Athlete, MemberClub
-from app.modules.attendance import qr
+from app.modules.attendance import qr, qr_routes
 from app.modules.attendance.events import AttendanceScanned
 from app.modules.attendance.extensions import ROSTER_SOURCE, SCAN_NOTICE, ScanNotice
 from app.modules.attendance.models import (
@@ -964,3 +966,155 @@ def test_scan_in_the_audit_log_names_its_fields(
         ("session_id", "Тренування"),
     ):
         assert f'<span title="{field}">{label}</span>' in html
+
+
+# ---- after the independent review --------------------------------------------------------
+
+
+def test_scan_does_not_undo_the_coachs_correction(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card was scanned, then the coach set the athlete absent (the athlete left, or a
+    friend scanned the card): the same card at the door changes nothing any more and uses
+    up no second training of the membership."""
+    hall = Hall(admin_client)
+    membership = _membership(admin_client, hall.athlete, _plan(admin_client, sessions=8))
+    events: list[AttendanceScanned] = []
+    bus.subscribe(AttendanceScanned, events.append)
+    _at(monkeypatch, "18:02")
+    assert _scan(app, hall.device, hall.code)["result"] == "marked"
+    sid = _marks(db, hall.athlete)[0].session_id
+    assert _numbers(admin_client, membership["id"])[2] == 7
+
+    for status in ("absent", "excused"):
+        r = admin_client.patch(
+            f"{API}/sessions/{sid}",
+            json={"marks": [{"athlete_id": hall.athlete, "status": status}]},
+        )
+        assert r.status_code == 200, r.text
+        told = _scan(app, hall.device, hall.code)
+        assert told["result"] == "by_coach" and told["tone"] == "warning", told
+        assert told["message"] == "Тренер уже поставив іншу позначку. Зверніться до тренера."
+        assert told["name"] == "Іван К." and told["notice"] == ""
+        assert [(m.status, m.source) for m in _marks(db, hall.athlete)] == [(status, None)]
+    assert _numbers(admin_client, membership["id"])[2] == 8
+    assert [r.changes["result"][1] for r in _scans(db)] == ["marked", "by_coach", "by_coach"]
+    assert [e.result for e in events] == ["marked", "by_coach", "by_coach"]
+
+    # The coach sets the athlete present again: an ordinary "already" from then on.
+    r = admin_client.patch(
+        f"{API}/sessions/{sid}",
+        json={"marks": [{"athlete_id": hall.athlete, "status": "present"}]},
+    )
+    assert r.status_code == 200, r.text
+    assert _scan(app, hall.device, hall.code)["result"] == "already"
+
+
+def test_a_latecomer_absent_on_the_saved_sheet_is_still_marked(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a correction of a scan's mark wins over the card: another athlete's scan,
+    and the coach's "absent" for somebody who has not come yet, do not."""
+    hall = Hall(admin_client)
+    late = athlete(admin_client, "Спізнюк", hall.club, first="Олег")
+    _members(admin_client, hall.group["id"], late)
+    _at(monkeypatch, "18:00")
+    assert _scan(app, hall.device, hall.code)["result"] == "marked"
+    sid = _marks(db, hall.athlete)[0].session_id
+    r = admin_client.patch(
+        f"{API}/sessions/{sid}", json={"marks": [{"athlete_id": late, "status": "absent"}]}
+    )
+    assert r.status_code == 200, r.text
+    _at(monkeypatch, "18:25")
+    assert _scan(app, hall.device, _code(admin_client, late))["result"] == "marked"
+    assert [(m.status, m.source) for m in _marks(db, late)] == [("present", "qr")]
+
+
+def test_a_scan_that_meets_the_coachs_save_is_audited(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The coach saved the same mark at the same moment: the scan is rolled back (409),
+    and the audit log still keeps the attempt."""
+    hall = Hall(admin_client)
+    real_scan = qr.scan
+
+    def racing(session: Session, device: AttendanceDevice, raw: object, **kw: Any) -> Any:
+        outcome = real_scan(session, device, raw, **kw)
+        # The coach's row for the same athlete and sheet, written in between.
+        session.add(
+            AttendanceMark(
+                club_id=device.club_id,
+                session_id=outcome.session_id,
+                athlete_id=hall.athlete,
+                status="present",
+            )
+        )
+        return outcome
+
+    monkeypatch.setattr(qr, "scan", racing)
+    _at(monkeypatch, "18:00")
+    assert _scan(app, hall.device, hall.code, expect=409) == {"detail": "conflict"}
+    assert _marks(db, hall.athlete) == []
+    rows = _scans(db)
+    assert [(r.summary, r.changes) for r in rows] == [("conflict", {"result": [None, "conflict"]})]
+    assert rows[0].entity_id == hall.device["id"] and rows[0].actor_name == "QR: Рецепція"
+
+
+def test_unknown_links_and_scans_over_the_limit_do_not_wait_for_the_scan_lock(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flood of scans with a made-up link, or over a device's limit, is answered at once:
+    it does not queue behind the lock the real scans of this process share."""
+    hall = Hall(admin_client)
+    monkeypatch.setattr(qr.limiter, "limit", 1)
+    _at(monkeypatch, "18:00")
+    assert _scan(app, hall.device, "0" * qr.CODE_DIGITS)["result"] == "unknown"
+    answers: list[int] = []
+
+    def flood() -> None:
+        with TestClient(app) as kiosk:
+            for path in ("/attendance/device/made-up/scan", _path(hall.device) + "/scan"):
+                answers.append(kiosk.post(path, json={"code": hall.code}).status_code)
+
+    assert qr_routes._SCAN_LOCK.acquire(timeout=5)
+    try:
+        worker = threading.Thread(target=flood)
+        worker.start()
+        worker.join(30)
+        assert not worker.is_alive()
+    finally:
+        qr_routes._SCAN_LOCK.release()
+    worker.join(10)
+    assert answers == [404, 429]
+    assert len(_scans(db)) == 1
+
+
+def _plain_routes(app: FastAPI) -> set[str]:
+    """Every route of the application that is a plain Starlette ``Route`` (not FastAPI's
+    ``APIRoute``): such a route skips the dependencies of its router, the core's module
+    guard among them, and the cabinet wall test does not see it."""
+    found: set[str] = set()
+    seen: set[int] = set()
+
+    def walk(obj: object) -> None:
+        if id(obj) in seen:
+            return
+        seen.add(id(obj))
+        for attr in ("routes", "router", "original_router", "app"):
+            sub = getattr(obj, attr, None)
+            if sub is None:
+                continue
+            for item in sub if isinstance(sub, list) else [sub]:
+                if isinstance(item, Route) and not isinstance(item, APIRoute):
+                    found.add(item.path)
+                walk(item)
+
+    walk(app.router)
+    return found
+
+
+def test_the_device_routes_are_the_only_plain_routes_of_the_modules(app: FastAPI) -> None:
+    """The device pages open without signing in on purpose; nothing else of a module may
+    slip past the module guard and the cabinet wall the same way unnoticed."""
+    device = qr_routes.DEVICE_PATH + "/{token}"
+    assert _plain_routes(app) == {"/api/v1/openapi.json", device, device + "/scan"}
