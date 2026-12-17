@@ -73,5 +73,6 @@
   "insurance.portal.title": "Страхування",
   "insurance.portal.until": "до {date}",
   "insurance.trash.policy": "Страховий поліс",
-  "insurance.summary": "{provider} · {period}"
+  "insurance.summary": "{provider} · {period}",
+  "insurance.files.label": "страхові поліси: {count}"
 }

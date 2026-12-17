@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.models import UserClub
 from app.core.rbac.permissions import Role
-from app.core.storage import current_storage, new_key
+from app.core.storage import current_storage, new_key, put_for_row
 from app.core.storage.images import square_photo
 from app.modules.athletes.models import (
     Athlete,
@@ -169,8 +169,8 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             processed = square_photo(_avatar(rng))
             a.photo_key = new_key(ctx.club_id, "athletes", "jpg")
             a.photo_thumb_key = new_key(ctx.club_id, "athletes", "jpg")
-            storage.put(a.photo_key, processed.full)
-            storage.put(a.photo_thumb_key, processed.thumb)
+            put_for_row(db, storage, a.photo_key, processed.full)
+            put_for_row(db, storage, a.photo_thumb_key, processed.thumb)
         db.add(a)
         db.flush()
 

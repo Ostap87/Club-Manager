@@ -377,6 +377,8 @@ def restore_object(
             return "corrupted"
     if obj.sha256 and _sha256(data) != obj.sha256:
         return "checksum_mismatch"
+    # Not ``put_for_row``: the file belongs to a record that is already saved (a photo, a
+    # scan) and was only missing on this disk. A failed sync run must not remove it again.
     current_storage().put(obj.storage_key, data)
     return None
 

@@ -43,6 +43,7 @@ from app.modules.athletes.service import (
     DOCUMENTS,
     WEIGHT,
     AgeGroupService,
+    AthleteService,
 )
 from app.modules.athletes.views import AthleteView, _service, _visible
 
@@ -331,8 +332,16 @@ def athlete_profile(
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,
         today=today.isoformat(),
+        purge_documents=_purge_documents(svc, a, page.t) if a.deleted_at else "",
         **basket_state(db, ctx, perms, a.id),
     )
+
+
+def _purge_documents(svc: AthleteService, a: Athlete, t: Translator) -> str:
+    """The sentence of the deletion for good that names the documents other modules keep
+    for the athlete ("medical certificates: 2, insurance policies: 1"); empty when none."""
+    items = [t.gettext(d.label_key, count=d.count) for d in svc.documents(a)]
+    return t.gettext("athletes.purge_documents", items=", ".join(items)) if items else ""
 
 
 @web.get("/athletes/{athlete_id}/photo")

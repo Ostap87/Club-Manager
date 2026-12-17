@@ -34,7 +34,14 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, utcnow
 from app.core.modules.registry import ModuleAccess
-from app.core.storage import Storage, current_storage, new_key, storage_settings
+from app.core.storage import (
+    Storage,
+    current_storage,
+    delete_after_commit,
+    new_key,
+    put_for_row,
+    storage_settings,
+)
 from app.modules.mail import crypto, transport
 from app.modules.mail.models import (
     BodyState,
@@ -621,7 +628,7 @@ def fetch_attachment(
     payload = parts[att.part_index].get_payload(decode=True)
     data = payload if isinstance(payload, bytes) else b""
     key = new_key(msg.club_id, "mail", storage_ext(safe_filename(att.filename, att.part_index)))
-    storage.put(key, data)
+    put_for_row(session, storage, key, data)
     att.storage_key = key
     att.size = len(data)
 
@@ -866,9 +873,8 @@ def send_outbox(
             if src is not None and src.mailbox_id == item.mailbox_id:
                 src.answered = True
                 src.pending = {**(src.pending or {}), "answered": True}
-        for att in item.attachments or []:
-            if att.get("own"):
-                storage.delete(str(att.get("key")))
+        own = [str(a["key"]) for a in item.attachments or [] if a.get("own") and a.get("key")]
+        delete_after_commit(session, storage, own)
         item.attachments = [
             {**a, "key": None} if a.get("own") else a for a in item.attachments or []
         ]
@@ -998,7 +1004,7 @@ def cleanup(session: Session, *, now: datetime | None = None) -> int:
                 MailAttachment.message_id == msg.id, MailAttachment.storage_key.is_not(None)
             )
         ):
-            storage.delete(att.storage_key or "")
+            delete_after_commit(session, storage, [att.storage_key])
             att.storage_key = None
         trimmed += 1
     session.commit()

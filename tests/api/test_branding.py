@@ -492,3 +492,14 @@ def test_club_page_form_points_to_the_logo_card(admin_client: TestClient) -> Non
     assert re.search(
         r'<p class="field-hint[^"]*" data-logo-link><a [^>]*href="/admin/options#logo">', html
     )
+
+
+def test_the_top_bar_shows_the_club_logo(admin_client: TestClient) -> None:
+    """The top bar (under 1024 px) and the head of the sidebar both carry the club's mark:
+    the uploaded logo once there is one (core/layout.html)."""
+    bar = re.compile(r'<a href="/" class="topbar-brand[^"]*"[^>]*>\s*(<span[^>]*>)', re.S)
+    before = bar.search(admin_client.get("/").text)
+    assert before and 'data-club-mark="generated"' in before.group(1)
+    assert upload(admin_client, picture("PNG", (200, 200))).status_code == 303
+    after = bar.search(admin_client.get("/").text)
+    assert after and 'data-club-mark="logo"' in after.group(1)
