@@ -4,8 +4,9 @@ their removal for good (one record, or everything that can go)."""
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Form, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -60,12 +61,24 @@ class TrashOut(BaseModel):
     kinds: list[TrashKindOut]
     items: list[TrashItemOut]
     retention: RetentionOut
+    # Give it back to ``POST /purge-all`` as ``until``: «Очистити все» takes only the
+    # records deleted up to this moment (null: nothing can go).
+    purge_until: datetime | None = None
 
 
 class PurgeAllOut(BaseModel):
     # Removed records by kind, and the records that could not be removed.
     purged: dict[str, int]
     failed: int
+
+
+def _until(value: str) -> datetime | None:
+    """The moment the confirm was shown for, as the page sent it back; None when it is
+    missing or not a moment."""
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except ValueError:
+        return None
 
 
 def _service(db: DbSession, actor: AdminActor) -> TrashService:
@@ -140,6 +153,7 @@ def trash_page(page: PageDep, db: DbSession, actor: AdminActor, kind: str = "") 
         retention=svc.retention,
         automatic=svc.automatic,
         purge_total=sum(purgeable.values()),
+        purge_until=cutoff.isoformat() if (cutoff := svc.purge_cutoff()) else "",
         purge_all_confirm=_purge_all_confirm(purge_kinds, purgeable, page.t),
         kept_total=sum(counts.values()) - sum(purgeable.values()),
         page_size=PAGE_SIZE,
@@ -148,8 +162,15 @@ def trash_page(page: PageDep, db: DbSession, actor: AdminActor, kind: str = "") 
 
 
 @web.post("/purge-all")
-def trash_purge_all(db: DbSession, actor: AdminActor) -> Response:
-    report = _service(db, actor).purge_all()
+def trash_purge_all(
+    db: DbSession, actor: AdminActor, until: Annotated[str, Form(max_length=64)] = ""
+) -> Response:
+    # Only what the confirm counted: the records deleted up to the moment the page
+    # was shown for. A form without it purges nothing.
+    moment = _until(until)
+    if moment is None:
+        return redirect(PAGE, flash=("error", "trash.error.stale"))
+    report = _service(db, actor).purge_all(moment)
     db.commit()
     if report.failed:
         return redirect(PAGE, flash=("error", "trash.purged_some"))
@@ -208,16 +229,21 @@ def api_trash(
         ],
         items=[_item_out(i) for i in items],
         retention=RetentionOut(enabled=keep.enabled, days=keep.days, automatic=svc.automatic),
+        purge_until=svc.purge_cutoff(),
     )
 
 
 @api.post("/purge-all", response_model=PurgeAllOut)
-def api_trash_purge_all(db: DbSession, actor: AdminActor) -> PurgeAllOut:
+def api_trash_purge_all(
+    db: DbSession, actor: AdminActor, until: Annotated[datetime, Query()]
+) -> PurgeAllOut:
     """Remove for good every deleted record that can be removed (kinds with
-    ``purgeable``). It cannot be undone. A record that could not be removed (something
-    still refers to it, or its module's purge failed) stays whole and is counted in
-    ``failed``; the audit log has an entry for each."""
-    report = _service(db, actor).purge_all()
+    ``purgeable``) and was deleted at ``until`` or earlier: pass the ``purge_until`` of
+    the list the decision was made on, so a record deleted since is not taken along. It
+    cannot be undone. A record that could not be removed (something still refers to it,
+    or its module's purge failed) stays whole and is counted in ``failed``; the audit
+    log has an entry for each."""
+    report = _service(db, actor).purge_all(until)
     db.commit()
     return PurgeAllOut(purged=report.counts, failed=report.failed)
 

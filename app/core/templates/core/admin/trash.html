@@ -24,6 +24,7 @@
   {% if purge_total %}
   <form method="post" action="/admin/trash/purge-all" data-trash-purge-all data-confirm="{{ purge_all_confirm }}" data-confirm-title="{{ _('trash.purge_all.title') }}" data-confirm-label="{{ _('trash.purge_all.label') }}">
     {{ csrf() }}
+    <input type="hidden" name="until" value="{{ purge_until }}">
     <button class="btn btn-danger btn-sm" type="submit">{{ icon("trash", "size-4") }}{{ _("trash.purge_all") }}</button>
   </form>
   {% endif %}

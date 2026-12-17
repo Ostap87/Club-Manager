@@ -14,6 +14,7 @@ club; ``settled`` puts the club past that, as a club is after its first week.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -93,6 +94,23 @@ def scheduled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(trash, "job_scheduled", lambda: True)
 
 
+@pytest.fixture(autouse=True)
+def receiver() -> Iterator[list[TrashPurgeSoon]]:
+    """A module receives the notice (as notifications will): without one the event tells
+    nobody and nothing goes. The subscriptions of a test end with it."""
+    handlers = bus._handlers
+    before = {etype: list(found) for etype, found in handlers.items()}
+    received: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, received.append)
+    yield received
+    handlers.clear()
+    handlers.update(before)
+
+
+def _nobody_receives() -> None:
+    bus._handlers[TrashPurgeSoon].clear()
+
+
 def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
     """The job saw this choice of the club a month ago: its hold is long over."""
     db.add(
@@ -110,15 +128,16 @@ def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
 
 
 def _announced(db: Session, club_id: str) -> None:
-    """The job has run every day: yesterday's notice was about what goes within the
-    week, so a record whose day has come today was announced (the letter has no mark)."""
+    """The job has run every day: the notice of a week ago was about everything that
+    goes by today, so a record whose day has come today was announced in time (the
+    letter has no mark)."""
     db.add(
         AuditLog(
             id=new_id(),
             club_id=club_id,
             action=trash.AUDIT_NOTICE,
             entity_type=trash.AUDIT_ENTITY,
-            entity_id=(club_day() - timedelta(days=1)).isoformat(),
+            entity_id=(club_day() - timedelta(days=trash.NOTICE_DAYS)).isoformat(),
             changes={"channel": [None, trash.NOTICE_EVENT], "count": [None, 0]},
             created_at=utcnow(),
         )
@@ -181,6 +200,25 @@ def _set(client: TestClient, key: str, value: object) -> int:
 def _items(client: TestClient) -> dict[str, dict]:
     data = client.get(TRASH).json()
     return {i["id"]: i for i in data["items"]}
+
+
+def _until(client: TestClient) -> str:
+    """The moment «Очистити все» is good for, as the list gives it."""
+    return str(client.get(TRASH).json()["purge_until"] or utcnow().isoformat())
+
+
+def _purge_all(client: TestClient) -> Any:
+    return client.post(f"{TRASH}/purge-all", params={"until": _until(client)})
+
+
+UNTIL_RE = re.compile(r'name="until" value="([^"]*)"')
+
+
+def _purge_all_on_page(client: TestClient) -> Any:
+    """Press «Очистити все» on the page as it is shown now."""
+    match = UNTIL_RE.search(client.get("/admin/trash").text)
+    until = match.group(1) if match else ""
+    return client.post("/admin/trash/purge-all", data={"until": until}, follow_redirects=False)
 
 
 def _job(db: Session, settings: Settings) -> dict[str, trash.PurgeReport]:
@@ -339,13 +377,15 @@ def test_a_coach_cannot_purge_whatever_the_permissions_say(
         )
     assert coach_client.get(TRASH).status_code == 403
     assert coach_client.delete(f"{TRASH}/athlete/{athlete_id}").status_code == 403
-    assert coach_client.post(f"{TRASH}/purge-all").status_code == 403
+    until = utcnow().isoformat()
+    assert coach_client.post(f"{TRASH}/purge-all", params={"until": until}).status_code == 403
     web = coach_client.post(f"/admin/trash/athlete/{athlete_id}/purge", follow_redirects=False)
     assert web.status_code == 403
-    assert coach_client.post("/admin/trash/purge-all", follow_redirects=False).status_code == 403
+    r = coach_client.post("/admin/trash/purge-all", data={"until": until}, follow_redirects=False)
+    assert r.status_code == 403
     # Nobody without a session either.
     assert client.delete(f"{TRASH}/athlete/{athlete_id}").status_code in (401, 403)
-    assert client.post(f"{TRASH}/purge-all").status_code in (401, 403)
+    assert client.post(f"{TRASH}/purge-all", params={"until": until}).status_code in (401, 403)
     assert _exists(db, athlete_id)
 
     # The service itself refuses a coach, also when a route forgot to.
@@ -374,7 +414,7 @@ def test_purge_all_removes_what_can_go_and_says_how_much(
     assert "Буде видалено назавжди 3 записи (Спортсмен: 2, Клуб: 1)." in page
     assert "data-trash-kept" in page  # the tournament cannot go from here
 
-    r = admin_client.post(f"{TRASH}/purge-all")
+    r = _purge_all(admin_client)
     assert r.status_code == 200, r.text
     assert r.json() == {"purged": {"athlete": 2, "member_club": 1}, "failed": 0}
     assert not _exists(db, first) and not _exists(db, second)
@@ -388,7 +428,7 @@ def test_purge_all_removes_what_can_go_and_says_how_much(
     assert len(_audit(db, action="purge", entity_type="athlete")) == 2
 
     # Nothing left that can go: nothing happens and nothing is written.
-    assert admin_client.post(f"{TRASH}/purge-all").json() == {"purged": {}, "failed": 0}
+    assert _purge_all(admin_client).json() == {"purged": {}, "failed": 0}
     assert len(_audit(db, action="purge", entity_type="trash")) == 1
     assert "data-trash-purge-all" not in admin_client.get("/admin/trash").text
 
@@ -438,6 +478,9 @@ def test_the_job_follows_the_days_the_club_chose(
     _settle(db, _club_of(db, older), 60)
     _job(db, settings)
     assert _exists(db, older)
+    # The notice a week before its day (the job runs every day).
+    _on_day(monkeypatch, 13)
+    _job(db, settings)
     _on_day(monkeypatch, 19)
     _job(db, settings)
     assert _exists(db, older)
@@ -490,7 +533,7 @@ def test_the_job_of_one_club_leaves_the_records_of_another(
     # And an administrator of this club reaches neither the record nor its purge.
     assert their_id not in _items(admin_client)
     assert admin_client.delete(f"{TRASH}/athlete/{their_id}").status_code == 404
-    admin_client.post(f"{TRASH}/purge-all")
+    _purge_all(admin_client)
     assert _exists(db, their_id)
     ours = Actor(seed.admin.id, "admin", seed.club.id, Role.ADMIN)
     with pytest.raises(NotFound):
@@ -502,6 +545,7 @@ def test_the_job_of_one_club_leaves_the_records_of_another(
     db.commit()
     bind_actor(db, Actor(None, "test", None, None))
     _settle(db, other.id)
+    _announced(db, other.id)
     assert _job(db, settings)[other.id].counts == {"athlete": 1}
     assert not _exists(db, their_id)
     (row,) = _audit(db, action="purge", entity_type="athlete", entity_id=their_id)
@@ -766,8 +810,13 @@ def test_the_page_is_closed_to_a_visitor_and_a_second_click_does_no_harm(
     assert len(_audit(db, action="purge", entity_type="athlete")) == 1
 
     # «Очистити все» twice: one summary entry, and the page says it is done both times.
+    page = admin_client.get("/admin/trash").text
+    match = UNTIL_RE.search(page)
+    assert match and match.group(1)
     for _ in range(2):
-        r = admin_client.post("/admin/trash/purge-all", follow_redirects=False)
+        r = admin_client.post(
+            "/admin/trash/purge-all", data={"until": match.group(1)}, follow_redirects=False
+        )
         assert r.status_code == 303 and r.headers["location"] == "/admin/trash"
     assert not _exists(db, two)
     assert len(_audit(db, action="purge", entity_type="trash")) == 1
@@ -1080,7 +1129,7 @@ def test_purge_all_does_not_guess_why_a_record_stayed(
         _purge_athlete(session, ctx, a)
 
     kinds[index] = replace(kinds[index], purge=purge)
-    r = admin_client.post("/admin/trash/purge-all", follow_redirects=False)
+    r = _purge_all_on_page(admin_client)
     assert r.status_code == 303
     page = admin_client.get("/admin/trash").text
     assert "Частину записів видалити не вдалося" in page
@@ -1098,3 +1147,109 @@ def test_the_marks_of_the_job_have_names_on_the_audit_page(
     page = admin_client.get("/admin/audit?entity_type=trash").text
     assert "Нагадування" in page and "Відлік перед автоматичним видаленням" in page
     assert "Видалені записи" in page
+
+
+# ---- after the independent review: what the confirm counted, notices that reach nobody ----
+
+
+def test_purge_all_takes_only_what_the_confirm_counted(
+    admin_client: TestClient, db: Session
+) -> None:
+    """The administrator saw «2 записи»; meanwhile somebody deleted another athlete,
+    expecting to restore it within 90 days. The click removes the two, not the third."""
+    first = _deleted_athlete(admin_client, db, "Перший", 3)
+    second = _deleted_athlete(admin_client, db, "Другий", 2)
+    page = admin_client.get("/admin/trash").text
+    assert "Буде видалено назавжди 2 записи (Спортсмен: 2)." in page
+    match = UNTIL_RE.search(page)
+    assert match and match.group(1)
+
+    newer = athlete(admin_client, "Щойно", None)
+    assert admin_client.delete(f"/api/v1/athletes/{newer}").status_code == 204
+    r = admin_client.post(
+        "/admin/trash/purge-all", data={"until": match.group(1)}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert not _exists(db, first) and not _exists(db, second)
+    assert _exists(db, newer)
+    (summary,) = _audit(db, action="purge", entity_type="trash")
+    assert summary.summary == "manual, all: athlete=2; failed=0"
+
+    # The API in the same way: ``purge_until`` of the list the decision was made on.
+    until = admin_client.get(TRASH).json()["purge_until"]
+    assert until
+    latest = athlete(admin_client, "Найновіший", None)
+    assert admin_client.delete(f"/api/v1/athletes/{latest}").status_code == 204
+    r = admin_client.post(f"{TRASH}/purge-all", params={"until": until})
+    assert r.json() == {"purged": {"athlete": 1}, "failed": 0}
+    assert not _exists(db, newer) and _exists(db, latest)
+
+
+def test_purge_all_without_the_moment_of_the_confirm_removes_nothing(
+    admin_client: TestClient, db: Session
+) -> None:
+    gone = _deleted_athlete(admin_client, db, "Без часу", 3)
+    for data in ({}, {"until": ""}, {"until": "not a moment"}):
+        r = admin_client.post("/admin/trash/purge-all", data=data, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/admin/trash"
+    assert "Список видалених записів змінився" in admin_client.get("/admin/trash").text
+    assert admin_client.post(f"{TRASH}/purge-all").status_code == 422
+    assert _exists(db, gone)
+    assert _audit(db, action="purge") == []
+
+
+def test_a_notice_that_reaches_nobody_does_not_count(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No module receives the event and the club has no mail: nobody can be told, so
+    nothing goes and the page promises nothing. When a letter finally reaches the
+    administrators, the record goes seven days later."""
+    _nobody_receives()
+    monkeypatch.setattr(trash, "mailer_for", lambda *_a: None)
+    due = _deleted_athlete(admin_client, db, "Непопереджений", 91)
+
+    data = admin_client.get(TRASH).json()
+    assert data["retention"]["automatic"] is False
+    assert _items(admin_client)[due]["days_left"] is None
+    assert 'data-trash-retention="idle"' in admin_client.get("/admin/trash").text
+
+    for day_ in (0, 8, 15):
+        _on_day(monkeypatch, day_)
+        assert _job(db, settings)[seed.club.id].total == 0
+        assert _exists(db, due)
+    assert _audit(db, action=trash.AUDIT_NOTICE) == []
+
+    # The club gets mail: the letter is the notice, and the record goes a week later.
+    mailer = _Mailer()
+    monkeypatch.setattr(trash, "mailer_for", lambda *_a: mailer)
+    seed.admin.email = "admin@example.org"
+    db.commit()
+    assert admin_client.get(TRASH).json()["retention"]["automatic"] is True
+    _on_day(monkeypatch, 16)
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert len(mailer.sent) == 1 and _exists(db, due)
+    marks = _audit(db, action=trash.AUDIT_NOTICE)
+    assert [m.changes["channel"][1] for m in marks] == [trash.NOTICE_MAIL]
+    _on_day(monkeypatch, 22)
+    assert _job(db, settings)[seed.club.id].total == 0
+    _on_day(monkeypatch, 23)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+    assert not _exists(db, due)
+
+
+def test_the_event_is_marked_only_when_a_module_receives_it(
+    admin_client: TestClient, db: Session, settings: Settings, seed: Seed
+) -> None:
+    _nobody_receives()
+    _deleted_athlete(admin_client, db, "Сьомий", 83)
+    _job(db, settings)
+    assert _audit(db, action=trash.AUDIT_NOTICE) == []
+    svc = TrashService(
+        db, ClubContext(seed.club.id, Actor(seed.admin.id, "admin", seed.club.id, Role.ADMIN))
+    )
+    assert svc.notify_expiring() == 0
+    assert svc.can_notify(settings) is False
