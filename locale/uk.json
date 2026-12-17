@@ -241,7 +241,6 @@
   "admin.users.role": "Роль",
   "admin.users.status": "Статус",
   "admin.users.last_login": "Останній вхід",
-  "admin.users.superadmin": "Головний адміністратор",
   "admin.users.active": "Активний",
   "admin.users.inactive": "Неактивний",
   "admin.users.temp_password": "Тимчасовий пароль",
