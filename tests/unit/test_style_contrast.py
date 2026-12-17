@@ -50,6 +50,15 @@ def _blocks() -> tuple[dict, dict]:
 BLOCKS, PHOTO_BLOCKS = _blocks()
 
 
+def _reset_block() -> dict[str, str]:
+    css = re.sub(r"/\*.*?\*/", "", (SRC / "styles.css").read_text(encoding="utf-8"), flags=re.S)
+    css = css.replace("@layer base {", "")
+    for match in _BLOCK.finditer(css):
+        if " ".join(match.group(1).split()) == "[data-style]":
+            return dict(_DECL.findall(match.group(2)))
+    raise AssertionError("styles.css has no [data-style] reset block")
+
+
 def tokens(style: str, mode: str) -> dict[str, str]:
     """The values in force: the light block, and in dark the dark block over it."""
     merged = dict(BLOCKS[(style, "light")])
@@ -216,6 +225,21 @@ def test_the_owner_approved_fixes() -> None:
 
 def test_each_style_has_a_light_and_a_dark_block() -> None:
     assert set(BLOCKS) == {(s, m) for s in STYLES for m in MODES}
+
+
+def test_a_swatch_inherits_no_token_from_the_page_style() -> None:
+    # An element with its own data-style must not pick up the page style's values: every
+    # non-colour token a style sets is reset to classic for all of them, or set by every
+    # style itself (the tokens that change with the mode cannot sit in the shared reset).
+    reset = _reset_block()
+    every = set.intersection(*(set(BLOCKS[(s, "light")]) for s in STYLES))
+    for (style, mode), decls in BLOCKS.items():
+        loose = {n for n in decls if not n.startswith("--color-")} - set(reset) - every
+        assert not loose, (style, mode, sorted(loose))
+    app = (SRC / "app.css").read_text(encoding="utf-8")
+    classic = dict(_DECL.findall(re.sub(r"/\*.*?\*/", "", app, flags=re.S)))
+    for name, value in reset.items():
+        assert " ".join(value.split()) == " ".join(classic[name].split()), name
 
 
 def test_solid_badges_get_a_readable_backing_on_photos() -> None:
