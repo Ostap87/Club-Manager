@@ -18,6 +18,7 @@ from app.core.db import Base, BusinessModel
 
 class InsurancePolicy(BusinessModel, Base):
     __tablename__ = "insurance_policy"
+    __audit_private__ = frozenset({"notes"})
 
     athlete_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True

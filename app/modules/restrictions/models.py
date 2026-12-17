@@ -14,6 +14,7 @@ from app.core.db import Base, BusinessModel
 
 class Restriction(BusinessModel, Base):
     __tablename__ = "restriction"
+    __audit_private__ = frozenset({"title", "note"})
 
     athlete_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True

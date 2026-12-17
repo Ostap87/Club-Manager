@@ -1,0 +1,167 @@
+"""Private fields of the audit log: recorded as changed, never with a value.
+
+A model lists them in ``__audit_private__`` (medical details and free text about a person,
+where health details end up). The writer (``redact``) keeps only their names in
+``changes["_private"]`` and, for a file field (``*_key``), what happened to the file in
+``changes["_files"]``; never a value and never a storage key. Every reader goes through
+``visible_changes`` / ``visible_entry``, which also masks the values an old row may still
+hold, so the rule lives in one place. The core finds a model by its table name in the
+mapper registry and never imports a module.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.db import Base
+from app.core.i18n import get_translator
+
+PRIVATE = "_private"
+FILES = "_files"
+HIDDEN = "audit.private.hidden"
+FILE_TEXTS = {
+    "added": "audit.private.file_added",
+    "replaced": "audit.private.file_replaced",
+    "removed": "audit.private.file_removed",
+}
+
+Gettext = Callable[[str], str]
+
+
+def default_gettext() -> Gettext:
+    """The texts of the installation's language, for a reader without a page (the API)."""
+    return get_translator(get_settings().default_locale).gettext
+
+
+def private_fields(entity_type: str | None) -> frozenset[str]:
+    """``__audit_private__`` of the model whose table is ``entity_type`` (empty for any
+    other entry: a login, an export, an entity type that is not a table)."""
+    if not entity_type:
+        return frozenset()
+    found: set[str] = set()
+    for mapper in Base.registry.mappers:
+        if getattr(mapper.local_table, "name", None) == entity_type:
+            found.update(getattr(mapper.class_, "__audit_private__", frozenset()))
+    return frozenset(found)
+
+
+def _pair(value: Any) -> tuple[Any, Any]:
+    if isinstance(value, list | tuple) and len(value) == 2:
+        return value[0], value[1]
+    return None, value
+
+
+def file_status(before: Any, after: Any) -> str | None:
+    """What happened to a stored file: added, replaced, removed (None: nothing)."""
+    if before == after:
+        return None
+    if not before:
+        return "added" if after else None
+    return "replaced" if after else "removed"
+
+
+def redact(changes: Mapping[str, Any] | None, private: Iterable[str]) -> dict[str, Any] | None:
+    """``changes`` with the private fields reduced to their names (``_private``, sorted)
+    and file fields to what happened to the file (``_files``). A field whose value did
+    not change is left out. Applying it twice gives the same result."""
+    if changes is None or not isinstance(changes, Mapping):
+        return None
+    private = frozenset(private)
+    out: dict[str, Any] = {}
+    hidden: set[str] = set()
+    files: dict[str, str] = {}
+    marked = changes.get(PRIVATE)
+    if isinstance(marked, list):
+        hidden.update(str(f) for f in marked)
+    marked_files = changes.get(FILES)
+    if isinstance(marked_files, Mapping):
+        files.update({str(k): str(v) for k, v in marked_files.items()})
+    for key, value in changes.items():
+        if key in (PRIVATE, FILES):
+            continue
+        if key not in private:
+            out[key] = value
+            continue
+        before, after = _pair(value)
+        if before == after:
+            continue
+        hidden.add(key)
+        if key.endswith("_key"):
+            status = file_status(before, after)
+            if status:
+                files[key] = status
+    if hidden:
+        out[PRIVATE] = sorted(hidden)
+    if files:
+        out[FILES] = dict(sorted(files.items()))
+    return out
+
+
+def visible_changes(
+    entity_type: str | None,
+    changes: Mapping[str, Any] | None,
+    gettext: Gettext,
+    action: str | None = None,
+) -> dict[str, Any] | None:
+    """What a reader may show of an entry's ``changes``: a plain new dict (never the
+    row's own) where a private field is ``[before, after]`` with the locale text instead
+    of the values («приховано»; for a file «файл додано / замінено / видалено»), so the
+    existing templates print it as any other field. Values an old row still holds are
+    masked the same way."""
+    if changes is None or not isinstance(changes, Mapping):
+        return None
+    red = redact(changes, private_fields(entity_type)) or {}
+    out = {k: v for k, v in red.items() if k not in (PRIVATE, FILES)}
+    files = red.get(FILES) or {}
+    hidden = gettext(HIDDEN)
+    for field in red.get(PRIVATE) or []:
+        if field in files:
+            continue
+        if action == "create":
+            out[field] = [None, hidden]
+        elif action == "purge":
+            out[field] = [hidden, None]
+        else:
+            out[field] = [hidden, hidden]
+    for field, status in files.items():
+        out[field] = [None, gettext(FILE_TEXTS.get(status, HIDDEN))]
+    return out
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    """A read-only view of an ``audit_log`` row with ``changes`` made visible. Readers
+    hand this to templates and the API instead of the ORM row (``audit_log`` is
+    append-only: assigning to a row's ``changes`` would make a flush try an UPDATE)."""
+
+    id: str
+    club_id: str | None
+    created_at: datetime
+    actor_id: str | None
+    actor_name: str | None
+    action: str
+    entity_type: str
+    entity_id: str | None
+    changes: dict[str, Any] | None
+    summary: str | None
+    ip: str | None
+
+
+def visible_entry(row: Any, gettext: Gettext) -> AuditEntry:
+    return AuditEntry(
+        id=row.id,
+        club_id=row.club_id,
+        created_at=row.created_at,
+        actor_id=row.actor_id,
+        actor_name=row.actor_name,
+        action=row.action,
+        entity_type=row.entity_type,
+        entity_id=row.entity_id,
+        changes=visible_changes(row.entity_type, row.changes, gettext, row.action),
+        summary=row.summary,
+        ip=row.ip,
+    )

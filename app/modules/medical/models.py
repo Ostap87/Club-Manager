@@ -12,6 +12,7 @@ from app.core.db import Base, BusinessModel
 
 class MedicalCertificate(BusinessModel, Base):
     __tablename__ = "medical_certificate"
+    __audit_private__ = frozenset({"issuer", "note", "file_key"})
     __table_args__ = (Index("ix_medical_certificate_athlete_valid", "athlete_id", "valid_until"),)
 
     athlete_id: Mapped[str] = mapped_column(
