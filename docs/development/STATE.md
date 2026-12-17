@@ -74,7 +74,7 @@ the code named; each task re-checks its own part before it starts.
 |---|---|---|---|
 | 4.1 | Roles | partial | Roles: admin, coach, athlete (athlete or parent by the link's relation), plus the super-admin flag. "Head coach" and "assistant" are permission presets, not roles. Levels none / read / propose / write per resource; export follows read on exportable resources; delete is administrators only. The super-admin's reach into other clubs is not limited |
 | 4.2 | Creating and inviting users | done | Temporary password, invitation link with a role and 72 hours, club and rights checked |
-| 4.3 | Password reset | partial | By e-mail (30 minutes, limits, sessions revoked, audited). No reset by phone (owner, 17.12: no SMS; e-mail or linked Telegram, see Q1). An administrator sets a temporary password; he cannot send the owner of the account a reset link |
+| 4.3 | Password reset | partial | By e-mail and, when linked, a private Telegram chat (Q1, `core.reset_channel`; 30 minutes, one link for all channels, limits, sessions revoked, audited). E-mail required for administrators and invitations; linking Telegram needs the password. No SMS (owner, 17.12). An administrator sets a temporary password; he cannot send the owner of the account a reset link |
 
 ### 5–8. Trainings, QR, equipment, finance
 

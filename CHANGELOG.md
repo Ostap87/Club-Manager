@@ -21,6 +21,9 @@ All notable changes to Sport Club Manager. The format follows
 - Templates of the modules cloud, competitions, membership, messages, notifications, shop, storage monitor, teams and Telegram use the colour tokens too (styles stage 0, no visible change).
 - The colour and type values of the styles «Мінімал», «Діловий» and «Контрастний» (light and dark) are in `static/src/styles.css`, with the Inter and Roboto fonts and their licences; they show once a style can be chosen (styles stage 1). The classic style does not change. Two pairs are darker than the mock-up so that text keeps 4.5:1: the dark «Мінімал» primary button `#0066CC` and the light «Контрастний» success badge `#197A5B`.
 - Templates of the athlete, club, home, exchange, helpers, insurance, lessons, medical, portal, profiles, belts, restrictions and sport modules use the colour tokens too (styles stage 0, no visible change).
+- Password reset: the link also goes to Telegram when the account has linked a private chat (one link, valid once, to every channel). E-mail is now required for the first administrator, new administrators and invitations; an administrator's e-mail can be replaced but not removed. The account page says plainly when an account has neither an e-mail nor Telegram and so cannot reset its password by itself.
+- Linking Telegram asks for the current password, works only in a private chat with the bot and is announced by a letter; unlinking or changing the chat cancels reset links already sent. «Пароль змінено» also arrives in Telegram.
+- `python -m app.cli create-admin` needs `--email` (or an explicit `--no-email` for tests and demos).
 
 ### Developers
 
