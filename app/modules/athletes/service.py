@@ -24,6 +24,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
+from app.core.modules.registry import registry
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
@@ -38,6 +39,7 @@ from app.modules.athletes.domain import (
     normalize_email,
     normalize_phone,
 )
+from app.modules.athletes.extensions import ATHLETE_FILES, AthleteDocuments
 from app.modules.athletes.models import (
     AgeGroupDef,
     Athlete,
@@ -1075,9 +1077,24 @@ class AthleteService:
             ),
         )
 
+    def documents(self, a: Athlete) -> list[AthleteDocuments]:
+        """The documents other modules keep for the athlete (``athlete.files``), in the
+        order of the providers: what a deletion for good takes along. Read for every
+        module, on or off for the club: its rows go with the athlete either way."""
+        found: list[AthleteDocuments] = []
+        providers = [p for _m, p in registry.extensions(ATHLETE_FILES)]
+        for provider in sorted(providers, key=lambda p: (p.order, p.key)):
+            docs = provider.documents(self.session, self.ctx.club_id, a.id)
+            if docs is not None and docs.count:
+                found.append(docs)
+        return found
+
     def purge(self, a: Athlete) -> None:
-        """Hard delete (admin, explicit confirmation in the UI). Files go after commit."""
+        """Hard delete (admin, explicit confirmation in the UI). The athlete's own files
+        and those of the documents other modules keep for them go after commit."""
         files = [a.photo_key, a.photo_thumb_key, a.consent_doc_key]
+        for docs in self.documents(a):
+            files.extend(docs.keys)
         for w in self.session.scalars(select(WeightEntry).where(WeightEntry.athlete_id == a.id)):
             self.session.delete(w)
         self.repo.purge(a)

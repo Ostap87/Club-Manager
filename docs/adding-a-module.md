@@ -289,7 +289,9 @@ module = ModuleSpec(
   by attendance), `athlete.training_visits` (the single trainings attended between two
   days, for your own arithmetic: read it with `athletes.training.training_visits` and
   show single visits only when `may_read_visits` allows), `athlete.portal_card` (a read-only
-  card in the personal cabinet of the athlete, see below), `attendance.roster_source` (the
+  card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
+  your module keeps for an athlete, with the keys of their files: named in the warning of a
+  deletion for good and removed with it), `attendance.roster_source` (the
   marking sheet for a list of athletes of your own, as groups do), `report.dataset` /
   `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),

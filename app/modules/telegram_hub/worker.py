@@ -23,7 +23,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db, utcnow
-from app.core.storage import current_storage, new_key
+from app.core.storage import current_storage, new_key, put_for_row
 from app.modules.telegram_hub.bot import (
     BotApi,
     BotError,
@@ -675,7 +675,7 @@ def _media(session: Session, bot: BotApi, on: Callable[[str], bool], stats: dict
             continue
         key = new_key(msg.club_id, "telegram", storage_ext(msg.media_name))
         try:
-            current_storage().put(key, data)
+            put_for_row(session, current_storage(), key, data)
         except Exception as e:  # e.g. the disk is full: one file must not block the rest
             log.warning("Could not store a Telegram file: %s", type(e).__name__)
             msg.media_state = MediaState.ERROR.value

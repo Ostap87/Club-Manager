@@ -7,6 +7,7 @@ from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
+    ATHLETE_FILES,
     PORTAL_CARD,
     PROFILE_SECTION,
     SHEET_SECTION,
@@ -15,6 +16,7 @@ from app.modules.athletes.extensions import (
 from app.modules.medical import widgets
 from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.exchange import HANDLER as EXCHANGE_HANDLER
+from app.modules.medical.files import FILES
 from app.modules.medical.handlers import MedicalChangeHandler
 from app.modules.medical.jobs import daily_check
 from app.modules.medical.portal import CARD as PORTAL
@@ -62,6 +64,7 @@ module = ModuleSpec(
     extensions={
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
+        ATHLETE_FILES: [FILES],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "medical.daily_check",

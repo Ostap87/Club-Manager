@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.db import utcnow
 from app.core.models import AuditLog, Club, Role, User, UserClub
+from app.core.setup import service as setup_service
 from tests.conftest import Seed, page_csrf
 
 PASSWORD = "Club-setup-pass-2026"
@@ -108,3 +113,47 @@ def test_first_steps_widget_and_dismiss(admin_client: TestClient, coach_client: 
     r = admin_client.post("/dashboard/first-steps/dismiss", follow_redirects=False)
     assert r.status_code == 303
     assert "Перші кроки" not in admin_client.get("/").text
+
+
+def _code(settings: Settings) -> str:
+    return (settings.data_dir / "setup-code").read_text(encoding="utf-8").strip()
+
+
+def test_five_wrong_codes_lock_the_form_and_replace_the_code(
+    client: TestClient, settings: Settings, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.get("/setup")
+    first = _code(settings)
+    for _ in range(4):
+        r = client.post("/setup", data=_form(client, settings, code="0000-0000-0000"))
+        assert r.status_code == 400 and "Невірний код налаштування" in r.text
+    assert _code(settings) == first
+    r = client.post("/setup", data=_form(client, settings, code="0000-0000-0000"))
+    assert r.status_code == 400 and "Забагато невдалих спроб" in r.text
+    second = _code(settings)
+    assert second and second != first
+    # While the lock lasts even the right code is refused, and nothing is created.
+    r = client.post("/setup", data=_form(client, settings))
+    assert r.status_code == 400 and "Забагато невдалих спроб" in r.text
+    assert db.scalar(select(User)) is None
+    assert _code(settings) == second
+    # Fifteen minutes later the new code works.
+    later = utcnow() + setup_service.CODE_LOCK + timedelta(seconds=1)
+    monkeypatch.setattr(setup_service, "utcnow", lambda: later)
+    r = client.post("/setup", data=_form(client, settings), follow_redirects=False)
+    assert r.status_code == 303
+    assert db.scalar(select(User)) is not None
+    assert not (settings.data_dir / "setup-attempts").exists()
+
+
+def test_a_right_code_resets_the_count(client: TestClient, settings: Settings) -> None:
+    client.get("/setup")
+    for _ in range(4):
+        client.post("/setup", data=_form(client, settings, code="0000-0000-0000"))
+    # The right code with a wrong field: the code counts as right, the count starts again.
+    r = client.post("/setup", data=_form(client, settings, club_name=" "))
+    assert r.status_code == 400 and "Вкажіть назву клубу" in r.text
+    for _ in range(4):
+        r = client.post("/setup", data=_form(client, settings, code="0000-0000-0000"))
+        assert "Невірний код налаштування" in r.text
+    assert setup_service.locked_until(settings) is None

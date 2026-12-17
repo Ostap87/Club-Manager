@@ -4,17 +4,24 @@ While the installation has no users, every web page redirects to ``/setup``. The
 is protected by a one-time setup code written to ``<data_dir>/setup-code`` and to the
 server log, so somebody who merely reaches the port cannot claim the installation.
 Once the first user exists the page returns 404 and the code file is removed.
+
+Five wrong codes in a row lock the form for fifteen minutes and replace the code (the new
+one is in the same file and in the server log): the code is short enough to be guessed
+by someone allowed to try without end. The count is kept in ``<data_dir>/setup-attempts``
+so a restart does not reset it.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hmac
+import json
 import logging
 import re
 import secrets
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -24,12 +31,16 @@ from app.core.admin.service import USERNAME_ALLOWED
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.models import Club, Role, User, UserClub
 
 log = logging.getLogger(__name__)
 
 CODE_FILE = "setup-code"
+ATTEMPTS_FILE = "setup-attempts"
+# Wrong codes in a row before the form is locked, and for how long.
+MAX_CODE_ATTEMPTS = 5
+CODE_LOCK = timedelta(minutes=15)
 LOCALE_DIR = Path(__file__).resolve().parent / "locale"
 # Database URLs known to have users; setup is never needed again for them.
 _done: set[str] = set()
@@ -93,6 +104,56 @@ def check_code(settings: Settings, given: str) -> bool:
 
 def discard_code(settings: Settings) -> None:
     _code_path(settings).unlink(missing_ok=True)
+    _attempts_path(settings).unlink(missing_ok=True)
+
+
+def _attempts_path(settings: Settings) -> Path:
+    return settings.data_dir / ATTEMPTS_FILE
+
+
+def _read_attempts(settings: Settings) -> tuple[int, datetime | None]:
+    """(wrong codes in a row, end of the lock or None); a damaged file counts as none."""
+    try:
+        raw = json.loads(_attempts_path(settings).read_text(encoding="utf-8"))
+        failures = int(raw.get("failures", 0))
+        until = datetime.fromisoformat(raw["locked_until"]) if raw.get("locked_until") else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return 0, None
+    return max(failures, 0), until
+
+
+def _write_attempts(settings: Settings, failures: int, until: datetime | None) -> None:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    body = {"failures": failures, "locked_until": until.isoformat() if until else None}
+    _attempts_path(settings).write_text(json.dumps(body), encoding="utf-8")
+
+
+def locked_until(settings: Settings, now: datetime | None = None) -> datetime | None:
+    """When the lock after too many wrong codes ends; None while the form is open."""
+    _failures, until = _read_attempts(settings)
+    return until if until is not None and until > (now or utcnow()) else None
+
+
+def code_accepted(settings: Settings, given: str, now: datetime | None = None) -> str | None:
+    """Check the code and count it. Returns None when it is right, else the i18n key of
+    the error: a wrong code, or the lock (the fifth wrong code in a row starts it and
+    replaces the code; while it lasts no code is checked)."""
+    now = now or utcnow()
+    if locked_until(settings, now) is not None:
+        return "setup.error.locked"
+    if check_code(settings, given):
+        _attempts_path(settings).unlink(missing_ok=True)
+        return None
+    failures, _until = _read_attempts(settings)
+    failures += 1
+    if failures < MAX_CODE_ATTEMPTS:
+        _write_attempts(settings, failures, None)
+        return "setup.error.code"
+    _write_attempts(settings, 0, now + CODE_LOCK)
+    _code_path(settings).unlink(missing_ok=True)
+    log.warning("Setup: %s wrong setup codes in a row; the form is locked", MAX_CODE_ATTEMPTS)
+    ensure_code(settings)
+    return "setup.error.locked"
 
 
 def _slugify(name: str) -> str:
@@ -113,8 +174,9 @@ class SetupForm:
 
 def validate(settings: Settings, form: SetupForm) -> dict[str, str]:
     errors: dict[str, str] = {}
-    if not check_code(settings, form.code):
-        errors["code"] = "setup.error.code"
+    code_error = code_accepted(settings, form.code)
+    if code_error:
+        errors["code"] = code_error
     if not form.club_name.strip() or len(form.club_name.strip()) > 200:
         errors["club_name"] = "setup.error.club_name"
     if not form.display_name.strip() or len(form.display_name.strip()) > 200:

@@ -76,5 +76,6 @@
   "medical.portal.title": "Медична довідка",
   "medical.portal.until": "до {date}",
   "medical.portal.bring": "Принесіть тренеру нову довідку: без неї не допускають до змагань.",
-  "medical.trash.certificate": "Медична довідка"
+  "medical.trash.certificate": "Медична довідка",
+  "medical.files.label": "медичні довідки: {count}"
 }

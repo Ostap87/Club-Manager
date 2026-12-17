@@ -33,6 +33,11 @@ registration). A provider may receive the id of the tournament the sheet is prin
 themselves in the personal cabinet: the schedule of their groups, attendance, the
 membership. The provider gets no viewer: it reads by club and athlete only and decides
 itself what is fit for the athlete's eyes.
+
+``athlete.files``: the documents a module keeps for an athlete (medical certificates,
+insurance policies with their scans). When the athlete is deleted for good the page
+names them in the warning, the rows go with the athlete and the files are removed once
+that is committed. A deletion into the trash keeps them all.
 """
 
 from __future__ import annotations
@@ -59,6 +64,7 @@ FLAGS = "athlete.flags"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
+ATHLETE_FILES = "athlete.files"
 
 
 @dataclass(frozen=True)
@@ -234,4 +240,26 @@ class PortalCard:
     # (session, club id, athlete, today) -> template data, or None for "nothing to show"
     context: Callable[[Session, str, Athlete, date], dict[str, Any] | None]
     icon: str = "info"
+    order: int = 100
+
+
+@dataclass(frozen=True)
+class AthleteDocuments:
+    """What one module keeps for an athlete, as the warning of a deletion for good names
+    it: ``count`` records (deleted ones too) and the storage ``keys`` of their files."""
+
+    label_key: str
+    count: int
+    keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AthleteFiles:
+    """A module's documents of an athlete, for ``athlete.files``. ``documents`` reads by
+    club and athlete only, deleted records included, and returns None when there are
+    none."""
+
+    key: str
+    # (session, club id, athlete id) -> what the module keeps, or None
+    documents: Callable[[Session, str, str], AthleteDocuments | None]
     order: int = 100

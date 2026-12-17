@@ -606,7 +606,6 @@ async def mailbox_update(
         values.pop("password", None)
         return _mailbox_form(page, mb, values, exc.errors, 422)
     db.commit()
-    svc.purge_files(storage)
     _kick(mb.id, settings)
     if mb.test_status == "requested":
         # A new password or server: the page shows "saved, checking" and then the result,
@@ -623,7 +622,6 @@ def mailbox_delete(
     mb = svc.mailbox(mailbox_id)
     svc.disconnect(mb)
     db.commit()
-    svc.purge_files(storage)
     return redirect("/mail", flash=("success", "mail.flash.disconnected"))
 
 
@@ -1032,7 +1030,6 @@ def api_mailbox_update(
     raw = {**_mailbox_values(mb), **body.model_dump(exclude_unset=True)}
     svc.update_mailbox(mb, raw)
     db.commit()
-    svc.purge_files(storage)
     _kick(mb.id, settings)
     return _mailbox_out(svc, mb)
 
@@ -1044,7 +1041,6 @@ def api_mailbox_delete(
     svc = _svc(db, ctx, settings)
     svc.disconnect(svc.mailbox(mailbox_id))
     db.commit()
-    svc.purge_files(storage)
     return Response(status_code=204)
 
 

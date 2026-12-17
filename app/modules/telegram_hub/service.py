@@ -42,7 +42,7 @@ from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, new_key, put_for_row
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
 from app.modules.athletes.service import CONTACTS, AthleteRepository
@@ -720,7 +720,7 @@ class HubService:
         if errors:
             raise ValidationFailed(errors)
         if post.media_key is not None and upload is not None:
-            storage.put(post.media_key, upload.data)
+            put_for_row(self.session, storage, post.media_key, upload.data)
         post.status = PostStatus.SCHEDULED.value if scheduled else PostStatus.QUEUED.value
         post.scheduled_at = scheduled
         post.next_attempt_at = scheduled or utcnow()

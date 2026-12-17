@@ -556,5 +556,7 @@
   "athletes.tour.open.text": "Натисніть на спортсмена, щоб відкрити профіль: контакти, документи, пояси, результати, відвідуваність, абонементи.",
   "athletes.list.empty_hint": "Внесіть спортсмена вручну або завантажте готовий список із таблиці (CSV).",
   "athletes.trash.athlete": "Спортсмен",
-  "athletes.trash.member_club": "Клуб"
+  "athletes.trash.member_club": "Клуб",
+  "athletes.purge_documents": "Разом зі спортсменом буде знищено його документи та їхні скани: {items}.",
+  "athletes.purge_title": "Видалити спортсмена назавжди?"
 }

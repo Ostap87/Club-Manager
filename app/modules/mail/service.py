@@ -37,7 +37,7 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import Role, User, UserClub
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, current_storage, delete_after_commit, new_key, put_for_row
 from app.core.tenancy import NotFound
 from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Athlete
@@ -342,7 +342,8 @@ class MailService:
             .join(MailMessage, MailMessage.id == MailAttachment.message_id)
             .where(MailMessage.mailbox_id == mb.id, MailAttachment.storage_key.is_not(None))
         )
-        self._pending_deletes = [k for k in storage_keys if k]
+        # The cached files go once the dropped cache is committed (app.core.storage).
+        delete_after_commit(self.session, current_storage(), list(storage_keys))
         for model in (MailMessage, MailFolder):
             for row in self.session.scalars(select(model).where(model.mailbox_id == mb.id)):
                 self.session.delete(row)
@@ -353,12 +354,6 @@ class MailService:
             )
         ):
             self.session.delete(row)
-
-    def purge_files(self, storage: Storage) -> None:
-        """Delete cached attachment files of a dropped cache (after the commit)."""
-        for key in getattr(self, "_pending_deletes", []):
-            storage.delete(key)
-        self._pending_deletes = []
 
     def request_test(self, mb: Mailbox) -> None:
         self.require_owner(mb.id)
@@ -627,7 +622,7 @@ class MailService:
         files: list[dict[str, object]] = []
         for up in uploads:
             key = new_key(self.ctx.club_id, "mail", storage_ext(up.filename))
-            storage.put(key, up.data)
+            put_for_row(self.session, storage, key, up.data)
             files.append(
                 {
                     "name": up.filename[:255],
