@@ -35,6 +35,20 @@
   </div>
   <p class="mt-1 text-xs text-ink-500">{{ _("sport.federations.disciplines_hint") }}</p>
 </fieldset>
+{% if rank_scales %}
+<fieldset class="mt-3" data-rank-scales>
+  <legend class="label">{{ _("sport.federations.rank_scales") }}</legend>
+  {% set picked_scales = f.scale_keys if f else (v.get("rank_scales") or []) %}
+  <div class="flex flex-wrap gap-2">
+    {% for s in rank_scales %}
+    <label class="chip cursor-pointer gap-1.5">
+      <input type="checkbox" name="rank_scales" value="{{ s }}" class="size-3.5 accent-current"{% if s in picked_scales %} checked{% endif %}>{% if s in known_scales %}{{ _("sport.scale." ~ s) }}{% else %}{{ s }}{% endif %}
+    </label>
+    {% endfor %}
+  </div>
+  <p class="mt-1 text-xs text-ink-500">{{ _("sport.federations.rank_scales_hint") }}</p>
+</fieldset>
+{% endif %}
 <div class="mt-3 grid gap-3 md:grid-cols-2">
   <div>
     <label class="label" for="{{ prefix }}-url">{{ _("sport.federations.url") }}</label>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -14,11 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import BusinessModel
 from app.core.errors import ValidationFailed
+from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.disciplines import codes_with_parents
 from app.modules.athletes.models import Athlete, Attire, Discipline, Sex
-from app.modules.athletes.records import Cleaner, RecordService
+from app.modules.athletes.records import Cleaner, RecordChangeHandler, RecordService, Saved
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService
 from app.modules.sport.models import (
     Federation,
@@ -109,12 +113,28 @@ DEFAULT_RANKS: tuple[tuple[str, str, str, str | None, str, int], ...] = (
 )
 SCALES = ("bjj", "bjj_kids", "sport")
 BELT_SCALES = frozenset({"bjj", "bjj_kids"})
+# Rank scales of the built-in federations (by code); the others award every scale.
+DEFAULT_RANK_SCALES: dict[str, str] = {
+    **dict.fromkeys(
+        ("ibjjf", "ajp", "sjjif", "jjif", "ufbjj", "ubjjf", "ua_jj_league"), "bjj,bjj_kids"
+    ),
+    **dict.fromkeys(("uww", "vfgu", "ua_mma", "ua_pankration"), "sport"),
+}
 RANK_COLORS = (*DISCIPLINE_COLORS, "white", "brown", "black", "yellow")
 
 
 def require_admin(ctx: ClubContext, what: str) -> None:
     if not ctx.actor.is_admin:
         raise PermissionDenied(f"{REFERENCE}.{what}")
+
+
+def _picked(value: Any) -> list[str]:
+    """Checkbox values: a list, or a comma-separated string (JSON / change payloads)."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [p for p in value.split(",") if p]
+    return [str(p) for p in value if p]
 
 
 def _repo(model: type[Any], session: Session, ctx: ClubContext) -> TenantRepository[Any]:
@@ -150,7 +170,16 @@ def _ensure(
 
 
 class FederationService:
-    FIELDS = ("name", "short_name", "scope", "disciplines", "url", "sort_order", "notes")
+    FIELDS = (
+        "name",
+        "short_name",
+        "scope",
+        "disciplines",
+        "rank_scales",
+        "url",
+        "sort_order",
+        "notes",
+    )
 
     def __init__(self, session: Session, ctx: ClubContext) -> None:
         self.session = session
@@ -165,6 +194,7 @@ class FederationService:
                 "name": name,
                 "scope": scope,
                 "disciplines": ",".join(codes),
+                "rank_scales": DEFAULT_RANK_SCALES.get(code),
                 "url": url,
                 "sort_order": (i + 1) * 10,
             }
@@ -189,10 +219,10 @@ class FederationService:
     def clean(self, raw: Mapping[str, Any], disciplines: Sequence[Discipline]) -> dict[str, Any]:
         c = Cleaner(raw, "sport")
         known = {d.code for d in disciplines if d.code}
-        picked = raw.get("disciplines") or []
-        if isinstance(picked, str):
-            picked = [p for p in picked.split(",") if p]
-        codes = [str(p) for p in picked if str(p) in known]
+        codes = [p for p in _picked(raw.get("disciplines")) if p in known]
+        scales = RankService(self.session, self.ctx).scales()
+        picked_scales = set(_picked(raw.get("rank_scales")))
+        rank_scales = [s for s in scales if s in picked_scales]
         url = c.text("url", 300)
         if url and not url.startswith(("http://", "https://")):
             c.error("url", "sport.error.url")
@@ -201,6 +231,7 @@ class FederationService:
             "short_name": c.text("short_name", 40, required=True),
             "scope": c.choice("scope", [s.value for s in FederationScope], required=True),
             "disciplines": ",".join(codes),
+            "rank_scales": ",".join(rank_scales) or None,
             "url": url,
             "sort_order": c.integer("sort_order", 0, 9999, default=100),
             "notes": c.long_text("notes", 2000),
@@ -532,12 +563,145 @@ FEE_COLORS = {"paid": "emerald", "unpaid": "rose", "expired": "slate"}
 FEE_BADGES = {"paid": "badge-success", "unpaid": "badge-danger", "expired": "badge-muted"}
 
 
-class MembershipService(RecordService[FederationMembership]):
+# ---- dependent fields: federation -> discipline, weight category, rank scale ----------
+
+
+def _codes(d: Discipline) -> set[str]:
+    return {c for c in codes_with_parents([d]) if c}
+
+
+def discipline_allowed(fed: Federation | None, d: Discipline) -> bool:
+    """A federation that lists disciplines holds them and their variants; one that lists
+    none (or no federation) holds every discipline."""
+    if fed is None or not fed.discipline_codes:
+        return True
+    return bool(_codes(d) & set(fed.discipline_codes))
+
+
+def federation_disciplines(
+    fed: Federation | None, disciplines: Sequence[Discipline], keep: str | None = None
+) -> list[Discipline]:
+    """Options of the discipline select; ``keep`` (a saved value) stays even if inactive."""
+    return [d for d in disciplines if d.id == keep or (d.is_active and discipline_allowed(fed, d))]
+
+
+def form_disciplines(
+    session: Session, ctx: ClubContext, discipline_id: str | None
+) -> tuple[list[Discipline], Discipline | None]:
+    """The disciplines for a form select and the chosen one. A saved value whose discipline
+    was deleted since is found too and stays listed (the server keeps it on save)."""
+    items = list(DisciplineService(session, ctx).list())
+    disc = next((d for d in items if d.id == discipline_id), None)
+    if disc is None and discipline_id:
+        with suppress(NotFound):
+            disc = _repo(Discipline, session, ctx).get(discipline_id, include_deleted=True)
+            items.append(disc)
+    return items, disc
+
+
+def scale_allowed(fed: Federation | None, scale: str) -> bool:
+    return fed is None or not fed.scale_keys or scale in fed.scale_keys
+
+
+def category_fits(w: WeightCategory, discipline: Discipline | None) -> bool:
+    """A category without a discipline fits any; one with a discipline needs that
+    discipline (or one of its variants)."""
+    if w.discipline_id is None:
+        return True
+    if discipline is None:
+        return False
+    if w.discipline_id == discipline.id:
+        return True
+    code = w.discipline.code if w.discipline else None
+    return bool(code and code in _codes(discipline))
+
+
+def federation_categories(
+    session: Session,
+    ctx: ClubContext,
+    fed: Federation,
+    discipline: Discipline | None,
+    sex: str | None,
+    keep: str | None = None,
+) -> list[WeightCategory]:
+    out = []
+    for w in WeightCategoryService(session, ctx).list(federation_id=fed.id):
+        if w.id == keep or (
+            w.is_active and category_fits(w, discipline) and (not sex or w.sex in (None, sex))
+        ):
+            out.append(w)
+    if keep and all(w.id != keep for w in out):
+        # A saved value: listed even if deleted or moved to another federation since.
+        with suppress(NotFound):
+            out.append(_repo(WeightCategory, session, ctx).get(keep, include_deleted=True))
+    return out
+
+
+def category_groups(items: Sequence[WeightCategory]) -> list[tuple[str, list[WeightCategory]]]:
+    """Categories grouped by age group, in the order they come; "" = no age group."""
+    groups: dict[str, list[WeightCategory]] = {}
+    for w in items:
+        groups.setdefault(w.age_group or "", []).append(w)
+    return list(groups.items())
+
+
+class SavedRecordService[M: BusinessModel](RecordService[M]):
+    """A record service whose ``clean`` knows the record being edited (``saved``): a
+    reference it already holds stays valid even if the referenced row was deleted or no
+    longer fits since; a new value must be live and valid."""
+
+    saved: M | None = None
+
+    def update(self, obj: M, raw: Mapping[str, Any]) -> Saved[M]:
+        self.saved = obj
+        try:
+            return super().update(obj, raw)
+        finally:
+            self.saved = None
+
+    def kept(self, field: str, value: str | None) -> bool:
+        """The value is the one the edited record already holds."""
+        return bool(value) and self.saved is not None and getattr(self.saved, field) == value
+
+    def with_saved[T: BusinessModel](
+        self, items: dict[str, T], model: type[T], field: str
+    ) -> dict[str, T]:
+        """``items`` plus the row the edited record refers to by ``field``, deleted or not."""
+        ref = getattr(self.saved, field) if self.saved is not None else None
+        if ref and ref not in items:
+            with suppress(NotFound):
+                items[ref] = _repo(model, self.session, self.ctx).get(ref, include_deleted=True)
+        return items
+
+
+class SavedRecordChangeHandler(RecordChangeHandler):
+    """Applies an update proposal with the record known to ``clean`` (see
+    :class:`SavedRecordService`)."""
+
+    def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        svc = self._service(session, ctx)
+        if cr.action == "create" or not isinstance(svc, SavedRecordService):
+            return super().apply(session, ctx, cr)
+        obj = svc.repo.get(str(cr.entity_id))
+        athlete = svc.athletes.get(obj.athlete_id)
+        merged = {**svc.snapshot(obj), **cr.payload}
+        svc.saved = obj
+        try:
+            values = svc.clean(merged, athlete)
+        finally:
+            svc.saved = None
+        svc.apply_update(obj, athlete, values)
+        return str(obj.id)
+
+
+class MembershipService(SavedRecordService[FederationMembership]):
     model = FederationMembership
     resource = MEMBERSHIP
     entity_type = "federation_membership"
     fields = (
         "federation_id",
+        "discipline_id",
+        "weight_category_id",
         "season",
         "member_number",
         "fee_paid",
@@ -550,11 +714,44 @@ class MembershipService(RecordService[FederationMembership]):
 
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "sport")
-        feds = {f.id for f in FederationService(self.session, self.ctx).list()}
+        fed_svc = FederationService(self.session, self.ctx)
+        disc_svc = DisciplineService(self.session, self.ctx)
+        feds = self.with_saved({f.id: f for f in fed_svc.list()}, Federation, "federation_id")
+        discs = self.with_saved({d.id: d for d in disc_svc.list()}, Discipline, "discipline_id")
         today = self.ctx.today()
         fee_paid = c.flag("fee_paid")
+        fed_id = c.choice("federation_id", set(feds), required=True)
+        fed = feds.get(fed_id or "")
+        disc_id = c.choice("discipline_id", set(discs))
+        disc = discs.get(disc_id or "")
+        # The saved combination stays as it is even if the references changed since.
+        same = (
+            self.saved is not None
+            and self.saved.federation_id == fed_id
+            and self.saved.discipline_id == disc_id
+        )
+        if fed is not None and disc is not None and not same and not discipline_allowed(fed, disc):
+            c.error("discipline_id", "sport.error.discipline_federation")
+        cat_id = c.text("weight_category_id", 26)
+        if cat_id:
+            kept = self.kept("weight_category_id", cat_id)
+            try:
+                cat = _repo(WeightCategory, self.session, self.ctx).get(
+                    cat_id, include_deleted=kept
+                )
+            except NotFound:
+                c.error("weight_category_id", "athletes.error.choice")
+            else:
+                if kept and same:
+                    pass
+                elif fed is not None and cat.federation_id != fed.id:
+                    c.error("weight_category_id", "sport.error.category_federation")
+                elif not category_fits(cat, disc):
+                    c.error("weight_category_id", "sport.error.category_discipline")
         values = {
-            "federation_id": c.choice("federation_id", feds, required=True),
+            "federation_id": fed_id,
+            "discipline_id": disc_id,
+            "weight_category_id": cat_id,
             "season": c.integer("season", 1990, today.year + 2, default=today.year),
             "member_number": c.text("member_number", 40),
             "fee_paid": fee_paid,
@@ -579,3 +776,20 @@ def federation_label(session: Session, ctx: ClubContext, value: Any, _t: Any) ->
         return str(_repo(Federation, session, ctx).get(str(value), include_deleted=True).short_name)
     except NotFound:
         return str(value)
+
+
+def discipline_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:
+    """Change-request formatter: discipline id -> name."""
+    try:
+        return str(_repo(Discipline, session, ctx).get(str(value), include_deleted=True).name)
+    except NotFound:
+        return str(value)
+
+
+def category_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:
+    """Change-request formatter: weight category id -> name (with the age group)."""
+    try:
+        w = _repo(WeightCategory, session, ctx).get(str(value), include_deleted=True)
+    except NotFound:
+        return str(value)
+    return " · ".join(x for x in (w.age_group, w.name) if x)

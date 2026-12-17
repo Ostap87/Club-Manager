@@ -27,6 +27,8 @@ class Federation(BusinessModel, Base):
     scope: Mapped[str] = mapped_column(String(16), default=FederationScope.NATIONAL.value)
     # Comma-separated discipline codes (bjj_gi,bjj_nogi...); empty = any discipline.
     disciplines: Mapped[str] = mapped_column(String(300), default="")
+    # Comma-separated rank scales (bjj,bjj_kids,sport...); empty = every scale.
+    rank_scales: Mapped[str | None] = mapped_column(String(200))
     url: Mapped[str | None] = mapped_column(String(300))
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -35,6 +37,10 @@ class Federation(BusinessModel, Base):
     @property
     def discipline_codes(self) -> list[str]:
         return [c for c in self.disciplines.split(",") if c]
+
+    @property
+    def scale_keys(self) -> list[str]:
+        return [s for s in (self.rank_scales or "").split(",") if s]
 
 
 class Rank(BusinessModel, Base):
@@ -96,5 +102,13 @@ class FederationMembership(BusinessModel, Base):
     fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     valid_until: Mapped[date | None] = mapped_column(Date)
     notes: Mapped[str | None] = mapped_column(String(1000))
+    discipline_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("discipline.id", ondelete="SET NULL"), index=True
+    )
+    weight_category_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("weight_category.id", ondelete="SET NULL"), index=True
+    )
 
     federation = relationship("Federation", lazy="joined")
+    discipline = relationship("Discipline", lazy="joined")
+    weight_category = relationship("WeightCategory", lazy="joined")

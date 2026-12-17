@@ -1,0 +1,32 @@
+{# Dependent fields of a rank award form: the discipline and the rank of the chosen federation
+   (its disciplines, its rank scales). deps: see rank_deps() in regalia/router.py. Re-rendered by
+   /athletes/{id}/ranks/fields when the federation or the discipline changes. #}
+{% macro rank_deps_fields(deps) -%}
+{% set p = deps.prefix %}
+<div id="{{ p }}-deps" class="grid gap-3 transition-opacity sm:grid-cols-2" data-deps x-bind:aria-busy="busy ? 'true' : 'false'" x-bind:class="{ 'opacity-50': busy }">
+  <div>
+    <label class="label" for="{{ p }}-disc">{{ _("regalia.field.discipline_id") }}</label>
+    <select class="input" id="{{ p }}-disc" name="discipline_id"
+            hx-get="{{ deps.url }}" hx-trigger="change" hx-target="#{{ p }}-deps" hx-swap="outerHTML"
+            hx-include="closest form" hx-sync="closest form:replace" hx-vals='{"prefix": "{{ p }}"}'>
+      <option value="">—</option>
+      {% for d in deps.disciplines %}<option value="{{ d.id }}"{% if d.id == deps.discipline_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="label" for="{{ p }}-rank">{{ _("regalia.field.rank_id") }}</label>
+    <select class="input" id="{{ p }}-rank" name="rank_id" required>
+      {% for s, ranks in deps.rank_groups %}
+      <optgroup label="{% if s in deps.known_scales %}{{ _('sport.scale.' ~ s) }}{% else %}{{ s }}{% endif %}">
+        {% for k in ranks %}<option value="{{ k.id }}"{% if k.id == deps.rank_id %} selected{% endif %}>{{ k.name }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+  </div>
+  {% for key, name in deps.notes %}<p class="field-hint mt-0 sm:col-span-2" data-reset>{{ _(key, name=name) }}</p>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro rank_deps_status(deps, oob=false) -%}
+<p id="{{ deps.prefix }}-status" class="sr-only" role="status"{% if oob %} hx-swap-oob="true"{% endif %}>{% if oob and deps.federation is not none %}{{ _("regalia.deps.updated", name=deps.federation.short_name) }}{% endif %}{% if oob %}{% for key, name in deps.notes %} {{ _(key, name=name) }}{% endfor %}{% endif %}</p>
+{%- endmacro %}

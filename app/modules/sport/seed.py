@@ -26,6 +26,17 @@ DEMO_WEIGHTS = [
     ("Super Heavy", "100.5"),
     ("Ultra Heavy", ""),
 ]
+# A second federation's set, so the dependent lists of a membership form differ.
+DEMO_WEIGHTS_AJP = [
+    ("56 kg", "56"),
+    ("62 kg", "62"),
+    ("69 kg", "69"),
+    ("77 kg", "77"),
+    ("85 kg", "85"),
+    ("94 kg", "94"),
+    ("+94 kg", ""),
+]
+DEMO_SETS = (("IBJJF", DEMO_WEIGHTS), ("AJP", DEMO_WEIGHTS_AJP))
 
 
 def seed(db: Session, ctx: ClubContext, count: int) -> None:
@@ -34,21 +45,22 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     weights = WeightCategoryService(db, ctx)
     if not weights.list():
         lookups = weights._lookups()
-        prev = "0"
-        for i, (name, hi) in enumerate(DEMO_WEIGHTS):
-            raw = {
-                "discipline": "bjj_gi",
-                "federation": "IBJJF",
-                "sex": "male",
-                "age_group": "Adult",
-                "attire": "gi",
-                "name": name,
-                "min_kg": prev,
-                "max_kg": hi,
-                "sort_order": (i + 1) * 10,
-            }
-            weights.repo.add(WeightCategory(**weights.clean(raw, *lookups)))
-            prev = hi or prev
+        for federation, items in DEMO_SETS:
+            prev = "0"
+            for i, (name, hi) in enumerate(items):
+                raw = {
+                    "discipline": "bjj_gi",
+                    "federation": federation,
+                    "sex": "male",
+                    "age_group": "Adult",
+                    "attire": "gi",
+                    "name": name,
+                    "min_kg": prev,
+                    "max_kg": hi,
+                    "sort_order": (i + 1) * 10,
+                }
+                weights.repo.add(WeightCategory(**weights.clean(raw, *lookups)))
+                prev = hi or prev
     by_code = {f.code: f for f in feds if f.code}
     rng = random.Random(42)
     athletes = db.scalars(

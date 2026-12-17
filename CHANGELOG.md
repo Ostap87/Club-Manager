@@ -8,6 +8,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Federation memberships record a discipline and a weight category; the lists follow the chosen federation, and the server rejects combinations that don't fit.
+- Federations list the rank scales they award; rank awards offer only those ranks and that federation's disciplines.
 - Athlete profile: one «Документи та згоди» block with tiles for the identity document, sport passport and consent; each tile shows its status (Наявний / Відсутній / Прострочений / Не підтверджено), dates, how soon it ends, the requirement for minors and a pending change.
 - Hints «i» next to elements; each user can switch them off in «Мої налаштування».
 - «Греплінг Gi» and «Греплінг No-Gi» are variants of «Греплінг»; the disciplines page shows «Варіант дисципліни …».
@@ -475,6 +477,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The profile splits «Пояси та розряди» and «Досягнення» into separate blocks, with summaries for them and for federations.
+- A saved weight category, discipline or rank stays valid on edit and approval after it is deleted from the reference lists.
+- Demo data adds AJP weight categories.
 - Document numbers moved to a closed «Реквізити документів» section; tiles never show them, and actions follow the permissions.
 - Home page: a greeting with the club's date, tiles of one size (including «Написати оголошення»), a fact shown only when its block is off, and empty states («Перші кроки», no access, a quiet day); the day's facts stay visible next to the no-athletes card.
 - For developers: the unused home header extension point is removed.
