@@ -27,12 +27,11 @@ from app.core.events.bus import bus
 from app.core.models import Role, User, UserClub
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.service import PermissionService
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, delete_after_commit, new_key
 from app.core.storage.images import ProcessedImage, square_photo
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
-from app.modules.athletes.service import delete_after_commit
 from app.modules.shop.events import OrderRequested
 from app.modules.shop.models import ShopItem, ShopOrder
 

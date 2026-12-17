@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, new_key, put_for_row
 from app.core.storage.images import document
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import Cleaner, RecordService
@@ -145,7 +145,7 @@ class InsuranceService(RecordService[InsurancePolicy]):
         self.athletes.get(obj.athlete_id)
         content, ext = document(data, max_mb=max_mb, field="scan")
         key = new_key(self.ctx.club_id, "insurance", ext)
-        storage.put(key, content)
+        put_for_row(self.session, storage, key, content)
         # The previous scan stays on disk: restorable from the audit trail and backups.
         self.repo.update(obj, {"scan_key": key})
         self.session.flush()

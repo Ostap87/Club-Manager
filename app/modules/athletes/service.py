@@ -21,13 +21,12 @@ from sqlalchemy.orm import Session
 from app.core.audit.service import record
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
-from app.core.db import after_commit
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.tenancy import TenantRepository
 from app.modules.athletes.disciplines import VARIANT_PARENTS
@@ -184,22 +183,6 @@ class WeightRecorded(DomainEvent):
 
 
 # ---- helpers --------------------------------------------------------------------------
-
-
-def delete_after_commit(session: Session, storage: Storage, keys: Iterable[str | None]) -> None:
-    """Remove replaced files only once the transaction that dropped them is committed:
-    the outermost one, not a savepoint that is released. When the transaction, or the
-    savepoint this was asked in, is rolled back, the files stay: the record still names
-    them (``app.core.db.after_commit``)."""
-    doomed = [k for k in keys if k]
-    if not doomed:
-        return
-
-    def cleanup() -> None:
-        for k in doomed:
-            storage.delete(k)
-
-    after_commit(session, cleanup)
 
 
 def parse_kg(raw: Any) -> Decimal:
@@ -888,13 +871,13 @@ class AthleteService:
             processed = square_photo(photo.data, crop=photo.crop, max_mb=self.max_upload_mb)
             club = self.ctx.club_id
             full, thumb = new_key(club, "athletes", "jpg"), new_key(club, "athletes", "jpg")
-            self.storage.put(full, processed.full)
-            self.storage.put(thumb, processed.thumb)
+            put_for_row(self.session, self.storage, full, processed.full)
+            put_for_row(self.session, self.storage, thumb, processed.thumb)
             self._replace(direct, proposed, "photo", {"full": full, "thumb": thumb})
         if consent_doc is not None:
             data, ext = document(consent_doc, max_mb=self.max_upload_mb, field="consent_doc")
             key = new_key(self.ctx.club_id, "consents", ext)
-            self.storage.put(key, data)
+            put_for_row(self.session, self.storage, key, data)
             self._replace(direct, proposed, "consent_doc", key)
 
         result = SaveResult(athlete, applied=sorted(direct), proposed=sorted(proposed))

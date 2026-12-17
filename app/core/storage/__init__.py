@@ -8,6 +8,12 @@ backend can implement the same :class:`Storage` protocol later without touching 
 Uploads are never served statically: modules expose authorized endpoints that call
 :func:`file_response` after checking permissions.
 
+Files follow the database transaction of the row that names them. A module that stores a
+file for a row calls :func:`put_for_row` (the file goes again when the save is rolled
+back), and a module that drops a file a row named calls :func:`delete_after_commit` (the
+file goes only once that is committed). Neither writes nor deletes a stored file of a row
+directly inside a transaction.
+
 The configured backend is wrapped in :class:`ObservedStorage`, which
 
 * refuses a write when the disk of ``data/`` would drop below ``SCM_STORAGE_MIN_FREE_MB``
@@ -25,16 +31,19 @@ import logging
 import os
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends
 from fastapi.responses import Response
+from sqlalchemy.orm import Session
 
 from app.core.auth.deps import SettingsDep
 from app.core.config import Settings
+from app.core.db import after_commit, after_rollback
 from app.core.errors import ValidationFailed
 from app.core.ids import new_id
 from app.core.storage.space import free_bytes, min_free_bytes
@@ -53,10 +62,12 @@ __all__ = [
     "StorageFull",
     "configure_storage",
     "current_storage",
+    "delete_after_commit",
     "file_response",
     "get_storage",
     "key_area",
     "new_key",
+    "put_for_row",
     "storage_settings",
 ]
 
@@ -182,6 +193,41 @@ class ObservedStorage(Storage):
 
     def exists(self, key: str) -> bool:
         return self.inner.exists(key)
+
+
+# ---- files that follow the transaction -------------------------------------------------
+
+
+def put_for_row(session: Session, storage: Storage, key: str, data: bytes) -> None:
+    """Store a file for a row that ``session`` is about to save (or a proposal that names
+    it). When the save is given up - its savepoint or its transaction rolled back, the
+    session closed without a commit - the file is removed again, so a failed save leaves
+    no file without a row (``app.core.db.after_rollback``). After the commit it stays.
+
+    The session's transaction is begun first when none is open yet (nothing read so
+    far): a function registered without one waits for the next transaction, and a
+    request that then fails and closes its session would leave the file behind. On
+    SQLite this sends no statement: the driver still begins at the first write."""
+    session.connection()
+    storage.put(key, data)
+    after_rollback(session, partial(storage.delete, key))
+
+
+def delete_after_commit(session: Session, storage: Storage, keys: Iterable[str | None]) -> None:
+    """Remove files a row no longer names (a replaced photo, a purged record, a rejected
+    proposal) only once the transaction that dropped them is committed: the outermost
+    one, not a savepoint that is released. When the transaction, or the savepoint this
+    was asked in, is rolled back, the files stay: the record still names them
+    (``app.core.db.after_commit``)."""
+    doomed = [k for k in keys if k]
+    if not doomed:
+        return
+
+    def cleanup() -> None:
+        for k in doomed:
+            storage.delete(k)
+
+    after_commit(session, cleanup)
 
 
 def get_storage(settings: Settings) -> Storage:

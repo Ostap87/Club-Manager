@@ -13,10 +13,9 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
-from app.core.storage import current_storage
+from app.core.storage import current_storage, delete_after_commit
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.service import delete_after_commit
 from app.modules.medical.models import MedicalCertificate
 from app.modules.medical.service import ENTITY, MedicalService, snapshot
 

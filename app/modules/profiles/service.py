@@ -15,13 +15,13 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import STAFF_ROLES, User, UserClub
 from app.core.rbac.service import PermissionDenied
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import CropBox, square_photo
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.domain import normalize_email, normalize_phone
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.queries import scoped
-from app.modules.athletes.service import MemberClubService, delete_after_commit
+from app.modules.athletes.service import MemberClubService
 from app.modules.profiles.models import CoachAssignment, ContactChannel, UserProfile
 
 PROFILE = "profile"
@@ -149,8 +149,8 @@ class ProfileService:
             processed = square_photo(photo.data, crop=photo.crop, max_mb=self.max_upload_mb)
             full = new_key(profile.club_id, "profiles", "jpg")
             thumb = new_key(profile.club_id, "profiles", "jpg")
-            self.storage.put(full, processed.full)
-            self.storage.put(thumb, processed.thumb)
+            put_for_row(self.session, self.storage, full, processed.full)
+            put_for_row(self.session, self.storage, thumb, processed.thumb)
             old_files = [profile.photo_key, profile.photo_thumb_key]
             values["photo_key"], values["photo_thumb_key"] = full, thumb
         elif remove_photo:

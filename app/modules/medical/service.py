@@ -16,12 +16,12 @@ from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.storage import Storage, new_key
+from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import document
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.queries import scoped
-from app.modules.athletes.service import MemberClubService, delete_after_commit
+from app.modules.athletes.service import MemberClubService
 from app.modules.medical import domain
 from app.modules.medical.domain import Status
 from app.modules.medical.models import MedicalCertificate
@@ -220,7 +220,7 @@ class MedicalService:
             raise RuntimeError("storage is required for uploads")
         content, ext = document(data, max_mb=self.max_upload_mb, field="file")
         key = new_key(self.ctx.club_id, "medical", ext)
-        self.storage.put(key, content)
+        put_for_row(self.session, self.storage, key, content)
         return key
 
     def decision(self, existing: MedicalCertificate | None) -> Decision:
