@@ -1,4 +1,6 @@
-// Global UI behaviour: toasts, confirm dialogs, tabs, HTMX glue.
+// Global UI behaviour: toasts, confirm dialogs, tabs, HTMX glue, and the behaviour of every
+// page (docs/interface.md, "Page behaviour"): no second submit, the loading bar, the focus
+// on form errors, controls restored when offline, tabs by keyboard.
 // No inline scripts are allowed by the CSP, so everything lives here and in the files of
 // the shell next to it: theme.js, menu.js, search.js, hints.js.
 (function () {
@@ -188,13 +190,199 @@ document.addEventListener("DOMContentLoaded", function () {
     btn.form.querySelectorAll('input[type=checkbox][name="' + btn.dataset.checkAll + '"]').forEach(function (c) { c.checked = on; });
   });
 
-  // ---- Confirm dialogs ---------------------------------------------------------------
-  function confirmDialog(message) {
+  // ---- Loading bar (ST-2): <div data-page-progress> of core/base.html ------------------
+  // Shown only when something takes longer than PROGRESS_DELAY_MS, so quick answers do not
+  // flash it. Counted: several requests at once keep it on until the last one ends.
+  var PROGRESS_DELAY_MS = 300;
+  var progressCount = 0;
+  var progressTimer = null;
+  function progressBar() { return document.querySelector("[data-page-progress]"); }
+  function progressStart() {
+    progressCount += 1;
+    if (progressCount !== 1) return;
+    clearTimeout(progressTimer);
+    progressTimer = setTimeout(function () {
+      var bar = progressBar();
+      if (bar && progressCount > 0) bar.classList.add("page-progress-on");
+    }, PROGRESS_DELAY_MS);
+  }
+  function progressStop(all) {
+    progressCount = all ? 0 : Math.max(0, progressCount - 1);
+    if (progressCount) return;
+    clearTimeout(progressTimer);
+    var bar = progressBar();
+    if (bar) bar.classList.remove("page-progress-on");
+  }
+
+  // ---- No second submit while the first is on its way (ST-1) -------------------------
+  // A POST form (ordinary or HTMX) disables its submit buttons, with aria-busy="true", until
+  // the answer comes. GET forms (filters, search) are never blocked. Opt out with
+  // data-allow-resubmit on the form, the button or a parent of them.
+  // An ordinary form is unblocked by the next page; when the browser stays on this page
+  // (a file download, the page restored from the back-forward cache) by "pageshow" or,
+  // at the latest, after RESUBMIT_FALLBACK_MS.
+  var RESUBMIT_FALLBACK_MS = 15000;
+  function allowsResubmit(el) { return !!(el && el.closest && el.closest("[data-allow-resubmit]")); }
+  function isSubmitButton(el) {
+    if (!el || !el.tagName) return false;
+    var type = (el.getAttribute("type") || "").toLowerCase();
+    if (el.tagName === "BUTTON") return type === "" || type === "submit";
+    return el.tagName === "INPUT" && (type === "submit" || type === "image");
+  }
+  function submitButtonsOf(form) {
+    return Array.prototype.filter.call(form.elements, isSubmitButton);
+  }
+  function lockButtons(buttons) {
+    var locked = [];
+    buttons.forEach(function (b) {
+      if (!b || b.disabled) return;  // disabled by the page itself: not ours to enable later
+      b.disabled = true;
+      b.setAttribute("aria-busy", "true");
+      b.setAttribute("data-busy-lock", "");
+      locked.push(b);
+    });
+    return locked;
+  }
+  function unlockButtons(buttons) {
+    buttons.forEach(function (b) {
+      if (!b.hasAttribute("data-busy-lock")) return;
+      b.disabled = false;
+      b.removeAttribute("aria-busy");
+      b.removeAttribute("data-busy-lock");
+    });
+  }
+  function releaseForm(form) {
+    if (!form || !form.hasAttribute("data-busy")) return;
+    form.removeAttribute("data-busy");
+    unlockButtons(submitButtonsOf(form));
+  }
+  function attrOf(form, submitter, name) {
+    var value = submitter && submitter.hasAttribute("form" + name) ? submitter.getAttribute("form" + name) : form.getAttribute(name);
+    return (value || "").toLowerCase();
+  }
+
+  // The second submit of a busy form goes nowhere: neither to the confirm dialog nor to
+  // HTMX nor to the server (it covers Enter in a field and the moment before the buttons
+  // are disabled).
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (form && form.hasAttribute && form.hasAttribute("data-busy")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  // An ordinary POST form on its way (HTMX forms have their default prevented by HTMX and
+  // are handled by the HTMX events below; a cancelled confirm prevents it too).
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+    var submitter = e.submitter || null;
+    var method = attrOf(form, submitter, "method") || "get";
+    if (method === "get" || method === "dialog") return;
+    var target = attrOf(form, submitter, "target");
+    if (target && target !== "_self") return;  // the answer opens elsewhere: this page stays usable
+    if (allowsResubmit(form) || allowsResubmit(submitter)) return;
+    form.setAttribute("data-busy", "");
+    progressStart();
+    // Disabled a moment later: the browser collects the form's data right after this
+    // event, and a disabled submitter would not send its name and value.
+    var buttons = submitButtonsOf(form);
+    setTimeout(function () { if (form.hasAttribute("data-busy")) lockButtons(buttons); }, 0);
+    setTimeout(function () { releaseForm(form); progressStop(); }, RESUBMIT_FALLBACK_MS);
+  });
+
+  // Back to a page kept by the browser (the back button): nothing is on its way any more.
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("form[data-busy]").forEach(releaseForm);
+    unlockButtons(Array.prototype.slice.call(document.querySelectorAll("[data-busy-lock]")));
+    document.querySelectorAll("[data-busy-target]").forEach(function (el) {
+      el.removeAttribute("aria-busy");
+      el.removeAttribute("data-busy-target");
+    });
+    progressStop(true);
+  });
+
+  // HTMX: a request started by a submit (or by an hx-post button) locks its buttons; any
+  // request marks its target aria-busy and feeds the loading bar. Everything is undone
+  // when the request ends in any way ("loadend": answer, error, abort, timeout), also when
+  // the element that started it has been replaced by the answer.
+  function htmxLockable(detail) {
+    var cfg = detail.requestConfig || {};
+    var elt = detail.elt;
+    if ((cfg.verb || "get").toLowerCase() === "get") return null;
+    var ev = cfg.triggeringEvent;
+    var submitter = ev && ev.submitter ? ev.submitter : null;
+    if (allowsResubmit(elt) || allowsResubmit(submitter)) return null;
+    if (elt && elt.tagName === "FORM" && ev && ev.type === "submit") return elt;
+    if (isSubmitButton(elt)) return elt;
+    return null;
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var host = htmxLockable(e.detail);
+    if (host && host.hasAttribute("data-busy")) e.preventDefault();
+  });
+  document.addEventListener("htmx:beforeSend", function (e) {
+    var detail = e.detail;
+    var xhr = detail.xhr;
+    var host = htmxLockable(detail);
+    var locked = [];
+    if (host) {
+      host.setAttribute("data-busy", "");
+      locked = lockButtons(host.tagName === "FORM" ? submitButtonsOf(host) : [host]);
+    }
+    var target = detail.target;
+    var marked = false;
+    if (target && target.getAttribute && target.getAttribute("aria-busy") !== "true") {
+      target.setAttribute("aria-busy", "true");
+      target.setAttribute("data-busy-target", "");
+      marked = true;
+    }
+    progressStart();
+    if (!xhr || !xhr.addEventListener) return;
+    xhr.addEventListener("loadend", function () {
+      if (host) host.removeAttribute("data-busy");
+      unlockButtons(locked);
+      if (marked) {
+        target.removeAttribute("aria-busy");
+        target.removeAttribute("data-busy-target");
+      }
+      progressStop();
+    }, { once: true });
+  });
+
+  // ---- Confirm dialogs (A14) ---------------------------------------------------------
+  // The trigger may name the dialog's title and its button: data-confirm-title,
+  // data-confirm-label (on the form, the button or the hx-confirm element). Without them
+  // the texts of core/base.html stay. The focus starts on «Скасувати», so Enter never
+  // confirms by itself.
+  function confirmTexts(els) {
+    var texts = { title: "", label: "" };
+    els.forEach(function (el) {
+      if (!el || !el.closest) return;
+      var t = el.closest("[data-confirm-title]");
+      var l = el.closest("[data-confirm-label]");
+      if (!texts.title && t) texts.title = t.getAttribute("data-confirm-title");
+      if (!texts.label && l) texts.label = l.getAttribute("data-confirm-label");
+    });
+    return texts;
+  }
+  function setText(el, text) {
+    if (!el) return;
+    if (el.dataset.defaultText === undefined) el.dataset.defaultText = el.textContent.trim();
+    el.textContent = text || el.dataset.defaultText;
+  }
+  function confirmDialog(message, texts) {
     var dlg = document.getElementById("confirm-dialog");
     if (!dlg || typeof dlg.showModal !== "function") return Promise.resolve(window.confirm(message));
+    texts = texts || {};
     dlg.querySelector("[data-confirm-message]").textContent = message;
+    setText(dlg.querySelector("[data-confirm-dialog-title]"), texts.title);
+    setText(dlg.querySelector("[data-confirm-dialog-ok]"), texts.label);
     dlg.returnValue = "";
     dlg.showModal();
+    var cancel = dlg.querySelector("[data-confirm-dialog-cancel]");
+    if (cancel) cancel.focus();
     return new Promise(function (resolve) {
       dlg.addEventListener("close", function () { resolve(dlg.returnValue === "ok"); }, { once: true });
     });
@@ -206,7 +394,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!form.dataset || !form.dataset.confirm || form.dataset.confirmed === "1") return;
     e.preventDefault();
     var submitter = e.submitter;
-    confirmDialog(form.dataset.confirm).then(function (ok) {
+    confirmDialog(form.dataset.confirm, confirmTexts([submitter, form])).then(function (ok) {
       if (!ok) return;
       form.dataset.confirmed = "1";
       if (form.requestSubmit) form.requestSubmit(submitter || undefined); else form.submit();
@@ -218,7 +406,42 @@ document.addEventListener("DOMContentLoaded", function () {
   document.addEventListener("htmx:confirm", function (e) {
     if (!e.detail.question) return;
     e.preventDefault();
-    confirmDialog(e.detail.question).then(function (ok) { if (ok) e.detail.issueRequest(true); });
+    var ev = e.detail.triggeringEvent;
+    var texts = confirmTexts([ev && ev.submitter, e.detail.elt]);
+    confirmDialog(e.detail.question, texts).then(function (ok) { if (ok) e.detail.issueRequest(true); });
+  });
+
+  // ---- Form errors (ST-3) ------------------------------------------------------------
+  // A page (or an HTMX answer) with errors puts the focus on the error summary
+  // (core/partials/_error_summary.html), or else on the first field with
+  // aria-invalid="true", opening its tab first. A link of the summary focuses its field.
+  function revealInTabs(el) {
+    var panel = el.closest && el.closest("[data-tab-panel]");
+    var bar = document.querySelector("[data-tabs]");
+    if (panel && bar && panel.classList.contains("tab-panel-off")) showTab(bar, panel.dataset.tabPanel, false);
+  }
+  function focusErrors(root) {
+    if (!root || !root.querySelector) return;
+    var el = root.querySelector("[data-error-summary]") || root.querySelector('[aria-invalid="true"]');
+    if (!el && root.matches && root.matches("[data-error-summary], [aria-invalid='true']")) el = root;
+    if (!el) return;
+    revealInTabs(el);
+    el.focus();
+  }
+  document.addEventListener("DOMContentLoaded", function () { focusErrors(document); });
+  document.addEventListener("htmx:afterSettle", function (e) {
+    // Only what an answer brought in (the event comes from each new element); the first
+    // load of the page is handled above.
+    if (e.detail && e.detail.xhr && e.target.isConnected) focusErrors(e.target);
+  });
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("[data-error-summary] a[href^='#']");
+    if (!link) return;
+    var field = document.getElementById(decodeURIComponent(link.getAttribute("href").slice(1)));
+    if (!field) return;
+    e.preventDefault();
+    revealInTabs(field);
+    field.focus();
   });
 
   // ---- Athlete progress history: collapsible blocks and the progress dialog ----------
@@ -258,6 +481,7 @@ document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll("[data-tab-panel]").forEach(function (panel) {
       panel.classList.toggle("tab-panel-off", panel.dataset.tabPanel !== key);
     });
+    if (bar.getAttribute("role") === "tablist") roveTabs(bar);
     if (remember) {
       try { sessionStorage.setItem("scm-tab:" + bar.dataset.tabs, key); } catch (err) { /* ignore */ }
     }
@@ -292,6 +516,51 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!btn) return;
     var bar = btn.closest("[data-tabs]");
     if (bar) showTab(bar, btn.dataset.tab, true);
+  });
+
+  // Every role="tablist" by keyboard (A16, the WAI-ARIA tabs pattern): only the selected
+  // tab is a Tab stop (roving tabindex); Left / Right (Up / Down when the list has
+  // aria-orientation="vertical"), Home and End move between the tabs and select them.
+  function tabsOf(list) {
+    return Array.prototype.filter.call(list.querySelectorAll('[role="tab"]'), function (t) {
+      return t.closest('[role="tablist"]') === list && !t.disabled;
+    });
+  }
+  function roveTabs(list) {
+    var tabs = tabsOf(list);
+    var current = tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tabs[0];
+    tabs.forEach(function (t) { t.setAttribute("tabindex", t === current ? "0" : "-1"); });
+  }
+  function roveAll(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.matches && root.matches('[role="tablist"]')) roveTabs(root);
+    root.querySelectorAll('[role="tablist"]').forEach(roveTabs);
+  }
+  document.addEventListener("DOMContentLoaded", function () { roveAll(document); });
+  document.addEventListener("htmx:load", function (e) { roveAll(e.detail && e.detail.elt); });
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var tab = e.target.closest && e.target.closest('[role="tab"]');
+    var list = tab && tab.closest('[role="tablist"]');
+    if (!list) return;
+    var vertical = list.getAttribute("aria-orientation") === "vertical";
+    var tabs = tabsOf(list);
+    var i = tabs.indexOf(tab);
+    var n = tabs.length;
+    var next = null;
+    if (e.key === (vertical ? "ArrowDown" : "ArrowRight")) next = tabs[(i + 1) % n];
+    else if (e.key === (vertical ? "ArrowUp" : "ArrowLeft")) next = tabs[(i - 1 + n) % n];
+    else if (e.key === "Home") next = tabs[0];
+    else if (e.key === "End") next = tabs[n - 1];
+    if (!next) return;
+    e.preventDefault();
+    var bar = next.closest("[data-tabs]");
+    if (next.dataset.tab !== undefined && bar) {
+      showTab(bar, next.dataset.tab, true);
+    } else {
+      tabs.forEach(function (t) { t.setAttribute("tabindex", t === next ? "0" : "-1"); });
+    }
+    next.focus();
   });
 
   // (The quick search of the top bar lives in static/js/search.js.)
@@ -351,16 +620,53 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
   // A failed matrix/toggle change must not leave the control showing an unsaved value.
+  // The "previous value" is the default state of the control (defaultSelected,
+  // defaultChecked): the page renders it, and every successful request makes the values
+  // it carried the new defaults.
+  function choiceControls(el) {
+    if (!el || !el.tagName) return [];
+    if (el.tagName === "FORM") return Array.prototype.slice.call(el.elements);
+    return el.tagName === "SELECT" || el.tagName === "INPUT" ? [el] : [];
+  }
+  function isChoice(c) { return c.tagName === "SELECT" || c.type === "checkbox" || c.type === "radio"; }
+  function restoreChoice(c) {
+    if (c.tagName === "SELECT") {
+      for (var i = 0; i < c.options.length; i++) c.options[i].selected = c.options[i].defaultSelected;
+    } else if (c.type === "checkbox" || c.type === "radio") {
+      c.checked = c.defaultChecked;
+    }
+  }
+  function commitChoice(c) {
+    if (c.tagName === "SELECT") {
+      for (var i = 0; i < c.options.length; i++) c.options[i].defaultSelected = c.options[i].selected;
+    } else if (c.type === "checkbox" || c.type === "radio") {
+      c.defaultChecked = c.checked;
+    }
+  }
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var el = e.detail.elt;
+    var status = e.detail.xhr ? e.detail.xhr.status : 0;
+    // Not e.detail.successful: a 400/422 with a form is swapped in as a success (above).
+    if (!(status >= 200 && status < 400) || !el || !el.isConnected) return;
+    choiceControls(el).filter(isChoice).forEach(commitChoice);
+  });
   document.addEventListener("htmx:responseError", function (e) {
     var el = e.detail.elt;
-    if (el && el.tagName === "SELECT") {
-      for (var i = 0; i < el.options.length; i++) el.options[i].selected = el.options[i].defaultSelected;
-    }
+    if (el && el.tagName === "SELECT") restoreChoice(el);
     if (el && el.tagName === "FORM") {
-      el.querySelectorAll("input[type=checkbox]").forEach(function (c) { c.checked = c.defaultChecked; });
+      el.querySelectorAll("input[type=checkbox]").forEach(restoreChoice);
     }
   });
-  document.addEventListener("htmx:sendError", function () {
+  // No connection (ST-4): the controls whose change started the request go back to their
+  // previous values. A form sent with its button keeps what was typed, to send it again.
+  document.addEventListener("htmx:sendError", function (e) {
+    var el = e.detail.elt;
+    var ev = e.detail.requestConfig && e.detail.requestConfig.triggeringEvent;
+    if (el && !(ev && ev.type === "submit")) {
+      var controls = choiceControls(el);
+      if (ev && ev.target && controls.indexOf(ev.target) < 0) controls = controls.concat(choiceControls(ev.target));
+      controls.filter(isChoice).forEach(restoreChoice);
+    }
     window.dispatchEvent(new CustomEvent("app:toast", {
       detail: { level: "error", message: document.documentElement.dataset.offlineMessage || "Network error" },
     }));

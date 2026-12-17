@@ -89,7 +89,7 @@
     </div>
   </form>
   {% if not status.required %}
-  <form method="post" action="/account/2fa/disable" class="card space-y-3 p-6" data-confirm="{{ _('auth.2fa.disable_confirm') }}">
+  <form method="post" action="/account/2fa/disable" class="card space-y-3 p-6" data-confirm="{{ _('auth.2fa.disable_confirm') }}" data-confirm-title="{{ _('auth.2fa.disable_title') }}" data-confirm-label="{{ _('auth.2fa.disable') }}">
     {{ csrf() }}
     <h2 class="font-semibold">{{ _("auth.2fa.disable_title") }}</h2>
     <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.disable_hint") }}</p>

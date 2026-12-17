@@ -1,0 +1,44 @@
+{# The error summary of a form (ST-3): one role="alert" box above the form that names every
+   invalid field as a link to it. static/js/app.js puts the focus on this box when the page
+   (or an HTMX answer) comes with it, and a click on a link focuses its field.
+   Import WITH CONTEXT (it needs `_` and `settings`):
+     {% from "core/partials/_error_summary.html" import error_summary with context %}
+     {{ error_summary(errors, {"last_name": _("athletes.field.last_name")}) }}
+   `errors`: a dict of field -> i18n key (as the services return it) or a list of keys.
+   `labels`: field -> its label; an entry is then «Label: message». A field links to
+   "#f-<field>" (the id of core/partials/_form.html), "_" and "form" are the form as a
+   whole and link nowhere; `ids` maps a field to another id. A list of keys links each
+   message to `target` (an id), when given. Renders nothing without errors. #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro error_summary(errors, labels=None, ids=None, target=None, classes="") -%}
+{% if errors %}
+<div class="alert alert-error error-summary{% if classes %} {{ classes }}{% endif %}" role="alert" tabindex="-1" data-error-summary>
+  {{ icon("alert") }}
+  <div class="min-w-0">
+    <p class="font-medium">{{ _("ui.error_summary.title") }}</p>
+    <ul class="mt-1 list-inside list-disc space-y-0.5">
+      {% if errors is mapping %}
+      {% for name, key in errors.items() %}
+      {% set message = _(key, min=settings.password_min_length) %}
+      {% set label = (labels or {}).get(name) %}
+      {% set text = label ~ ": " ~ message if label else message %}
+      {% if name in ("_", "form") %}
+      <li>{{ message }}</li>
+      {% else %}
+      <li><a href="#{{ (ids or {}).get(name) or 'f-' ~ name }}" data-error-link="{{ name }}">{{ text }}</a></li>
+      {% endif %}
+      {% endfor %}
+      {% else %}
+      {% for key in errors %}
+      {% if target %}
+      <li><a href="#{{ target }}" data-error-link>{{ _(key, min=settings.password_min_length) }}</a></li>
+      {% else %}
+      <li>{{ _(key, min=settings.password_min_length) }}</li>
+      {% endif %}
+      {% endfor %}
+      {% endif %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}

@@ -112,7 +112,7 @@
               {{ csrf() }}
               <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
             </form>
-            <form method="post" action="/admin/invitations/{{ inv.id }}/revoke" class="inline" data-confirm="{{ _('invite.admin.revoke_confirm') }}">
+            <form method="post" action="/admin/invitations/{{ inv.id }}/revoke" class="inline" data-confirm="{{ _('invite.admin.revoke_confirm') }}" data-confirm-label="{{ _('ui.confirm.revoke_invitation') }}">
               {{ csrf() }}
               <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("invite.admin.revoke") }}</button>
             </form>
