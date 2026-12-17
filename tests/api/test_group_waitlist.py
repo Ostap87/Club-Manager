@@ -604,3 +604,138 @@ def test_openapi_describes_the_limit_and_the_queue(admin_client: TestClient) -> 
     body = paths["/api/v1/groups/{group_id}/members"]["post"]["requestBody"]
     ref = body["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
     assert "over_limit" in schemas[ref]["properties"]
+
+
+# ---- added by the independent check ---------------------------------------------------
+
+
+def test_a_parent_sees_the_position_of_the_child_only(
+    app: FastAPI, admin_client: TestClient
+) -> None:
+    home = club(admin_client, "Північ")
+    gid = _group(admin_client, home, "Діти ранок", capacity=1)
+    member = athlete(admin_client, "Учасник", home)
+    ahead = athlete(admin_client, "Попереду", home, first="Назар")
+    child = cabinet_athlete(admin_client, "Малий", _born(9), home)
+    assert _add(admin_client, gid, member).status_code == 200
+    _wait(admin_client, gid, ahead, child, note="таємна нотатка тренера")
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama_cherha")
+
+    page = parent.get("/my").text
+    assert f'data-portal-waiting="{gid}"' in page and "Місце в черзі: 2" in page
+    # Neither the others nor the note of the staff.
+    assert "Попереду" not in page and "Назар" not in page and "Учасник" not in page
+    assert "таємна нотатка" not in page
+    assert parent.get(f"{API}/{gid}/waitlist").status_code == 403
+    entry = _entry(admin_client, gid, child)
+    assert parent.delete(f"{API}/{gid}/waitlist/{entry}").status_code == 403
+    assert (
+        parent.post(f"{API}/{gid}/waitlist/{entry}/move", json={"position": 1}).status_code == 403
+    )
+    assert parent.post(f"{API}/{gid}/members", json={"athlete_ids": [child]}).status_code == 403
+    assert parent.patch(f"{API}/{gid}", json={"capacity": 5}).status_code == 403
+    assert _queue(admin_client, gid) == [ahead, child]
+
+
+def test_a_repeated_request_changes_nothing_twice(admin_client: TestClient) -> None:
+    """Double submits: the second identical request moves nobody and adds nothing."""
+    home, gid, members = _full_group(admin_client)
+    a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
+    _wait(admin_client, gid, a, b)
+    _wait(admin_client, gid, a, b)
+    assert _queue(admin_client, gid) == [a, b]
+    promoted = _events(WaitlistPromoted)
+    gone = f"{API}/{gid}/members/{members[0]}"
+    assert admin_client.delete(gone).status_code == 204
+    assert admin_client.delete(gone).status_code == 404
+    assert [e.athlete_id for e in promoted] == [a]
+    assert set(_members(admin_client, gid)) == {members[1], a} and _queue(admin_client, gid) == [b]
+    # The same limit sent again frees nothing.
+    assert admin_client.patch(f"{API}/{gid}", json={"capacity": 2}).status_code == 200
+    assert _queue(admin_client, gid) == [b] and len(promoted) == 1
+    # The page: an entry taken out twice is not found the second time (no error 500).
+    token = page_csrf(admin_client, f"/schedule/groups/{gid}")
+    url = f"/schedule/groups/{gid}/waitlist/{_entry(admin_client, gid, b)}"
+    first = admin_client.post(f"{url}/remove", data={"csrf_token": token}, follow_redirects=False)
+    assert first.status_code == 303
+    again = admin_client.post(f"{url}/remove", data={"csrf_token": token}, follow_redirects=False)
+    assert again.status_code == 404
+    moved = admin_client.post(
+        f"{url}/move", data={"csrf_token": token, "direction": "up"}, follow_redirects=False
+    )
+    assert moved.status_code == 404
+    # Nothing picked for the queue: back to the page with a message, nothing added.
+    r = admin_client.post(
+        f"/schedule/groups/{gid}/waitlist", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert r.status_code == 303 and _queue(admin_client, gid) == []
+
+
+def test_an_entry_is_reached_only_through_its_own_group(admin_client: TestClient) -> None:
+    home = club(admin_client, "Північ")
+    first, second = (_group(admin_client, home, name, capacity=1) for name in ("Ранок", "Вечір"))
+    m1, m2, waits = (athlete(admin_client, name, home) for name in ("Один", "Два", "Чекає"))
+    assert _add(admin_client, first, m1).status_code == 200
+    assert _add(admin_client, second, m2).status_code == 200
+    _wait(admin_client, first, waits)
+    entry = _entry(admin_client, first, waits)
+    assert admin_client.delete(f"{API}/{second}/waitlist/{entry}").status_code == 404
+    r = admin_client.post(f"{API}/{second}/waitlist/{entry}/move", json={"position": 1})
+    assert r.status_code == 404
+    assert _queue(admin_client, first) == [waits]
+
+
+def test_a_pause_keeps_the_place_and_leaving_frees_it(admin_client: TestClient) -> None:
+    home, gid, members = _full_group(admin_client)
+    a = athlete(admin_client, "Анна", home)
+    _wait(admin_client, gid, a)
+    r = admin_client.patch(f"/api/v1/athletes/{members[0]}", json={"status": "paused"})
+    assert r.status_code == 200, r.text
+    got = _get(admin_client, gid)
+    assert (got["places_taken"], got["is_full"], got["waiting"]) == (2, True, 1)
+    assert a not in _members(admin_client, gid)
+    # A change that has nothing to do with places moves nobody.
+    r = admin_client.patch(f"/api/v1/athletes/{members[1]}", json={"first_name": "Інше"})
+    assert r.status_code == 200, r.text
+    assert _queue(admin_client, gid) == [a]
+    r = admin_client.patch(f"/api/v1/athletes/{members[0]}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    assert _members(admin_client, gid).get(a) == TODAY.isoformat()
+    assert _queue(admin_client, gid) == []
+
+
+def test_a_group_with_members_keeps_its_club_and_its_queue(admin_client: TestClient) -> None:
+    home, gid, members = _full_group(admin_client)
+    south = club(admin_client, "Південь")
+    a = athlete(admin_client, "Анна", home)
+    _wait(admin_client, gid, a)
+    promoted = _events(WaitlistPromoted)
+    # Raising the limit in a request that is refused for another reason moves nobody.
+    r = admin_client.patch(f"{API}/{gid}", json={"member_club_id": south, "capacity": 9})
+    assert r.status_code == 422, r.text
+    assert set(_members(admin_client, gid)) == set(members)
+    assert _queue(admin_client, gid) == [a] and promoted == []
+    assert _get(admin_client, gid)["capacity"] == 2
+
+
+def test_a_coach_cannot_queue_an_athlete_of_a_club_he_does_not_see(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    mine = club(admin_client, "Мій", [seed.coach.id])
+    foreign = club(admin_client, "Чужий")
+    gid = _group(admin_client, mine, capacity=1)
+    member = athlete(admin_client, "Учасник", mine)
+    stranger = athlete(admin_client, "Сторонній", foreign)
+    assert _add(admin_client, gid, member).status_code == 200
+    assert set_level(admin_client, seed, "training.group", "write") == 204
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    r = coach_client.post(f"{API}/{gid}/waitlist", json={"athlete_ids": [stranger]})
+    assert r.status_code == 422 and r.json()["errors"] == {"athlete_ids": "groups.error.athlete"}
+    assert (
+        coach_client.post(f"{API}/{gid}/waitlist", json={"athlete_ids": ["nobody"]}).status_code
+        == 422
+    )
+    assert _queue(admin_client, gid) == []
+    # The names of the queue are those of the coach's own member club only.
+    names = [row["athlete_name"] for row in coach_client.get(f"{API}/{gid}/waitlist").json()]
+    assert names == []
