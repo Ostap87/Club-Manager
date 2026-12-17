@@ -36,8 +36,6 @@ JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 # (S2.STY0b). Remove a name when its conversion is merged; the check is then strict for it.
 PENDING_MODULES = frozenset(
     {
-        "attendance",
-        "groups",
         "mail",
     }
 )
@@ -75,7 +73,11 @@ _ATHLETES = "app/modules/athletes/templates/athletes"
 CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/core/templates/core/account_2fa.html", "bg-white"): _QR,
     ("app/core/templates/core/account_2fa.html", "text-black"): _QR,
+    ("app/modules/attendance/templates/attendance/code_card.html", "bg-white"): _QR,
     ("app/modules/attendance/templates/attendance/_portal_code.html", "bg-white"): _QR,
+    ("app/modules/attendance/templates/attendance/device.html", "bg-black"): (
+        "letterbox behind the camera picture: black in every style and mode, as any video"
+    ),
     # The scrim behind the phone menu is black @40 % in light and dark, darker than
     # --color-overlay (@30 %, under dialogs); no token carries it yet.
     ("app/core/templates/core/layout.html", "bg-black/40"): "phone menu scrim (black @40 %)",

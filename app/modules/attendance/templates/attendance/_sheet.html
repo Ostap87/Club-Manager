@@ -28,7 +28,7 @@
   <input type="hidden" name="source" value="{{ source }}">
   {% if existing %}<input type="hidden" name="session_id" value="{{ existing.id }}">{% endif %}
 
-  <div class="flex flex-wrap items-center gap-3 border-b border-black/5 p-4 dark:border-white/8">
+  <div class="flex flex-wrap items-center gap-3 border-b border-tint p-4">
     {# On a phone the bar at the bottom counts and the line above names the training. #}
     <span class="badge badge-accent tabular-nums{% if can_save and athletes %} max-sm:hidden{% endif %}"{% if not (can_save and athletes) %} aria-live="polite"{% endif %}>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
     {% if source_label %}<span class="chip chip-{{ source_color }} max-sm:hidden" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
@@ -45,16 +45,16 @@
   </div>
 
   {% if athletes|length > 10 %}
-  <div class="border-b border-black/5 px-4 py-2 dark:border-white/8" data-sheet-filter>
+  <div class="border-b border-tint px-4 py-2" data-sheet-filter>
     <label class="sr-only" for="att-q">{{ _("attendance.mark.filter") }}</label>
     <input class="input" id="att-q" type="search" x-model="q" autocomplete="off" placeholder="{{ _('attendance.mark.filter') }}" @keydown.enter.prevent>
   </div>
   {% endif %}
   {% if athletes %}
-  <ul class="divide-y divide-black/5 dark:divide-white/8" role="list" aria-label="{{ _('attendance.mark.list') }}">
+  <ul class="divide-y divide-tint" role="list" aria-label="{{ _('attendance.mark.list') }}">
     {% for a in athletes %}
     <li data-row tabindex="0" data-name="{{ names[a.id] }}" x-show="shown($el)"
-        class="flex min-h-14 items-center gap-3 px-4 py-2.5 outline-none transition focus-visible:bg-accent-50/60 sm:gap-4 dark:focus-visible:bg-white/5"
+        class="flex min-h-14 items-center gap-3 px-4 py-2.5 outline-none transition focus-visible:bg-accent-50/60 sm:gap-4 dark:focus-visible:bg-tint/60"
         :class="marks['{{ a.id }}'] === 'present' ? '' : 'opacity-80'"
         {% if can_save %}@keydown.space.prevent="toggle('{{ a.id }}')" @keydown.e.prevent="excuse('{{ a.id }}')"{% endif %}
         @keydown.arrow-down.prevent="move($el, 1)" @keydown.arrow-up.prevent="move($el, -1)">
@@ -82,7 +82,7 @@
   {% endif %}
 
   {% if can_save and athletes %}
-  <div class="border-t border-black/5 p-4 dark:border-white/8">
+  <div class="border-t border-tint p-4">
     <label class="label" for="att-note">{{ _("attendance.field.note") }}</label>
     <input class="input" id="att-note" name="note" maxlength="500" value="{{ existing.note if existing and existing.note else '' }}" @input="dirty = true">
     <p class="mt-2 hidden text-xs text-ink-500 sm:block dark:text-ink-400">{{ _("attendance.mark.keys") }}</p>

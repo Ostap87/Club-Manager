@@ -30,7 +30,7 @@
     {% if d.cells %}
     <ul class="grid gap-2">
       {% for c in d.cells %}
-      <li class="rounded-xl border border-black/5 p-2.5 dark:border-white/8" data-slot="{{ c.group.id }}">
+      <li class="rounded-xl border border-tint p-2.5" data-slot="{{ c.group.id }}">
         <p class="text-sm font-semibold tabular-nums">{{ c.slot.starts_at }}–{{ c.slot.ends_at }}</p>
         <a class="chip chip-{{ c.group.color }} mt-1 max-w-full hover:opacity-80" href="/schedule/groups/{{ c.group.id }}"><span class="truncate">{{ c.group.name }}</span></a>
         {% if themes.get(c.group.id) %}<p class="mt-1 text-xs font-medium" data-cell-theme>{{ themes[c.group.id] }}</p>{% endif %}
