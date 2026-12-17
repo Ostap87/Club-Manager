@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -33,7 +33,7 @@ from app.core.db import get_db, utcnow
 from app.core.events.bus import bus
 from app.core.ids import new_id
 from app.core.jobs import find_job
-from app.core.models import AuditLog, Club, Role
+from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import registry
 from app.core.rbac.permissions import resources
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -1253,3 +1253,73 @@ def test_the_event_is_marked_only_when_a_module_receives_it(
     )
     assert svc.notify_expiring() == 0
     assert svc.can_notify(settings) is False
+
+
+# ---- checks added by the QA review ---------------------------------------------------------
+
+
+def _deleted_on_club_day(client: TestClient, db: Session, last: str, days_ago: int) -> str:
+    """An athlete deleted at noon of the club's day ``days_ago`` days before today: the
+    day does not depend on the hour the suite runs at (daylight saving time)."""
+    athlete_id = athlete(client, last, None)
+    assert client.delete(f"/api/v1/athletes/{athlete_id}").status_code == 204
+    _set_deleted_at(db, athlete_id, _at_club_time(club_day() - timedelta(days=days_ago), 12, 0))
+    return athlete_id
+
+
+def test_the_letter_goes_to_the_administrators_of_this_club_only_with_a_link(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mailer = _Mailer()
+    monkeypatch.setattr(trash, "mailer_for", lambda *_a: mailer)
+    seed.admin.email = "admin@example.org"
+    seed.coach.email = "coach@example.org"
+    # An administrator of another club, and a switched-off administrator of this one.
+    other = Club(name="Other Club", slug="other-club-mail")
+    db.add(other)
+    db.flush()
+    for username, email, club_id, active in (
+        ("other-admin", "other-admin@example.org", other.id, True),
+        ("gone-admin", "gone-admin@example.org", seed.club.id, False),
+    ):
+        user = User(
+            username=username,
+            display_name=username,
+            email=email,
+            password_hash="x",
+            is_active=active,
+        )
+        db.add(user)
+        db.flush()
+        db.add(UserClub(user_id=user.id, club_id=club_id, role=Role.ADMIN.value))
+    db.commit()
+    _deleted_on_club_day(admin_client, db, "Сьомий", 83)
+
+    with_link = settings.model_copy(update={"public_url": "https://club.example.test/"})
+    _job(db, with_link)
+    ((to, _subject, text),) = mailer.sent
+    assert to == "admin@example.org"
+    assert "https://club.example.test/admin/trash" in text
+    assert "1 запис буде видалено назавжди протягом 7 днів." in text
+
+
+def test_purge_all_reads_the_moment_in_any_offset_as_the_same_moment(
+    admin_client: TestClient, db: Session
+) -> None:
+    """``until`` is an ISO moment: the same moment written with the club's offset
+    (+03:00) must not take along a record deleted after it."""
+    seen = _deleted_athlete(admin_client, db, "Побачений", 1)
+    later = _deleted_athlete(admin_client, db, "Пізніший", 1)
+    moment = SESSION_MOMENT - timedelta(hours=3)
+    _set_deleted_at(db, seen, moment)
+    _set_deleted_at(db, later, moment + timedelta(hours=1))
+
+    until = moment.astimezone(timezone(timedelta(hours=3))).isoformat()
+    r = admin_client.post(f"{TRASH}/purge-all", params={"until": until})
+    assert r.status_code == 200
+    assert r.json() == {"purged": {"athlete": 1}, "failed": 0}
+    assert not _exists(db, seen) and _exists(db, later)
