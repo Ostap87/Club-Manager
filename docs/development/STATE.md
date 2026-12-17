@@ -243,6 +243,10 @@ the stage starts.
 - 17.12.2026, day: merged the discipline variants S2.AD (#113), the home page S2.D (#111), documents and consents S2.AP2 (#114), federations and sport level S2.AP3 (#115) and the athlete list S2.AL (#116). Every task had an independent review; each finding was fixed before the merge. S2.AP1 (profile structure) is rebasing onto them; S2.AE (manual) follows it.
 - 17.12.2026, evening: merged the leftovers cleanup (#118), the profile structure S2.AP1 (#119) and the athlete pages manual and docs S2.AE (#120). Each had an independent review with its findings fixed before the merge. The athlete pages programme is done; S2.T2, S2.C and C1 to C4 stay with the second AI.
 - 17.12.2026, late evening: at the owner's request the progress block «Досягнення» was renamed «Результати змагань» and release 1.1.0 was made (tag `v1.1.0`, image `ghcr.io/ostap87/club-manager:1.1.0`). Hardware checks not re-run; an upgrade from `v1.0.0` data was checked without Docker.
+- 17.12.2026, evening: group C (C1–C4 and follow-up #126) merged by the other agent.
+  #127 merged (`2180541`): the «<18» badge on a minor's photo and the coach's mark that
+  the parent contact is verified. Then the super-administrator's role label is hidden
+  everywhere (Q8); all manual screenshots retaken without it.
 - 17.12.2026, after the release: the owner answered Q1–Q14 and the question about athletes and parents ("Owner's decisions" above); the live checks (GEEKOM, Google Drive, Telegram) are the last task. «BJJ» is now the one name in the interface and the manual.
 - 16.12.2026, 22:40: merged S2.T1 (#101), S2.B (#102), S2.W (#103) and the review follow-ups
   T2.9 (#105). The C tasks of the second AI can start: the shell foundation is merged; its
