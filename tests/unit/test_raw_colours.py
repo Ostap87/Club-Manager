@@ -91,6 +91,10 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/core/templates/core/changes/list.html", "text-white"): (
         "icon on a fixed amber gradient tile"
     ),
+    ("app/modules/teams/templates/teams/print.html", "bg-white/80"): (
+        "toolbar above the printable sheet, kept the same as the athletes sheet and "
+        "consent form toolbars (bg-chrome is 75 % in dark)"
+    ),
     ("app/modules/membership/templates/membership/_macros.html", "bg-black/40"): (
         "payment dialog scrim (black @40 %, as the phone menu)"
     ),
