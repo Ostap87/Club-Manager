@@ -4,7 +4,10 @@ server checks), and the level / achievements blocks of the profile."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
+from app.modules.athletes.models import Discipline
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _club
@@ -96,6 +99,29 @@ def test_coach_rank_fields_follow_the_permission_level(
     set_level(admin_client, seed, "athlete.regalia", "propose")
     assert _fields(coach_client, a["id"], prefix="ra-new").status_code == 200
     assert "ra-new-deps" in coach_client.get(f"/athletes/{a['id']}").text
+
+
+def test_deleted_discipline_stays_on_the_saved_award(admin_client: TestClient, db: Session) -> None:
+    a = admin_client.post("/api/v1/athletes", json=ADULT).json()
+    url = f"/api/v1/athletes/{a['id']}/ranks"
+    uww, grappling = _federation(admin_client, "UWW"), _discipline(admin_client, "grappling")
+    body = {
+        "rank_id": _rank(admin_client, "sport", "kms"),
+        "discipline_id": grappling,
+        "federation_id": uww,
+        "awarded_on": "2024-01-01",
+    }
+    rid = admin_client.post(url, json=body).json()["id"]
+    row = db.get(Discipline, grappling)
+    assert row is not None
+    row.deleted_at = utcnow()
+    db.commit()
+
+    r = admin_client.patch(f"{url}/{rid}", json={"awarded_by": "Coach"})
+    assert r.status_code == 200, r.text
+    assert r.json()["discipline_id"] == grappling
+    assert f'value="{grappling}" selected' in admin_client.get(f"/athletes/{a['id']}").text
+    assert admin_client.post(url, json=body).status_code == 422
 
 
 def test_level_and_achievements_are_separate_blocks(admin_client: TestClient) -> None:

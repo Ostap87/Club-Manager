@@ -12,15 +12,16 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.events.bus import DomainEvent, bus
 from app.core.rbac.service import PermissionService
-from app.modules.athletes.models import Athlete
-from app.modules.athletes.records import Cleaner, RecordService
+from app.modules.athletes.models import Athlete, Discipline
+from app.modules.athletes.records import Cleaner
 from app.modules.athletes.service import DisciplineService
 from app.modules.regalia.models import RankAward, Title, TitleKind
-from app.modules.sport.models import Rank
+from app.modules.sport.models import Federation, Rank
 from app.modules.sport.service import (
     BELT_SCALES,
     FederationService,
     RankService,
+    SavedRecordService,
     discipline_allowed,
     scale_allowed,
 )
@@ -94,7 +95,7 @@ def current_ranks(awards: Iterable[RankAward]) -> list[CurrentRank]:
     return out
 
 
-class RankAwardService(RecordService[RankAward]):
+class RankAwardService(SavedRecordService[RankAward]):
     model = RankAward
     resource = REGALIA
     entity_type = "rank_award"
@@ -112,9 +113,17 @@ class RankAwardService(RecordService[RankAward]):
 
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "regalia")
-        ranks = RankService(self.session, self.ctx).by_id()
-        disciplines = {d.id: d for d in DisciplineService(self.session, self.ctx).list()}
-        feds = {f.id: f for f in FederationService(self.session, self.ctx).list()}
+        ranks = self.with_saved(RankService(self.session, self.ctx).by_id(), Rank, "rank_id")
+        disciplines = self.with_saved(
+            {d.id: d for d in DisciplineService(self.session, self.ctx).list()},
+            Discipline,
+            "discipline_id",
+        )
+        feds = self.with_saved(
+            {f.id: f for f in FederationService(self.session, self.ctx).list()},
+            Federation,
+            "federation_id",
+        )
         rank_id = c.choice("rank_id", set(ranks), required=True)
         stripes = c.integer("stripes", 0, 10, default=0) or 0
         if rank_id and stripes > ranks[rank_id].max_stripes:
@@ -132,11 +141,18 @@ class RankAwardService(RecordService[RankAward]):
         if rank_id and not is_belt(ranks[rank_id]) and not values["discipline_id"]:
             c.error("discipline_id", "regalia.error.discipline_required")
         fed = feds.get(values["federation_id"] or "")
+        # The saved combination stays as it is even if the references changed since.
+        saved = self.saved
+        same_fed = saved is not None and saved.federation_id == values["federation_id"]
         if fed is not None:
-            if rank_id and not scale_allowed(fed, ranks[rank_id].scale):
+            same_rank = same_fed and saved is not None and saved.rank_id == rank_id
+            if rank_id and not same_rank and not scale_allowed(fed, ranks[rank_id].scale):
                 c.error("rank_id", "regalia.error.rank_federation")
             disc = disciplines.get(values["discipline_id"] or "")
-            if disc is not None and not discipline_allowed(fed, disc):
+            same_disc = (
+                same_fed and saved is not None and saved.discipline_id == values["discipline_id"]
+            )
+            if disc is not None and not same_disc and not discipline_allowed(fed, disc):
                 c.error("discipline_id", "regalia.error.discipline_federation")
         c.done()
         return values
@@ -157,7 +173,7 @@ class RankAwardService(RecordService[RankAward]):
         )
 
 
-class TitleService(RecordService[Title]):
+class TitleService(SavedRecordService[Title]):
     model = Title
     resource = REGALIA
     entity_type = "athlete_title"
@@ -166,7 +182,13 @@ class TitleService(RecordService[Title]):
 
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "regalia")
-        disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
+        disciplines = set(
+            self.with_saved(
+                {d.id: d for d in DisciplineService(self.session, self.ctx).list()},
+                Discipline,
+                "discipline_id",
+            )
+        )
         values = {
             "kind": c.choice("kind", [k.value for k in TitleKind]) or TitleKind.TITLE.value,
             "name": c.text("name", 200, required=True),

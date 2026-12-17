@@ -9,13 +9,13 @@ from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
-from app.modules.athletes.records import RecordChangeHandler
 from app.modules.sport.reports import EXTENSION
 from app.modules.sport.router import api, profile_context, web
 from app.modules.sport.seed import seed
 from app.modules.sport.service import (
     MEMBERSHIP,
     REFERENCE,
+    SavedRecordChangeHandler,
     category_label,
     discipline_label,
     federation_label,
@@ -55,7 +55,7 @@ module = ModuleSpec(
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         "athlete.sheet_section": [SHEET],
         "change.handler": [
-            RecordChangeHandler(
+            SavedRecordChangeHandler(
                 membership_service,
                 "federation_membership",
                 "sport.entity.membership",

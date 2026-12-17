@@ -14,7 +14,6 @@ from app.modules.athletes.extensions import (
     ProfileSection,
     TimelineProvider,
 )
-from app.modules.athletes.records import RecordChangeHandler
 from app.modules.regalia.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.regalia.grading_routes import api as grading_api
 from app.modules.regalia.grading_routes import web as grading_web
@@ -41,7 +40,7 @@ from app.modules.regalia.service import (
 from app.modules.regalia.sheet import SHEET
 from app.modules.regalia.summary import achievements_summary, level_summary
 from app.modules.regalia.trash import KINDS as TRASH_KINDS
-from app.modules.sport.service import federation_label
+from app.modules.sport.service import SavedRecordChangeHandler, federation_label
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -76,7 +75,7 @@ module = ModuleSpec(
         PORTAL_CARD: [PORTAL],
         "athlete.sheet_section": [SHEET],
         "change.handler": [
-            RecordChangeHandler(
+            SavedRecordChangeHandler(
                 award_service,
                 "rank_award",
                 "regalia.entity.rank_award",
@@ -88,7 +87,7 @@ module = ModuleSpec(
                     "federation_id": federation_label,
                 },
             ),
-            RecordChangeHandler(
+            SavedRecordChangeHandler(
                 title_service,
                 "athlete_title",
                 "regalia.entity.athlete_title",

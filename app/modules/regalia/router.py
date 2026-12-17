@@ -43,6 +43,7 @@ from app.modules.sport.service import (
     RankService,
     discipline_allowed,
     federation_disciplines,
+    form_disciplines,
     scale_allowed,
 )
 
@@ -75,8 +76,7 @@ def rank_deps(
         except NotFound:
             fed = None
     t_notes: list[tuple[str, str]] = []
-    all_disc = DisciplineService(session, ctx).list()
-    disc = next((d for d in all_disc if d.id == discipline_id), None)
+    all_disc, disc = form_disciplines(session, ctx, discipline_id)
     if notes and fed is not None and disc is not None and not discipline_allowed(fed, disc):
         t_notes.append(("sport.deps.reset_discipline", fed.short_name))
         disc = None

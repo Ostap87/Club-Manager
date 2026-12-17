@@ -4,7 +4,11 @@ fragment and server checks) and the federation rank scales."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
+from app.modules.athletes.models import Discipline
+from app.modules.sport.models import WeightCategory
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _club
@@ -175,3 +179,53 @@ def test_federation_rank_scales(admin_client: TestClient) -> None:
     assert r.status_code == 303, r.text
     uww = next(x for x in admin_client.get("/api/v1/federations").json() if x["id"] == f["id"])
     assert sorted(uww["rank_scales"]) == ["bjj", "sport"]
+
+
+def _delete(db: Session, model: type[Discipline] | type[WeightCategory], row_id: str) -> None:
+    row = db.get(model, row_id)
+    assert row is not None
+    row.deleted_at = utcnow()
+    db.commit()
+
+
+def test_deleted_references_stay_on_the_saved_membership(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    club = _club(admin_client, "Home", [seed.coach.id])
+    a = admin_client.post("/api/v1/athletes", json={**ADULT, "member_club": club}).json()
+    cats = _categories(admin_client)
+    ajp, gi = _federation(admin_client, "AJP"), _discipline(admin_client, "bjj_gi")
+    cat = cats["Ajp Light"]
+    url = f"/api/v1/athletes/{a['id']}/federations"
+    base = {"federation_id": ajp, "season": str(club_day().year)}
+    r = admin_client.post(url, json={**base, "discipline_id": gi, "weight_category_id": cat})
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    set_level(admin_client, seed, "athlete.federation", "propose")
+    proposal = coach_client.patch(f"{url}/{rid}", json={"member_number": "UA-77"})
+    assert proposal.status_code == 202, proposal.text
+
+    _delete(db, WeightCategory, cat)
+    _delete(db, Discipline, gi)
+
+    r = admin_client.patch(f"{url}/{rid}", json={"fee_paid": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["discipline_id"], r.json()["weight_category_id"]) == (gi, cat)
+    change_id = proposal.json()["change_id"]
+    approve = admin_client.post(f"/api/v1/changes/{change_id}/approve", json={})
+    assert approve.status_code == 200, approve.text
+    row = admin_client.get(url).json()[0]
+    assert (row["member_number"], row["discipline_id"], row["weight_category_id"]) == (
+        "UA-77",
+        gi,
+        cat,
+    )
+    page = admin_client.get(f"/athletes/{a['id']}").text
+    assert f'value="{cat}" selected' in page and f'value="{gi}" selected' in page
+    # A deleted row is no new choice.
+    assert admin_client.post(url, json={**base, "weight_category_id": cat}).status_code == 422
+    assert admin_client.post(url, json={**base, "discipline_id": gi}).status_code == 422
+    other = admin_client.post(url, json=base).json()["id"]
+    r = admin_client.patch(f"{url}/{other}", json={"weight_category_id": cat})
+    assert r.status_code == 422

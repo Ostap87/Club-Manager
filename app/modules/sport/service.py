@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -14,12 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import BusinessModel
 from app.core.errors import ValidationFailed
+from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.disciplines import codes_with_parents
 from app.modules.athletes.models import Athlete, Attire, Discipline, Sex
-from app.modules.athletes.records import Cleaner, RecordService
+from app.modules.athletes.records import Cleaner, RecordChangeHandler, RecordService, Saved
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService
 from app.modules.sport.models import (
     Federation,
@@ -582,6 +585,20 @@ def federation_disciplines(
     return [d for d in disciplines if d.id == keep or (d.is_active and discipline_allowed(fed, d))]
 
 
+def form_disciplines(
+    session: Session, ctx: ClubContext, discipline_id: str | None
+) -> tuple[list[Discipline], Discipline | None]:
+    """The disciplines for a form select and the chosen one. A saved value whose discipline
+    was deleted since is found too and stays listed (the server keeps it on save)."""
+    items = list(DisciplineService(session, ctx).list())
+    disc = next((d for d in items if d.id == discipline_id), None)
+    if disc is None and discipline_id:
+        with suppress(NotFound):
+            disc = _repo(Discipline, session, ctx).get(discipline_id, include_deleted=True)
+            items.append(disc)
+    return items, disc
+
+
 def scale_allowed(fed: Federation | None, scale: str) -> bool:
     return fed is None or not fed.scale_keys or scale in fed.scale_keys
 
@@ -613,6 +630,10 @@ def federation_categories(
             w.is_active and category_fits(w, discipline) and (not sex or w.sex in (None, sex))
         ):
             out.append(w)
+    if keep and all(w.id != keep for w in out):
+        # A saved value: listed even if deleted or moved to another federation since.
+        with suppress(NotFound):
+            out.append(_repo(WeightCategory, session, ctx).get(keep, include_deleted=True))
     return out
 
 
@@ -624,7 +645,56 @@ def category_groups(items: Sequence[WeightCategory]) -> list[tuple[str, list[Wei
     return list(groups.items())
 
 
-class MembershipService(RecordService[FederationMembership]):
+class SavedRecordService[M: BusinessModel](RecordService[M]):
+    """A record service whose ``clean`` knows the record being edited (``saved``): a
+    reference it already holds stays valid even if the referenced row was deleted or no
+    longer fits since; a new value must be live and valid."""
+
+    saved: M | None = None
+
+    def update(self, obj: M, raw: Mapping[str, Any]) -> Saved[M]:
+        self.saved = obj
+        try:
+            return super().update(obj, raw)
+        finally:
+            self.saved = None
+
+    def kept(self, field: str, value: str | None) -> bool:
+        """The value is the one the edited record already holds."""
+        return bool(value) and self.saved is not None and getattr(self.saved, field) == value
+
+    def with_saved[T: BusinessModel](
+        self, items: dict[str, T], model: type[T], field: str
+    ) -> dict[str, T]:
+        """``items`` plus the row the edited record refers to by ``field``, deleted or not."""
+        ref = getattr(self.saved, field) if self.saved is not None else None
+        if ref and ref not in items:
+            with suppress(NotFound):
+                items[ref] = _repo(model, self.session, self.ctx).get(ref, include_deleted=True)
+        return items
+
+
+class SavedRecordChangeHandler(RecordChangeHandler):
+    """Applies an update proposal with the record known to ``clean`` (see
+    :class:`SavedRecordService`)."""
+
+    def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        svc = self._service(session, ctx)
+        if cr.action == "create" or not isinstance(svc, SavedRecordService):
+            return super().apply(session, ctx, cr)
+        obj = svc.repo.get(str(cr.entity_id))
+        athlete = svc.athletes.get(obj.athlete_id)
+        merged = {**svc.snapshot(obj), **cr.payload}
+        svc.saved = obj
+        try:
+            values = svc.clean(merged, athlete)
+        finally:
+            svc.saved = None
+        svc.apply_update(obj, athlete, values)
+        return str(obj.id)
+
+
+class MembershipService(SavedRecordService[FederationMembership]):
     model = FederationMembership
     resource = MEMBERSHIP
     entity_type = "federation_membership"
@@ -644,24 +714,37 @@ class MembershipService(RecordService[FederationMembership]):
 
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "sport")
-        feds = {f.id: f for f in FederationService(self.session, self.ctx).list()}
-        discs = {d.id: d for d in DisciplineService(self.session, self.ctx).list()}
+        fed_svc = FederationService(self.session, self.ctx)
+        disc_svc = DisciplineService(self.session, self.ctx)
+        feds = self.with_saved({f.id: f for f in fed_svc.list()}, Federation, "federation_id")
+        discs = self.with_saved({d.id: d for d in disc_svc.list()}, Discipline, "discipline_id")
         today = self.ctx.today()
         fee_paid = c.flag("fee_paid")
         fed_id = c.choice("federation_id", set(feds), required=True)
         fed = feds.get(fed_id or "")
         disc_id = c.choice("discipline_id", set(discs))
         disc = discs.get(disc_id or "")
-        if fed is not None and disc is not None and not discipline_allowed(fed, disc):
+        # The saved combination stays as it is even if the references changed since.
+        same = (
+            self.saved is not None
+            and self.saved.federation_id == fed_id
+            and self.saved.discipline_id == disc_id
+        )
+        if fed is not None and disc is not None and not same and not discipline_allowed(fed, disc):
             c.error("discipline_id", "sport.error.discipline_federation")
         cat_id = c.text("weight_category_id", 26)
         if cat_id:
+            kept = self.kept("weight_category_id", cat_id)
             try:
-                cat = _repo(WeightCategory, self.session, self.ctx).get(cat_id)
+                cat = _repo(WeightCategory, self.session, self.ctx).get(
+                    cat_id, include_deleted=kept
+                )
             except NotFound:
                 c.error("weight_category_id", "athletes.error.choice")
             else:
-                if fed is not None and cat.federation_id != fed.id:
+                if kept and same:
+                    pass
+                elif fed is not None and cat.federation_id != fed.id:
                     c.error("weight_category_id", "sport.error.category_federation")
                 elif not category_fits(cat, disc):
                     c.error("weight_category_id", "sport.error.category_discipline")

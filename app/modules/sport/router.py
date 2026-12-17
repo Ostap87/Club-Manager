@@ -49,6 +49,7 @@ from app.modules.sport.service import (
     federation_categories,
     federation_disciplines,
     fee_state,
+    form_disciplines,
     membership_service,
 )
 
@@ -344,15 +345,16 @@ def membership_deps(
     if fed is None:
         return out
     t_notes: list[tuple[str, str]] = []
-    all_disc = DisciplineService(session, ctx).list()
-    disc = next((d for d in all_disc if d.id == discipline_id), None)
+    all_disc, disc = form_disciplines(session, ctx, discipline_id)
     if notes and disc is not None and not discipline_allowed(fed, disc):
         t_notes.append(("sport.deps.reset_discipline", fed.short_name))
         disc = None
     cat: WeightCategory | None = None
     if weight_category_id:
         try:
-            cat = WeightCategoryService(session, ctx).repo.get(weight_category_id)
+            cat = WeightCategoryService(session, ctx).repo.get(
+                weight_category_id, include_deleted=True
+            )
         except NotFound:
             cat = None
     if not notes:
