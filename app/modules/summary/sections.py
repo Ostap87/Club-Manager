@@ -108,7 +108,8 @@ def athletes(session: Session, ctx: ClubContext, first: date) -> SectionData | N
         "new": figure(new_in(start, end), new_in(prev_start, start)),
         "left": figure(left_in(start, end), left_in(prev_start, start)),
     }
-    if not any(data[k]["value"] for k in data):
+    # Hidden only when both months are empty: a drop to 0 is still news.
+    if not any(fig["value"] or fig["previous"] for fig in data.values()):
         return None
     may_list = PermissionService(session, ctx.actor).can_read(CORE)
     data["links"] = {
