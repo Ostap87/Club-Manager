@@ -126,6 +126,13 @@ def theme_colors(style: str) -> ThemeColors:
     return THEME_COLORS.get(style, THEME_COLORS[DEFAULT])
 
 
+def for_club(db: Session, club_id: str | None) -> dict[str, object]:
+    """The style of a signed-out page that knows its club (an invitation): render keywords
+    that take the place of what ``for_request`` found without it."""
+    style = club_style(db, club_id)
+    return {"ui_style": style, "theme_colors": theme_colors(style)}
+
+
 def chooser(gettext: Callable[..., str], *, club: str | None = None) -> list[dict[str, str]]:
     """The entries of a chooser (``core/partials/_style_choice.html``): the offered
     styles; with ``club`` (the personal chooser) first "as the club", which shows the

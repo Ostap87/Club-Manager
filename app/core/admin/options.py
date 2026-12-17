@@ -122,9 +122,10 @@ def _answer(
     Without: back to the page (a refused value: the page itself, with the reason). In
     both the option's control has the focus again."""
     if key == styles.OPTION and error is None:
-        # A new style shows only on a whole page: load it again, at the option.
+        # A new style shows only on a whole page: load it again, the option focused (no
+        # #fragment: a browser skips autofocus when the URL points at another element).
         return redirect(
-            f"{PAGE}?focus={key}#{_dom_id(key)}",
+            f"{PAGE}?focus={key}",
             flash=("success", "style.club_saved"),
             htmx=page.is_htmx,
         )

@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import options, styles, timezones
-from app.core.models import AuditLog
+from app.core.models import AuditLog, Club, User
 from app.core.prefs import get_pref, set_pref
 from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.conftest import Seed, page_csrf
@@ -93,7 +93,7 @@ def test_the_club_option(admin_client: TestClient, seed: Seed, db: Session) -> N
     form = {"key": styles.OPTION, "value": "business", "csrf_token": token}
     r = admin_client.post(OPTIONS, data=form, follow_redirects=False)
     assert r.status_code == 303
-    assert r.headers["location"] == f"{OPTIONS}?focus=core.ui_style#option-core-ui_style"
+    assert r.headers["location"] == f"{OPTIONS}?focus=core.ui_style"
     html = admin_client.get(r.headers["location"]).text
     assert _style(html) == "business" and _bar(html) == "#F6F9FC"
     assert "Стиль клубу збережено." in html
@@ -101,7 +101,8 @@ def test_the_club_option(admin_client: TestClient, seed: Seed, db: Session) -> N
     # Through htmx too: a full load, never a swapped row.
     form["value"] = "contrast"
     r = admin_client.post(OPTIONS, data=form, headers={"HX-Request": "true"})
-    assert r.status_code == 204 and r.headers["HX-Redirect"].startswith(OPTIONS)
+    assert r.status_code == 204
+    assert r.headers["HX-Redirect"] == f"{OPTIONS}?focus=core.ui_style"
     # An unknown style is refused; saving is audited like every option.
     assert admin_client.put(API, json={"key": styles.OPTION, "value": "neon"}).status_code == 422
     rows = db.scalars(
@@ -130,7 +131,7 @@ def test_the_personal_choice_of_the_staff(
 
     r = _save_own(coach_client, "minimal")
     assert r.status_code == 303
-    assert r.headers["location"] == f"{SETTINGS}?focus=style#style"
+    assert r.headers["location"] == f"{SETTINGS}?focus=style"
     html = coach_client.get(r.headers["location"]).text
     assert _style(html) == "minimal" and _bar(html) == "#F2F2F7"
     assert "Стиль інтерфейсу збережено." in html
@@ -140,13 +141,19 @@ def test_the_personal_choice_of_the_staff(
 
     # Through htmx: the page is loaded again in full.
     r = _save_own(coach_client, "contrast", **{"HX-Request": "true"})
-    assert r.status_code == 204 and r.headers["HX-Redirect"].endswith("#style")
+    assert r.status_code == 204 and r.headers["HX-Redirect"] == f"{SETTINGS}?focus=style"
     assert _style(coach_client.get("/").text) == "contrast"
 
     # An unknown value: the page again with the reason, nothing changed.
     r = _save_own(coach_client, "neon")
     assert r.status_code == 422
-    assert "Оберіть значення зі списку." in r.text
+    assert "Оберіть значення зі списку." in r.text and "<html" in r.text
+    # Through htmx: the form alone, to be swapped in; anything too long is refused alike.
+    for bad in ("neon", "x" * 40):
+        r = _save_own(coach_client, bad, **{"HX-Request": "true"})
+        assert r.status_code == 422 and "<html" not in r.text
+        assert r.text.lstrip().startswith("<form") and 'id="style-error"' in r.text
+    assert _save_own(coach_client, "x" * 40).status_code == 422
     assert get_pref(db, seed.coach.id, seed.club.id, styles.PREF) == "contrast"
 
     # "As the club" forgets the choice, and the coach follows the club again.
@@ -180,5 +187,26 @@ def test_the_cabinet_and_the_signed_out_pages_show_the_club_style(
     token = page_csrf(cabinet, SETTINGS)
     r = cabinet.post(f"{SETTINGS}/style", data={"style": "minimal", "csrf_token": token})
     assert r.status_code == 404
+    athlete = db.scalars(select(User).where(User.username == "stylish")).one()
+    set_pref(db, athlete.id, seed.club.id, styles.PREF, "minimal")
+    db.commit()
+    assert _style(cabinet.get("/").text) == "contrast"
+    assert _style(cabinet.get(SETTINGS).text) == "contrast"
     # The installation's only club: the sign-in page is in its style too.
     assert _style(client.get("/login").text) == "contrast"
+
+
+@pytest.mark.usefixtures("every_style")
+def test_an_invitation_shows_its_club_style_among_several_clubs(
+    admin_client: TestClient, client: TestClient, seed: Seed, db: Session
+) -> None:
+    db.add(Club(name="Друга Академія", slug="second"))
+    db.commit()
+    _club_style(admin_client, "business")
+    kid = _athlete(admin_client, "Запрошений", _born(20))
+    url = _invite(admin_client, kid, "self")["url"]
+    page = client.get(url)
+    assert page.status_code == 200 and _style(page.text) == "business"
+    assert _bar(page.text) == "#F6F9FC"
+    # Which club a sign-in page belongs to is not known: the default.
+    assert _style(client.get("/login").text) == "classic"

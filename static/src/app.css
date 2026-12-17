@@ -980,9 +980,13 @@
   /* ---- The chooser of the interface style (core/partials/_style_choice.html) ----
      Radio cards: a picture of the style, its name and one line about it. The picture
      carries data-style, so the tokens of that style draw it, in the current theme. */
-  .style-options { display: grid; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
-  @media (width >= 40rem) { .style-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (width >= 64rem) { .style-options { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  /* Columns by the width of the container, not of the window: a card at least 16rem wide,
+     so the descriptions stay short inside a narrow settings card. */
+  .style-options {
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  }
   .style-option {
     position: relative;
     display: flex;

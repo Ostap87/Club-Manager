@@ -31,7 +31,8 @@ web = APIRouter(include_in_schema=False)
 _SWITCH = {"1": True, "0": False}
 
 
-STYLE_PAGE = "/account/settings?focus=style#style"
+# No #fragment: a browser skips autofocus when the URL points at another element.
+STYLE_PAGE = "/account/settings?focus=style"
 
 
 def _render(page: Page, actor: Actor, *, style_error: str = "") -> HTMLResponse:
@@ -44,8 +45,12 @@ def _render(page: Page, actor: Actor, *, style_error: str = "") -> HTMLResponse:
             "style_focus": bool(style_error) or page.request.query_params.get("focus") == "style",
             "style_error": style_error,
         }
+    # A refused value sent through htmx: the style form alone, with the reason.
+    template = "core/_account_style.html" if style_error and page.is_htmx else None
     return page.render(
-        "core/account_settings.html", status_code=422 if style_error else 200, **extra
+        template or "core/account_settings.html",
+        status_code=422 if style_error else 200,
+        **extra,
     )
 
 
@@ -59,7 +64,8 @@ def save_style(
     page: PageDep,
     db: DbSession,
     actor: ActorDep,
-    style: Annotated[str, Form(max_length=32)] = "",
+    # No max_length: anything that is not a style's key is refused alike, with a 422.
+    style: Annotated[str, Form()] = "",
 ) -> Response:
     """The user's own interface style; ``club`` forgets it. Athletes have no choice
     (404). After saving the whole page is loaded again, in the new style."""

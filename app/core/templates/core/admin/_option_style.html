@@ -1,12 +1,13 @@
 {# The club option of the interface style (core.ui_style), as radio cards with a picture
    of each style. Included by core/admin/_option.html; needs opt (describe() in
-   app/core/admin/options.py, with style_entries). Unlike the other options, the save and
-   the reset are plain forms: the answer loads the whole page again, in the new style. #}
+   app/core/admin/options.py, with style_entries). The forms go through htmx like the other
+   rows (a refused value redraws the row), but a save or a reset answers with a load of
+   the whole page, in the new style, the chosen radio focused. #}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_style_choice.html" import style_options %}
 {% set cid = opt.dom_id %}
 <li class="space-y-3 py-4" data-option="{{ opt.key }}" id="{{ cid }}">
-  <form method="post" action="/admin/options" class="space-y-3">
+  <form method="post" action="/admin/options" hx-post="/admin/options" hx-target="closest [data-option]" hx-swap="outerHTML" class="space-y-3" data-option-form>
     {{ csrf() }}
     <input type="hidden" name="key" value="{{ opt.key }}">
     <fieldset aria-describedby="{{ cid }}-hint {{ cid }}-affects{% if opt.error %} {{ cid }}-error{% endif %}">
@@ -28,7 +29,7 @@
     </div>
   </form>
   {% if not opt.is_default %}
-  <form method="post" action="/admin/options/reset">
+  <form method="post" action="/admin/options/reset" hx-post="/admin/options/reset" hx-target="closest [data-option]" hx-swap="outerHTML">
     {{ csrf() }}
     <input type="hidden" name="key" value="{{ opt.key }}">
     <button type="submit" class="btn btn-ghost btn-sm" aria-label="{{ _('common.reset') }}: {{ opt.label }}" data-option-reset>{{ _("common.reset") }}</button>

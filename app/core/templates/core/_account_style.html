@@ -1,0 +1,17 @@
+{# «Мої налаштування»: the user's own interface style (staff only; app/core/web/account.py).
+   Saved with its button; the answer loads the whole page again, in the new style, the
+   chosen radio focused. A refused value redraws this form alone (htmx) or the page.
+   Needs: style_entries, style_checked, style_focus, style_error. #}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_style_choice.html" import style_options %}
+<form method="post" action="/account/settings/style" hx-post="/account/settings/style" hx-target="this" hx-swap="outerHTML" id="style" class="mt-6 scroll-mt-24">
+  {{ csrf() }}
+  <fieldset aria-describedby="style-hint style-affects{% if style_error %} style-error{% endif %}">
+    <legend class="label">{{ _("style.label") }}</legend>
+    {{ style_options("style", style_entries, style_checked, "style-choice", focus=style_focus) }}
+    <p id="style-hint" class="field-hint">{{ _("style.personal_hint") }}</p>
+    <p id="style-affects" class="field-hint">{{ _("admin.affects.self") }}</p>
+    {% if style_error %}<p id="style-error" class="field-error" role="alert">{{ style_error }}</p>{% endif %}
+  </fieldset>
+  <button type="submit" class="btn btn-primary btn-sm mt-3" data-style-save>{{ _("common.save") }}</button>
+</form>
