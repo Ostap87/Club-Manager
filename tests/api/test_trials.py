@@ -684,6 +684,66 @@ def test_conversion_is_counted_from_the_first_contact(
     assert admin_client.get(f"/api/v1/trials/{fresh['id']}").json()["newcomer"] is False
 
 
+def test_the_program_converts_a_trial_once_and_names_no_user(
+    admin_client: TestClient, db: Session, events: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.models import AuditLog
+    from app.modules.trials import service as trials_service
+
+    year = TODAY.year - 1
+    trial = _trial_on(admin_client, "Купив", date(year, 10, 1))
+    club_id = db.scalar(select(Club.id).where(Club.slug == "test-club"))
+    assert club_id is not None
+    # A second request has read the trial before the first one converts it.
+    late = get_db().session()
+    try:
+        stale = late.get(Trial, trial["id"])
+        assert stale is not None and stale.status == "scheduled"
+        _membership(db, trial["athlete_id"], date(year, 10, 5))
+        events.clear()
+        # Opening the page converts it: the program's change, not the viewer's.
+        r = admin_client.get("/api/v1/trials", params={"date_from": f"{year}-10-01"})
+        assert r.status_code == 200
+        assert trials_service.sync_conversions(late, club_id) == 0
+        late.commit()
+    finally:
+        late.close()
+    changes = [e for e in events if isinstance(e, TrialStatusChanged)]
+    assert len(changes) == 1
+    assert changes[0].actor_id is None and changes[0].new_status == "converted"
+    logged = list(
+        db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_id == trial["id"], AuditLog.action == "update"
+            )
+        )
+    )
+    assert [(a.actor_id, a.changes) for a in logged] == [
+        (None, {"status": ["scheduled", "converted"]})
+    ]
+    # The hourly job: a club that fails does not undo the conversions of another club.
+    other = Club(name="Other Club", slug="other-club")
+    db.add(other)
+    db.commit()
+    again = _trial_on(admin_client, "Ще", date(year, 10, 1))
+    _membership(db, again["athlete_id"], date(year, 10, 7))
+    real = trials_service.sync_conversions
+
+    def failing(session: Session, cid: str) -> int:
+        if cid == other.id:
+            raise RuntimeError("boom")
+        return real(session, cid)
+
+    monkeypatch.setattr(trials_service, "sync_conversions", failing)
+    job = get_db().session()
+    try:
+        trials_service.hourly_sync(job)
+    finally:
+        job.close()
+    db.expire_all()
+    assert db.get(Trial, again["id"]).status == "converted"  # type: ignore[union-attr]
+
+
 def test_conversion_is_not_claimed_without_memberships(
     admin_client: TestClient, db: Session
 ) -> None:

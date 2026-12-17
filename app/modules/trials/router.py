@@ -67,7 +67,7 @@ def link_url(request: Request, settings: Settings, link: TrialLink) -> str:
 
 def _sync(db: Session, ctx: ClubContext) -> None:
     """Conversions follow the memberships: bring the statuses up to date before reading."""
-    if sync_conversions(db, ctx.club_id, ctx.actor.user_id):
+    if sync_conversions(db, ctx.club_id):
         db.commit()
 
 

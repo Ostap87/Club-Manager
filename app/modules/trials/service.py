@@ -9,6 +9,7 @@ first contact or later gets it.
 
 from __future__ import annotations
 
+import logging
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,11 +17,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.audit.service import bind_actor, record
 from app.core.config import get_settings
-from app.core.context import ClubContext
+from app.core.context import SYSTEM, Actor, ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
@@ -43,6 +46,7 @@ from app.modules.trials.options import NEWCOMER_DAYS, PRICE
 
 TRIAL = "trial"  # permission resource: trial.read / .create / .update
 MODULE = "trials"
+log = logging.getLogger(__name__)
 
 # The statuses a person sets; ``converted`` follows the memberships.
 MANUAL_STATUSES = (
@@ -198,11 +202,16 @@ def newcomers(session: Session, club_id: str, athlete_ids: Iterable[str], today:
     return {a for a in firsts if not bought.get(a)}
 
 
-def sync_conversions(session: Session, club_id: str, actor_id: str | None = None) -> int:
+def sync_conversions(session: Session, club_id: str) -> int:
     """Give ``converted`` to the trials whose athlete bought a membership on the day of
     the athlete's first contact or later (trials taken after that purchase are not the
     reason for it and keep their status). Returns how many trials changed; the caller
-    commits."""
+    commits.
+
+    The program makes this change, not whoever opened the page: the audit log and
+    ``TrialStatusChanged`` name no user. Each trial is claimed by a conditional update
+    (its status still the one read), so two requests at the same time change it, log it
+    and announce it once."""
     if not memberships.available(session, club_id):
         return 0
     open_trials = list(
@@ -219,39 +228,73 @@ def sync_conversions(session: Session, club_id: str, actor_id: str | None = None
     athlete_ids = {t.athlete_id for t in open_trials}
     firsts = first_contacts(session, club_id, athlete_ids)
     starts = memberships.start_days(session, club_id, athlete_ids)
-    changed = 0
+    due: list[Trial] = []
     for t in open_trials:
         first = firsts.get(t.athlete_id)
         bought = memberships.bought_after(starts.get(t.athlete_id, []), first) if first else None
-        if bought is None or t.first_contact_on > bought:
-            continue
-        old = t.status
-        t.status = TrialStatus.CONVERTED.value
-        changed += 1
-        bus.publish(
-            session,
-            TrialStatusChanged(
+        if bought is not None and t.first_contact_on <= bought:
+            due.append(t)
+    if not due:
+        return 0
+    new = TrialStatus.CONVERTED.value
+    program = Actor(user_id=None, display_name=SYSTEM.display_name, club_id=club_id, role=None)
+    before = session.info.get("actor")
+    bind_actor(session, program)
+    changed = 0
+    try:
+        for t in due:
+            old = t.status
+            claimed = session.execute(
+                update(Trial)
+                .where(Trial.id == t.id, Trial.status == old, Trial.deleted_at.is_(None))
+                .values(status=new, updated_at=utcnow(), updated_by=None)
+                .execution_options(synchronize_session=False)
+            )
+            session.expire(t)
+            if getattr(claimed, "rowcount", 0) != 1:
+                continue  # another request has just changed it
+            changed += 1
+            record(
+                session,
+                "update",
+                Trial.__tablename__,
+                t.id,
+                changes={"status": [old, new]},
                 club_id=club_id,
-                actor_id=actor_id,
-                trial_id=t.id,
-                athlete_id=t.athlete_id,
-                old_status=old,
-                new_status=t.status,
-            ),
-        )
-    if changed:
-        session.flush()
+            )
+            bus.publish(
+                session,
+                TrialStatusChanged(
+                    club_id=club_id,
+                    actor_id=None,
+                    trial_id=t.id,
+                    athlete_id=t.athlete_id,
+                    old_status=old,
+                    new_status=new,
+                ),
+            )
+        if changed:
+            session.flush()
+    finally:
+        if before is None:
+            session.info.pop("actor", None)
+        else:
+            bind_actor(session, before)
     return changed
 
 
 def hourly_sync(session: Session) -> None:
-    """The scheduled job: conversions of every club where the module is on."""
+    """The scheduled job: conversions of every club where the module is on, each club in
+    its own transaction (one club's failure does not undo the others')."""
     club_ids = list(session.scalars(select(Club.id)))
     for club_id in club_ids:
-        if not ModuleAccess(session, club_id).is_enabled(MODULE):
-            continue
-        sync_conversions(session, club_id)
-    session.commit()
+        try:
+            if ModuleAccess(session, club_id).is_enabled(MODULE):
+                sync_conversions(session, club_id)
+            session.commit()
+        except Exception:
+            session.rollback()
+            log.exception("trials: conversions of club %s failed", club_id)
 
 
 # ---- the staff ----------------------------------------------------------------------------
@@ -505,7 +548,7 @@ class TrialService:
                 source=trial.source,
             ),
         )
-        sync_conversions(self.session, self.ctx.club_id, self.ctx.actor.user_id)
+        sync_conversions(self.session, self.ctx.club_id)
         return trial
 
     def update(self, trial: Trial, raw: Mapping[str, Any]) -> Trial:
