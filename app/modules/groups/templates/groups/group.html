@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_error_summary.html" import error_summary with context %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
 {% block heading %}{{ group.name }}{% endblock %}
@@ -10,12 +11,17 @@
   {% if member_club %}<span class="chip chip-{{ member_club.color }}">{{ member_club.label }}</span>{% endif %}
   {% if discipline %}<span class="chip chip-{{ discipline.color }}">{{ discipline.name }}</span>{% endif %}
   <span class="inline-flex items-center gap-1">{{ icon("user", "size-4") }}{{ coach.display_name if coach else _("groups.no_coach") }}</span>
+  {% if places.capacity is not none %}
+  <span class="inline-flex items-center gap-1 tabular-nums" data-places>{{ icon("users", "size-4") }}{{ _("groups.places.of", taken=places.taken, capacity=places.capacity) }}</span>
+  {% if places.full %}<span class="badge badge-muted" data-full>{{ _("groups.places.full") }}</span>{% endif %}
+  {% endif %}
 </p>
 {% endblock %}
 {% block actions %}
 {% if can_write %}<a class="btn btn-secondary" href="/schedule/groups/{{ group.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
+{% if errors.athlete_ids %}{{ error_summary([errors.athlete_ids], target="add-members", classes="mb-6") }}{% endif %}
 {% if group.note %}<p class="card mb-6 whitespace-pre-line p-4 text-sm">{{ group.note }}</p>{% endif %}
 {% if show_plan %}
 <section class="card mb-6 p-5" aria-labelledby="plan-h" data-group-plan>
@@ -33,7 +39,7 @@
 {% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
   <section class="card p-0" id="members" aria-labelledby="members-h">
-    <h2 id="members-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("groups.members") }} <span class="tabular-nums text-ink-400">{{ members|length }}</span></h2>
+    <h2 id="members-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("groups.members") }} <span class="tabular-nums text-ink-400">{% if places.capacity is not none %}{{ places.taken }} / {{ places.capacity }}{% else %}{{ members|length }}{% endif %}</span></h2>
     {% if members %}
     <ul class="divide-y divide-black/5 dark:divide-white/8" data-members>
       {% for m, a in members %}
@@ -56,25 +62,83 @@
     <div class="empty-state">{{ icon("users") }}<p>{{ _("groups.members.empty") }}</p></div>
     {% endif %}
 
+    {% if places.capacity is not none or waiting %}
+    <div class="border-t border-black/5 dark:border-white/8" id="waitlist" data-waitlist>
+      <h3 class="flex items-center gap-2 px-5 pt-4 text-sm font-semibold">{{ icon("clock", "size-4") }}{{ _("groups.waitlist.title") }} <span class="tabular-nums text-ink-400">{{ waiting|length }}</span></h3>
+      {% if waiting %}
+      <ol class="mt-2 divide-y divide-black/5 dark:divide-white/8" data-waitlist-entries>
+        {% for w in waiting %}
+        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5" data-waiting="{{ w.athlete.id }}">
+          <span class="w-6 text-sm font-semibold tabular-nums" title="{{ _('groups.waitlist.position_title') }}">{{ w.position }}</span>
+          <span class="min-w-0 flex-1">
+            {% if can_open_athlete %}<a class="font-medium hover:underline" href="/athletes/{{ w.athlete.id }}">{{ w.athlete.full_name }}</a>{% else %}<span class="font-medium">{{ w.athlete.full_name }}</span>{% endif %}
+            {% if w.entry.note %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ w.entry.note }}</span>{% endif %}
+          </span>
+          <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400" title="{{ _('groups.waitlist.since') }}">{{ fmt_date(w.entry.added_on) }}</span>
+          {% if can_write %}
+          <span class="flex items-center gap-1">
+            <form method="post" action="/schedule/groups/{{ group.id }}/waitlist/{{ w.entry.id }}/move" data-allow-resubmit>
+              {{ csrf() }}<input type="hidden" name="direction" value="up">
+              <button class="btn btn-ghost btn-sm btn-icon" type="submit"{% if loop.first %} disabled{% endif %} aria-label="{{ _('groups.waitlist.up') }}: {{ w.athlete.full_name }}" title="{{ _('groups.waitlist.up') }}">{{ icon("arrow-up", "size-4") }}</button>
+            </form>
+            <form method="post" action="/schedule/groups/{{ group.id }}/waitlist/{{ w.entry.id }}/move" data-allow-resubmit>
+              {{ csrf() }}<input type="hidden" name="direction" value="down">
+              <button class="btn btn-ghost btn-sm btn-icon" type="submit"{% if loop.last %} disabled{% endif %} aria-label="{{ _('groups.waitlist.down') }}: {{ w.athlete.full_name }}" title="{{ _('groups.waitlist.down') }}">{{ icon("arrow-down", "size-4") }}</button>
+            </form>
+            <form method="post" action="/schedule/groups/{{ group.id }}/waitlist/{{ w.entry.id }}/remove" data-confirm="{{ _('groups.waitlist.remove_confirm', name=w.athlete.full_name) }}" data-confirm-title="{{ _('groups.waitlist.remove_title') }}" data-confirm-label="{{ _('groups.waitlist.remove') }}">
+              {{ csrf() }}
+              <button class="btn btn-ghost btn-sm btn-icon" type="submit" aria-label="{{ _('groups.waitlist.remove') }}: {{ w.athlete.full_name }}" title="{{ _('groups.waitlist.remove') }}">{{ icon("x", "size-4") }}</button>
+            </form>
+          </span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="px-5 pb-4 pt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.waitlist.empty") }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
     {% if can_write %}
-    <details class="border-t border-black/5 dark:border-white/8"{% if not members %} open{% endif %} data-add-members>
+    <details class="border-t border-black/5 dark:border-white/8" id="add-members" tabindex="-1"{% if not members or errors.athlete_ids %} open{% endif %} data-add-members>
       <summary class="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("groups.members.add") }}</summary>
       {% if candidates %}
       <form method="post" action="/schedule/groups/{{ group.id }}/members" class="grid gap-3 px-5 pb-5" x-data="{ q: '' }">
         {{ csrf() }}
+        {% if places.full %}<p class="alert alert-info text-sm" data-full-hint>{{ _("groups.places.full_hint") }}</p>{% endif %}
         <div class="input-icon">{{ icon("search") }}<input class="input" type="search" x-model="q" aria-label="{{ _('groups.members.search') }}" placeholder="{{ _('groups.members.search') }}"></div>
         <ul class="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2" role="list">
           {% for a in candidates %}
           <li data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
             <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 dark:hover:bg-white/5">
-              <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}">
+              <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}"{% if a.id in picked %} checked{% endif %}>
               <span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span>
               <span class="text-xs tabular-nums text-ink-400">{{ a.birth_date.year }}</span>
             </label>
           </li>
           {% endfor %}
         </ul>
-        <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.members.add_selected") }}</button></div>
+        {% if places.full %}
+        <div>
+          <label class="label" for="w-note">{{ _("groups.waitlist.note") }}</label>
+          <input class="input" id="w-note" name="waitlist_note" maxlength="500" placeholder="{{ _('groups.waitlist.note_hint') }}">
+        </div>
+        {% endif %}
+        {% if is_admin and places.capacity is not none %}
+        <label class="flex items-start gap-3 text-sm">
+          <input class="checkbox mt-0.5" type="checkbox" name="over_limit" value="1">
+          <span><span class="font-medium">{{ _("groups.members.over_limit") }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("groups.members.over_limit_hint") }}</span></span>
+        </label>
+        {% endif %}
+        <div class="flex flex-wrap gap-2">
+          {% if places.full %}
+          <button class="btn btn-primary" type="submit" formaction="/schedule/groups/{{ group.id }}/waitlist" data-add-to-waitlist>{{ icon("clock", "size-4") }}{{ _("groups.waitlist.add") }}</button>
+          {% if is_admin %}<button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.members.add_selected") }}</button>{% endif %}
+          {% else %}
+          <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.members.add_selected") }}</button>
+          {% endif %}
+        </div>
       </form>
       {% else %}
       <p class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.members.no_candidates") }}</p>
