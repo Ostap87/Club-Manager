@@ -1,0 +1,42 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("summary.title") }}{% endblock %}
+{% block heading %}{{ _("summary.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("summary.lead", month=label, previous=previous_label) }}</p>{% endblock %}
+{% block actions %}
+{% if can_send %}
+<form method="post" action="/summary/send" data-summary-send
+  data-confirm="{{ _('summary.send.confirm', month=label) }}" data-confirm-title="{{ _('summary.send.title') }}" data-confirm-label="{{ _('summary.send.button') }}">
+  {{ csrf() }}
+  <input type="hidden" name="month" value="{{ month }}">
+  <button type="submit" class="btn btn-secondary">{{ icon("send", "size-4") }}{{ _("summary.send.button") }}</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block content %}
+<form method="get" action="/summary" class="mb-5 flex flex-wrap items-end gap-2" data-summary-month>
+  {% if prev %}<a class="btn btn-secondary" href="/summary?month={{ prev }}" title="{{ _('summary.prev') }}" aria-label="{{ _('summary.prev') }}">{{ icon("chevron-left", "size-4") }}</a>{% endif %}
+  <div>
+    <label class="label" for="f-month">{{ _("summary.month") }}</label>
+    <select class="input w-auto" id="f-month" name="month">
+      {% for key, text in months %}<option value="{{ key }}"{% if key == month %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+  </div>
+  {% if next %}<a class="btn btn-secondary" href="/summary?month={{ next }}" title="{{ _('summary.next') }}" aria-label="{{ _('summary.next') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+  <button type="submit" class="btn btn-secondary">{{ _("summary.apply") }}</button>
+</form>
+
+{% if s.empty %}
+<div class="empty-state" data-summary-empty>{{ icon("chart") }}<p>{{ _("summary.empty") }}</p></div>
+{% else %}
+<div class="space-y-6">
+  {% for sec in s.sections %}
+  <section class="card p-5" aria-labelledby="summary-{{ sec.key }}" data-summary-section="{{ sec.key }}">
+    <h2 id="summary-{{ sec.key }}" class="card-title mb-3">{{ icon(sec.icon, "size-5") }}{{ _(sec.title_key) }}</h2>
+    {% with data=sec.data %}{% include sec.template %}{% endwith %}
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
