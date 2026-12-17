@@ -43,23 +43,29 @@ what of it exists already, what is missing and in which order it is being built.
     `core.trash_purge` (on) and `core.trash_days` (30-365), changed by administrators
     only and audited. Every row shows the days left (`days_left`, `purge_on`), and
     only when the record really goes by itself (`retention.automatic`: the option is
-    on, the kind has a `purge` and the scheduler has the job).
+    on, the kind has a `purge`, the scheduler has the job and the administrators can
+    be told). Until the modules give their kinds a `purge` and the scheduler takes
+    `app.core.trash.JOBS`, nothing is removed automatically and the page says so.
   - *Removal for good.* "Видалити назавжди" (`DELETE /api/v1/admin/trash/{kind}/{id}`)
     and "Очистити все" (`POST /api/v1/admin/trash/purge-all`), administrators only,
-    each behind a confirm dialog that names what goes. A kind is purgeable only when its
+    each behind a confirm dialog that names what goes. "Очистити все" takes only what
+    its dialog counted: the records deleted up to `purge_until` of the list (sent back
+    as `until`). A kind is purgeable only when its
     module gave it a `purge` (`TrashKind.purge`, with files through
     `delete_after_commit`); the other kinds are restored only and never removed
     automatically.
   - *The daily job* `core.trash_retention` (`app.core.trash.run_retention`) purges, per
     club and by the club's clock, what was deleted N days ago or earlier; one failing
     record is logged and audited and the rest go on. Seven days before, the
-    administrators are told once a day at most (the event `TrashPurgeSoon`, and a
-    letter through `core.mailer` when the club has mail; a missed day or a letter that
-    could not be sent is made up for by the next notice). Nothing goes unannounced:
-    on its first run for a club, and after the club switches the option on again or
-    changes the days, the job removes nothing for 7 days and announces the backlog
-    first; so it does when it finds records whose day came while it did not run. The audit log names the program ("Програма (автоматичне видалення)")
-    instead of a person.
+    administrators are told once a day at most (the event `TrashPurgeSoon` when a
+    module receives it, and a letter through `core.mailer` when the club has mail; a
+    missed day or a letter that could not be sent is made up for by the next notice).
+    Nothing goes unannounced: a record goes only when a notice that reached somebody
+    told about it at least 7 days before; with nobody to tell, nothing goes. On its
+    first run for a club, and after the club switches the option on again or changes
+    the days, the job removes nothing for 7 days and announces the backlog first. The
+    audit log names the program ("Програма (автоматичне видалення)") instead of a
+    person.
   - *Backups* are not touched: a purged record still exists in older backups until
     they rotate out.
 - **Club options:** the settings of the whole club in one place ("Налаштування → Система

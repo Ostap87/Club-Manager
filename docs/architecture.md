@@ -317,14 +317,20 @@ also removes for good, but never by a path of its own.
 - **Nothing goes unannounced.** `TrashPurgeSoon(count, days, purge_on)` is published
   once a day at most for the records that go within 7 days and were not announced yet
   (a module that tells people subscribes; core also writes to the administrators
-  through `core.mailer`). On its first run for a club, and whenever it finds the
-  club's choice changed, the job holds its hand for 7 days (`TrashService.hold_until`)
-  and announces the backlog first; so it does when it finds records whose day came
-  while no notice was about them (it did not run for more than a week). The marks are audit entries of the entity `trash`:
+  through `core.mailer`). A notice counts only when it reached somebody: the event is
+  marked only when a module subscribes to it, the letter only when it went out. A
+  record goes only when such a notice of at least 7 days ago covered it; otherwise
+  the job waits. On its first run for a club, and whenever it finds the club's choice
+  changed, the job holds its hand for 7 days (`TrashService.hold_until`) and
+  announces the backlog first; so it does when it finds records nobody was told about
+  in time and a notice can go out. The marks are audit entries of the entity `trash`:
   `retention` (a hold began) and `notice` (said that day, by event or by mail).
 - **The page promises only what happens:** `TrashService.automatic` is true when the
-  option is on, some kind has a purge and the scheduler has the job; otherwise no row
-  shows a day of removal.
+  option is on, some kind has a purge, the scheduler has the job and the
+  administrators can be told (`can_notify`); otherwise no row shows a day of removal.
+- **"Очистити все" takes what its dialog counted:** the page and the API
+  (`purge_until`) give the moment of the latest purgeable deletion; `purge_all(until)`
+  removes nothing deleted after it.
 
 ## Domain events
 
