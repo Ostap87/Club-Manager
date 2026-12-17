@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import clock, options
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import AuditLog, Club, Role
 from app.modules.athletes.models import MemberClub
@@ -889,3 +891,117 @@ def test_the_journal_names_the_fields_and_the_people(admin_client: TestClient) -
         "У групі з",
     ):
         assert text in page, text
+
+
+# ---- second independent check: the club's day, a lowered limit, the page's override ---
+
+
+@pytest.fixture
+def fresh_options() -> Iterator[None]:
+    """The zone a test gives the club is forgotten after it."""
+    options.reset_cache()
+    yield
+    options.reset_cache()
+
+
+@pytest.mark.parametrize(
+    ("zone", "moment", "club_today"),
+    [
+        ("Europe/Kyiv", datetime(2025, 6, 30, 22, 30, tzinfo=UTC), date(2025, 7, 1)),
+        ("America/New_York", datetime(2025, 7, 1, 2, 30, tzinfo=UTC), date(2025, 6, 30)),
+    ],
+    ids=["kyiv-past-midnight", "new-york-before-midnight"],
+)
+def test_moving_in_takes_the_day_of_the_club(
+    admin_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fresh_options: None,
+    zone: str,
+    moment: datetime,
+    club_today: date,
+) -> None:
+    """Late in the evening the day of the club is not the day of UTC: the one who moves
+    in, by a request or by the athletes' event, joins on the club's day."""
+    r = admin_client.put("/api/v1/admin/options", json={"key": options.TIMEZONE, "value": zone})
+    assert r.status_code == 200, r.text
+    monkeypatch.setattr(clock, "_utcnow", lambda: moment)
+    home, gid, members = _full_group(admin_client)
+    a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
+    _wait(admin_client, gid, a, b)
+    rows = admin_client.get(f"{API}/{gid}/waitlist").json()
+    assert {row["added_on"] for row in rows} == {club_today.isoformat()}
+
+    assert admin_client.delete(f"{API}/{gid}/members/{members[0]}").status_code == 204
+    assert _members(admin_client, gid)[a] == club_today.isoformat()
+    r = admin_client.patch(f"/api/v1/athletes/{members[1]}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    assert _members(admin_client, gid)[b] == club_today.isoformat()
+    assert _queue(admin_client, gid) == []
+
+
+def test_a_lowered_limit_frees_a_place_only_below_it(
+    admin_client: TestClient, listen: Listen
+) -> None:
+    home, gid, members = _full_group(admin_client, capacity=3)
+    a = athlete(admin_client, "Анна", home)
+    _wait(admin_client, gid, a)
+    assert admin_client.patch(f"{API}/{gid}", json={"capacity": 2}).status_code == 200
+    freed, promoted = listen(GroupPlaceFreed), listen(WaitlistPromoted)
+    # 3 members, 2 places: the first who leaves frees no place for the queue.
+    assert admin_client.delete(f"{API}/{gid}/members/{members[0]}").status_code == 204
+    assert a not in _members(admin_client, gid) and _queue(admin_client, gid) == [a]
+    assert freed == [] and promoted == []
+    got = _get(admin_client, gid)
+    assert (got["places_taken"], got["capacity"], got["is_full"]) == (2, 2, True)
+    # The second one does.
+    assert admin_client.delete(f"{API}/{gid}/members/{members[1]}").status_code == 204
+    assert _members(admin_client, gid).get(a) == TODAY.isoformat()
+    assert [(e.group_id, e.free) for e in freed] == [(gid, 1)]
+    assert [e.athlete_id for e in promoted] == [a]
+
+
+def test_the_administrator_adds_over_the_limit_from_the_page(
+    admin_client: TestClient, db: Session
+) -> None:
+    home, gid, members = _full_group(admin_client)
+    third = athlete(admin_client, "Третій", home)
+    token = page_csrf(admin_client, f"/schedule/groups/{gid}")
+    # Without the checkbox the administrator is refused like everybody.
+    page = admin_client.post(
+        f"/schedule/groups/{gid}/members", data={"csrf_token": token, "athlete_id": [third]}
+    )
+    assert page.status_code == 422 and "data-add-to-waitlist" in page.text
+    assert third not in _members(admin_client, gid)
+    db.expire_all()
+    assert db.scalars(select(AuditLog).where(AuditLog.action == "group_over_limit")).all() == []
+    # With «Понад ліміт» the athlete is in, and the journal has it.
+    r = admin_client.post(
+        f"/schedule/groups/{gid}/members",
+        data={"csrf_token": token, "athlete_id": [third], "over_limit": "1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert set(_members(admin_client, gid)) == {*members, third}
+    db.expire_all()
+    row = db.scalars(select(AuditLog).where(AuditLog.action == "group_over_limit")).one()
+    assert row.entity_id == gid and row.changes["added_athlete_ids"] == [None, [third]]
+    # «Понад ліміт» on a group without a limit changes nothing and is not written down.
+    free = _group(admin_client, home, "Без ліміту")
+    assert _add(admin_client, free, third, over_limit=True).status_code == 200
+    db.expire_all()
+    assert len(db.scalars(select(AuditLog).where(AuditLog.action == "group_over_limit")).all()) == 1
+
+
+def test_a_long_note_from_the_page_adds_nobody(admin_client: TestClient) -> None:
+    home, gid, _m = _full_group(admin_client)
+    a = athlete(admin_client, "Анна", home)
+    token = page_csrf(admin_client, f"/schedule/groups/{gid}")
+    r = admin_client.post(
+        f"/schedule/groups/{gid}/waitlist",
+        data={"csrf_token": token, "athlete_id": [a], "waitlist_note": "x" * 501},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"].endswith("#waitlist")
+    assert _queue(admin_client, gid) == []
+    # A cabinet of somebody who waits nowhere says nothing about queues.
+    assert "data-waitlist" not in admin_client.get(f"/athletes/{a}").text
