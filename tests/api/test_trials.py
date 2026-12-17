@@ -365,7 +365,9 @@ def test_a_whole_club_link_stops_and_stays_listed_once_member_clubs_exist(
     assert f"/trials/links/{stale[0]['id']}/off" in page and "data-trial-link-stale" in page
     # The administrator can still switch it off, and the member club gets its own link.
     assert admin_client.delete(f"/api/v1/trials/links/{stale[0]['id']}").status_code == 204
-    assert all(not x["url"].endswith(whole) for x in admin_client.get("/api/v1/trials/links").json())
+    assert all(
+        not x["url"].endswith(whole) for x in admin_client.get("/api/v1/trials/links").json()
+    )
     own = _link(admin_client, east)
     with _anon(app) as c:
         assert _send(c, own, _person()).status_code == 303
@@ -722,9 +724,7 @@ def test_the_program_converts_a_trial_once_and_names_no_user(
     assert changes[0].actor_id is None and changes[0].new_status == "converted"
     logged = list(
         db.scalars(
-            select(AuditLog).where(
-                AuditLog.entity_id == trial["id"], AuditLog.action == "update"
-            )
+            select(AuditLog).where(AuditLog.entity_id == trial["id"], AuditLog.action == "update")
         )
     )
     assert [(a.actor_id, a.changes) for a in logged] == [

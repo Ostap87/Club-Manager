@@ -15,8 +15,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, client_ip, csrf_token_for
 from app.core.errors import ValidationFailed
@@ -145,9 +145,7 @@ async def public_send(
         return done  # the same answer, nothing is kept
     # The lock and the database work run in the thread pool, like the API route's: waiting
     # for the lock must never block the event loop (and every other request with it).
-    return await run_in_threadpool(
-        _store, page, db, form, token, values, raw.get("consent"), done
-    )
+    return await run_in_threadpool(_store, page, db, form, token, values, raw.get("consent"), done)
 
 
 def _store(

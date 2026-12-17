@@ -356,9 +356,12 @@ class PublicForm:
             raw["member_club"] = member_club
         # The group's discipline only while it still exists: a removed discipline is not
         # the person's mistake and must not refuse the request.
-        if group is not None and group.discipline_id:
-            if svc.disciplines.by_ids([group.discipline_id]):
-                raw["disciplines"] = [group.discipline_id]
+        if (
+            group is not None
+            and group.discipline_id
+            and svc.disciplines.by_ids([group.discipline_id])
+        ):
+            raw["disciplines"] = [group.discipline_id]
         # Cleaned before looking for the person, so a new and a known person get the same
         # answer for the same input.
         athlete_values = _canonical(svc, raw)
@@ -442,7 +445,7 @@ __all__ = [
     "PublicForm",
     "RateLimited",
     "find_link",
-    "has_member_clubs",
     "groups_payload",
+    "has_member_clubs",
     "hash_ip",
 ]
