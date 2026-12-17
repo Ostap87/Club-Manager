@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core import clock, options
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import AuditLog, Club, Role
-from app.modules.athletes.models import MemberClub
+from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, WaitlistEntry
 from app.modules.groups.waitlist import GroupPlaceFreed, WaitlistPromoted
 from tests.api.conftest_b import athlete, club
@@ -415,10 +415,19 @@ def test_raising_the_limit_by_two_takes_two(admin_client: TestClient, listen: Li
     assert set(now) == {*members, a, b} and now[a] == now[b] == TODAY.isoformat()
     assert _queue(admin_client, gid) == [c]
     assert [e.athlete_id for e in promoted] == [a, b]
-    # Taking the limit off lets everybody in.
+    # The limit is not taken off while somebody waits: the whole queue would move in
+    # at once and its order would be lost.
+    r = admin_client.patch(f"{API}/{gid}", json={"capacity": None})
+    assert r.status_code == 422
+    assert r.json()["errors"] == {"capacity": "groups.error.capacity_has_queue"}
+    assert _queue(admin_client, gid) == [c] and _get(admin_client, gid)["capacity"] == 4
+    # With the queue empty it is.
+    assert (
+        admin_client.delete(f"{API}/{gid}/waitlist/{_entry(admin_client, gid, c)}").status_code
+        == 204
+    )
     got = admin_client.patch(f"{API}/{gid}", json={"capacity": None}).json()
-    assert got["waiting"] == 0 and got["members"] == 5
-    assert set(_members(admin_client, gid)) == {*members, a, b, c}
+    assert got["capacity"] is None and got["members"] == 4
 
 
 def test_a_failed_change_moves_nobody(admin_client: TestClient) -> None:
@@ -1044,3 +1053,86 @@ def test_a_long_note_from_the_page_adds_nobody(admin_client: TestClient) -> None
     assert _queue(admin_client, gid) == []
     # A cabinet of somebody who waits nowhere says nothing about queues.
     assert "data-waitlist" not in admin_client.get(f"/athletes/{a}").text
+
+
+# ---- after the independent review -----------------------------------------------------
+
+
+def test_the_limit_is_not_taken_off_from_the_page_while_people_wait(
+    admin_client: TestClient,
+) -> None:
+    home, gid, members = _full_group(admin_client)
+    a = athlete(admin_client, "Анна", home)
+    _wait(admin_client, gid, a)
+    token = page_csrf(admin_client, f"/schedule/groups/{gid}/edit")
+    r = admin_client.post(
+        f"/schedule/groups/{gid}/edit",
+        data={
+            "csrf_token": token,
+            "name": "Діти 7–10",
+            "member_club_id": home,
+            "capacity": "",
+            "is_active": "1",
+        },
+    )
+    assert r.status_code == 422 and "спершу приберіть їх із черги" in r.text
+    assert _get(admin_client, gid)["capacity"] == 2
+    assert set(_members(admin_client, gid)) == set(members) and _queue(admin_client, gid) == [a]
+
+
+def test_a_place_freed_unnoticed_goes_to_the_queue_first(
+    admin_client: TestClient, db: Session, listen: Listen
+) -> None:
+    """The reaction to an athlete who left the club did not run (it failed, or the
+    application stopped): the free place still goes to the queue, never past it."""
+    home, gid, members = _full_group(admin_client)
+    a, b, c = (athlete(admin_client, name, home) for name in ("Анна", "Борис", "Віра"))
+    _wait(admin_client, gid, a, b)
+    gone = db.get(Athlete, members[0])
+    assert gone is not None
+    gone.status = "left"  # straight in the database: no event, nobody moves in
+    db.commit()
+    assert _get(admin_client, gid)["places_free"] == 1 and _queue(admin_client, gid) == [a, b]
+    promoted = listen(WaitlistPromoted)
+
+    # Adding somebody else is refused: the place belongs to the first of the queue.
+    r = _add(admin_client, gid, c)
+    assert r.status_code == 422 and r.json()["errors"] == {"athlete_ids": "groups.error.full"}
+    # Adding the first of the queue by hand: the athlete is in, once.
+    assert _add(admin_client, gid, a).status_code == 200
+    assert _members(admin_client, gid).get(a) == TODAY.isoformat()
+    assert _queue(admin_client, gid) == [b] and [e.athlete_id for e in promoted] == [a]
+    # The one who came after waits; the queue is not refused with "there are places".
+    gone2 = db.get(Athlete, members[1])
+    assert gone2 is not None
+    gone2.status = "left"
+    db.commit()
+    _wait(admin_client, gid, c)
+    assert _queue(admin_client, gid) == [c] and b in _members(admin_client, gid)
+
+
+def test_a_group_that_does_not_train_moves_nobody_in(
+    admin_client: TestClient, listen: Listen
+) -> None:
+    home, gid, members = _full_group(admin_client)
+    a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
+    _wait(admin_client, gid, a)
+    assert admin_client.patch(f"{API}/{gid}", json={"is_active": False}).status_code == 200
+    promoted = listen(WaitlistPromoted)
+
+    # A place frees up, the limit is raised: the queue waits while the group does not train.
+    r = admin_client.delete(f"{API}/{gid}/members/{members[0]}")
+    assert r.status_code in (200, 204), r.text
+    assert admin_client.patch(f"{API}/{gid}", json={"capacity": 3}).status_code == 200
+    assert a not in _members(admin_client, gid) and _queue(admin_client, gid) == [a]
+    assert promoted == []
+    # Nobody is put in the queue of such a group.
+    got = _wait(admin_client, gid, b, expect=422)
+    assert got["errors"] == {"athlete_ids": "groups.error.waitlist_inactive"}
+    page = admin_client.get(f"/schedule/groups/{gid}").text
+    assert "data-add-to-waitlist" not in page
+
+    # The group trains again: those who wait move in at once.
+    assert admin_client.patch(f"{API}/{gid}", json={"is_active": True}).status_code == 200
+    assert _members(admin_client, gid).get(a) == TODAY.isoformat()
+    assert _queue(admin_client, gid) == [] and [e.athlete_id for e in promoted] == [a]
