@@ -1,14 +1,20 @@
 {% extends "core/base.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_brand.html" import club_mark, app_mark with context %}
 {% block title %}{{ _("auth.login.title") }} · {{ _("app.name") }}{% endblock %}
 {% block body %}
 <main id="main" class="grid min-h-full place-items-center px-4 py-12">
   <div class="w-full max-w-sm">
-    <div class="mb-8 flex flex-col items-center text-center">
-      <span class="bg-brand grid size-14 place-items-center rounded-[1.1rem] text-white shadow-[var(--shadow-glow)]">
-        <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"/></svg>
-      </span>
+    {# One club in the installation: its mark and name; otherwise the program's (the
+       context's ``brand`` is then None, app/core/branding.py). #}
+    <div class="mb-8 flex flex-col items-center text-center" data-login-brand="{{ 'club' if brand else 'app' }}">
+      {% if brand %}
+      {{ club_mark("lg") }}
+      <h1 class="text-gradient mt-5 max-w-full break-words text-2xl font-bold tracking-tight">{{ brand.name }}</h1>
+      {% else %}
+      {{ app_mark("lg") }}
       <h1 class="text-gradient mt-5 text-3xl font-bold tracking-tight">{{ _("app.name") }}</h1>
+      {% endif %}
       <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.login.subtitle") }}</p>
     </div>
 
@@ -32,6 +38,9 @@
       </div>
       <button type="submit" class="btn btn-primary w-full">{{ _("auth.login.submit") }}</button>
     </form>
+    {% if brand %}
+    <p class="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-500 dark:text-ink-400" data-login-app>{{ app_mark("xs") }}<span>{{ _("app.name") }}</span></p>
+    {% endif %}
     <div class="mt-6 flex justify-center">
       <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
         <svg class="size-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>

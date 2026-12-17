@@ -1,1 +1,33 @@
 /* The club's mark (logo, standard mark) and the logo card of the settings. Owner: stage 2, task C. */
+@layer components {
+  /* core/partials/_brand.html: club_mark(size). The size and the radius come from the macro. */
+  .club-mark {
+    @apply grid shrink-0 place-items-center overflow-hidden leading-none font-semibold text-white select-none
+      dark:ring-1 dark:ring-white/15;
+  }
+  /* The standard mark: the -700 shade of the club's colour family, the same in both
+     themes (white letters at 4.5:1 or more, tests/api/test_branding.py). */
+  .club-mark-blue { @apply bg-blue-700; }
+  .club-mark-indigo { @apply bg-indigo-700; }
+  .club-mark-violet { @apply bg-violet-700; }
+  .club-mark-fuchsia { @apply bg-fuchsia-700; }
+  .club-mark-pink { @apply bg-pink-700; }
+  .club-mark-rose { @apply bg-rose-700; }
+  .club-mark-orange { @apply bg-orange-700; }
+  .club-mark-emerald { @apply bg-emerald-700; }
+  .club-mark-teal { @apply bg-teal-700; }
+  .club-mark-sky { @apply bg-sky-700; }
+  /* An uploaded logo: whole, on its own plate, the same in both themes. */
+  .club-mark-logo { @apply p-0.5 ring-1 ring-black/10 dark:ring-white/15; }
+  .club-mark-logo img { @apply size-full object-contain; }
+  .club-plate-light { @apply bg-white; }
+  .club-plate-dark { @apply bg-surface-900; }
+
+  /* core/admin/_logo.html: the previews follow the plate chosen in the form before it
+     is saved ([data-plate] on the preview, set by Alpine). */
+  [data-plate="light"] .club-mark-logo { @apply bg-white; }
+  [data-plate="dark"] .club-mark-logo { @apply bg-surface-900; }
+  .logo-preview { @apply flex min-w-0 items-center gap-3 rounded-xl p-3; }
+  .logo-preview-light { @apply bg-white text-ink-900 ring-1 ring-black/5; }
+  .logo-preview-dark { @apply bg-surface-900 text-ink-100 ring-1 ring-white/10; }
+}

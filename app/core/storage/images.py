@@ -66,9 +66,9 @@ def check_size(data: bytes, max_mb: int, field: str = "file") -> None:
         raise ValidationFailed({field: "error.upload.too_large"})
 
 
-def _open(data: bytes, field: str) -> tuple[Image.Image, float]:
-    """The picture as RGB, and how much smaller than the file it was decoded (1.0, or 0.5
-    for a JPEG over the limit): coordinates given for the file are multiplied by it."""
+def _decode(data: bytes, field: str) -> tuple[Image.Image, float]:
+    """The picture upright and in its own mode (transparency kept), and how much smaller
+    than the file it was decoded (1.0, or 0.5 for a JPEG over the limit)."""
     if sniff(data) not in IMAGE_TYPES:
         raise ValidationFailed({field: "error.upload.not_image"})
     try:
@@ -88,6 +88,13 @@ def _open(data: bytes, field: str) -> tuple[Image.Image, float]:
         # ValueError: Pillow's own limits on the text and colour-profile chunks of a PNG.
         raise ValidationFailed({field: "error.upload.not_image"}) from e
     img: Image.Image = ImageOps.exif_transpose(src) or src
+    return img, scale
+
+
+def _open(data: bytes, field: str) -> tuple[Image.Image, float]:
+    """The picture as RGB, and how much smaller than the file it was decoded (1.0, or 0.5
+    for a JPEG over the limit): coordinates given for the file are multiplied by it."""
+    img, scale = _decode(data, field)
     if img.mode not in ("RGB", "L"):
         background = Image.new("RGB", img.size, (255, 255, 255))
         rgba = img.convert("RGBA")
@@ -145,3 +152,43 @@ def document(data: bytes, *, max_mb: int = 15, field: str = "file") -> tuple[byt
     img, _scale = _open(data, field)
     img.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
     return _encode(img, 88), "jpg"
+
+
+# The club's logo (app/core/branding.py): the largest side kept and the smallest accepted.
+LOGO_SIDE = 512
+LOGO_MIN_SIDE = 128
+
+
+def logo(data: bytes, *, max_mb: int = 15, field: str = "file") -> bytes:
+    """Validate a club's logo and fit it, whole, into a square: never cropped.
+
+    The picture is scaled down (never up) until its longer side is at most ``LOGO_SIDE``
+    and centred on a transparent square canvas as wide as that side. A picture whose
+    longer side is under ``LOGO_MIN_SIDE`` is refused. The answer is a PNG: transparency
+    kept, metadata (EXIF, GPS, text chunks, colour profiles) gone.
+    """
+    check_size(data, max_mb, field)
+    img, _scale = _decode(data, field)
+    if max(img.size) < LOGO_MIN_SIDE:
+        raise ValidationFailed({field: "branding.logo.error.too_small"})
+    rgba = _rgba(img)
+    rgba.thumbnail((LOGO_SIDE, LOGO_SIDE), Image.Resampling.LANCZOS)
+    side = max(rgba.size)
+    canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    canvas.paste(rgba, ((side - rgba.width) // 2, (side - rgba.height) // 2))
+    out = io.BytesIO()
+    canvas.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def _rgba(img: Image.Image) -> Image.Image:
+    """Any decoded mode as RGBA; a palette's transparent colour becomes transparent."""
+    if img.mode == "P" and "transparency" in img.info:
+        return img.convert("RGBA")
+    if img.mode in ("I", "I;16", "I;16B", "I;16L", "F"):
+        # 16-bit and float greys: down to 8 bits first, Pillow has no direct path.
+        img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+    try:
+        return img.convert("RGBA")
+    except ValueError:
+        return img.convert("RGB").convert("RGBA")

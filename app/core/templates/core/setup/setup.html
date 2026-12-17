@@ -1,6 +1,7 @@
 {% extends "core/base.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_password.html" import password_rules with context %}
+{% from "core/partials/_brand.html" import app_mark with context %}
 {% macro field(name, label, type="text", value="", hint=None, autocomplete="off", maxlength=200, autofocus=False, rules="") %}
 <div>
   <label class="label" for="f-{{ name }}">{{ _(label) }}</label>
@@ -16,9 +17,7 @@
 <main id="main" class="grid min-h-full place-items-center px-4 py-12">
   <div class="w-full max-w-lg">
     <div class="mb-8 flex flex-col items-center text-center">
-      <span class="bg-brand grid size-14 place-items-center rounded-[1.1rem] text-white shadow-[var(--shadow-glow)]">
-        <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"/></svg>
-      </span>
+      {{ app_mark("lg") }}
       <h1 class="text-gradient mt-5 text-3xl font-bold tracking-tight">{{ _("app.name") }}</h1>
       <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("setup.subtitle") }}</p>
     </div>

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.core.models import Club
@@ -51,13 +52,41 @@ def test_manifest_needs_no_session_and_names_the_club(client: TestClient, seed: 
     assert body["name"] == body["short_name"] == "Test Club"
     assert (body["start_url"], body["scope"], body["display"]) == ("/", "/", "standalone")
     assert body["lang"] == "uk"
-    purposes = {i["purpose"] for i in body["icons"]}
-    assert purposes == {"any", "maskable"}
+    # The program's icon (scripts/make_icons.py), never a club's logo.
+    listed = sorted((i["sizes"], i["purpose"]) for i in body["icons"])
+    assert listed == [
+        ("192x192", "any"),
+        ("512x512", "any"),
+        ("512x512", "maskable"),
+        ("512x512", "monochrome"),
+    ]
     for icon in body["icons"]:
         path = icon["src"].split("?")[0].removeprefix("/static/")
         assert (STATIC_DIR / path).is_file(), icon["src"]
         assert "?v=" in icon["src"]  # a new picture is taken again
+        assert "/branding/" not in icon["src"]
         assert client.get(icon["src"]).headers["content-type"] == "image/png"
+        with Image.open(STATIC_DIR / path) as img:
+            side = int(icon["sizes"].split("x")[0])
+            assert img.size == (side, side), path
+            # A maskable icon fills its square: a launcher cuts its own shape.
+            if icon["purpose"] == "maskable":
+                assert img.mode == "RGB", path
+
+
+def test_tab_icon_is_the_program_mark_on_the_brand_gradient() -> None:
+    svg = (STATIC_DIR / "img" / "favicon.svg").read_text(encoding="utf-8")
+    # The brand gradient of bg-brand, not the green shield of before.
+    assert "#059669" not in svg and "M16 6 8 9v6" not in svg
+    assert all(c in svg for c in ("#3b82f6", "#7c3aed", "#ec4899"))
+    assert 'rx="8"' in svg and "M12.17 6.76" in svg and "M11.2 16.4" in svg
+    with Image.open(STATIC_DIR / "img" / "favicon-32.png") as img:
+        assert img.size == (32, 32)
+        # Rounded corners: the very corner is transparent, the middle of an edge is not.
+        assert img.convert("RGBA").getpixel((0, 0))[3] == 0
+        assert img.convert("RGBA").getpixel((16, 1))[3] == 255
+    with Image.open(STATIC_DIR / "img" / "apple-touch-icon.png") as img:
+        assert img.size == (180, 180) and img.mode == "RGB"
 
 
 def test_manifest_name_with_several_clubs_and_from_settings(

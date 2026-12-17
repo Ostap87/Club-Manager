@@ -6,6 +6,7 @@
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("admin.options.hint") }}</p>
 
 <div class="grid max-w-3xl gap-4">
+  {% include "core/admin/_logo.html" %}
   {% for g in option_groups %}
   <section class="card" data-option-group>
     <h2 class="text-base font-semibold">{{ g.label }}</h2>

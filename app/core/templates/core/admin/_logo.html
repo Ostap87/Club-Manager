@@ -1,0 +1,62 @@
+{# The card «Логотип клубу» on «Параметри клубу» (/admin/options#logo), administrators
+   only. Context: ``brand`` (app/core/branding.py) and, after a refused file,
+   ``logo_error`` (a locale key). The routes are in app/core/web/branding.py. The two
+   previews follow the plate chosen in the form, and a newly chosen file, before saving. #}
+{% from "core/partials/_brand.html" import club_mark with context %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_hint.html" import hint with context %}
+{% set has_logo = brand is not none and brand.logo_url %}
+{% set plate = brand.plate if has_logo else "light" %}
+<section class="card scroll-mt-20" id="logo" aria-labelledby="logo-h" data-logo-card x-data="{ plate: '{{ plate }}', preview: '', busy: false }">
+  <h2 id="logo-h" class="card-title">{{ _("branding.logo.title") }}</h2>
+  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("branding.logo.lead") }}</p>
+
+  <div class="mt-4 grid gap-3 sm:grid-cols-2">
+    {% for theme in ("light", "dark") %}
+    <div class="min-w-0">
+      <p class="mb-1.5 text-xs font-medium text-ink-500 dark:text-ink-400">{{ _("branding.logo.preview." ~ theme) }}</p>
+      <div class="logo-preview logo-preview-{{ theme }}" data-plate="{{ plate }}" :data-plate="plate" data-logo-preview="{{ theme }}">
+        <span class="contents" x-show="!preview">{{ club_mark("md") }}</span>
+        <span class="club-mark club-mark-logo size-10 rounded-2xl" x-show="preview" x-cloak aria-hidden="true"><img :src="preview" alt=""></span>
+        <span class="min-w-0 truncate text-sm font-semibold"{% if brand %} title="{{ brand.name }}"{% endif %}>{{ brand.name if brand else "" }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <p class="mt-3 text-sm text-ink-700 dark:text-ink-300" data-logo-state="{{ 'own' if has_logo else 'generated' }}">{{ _("branding.logo.own") if has_logo else _("branding.logo.generated") }}</p>
+
+  <form method="post" action="/admin/branding/logo" enctype="multipart/form-data" class="mt-4 space-y-4" novalidate data-logo-form @submit="busy = true">
+    {{ csrf() }}
+    <div>
+      <label class="label" for="f-logo">{{ _("branding.logo.file") }}</label>
+      <input class="input{% if logo_error %} input-invalid{% endif %}" id="f-logo" name="file" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="f-logo-hint{% if logo_error %} f-logo-error{% endif %}"{% if logo_error %} aria-invalid="true"{% endif %} @change="preview = $event.target.files.length ? URL.createObjectURL($event.target.files[0]) : ''">
+      <p class="field-hint" id="f-logo-hint">{{ _("branding.logo.file_hint", mb=settings.max_upload_mb) }}</p>
+      {% if logo_error %}<p class="field-error" id="f-logo-error">{{ _(logo_error, mb=settings.max_upload_mb) }}</p>{% endif %}
+    </div>
+    <div role="radiogroup" aria-labelledby="logo-plate-label">
+      <div class="mb-1.5 flex items-center gap-1">
+        <span class="label mb-0" id="logo-plate-label">{{ _("branding.logo.plate") }}</span>
+        {{ hint("branding.hints.plate", about=_("branding.logo.plate")) }}
+      </div>
+      <div class="segmented">
+        {% for value in ("light", "dark") %}
+        <label class="segmented-item cursor-pointer">
+          <input type="radio" class="sr-only" name="plate" value="{{ value }}" x-model="plate"{% if plate == value %} checked{% endif %}>{{ _("branding.logo.plate." ~ value) }}
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-primary" :disabled="busy" data-logo-save>
+        <span x-show="!busy">{{ _("common.save") }}</span><span x-show="busy" x-cloak>{{ _("branding.logo.saving") }}</span>
+      </button>
+      {% if has_logo %}
+      <button type="submit" form="logo-delete" class="btn btn-ghost btn-sm text-rose-600 dark:text-rose-400" data-logo-delete>{{ _("branding.logo.delete") }}</button>
+      {% endif %}
+    </div>
+  </form>
+  {% if has_logo %}
+  <form method="post" action="/admin/branding/logo/delete" id="logo-delete" data-confirm="{{ _('branding.logo.delete_confirm') }}" data-confirm-title="{{ _('branding.logo.delete') }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
+  {% endif %}
+</section>

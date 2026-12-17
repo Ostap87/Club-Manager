@@ -35,7 +35,7 @@
   <section class="card p-5" aria-labelledby="cols-h">
     <h2 id="cols-h" class="card-title mb-1">{{ icon("columns", "size-5") }}{{ _("athletes.csv.columns") }}</h2>
     <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.csv.columns_hint") }}</p>
-    <form method="post" action="/athletes/csv" data-csv-form>
+    <form method="post" action="/athletes/csv" data-csv-form data-allow-resubmit>
       {{ csrf() }}
       {% if single %}<input type="hidden" name="a" value="{{ single.id }}">{% endif %}
       <div class="mb-3 flex flex-wrap gap-2">

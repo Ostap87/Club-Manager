@@ -1,9 +1,8 @@
-"""Where task C of stage 2 starts: the club's logo, the standard mark, the icon of the
-program (docs/development/design/shell-and-home.md, section 7).
-
-The foundation task left today's shield in place, behind macros and a stub with the
-final names. Task C replaces this file with its own tests when it builds the real
-thing."""
+"""Task C of stage 2 is built: its tests are in tests/api/test_branding.py (the club's
+logo, the standard mark, the program's mark), tests/unit/test_images.py (``logo()``) and
+the icon lines of tests/api/test_pwa.py. What is left here: the context key and the
+macros the other tasks of the shell use (the contract table of
+docs/development/design/shell-and-home.md, section 7)."""
 
 from __future__ import annotations
 
@@ -13,35 +12,24 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core import branding
-from app.core.web.templating import templates
 from tests.conftest import Seed
 
-CLUB_MARK = re.compile(r'<span[^>]*data-club-mark="generated"[^>]*>\s*<svg')
+CLUB_MARK = re.compile(r'<span class="club-mark [^"]*" data-club-mark="(logo|generated)"')
 APP_MARK = re.compile(r"<span[^>]*data-app-mark[^>]*>\s*<svg")
 
 
-def test_brand_is_only_the_name_of_the_club(
-    db: Session, seed: Seed, admin_client: TestClient, client: TestClient
+def test_every_page_has_the_brand_of_its_club(
+    db: Session, seed: Seed, admin_client: TestClient, coach_client: TestClient
 ) -> None:
-    assert branding.brand_for(db, seed.club) == branding.Brand(name="Test Club")
-    # Nobody signed in: no club's mark yet, also with a single club in the installation.
-    assert branding.brand_for(db, None) is None
-    assert admin_client.get("/").context["brand"] == branding.Brand(name="Test Club")
-    r = client.get("/login")
-    assert r.context["brand"] is None and "data-club-mark" not in r.text
+    expected = branding.describe(seed.club)
+    assert expected.letters == "T" and expected.color in branding.COLORS
+    for c in (admin_client, coach_client):
+        r = c.get("/")
+        assert r.context["brand"] == expected
+        assert CLUB_MARK.search(r.text), "the club's mark in the shell"
 
 
-def test_marks_are_the_shield(admin_client: TestClient) -> None:
-    # A page of the staff shows both marks, each as its own element, wherever the layout
-    # puts them: the club's and the program's.
+def test_layout_shows_the_program_mark_on_the_install_card(admin_client: TestClient) -> None:
     html = admin_client.get("/").text
-    assert CLUB_MARK.search(html) and APP_MARK.search(html)
-    marks = templates().env.from_string(
-        '{% from "core/partials/_brand.html" import club_mark, app_mark with context %}'
-        '{{ club_mark("sm") }}|{{ club_mark("md") }}|{{ club_mark("lg") }}|'
-        '{{ app_mark("xs") }}|{{ app_mark("md") }}|{{ app_mark("lg") }}'
-    )
-    drawn = marks.render().split("|")
-    sizes = ("size-8", "size-10", "size-14", "size-4", "size-10", "size-14")
-    for mark, size in zip(drawn, sizes, strict=True):
-        assert mark.startswith(f'<span class="bg-brand grid {size} ') and "<svg" in mark, mark
+    card = html[html.index('class="install-card"') :]
+    assert APP_MARK.search(card[:2000])

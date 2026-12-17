@@ -561,7 +561,7 @@ OPEN_TO_ATHLETES = re.compile(
 # No session is needed for these at all.
 PUBLIC = re.compile(
     r"^/(login|healthz|static|invite/|setup|password/|api/v1/invitations/|api/v1/openapi\.json|api/docs"
-    r"|manifest\.webmanifest$|sw\.js$|offline$)"
+    r"|manifest\.webmanifest$|sw\.js$|offline$|branding/logo$)"
 )
 
 

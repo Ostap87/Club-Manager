@@ -30,10 +30,13 @@ PUBLIC_PATHS = ("/manifest.webmanifest", "/sw.js", "/offline")
 # The page background of the light theme: the splash screen and the bar above it.
 BACKGROUND_COLOR = "#f5f5f7"
 THEME_COLOR = BACKGROUND_COLOR
+# The program's icon (scripts/make_icons.py), never a club's logo: the manifest is read
+# before anybody signs in, and a home-screen icon is copied once, at installation.
 ICONS = (
     ("img/icon-192.png", "192x192", "any"),
     ("img/icon-512.png", "512x512", "any"),
     ("img/icon-maskable-512.png", "512x512", "maskable"),
+    ("img/icon-mono-512.png", "512x512", "monochrome"),
 )
 
 

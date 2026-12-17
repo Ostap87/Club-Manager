@@ -40,7 +40,7 @@
   <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("exchange.export.filter") }}</button>
 </form>
 
-<form method="post" action="/exchange/export" class="grid gap-6" x-data="{ all: false }">
+<form method="post" action="/exchange/export" class="grid gap-6" x-data="{ all: false }" data-allow-resubmit>
   {{ csrf() }}
   {% for k in ("q", "club", "discipline") %}<input type="hidden" name="{{ k }}" value="{{ params[k] }}">{% endfor %}
 

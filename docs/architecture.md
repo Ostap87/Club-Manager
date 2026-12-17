@@ -188,6 +188,15 @@ tasks fill them, and the empty routers `app/core/web/account.py`, `search.py` an
 `branding.py`, which `app/main.py` already includes. The design is
 `docs/development/design/shell-and-home.md`.
 
+The club's mark is built (task C): `app/core/branding.py` answers `brand` (an uploaded
+logo in `Club.settings["logo"]`, kept through `app.core.storage` under
+`<club_id>/branding/`, or the standard mark of letters and a colour), the macros
+`club_mark` and `app_mark` of `core/partials/_brand.html` draw it and the program's own
+mark, and `app/core/web/branding.py` serves and changes the logo. One rule goes with it:
+a page or a file reached without a session shows a club only when the installation has
+exactly one (`branding.only_club`); `GET /branding/logo` never takes a club from the
+address, so one club's logo is never served for another.
+
 ### Club options
 
 A setting of the whole club is a declared **option** (`app/core/options.py`): a
