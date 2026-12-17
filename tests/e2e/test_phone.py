@@ -48,17 +48,21 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     expect(page).to_have_url(f"{base_url}/athletes")
     expect(bar.locator("a[aria-current=page]")).to_have_attribute("href", "/athletes")
 
-    # The list comes first: filters are folded and open on a tap. The folded line
-    # says how many filters are on, without a reload.
-    filters = page.locator("[data-filters]")
+    # The list comes first: filters open as a sheet on a tap. The button says how many
+    # filters are on, without a reload; a chip above the list says which.
+    filters = page.locator("[data-filter-panel]")
+    count = page.locator("#filter-count-all")
     expect(filters.locator("input[name=status]").first).not_to_be_visible()
-    expect(page.locator("[data-filter-count]")).not_to_be_visible()
-    filters.locator("summary").tap()
-    expect(filters).to_have_attribute("open", "")
+    expect(count).not_to_be_visible()
+    page.locator("[data-filter-toggle]").tap()
+    expect(filters).to_have_class(re.compile(r"\bis-open\b"))
     filters.locator("label.pill:has(input[name=status][value=active])").tap()
     expect(page).to_have_url(re.compile(r"/athletes\?.*status=active"))
-    expect(page.locator("[data-filter-count]")).to_have_text("1")
-    expect(page.locator("#filter-reset")).to_be_visible()
+    filters.locator(".filter-sheet-foot [data-filter-close]").tap()
+    expect(filters).not_to_have_class(re.compile(r"\bis-open\b"))
+    expect(count).to_contain_text("1")
+    expect(page.locator("[data-filter-chips] [data-filter-remove]")).to_have_count(1)
+    expect(page.locator("[data-filter-reset]").first).to_be_visible()
     # Export stays on the desktop, also after the list was swapped.
     expect(page.locator("#export-link")).not_to_be_visible()
     assert page.evaluate(OVERFLOW) <= 1
@@ -112,5 +116,5 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     expect(page.locator("h1")).to_contain_text("зв")
     context.set_offline(False)
     page.locator("a").tap()
-    expect(page.locator("[data-filters]")).to_be_visible()
+    expect(page.locator("[data-filter-toggle]")).to_be_visible()
     context.close()
