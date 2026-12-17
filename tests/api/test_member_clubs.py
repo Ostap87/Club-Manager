@@ -134,4 +134,4 @@ def test_identity_hidden_without_permission_and_validated(
 
 def test_pankration_is_a_default_discipline(admin_client: TestClient) -> None:
     names = [d["name"] for d in admin_client.get("/api/v1/disciplines").json()]
-    assert "Pankration" in names
+    assert "Панкратіон" in names

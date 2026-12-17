@@ -72,18 +72,28 @@ class AgeGroupDef(BusinessModel, Base):
 
 
 class Discipline(BusinessModel, Base):
-    """Per-club reference data. Jiu-jitsu is always split into Gi and No-Gi entries."""
+    """Per-club reference data. Jiu-jitsu is always split into Gi and No-Gi entries.
+
+    A discipline may be a variant of another one (``parent``), one level deep: choosing the
+    general discipline in a filter also finds the athletes of its variants.
+    """
 
     __tablename__ = "discipline"
 
     name: Mapped[str] = mapped_column(String(100))
-    # Stable code of a built-in discipline (mma, grappling, bjj_gi, bjj_nogi); NULL for
-    # admin-added ones. Other modules (e.g. rank scales) look disciplines up by code.
+    # Stable code of a built-in discipline (mma, grappling, grappling_gi, grappling_nogi,
+    # bjj_gi, bjj_nogi, pankration); NULL for admin-added ones. Other modules (e.g. rank
+    # scales, federations) look disciplines up by code.
     code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     attire: Mapped[str | None] = mapped_column(String(8), nullable=True)
     color: Mapped[str] = mapped_column(String(16), default="slate")
     sort_order: Mapped[int] = mapped_column(Integer, default=100)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Set for the built-in variants only; not editable on the reference page.
+    parent_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("discipline.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    parent: Mapped[Discipline | None] = relationship(remote_side="Discipline.id")
 
 
 class IdDocType(StrEnum):

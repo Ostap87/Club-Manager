@@ -30,6 +30,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, new_key
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.tenancy import TenantRepository
+from app.modules.athletes.disciplines import VARIANT_PARENTS
 from app.modules.athletes.domain import (
     AGE_GROUPS,
     AgeGroup,
@@ -443,12 +444,18 @@ class AgeGroupService:
             raise PermissionDenied("athlete.age_group.update")
 
 
+# Built-in names are data (the club may rename them); Ukrainian, written as escapes.
+_GRAPPLING = "\u0413\u0440\u0435\u043f\u043b\u0456\u043d\u0433"
+_PANKRATION = "\u041f\u0430\u043d\u043a\u0440\u0430\u0442\u0456\u043e\u043d"
+# code, name, attire, colour, order; the variants' parents are in ``VARIANT_PARENTS``.
 DEFAULT_DISCIPLINES = (
     ("mma", "MMA", None, "red", 10),
-    ("grappling", "Grappling (No-Gi)", Attire.NOGI.value, "orange", 20),
+    ("grappling", _GRAPPLING, None, "emerald", 20),
+    ("grappling_gi", f"{_GRAPPLING} Gi", Attire.GI.value, "teal", 22),
+    ("grappling_nogi", f"{_GRAPPLING} No-Gi", Attire.NOGI.value, "orange", 24),
     ("bjj_gi", "BJJ Gi", Attire.GI.value, "blue", 30),
     ("bjj_nogi", "BJJ No-Gi", Attire.NOGI.value, "violet", 40),
-    ("pankration", "Pankration", None, "amber", 50),
+    ("pankration", _PANKRATION, None, "amber", 50),
 )
 DISCIPLINE_COLORS = (
     "red",
@@ -476,18 +483,24 @@ class DisciplineService:
         """Missing built-in disciplines are created lazily per club (data, not code).
 
         Matched by code, including soft-deleted rows, so a retired built-in discipline is
-        never re-created.
+        never re-created. A created variant points to its general discipline.
         """
-        have = set(
-            self.session.scalars(
-                select(Discipline.code).where(Discipline.club_id == self.ctx.club_id)
+        rows = self.session.scalars(
+            select(Discipline).where(
+                Discipline.club_id == self.ctx.club_id, Discipline.code.is_not(None)
             )
         )
-        missing = [d for d in DEFAULT_DISCIPLINES if d[0] not in have]
+        by_code: dict[str, Discipline] = {}
+        for row in rows:
+            by_code.setdefault(str(row.code), row)
+        missing = [d for d in DEFAULT_DISCIPLINES if d[0] not in by_code]
         for code, name, attire, color, order in missing:
-            self.repo.add(
+            by_code[code] = self.repo.add(
                 Discipline(code=code, name=name, attire=attire, color=color, sort_order=order)
             )
+        for code, *_ in missing:
+            if code in VARIANT_PARENTS:
+                by_code[code].parent = by_code.get(VARIANT_PARENTS[code])
         if missing:
             self.session.flush()
 
