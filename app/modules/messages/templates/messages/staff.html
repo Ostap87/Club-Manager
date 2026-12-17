@@ -20,8 +20,8 @@
     <section class="card p-0" aria-labelledby="found-h" data-message-found>
       <h2 id="found-h" class="card-title p-4 pb-2">{{ _("messages.found") }}</h2>
       {% if found %}
-      <ul class="divide-y divide-black/5 dark:divide-white/8">
-        {% for a in found %}<li><a class="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-black/[0.03] dark:hover:bg-white/[0.04]" href="/messages/{{ a.id }}">{{ icon("message", "size-4") }}<span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span></a></li>{% endfor %}
+      <ul class="divide-y divide-tint">
+        {% for a in found %}<li><a class="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-tint/55" href="/messages/{{ a.id }}">{{ icon("message", "size-4") }}<span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span></a></li>{% endfor %}
       </ul>
       {% else %}
       <p class="px-4 pb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("messages.found_none") }}</p>
@@ -31,10 +31,10 @@
     <section class="card p-0" aria-labelledby="threads-h" data-message-threads>
       <h2 id="threads-h" class="card-title p-4 pb-2">{{ icon("message", "size-5") }}{{ _("messages.threads") }}</h2>
       {% if threads %}
-      <ul class="divide-y divide-black/5 dark:divide-white/8">
+      <ul class="divide-y divide-tint">
         {% for r in threads %}
         <li>
-          <a class="flex items-start gap-3 px-4 py-3 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
+          <a class="flex items-start gap-3 px-4 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
             <span class="avatar">{{ r.athlete.initials }}</span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread>{{ r.unread }}</span>{% endif %}</span>

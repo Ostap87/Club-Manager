@@ -20,7 +20,7 @@
 
 {% if ctx.results %}
 <h3 class="mb-2 mt-6 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("competitions.history") }}</h3>
-<ul class="divide-y divide-black/5 dark:divide-white/8">
+<ul class="divide-y divide-tint">
   {% for r in ctx.results %}
   <li>
     <details class="group">
@@ -42,7 +42,7 @@
       </p>
       {% endif %}
       {% if ctx.edit_decision != "deny" and not a.deleted_at %}
-      <form method="post" action="/athletes/{{ a.id }}/results/{{ r.id }}" class="mb-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 print:hidden dark:bg-white/[0.03]">
+      <form method="post" action="/athletes/{{ a.id }}/results/{{ r.id }}" class="mb-3 grid gap-3 rounded-xl bg-tint/40 p-4 print:hidden">
         {{ csrf() }}
         {{ result_fields(ctx, r, "rs-" ~ r.id, true, today) }}
         <div class="flex flex-wrap items-center gap-2">
@@ -65,7 +65,7 @@
 {% if ctx.decision != "deny" and not a.deleted_at %}
 <details class="mt-4 print:hidden">
   <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.add_result") }}</summary>
-  <form method="post" action="/athletes/{{ a.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-black/[0.02] p-4 dark:bg-white/[0.03]">
+  <form method="post" action="/athletes/{{ a.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-tint/40 p-4">
     {{ csrf() }}
     {{ result_fields(ctx, none, "rs-new", true, today) }}
     <div class="flex flex-wrap items-center gap-2">

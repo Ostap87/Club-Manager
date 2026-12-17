@@ -4,19 +4,19 @@
   <a href="/membership" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("membership.widget.all") }}</a>
 </div>
 <ul class="space-y-2 text-sm">
-  <li><a href="/membership?tab=expired" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+  <li><a href="/membership?tab=expired" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-tint/70">
     <span class="dot dot-red"></span><span class="flex-1">{{ _("membership.widget.expired") }}</span><span class="badge {{ 'badge-danger' if ctx.expired else 'badge-muted' }} tabular-nums">{{ ctx.expired }}</span>
   </a></li>
   {% if ctx.has_sessions %}
-  <li><a href="/membership?tab=used_up" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+  <li><a href="/membership?tab=used_up" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-tint/70">
     <span class="dot dot-rose"></span><span class="flex-1">{{ _("membership.widget.used_up") }}</span><span class="badge {{ 'badge-danger' if ctx.used_up else 'badge-muted' }} tabular-nums">{{ ctx.used_up }}</span>
   </a></li>
   {% endif %}
-  <li><a href="/membership?tab=expiring" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+  <li><a href="/membership?tab=expiring" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-tint/70">
     <span class="dot dot-amber"></span><span class="flex-1">{{ _("membership.widget.expiring") if ctx.has_sessions else _("membership.widget.expiring_days") }}</span><span class="badge {{ 'badge-warning' if ctx.expiring else 'badge-muted' }} tabular-nums">{{ ctx.expiring }}</span>
   </a></li>
   {% if ctx.can_pay %}
-  <li><a href="/membership?tab=debtors" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-black/4 dark:hover:bg-white/5">
+  <li><a href="/membership?tab=debtors" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-tint/70">
     <span class="dot dot-orange"></span><span class="flex-1">{{ ngettext("membership.widget.debtors", ctx.debtors) }}</span><span class="badge {{ 'badge-warning' if ctx.debtors else 'badge-muted' }} tabular-nums">{{ ctx.debt }}</span>
   </a></li>
   {% endif %}

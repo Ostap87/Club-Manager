@@ -3,7 +3,7 @@
 {% if ctx.m %}
 {% set m = ctx.m %}
 <div class="grid gap-5">
-  <a href="/membership/{{ m.id }}" class="card-hover block rounded-2xl border border-black/5 p-4 dark:border-white/8">
+  <a href="/membership/{{ m.id }}" class="card-hover block rounded-2xl border border-tint p-4">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <span class="min-w-0 font-semibold">{{ m.plan.name }}</span>
       <span class="badge shrink-0 {{ ctx.badge[ctx.status] }}">{{ _("membership.status." ~ ctx.status) }}</span>
@@ -23,7 +23,7 @@
   <div>
     <h3 class="mb-2 text-sm font-semibold">{{ _("membership.payment.history") }}</h3>
     {% if ctx.payments %}
-    <ul class="divide-y divide-black/5 text-sm dark:divide-white/8">
+    <ul class="divide-y divide-tint text-sm">
       {% for p, amount in ctx.payments %}
       <li class="flex items-center justify-between gap-3 py-1.5"><span class="min-w-0 tabular-nums">{{ fmt_date(p.paid_on) }} <span class="text-ink-500">· {{ _("membership.method." ~ p.method) }}</span></span><span class="shrink-0 font-medium tabular-nums">{{ amount }}</span></li>
       {% endfor %}

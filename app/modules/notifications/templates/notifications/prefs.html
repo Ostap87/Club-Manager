@@ -31,7 +31,7 @@
       <div class="flex flex-wrap gap-2">
         {% for c in channels %}
         {% set off = c == "telegram" and not pref.telegram_chat_id %}
-        <label class="flex items-center gap-2 rounded-xl border border-black/8 px-3 py-1.5 text-sm dark:border-white/10{{ ' opacity-50' if off }}">
+        <label class="flex items-center gap-2 rounded-xl border border-line-soft px-3 py-1.5 text-sm{{ ' opacity-50' if off }}">
           <input type="checkbox" class="checkbox" name="channels" value="{{ c }}"{% if c in v.channels %} checked{% endif %}{% if off %} disabled{% endif %}>{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}[c], "size-4") }}{{ _("notifications.channel." ~ c) }}
         </label>
         {% endfor %}
@@ -60,7 +60,7 @@
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_not_linked") }}</p>
     {% if pref.link_code %}
     <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}</p>
-    <code class="block select-all rounded-xl bg-black/5 px-4 py-3 text-center font-mono text-lg tracking-wider dark:bg-white/8">/start {{ pref.link_code }}</code>
+    <code class="block select-all rounded-xl bg-tint px-4 py-3 text-center font-mono text-lg tracking-wider">/start {{ pref.link_code }}</code>
     <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
     {% if bot_url %}<a class="btn btn-secondary" href="{{ bot_url }}" target="_blank" rel="noopener">{{ icon("external", "size-4") }}{{ _("notifications.me.telegram_open_bot") }}</a>{% endif %}
     {% endif %}

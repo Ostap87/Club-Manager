@@ -4,7 +4,7 @@
   {% if ctx.tg_note %}
   <p class="text-sm text-ink-500 dark:text-ink-400">{{ _(ctx.tg_note) }}</p>
   {% else %}
-  <ul class="divide-y divide-black/5 dark:divide-white/8">
+  <ul class="divide-y divide-tint">
     {% for row in ctx.tg_rows %}
     <li class="py-3" data-tg-person="{{ row.kind }}">
       <div class="flex flex-wrap items-center justify-between gap-2">

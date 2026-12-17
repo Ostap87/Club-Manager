@@ -1,15 +1,15 @@
 {# Athletes that can be added (HTMX target "picker"). Context: candidates [(athlete, name)]. #}
 {% from "core/partials/_icons.html" import icon %}
-<div id="picker" class="max-h-80 overflow-y-auto rounded-xl border border-black/5 dark:border-white/8">
+<div id="picker" class="max-h-80 overflow-y-auto rounded-xl border border-tint">
   {% if candidates %}
-  <label class="flex items-center gap-3 border-b border-black/5 px-3 py-2 text-sm font-medium dark:border-white/8">
+  <label class="flex items-center gap-3 border-b border-tint px-3 py-2 text-sm font-medium">
     <input type="checkbox" class="size-4" @change="$root.querySelectorAll('[name=athlete_ids]').forEach(e => e.checked = $event.target.checked); count = $root.querySelectorAll('[name=athlete_ids]:checked').length">
     {{ _("teams.roster.select_all") }} ({{ candidates|length }})
   </label>
-  <ul class="divide-y divide-black/5 dark:divide-white/8">
+  <ul class="divide-y divide-tint">
     {% for a, name in candidates %}
     <li>
-      <label class="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]">
+      <label class="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-tint/40">
         <input type="checkbox" class="size-4" name="athlete_ids" value="{{ a.id }}" @change="count = $root.querySelectorAll('[name=athlete_ids]:checked').length" data-candidate="{{ a.id }}">
         <span class="min-w-0 flex-1 truncate">{{ name }}</span>
         {% for f in (aflags or {}).get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}
