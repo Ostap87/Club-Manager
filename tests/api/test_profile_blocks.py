@@ -6,13 +6,16 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.core.models import PermissionGrant, Role
 from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import EMERGENCY, MINOR
 from tests.api.test_membership import _membership, _plan
-from tests.conftest import Seed, club_day, page_csrf
+from tests.conftest import Seed, add_user, club_day, page_csrf, web_login
 
 TODAY = club_day()
 SOON = (TODAY + timedelta(days=20)).isoformat()
@@ -151,6 +154,55 @@ def test_proposed_records_mark_their_block(
     html = admin_client.get(f"/athletes/{a}").text
     assert "data-block-pending" in _block(html, "achievements")
     assert "data-block-pending" not in _block(html, "regalia")
+
+
+def test_pending_marks_only_requests_the_viewer_may_see(
+    app: FastAPI, db: Session, admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    other = add_user(db, seed.club, "coach2", "Coach2-Pass-2026!", Role.COACH)
+    for resource, level in (("athlete.core", "read"), ("athlete.regalia", "propose")):
+        db.add(
+            PermissionGrant(club_id=seed.club.id, user_id=other.id, resource=resource, level=level)
+        )
+    db.commit()
+    a = athlete(admin_client, "Rivals", club(admin_client, "North", [seed.coach.id, other.id]))
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    assert set_level(admin_client, seed, "athlete.regalia", "propose") == 204
+    r = coach_client.post(f"/api/v1/athletes/{a}/titles", json={"kind": "title", "name": "Cup"})
+    assert r.status_code == 202, r.text
+    assert "data-block-pending" in _block(admin_client.get(f"/athletes/{a}").text, "achievements")
+    assert "data-block-pending" in _block(coach_client.get(f"/athletes/{a}").text, "achievements")
+    with TestClient(app) as c:
+        web_login(c, "coach2", "Coach2-Pass-2026!")
+        html = c.get(f"/athletes/{a}").text
+    assert "data-block-pending" not in _block(html, "achievements")
+
+
+def test_registrations_summary_skips_withdrawn_and_deleted(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Entrant", club(admin_client, "East"))
+    days = {"Gone Cup": 5, "Left Cup": 10, "Kept Cup": 30}
+    ids = {}
+    for name, d in days.items():
+        body = {"name": name, "starts_on": (TODAY + timedelta(days=d)).isoformat()}
+        t = admin_client.post("/api/v1/tournaments", json=body)
+        assert t.status_code == 201, t.text
+        ids[name] = t.json()["id"]
+        r = admin_client.post(
+            f"/api/v1/athletes/{a}/registrations", json={"tournament_id": ids[name]}
+        )
+        assert r.status_code == 201, r.text
+        ids[name + " reg"] = r.json()["id"]
+    r = admin_client.patch(
+        f"/api/v1/athletes/{a}/registrations/{ids['Left Cup reg']}",
+        json={"tournament_id": ids["Left Cup"], "status": "withdrawn"},
+    )
+    assert r.status_code == 200, r.text
+    assert admin_client.delete(f"/api/v1/tournaments/{ids['Gone Cup']}").status_code == 204
+    head = _block(admin_client.get(f"/athletes/{a}").text, "registrations")
+    summary = head.split("data-block-summary")[1]
+    assert "Kept Cup" in summary
+    assert "Left Cup" not in summary and "Gone Cup" not in summary
+    assert "1 \u0437\u0430\u044f\u0432\u043a\u0430 " in summary
 
 
 def test_proposed_field_is_marked_in_place(

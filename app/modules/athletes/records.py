@@ -21,7 +21,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
@@ -30,7 +30,7 @@ from app.core.context import ClubContext
 from app.core.db import BusinessModel
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
-from app.core.models import ChangeRequest, ChangeStatus
+from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -299,17 +299,15 @@ def pending_count(
     record_ids: Iterable[str] = (),
 ) -> int:
     """Change requests waiting for approval in one profile block: proposed new records of
-    the athlete (``entity_id`` is the athlete) and proposed edits of the block's records."""
+    the athlete (``entity_id`` is the athlete) and proposed edits of the block's records.
+    Only requests the actor may see count: an administrator sees all, a coach their own
+    and those they may decide."""
     ids = [rid for rid in record_ids if rid]
     creates = and_(ChangeRequest.action == "create", ChangeRequest.entity_id == athlete.id)
     target = or_(creates, ChangeRequest.entity_id.in_(ids)) if ids else creates
-    stmt = select(func.count(ChangeRequest.id)).where(
-        ChangeRequest.club_id == ctx.club_id,
-        ChangeRequest.entity_type == entity_type,
-        ChangeRequest.status == ChangeStatus.PENDING.value,
-        target,
+    return ChangeRequestService(session, ctx).count_pending(
+        ChangeRequest.entity_type == entity_type, target
     )
-    return int(session.scalar(stmt) or 0)
 
 
 # ---- change handler -------------------------------------------------------------------

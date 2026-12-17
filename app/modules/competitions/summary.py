@@ -11,6 +11,7 @@ from app.core.i18n import Translator
 from app.modules.athletes.extensions import BlockSummary
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import fmt_date, pending_count
+from app.modules.competitions.models import RegistrationStatus
 from app.modules.competitions.router import profile_context
 
 _SHARED = "competitions.profile"
@@ -44,7 +45,11 @@ def results_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
 
 def registrations_summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
     pending = int(ctx.get("pending", 0))
-    regs = ctx.get("registrations") or []
+    regs = [
+        r
+        for r in ctx.get("registrations") or []
+        if r.status != RegistrationStatus.WITHDRAWN.value and r.tournament.deleted_at is None
+    ]
     if not regs:
         return BlockSummary(t.gettext("competitions.summary.no_upcoming"), pending=pending)
     first = regs[0].tournament
