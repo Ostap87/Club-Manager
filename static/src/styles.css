@@ -1,0 +1,627 @@
+/*
+ * The three selectable interface styles (docs/development/design/ui-styles.md, section 5, and
+ * ui-styles-spec.md, section 2). "classic" is the @theme and ".dark" values of app.css and
+ * has no block here.
+ *
+ * <html> carries data-style="<key>" (and ".dark" in dark mode). Each style has two blocks in
+ * the base layer, after the classic ones:
+ * - [data-style="X"]: the light values, and every token that is the same in both modes;
+ * - [data-style="X"].dark, .dark [data-style="X"]: every colour token again (the classic
+ *   ".dark" block has the same specificity as the light block and comes earlier, so a colour
+ *   the dark block leaves out would keep its light value).
+ * A swatch (an element with its own data-style inside the page) re-scopes the tokens too.
+ *
+ * Colours are hex or rgb() so that tests/unit/test_style_contrast.py can measure them: every
+ * text pair reaches 4.5:1, every control edge and focus ring 3:1. "tint" and "line-soft" stay
+ * translucent overlays, because templates use them for dividers as well as fills.
+ */
+
+/* Roboto (variable), self-hosted, only for "contrast". Its own family name, so that the
+   "Roboto" fallback of the classic stack never fetches these files. */
+@font-face {
+  font-family: "Roboto Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/fonts/roboto-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Roboto Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/fonts/roboto-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@layer base {
+  /* Classic values of the non-colour tokens that not every style sets (the :root block of
+     app.css and --font-sans of its @theme). An element with its own data-style (a swatch)
+     then never inherits them from the page's style; each style block below comes later
+     with the same specificity, so its own values win. Tokens that change with the mode are
+     not here: every style block sets them itself. */
+  [data-style] {
+    --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-features: "cv11", "ss01";
+    --btn-transform: none;
+    --btn-tracking: normal;
+    --btn-weight: 500;
+    --card-title-size: 0.875rem;
+    --card-title-weight: 600;
+    --card-title-transform: none;
+    --card-title-tracking: normal;
+    --page-title-size: 1.75rem;
+    --page-title-leading: 1.25;
+    --page-title-weight: 600;
+    --band-image: none;
+    --band-opacity: 0;
+    /* A swatch shows its own font, not the one inherited from the page. */
+    font-family: var(--font-sans);
+    font-feature-settings: var(--font-features);
+  }
+
+  /* ---- minimal «Мінімал» ---- */
+  [data-style="minimal"] {
+    /* The platform's system font where there is one; the bundled Inter elsewhere. */
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+
+    /* Accent scale from #0066CC (600), in oklch with the classic lightness steps. */
+    --color-accent-50: #edf3fb;
+    --color-accent-100: #dfe9f8;
+    --color-accent-200: #c3d7f2;
+    --color-accent-300: #9abdec;
+    --color-accent-400: #639ae3;
+    --color-accent-500: #357eda;
+    --color-accent-600: #0066cc;
+    --color-accent-700: #0057b0;
+    --color-accent-800: #07478e;
+    --color-accent-900: #173f71;
+    --color-accent-950: #0f2541;
+
+    --color-page: #f2f2f7;
+    --color-card: #ffffff;
+    --color-card-muted: rgb(255 255 255 / 0.6);
+    --color-raised: #ffffff;
+    --color-float: #ffffff;
+    --color-glass: rgb(249 249 249 / 0.94);
+    --color-chrome: rgb(249 249 249 / 0.94);
+    --color-chrome-line: #c6c6c8;
+    --color-chrome-fg: #000000;
+    --color-chrome-fg-muted: #3a3a3c;
+    --color-chrome-active-fg: #0066cc;
+    --color-chrome-icon: #7c7c80;
+    --color-chrome-hover: rgb(118 118 128 / 0.12);
+    --color-chrome-line-soft: rgb(60 60 67 / 0.12);
+    --color-chrome-focus: #007aff;
+    --color-chrome-active-icon: #0066cc;
+    --color-bar: rgb(249 249 249 / 0.94);
+    --color-field: #ffffff;
+    --color-field-hover: #ffffff;
+    --color-field-disabled: #f2f2f7;
+    --color-tint: rgb(118 118 128 / 0.12);
+    --color-selected: #ffffff;
+    --color-overlay: rgb(0 0 0 / 0.4);
+    --color-fg: #000000;
+    --color-fg-soft: #3a3a3c;
+    --color-fg-muted: #6c6c70;
+    --color-fg-on-tint: #636366;
+    --color-fg-faint: #6c6c70;
+    --color-icon: #7c7c80;
+    --color-line: #c6c6c8;
+    --color-line-soft: rgb(60 60 67 / 0.12);
+    --color-line-strong: #949498;
+    --color-card-line: #c6c6c8;
+    --color-field-line: #8a8a8e;
+    --color-accent: #0066cc;
+    --color-on-accent: #ffffff;
+    --color-link: #0066cc;
+    --color-accent-soft: rgb(0 102 204 / 0.1);
+    --color-focus: #007aff;
+    --color-on-primary: #ffffff;
+    --color-on-danger: #ffffff;
+    --color-success-fg: #1f7a34;
+    --color-warning-fg: #c93400;
+    --color-danger-fg: #d70015;
+    --color-info-fg: #0066cc;
+    --color-success-soft: rgb(52 199 89 / 0.15);
+    --color-warning-soft: rgb(255 149 0 / 0.15);
+    --color-danger-soft: rgb(255 59 48 / 0.12);
+    --color-info-soft: rgb(0 122 255 / 0.12);
+    --color-success-dot: #248a3d;
+    --color-warning-dot: #c77700;
+    --color-danger-dot: #ff3b30;
+    --color-info-dot: #007aff;
+    --color-success-badge: rgb(52 199 89 / 0.15);
+    --color-warning-badge: rgb(255 149 0 / 0.15);
+    --color-danger-badge: rgb(255 59 48 / 0.12);
+    --color-success-on-badge: #1f7a34;
+    --color-warning-on-badge: #c93400;
+    --color-danger-on-badge: #d70015;
+
+    --radius-card: 1.25rem;
+    --radius-dialog: 1.25rem;
+    --radius-control: 0.625rem;
+    /* A capsule: half the height. */
+    --radius-button: 9999px;
+    --radius-button-sm: 9999px;
+    --radius-badge: 9999px;
+    --radius-icon: 0.5rem;
+    --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.04);
+    --shadow-lift: 0 2px 8px rgb(0 0 0 / 0.06);
+    --shadow-glow: 0 0 #0000;
+    --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.12);
+
+    --page-decoration: none;
+    --chrome-active-bg: linear-gradient(rgb(0 102 204 / 0.1), rgb(0 102 204 / 0.1));
+    --gradient-brand: linear-gradient(#0066cc, #0066cc);
+    --gradient-text: linear-gradient(#0066cc, #0066cc);
+    --btn-primary-bg: linear-gradient(#0066cc, #0066cc);
+    --btn-primary-shadow: none;
+    --btn-danger-bg: linear-gradient(#d70015, #d70015);
+    --btn-danger-line: transparent;
+    --backdrop-card: none;
+    --backdrop-bar: blur(20px) saturate(1.8);
+    --page-title-size: 2.125rem;
+    --page-title-leading: 2.5625rem;
+    --page-title-weight: 700;
+  }
+  [data-style="minimal"].dark, .dark [data-style="minimal"] {
+    --color-page: #000000;
+    --color-card: #1c1c1e;
+    --color-card-muted: rgb(28 28 30 / 0.6);
+    --color-raised: #2c2c2e;
+    --color-float: #2c2c2e;
+    --color-glass: rgb(22 22 24 / 0.9);
+    --color-chrome: rgb(22 22 24 / 0.9);
+    --color-chrome-line: #38383a;
+    --color-chrome-fg: #ffffff;
+    --color-chrome-fg-muted: #e5e5ea;
+    --color-chrome-active-fg: #409cff;
+    --color-chrome-icon: #8e8e93;
+    --color-chrome-hover: rgb(118 118 128 / 0.24);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.1);
+    --color-chrome-focus: #0a84ff;
+    --color-chrome-active-icon: #409cff;
+    --color-bar: rgb(22 22 24 / 0.9);
+    --color-field: #2c2c2e;
+    --color-field-hover: #3a3a3c;
+    --color-field-disabled: rgb(118 118 128 / 0.12);
+    --color-tint: rgb(118 118 128 / 0.24);
+    --color-selected: #3a3a3c;
+    --color-overlay: rgb(0 0 0 / 0.6);
+    --color-fg: #ffffff;
+    --color-fg-soft: #e5e5ea;
+    --color-fg-muted: #aeaeb2;
+    --color-fg-on-tint: #aeaeb2;
+    --color-fg-faint: #98989d;
+    --color-icon: #8e8e93;
+    --color-line: #38383a;
+    --color-line-soft: rgb(255 255 255 / 0.1);
+    --color-line-strong: #6e6e73;
+    --color-card-line: #38383a;
+    --color-field-line: #7c7c80;
+    /* The fill behind white text stays #0066CC (5.57:1); #0A84FF is for focus only. */
+    --color-accent: #0066cc;
+    --color-on-accent: #ffffff;
+    --color-link: #409cff;
+    --color-accent-soft: rgb(10 132 255 / 0.18);
+    --color-focus: #0a84ff;
+    --color-on-primary: #ffffff;
+    --color-on-danger: #ffffff;
+    --color-success-fg: #30d158;
+    --color-warning-fg: #ff9f0a;
+    --color-danger-fg: #ff6961;
+    --color-info-fg: #409cff;
+    --color-success-soft: rgb(48 209 88 / 0.15);
+    --color-warning-soft: rgb(255 159 10 / 0.15);
+    --color-danger-soft: rgb(255 69 58 / 0.18);
+    --color-info-soft: rgb(10 132 255 / 0.18);
+    --color-success-dot: #30d158;
+    --color-warning-dot: #ff9f0a;
+    --color-danger-dot: #ff453a;
+    --color-info-dot: #0a84ff;
+    --color-success-badge: rgb(48 209 88 / 0.15);
+    --color-warning-badge: rgb(255 159 10 / 0.15);
+    --color-danger-badge: rgb(255 69 58 / 0.18);
+    --color-success-on-badge: #30d158;
+    --color-warning-on-badge: #ff9f0a;
+    --color-danger-on-badge: #ff6961;
+
+    --shadow-soft: 0 0 #0000;
+    --shadow-lift: 0 0 #0000;
+    --shadow-dialog: 0 10px 30px rgb(0 0 0 / 0.5);
+    --page-decoration: none;
+    --chrome-active-bg: linear-gradient(rgb(10 132 255 / 0.18), rgb(10 132 255 / 0.18));
+    --gradient-text: linear-gradient(#409cff, #409cff);
+  }
+
+  /* ---- business «Діловий» ---- */
+  [data-style="business"] {
+    /* Inter, as classic; tabular figures everywhere. */
+    --font-features: "cv11", "ss01", "tnum";
+
+    /* Accent scale from #5A52F0 (600). */
+    --color-accent-50: #f1f3fe;
+    --color-accent-100: #e4e8fe;
+    --color-accent-200: #ced4fd;
+    --color-accent-300: #aeb8fe;
+    --color-accent-400: #8890fd;
+    --color-accent-500: #6d6ffa;
+    --color-accent-600: #5a52f0;
+    --color-accent-700: #4c44d2;
+    --color-accent-800: #3e3aa8;
+    --color-accent-900: #363884;
+    --color-accent-950: #20224d;
+
+    --color-page: #f6f9fc;
+    --color-card: #ffffff;
+    --color-card-muted: rgb(255 255 255 / 0.6);
+    --color-raised: #ffffff;
+    --color-float: #ffffff;
+    --color-glass: rgb(255 255 255 / 0.9);
+    --color-chrome: #ffffff;
+    --color-chrome-line: #e3e8ee;
+    --color-chrome-fg: #0a2540;
+    --color-chrome-fg-muted: #425466;
+    --color-chrome-active-fg: #3b3687;
+    --color-chrome-icon: #6b7c93;
+    --color-chrome-hover: rgb(10 37 64 / 0.07);
+    --color-chrome-line-soft: rgb(10 37 64 / 0.08);
+    --color-chrome-focus: #5a52f0;
+    --color-chrome-active-icon: #5a52f0;
+    --color-bar: rgb(255 255 255 / 0.95);
+    --color-field: #ffffff;
+    --color-field-hover: #ffffff;
+    --color-field-disabled: #f6f9fc;
+    --color-tint: rgb(10 37 64 / 0.07);
+    --color-selected: #ffffff;
+    --color-overlay: rgb(10 37 64 / 0.4);
+    --color-fg: #0a2540;
+    --color-fg-soft: #425466;
+    --color-fg-muted: #5e6e85;
+    --color-fg-on-tint: #425466;
+    --color-fg-faint: #5e6e85;
+    --color-icon: #6b7c93;
+    --color-line: #e3e8ee;
+    --color-line-soft: rgb(10 37 64 / 0.08);
+    --color-line-strong: #8a96a5;
+    --color-card-line: #e3e8ee;
+    --color-field-line: #85909f;
+    --color-accent: #5a52f0;
+    --color-on-accent: #ffffff;
+    --color-link: #5a52f0;
+    /* Lighter than the mock-up's #E8E6FF, so that the link colour on it stays at 4.5:1. */
+    --color-accent-soft: #f0efff;
+    --color-focus: #5a52f0;
+    --color-on-primary: #ffffff;
+    --color-on-danger: #ffffff;
+    --color-success-fg: #05690d;
+    --color-warning-fg: #9a3b00;
+    --color-danger-fg: #b42318;
+    --color-info-fg: #0055bc;
+    --color-success-soft: #d7f7c2;
+    --color-warning-soft: #fff1c2;
+    --color-danger-soft: #fee4e2;
+    --color-info-soft: #cff5f6;
+    --color-success-dot: #23943a;
+    --color-warning-dot: #b97a0e;
+    --color-danger-dot: #e5484d;
+    --color-info-dot: #0073e6;
+    --color-success-badge: #d7f7c2;
+    --color-warning-badge: #fff1c2;
+    --color-danger-badge: #fee4e2;
+    --color-success-on-badge: #05690d;
+    --color-warning-on-badge: #9a3b00;
+    --color-danger-on-badge: #b42318;
+
+    --radius-card: 0.75rem;
+    --radius-dialog: 0.75rem;
+    --radius-control: 0.375rem;
+    --radius-button: 9999px;
+    --radius-button-sm: 9999px;
+    --radius-badge: 0.375rem;
+    --radius-icon: 0.5rem;
+    --shadow-soft: 0 2px 5px -1px rgb(50 50 93 / 0.18), 0 1px 3px -1px rgb(0 0 0 / 0.2);
+    --shadow-lift: 0 13px 27px -5px rgb(50 50 93 / 0.22), 0 8px 16px -8px rgb(0 0 0 / 0.25);
+    --shadow-glow: 0 0 #0000;
+    --shadow-dialog: 0 13px 27px -5px rgb(50 50 93 / 0.22), 0 8px 16px -8px rgb(0 0 0 / 0.25);
+
+    --page-decoration: none;
+    --chrome-active-bg: linear-gradient(rgb(90 82 240 / 0.1), rgb(90 82 240 / 0.1));
+    --gradient-brand: linear-gradient(#5a52f0, #5a52f0);
+    --gradient-text: linear-gradient(120deg, #4b44d6, #5a52f0);
+    --btn-primary-bg: linear-gradient(#5a52f0, #5a52f0);
+    --btn-primary-shadow: 0 2px 5px -1px rgb(50 50 93 / 0.18), 0 1px 3px -1px rgb(0 0 0 / 0.2);
+    --btn-danger-bg: linear-gradient(#b42318, #b42318);
+    --btn-danger-line: transparent;
+    --backdrop-card: none;
+    --backdrop-bar: blur(12px);
+    /* The band behind the page title (ui-styles-spec.md, section 5, FIX B1): fixed-length
+       stops, so that a phone shows only indigo to violet behind the white title. */
+    --band-image: linear-gradient(115deg, #4b44d6 0, #5c54f5 32rem, #a960ee 44rem, #ff6a88 60rem, #ffcb57 76rem);
+    --band-opacity: 1;
+  }
+  [data-style="business"].dark, .dark [data-style="business"] {
+    --color-page: #0a1929;
+    --color-card: #112b45;
+    --color-card-muted: rgb(17 43 69 / 0.6);
+    --color-raised: #112b45;
+    --color-float: #112b45;
+    --color-glass: rgb(17 43 69 / 0.9);
+    --color-chrome: #112b45;
+    --color-chrome-line: #1e3a5f;
+    --color-chrome-fg: #f6f9fc;
+    --color-chrome-fg-muted: #a3b3c7;
+    --color-chrome-active-fg: #c9c5ff;
+    --color-chrome-icon: #7f93ab;
+    --color-chrome-hover: rgb(255 255 255 / 0.08);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.08);
+    --color-chrome-focus: #8f88ff;
+    --color-chrome-active-icon: #a09aff;
+    --color-bar: rgb(10 25 41 / 0.95);
+    --color-field: #0a1929;
+    --color-field-hover: #0f2236;
+    --color-field-disabled: rgb(255 255 255 / 0.04);
+    --color-tint: rgb(255 255 255 / 0.08);
+    --color-selected: #1e3a5f;
+    --color-overlay: rgb(0 0 0 / 0.6);
+    --color-fg: #f6f9fc;
+    --color-fg-soft: #d5dbe3;
+    --color-fg-muted: #a3b3c7;
+    --color-fg-on-tint: #a3b3c7;
+    --color-fg-faint: #8a9db4;
+    --color-icon: #7f93ab;
+    --color-line: #1e3a5f;
+    --color-line-soft: rgb(255 255 255 / 0.08);
+    --color-line-strong: #5a7699;
+    --color-card-line: #1e3a5f;
+    --color-field-line: #6a819c;
+    /* Buttons keep #5A52F0 behind white text; text on the dark page uses a light indigo
+       (#A09AFF rather than the mock-up's #8F88FF, which is 3.9:1 on accent-soft). */
+    --color-accent: #5a52f0;
+    --color-on-accent: #ffffff;
+    --color-link: #a09aff;
+    --color-accent-soft: rgb(90 82 240 / 0.25);
+    --color-focus: #8f88ff;
+    --color-on-primary: #ffffff;
+    --color-on-danger: #ffffff;
+    --color-success-fg: #a6e9b0;
+    --color-warning-fg: #ffd88a;
+    --color-danger-fg: #ff8a80;
+    --color-info-fg: #9fd8ff;
+    --color-success-soft: rgb(5 105 13 / 0.35);
+    --color-warning-soft: rgb(154 59 0 / 0.35);
+    --color-danger-soft: rgb(180 35 24 / 0.35);
+    --color-info-soft: rgb(0 85 188 / 0.35);
+    --color-success-dot: #2fb344;
+    --color-warning-dot: #f5a623;
+    --color-danger-dot: #e5484d;
+    --color-info-dot: #0073e6;
+    --color-success-badge: rgb(5 105 13 / 0.35);
+    --color-warning-badge: rgb(154 59 0 / 0.35);
+    --color-danger-badge: rgb(180 35 24 / 0.35);
+    --color-success-on-badge: #a6e9b0;
+    --color-warning-on-badge: #ffd88a;
+    --color-danger-on-badge: #ff8a80;
+
+    --shadow-soft: 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-lift: 0 13px 27px -5px rgb(0 0 0 / 0.5);
+    --shadow-dialog: 0 13px 27px -5px rgb(0 0 0 / 0.5);
+    --btn-primary-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    --page-decoration: none;
+    --chrome-active-bg: linear-gradient(rgb(143 136 255 / 0.16), rgb(143 136 255 / 0.16));
+    --gradient-text: linear-gradient(120deg, #a09aff, #c9c5ff);
+    --band-opacity: 0.7;
+  }
+
+  /* ---- contrast «Контрастний» ---- */
+  [data-style="contrast"] {
+    --font-sans: "Roboto Variable", "Inter", system-ui, sans-serif;
+    --font-features: normal;
+
+    /* Teal: 700 = #1F7A5E for text, 400 = #45C29A for decorative fills (never behind text);
+       600 is darkened so that white on it stays at 4.5:1. */
+    --color-accent-50: #edf8f3;
+    --color-accent-100: #def2e9;
+    --color-accent-200: #c1e6d7;
+    --color-accent-300: #92d7bc;
+    --color-accent-400: #45c29a;
+    --color-accent-500: #00a77f;
+    --color-accent-600: #128263;
+    --color-accent-700: #1f7a5e;
+    --color-accent-800: #20644d;
+    --color-accent-900: #275444;
+    --color-accent-950: #193228;
+
+    --color-page: #eef1f4;
+    --color-card: #ffffff;
+    --color-card-muted: rgb(255 255 255 / 0.6);
+    --color-raised: #ffffff;
+    --color-float: #ffffff;
+    --color-glass: #ffffff;
+    /* The side menu (and every surface on the chrome tokens) is dark in both modes. */
+    --color-chrome: #2c3e50;
+    --color-chrome-line: rgb(255 255 255 / 0.1);
+    --color-chrome-fg: #ffffff;
+    --color-chrome-fg-muted: #b8c6d4;
+    --color-chrome-active-fg: #ffffff;
+    --color-chrome-icon: #9fb0c0;
+    --color-chrome-hover: rgb(255 255 255 / 0.08);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.12);
+    --color-chrome-focus: #45c29a;
+    --color-chrome-active-icon: #45c29a;
+    --color-bar: #ffffff;
+    --color-field: #ffffff;
+    --color-field-hover: #ffffff;
+    --color-field-disabled: #eef1f4;
+    --color-tint: rgb(44 62 80 / 0.1);
+    --color-selected: #ffffff;
+    --color-overlay: rgb(23 33 43 / 0.5);
+    --color-fg: #2c3e50;
+    --color-fg-soft: #2c3e50;
+    --color-fg-muted: #5d6d7e;
+    --color-fg-on-tint: #4a5b6c;
+    --color-fg-faint: #5d6d7e;
+    --color-icon: #7a8a9a;
+    --color-line: #e4e9ee;
+    --color-line-soft: rgb(44 62 80 / 0.08);
+    --color-line-strong: #8996a3;
+    --color-card-line: #e4e9ee;
+    --color-field-line: #7a8b9d;
+    --color-accent: #1f7a5e;
+    --color-on-accent: #ffffff;
+    --color-link: #1f7a5e;
+    --color-accent-soft: #e3f4ee;
+    --color-focus: #1f7a5e;
+    --color-on-primary: #ffffff;
+    /* Danger is an outline button here: primary is already brick red. */
+    --color-on-danger: #a8201a;
+    --color-success-fg: #197a5b;
+    --color-warning-fg: #7a4f00;
+    --color-danger-fg: #b42318;
+    --color-info-fg: #2d6a8f;
+    --color-success-soft: #e3f4ee;
+    --color-warning-soft: #fdf3da;
+    --color-danger-soft: #fdecea;
+    --color-info-soft: #e6f0f7;
+    --color-success-dot: #1d9a74;
+    --color-warning-dot: #a87a00;
+    --color-danger-dot: #d64545;
+    --color-info-dot: #3a8bc2;
+    /* Solid badges; white on #197A5B is 5.28:1 (white on #1F8F6C would be only 4.04). */
+    --color-success-badge: #197a5b;
+    --color-warning-badge: #f7d27c;
+    --color-danger-badge: #a8201a;
+    --color-success-on-badge: #ffffff;
+    --color-warning-on-badge: #5a3b00;
+    --color-danger-on-badge: #ffffff;
+
+    --radius-card: 0.375rem;
+    --radius-dialog: 0.5rem;
+    --radius-control: 0.25rem;
+    --radius-button: 0.25rem;
+    --radius-button-sm: 0.25rem;
+    --radius-badge: 0.25rem;
+    --radius-icon: 0.25rem;
+    --shadow-soft: 0 1px 3px rgb(44 62 80 / 0.12);
+    --shadow-lift: 0 4px 12px rgb(44 62 80 / 0.16);
+    --shadow-glow: 0 0 #0000;
+    --shadow-dialog: 0 12px 32px rgb(44 62 80 / 0.24);
+
+    --page-decoration: none;
+    --chrome-active-bg: linear-gradient(rgb(69 194 154 / 0.16), rgb(69 194 154 / 0.16));
+    --gradient-brand: linear-gradient(#b23f2b, #b23f2b);
+    --gradient-text: linear-gradient(#2c3e50, #2c3e50);
+    --btn-primary-bg: linear-gradient(#b23f2b, #b23f2b);
+    --btn-primary-shadow: 0 1px 2px rgb(44 62 80 / 0.2);
+    --btn-danger-bg: linear-gradient(#ffffff, #ffffff);
+    --btn-danger-line: #a8201a;
+    --backdrop-card: none;
+    --backdrop-bar: none;
+    --btn-transform: uppercase;
+    --btn-tracking: 0.1em;
+    --btn-weight: 500;
+    --card-title-size: 0.8125rem;
+    --card-title-weight: 700;
+    --card-title-transform: uppercase;
+    --card-title-tracking: 0.08em;
+  }
+  [data-style="contrast"].dark, .dark [data-style="contrast"] {
+    --color-page: #17212b;
+    --color-card: #1f2c38;
+    --color-card-muted: rgb(31 44 56 / 0.6);
+    --color-raised: #1f2c38;
+    --color-float: #1f2c38;
+    --color-glass: #1f2c38;
+    --color-chrome: #0f1720;
+    --color-chrome-line: rgb(255 255 255 / 0.08);
+    --color-chrome-fg: #ffffff;
+    --color-chrome-fg-muted: #b8c6d4;
+    --color-chrome-active-fg: #ffffff;
+    --color-chrome-icon: #7f93a6;
+    --color-chrome-hover: rgb(255 255 255 / 0.08);
+    --color-chrome-line-soft: rgb(255 255 255 / 0.1);
+    --color-chrome-focus: #45c29a;
+    --color-chrome-active-icon: #45c29a;
+    --color-bar: #1f2c38;
+    --color-field: #17212b;
+    --color-field-hover: #1b2733;
+    --color-field-disabled: rgb(255 255 255 / 0.04);
+    --color-tint: rgb(255 255 255 / 0.08);
+    --color-selected: #3a4d60;
+    --color-overlay: rgb(0 0 0 / 0.6);
+    --color-fg: #e8eef3;
+    --color-fg-soft: #e8eef3;
+    --color-fg-muted: #b0bfcc;
+    --color-fg-on-tint: #9fb0c0;
+    --color-fg-faint: #9fb0c0;
+    --color-icon: #7f93a6;
+    --color-line: #2d3d4d;
+    --color-line-soft: rgb(255 255 255 / 0.08);
+    --color-line-strong: #647a90;
+    --color-card-line: #2d3d4d;
+    --color-field-line: #6b7f94;
+    /* In dark the teal is the fill, with dark text on it. */
+    --color-accent: #45c29a;
+    --color-on-accent: #0f1720;
+    --color-link: #45c29a;
+    --color-accent-soft: rgb(69 194 154 / 0.16);
+    --color-focus: #45c29a;
+    --color-on-primary: #ffffff;
+    --color-on-danger: #ff8a80;
+    --color-success-fg: #45c29a;
+    --color-warning-fg: #f7d27c;
+    --color-danger-fg: #ff8a80;
+    --color-info-fg: #7fb8e0;
+    --color-success-soft: rgb(69 194 154 / 0.16);
+    --color-warning-soft: rgb(240 180 41 / 0.16);
+    --color-danger-soft: rgb(214 69 69 / 0.18);
+    --color-info-soft: rgb(58 139 194 / 0.18);
+    --color-success-dot: #45c29a;
+    --color-warning-dot: #f0b429;
+    --color-danger-dot: #d64545;
+    --color-info-dot: #3a8bc2;
+    --color-success-badge: #197a5b;
+    --color-warning-badge: #f7d27c;
+    --color-danger-badge: #a8201a;
+    --color-success-on-badge: #ffffff;
+    --color-warning-on-badge: #5a3b00;
+    --color-danger-on-badge: #ffffff;
+
+    --shadow-soft: 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-lift: 0 4px 12px rgb(0 0 0 / 0.4);
+    --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.5);
+    --page-decoration: none;
+    --chrome-active-bg: linear-gradient(rgb(69 194 154 / 0.16), rgb(69 194 154 / 0.16));
+    --gradient-brand: linear-gradient(#c0442f, #c0442f);
+    --gradient-text: linear-gradient(#e8eef3, #e8eef3);
+    --btn-primary-bg: linear-gradient(#c0442f, #c0442f);
+    --btn-primary-shadow: none;
+    --btn-danger-bg: none;
+    --btn-danger-line: #ff8a80;
+  }
+
+  /* A status badge on a photo (profile.css, athletes-list.css) keeps its text but stands on
+     a white (light) or near-black (dark) backing, whatever the picture. «Контрастний» fills
+     its badges solid with white text, so there the text takes the tone instead. The badge
+     tokens are the backing too, so a badge in that container reads right off the photo. */
+  [data-style="contrast"] :is(.profile-photo, .athlete-card-badges) {
+    --color-success-badge: rgb(255 255 255 / 0.9);
+    --color-warning-badge: rgb(255 255 255 / 0.9);
+    --color-danger-badge: rgb(255 255 255 / 0.9);
+    --color-success-on-badge: #146c50;
+    --color-warning-on-badge: #6b4500;
+    --color-danger-on-badge: #a8201a;
+  }
+  [data-style="contrast"].dark :is(.profile-photo, .athlete-card-badges),
+  .dark [data-style="contrast"] :is(.profile-photo, .athlete-card-badges) {
+    --color-success-badge: rgb(24 24 27 / 0.9);
+    --color-warning-badge: rgb(24 24 27 / 0.9);
+    --color-danger-badge: rgb(24 24 27 / 0.9);
+    --color-success-on-badge: #45c29a;
+    --color-warning-on-badge: #f7d27c;
+    --color-danger-on-badge: #ff8a80;
+  }
+}

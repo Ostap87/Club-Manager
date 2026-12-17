@@ -429,9 +429,9 @@ Per-style extras:
 **S2.STY2a / b / c (one per style)**
 
 17. The block declares every token of §1.1 with the values of §2.x, light and dark, including the FIX values. The accent scale is generated in oklch from the anchor.
-18. `tests/unit/test_style_contrast.py` parses the style blocks of `static/src/app.css`, composites alpha tokens over their base, and asserts:
+18. `tests/unit/test_style_contrast.py` parses the style blocks of `static/src/styles.css` (with the classic tokens of `static/src/app.css` beneath them), composites alpha tokens over their base, and asserts:
     - text pairs ≥ 4.5: fg, fg-soft, fg-muted, fg-faint, link and status fg on page, card, raised and field; fg-on-tint on tint-over-page; on-primary, on-accent, on-danger and on-badge on their fills; badges; chrome text on chrome;
-    - non-text pairs ≥ 3: field-line on card and on raised, focus on page, card and raised, icon on card.
+    - non-text pairs ≥ 3: field-line on page, card and raised, focus on page, card and raised, icon on page, card and raised, line-strong on card, status dots on card, chrome icon and chrome focus on chrome.
     It includes decision 8's pairs (dark minimal white on `#0066CC` ≥ 5.5; light contrast white on `#197A5B` ≥ 5.2).
 19. e2e: in each style and mode, the smoke set has no horizontal overflow at 390 and 1280 px. The light / dark toggle works. Focus outlines are visible.
 20. Only for 2b: in a screenshot of the band without text, every text node in `[data-band]` has a contrast of ≥ 4.5 (h1 ≥ 3) against the band pixels under its box, at 390, 820 and 1280 px, light and dark. Profile and settings pages have no band.
