@@ -7,7 +7,8 @@ copyright holder.
 
 Third-party components bundled in this repository (for example htmx, Alpine.js,
 Swagger UI and the Inter and Roboto fonts under static/vendor and static/fonts) remain under
-their own licenses.
+their own licenses. The two fonts are under the SIL Open Font License 1.1; see
+static/fonts/OFL-Inter.txt and static/fonts/OFL-Roboto.txt.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
 INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
