@@ -32,9 +32,9 @@ from app.core.db import Base, get_db, utcnow
 from app.core.events.bus import bus
 from app.core.models import Club, Role
 from app.core.modules.registry import ModuleAccess, registry
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import Athlete, Discipline
 from app.modules.groups.models import TrainingGroup, TrainingSlot
-from tests.api.conftest_b import club
+from tests.api.conftest_b import club, discipline
 from tests.api.test_admin import set_level
 from tests.conftest import (
     ADMIN_PASSWORD,
@@ -432,6 +432,35 @@ def test_groups_of_the_member_club_with_their_times(
     athlete = db.get(Athlete, trial.athlete_id)
     assert athlete is not None and athlete.member_club_id == east
     assert trial.member_club_id == east and trial.trial_date == TODAY
+
+
+def test_a_group_whose_discipline_was_removed_still_takes_requests(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    east = club(admin_client, "Клуб Схід")
+    seed_club = db.scalar(select(Club.id).where(Club.slug == "test-club"))
+    gone = db.get(Discipline, discipline(admin_client))
+    assert gone is not None
+    group = TrainingGroup(
+        club_id=seed_club,
+        member_club_id=east,
+        name="Група без дисципліни",
+        is_active=True,
+        discipline_id=gone.id,
+    )
+    db.add(group)
+    gone.deleted_at = utcnow()
+    db.commit()
+    token = _link(admin_client, east)
+    with _anon(app) as c:
+        new = _send(c, token, _person(group_id=group.id))
+        known = _send(c, token, _person(group_id=group.id, first_name="Інший"))
+    # A new and a known person get the same answer, and nobody is refused for it.
+    assert new.status_code == known.status_code == 303
+    trials = list(db.scalars(select(Trial).order_by(Trial.created_at)))
+    assert len(trials) == 2 and all(t.group_id == group.id for t in trials)
+    athlete = db.get(Athlete, trials[0].athlete_id)
+    assert athlete is not None and athlete.disciplines == []
 
 
 # ---- who sees what ------------------------------------------------------------------------

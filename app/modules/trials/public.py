@@ -344,25 +344,31 @@ class PublicForm:
         bind_actor(self.session, self.ctx.actor)
         person: dict[str, Any] = dict(values["person"])
         group: TrainingGroup | None = values["group"]
+        svc = AthleteService(
+            self.session,
+            self.ctx,
+            PermissionService(self.session, self.ctx.actor),
+            current_storage(),
+        )
+        raw: dict[str, Any] = {k: v for k, v in person.items() if v}
+        member_club = self.link.member_club_id or (group.member_club_id if group else None)
+        if member_club:
+            raw["member_club"] = member_club
+        # The group's discipline only while it still exists: a removed discipline is not
+        # the person's mistake and must not refuse the request.
+        if group is not None and group.discipline_id:
+            if svc.disciplines.by_ids([group.discipline_id]):
+                raw["disciplines"] = [group.discipline_id]
+        # Cleaned before looking for the person, so a new and a known person get the same
+        # answer for the same input.
+        athlete_values = _canonical(svc, raw)
         existing = self._existing(person)
         request_data: dict[str, Any] | None = None
         if existing is not None:
             athlete = existing
             request_data = {k: v for k, v in person.items() if v}
         else:
-            raw: dict[str, Any] = {k: v for k, v in person.items() if v}
-            member_club = self.link.member_club_id or (group.member_club_id if group else None)
-            if member_club:
-                raw["member_club"] = member_club
-            if group is not None and group.discipline_id:
-                raw["disciplines"] = [group.discipline_id]
-            svc = AthleteService(
-                self.session,
-                self.ctx,
-                PermissionService(self.session, self.ctx.actor),
-                current_storage(),
-            )
-            athlete = svc.create_from(_canonical(svc, raw))
+            athlete = svc.create_from(athlete_values)
         trial = Trial(
             club_id=self.link.club_id,
             athlete_id=athlete.id,
