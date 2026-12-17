@@ -222,7 +222,6 @@ def test_help_dialog_is_about_this_page(admin_client: TestClient) -> None:
     html = admin_client.get("/athletes").text
     assert "Допомога на цій сторінці" in html
     assert 'href="/account/settings" data-help-settings' in html
-    assert 'action="/tours/auto"' not in html
     # «?» in the bar from 640 px; on a phone it is an item of the user menu.
     assert 'class="btn-icon max-sm:hidden" data-help-open data-guide="help"' in html
     assert 'data-user-menu-item="help-here" data-help-open data-guide="help"' in html

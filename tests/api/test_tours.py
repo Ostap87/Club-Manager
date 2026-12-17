@@ -76,13 +76,13 @@ def test_home_tour_starts_once(admin_client: TestClient) -> None:
 def test_switching_off_and_showing_again(admin_client: TestClient) -> None:
     token = page_csrf(admin_client, "/")
     form = {"csrf_token": token, "next": "/athletes?view=table"}
-    off = admin_client.post("/tours/auto", data={**form, "on": "0"}, follow_redirects=False)
-    assert off.status_code == 303 and off.headers["location"] == "/athletes?view=table"
+    off = admin_client.post("/account/settings", data={"tours": "0"})
+    assert off.status_code == 204
     html = admin_client.get("/athletes").text
     assert _auto(html) == "" and _offered(html) == ["athletes.list"]  # still on offer
     assert "data-tours-toggle>" in admin_client.get("/account/settings").text
-    on = admin_client.post("/tours/auto", data={**form, "on": "1"}, follow_redirects=False)
-    assert on.status_code == 303
+    on = admin_client.post("/account/settings", data={"tours": ["0", "1"]})
+    assert on.status_code == 204
     assert _auto(admin_client.get("/athletes").text) == "athletes.list"
 
     admin_client.post("/tours/seen", data={"csrf_token": token, "key": "athletes.list"})
