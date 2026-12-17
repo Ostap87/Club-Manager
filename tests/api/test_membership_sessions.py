@@ -527,7 +527,7 @@ def test_tables_scroll_inside_their_card(admin_client: TestClient) -> None:
     for path in ("/membership", f"/membership/{m}", f"/athletes/{a1}"):
         html = admin_client.get(path).text
         tables = len(re.findall(r"<table\b", html))
-        wrapped = len(re.findall(r'<div class="[^"]*overflow-x-auto[^"]*">\s*<table\b', html))
+        wrapped = len(re.findall(r'<div class="[^"]*(?:overflow-x-auto|table-scroll)[^"]*">\s*<table\b', html))
         assert tables == wrapped, path
         assert not re.search(r'<table[^>]*class="[^"]*(?:min-w-|\bw-\[)', html), path
     # The list of used trainings opens by keyboard: a native details/summary.
@@ -990,13 +990,22 @@ def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None
     # Issued today for two trainings: active, in no "expiring" list, no chip, no amber.
     assert _get(admin_client, m)["status"] == "active"
     assert expiring() == [] and widget() == "0" and _chips(admin_client, home) == {}
-    assert "font-semibold text-amber-700" not in admin_client.get("/membership").text
+    page = admin_client.get("/membership").text
+    assert "font-semibold text-amber-700" not in page and "data-sessions-low" not in page
     # Once somebody trained on it, one left is "expiring" everywhere.
     _train(admin_client, home, {a1: "present"}, back=1)
     assert _get(admin_client, m)["status"] == "expiring"
     assert expiring() == [m] and widget() == "1"
     assert list(_chips(admin_client, home)) == ["Залишилось 1 тренування"]
-    assert "font-semibold text-amber-700" in admin_client.get("/membership").text
+    page = admin_client.get("/membership").text
+    assert "font-semibold text-amber-700" in page
+    assert "data-sessions-low>залишилось мало<" in page  # not the colour alone (audit A18)
+    # One action a row (audit D20): the debt first, the renewal once it is paid; the plan
+    # name opens the membership.
+    assert f'href="/membership/{m}" data-open' in page and f"renew={m}" not in page
+    assert admin_client.post(f"{API}/{m}/payments", json={"amount": "900"}).status_code == 201
+    page = admin_client.get("/membership").text
+    assert f'href="/membership/new?renew={m}" data-renew' in page
 
 
 def test_old_news_is_not_told_to_whoever_appears_later(

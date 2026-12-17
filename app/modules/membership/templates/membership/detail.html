@@ -65,7 +65,7 @@
         {% if can_pay and not m.deleted_at %}{{ pay_dialog(m, methods, today, "/membership/" ~ m.id, _("membership.payment.add")) }}{% endif %}
       </div>
       {% if payments %}
-      <div class="overflow-x-auto">
+      <div class="table-scroll">
       <table class="table table-compact">
         <tbody>
           {% for p in payments|reverse %}
@@ -89,7 +89,7 @@
       </div>
       <p class="px-5 pb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("membership.payment.total", paid=money(paid, m.currency)) }}</p>
       {% else %}
-      <div class="empty-state">{{ _("membership.payment.none") }}</div>
+      <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("wallet") }}<p>{{ _("membership.payment.none") }}</p></div>
       {% endif %}
     </section>
     {% endif %}
