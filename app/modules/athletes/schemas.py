@@ -79,6 +79,10 @@ class AthleteOut(BaseModel):
     emergency_name: str | None = None
     emergency_relationship: str | None = None
     emergency_phone: str | None = None
+    emergency_verified_at: datetime | None = Field(
+        default=None, description="When a coach/admin confirmed the emergency (parent) contact"
+    )
+    emergency_verified_by: str | None = Field(default=None, description="User id who confirmed it")
     notes: str | None = None
     consent_given: bool | None = None
     consent_date: str | None = None

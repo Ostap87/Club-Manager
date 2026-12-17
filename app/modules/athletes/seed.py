@@ -12,6 +12,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.models import UserClub
 from app.core.rbac.permissions import Role
 from app.core.storage import current_storage, new_key, put_for_row
@@ -154,6 +155,10 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             a.emergency_name = f"{fake.first_name()} {a.last_name}"
             a.emergency_relationship = rng.choice(RELATIONS)
             a.emergency_phone = f"+38050{rng.randint(1000000, 9999999)}"
+            # About half of the parents' numbers were checked by a coach: both states show.
+            if rng.random() < 0.5:
+                a.emergency_verified_at = utcnow() - timedelta(days=rng.randint(1, 120))
+                a.emergency_verified_by = ctx.actor.user_id
             if a.consent_given:
                 a.consent_date = a.joined_date
         elif rng.random() < 0.5:

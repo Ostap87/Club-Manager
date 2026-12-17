@@ -45,7 +45,7 @@ from app.modules.athletes.service import (
     AgeGroupService,
     AthleteService,
 )
-from app.modules.athletes.views import AthleteView, _service, _visible
+from app.modules.athletes.views import AthleteView, _service, _visible, verifier_name
 
 web = APIRouter(include_in_schema=False)
 
@@ -329,6 +329,7 @@ def athlete_profile(
         history=history,
         changes_summary=_changes_summary(history, page),
         has_progress=bool(has_progress),
+        verifier=verifier_name(db, view),
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,
         today=today.isoformat(),
@@ -414,6 +415,49 @@ def athlete_weight_delete(
     svc.delete_weight(a, entry_id)
     db.commit()
     return redirect(f"/athletes/{a.id}#weight", flash=("success", "athletes.flash.weight_deleted"))
+
+
+# ---- web: emergency contact verification ----------------------------------------------
+
+
+def _emergency_verify(
+    athlete_id: str,
+    verified: bool,
+    page: Any,
+    db: Any,
+    ctx: ClubContext,
+    perms: PermissionService,
+    storage: Any,
+) -> Response:
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id)
+    try:
+        svc.set_emergency_verified(a, verified)
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(f"/athletes/{a.id}#emergency", flash=("error", next(iter(exc.errors.values()))))
+    db.commit()
+    if page.is_htmx:
+        view = AthleteView(a, ctx.today(), perms, AgeGroupService(db, ctx).groups())
+        return page.render(
+            "athletes/_emergency_verify.html", v=view, a=a, verifier=verifier_name(db, view)
+        )
+    key = "athletes.flash.emergency_verified" if verified else "athletes.flash.emergency_unverified"
+    return redirect(f"/athletes/{a.id}#emergency", flash=("success", key))
+
+
+@web.post("/athletes/{athlete_id}/emergency-contact/verify")
+def athlete_emergency_verify(
+    athlete_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> Response:
+    return _emergency_verify(athlete_id, True, page, db, ctx, perms, storage)
+
+
+@web.post("/athletes/{athlete_id}/emergency-contact/unverify")
+def athlete_emergency_unverify(
+    athlete_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+) -> Response:
+    return _emergency_verify(athlete_id, False, page, db, ctx, perms, storage)
 
 
 # ---- web: lifecycle (admin) -----------------------------------------------------------

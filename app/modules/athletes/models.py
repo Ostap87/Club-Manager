@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    event,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -171,6 +172,12 @@ class Athlete(BusinessModel, Base):
     emergency_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     emergency_relationship: Mapped[str | None] = mapped_column(String(100), nullable=True)
     emergency_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # A coach/admin confirmed the emergency (parent) contact by phone or in person.
+    # Cleared automatically when the contact's name or phone changes (see listener below).
+    emergency_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    emergency_verified_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -227,6 +234,21 @@ class Athlete(BusinessModel, Base):
     @property
     def initials(self) -> str:
         return (self.first_name[:1] + self.last_name[:1]).upper()
+
+
+def _reset_emergency_verification(target: Athlete, value: object, oldvalue: object, _i: object):
+    """Any change of the contact's name or phone (form, API, approved proposal, import)
+    voids the confirmation: the new number has not been checked by anyone."""
+    if value != oldvalue and (
+        target.emergency_verified_at is not None or target.emergency_verified_by is not None
+    ):
+        target.emergency_verified_at = None
+        target.emergency_verified_by = None
+    return value
+
+
+for _attr in (Athlete.emergency_phone, Athlete.emergency_name):
+    event.listen(_attr, "set", _reset_emergency_verification, active_history=True, retval=True)
 
 
 class WeightEntry(BusinessModel, Base):
