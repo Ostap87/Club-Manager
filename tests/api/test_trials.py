@@ -634,3 +634,126 @@ def test_the_cabinet_does_not_see_trials(app: FastAPI, admin_client: TestClient)
     assert c.get("/api/v1/trials").status_code == 403
     assert c.get("/trials/links").status_code == 403
     assert 'href="/trials"' not in c.get("/my").text
+
+
+# ---- review: the refused side of the access rules and the per-link limit -------------------
+
+
+def test_the_link_limit_refuses_requests_from_other_addresses(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    from app.modules.trials.public import PER_LINK_HOUR
+
+    token = _link(admin_client)
+    with _anon(app) as c:
+        assert _send(c, token, _person()).status_code == 303
+    first = db.scalars(select(Trial)).one()
+    # Requests through the same link from other addresses (no address hash of this one).
+    for _ in range(PER_LINK_HOUR - 1):
+        db.add(
+            Trial(
+                club_id=first.club_id,
+                athlete_id=first.athlete_id,
+                member_club_id=first.member_club_id,
+                source="public_form",
+                first_contact_on=first.first_contact_on,
+                status="requested",
+                link_id=first.link_id,
+            )
+        )
+    db.commit()
+    with _anon(app) as c:
+        r = _send(c, token, _person(phone="+380504440000", email="late@example.com"))
+        assert r.status_code == 429
+    assert _count(db, Trial) == PER_LINK_HOUR
+
+
+def test_another_club_cannot_switch_off_or_read_a_link(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    link_id = db.scalar(select(TrialLink.id).where(TrialLink.token == token))
+    other = Club(name="Other Club", slug="other-club")
+    db.add(other)
+    db.flush()
+    add_user(db, other, "other-admin", ADMIN_PASSWORD, Role.ADMIN)
+    db.commit()
+    with TestClient(app) as c:
+        web_login(c, "other-admin", ADMIN_PASSWORD)
+        assert c.delete(f"/api/v1/trials/links/{link_id}").status_code == 404
+        assert c.post(f"/trials/links/{link_id}/off", follow_redirects=False).status_code == 404
+        assert token not in c.get("/trials/links").text
+        assert all(token not in link["url"] for link in c.get("/api/v1/trials/links").json())
+    with _anon(app) as c:
+        assert c.get(f"/trial/{token}").status_code == 200
+
+
+def test_a_coach_with_write_cannot_touch_a_trial_of_another_member_club(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    club(admin_client, "Клуб Схід", [seed.coach.id])
+    west = club(admin_client, "Клуб Захід")
+    with _anon(app) as c:
+        assert _send(c, _link(admin_client, west), _person()).status_code == 303
+    trial_id = db.scalar(select(Trial.id))
+    assert set_level(admin_client, seed, "trial", "write") == 204
+    assert coach_client.get("/api/v1/trials").json() == []
+    assert coach_client.get(f"/api/v1/trials/{trial_id}").status_code == 404
+    assert coach_client.get(f"/trials/{trial_id}").status_code == 404
+    r = coach_client.patch(f"/api/v1/trials/{trial_id}", json={"status": "declined"})
+    assert r.status_code == 404
+    r = coach_client.post(f"/trials/{trial_id}/status", data={"status": "declined"})
+    assert r.status_code == 404
+    assert coach_client.get("/api/v1/trials/stats").json()["requests"] == 0
+    db.expire_all()
+    assert db.get(Trial, trial_id).status == "requested"  # type: ignore[union-attr]
+
+
+def test_an_anonymous_visitor_gets_nothing_of_the_staff_side(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        assert _send(c, token, _person()).status_code == 303
+        trial_id = db.scalar(select(Trial.id))
+        for path in ("/api/v1/trials", "/api/v1/trials/stats", "/api/v1/trials/links"):
+            assert c.get(path).status_code == 401, path
+        assert c.get(f"/api/v1/trials/{trial_id}").status_code == 401
+        for path in ("/trials", "/trials/links", "/trials/new", f"/trials/{trial_id}"):
+            r = c.get(path, follow_redirects=False)
+            assert r.status_code in (302, 303) and "/login" in r.headers["location"], path
+        # The thanks page and the form never show who is in the club.
+        done = c.get(f"/trial/{token}/done").text
+        form = c.get(f"/trial/{token}").text
+        for text in (done, form):
+            assert "Марко" not in text and "+380501234567" not in text
+
+
+def test_what_the_person_typed_needs_the_right_to_read_contacts(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    east = club(admin_client, "Клуб Схід", [seed.coach.id])
+    token = _link(admin_client, east)
+    with _anon(app) as c:
+        assert _send(c, token, _person()).status_code == 303
+        assert _send(c, token, _person(first_name="Інший")).status_code == 303
+    assert set_level(admin_client, seed, "trial", "read") == 204
+    assert set_level(admin_client, seed, "athlete.contacts", "none") == 204
+    listed = coach_client.get("/api/v1/trials").json()
+    assert len(listed) == 2
+    assert all(t["request_data"] is None for t in listed)
+    assert "+380501234567" not in coach_client.get("/trials").text
+    shown = [t for t in admin_client.get("/api/v1/trials").json() if t["request_data"]]
+    assert len(shown) == 1 and shown[0]["request_data"]["first_name"] == "Інший"
+
+
+def test_a_preferred_day_in_the_past_is_refused(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    token = _link(admin_client)
+    with _anon(app) as c:
+        past = str(TODAY - timedelta(days=1))
+        assert _send(c, token, _person(preferred_date=past)).status_code == 422
+        assert _send(c, token, _person(preferred_date=str(TODAY))).status_code == 303
+    trial = db.scalars(select(Trial)).one()
+    assert trial.trial_date == TODAY == trial.first_contact_on
