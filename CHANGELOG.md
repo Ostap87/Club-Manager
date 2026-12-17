@@ -480,6 +480,11 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The athlete profile is a header card plus tabs of collapsible blocks; each block shows a short summary and badges and remembers whether it is open on this device.
+- Pending changes are marked on the block and on the changed field; a block counts only the proposals the viewer is allowed to see.
+- Competitions get their own profile tab with separate registrations and results blocks; the registrations summary skips withdrawn entries and deleted tournaments.
+- The profile header keeps a single edit button; print and CSV move into a print-and-export menu, and warnings show as badges.
+- The profile shows the three document tiles; the federation, belts-and-ranks and achievements blocks show pending marks.
 - README and the manual style guide describe the top bar user menu instead of the removed settings gear; the notification rule hint no longer mentions the gear.
 - For developers: removed the unused `POST /tours/auto` endpoint (tours are switched on «Мої налаштування») and locale keys no page uses any more.
 - New athlete cards with photo, status and flag badges; checked filter pills have one look (solid accent colour).
