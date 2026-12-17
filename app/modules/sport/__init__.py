@@ -10,7 +10,7 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.sport.reports import EXTENSION
-from app.modules.sport.router import api, profile_context, web
+from app.modules.sport.router import api, web
 from app.modules.sport.seed import seed
 from app.modules.sport.service import (
     MEMBERSHIP,
@@ -22,7 +22,7 @@ from app.modules.sport.service import (
     membership_service,
 )
 from app.modules.sport.sheet import SHEET
-from app.modules.sport.summary import federations_summary
+from app.modules.sport.summary import federations_context, federations_summary
 from app.modules.sport.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
@@ -75,7 +75,7 @@ module = ModuleSpec(
                 tab="sport",
                 label_key="sport.section",
                 template="sport/_section.html",
-                context=profile_context,
+                context=federations_context,
                 resource=MEMBERSHIP,
                 icon="shield",
                 order=10,

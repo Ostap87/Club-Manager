@@ -49,8 +49,8 @@ def test_block_order_and_open_state(admin_client: TestClient) -> None:
     assert BLOCK.findall(_panel(html, "training"))[:3] == ["membership", "attendance", "groups"]
     health = BLOCK.findall(_panel(html, "health"))
     assert health.index("restrictions") < health.index("medical") < health.index("insurance")
-    # The sport tab's other blocks belong to P3 and keep their own order until then.
-    assert "weight" in BLOCK.findall(_panel(html, "sport"))
+    sport = BLOCK.findall(_panel(html, "sport"))
+    assert sport == ["federations", "regalia", "achievements", "weight"]
     assert BLOCK.findall(_panel(html, "competitions")) == ["registrations", "teams", "results"]
     assert BLOCK.findall(_panel(html, "history"))[0] == "progress"
     assert BLOCK.findall(_panel(html, "history"))[-1] == "changes"
@@ -143,6 +143,14 @@ def test_proposed_records_mark_their_block(
     )
     assert r.status_code == 303 and r.headers["location"].endswith("#registrations")
     assert "data-block-pending" in _block(admin_client.get(f"/athletes/{a}").text, "registrations")
+    # Sport blocks count their proposals too.
+    assert set_level(admin_client, seed, "athlete.regalia", "propose") == 204
+    title = {"kind": "title", "name": "Champion"}
+    r = coach_client.post(f"/api/v1/athletes/{a}/titles", json=title)
+    assert r.status_code == 202, r.text
+    html = admin_client.get(f"/athletes/{a}").text
+    assert "data-block-pending" in _block(html, "achievements")
+    assert "data-block-pending" not in _block(html, "regalia")
 
 
 def test_proposed_field_is_marked_in_place(

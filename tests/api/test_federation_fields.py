@@ -129,7 +129,7 @@ def test_coach_fields_follow_the_permission_level(
 
     assert _fields(coach_client, a["id"], **params).status_code == 403
     page = coach_client.get(f"/athletes/{a['id']}").text
-    assert 'id="personal-h"' in page
+    assert 'id="personal"' in page
     assert 'id="federations"' not in page and "fm-new-deps" not in page
 
     set_level(admin_client, seed, "athlete.federation", "read")

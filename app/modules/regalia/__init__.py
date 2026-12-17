@@ -21,10 +21,8 @@ from app.modules.regalia.portal import CARD as PORTAL
 from app.modules.regalia.progress import PROGRESS_BLOCK
 from app.modules.regalia.reports import EXTENSION
 from app.modules.regalia.router import (
-    achievements_context,
     api,
     header_badges,
-    profile_context,
     timeline,
     web,
 )
@@ -38,7 +36,12 @@ from app.modules.regalia.service import (
     title_service,
 )
 from app.modules.regalia.sheet import SHEET
-from app.modules.regalia.summary import achievements_summary, level_summary
+from app.modules.regalia.summary import (
+    achievements_summary,
+    level_context,
+    level_summary,
+    titles_context,
+)
 from app.modules.regalia.trash import KINDS as TRASH_KINDS
 from app.modules.sport.service import SavedRecordChangeHandler, federation_label
 
@@ -104,7 +107,7 @@ module = ModuleSpec(
                 tab="sport",
                 label_key="regalia.section",
                 template="regalia/_level.html",
-                context=profile_context,
+                context=level_context,
                 resource=REGALIA,
                 icon="star",
                 order=30,
@@ -115,7 +118,7 @@ module = ModuleSpec(
                 tab="sport",
                 label_key="regalia.titles",
                 template="regalia/_achievements.html",
-                context=achievements_context,
+                context=titles_context,
                 resource=REGALIA,
                 icon="trophy",
                 order=40,
