@@ -1,7 +1,8 @@
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_hint.html" import hint with context %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ icon("calendar", "size-5") }}{{ _("attendance.widget.title") }}</h2>
-  <a class="btn btn-ghost btn-sm" href="/attendance">{{ _("attendance.sessions.mark") }}{{ icon("chevron-right", "size-4") }}</a>
+  <a href="/attendance/sessions" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
 </div>
 <div class="grid grid-cols-2 gap-3">
   <a class="stat rounded-xl p-2 transition hover:bg-black/4 dark:hover:bg-white/5" href="/attendance/sessions?from={{ ctx.date }}&amp;to={{ ctx.date }}">
@@ -13,9 +14,12 @@
     <span class="stat-value">{{ ctx.week }}</span>
   </a>
 </div>
-<a href="/reports?ds=athletes&amp;f.attendance_no_visits={{ ctx.absent_days }}&amp;c=last_name&amp;c=first_name&amp;c=attendance_last_visit"
-   class="mt-3 flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5">
-  <span class="dot {{ 'dot-amber' if ctx.absent else 'dot-emerald' }}"></span>
-  <span class="flex-1">{{ _("attendance.widget.absent", days=ctx.absent_days) }}</span>
-  <span class="badge {{ 'badge-warning' if ctx.absent else 'badge-success' }} tabular-nums">{{ ctx.absent }}</span>
-</a>
+<div class="mt-3 flex items-center gap-1">
+  <a href="/reports?ds=athletes&amp;f.attendance_no_visits={{ ctx.absent_days }}&amp;c=last_name&amp;c=first_name&amp;c=attendance_last_visit"
+     class="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5">
+    <span class="dot {{ 'dot-amber' if ctx.absent else 'dot-emerald' }}"></span>
+    <span class="flex-1">{{ _("attendance.widget.absent", days=ctx.absent_days) }}</span>
+    <span class="badge {{ 'badge-warning' if ctx.absent else 'badge-success' }} tabular-nums">{{ ctx.absent }}</span>
+  </a>
+  {{ hint("attendance.hints.absent", about=_("attendance.widget.absent", days=ctx.absent_days)) }}
+</div>

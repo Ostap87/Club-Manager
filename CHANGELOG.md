@@ -8,6 +8,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Hints «i» next to elements; each user can switch them off in «Мої налаштування».
 - «Греплінг Gi» and «Греплінг No-Gi» are variants of «Греплінг»; the disciplines page shows «Варіант дисципліни …».
 - New page «Мої налаштування» (`/account/settings`) with tabs: the theme, the «i» hints
   switch and the page-tour switch and reset; the password page shows «Відновлення пароля» as
@@ -473,6 +474,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Home page: a greeting with the club's date, tiles of one size (including «Написати оголошення»), a fact shown only when its block is off, and empty states («Перші кроки», no access, a quiet day); the day's facts stay visible next to the no-athletes card.
+- For developers: the unused home header extension point is removed.
 - Migration athletes_0007 turns the old «Grappling (No-Gi)» into a variant, keeps club edits, adopts a club's own row with the same name instead of adding a duplicate, and can be downgraded.
 - Import and exchange still recognise «Grappling (No-Gi)» and «Pankration».
 - Built-in «Pankration» is renamed «Панкратіон».

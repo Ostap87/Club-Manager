@@ -163,7 +163,6 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
 | `home.page` | core registry | `HomePage` (roles, href) | the personal cabinet is the home page of an athlete's account |
-| `home.header` | core registry | `HomeHeader` (template + context) | the card with the user's photo and coach card at the top of the home page |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | declared; filled by the stage 2 tasks: athletes, clubs, groups, coaches and tournaments in the search of the top bar |
 | `user.avatar` | core user menu | `UserAvatar` (`url(db, ctx)`; `app/core/usermenu.py`) | declared; filled by the stage 2 tasks: the profiles module gives the photo for the avatar of the user menu |

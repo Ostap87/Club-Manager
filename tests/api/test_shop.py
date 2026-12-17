@@ -364,6 +364,8 @@ def test_home_fact_and_module_switch(admin_client: TestClient) -> None:
     first = _order(admin_client, item["id"], customer="Гість", size="M")
     _order(admin_client, item["id"], customer="Гість", size="L")
     assert ">2<" in fact() and "/shop/orders?status=new" in fact()
+    # No athlete in the club yet: the card says so, and the guests' orders still show.
+    assert 'data-home-empty="no_athletes"' in admin_client.get("/").text
     admin_client.patch(f"/api/v1/shop/orders/{first['id']}", json={"status": "ordered"})
     assert ">1<" in fact()
 

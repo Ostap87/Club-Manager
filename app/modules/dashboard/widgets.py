@@ -83,7 +83,7 @@ def first_steps(db: Session, ctx: ClubContext) -> dict[str, Any]:
             },
             {
                 "key": "athletes",
-                "href": "/athletes/new",
+                "href": "/athletes",
                 "done": _club_rows(db, "athlete", ctx.club_id) > 0,
             },
         ]

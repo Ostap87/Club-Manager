@@ -300,7 +300,7 @@ module = ModuleSpec(
   the account; with `usable` it can declare a waiting invitation void), `club.option` (a
   setting of the whole club, see "A setting of the club" below), `core.actor_role_label`
   (a callable `(session, actor) -> locale key | None` that names the signed-in person's
-  role in the sidebar, the home header and the administrator's list of users better than
+  role in the user menu, on «Мій профіль» and in the administrator's list of users better than
   `role.<value>`: the portal names an athlete-role account «Спортсмен», «Батьки
   спортсмена» or, with both kinds of link, «Спортсмен і батьки спортсмена»; read it with
   `registry.actor_role_label`) and `profile.tab` (a tab in the user's own area). See the dataclasses in

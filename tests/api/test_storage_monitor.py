@@ -163,3 +163,14 @@ def test_module_disabled(admin_client: TestClient, disk: FakeDisk) -> None:
     assert admin_client.get("/admin/storage").status_code == 404
     assert admin_client.get("/api/v1/storage").status_code == 404
     assert "data-storage-banner" not in admin_client.get("/").text
+
+
+def test_low_storage_is_not_a_quiet_day(admin_client: TestClient, disk: FakeDisk) -> None:
+    athlete(admin_client, "Перший", club(admin_client, "Південь"))
+    r = admin_client.put("/api/v1/dashboard/widgets", json={"enabled": []})
+    assert r.status_code == 200, r.text
+    page = admin_client.get("/").text
+    assert 'data-storage-level="ok"' in page and 'data-home-empty="quiet"' in page
+    _low(disk, 10 * GB)
+    page = admin_client.get("/").text
+    assert 'data-storage-level="warn"' in page and 'data-home-empty="quiet"' not in page

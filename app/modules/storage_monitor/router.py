@@ -100,7 +100,8 @@ def storage_api(db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: Admin
 
 def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
     status = space_status(storage_settings())
-    return {"status": status, "size": format_size}
+    # "warning": the home page then does not call the day quiet.
+    return {"status": status, "size": format_size, "warning": status.level in ("warn", "critical")}
 
 
 @pass_context

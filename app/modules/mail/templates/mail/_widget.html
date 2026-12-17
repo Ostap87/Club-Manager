@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ icon("mail", "size-5") }}{{ _("mail.widget.title") }}</h2>
-  <a class="btn btn-ghost btn-sm" href="/mail">{{ _("mail.widget.open") }}{{ icon("chevron-right", "size-4") }}</a>
+  <a href="/mail" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("mail.widget.open") }}</a>
 </div>
 {% if ctx.mail_boxes %}
 <ul class="space-y-1" data-mail-widget>

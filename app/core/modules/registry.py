@@ -89,6 +89,8 @@ class UiElement:
 class DashboardWidget:
     key: str
     template: str
+    # The template's ``ctx``; {} hides the widget for this user. A true "warning" in it
+    # says the block needs attention (the home page then does not call the day quiet).
     context: Callable[[Session, ClubContext], dict[str, Any]]
     permission: str | None = None
     order: int = 100
@@ -191,27 +193,14 @@ class HomePage:
     href: str
 
 
-HOME_HEADER_EXTENSION_POINT = "home.header"
-
-
-@dataclass(frozen=True)
-class HomeHeader:
-    """The card at the top of the home page: who is signed in (photo, role, clubs).
-    Contributed through ``extensions={HOME_HEADER_EXTENSION_POINT: [...]}``; the first
-    enabled contribution is used, otherwise the dashboard draws a plain one."""
-
-    template: str
-    context: Callable[[Session, ClubContext], dict[str, Any]]
-
-
 TOPBAR_EXTENSION_POINT = "topbar.item"
 
 ACTOR_ROLE_LABEL_EXTENSION_POINT = "core.actor_role_label"
 
 # ``callable(session, actor) -> locale key | None``: how the signed-in person's role is
-# named in the sidebar, the home header and the administrator's list of users, when a
-# module knows better than "role.<value>" (the portal tells a parent's account from the
-# athlete's own). The first key wins.
+# named in the user menu, on the user's profile page and in the administrator's list of
+# users, when a module knows better than "role.<value>" (the portal tells a parent's
+# account from the athlete's own). The first key wins.
 ActorRoleLabel = Callable[[Session, "Actor"], str | None]
 
 

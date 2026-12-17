@@ -2,7 +2,7 @@
 {% set s = ctx.status %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ icon("server", "size-5") }}{{ _("storage_monitor.widget.title") }}</h2>
-  <a href="/admin/storage" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+  <a href="/admin/storage" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
 </div>
 {% if s.level == "unknown" %}
 <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.unknown") }}</p>

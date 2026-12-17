@@ -212,7 +212,6 @@
   "notifications.widget.failed.one": "{n} сповіщення не доставлено",
   "notifications.widget.failed.few": "{n} сповіщення не доставлено",
   "notifications.widget.failed.many": "{n} сповіщень не доставлено",
-  "notifications.widget.unread": "Непрочитаних сповіщень: {n}",
   "notifications.widget.more": "і ще {n}",
 
   "notifications.flash.all_read": "Усі сповіщення позначено прочитаними.",
