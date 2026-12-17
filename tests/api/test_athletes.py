@@ -111,7 +111,9 @@ def test_admin_verifies_and_unverifies_the_emergency_contact(
     minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
     page = admin_client.get(f"/athletes/{minor['id']}").text
     assert "data-emergency-verify-btn" in page and "data-emergency-unverified" in page
-    assert admin_client.get(f"/api/v1/athletes/{minor['id']}").json()["emergency_verified_at"] is None
+    assert (
+        admin_client.get(f"/api/v1/athletes/{minor['id']}").json()["emergency_verified_at"] is None
+    )
 
     r = admin_client.post(_verify_url(minor["id"]))
     assert r.status_code == 200, r.text
@@ -134,7 +136,9 @@ def test_verify_web_form_htmx_and_redirect(admin_client: TestClient) -> None:
     assert 'data-emergency-verify="verified"' in r.text and "<html" not in r.text
     r = admin_client.post(f"{base}/unverify", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("#emergency")
-    assert admin_client.get(f"/api/v1/athletes/{minor['id']}").json()["emergency_verified_at"] is None
+    assert (
+        admin_client.get(f"/api/v1/athletes/{minor['id']}").json()["emergency_verified_at"] is None
+    )
 
 
 def test_adult_without_phone_cannot_be_verified(admin_client: TestClient) -> None:
@@ -159,9 +163,12 @@ def test_only_a_direct_contact_writer_may_verify(
     for level in ("read", "propose"):
         set_level(admin_client, seed, "athlete.contacts", level)
         assert coach_client.post(_verify_url(minor["id"])).status_code == 403, level
-        assert coach_client.post(
-            f"/athletes/{minor['id']}/emergency-contact/verify", follow_redirects=False
-        ).status_code == 403, level
+        assert (
+            coach_client.post(
+                f"/athletes/{minor['id']}/emergency-contact/verify", follow_redirects=False
+            ).status_code
+            == 403
+        ), level
         page = coach_client.get(f"/athletes/{minor['id']}").text
         assert "data-emergency-verify-btn" not in page, level
         assert "data-emergency-unverified" in page, level
