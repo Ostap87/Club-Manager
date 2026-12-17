@@ -761,10 +761,14 @@ override, an administrator may tick "Понад ліміт" (written to the audi
 position, the date and a note; staff with the write level add, move up or down and
 take out entries. An athlete waits at most once per group and never for a group the
 athlete is in. When a place frees up (a member is taken out, leaves the club or is
-deleted, the limit is raised or taken off) the first of the queue becomes a member the
-same day, as many athletes as there are free places, in the transaction of the change
-that freed the place (when an athlete leaves the club or is deleted: right after it, by
-the athletes' event); the audit log has it as `waitlist_promoted`. An athlete who left
+deleted, the limit is raised, the group trains again) the first of the queue becomes a
+member the same day, as many athletes as there are free places, in the transaction of
+the change that freed the place (when an athlete leaves the club or is deleted: right
+after it, by the athletes' event; a place freed without that reaction goes to the queue at the next
+adding to the group or to its queue, never past the queue); the audit log has it as
+`waitlist_promoted`. The limit is not taken off while somebody waits (the order of the
+queue would be lost); a group that does not train ("Група тренується" off) takes nobody
+into its queue and moves nobody in until it trains again. An athlete who left
 the club ("Вибув"), is in "Видалені" or moved to another member club drops out of
 every queue and gives up the place in every group with a limit: the membership ends
 that day, so coming back never takes a group over its limit (the athlete is added
