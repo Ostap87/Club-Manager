@@ -9,6 +9,7 @@ import logging
 import re
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
@@ -16,10 +17,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core import clock, timezones
+from app.core import clock, options, timezones
+from app.core.context import Actor
 from app.core.events.bus import bus
-from app.core.models import AuditLog, Club
+from app.core.models import AuditLog, Club, Role
 from app.core.modules.registry import registry
+from app.core.options import ClubOptions
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.attendance import qr
 from app.modules.attendance.events import AttendanceScanned
@@ -36,7 +39,7 @@ from tests.api.test_groups import _group, _members, _slot
 from tests.api.test_membership_sessions import _membership, _numbers, _plan
 from tests.api.test_portal import _athlete as portal_athlete
 from tests.api.test_portal import _born, _invite, _join
-from tests.conftest import Seed, club_day, page_csrf
+from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, page_csrf, web_login
 
 TODAY = club_day()
 API = "/api/v1/attendance"
@@ -778,3 +781,104 @@ def test_access_log_hides_the_device_token() -> None:
     assert MaskDeviceToken().filter(record)
     line = record.getMessage()
     assert "SeCrEt" not in line and "/attendance/device/***/scan" in line
+
+
+# ---- review additions -------------------------------------------------------------------
+
+
+def test_scan_follows_the_clubs_own_clock(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window of a training is read on the club's clock, not the installation's."""
+    hall = Hall(admin_client)
+    installation = timezones.installation_zone()
+    probe = datetime.combine(TODAY, time(12, 0))
+    zone_name = "America/New_York"
+    offset = probe.replace(tzinfo=installation).utcoffset()
+    if offset is not None:
+        other = probe.replace(tzinfo=ZoneInfo(zone_name)).utcoffset()
+        if other is not None and abs((offset - other).total_seconds()) < 3 * 3600:
+            zone_name = "Asia/Tokyo"
+    zone = ZoneInfo(zone_name)
+    admin = Actor(seed.admin.id, "Admin", seed.club.id, Role.ADMIN)
+    ClubOptions(db, seed.club.id).set(options.TIMEZONE, zone_name, admin)
+    db.commit()
+    try:
+        # 18:05 in the club; a very different hour in the installation's zone.
+        local = datetime.combine(TODAY, time(18, 5), zone)
+        monkeypatch.setattr(clock, "_utcnow", lambda: local.astimezone(UTC))
+        told = _scan(app, hall.device, hall.code)
+        assert told["result"] == "marked", told
+        assert told["training"] == "Дорослі вечір · 18:00"
+        session = db.scalars(select(AttendanceSession)).one()
+        assert session.held_on == TODAY and session.start_time == time(18, 0)
+    finally:
+        options.reset_cache()
+
+
+def test_scan_at_another_member_clubs_device_writes_nothing(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The athlete's own training is on now, but at another member club: the device of
+    this member club does not mark it."""
+    hall = Hall(admin_client)
+    elsewhere = club(admin_client, "Троєщина")
+    door = _device(admin_client, elsewhere, "Вхід Троєщина")
+    _at(monkeypatch, "18:05")
+    told = _scan(app, door, hall.code)
+    assert told["result"] == "other_club" and told["name"] == "" and told["training"] == ""
+    assert _marks(db, hall.athlete) == []
+    assert db.scalars(select(AttendanceSession)).all() == []
+    # The device of the athlete's own member club still marks it.
+    assert _scan(app, hall.device, hall.code)["result"] == "marked"
+
+
+def test_another_clubs_administrator_reaches_no_device_and_no_code(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hall = Hall(admin_client)
+    other = Club(name="Other Club", slug="other-club-qr")
+    db.add(other)
+    db.flush()
+    add_user(db, other, "admin-other-qr", ADMIN_PASSWORD, Role.ADMIN)
+    did = hall.device["id"]
+    with TestClient(app) as stranger:
+        web_login(stranger, "admin-other-qr", ADMIN_PASSWORD)
+        assert stranger.get(f"{API}/devices").json() == []
+        assert f'data-device="{did}"' not in stranger.get(DEVICES).text
+        r = stranger.patch(f"{API}/devices/{did}", json={"is_active": False})
+        assert r.status_code == 404
+        assert stranger.post(f"{API}/devices/{did}/link").status_code == 404
+        assert stranger.delete(f"{API}/devices/{did}").status_code == 404
+        token = page_csrf(stranger, DEVICES)
+        for action in ("toggle", "link", "delete"):
+            r = stranger.post(
+                f"{DEVICES}/{did}/{action}", data={"csrf_token": token}, follow_redirects=False
+            )
+            assert r.status_code == 404, (action, r.status_code)
+        # A device for a member club of another club cannot be made either.
+        r = stranger.post(f"{API}/devices", json={"name": "Чужий", "member_club_id": hall.club})
+        assert r.status_code == 422
+        # Nor the code of an athlete of another club.
+        assert stranger.get(f"{API}/codes/{hall.athlete}").status_code == 404
+        assert stranger.get(f"/attendance/codes/{hall.athlete}").status_code == 404
+        assert stranger.post(f"{API}/codes/{hall.athlete}/renew").status_code == 404
+    # The device and the code are as they were.
+    _at(monkeypatch, "18:00")
+    assert _scan(app, hall.device, hall.code)["result"] == "marked"
+    assert len(db.scalars(select(AttendanceDevice)).all()) == 1
+
+
+def test_parent_cabinet_shows_the_childs_code_only(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    south = club(admin_client, "Оболонь")
+    child = portal_athlete(admin_client, "Дитина", _born(10), south)
+    stranger = portal_athlete(admin_client, "Сусід", _born(11), south)
+    _device(admin_client, south)
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama_qr")
+    page = parent.get("/my").text
+    shown = re.findall(r'data-attendance-code="(\d+)"', page)
+    assert shown == [_code(admin_client, child)]
+    assert _code(admin_client, stranger) not in page
+    assert parent.get(f"{API}/codes/{child}").status_code in (403, 404)
