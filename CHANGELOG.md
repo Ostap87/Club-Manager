@@ -15,6 +15,7 @@ All notable changes to Sport Club Manager. The format follows
 
 - The super-administrator's role is no longer shown anywhere (user menu, profile page, the users list), as the owner decided; every other account still shows its role.
 - Interface and manual: the belts are named «BJJ» everywhere («Пояси BJJ»), as the disciplines are, instead of «БЖЖ» in some places.
+- An account that is both an athlete and a parent of another athlete is now labelled simply «Спортсмен» (was «Спортсмен і батьки спортсмена»).
 
 ## [1.1.0] - 2026-12-17
 

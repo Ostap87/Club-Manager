@@ -146,9 +146,9 @@ this table.
 | Q1 | Password reset (4.3) | No SMS. The code goes to the e-mail, or to Telegram when the account has linked it. E-mail is the minimum: a club and its first administrator cannot be registered without an e-mail, and that is where the code goes. Where an account has neither an e-mail nor a linked Telegram, the account page and the user form say plainly that it cannot reset its password by itself until one is set up |
 | Q2 | Roles (4.1) | Head coach, assistant, parent and athlete become separate roles, next to coach and club administrator, each with its own default rights the administrator can change. Replaces "presets of the coach role" |
 | Q3 | What a club is (2.5) | A club is a gym, or a network of gyms, with its coaches, assistants and athletes: the network is the installation's organisation, each gym a member club. 2.5 (no reminders of a deleted or switched-off club) is per member club, as built in T2.5. Associations and federations are not part of the system: the club only tags the ones it works with |
-| Q4 | Trash (17.3) | Confirmed: records in the trash are removed automatically after 90 days (switchable per club, a notice 7 days before). The owner said "e-mails": the retention of the mail module's messages is a separate point, to confirm with him |
+| Q4 | Trash (17.3) | Confirmed: records in the trash are removed automatically after 90 days (switchable per club, a notice 7 days before). The mail module's messages are also removed after 90 days (confirmed 17.12.2026) |
 | Q5 | Associations and fees (12.4) | The club fills its own list; the point is to see whether the club has paid, or collected, the fee of each athlete. Examples only ZR and Gracie Barra (not ZRadiola); more are added later |
-| Q6 | Branch protection of `main` | Explained again on 17.12; the owner decides |
+| Q6 | Branch protection of `main` | Explained again on 17.12; not now. Remind the owner later (at the start of stage 3 or before the next release) |
 | Q7 | Name of the application | «програма» (the owner left it to the coordinator): used in the interface and the manual, fits the computer, the browser and the phone alike, contradicts nothing |
 | Q8 | Super-administrator (4.1) | The owner is the only «Суперадміністратор», with every right. Only he creates administrators, assigns each to the clubs of a network and grants their rights; an administrator's default rights are much narrower. The super-admin's role is not shown anywhere in the interface (no «головний адміністратор» or «Суперадміністратор» label under the name); other users' roles may be shown. The super-admin can grant administrator-level rights to any user, including a coach or an assistant, so a coach may also hold admin rights (clarified 17.12.2026). For the owner this replaces the last sentence of 4.1 (no automatic access to other clubs' sensitive data) |
 | Q9 | Icon on the phone | The program's icon. A club logo as the installed icon is a later task: remind the owner when he asks about it |
@@ -159,6 +159,40 @@ this table.
 | Q14 | Ten style choices (`design/ui-styles-spec.md`, section 8) | The recommended defaults of section 8, chosen by the coordinator for readability and ease of use |
 | — | Athlete and parents | The profile is filled in by the athlete or by a parent. When the date of birth makes the athlete a minor, the form asks for a parent's phone. The coach or the club administrator checks that the parents know about the profile and that the data and numbers are right, and marks it; the parents do not have to confirm anything in the application |
 | — | Live checks (GEEKOM, Google Drive, Telegram) | The very last task of the programme |
+| — | Label of an account that is an athlete and also a parent | «Спортсмен» (approved 17.12.2026; replaces «Спортсмен і батьки спортсмена») |
+| — | Parents' contacts in the athlete's contacts | A separate block «Батьки / опікуни» in the athlete's contacts (approved 17.12.2026): up to two people, each with name, relation, phone, e-mail, Telegram and the coach's «підтверджено» mark of #127. The emergency contact stays as it is and can be one of them. Stage 3, task 3.P (with the parent role of Q2) |
+
+## Added by the owner on 17.12.2026
+
+Group D (another AI, started 17.12.2026, each task in its own branch; task files kept by
+the coordinator): D1 QR attendance (N4, `feat/attendance-qr`, owns `app/modules/attendance/**`),
+D2 «Видалені» 90 days and mail retention (17.3, Q4, `feat/trash-retention`, owns the core
+trash files and `app/modules/mail/**`), D3 group places and the waiting list (N2,
+`feat/group-waitlist`, owns `app/modules/groups/**`), D4 trial sessions and the public form
+(5.3, N1, `feat/trials`, new module `trials`). Until they merge, the coordinator's tasks
+do not touch those files: S2.F and S2.X leave attendance, groups and mail for later, and
+S2.S0 (it moves the trash page into the settings) starts after D2.
+
+Planned (placed in the stages below):
+
+| Id | Feature | Stage |
+|---|---|---|
+| N1 | Public form «Записатися на пробне»: a request through a link becomes a newcomer with a trial session (5.3) at once; conversion to a membership is counted from the first contact | 4 (schedule, 5.3) |
+| N2 | Group capacity and a waiting list: a limit of places per group and a queue; the next athlete moves in by himself when a place frees up. Switched off by default, per group | 4 |
+| N3 | Monthly summary for the owner or a coach: one page plus an e-mail or a Telegram message: active, new and left athletes, attendance, income against debts, conversion of trials | 8 (finance), after N1 |
+| N4 | QR attendance (section 6): takes the routine off the coach at every training | 5 (as planned) |
+
+## Backlog (not planned yet; remind the owner when it fits)
+
+| Id | Feature |
+|---|---|
+| B1 | «Давно не був»: an athlete with a valid membership who missed N trainings or days appears on the home page in «Що важливо сьогодні»; the coach writes to the parents with one click |
+| B2 | «Не прийду» from a parent or the athlete: a button in the cabinet or in Telegram; the coach sees the mark in the attendance list |
+| B3 | Calendar subscription (.ics): a personal link adds the schedule and the tournaments to the phone's calendar; schedule changes (5.2) follow by themselves |
+| B4 | Warnings in the attendance list: an expired membership, medical certificate or a valid restriction next to the name (check first what the attendance screen already shows) |
+| B5 | Schedule changes with an automatic notice (5.2): cancellations and moves reach the athletes without messengers |
+| B6 | Scheduled reminders (10.2): no web push in the code; on an iPhone it works only in an app installed on the home screen, so Telegram stays the main channel |
+| B7 | A club logo as the installed phone icon (Q9) |
 
 ## Stages and tasks
 
@@ -196,10 +230,10 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.0 | Foundation of the shell: every shared file touched once (locale keys, icons, CSS sections, `base.html`, script split, registry fields, stubs with the final names) so that A–D own different files | done | #97, merged 16.12 as `2344964` | full unit and api suite green locally and in CI | reviewer: accept after four fixes | — |
 | S2.A | Top bar, user menu, theme, «Мої налаштування», help dialog (3.6; audit R36, A11, A12, D10, D11) | done | #108, merged 17.12 as `041f3ce` | targeted suites locally; CI green | reviewer: accept | after S2.0, in parallel with the others |
 | S2.B | Search with its extension point (3.4; audit R34, incl. a phone typed as «+380…» finds nothing); phone and e-mail matched only with the right to read contacts | done | #102, merged 16.12 as `6288094` | targeted suites locally; CI green | reviewer: accept; the phone anchoring and an unused key fixed | after S2.0 |
-| S2.C | Club logo, standard mark, application icon (3.2; audit R32) | planned | | | | after S2.0 |
+| S2.C | Club logo, standard mark, application icon (3.2; audit R32) | done (group C, task C2) | #124, merged 17.12 as `077bde9` | CI green | group C review; C1+C2 test conflict fixed in #124 | — |
 | S2.D | Home page grid and hints (3.3; audit R33, D1–D9) | done | #111, merged | CI green; targeted suites | reviewer: accept; fix of the module facts next to the no-athletes card | after S2.0 |
 | S2.T1 | Design tokens in `static/src/app.css`: one size per kind of control (audit section 1), contrast (A1–A10c), field focus (A13), touch sizes (4.4), `.table-scroll` (M-1), `.save-bar`, empty-state variants, `.card-header`, `.text-muted`; also S2.STY0a: the semantic tokens of `design/ui-styles.md` (stage 0, steps 1–2) and the components on them | done | #101, merged 16.12 as `d8e9fc4` | CI green | reviewer: accept after fixes | after S2.0 (same file); owns `app.css` |
-| S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | planned | | | | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
+| S2.T2 | Behaviour of every page: a submit button cannot be pressed twice (ST-1: two clicks created two records), loading indicator (ST-2), focus on form errors (ST-3), offline (ST-4), the confirm dialog names its action and focuses «Скасувати» (A14), tabs by arrow keys (A16) | done (group C, task C1) | #123, merged 17.12 as `d15088f` | CI green | group C review | after S2.0 (same files); owns `static/js/app.js`, `core/base.html`, `core/partials/_form.html` |
 | S2.AP0 | Foundation of the athlete pages (spec `design/athlete-list-and-profile.md`, section 7): locale keys, split of `athletes/router.py`, block and status contracts, stubs with the final names | done | #110, merged 17.12 as `904b3b6` | full suite locally; CI green | reviewer: accept | after S2.W and S2.T1 |
 | S2.AD | Disciplines and their variants (3.5) | done | #113, merged | CI green; 609 targeted tests | reviewer: one migration finding (duplicate names), fixed | after S2.AP0 and S2.B |
 | S2.AL | Athlete list: filters, chips, cards, selection for the export (3.5; audit R35) | done | #116, merged | CI green; targeted suites and e2e smoke/phone | reviewer: one finding (page selection), fixed; JSON list API filter oracle closed | after S2.AP0 and S2.B |
@@ -227,13 +261,15 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.STY2c | Style «Контрастний» (light and dark, dark bars, Roboto, uppercase buttons; light success badge `#197A5B`, decision 8) | planned | | | | after S2.STY1 |
 | S2.STY3 | Styles: docs, the manual part about «Стиль інтерфейсу», screenshots of each style in the PR | planned | | | | with S2.E |
 | S2.E | Manual chapters, pictures, architecture docs for the shell | planned | | | | last |
-| S2.FU | Follow-ups found in reviews, not yet assigned: templates still to adopt `.text-muted`; `.quick-search-btn` onto the tokens; the raw `bg-white/75` of the phone header; the noscript filter buttons `btn-sm` in groups and shop (the hint next to «Де шукати» already exists in `_search.html`; the contacts search in reports and mail, the role labels on `/admin/users` and the athlete-and-parent label were fixed in #107, merged 17.12 as `d8d7258`; new question: approve the label «Спортсмен і батьки спортсмена») | planned |  |  |  | small tasks between the larger ones |
+| S2.FU | Follow-ups found in reviews, not yet assigned: templates still to adopt `.text-muted`; `.quick-search-btn` onto the tokens; the raw `bg-white/75` of the phone header; the noscript filter buttons `btn-sm` in groups and shop (the hint next to «Де шукати» already exists in `_search.html`; the contacts search in reports and mail, the role labels on `/admin/users` and the athlete-and-parent label were fixed in #107, merged 17.12 as `d8d7258`; the owner chose the label «Спортсмен» on 17.12, done in #129) | planned |  |  |  | small tasks between the larger ones |
 
 ### Stages 3–11
 
-As in section 19 of the requirements: 3 roles, access, reset, privacy (4.x, 9.x) · 4 schedule (5.x) · 5 QR, equipment, orders
-(6, 7.x) · 6 notices (10.x, 15.3) · 7 competitions, teams, associations (11.x, 12.4) ·
-8 finance (8.x) · 9 partner clubs, entries, CSV (13.x, 14.3) · 10 backups, storage, trash
+As in section 19 of the requirements: 3 roles, access, reset, privacy (4.x, 9.x; plus 3.P,
+the parents' contacts) · 4 schedule (5.x; plus N1 trial form, N2 capacity and waiting list) ·
+5 QR (N4), equipment, orders (6, 7.x) · 6 notices (10.x, 15.3) · 7 competitions, teams,
+associations (11.x, 12.4) · 8 finance (8.x; plus N3 monthly summary) · 9 partner clubs,
+entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90 days
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
 

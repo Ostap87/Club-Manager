@@ -304,7 +304,7 @@ module = ModuleSpec(
   (a callable `(session, actor) -> locale key | None` that names the signed-in person's
   role in the user menu, on «Мій профіль» and in the administrator's list of users better than
   `role.<value>`: the portal names an athlete-role account «Спортсмен», «Батьки
-  спортсмена» or, with both kinds of link, «Спортсмен і батьки спортсмена»; read it with
+  спортсмена»; with both kinds of link it is «Спортсмен»; read it with
   `registry.actor_role_label`) and `profile.tab` (a tab in the user's own area). See the dataclasses in
   `app/modules/athletes/extensions.py`, `app/modules/attendance/extensions.py`,
   `app/core/reports.py`,

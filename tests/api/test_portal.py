@@ -194,7 +194,7 @@ def _positions(html: str) -> dict[str, str]:
     return found
 
 
-def test_athlete_who_is_also_a_parent_is_named_by_both_links(
+def test_athlete_who_is_also_a_parent_is_named_athlete(
     app: FastAPI, admin_client: TestClient, db: Session
 ) -> None:
     own = _athlete(admin_client, "Сам", _born(20))
@@ -205,12 +205,12 @@ def test_athlete_who_is_also_a_parent_is_named_by_both_links(
     user = db.scalar(select(User).where(User.username == "sam_i_tato"))
     assert user is not None
     _link(admin_client, child, user_id=user.id, relation="parent")
-    assert _role_line(both.get("/my").text) == "Спортсмен і батьки спортсмена"
+    assert _role_line(both.get("/my").text) == "Спортсмен"
     # The administrator's list names every account as its own sidebar does.
     assert _positions(admin_client.get("/admin/users").text) == {
         "admin": "",
         "coach": "Тренер",
-        "sam_i_tato": "Спортсмен і батьки спортсмена",
+        "sam_i_tato": "Спортсмен",
         "lyshe_mama": "Батьки спортсмена",
     }
 
