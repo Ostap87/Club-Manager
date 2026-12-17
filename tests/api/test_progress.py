@@ -77,7 +77,9 @@ def test_progress_page_dialog_and_profile(admin_client: TestClient) -> None:
 
     profile = admin_client.get(f"/athletes/{a}").text
     assert 'id="progress"' in profile and 'id="progress-dialog"' in profile
-    assert f'data-progress-open="/athletes/{a}/progress"' in profile
+    # The progress is the first block of the history tab, no longer a header button.
+    head = profile.split("data-profile-head")[1].split("profile-tabs")[0]
+    assert "data-progress-open" not in head
     assert "+1,5 кг за 3 зважування" in profile  # a plural form, a decimal comma
     r = admin_client.post(
         f"/api/v1/athletes/{a}/weights", json={"measured_on": "2025-02-01", "weight_kg": "73"}
