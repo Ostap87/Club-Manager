@@ -1,0 +1,38 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, error_summary with context %}
+{% from "athletes/_status.html" import status_badge %}
+{% set t = r.trial %}
+{% block title %}{{ r.athlete.last_name }} {{ r.athlete.first_name }} · {{ _("nav.trials") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/trials">{{ icon("chevron-left", "size-4") }}{{ _("nav.trials") }}</a>{% endblock %}
+{% block heading %}{{ _("trials.edit") }}{% endblock %}
+{% block subheading %}
+<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
+  {% if r.athlete_visible %}<a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.last_name }} {{ r.athlete.first_name }}</a>{% else %}<span class="font-medium">{{ r.athlete.last_name }} {{ r.athlete.first_name }}</span>{% endif %}
+  {{ status_badge(tones.get(t.status, "muted"), _("trials.status." ~ t.status)) }}
+  {% if r.newcomer %}<span class="badge badge-success">{{ _("trials.newcomer") }}</span>{% endif %}
+  {% if t.possible_duplicate %}<span class="badge badge-warning">{{ _("trials.duplicate") }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block content %}
+<div class="grid max-w-3xl gap-4">
+<p class="text-sm">{{ _("trials.source." ~ t.source) }} · {{ _("trials.first_contact_short", date=fmt_date(t.first_contact_on)) }} · {% if t.price %}{{ _("trials.price_value", price=t.price|int, currency=t.currency) }}{% else %}{{ _("trials.free") }}{% endif %}</p>
+{% if can_update %}
+<form method="post" action="/trials/{{ t.id }}" class="card grid gap-4 p-6" novalidate data-trial-edit>
+  {{ csrf() }}
+  {{ error_summary(errors, {"group_id": _("trials.field.group"), "trial_date": _("trials.field.trial_date"), "trial_time": _("trials.field.trial_time"), "note": _("trials.field.note")}) }}
+  {% include "trials/_fields.html" %}
+  <div class="flex flex-wrap gap-2">
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="/trials">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endif %}
+{% if is_admin %}
+<form method="post" action="/trials/{{ t.id }}/delete" data-confirm="{{ _('trials.delete_confirm') }}" data-confirm-title="{{ _('trials.delete_title') }}" data-confirm-label="{{ _('trials.delete') }}">
+  {{ csrf() }}
+  <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("trials.delete") }}</button>
+</form>
+{% endif %}
+</div>
+{% endblock %}

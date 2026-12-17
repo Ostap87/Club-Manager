@@ -1,0 +1,73 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.trials") }}{% endblock %}
+{% block heading %}{{ _("nav.trials") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trials.lead") }}</p>{% endblock %}
+{% block actions %}
+{% if is_admin %}<a href="/trials/links" class="btn btn-secondary" data-trial-links>{{ icon("share", "size-4") }}{{ _("trials.links.open") }}</a>{% endif %}
+{% if can_create %}<a href="/trials/new" class="btn btn-primary" data-trial-add>{{ icon("plus", "size-4") }}{{ _("trials.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% set back = path_qs %}
+<form method="get" action="/trials" class="card mb-4 flex flex-wrap items-end gap-3 p-4" role="search" data-trial-filter>
+  <div>
+    <label class="label" for="f-from">{{ _("common.date_from") }}</label>
+    <input class="input" id="f-from" name="from" type="date" value="{{ f.date_from.isoformat() }}">
+  </div>
+  <div>
+    <label class="label" for="f-to">{{ _("common.date_to") }}</label>
+    <input class="input" id="f-to" name="to" type="date" value="{{ f.date_to.isoformat() }}">
+  </div>
+  {% if clubs|length > 1 %}
+  <div>
+    <label class="label" for="f-club">{{ _("trials.field.member_club") }}</label>
+    <select class="input" id="f-club" name="member_club">
+      <option value="">{{ _("common.all") }}</option>
+      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == f.member_club_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div>
+    <label class="label" for="f-status">{{ _("trials.field.status") }}</label>
+    <select class="input" id="f-status" name="status">
+      <option value="">{{ _("common.all") }}</option>
+      {% for s in statuses %}<option value="{{ s }}"{% if s == f.status %} selected{% endif %}>{{ _("trials.status." ~ s) }}</option>{% endfor %}
+    </select>
+  </div>
+  <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
+  <a class="btn btn-ghost" href="/trials">{{ _("common.reset") }}</a>
+</form>
+
+<section class="card mb-4 p-5" aria-labelledby="trial-stats-h" data-trial-stats>
+  <h2 id="trial-stats-h" class="card-title mb-3">{{ icon("chart", "size-5") }}{{ _("trials.stats.title", date_from=fmt_date(f.date_from), date_to=fmt_date(f.date_to)) }}</h2>
+  <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+    <div class="stat"><dt class="stat-label">{{ _("trials.stats.requests") }}</dt><dd class="stat-value" data-stat="requests">{{ stats.requests }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("trials.stats.newcomers") }}</dt><dd class="stat-value" data-stat="newcomers">{{ stats.newcomers }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("trials.stats.held") }}</dt><dd class="stat-value" data-stat="held">{{ stats.held }}</dd></div>
+    <div class="stat"><dt class="stat-label">{{ _("trials.stats.no_shows") }}</dt><dd class="stat-value" data-stat="no_shows">{{ stats.no_shows }}</dd></div>
+  </dl>
+  {% if stats.conversion_known %}
+  <p class="mt-4 text-sm" data-stat="conversion">{{ _("trials.stats.conversion", n=stats.converted, m=stats.newcomers, rate=("{:g}".format(stats.rate))|replace(".", ",")) }}</p>
+  {% if stats.median_days is not none %}
+  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400" data-stat="median">{{ _("trials.stats.median", days=("{:g}".format(stats.median_days))|replace(".", ",")) }}</p>
+  {% endif %}
+  {% else %}
+  <p class="mt-4 text-sm text-ink-500 dark:text-ink-400" data-stat="conversion-off">{{ _("trials.stats.no_membership") }}</p>
+  {% endif %}
+</section>
+
+{% if rows %}
+<section class="card p-5" aria-labelledby="trial-list-h">
+  <h2 id="trial-list-h" class="sr-only">{{ _("nav.trials") }}</h2>
+  <ul class="divide-y divide-black/5 dark:divide-white/10" data-trial-list>
+    {% for r in rows %}{% include "trials/_row.html" %}{% endfor %}
+  </ul>
+</section>
+{% else %}
+<div class="card empty-state" data-trials-empty>
+  {{ icon("user-plus") }}
+  <p class="font-medium">{{ _("trials.empty") }}</p>
+  <p class="text-sm">{{ _("trials.empty_hint") }}</p>
+</div>
+{% endif %}
+{% endblock %}

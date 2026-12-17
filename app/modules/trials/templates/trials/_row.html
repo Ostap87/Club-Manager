@@ -1,0 +1,43 @@
+{# One trial of the list. Needs: r (TrialRow), manual, tones, can_update, can_contacts, is_admin, back. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "athletes/_status.html" import status_badge %}
+{% set t = r.trial %}
+<li class="flex flex-wrap items-start gap-x-4 gap-y-2 py-3" data-trial-row="{{ t.id }}" data-trial-status="{{ t.status }}">
+  <div class="min-w-0 flex-1 basis-60">
+    <p class="flex flex-wrap items-center gap-2 font-medium">
+      {% if r.athlete_visible %}<a class="text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ r.athlete.id }}" data-trial-athlete>{{ r.athlete.last_name }} {{ r.athlete.first_name }}</a>
+      {% else %}<span data-trial-athlete>{{ r.athlete.last_name }} {{ r.athlete.first_name }}</span>{% endif %}
+      {% if r.newcomer %}<span class="badge badge-success" title="{{ _('trials.newcomer_hint') }}" data-trial-newcomer>{{ _("trials.newcomer") }}</span>{% endif %}
+      {% if t.possible_duplicate %}<span class="badge badge-warning" title="{{ _('trials.duplicate_hint') }}" data-trial-duplicate>{{ icon("alert", "size-3.5") }}{{ _("trials.duplicate") }}</span>{% endif %}
+    </p>
+    <p class="mt-0.5 text-sm text-ink-500 dark:text-ink-400">
+      {% if t.trial_date %}<span class="tabular-nums">{{ fmt_date(t.trial_date) }}{% if t.trial_time %} {{ t.trial_time }}{% endif %}</span> · {% endif %}
+      {% if r.group_name %}{{ r.group_name }} · {% endif %}
+      {% if r.member_club_name %}{{ r.member_club_name }} · {% endif %}
+      {{ _("trials.source." ~ t.source) }} · {{ _("trials.first_contact_short", date=fmt_date(t.first_contact_on)) }}
+      {% if t.price %} · {{ _("trials.price_value", price=t.price|int, currency=t.currency) }}{% else %} · {{ _("trials.free") }}{% endif %}
+    </p>
+    {% if t.note %}<p class="mt-1 text-sm whitespace-pre-line">{{ t.note }}</p>{% endif %}
+    {% if t.possible_duplicate and t.request_data and can_contacts %}
+    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-trial-request-data>{{ _("trials.request_data") }}
+      {{ t.request_data.get("last_name", "") }} {{ t.request_data.get("first_name", "") }}{% if t.request_data.get("birth_date") %}, {{ t.request_data.get("birth_date") }}{% endif %}{% if t.request_data.get("phone") %}, {{ t.request_data.get("phone") }}{% endif %}{% if t.request_data.get("email") %}, {{ t.request_data.get("email") }}{% endif %}{% if t.request_data.get("emergency_name") %}; {{ _("trials.field.parent_name") }}: {{ t.request_data.get("emergency_name") }} {{ t.request_data.get("emergency_phone") or "" }}{% endif %}
+    </p>
+    {% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    {{ status_badge(tones.get(t.status, "muted"), _("trials.status." ~ t.status)) }}
+    {% if can_update %}
+    <form method="post" action="/trials/{{ t.id }}/status" hx-post="/trials/{{ t.id }}/status" hx-target="closest [data-trial-row]" hx-swap="outerHTML" class="flex items-center gap-1" data-trial-quick>
+      {{ csrf() }}
+      <input type="hidden" name="back" value="{{ back }}">
+      <label class="sr-only" for="st-{{ t.id }}">{{ _("trials.change_status") }}</label>
+      <select class="input py-1 text-sm" id="st-{{ t.id }}" name="status">
+        {% for s in manual %}<option value="{{ s }}"{% if s == t.status %} selected{% endif %}>{{ _("trials.status." ~ s) }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-secondary btn-sm" type="submit">{{ _("trials.change") }}</button>
+    </form>
+    <a class="btn btn-ghost btn-sm" href="/trials/{{ t.id }}" aria-label="{{ _('common.edit') }}" title="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
+    {% endif %}
+  </div>
+</li>

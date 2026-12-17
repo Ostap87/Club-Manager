@@ -1,0 +1,30 @@
+{# The fields of a trial itself, shared by the new and the edit forms. Needs: v, errors, groups, note_max. #}
+{% from "core/partials/_form.html" import field_error with context %}
+{% from "groups/_macros.html" import times with context %}
+<div class="grid gap-4 sm:grid-cols-2">
+  {% if groups %}
+  <div class="sm:col-span-2">
+    <label class="label" for="f-group_id">{{ _("trials.field.group") }}</label>
+    <select class="input{% if errors.group_id %} input-invalid{% endif %}" id="f-group_id" name="group_id"{% if errors.group_id %} aria-invalid="true" aria-describedby="group_id-error"{% endif %}>
+      <option value="">{{ _("trials.group.none") }}</option>
+      {% for c in groups %}<option value="{{ c.group.id }}"{% if v.get("group_id") == c.group.id %} selected{% endif %}>{{ c.group.name }}{% if c.times %} ({{ times(c.times)|striptags }}){% endif %}</option>{% endfor %}
+    </select>
+    {{ field_error(errors, "group_id") }}
+  </div>
+  {% endif %}
+  <div>
+    <label class="label" for="f-trial_date">{{ _("trials.field.trial_date") }}</label>
+    <input class="input{% if errors.trial_date %} input-invalid{% endif %}" id="f-trial_date" name="trial_date" type="date" value="{{ v.get('trial_date') or '' }}"{% if errors.trial_date %} aria-invalid="true" aria-describedby="trial_date-error"{% endif %}>
+    {{ field_error(errors, "trial_date") }}
+  </div>
+  <div>
+    <label class="label" for="f-trial_time">{{ _("trials.field.trial_time") }}</label>
+    <input class="input w-32 tabular-nums{% if errors.trial_time %} input-invalid{% endif %}" id="f-trial_time" name="trial_time" type="time" value="{{ v.get('trial_time') or '' }}"{% if errors.trial_time %} aria-invalid="true" aria-describedby="trial_time-error"{% endif %}>
+    {{ field_error(errors, "trial_time") }}
+  </div>
+</div>
+<div>
+  <label class="label" for="f-note">{{ _("trials.field.note") }}</label>
+  <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="{{ note_max }}"{% if errors.note %} aria-invalid="true" aria-describedby="note-error"{% endif %}>{{ v.get('note') or '' }}</textarea>
+  {{ field_error(errors, "note") }}
+</div>

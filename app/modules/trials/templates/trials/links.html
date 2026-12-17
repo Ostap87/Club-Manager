@@ -1,0 +1,48 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
+{% block title %}{{ _("trials.links.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/trials">{{ icon("chevron-left", "size-4") }}{{ _("nav.trials") }}</a>{% endblock %}
+{% block heading %}{{ _("trials.links.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trials.links.lead") }}</p>{% endblock %}
+{% block content %}
+<section class="card max-w-4xl p-5" aria-labelledby="links-h">
+  <h2 id="links-h" class="sr-only">{{ _("trials.links.title") }}</h2>
+  <ul class="divide-y divide-black/5 dark:divide-white/10" data-trial-link-list>
+    {% for row in rows %}
+    {% set club_id = row.member_club.id if row.member_club else "" %}
+    <li class="grid gap-2 py-4" data-trial-link-row="{{ club_id }}">
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="font-medium">{{ row.member_club.name if row.member_club else _("trials.links.whole_club") }}</p>
+        {% if row.link %}<span class="badge badge-success">{{ _("trials.links.on") }}</span>{% else %}<span class="badge badge-muted">{{ _("trials.links.off") }}</span>{% endif %}
+      </div>
+      {% if row.link %}
+      <p class="flex min-w-0 items-center gap-2 text-sm">
+        <a class="min-w-0 break-all font-mono text-accent-700 hover:underline dark:text-accent-400" href="{{ urls[row.link.id] }}" target="_blank" rel="noopener noreferrer" data-trial-link-url>{{ urls[row.link.id] }}</a>
+        {{ copy_btn(urls[row.link.id], _("trials.links.address")) }}
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <form method="post" action="/trials/links" data-confirm="{{ _('trials.links.replace_confirm') }}" data-confirm-title="{{ _('trials.links.replace_title') }}" data-confirm-label="{{ _('trials.links.replace') }}">
+          {{ csrf() }}
+          <input type="hidden" name="member_club_id" value="{{ club_id }}">
+          <input type="hidden" name="replace" value="1">
+          <button class="btn btn-secondary btn-sm" type="submit" data-trial-link-replace>{{ icon("refresh", "size-4") }}{{ _("trials.links.replace") }}</button>
+        </form>
+        <form method="post" action="/trials/links/{{ row.link.id }}/off" data-confirm="{{ _('trials.links.off_confirm') }}" data-confirm-title="{{ _('trials.links.off_title') }}" data-confirm-label="{{ _('trials.links.switch_off') }}">
+          {{ csrf() }}
+          <button class="btn btn-ghost btn-sm" type="submit" data-trial-link-off>{{ icon("x", "size-4") }}{{ _("trials.links.switch_off") }}</button>
+        </form>
+      </div>
+      {% else %}
+      <form method="post" action="/trials/links">
+        {{ csrf() }}
+        <input type="hidden" name="member_club_id" value="{{ club_id }}">
+        <button class="btn btn-primary btn-sm" type="submit" data-trial-link-on>{{ icon("share", "size-4") }}{{ _("trials.links.switch_on") }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

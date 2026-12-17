@@ -1,0 +1,69 @@
+{% extends "core/auth_shell.html" %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
+{% from "groups/_macros.html" import times with context %}
+{% block title %}{{ _("trials.public.title") }} · {{ info.club_name }}{% endblock %}
+{% block heading %}{{ _("trials.public.title") }}{% endblock %}
+{% block subheading %}
+<p class="mt-2 text-sm text-ink-500 dark:text-ink-400" data-trial-public-club>{{ info.club_name }}{% if info.member_club_name %} · {{ info.member_club_name }}{% endif %}</p>
+{% endblock %}
+{% block content %}
+<form method="post" action="/trial/{{ token }}" class="card animate-rise grid gap-4 p-7" novalidate data-trial-public-form>
+  {{ csrf() }}
+  {{ error_summary(errors, {
+    "first_name": _("trials.field.first_name"),
+    "last_name": _("trials.field.last_name"),
+    "birth_date": _("trials.field.birth_date"),
+    "phone": _("trials.field.phone"),
+    "email": _("trials.field.email"),
+    "parent_name": _("trials.field.parent_name"),
+    "parent_phone": _("trials.field.parent_phone"),
+    "group_id": _("trials.field.group"),
+    "preferred_date": _("trials.field.preferred_date"),
+    "comment": _("trials.field.comment"),
+    "consent": _("trials.field.consent"),
+  }) }}
+  <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("trials.public.lead") }}</p>
+  <div class="grid gap-4 sm:grid-cols-2">
+    {{ input("first_name", _("trials.field.first_name"), v.get("first_name"), errors=errors, required=True, autocomplete="given-name", maxlength=limits.name) }}
+    {{ input("last_name", _("trials.field.last_name"), v.get("last_name"), errors=errors, required=True, autocomplete="family-name", maxlength=limits.name) }}
+    {{ input("birth_date", _("trials.field.birth_date"), v.get("birth_date"), type="date", errors=errors, required=True, autocomplete="bday") }}
+    {{ input("phone", _("trials.field.phone"), v.get("phone"), type="tel", errors=errors, required=True, autocomplete="tel", maxlength=32) }}
+    <div class="sm:col-span-2">{{ input("email", _("trials.field.email"), v.get("email"), type="email", errors=errors, autocomplete="email", maxlength=limits.email) }}</div>
+  </div>
+  <fieldset class="grid gap-4 rounded-lg bg-black/[0.035] p-4 sm:grid-cols-2 dark:bg-white/[0.05]" data-trial-public-parent>
+    <legend class="sr-only">{{ _("trials.public.parent") }}</legend>
+    <p class="text-sm sm:col-span-2">{{ _("trials.public.parent_hint") }}</p>
+    {{ input("parent_name", _("trials.field.parent_name"), v.get("parent_name"), errors=errors, autocomplete="off", maxlength=limits.parent) }}
+    {{ input("parent_phone", _("trials.field.parent_phone"), v.get("parent_phone"), type="tel", errors=errors, autocomplete="off", maxlength=32) }}
+  </fieldset>
+  {% if info.groups %}
+  <div>
+    <label class="label" for="f-group_id">{{ _("trials.field.group_public") }}</label>
+    <select class="input{% if errors.group_id %} input-invalid{% endif %}" id="f-group_id" name="group_id"{% if errors.group_id %} aria-invalid="true" aria-describedby="group_id-error"{% endif %}>
+      <option value="">{{ _("trials.group.any") }}</option>
+      {% for c in info.groups %}<option value="{{ c.group.id }}"{% if v.get("group_id") == c.group.id %} selected{% endif %}>{{ c.group.name }}{% if c.times %} ({{ times(c.times)|striptags }}){% endif %}</option>{% endfor %}
+    </select>
+    {{ field_error(errors, "group_id") }}
+  </div>
+  {% endif %}
+  {{ input("preferred_date", _("trials.field.preferred_date"), v.get("preferred_date"), type="date", errors=errors) }}
+  <div>
+    <label class="label" for="f-comment">{{ _("trials.field.comment") }}</label>
+    <textarea class="input{% if errors.comment %} input-invalid{% endif %}" id="f-comment" name="comment" rows="3" maxlength="{{ limits.comment }}"{% if errors.comment %} aria-invalid="true" aria-describedby="comment-error"{% endif %}>{{ v.get("comment") or "" }}</textarea>
+    {{ field_error(errors, "comment") }}
+  </div>
+  {# Hidden from people (and from screen readers); a robot fills it in. #}
+  <div class="sr-only" aria-hidden="true">
+    <label for="f-{{ honeypot }}">{{ _("trials.public.honeypot") }}</label>
+    <input id="f-{{ honeypot }}" name="{{ honeypot }}" type="text" tabindex="-1" autocomplete="off" value="">
+  </div>
+  <div>
+    <label class="flex items-start gap-2 text-sm" for="f-consent">
+      <input class="checkbox mt-0.5" id="f-consent" name="consent" type="checkbox" required{% if errors.consent %} aria-invalid="true" aria-describedby="consent-error"{% endif %}>
+      <span>{{ _("trials.field.consent_text") }}{% if info.privacy_url %} <a class="text-accent-700 hover:underline dark:text-accent-400" href="{{ info.privacy_url }}" target="_blank" rel="noopener noreferrer" data-trial-privacy>{{ _("trials.public.privacy") }}</a>{% endif %}</span>
+    </label>
+    {{ field_error(errors, "consent") }}
+  </div>
+  <button type="submit" class="btn btn-primary w-full" data-trial-public-send>{{ _("trials.public.send") }}</button>
+</form>
+{% endblock %}

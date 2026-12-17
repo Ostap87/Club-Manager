@@ -1,0 +1,69 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
+{% block title %}{{ _("trials.new") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/trials">{{ icon("chevron-left", "size-4") }}{{ _("nav.trials") }}</a>{% endblock %}
+{% block heading %}{{ _("trials.new") }}{% endblock %}
+{% block content %}
+<form method="post" action="/trials/new" class="card grid max-w-3xl gap-4 p-6" novalidate x-data="{ mode: '{{ 'new' if mode == 'new' else 'existing' }}' }" data-trial-form>
+  {{ csrf() }}
+  {{ error_summary(errors, {
+    "athlete_id": _("trials.field.athlete"),
+    "first_name": _("trials.field.first_name"),
+    "last_name": _("trials.field.last_name"),
+    "birth_date": _("trials.field.birth_date"),
+    "phone": _("trials.field.phone"),
+    "email": _("trials.field.email"),
+    "parent_name": _("trials.field.parent_name"),
+    "parent_phone": _("trials.field.parent_phone"),
+    "group_id": _("trials.field.group"),
+    "trial_date": _("trials.field.trial_date"),
+    "trial_time": _("trials.field.trial_time"),
+    "first_contact_on": _("trials.field.first_contact"),
+    "note": _("trials.field.note"),
+  }) }}
+  <fieldset class="grid gap-2">
+    <legend class="label">{{ _("trials.who") }}</legend>
+    <div class="flex flex-wrap gap-4">
+      <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="existing" x-model="mode"{% if mode != "new" %} checked{% endif %}>{{ _("trials.who.existing") }}</label>
+      <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="new" x-model="mode"{% if mode == "new" %} checked{% endif %}>{{ _("trials.who.new") }}</label>
+    </div>
+  </fieldset>
+
+  <div x-show="mode === 'existing'" x-cloak data-trial-existing>
+    <label class="label" for="f-athlete_id">{{ _("trials.field.athlete") }}</label>
+    <select class="input{% if errors.athlete_id %} input-invalid{% endif %}" id="f-athlete_id" name="athlete_id"{% if errors.athlete_id %} aria-invalid="true" aria-describedby="athlete_id-error"{% endif %}>
+      <option value="">{{ _("trials.athlete.choose") }}</option>
+      {% for a in athletes %}<option value="{{ a.id }}"{% if v.get("athlete_id") == a.id %} selected{% endif %}>{{ a.last_name }} {{ a.first_name }}{% if a.birth_date %} · {{ a.birth_date.year }}{% endif %}</option>{% endfor %}
+    </select>
+    {{ field_error(errors, "athlete_id") }}
+  </div>
+
+  <div class="grid gap-4 sm:grid-cols-2" x-show="mode === 'new'" x-cloak data-trial-person>
+    {{ input("last_name", _("trials.field.last_name"), v.get("last_name"), errors=errors, required=True, autocomplete="off", maxlength=100) }}
+    {{ input("first_name", _("trials.field.first_name"), v.get("first_name"), errors=errors, required=True, autocomplete="off", maxlength=100) }}
+    {{ input("birth_date", _("trials.field.birth_date"), v.get("birth_date"), type="date", errors=errors, required=True) }}
+    {{ input("phone", _("trials.field.phone"), v.get("phone"), type="tel", errors=errors, autocomplete="off", maxlength=32) }}
+    {{ input("email", _("trials.field.email"), v.get("email"), type="email", errors=errors, autocomplete="off", maxlength=254) }}
+    {% if clubs|length > 1 %}
+    <div>
+      <label class="label" for="f-member_club_id">{{ _("trials.field.member_club") }}</label>
+      <select class="input" id="f-member_club_id" name="member_club_id">
+        <option value="">{{ _("trials.member_club.by_group") }}</option>
+        {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% elif clubs %}<input type="hidden" name="member_club_id" value="{{ clubs[0].id }}">{% endif %}
+    {{ input("parent_name", _("trials.field.parent_name"), v.get("parent_name"), errors=errors, autocomplete="off", hint=_("trials.field.parent_hint"), maxlength=200) }}
+    {{ input("parent_phone", _("trials.field.parent_phone"), v.get("parent_phone"), type="tel", errors=errors, autocomplete="off", maxlength=32) }}
+  </div>
+
+  {% include "trials/_fields.html" %}
+  {{ input("first_contact_on", _("trials.field.first_contact"), v.get("first_contact_on"), type="date", errors=errors, hint=_("trials.field.first_contact_hint")) }}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("trials.price_note", price=option("trials.price"), currency=settings.currency) if option("trials.price") else _("trials.price_free_note") }}</p>
+  <div class="flex flex-wrap gap-2">
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="/trials">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}
