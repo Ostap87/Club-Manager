@@ -45,7 +45,7 @@
       <span class="chip chip-emerald tabular-nums">{{ money(p.price, p.currency) }}</span>
     </div>
     {{ plan_fields(p, "p-" ~ p.id) }}
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4 dark:border-white/8">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tint pt-4">
       <label class="flex items-center gap-2 text-sm">
         <span class="switch"><input type="checkbox" class="peer sr-only" name="is_active" value="true"{% if p.is_active %} checked{% endif %}><span class="switch-track"></span></span>
         {{ _("membership.plans.active") }}

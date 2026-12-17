@@ -12,7 +12,7 @@
 {% if ctx.tg_convs %}
 <ul class="space-y-1" data-tg-widget>
   {% for c in ctx.tg_convs %}
-  <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5" href="/telegram?c={{ c.id }}">
+  <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-tint/70" href="/telegram?c={{ c.id }}">
     <span class="dot dot-amber"></span>
     <span class="min-w-0 flex-1 truncate">{{ ctx.tg_labels.get(c.id) or c.name }}</span>
     <span class="badge badge-accent tabular-nums">{{ c.unread }}</span>

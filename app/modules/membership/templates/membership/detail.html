@@ -27,17 +27,17 @@
       <p class="mt-3 flex items-center gap-1.5 text-sm" data-frozen-now>{{ icon("clock", "size-4") }}{% if fz.current.freeze.end_date %}{{ _("membership.freeze.now_until", date=fmt_date(fz.current.freeze.end_date)) }}{% else %}{{ _("membership.freeze.now_open") }}{% endif %}</p>
       {% endif %}
       {% if usage %}
-      <div class="mt-4 border-t border-black/5 pt-4 dark:border-white/8" data-sessions-block>
+      <div class="mt-4 border-t border-tint pt-4" data-sessions-block>
         <span class="stat-label">{{ _("membership.field.sessions") }}</span>
         <div class="mt-1">{{ sessions_line(usage) }}</div>
         {% if usage.counted %}
-        <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/8" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-rose-500' if usage.left == 0 else ('bg-amber-500' if usage.low else 'bg-brand') }}" style="width: {{ (usage.used / usage.total * 100)|round(1) if usage.total else 0 }}%"></div></div>
+        <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-rose-500' if usage.left == 0 else ('bg-amber-500' if usage.low else 'bg-brand') }}" style="width: {{ (usage.used / usage.total * 100)|round(1) if usage.total else 0 }}%"></div></div>
         {% endif %}
         {% if used_trainings is not none %}
         <details class="mt-3" data-sessions-list>
           <summary class="cursor-pointer text-sm font-medium">{{ _("membership.sessions.used_list") }}</summary>
           {% if usage.before or used_trainings %}
-          <ul class="mt-2 divide-y divide-black/5 text-sm dark:divide-white/8">
+          <ul class="mt-2 divide-y divide-tint text-sm">
             {% if usage.before %}<li class="py-1.5 text-ink-500 dark:text-ink-400">{{ _("membership.sessions.before", n=usage.before) }}</li>{% endif %}
             {% for x in used_trainings %}
             <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">

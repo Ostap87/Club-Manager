@@ -4,7 +4,7 @@
   <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("competitions.widget.weight_days", days=ctx.days) }}</span>
 </div>
 {% if ctx.rows %}
-<ul class="divide-y divide-black/5 dark:divide-white/8" data-weight-widget>
+<ul class="divide-y divide-tint" data-weight-widget>
   {% for c in ctx.rows %}
   <li>
     <{% if ctx.links %}a href="/tournaments/{{ c.registration.tournament_id }}#weight"{% else %}div{% endif %} class="flex items-center gap-3 py-2{% if ctx.links %} hover:text-accent-700 dark:hover:text-accent-300{% endif %}">

@@ -4,7 +4,7 @@
   <div>{{ summary_stats(ctx.summary) }}</div>
   {% if ctx.years|length > 1 %}<div>{{ year_chart(ctx.years) }}</div>{% endif %}
 </div>
-<ul class="mt-4 divide-y divide-black/5 dark:divide-white/8">
+<ul class="mt-4 divide-y divide-tint">
   {% for r in ctx.results %}
   <li class="flex items-center gap-3 py-2">
     <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.event_date.isoformat() }}">{{ fmt_date(r.event_date) }}</time>

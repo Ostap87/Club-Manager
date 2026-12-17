@@ -29,7 +29,7 @@
   {% if quota %}
   <div class="mt-4" data-cloud-quota>
     <p class="text-sm tabular-nums">{% if quota.total %}{{ _("cloud.quota.usage", used=size(quota.used), total=size(quota.total), free=size(quota.free)) }}{% else %}{{ _("cloud.quota.unlimited", used=size(quota.used)) }}{% endif %}</p>
-    {% if quota.total %}<div class="mt-1 h-2.5 overflow-hidden rounded-full bg-black/8 dark:bg-white/10"><div class="h-full {% if quota.low %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ quota.used_percent }}%"></div></div>{% endif %}
+    {% if quota.total %}<div class="mt-1 h-2.5 overflow-hidden rounded-full bg-line-soft"><div class="h-full {% if quota.low %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ quota.used_percent }}%"></div></div>{% endif %}
     {% if quota.low %}<p class="mt-1 text-sm text-amber-700 dark:text-amber-300">{{ _("storage_monitor.cloud.low") if has_t("storage_monitor.cloud.low") else "" }}</p>{% endif %}
   </div>
   {% endif %}
@@ -89,7 +89,7 @@
   <div class="space-y-4 p-5">
     <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="mirror_deletions"{% if row.mirror_deletions %} checked{% endif %}><span>{{ _("cloud.mirror_deletions") }}<span class="field-hint block">{{ _("cloud.mirror_deletions_hint") }}</span></span></label>
     {% if is_superadmin %}
-    <fieldset class="rounded-2xl border border-black/8 p-4 dark:border-white/10" data-cloud-backups>
+    <fieldset class="rounded-2xl border border-line-soft p-4" data-cloud-backups>
       <legend class="px-1 text-sm font-semibold">{{ _("cloud.backups.title") }}</legend>
       <div class="flex flex-wrap items-end gap-4">
         <div><label class="label" for="bk-mode">{{ _("cloud.backups.mode") }}</label>
