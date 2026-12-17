@@ -100,9 +100,19 @@ def test_scanner_types_the_code_and_the_device_answers(
         expect(result).to_have_attribute("data-result", "already")
         expect(kiosk.locator("[data-scan-message]")).to_contain_text("Уже відмічено о")
 
-        # A card nobody has.
-        kiosk.keyboard.type("1" * 40)
-        kiosk.keyboard.press("Enter")
+        # A queue at the door: the next card (one nobody has) is read while the answer
+        # to the last one is still on its way. It waits its turn and is not dropped.
+        kiosk.evaluate(
+            """([first, second]) => {
+                const form = document.querySelector("[data-scan-form]");
+                const input = document.querySelector("[data-scan-input]");
+                input.value = first;
+                form.requestSubmit();
+                input.value = second;
+                form.requestSubmit();
+            }""",
+            [code, "1" * 40],
+        )
         expect(result).to_have_attribute("data-result", "unknown")
         expect(kiosk.locator("[data-scan-name]")).to_be_hidden()
     finally:

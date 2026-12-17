@@ -29,8 +29,11 @@
   var TONES = ["success", "info", "warning", "error"];
   var SHOW_MS = 7000; // how long an answer stays on the screen
   var SAME_CODE_MS = 5000; // the camera sees a card many times while it is held up
+  var QUEUE_MAX = 10; // codes read while the last one is still on its way
+  var NEXT_MS = 1500; // a queued answer waits this long, so the one before it is seen
   var hideTimer = null;
   var busy = false;
+  var queue = [];
 
   function setText(el, text) {
     el.textContent = text || "";
@@ -51,9 +54,17 @@
     hideTimer = setTimeout(function () { result.hidden = true; }, SHOW_MS);
   }
 
+  // A queue at the door scans fast: a code read while the one before it is still on its
+  // way waits its turn and is never dropped without a word. Only when the queue is full
+  // the person is asked to scan again.
   function send(code) {
     code = String(code || "").replace(/\s+/g, "");
-    if (!code || busy) return;
+    if (!code) return;
+    if (busy) {
+      if (queue.length < QUEUE_MAX) queue.push(code);
+      else show({ tone: "warning", message: root.dataset.scanRetry });
+      return;
+    }
     busy = true;
     fetch(root.dataset.scanUrl, {
       method: "POST",
@@ -72,9 +83,16 @@
         return { tone: "error", message: root.dataset.scanError };
       })
       .then(function (answer) {
-        busy = false;
         show(answer);
         focusInput();
+        if (!queue.length) {
+          busy = false;
+          return;
+        }
+        setTimeout(function () {
+          busy = false;
+          send(queue.shift());
+        }, NEXT_MS);
       });
   }
 

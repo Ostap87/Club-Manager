@@ -13,6 +13,9 @@
   "attendance.field.source": "Група",
   "attendance.field.note": "Нотатка",
   "attendance.field.marks": "Відмітки",
+  "attendance.field.athlete_id": "Спортсмен",
+  "attendance.field.result": "Результат",
+  "attendance.field.session_id": "Тренування",
 
   "attendance.status.present": "Присутній",
   "attendance.status.absent": "Відсутній",
@@ -176,5 +179,6 @@
   "attendance.scan.rate_limited": "Забагато спроб. Зачекайте хвилину.",
   "attendance.scan.notice": "Зверніться до тренера",
   "attendance.scan.failed": "Немає зв'язку із сервером. Спробуйте ще раз.",
+  "attendance.scan.retry": "Код не встигли прочитати. Відскануйте ще раз.",
   "attendance.scan.gone": "Цей пристрій вимкнено. Зверніться до адміністратора."
 }
