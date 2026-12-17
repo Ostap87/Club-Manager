@@ -29,6 +29,11 @@ Telegram was checked partly against a real bot (see check 4). Also on 2026-12-13
 Google Drive copy was tested against a real Google account
 ([cloud.md](cloud.md)).
 
+**State at v1.1.0 (2026-12-17):** the hardware checks 1–5 were not re-run for this
+release. Before tagging, an upgrade without Docker was checked on a copy: data made by
+`v1.0.0` (`db upgrade`, `create-admin`, `seed-demo`) was upgraded by `db upgrade` of the
+release tree, and sign-in and the athletes were intact.
+
 The compose file defaults to `:latest`, which the image workflow publishes for version
 tags (`v*`). To test `main` between releases set
 `SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`.

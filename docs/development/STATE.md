@@ -14,10 +14,10 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | stage 1: T2.8 (pictures), T2.3 (release 1.1.0, waits for the owner); stage 2: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
+| Task in progress | stage 1: T2.8 (pictures); stage 2: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
-| Last release | `v1.0.0` (13.12.2026); `main` is far ahead of it |
+| Last release | `v1.1.0` (17.12.2026); before it `v1.0.0` (13.12.2026) |
 | Branch protection | none on `main` (only the owner can switch it on); merges follow the process below |
 | CI | GitHub Actions `check` + `e2e` on every push and pull request; the queue is often hours long; the suite takes 16 to 18 minutes there (limit of the job: 45) |
 
@@ -52,7 +52,7 @@ the code named; each task re-checks its own part before it starts.
 |---|---|---|---|
 | 2.1 | Memberships for a number of trainings | done (#83) | Each membership has its own number of trainings and "used before"; what is used is counted from the attendance marks every time; state «Вичерпаний», over-limit visits shown, reminders "two left" / "used up" |
 | 2.2 | Freezing a membership | done (#86) | Freeze periods with dates extend the term, frozen days are not charged, history on the membership page, club switch `membership.freeze`, reminders by the end date with the frozen days |
-| 2.3 | Version and attendance | partial | The checkbox defect of 1.0.0 was fixed on `main` (`ace6445`, 14.12); no test names it; the version is still 1.0.0 (`pyproject.toml`) |
+| 2.3 | Version and attendance | done | The checkbox defect of 1.0.0 was fixed on `main` (`ace6445`, 14.12) with the e2e test `tests/e2e/test_attendance.py`; released as `v1.1.0` (17.12) |
 | 2.4 | Club time zone | done | #82 (club options, `core.timezone`, the club's clock) and #96 (T2.4b: every module takes "today" from the club's clock, enforced by `tests/unit/test_clock_rule.py`) |
 | 2.5 | Reminders of a deleted club | done (#79) | A deleted or switched-off member club is silent in rules, destinations and cabinets; queued deliveries are cancelled before sending. Kept limit: see the log |
 | 2.6 | Terms and README | done (#80) | One set of terms enforced by `tests/unit/test_terms.py`, glossary in `docs/manual.md`; README brought up to date. Manual pictures with old words: T2.8 |
@@ -173,7 +173,7 @@ verdict, next action.
 | T2.4b | Every module takes "today" from the club's clock; the tests no longer depend on the moment they run | done | #96, merged 16.12 | developer: all of `tests/api` and `tests/unit` green at five moments (`SCM_TEST_NOW`); CI green | reviewer: two rounds, accept | — |
 | T2.7 | All savepoints through `app.core.db.savepoint`; events and after-commit work wait for the outermost commit; the exchange import is committed row by row | done | #93, merged 16.12 | developer: 124 targeted after the last fix; CI green | reviewer: four rounds, accept | — |
 | T2.8 | Retake the pictures of the manual changed by stage 1 (13 with old words after T2.6; memberships; «Параметри клубу») | planned | | | | once, after T2.2 and T2.4b, before the release |
-| T2.3 | Attendance checkbox; release | partial | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | release 1.1.0 (version, CHANGELOG, tag) when the stage is merged |
+| T2.3 | Attendance checkbox; release | done | | the defect of 1.0.0 was fixed in `ace6445` (14.12) with the e2e regression test `tests/e2e/test_attendance.py`; `v1.0.0` predates it | — | released as `v1.1.0` on 17.12.2026 (owner's request); the hardware checks were not re-run |
 | T2.9 | Review follow-ups: reminders are caught up only after a calendar jump or a short outage around midnight, not after a paused day (`ReminderRule.scanned_at`); a savepoint per exchange field handler | done | #105, merged 16.12 as `1b8ad42` | targeted suites locally; CI green | reviewer: accept after three fixes and three nits, all done | — |
 
 ### Stage 2: UI/UX and navigation (3.x, 12.1–12.3, 16.x)
@@ -236,11 +236,12 @@ the stage starts.
 - 17.12.2026, night: merged the review follow-ups (#107), the top bar and user menu S2.A (#108) and the athlete pages foundation S2.AP0 (#110). S2.D (#111) is in its last fixes. S2.AP1, S2.AP2, S2.AP3 and S2.AD started in parallel in their own worktrees; S2.AL follows.
 - 17.12.2026, day: merged the discipline variants S2.AD (#113), the home page S2.D (#111), documents and consents S2.AP2 (#114), federations and sport level S2.AP3 (#115) and the athlete list S2.AL (#116). Every task had an independent review; each finding was fixed before the merge. S2.AP1 (profile structure) is rebasing onto them; S2.AE (manual) follows it.
 - 17.12.2026, evening: merged the leftovers cleanup (#118), the profile structure S2.AP1 (#119) and the athlete pages manual and docs S2.AE (#120). Each had an independent review with its findings fixed before the merge. The athlete pages programme is done; S2.T2, S2.C and C1 to C4 stay with the second AI.
+- 17.12.2026, late evening: at the owner's request the progress block «Досягнення» was renamed «Результати змагань» and release 1.1.0 was made (tag `v1.1.0`, image `ghcr.io/ostap87/club-manager:1.1.0`). Hardware checks not re-run; an upgrade from `v1.0.0` data was checked without Docker.
 - 16.12.2026, 22:40: merged S2.T1 (#101), S2.B (#102), S2.W (#103) and the review follow-ups
   T2.9 (#105). The C tasks of the second AI can start: the shell foundation is merged; its
   C3 is open as #104. Started in their own worktrees: S2.A (top bar, user menu,
   «Мої налаштування») and S2.D (home grid, hints); they own different files and none of
-  the second AI's. The release tag 1.1.0 waits for the owner.
+  the second AI's. The release tag 1.1.0 was made on 17.12 at the owner's request.
 - 16.12.2026, 20:30: S2.0 merged (#97). Started in parallel, each in its own worktree:
   S2.W (wording), S2.T1 with S2.STY0a (tokens), S2.B (search). S2.T2 and S2.C are with
   the second AI; its tasks C1 and C2 can start now, C3 and C4 could already.

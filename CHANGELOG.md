@@ -6,6 +6,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
 ### Added
 
 - Athlete list: a chip for each chosen filter with its own remove link, plus «Скинути все»; filters open as a sheet on phones; a membership filter for users with that right.
@@ -480,6 +482,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Athlete progress history: the competition block is called «Результати змагань» instead of «Досягнення», so it is no longer confused with the achievements of the sport tab.
 - The manual chapters on athletes, the athlete profile, reference lists, grading and competitions describe the new list and profile, with new pictures.
 - For developers: architecture, adding-a-module and interface docs cover profile block fields and summaries, the list filter flag, pending counts, status badges and filter chips.
 - The athlete profile is a header card plus tabs of collapsible blocks; each block shows a short summary and badges and remembers whether it is open on this device.
