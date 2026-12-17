@@ -876,7 +876,8 @@ deleted, the limit is raised, the group trains again) the first of the queue bec
 member the same day, as many athletes as there are free places, in the transaction of
 the change that freed the place (when an athlete leaves the club or is deleted: right
 after it, by the athletes' event; a place freed without that reaction goes to the queue at the next
-adding to the group or to its queue, never past the queue); the audit log has it as
+adding to the group or to its queue, never past the queue, and stays even when that
+adding is refused); the audit log has it as
 `waitlist_promoted`. The limit is not taken off while somebody waits (the order of the
 queue would be lost); a group that does not train ("Група тренується" off) takes nobody
 into its queue and moves nobody in until it trains again. An athlete who left
