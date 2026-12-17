@@ -162,6 +162,21 @@ def test_pages_render(admin_client: TestClient) -> None:
     assert "Kyiv Open" in admin_client.get("/").text
 
 
+def test_results_empty_states_and_place_in_words(admin_client: TestClient) -> None:
+    page = admin_client.get("/results").text
+    assert 'data-empty="none"' in page and 'href="/tournaments"' in page
+    a = admin_client.post("/api/v1/athletes", json=ADULT).json()
+    admin_client.post(
+        f"/api/v1/athletes/{a['id']}/results",
+        json={"event_name": "Cup", "event_date": PAST, "place": 0},
+    )
+    page = admin_client.get("/results").text
+    # The table scrolls in a named, focusable box; "Участь" is read, not only the dot.
+    assert 'role="region"' in page and 'class="sr-only">Участь</span>' in page
+    page = admin_client.get("/results?place=1").text
+    assert 'data-empty="filtered"' in page and "Скинути фільтри" in page
+
+
 def test_web_bulk_register_and_status(admin_client: TestClient) -> None:
     a = admin_client.post("/api/v1/athletes", json=ADULT).json()
     t = _tournament(admin_client)

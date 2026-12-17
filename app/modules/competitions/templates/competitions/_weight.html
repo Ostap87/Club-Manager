@@ -19,44 +19,45 @@
     </div>
   </div>
   <p class="field-hint mb-3 mt-0">{{ _("competitions.weight.hint", days=weight.stale_days) }}</p>
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-      <thead class="text-left text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">
+  <div class="table-scroll -mx-5" tabindex="0" role="region" aria-labelledby="weight-h">
+    <table class="table table-compact">
+      <thead>
         <tr>
-          <th scope="col" class="py-2 pr-3 font-medium">{{ _("competitions.athlete") }}</th>
-          <th scope="col" class="py-2 pr-3 font-medium">{{ _("competitions.field.weight_class") }}</th>
-          <th scope="col" class="py-2 pr-3 font-medium">{{ _("competitions.weight.col_weight") }}</th>
-          <th scope="col" class="py-2 pr-3 font-medium">{{ _("competitions.weight.col_state") }}</th>
-          {% if weight.decision != "deny" %}<th scope="col" class="py-2 font-medium print:hidden">{{ _("competitions.weight.weigh") }}</th>{% endif %}
+          <th scope="col" class="pl-5">{{ _("competitions.athlete") }}</th>
+          <th scope="col">{{ _("competitions.field.weight_class") }}</th>
+          <th scope="col">{{ _("competitions.weight.col_weight") }}</th>
+          <th scope="col">{{ _("competitions.weight.col_state") }}</th>
+          {% if weight.decision != "deny" %}<th scope="col" class="pr-5 print:hidden">{{ _("competitions.weight.weigh") }}</th>{% endif %}
         </tr>
       </thead>
-      <tbody class="divide-y divide-tint">
+      <tbody>
         {% for c in weight.rows %}
         <tr data-weight-state="{{ c.state }}">
-          <td class="py-2 pr-3"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ c.athlete.id }}?tab=sport#weight">{{ c.athlete.full_name }}</a></td>
-          <td class="py-2 pr-3">
-            {% if c.registration.weight_class %}{{ c.registration.weight_class }}{% else %}<span class="text-ink-400">—</span>{% endif %}
+          <td class="pl-5"><a class="font-medium hover:text-link" href="/athletes/{{ c.athlete.id }}?tab=sport#weight">{{ c.athlete.full_name }}</a></td>
+          <td>
+            {% if c.registration.weight_class %}{{ c.registration.weight_class }}{% else %}<span class="text-fg-faint">—</span>{% endif %}
             {% if c.limit %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ limit_text(c.limit) }}</span>{% endif %}
           </td>
-          <td class="py-2 pr-3 tabular-nums">
+          <td class="tabular-nums">
             {% if c.weight_kg is not none %}
             {{ _("competitions.weight.kg", kg=kg(c.weight_kg)) }}
             <span class="block text-xs {{ 'text-amber-700 dark:text-amber-400' if c.stale else 'text-ink-500 dark:text-ink-400' }}"{% if c.stale %} title="{{ _('competitions.weight.stale') }}"{% endif %}>{% if c.measured_on %}{{ fmt_date(c.measured_on) }}{% else %}{{ _("competitions.weight.stale") }}{% endif %}</span>
-            {% else %}<span class="text-ink-400">—</span>{% endif %}
+            {% if c.stale and c.measured_on %}<span class="badge badge-warning mt-0.5" data-weight-stale>{{ _("competitions.weight.stale_badge") }}</span>{% endif %}
+            {% else %}<span class="text-fg-faint">—</span>{% endif %}
           </td>
-          <td class="py-2 pr-3">
+          <td>
             <span class="badge {{ weight.tones[c.state] }}">{{ _("competitions.weight.state." ~ c.state) }}</span>
             {% if c.over %}<span class="ml-1 whitespace-nowrap font-semibold tabular-nums text-rose-600 dark:text-rose-400">{{ _("competitions.weight.diff_over", kg=kg(c.diff)) }}</span>
             {% elif c.state == "under" and c.diff %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_under", kg=kg(c.diff)) }}</span>
             {% elif c.state == "ok" and c.diff is not none %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_room", kg=kg(c.diff)) }}</span>{% endif %}
           </td>
           {% if weight.decision != "deny" %}
-          <td class="py-2 print:hidden">
+          <td class="pr-5 print:hidden">
             <form method="post" action="/tournaments/{{ t.id }}/weigh" class="flex items-center gap-1.5">
               {{ csrf() }}
               <input type="hidden" name="athlete_id" value="{{ c.athlete.id }}">
               <label class="sr-only" for="wk-{{ c.registration.id }}">{{ _("competitions.weight.weigh_label", name=c.athlete.full_name) }}</label>
-              <input class="input h-8 w-20 py-0 text-sm tabular-nums" id="wk-{{ c.registration.id }}" name="weight_kg" inputmode="decimal" autocomplete="off" required placeholder="{{ _('competitions.weight.unit') }}">
+              <input class="input input-sm w-20 text-sm tabular-nums" id="wk-{{ c.registration.id }}" name="weight_kg" inputmode="decimal" autocomplete="off" required placeholder="{{ _('competitions.weight.unit') }}">
               <button class="btn btn-secondary btn-sm" type="submit" title="{{ _('competitions.weight.weigh') }}" aria-label="{{ _('competitions.weight.weigh') }}">{{ icon("check", "size-4") }}</button>
             </form>
           </td>

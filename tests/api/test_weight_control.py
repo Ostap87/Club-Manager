@@ -204,10 +204,14 @@ def test_old_weighing_withdrawn_entry_and_started_tournament(admin_client: TestC
     assert r.status_code == 200, r.text
     rows = _control(admin_client, t)
     assert [(r["athlete_id"], r["state"], r["stale"]) for r in rows] == [(old, "ok", True)]
-    assert "Зважити: 1" in admin_client.get(f"/tournaments/{t}").text
+    page = admin_client.get(f"/tournaments/{t}").text
+    assert "Зважити: 1" in page
+    # The old date says so in words, not only in amber.
+    assert '<span class="badge badge-warning mt-0.5" data-weight-stale>давно</span>' in page
     # A fresh weigh-in is not stale; the limit holds on the day of the tournament too.
     _weigh(admin_client, old, "75.5")
     assert _control(admin_client, t)[0]["stale"] is False
+    assert "data-weight-stale" not in admin_client.get(f"/tournaments/{t}").text
     today = _tournament(admin_client, TODAY.isoformat(), "Today Cup")
     _enter(admin_client, old, today, "-76")
     assert "data-weight-control" in admin_client.get(f"/tournaments/{today}").text

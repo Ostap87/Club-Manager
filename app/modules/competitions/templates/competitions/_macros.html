@@ -2,8 +2,10 @@
    federations, levels, statuses, places, ranks) to be passed in `c`. #}
 {% from "core/partials/_icons.html" import icon %}
 
-{% macro medal(place) -%}
-<span class="medal medal-{{ place }}" title="{{ _('competitions.place.' ~ place) }}">{% if place %}{{ place }}{% else %}·{% endif %}</span>
+{# ``label``: the place in words for a screen reader, where the medal stands alone in a cell. #}
+{% macro medal(place, label=false) -%}
+{% if label %}<span class="medal medal-{{ place }}" title="{{ _('competitions.place.' ~ place) }}" aria-hidden="true">{% if place %}{{ place }}{% else %}·{% endif %}</span><span class="sr-only">{{ _('competitions.place.' ~ place) }}</span>
+{%- else %}<span class="medal medal-{{ place }}" title="{{ _('competitions.place.' ~ place) }}">{% if place %}{{ place }}{% else %}·{% endif %}</span>{% endif %}
 {%- endmacro %}
 
 {% macro record(r) -%}
