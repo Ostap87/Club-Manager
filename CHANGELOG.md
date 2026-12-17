@@ -8,6 +8,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- «Греплінг Gi» and «Греплінг No-Gi» are variants of «Греплінг»; the disciplines page shows «Варіант дисципліни …».
 - New page «Мої налаштування» (`/account/settings`) with tabs: the theme, the «i» hints
   switch and the page-tour switch and reset; the password page shows «Відновлення пароля» as
   its own card.
@@ -472,6 +473,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- Migration athletes_0007 turns the old «Grappling (No-Gi)» into a variant, keeps club edits, adopts a club's own row with the same name instead of adding a duplicate, and can be downgraded.
+- Import and exchange still recognise «Grappling (No-Gi)» and «Pankration».
+- Built-in «Pankration» is renamed «Панкратіон».
 - Athlete profile: the tabs are «Огляд», «Тренування», «Здоров'я», «Спорт», «Змагання»,
   «Контакти», «Історія»; membership moved to «Тренування» (an old `?tab=payments` link opens
   it). Terms of the athlete pages added to the glossary.
