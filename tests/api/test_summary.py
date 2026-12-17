@@ -590,3 +590,85 @@ def test_options_are_listed_with_their_texts(admin_client: TestClient) -> None:
     assert who["value"] == "admins"
     for option in (send, who):
         assert not option["label"].startswith("summary.") and option["hint"], option
+
+
+# ---- reviewer's additions ---------------------------------------------------------------------
+
+
+def test_a_real_status_change_is_read_from_the_change_log(
+    monkeypatch: pytest.MonkeyPatch, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The change log row the athletes module itself writes (not one made by hand) is the
+    one the summary reads: entity ``athlete``, field ``status``."""
+    from app.core.audit import service as audit
+
+    w = _world(admin_client, db, seed)
+    # The change log is append-only: the change is written in the middle of February.
+    monkeypatch.setattr(audit, "utcnow", lambda: datetime(2026, 2, 14, 12, tzinfo=UTC))
+    r = admin_client.patch(f"/api/v1/athletes/{w['Бойко']}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    row = db.scalar(
+        select(AuditLog).where(
+            AuditLog.entity_type == "athlete",
+            AuditLog.entity_id == w["Бойко"],
+            AuditLog.action == "update",
+        )
+    )
+    assert row is not None and row.changes is not None
+    assert row.changes.get("status") == ["active", "left"]
+    a = _section(_summary(admin_client), "athletes")
+    assert a is not None
+    assert a["left"]["value"] == 1
+    assert a["active"] == {"value": 2, "previous": 3, "change": -1}
+
+
+def test_the_letter_of_the_1st_follows_the_club_time_zone(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _option(admin_client, "core.timezone", "Asia/Tokyo")  # UTC+9
+    options.reset_cache()
+    club_id = seed.club.id
+    # 07:30 of 1 March in Tokyo (still 28 February in Kyiv): not yet.
+    assert delivery.due_month(db, club_id, datetime(2026, 2, 28, 22, 30, tzinfo=UTC)) is None
+    # 08:30 of 1 March in Tokyo, while Kyiv is still on 28 February: February is due.
+    feb = delivery.due_month(db, club_id, datetime(2026, 2, 28, 23, 30, tzinfo=UTC))
+    assert feb == date(2026, 2, 1)
+    # 00:30 of 2 March in Tokyo (22:30 of 1 March in Kyiv): too late.
+    assert delivery.due_month(db, club_id, datetime(2026, 3, 1, 15, 30, tzinfo=UTC)) is None
+
+
+def test_send_now_on_the_page_is_refused_to_others(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _world(admin_client, db, seed)
+    _mail_on(admin_client)
+    _email(db, seed.admin, "boss@example.com")
+    assert set_level(admin_client, seed, "summary", "read") == 204
+    # A coach who may read the summary still may not send it (page form and API).
+    r = coach_client.post("/summary/send", data={"month": FEB}, follow_redirects=False)
+    assert r.status_code in (403, 404)
+    assert coach_client.post("/api/v1/summary/send", params={"month": FEB}).status_code == 403
+    add_user(db, seed.club, "parent2", COACH_PASSWORD, Role.ATHLETE)
+    with TestClient(app) as cabinet:
+        web_login(cabinet, "parent2", COACH_PASSWORD)
+        r = cabinet.post("/summary/send", data={"month": FEB}, follow_redirects=False)
+        assert r.status_code in (403, 404)
+    with TestClient(app) as guest:
+        r = guest.post("/summary/send", data={"month": FEB}, follow_redirects=False)
+        assert r.status_code in (303, 401, 403)
+    assert list(TEST_OUTBOX) == []
+    db.expire_all()
+    assert db.scalar(select(AuditLog.id).where(AuditLog.entity_type == delivery.ENTITY)) is None
+
+
+def test_coach_with_the_right_but_module_off_for_coaches_is_refused(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _world(admin_client, db, seed)
+    assert set_level(admin_client, seed, "summary", "read") == 204
+    assert coach_client.get("/api/v1/summary").status_code == 200
+    ModuleAccess(db, seed.club.id).set("summary", Role.COACH.value, False)
+    db.commit()
+    assert coach_client.get("/api/v1/summary").status_code in (403, 404)
+    assert coach_client.get("/summary").status_code in (403, 404)
