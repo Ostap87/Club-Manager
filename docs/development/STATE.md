@@ -164,6 +164,15 @@ this table.
 
 ## Added by the owner on 17.12.2026
 
+Group D (another AI, started 17.12.2026, each task in its own branch; task files kept by
+the coordinator): D1 QR attendance (N4, `feat/attendance-qr`, owns `app/modules/attendance/**`),
+D2 «Видалені» 90 days and mail retention (17.3, Q4, `feat/trash-retention`, owns the core
+trash files and `app/modules/mail/**`), D3 group places and the waiting list (N2,
+`feat/group-waitlist`, owns `app/modules/groups/**`), D4 trial sessions and the public form
+(5.3, N1, `feat/trials`, new module `trials`). Until they merge, the coordinator's tasks
+do not touch those files: S2.F and S2.X leave attendance, groups and mail for later, and
+S2.S0 (it moves the trash page into the settings) starts after D2.
+
 Planned (placed in the stages below):
 
 | Id | Feature | Stage |
