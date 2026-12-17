@@ -5,7 +5,8 @@
     @apply relative size-20 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500
       sm:size-28 xl:size-40;
   }
-  .profile-photo .badge { @apply absolute bottom-1.5 left-1.5 shadow-sm xl:bottom-2.5 xl:left-2.5; }
+  /* Tone backgrounds are see-through: on a photo the label keeps its tone colour on a solid backing. */
+  .profile-photo .badge { @apply absolute bottom-1.5 left-1.5 bg-white/90 shadow-sm xl:bottom-2.5 xl:left-2.5 dark:bg-ink-900/90; }
   /* "Age" and "Weight": two figures side by side. */
   .profile-facts { @apply grid grid-cols-2 gap-2; }
   .profile-fact { @apply rounded-xl bg-black/[0.025] px-3 py-2 dark:bg-white/[0.04]; }

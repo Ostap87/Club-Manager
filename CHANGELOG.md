@@ -480,6 +480,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- The manual chapters on athletes, the athlete profile, reference lists, grading and competitions describe the new list and profile, with new pictures.
+- For developers: architecture, adding-a-module and interface docs cover profile block fields and summaries, the list filter flag, pending counts, status badges and filter chips.
 - The athlete profile is a header card plus tabs of collapsible blocks; each block shows a short summary and badges and remembers whether it is open on this device.
 - Pending changes are marked on the block and on the changed field; a block counts only the proposals the viewer is allowed to see.
 - Competitions get their own profile tab with separate registrations and results blocks; the registrations summary skips withdrawn entries and deleted tournaments.
@@ -683,6 +685,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- The athlete status on photos is readable in the dark theme; long warnings on list cards wrap; the print-and-export menu items are aligned.
 - The athlete list API ignores weight and consent filters and the weight sort for users without those rights, so hidden values cannot be inferred.
 - Reports: the athletes filter «Пошук» again matches phone and e-mail for users who may
   read contacts, and only for them.

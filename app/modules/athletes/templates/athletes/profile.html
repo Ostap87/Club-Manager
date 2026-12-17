@@ -118,7 +118,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         {% endif %}
         <details class="fold">
           <summary class="fold-summary">{{ _("athletes.profile.more_actions") }}</summary>
-          <div class="mt-2 flex flex-col gap-2">
+          <div class="mt-2 flex flex-col gap-2 [&_.btn]:justify-start">
             <a class="btn btn-ghost btn-sm" href="/athletes/{{ a.id }}/sheet" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("athletes.print") }}</a>
             {% if can_export and not a.deleted_at %}
             <a class="btn btn-ghost btn-sm" href="/athletes/csv?a={{ a.id }}" data-csv-one>{{ icon("download", "size-4") }}{{ _("athletes.csv.one") }}</a>

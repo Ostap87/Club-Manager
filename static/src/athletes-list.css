@@ -113,6 +113,8 @@
   .athlete-card-body { @apply flex min-w-0 flex-1 flex-col gap-1.5; }
   .athlete-card-chips { @apply flex flex-wrap gap-1; max-height: 3.25rem; overflow: hidden; }
   .athlete-card-flags { @apply flex flex-wrap gap-1; }
+  /* A long flag wraps instead of being cut off at the card edge. */
+  .athlete-card-flags .badge { @apply max-w-full whitespace-normal; }
   @media (min-width: 640px) {
     .athlete-grid { @apply grid grid-cols-3 gap-4; }
     .athlete-card { @apply block p-0; }
@@ -120,6 +122,8 @@
     .athlete-card-initials { @apply text-4xl; }
     .athlete-card-overlay { @apply absolute inset-x-0 bottom-0 block h-1/2 bg-gradient-to-t from-black/55 to-transparent; }
     .athlete-card-badges { @apply absolute top-2.5 left-2.5 flex gap-1; }
+    /* As on the profile photo: the tone colour on a solid backing, whatever the picture. */
+    .athlete-card-badges .badge { @apply bg-white/90 shadow-sm dark:bg-ink-900/90; }
     .athlete-card-figures { @apply absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2 text-white; }
     .athlete-card-body { @apply gap-2 p-3.5; }
     .athlete-card-chips { @apply min-h-5; max-height: none; }
