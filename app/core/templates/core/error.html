@@ -1,4 +1,5 @@
 {% extends "core/layout.html" if nav else "core/auth_shell.html" %}
+{% set auth_brand_name = true %}
 {# An error page: inside the app chrome for a signed-in user, in the sign-in frame
    (the club's mark, the theme toggle) for a guest. #}
 {% block title %}{{ _(message_key) }}{% endblock %}
