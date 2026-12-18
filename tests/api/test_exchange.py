@@ -524,6 +524,7 @@ def test_admin_tab_and_installation(admin_client: TestClient, coach_client: Test
     assert admin_client.get("/api/v1/exchange/installation").json()["id"] == inst
     assert coach_client.get("/admin/exchange").status_code == 403
     assert admin_client.get("/api/v1/exchange/imports").json() == []
+    assert "data-history-empty" in page.text and 'href="/exchange/import"' in page.text
 
 
 def test_web_pages(admin_client: TestClient, package: tuple[bytes, str]) -> None:
@@ -532,12 +533,17 @@ def test_web_pages(admin_client: TestClient, package: tuple[bytes, str]) -> None
     assert r.status_code == 303 and r.headers["location"] == "/exchange/export"
     page = admin_client.get("/exchange/export")
     assert page.status_code == 200 and "Шевченко" in page.text
+    assert "data-empty=" not in page.text and "data-filters-reset" not in page.text
+    empty = admin_client.get("/exchange/export", params={"q": "nobody-like-this"}).text
+    assert 'data-empty="filtered"' in empty and "data-empty-reset" in empty
+    assert "data-filters-reset" in empty
     r = admin_client.post(
         "/exchange/import",
         files={"file": ("p.gce", io.BytesIO(data), "application/octet-stream")},
         data={"passphrase": PASS},
     )
     assert r.status_code == 200 and 'data-status="duplicate"' in r.text
+    assert 'role="region"' in r.text and "data-diff-table" in r.text
     r = admin_client.post(
         "/exchange/import", files={"file": ("p.gce", io.BytesIO(b"xx"), "application/octet-stream")}
     )

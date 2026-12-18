@@ -14,7 +14,7 @@
   </section>
   <section class="card p-5" aria-labelledby="chart-h">
     <h2 id="chart-h" class="card-title mb-4">{{ icon("trophy", "size-5") }}{{ _("competitions.chart.medals_by_year") }}</h2>
-    {% if chart %}{{ year_chart(chart) }}{% else %}<p class="text-sm text-ink-500">{{ _("competitions.empty") }}</p>{% endif %}
+    {% if chart %}{{ year_chart(chart) }}{% else %}<div class="empty-state empty-state-inline">{{ icon("trophy") }}<p>{{ _("competitions.empty") }}</p></div>{% endif %}
   </section>
 </div>
 
@@ -45,38 +45,46 @@
   {% if f.year or f.discipline or f.place %}<a class="btn btn-ghost" href="/results">{{ icon("x", "size-4") }}{{ _("competitions.results.reset") }}</a>{% endif %}
 </form>
 
-<section class="card mt-4 overflow-x-auto p-0" aria-label="{{ _('nav.results') }}">
-  {% if results %}
-  <table class="w-full text-sm">
-    <thead class="border-b border-tint text-left text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">
+{% if results %}
+<section class="card table-scroll mt-4 p-0" tabindex="0" role="region" aria-label="{{ _('nav.results') }}" data-results-table>
+  <table class="table">
+    <thead>
       <tr>
-        <th class="px-5 py-3 font-medium">{{ _("competitions.field.event_date") }}</th>
-        <th class="px-3 py-3 font-medium">{{ _("competitions.field.place") }}</th>
-        <th class="px-3 py-3 font-medium">{{ _("competitions.athlete") }}</th>
-        <th class="px-3 py-3 font-medium">{{ _("competitions.field.event_name") }}</th>
-        <th class="px-3 py-3 font-medium">{{ _("competitions.field.discipline_id") }}</th>
-        <th class="px-3 py-3 font-medium">{{ _("competitions.field.weight_class") }}</th>
-        <th class="px-3 py-3 font-medium">{{ _("competitions.stat.record") }}</th>
-        <th class="px-5 py-3 font-medium">{{ _("competitions.age") }}</th>
+        <th scope="col">{{ _("competitions.field.event_date") }}</th>
+        <th scope="col">{{ _("competitions.field.place") }}</th>
+        <th scope="col">{{ _("competitions.athlete") }}</th>
+        <th scope="col">{{ _("competitions.field.event_name") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.field.discipline_id") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.field.weight_class") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.stat.record") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.age") }}</th>
       </tr>
     </thead>
-    <tbody class="divide-y divide-tint">
+    <tbody>
       {% for r in results %}
-      <tr class="hover:bg-tint/40">
-        <td class="whitespace-nowrap px-5 py-2.5 tabular-nums text-ink-500">{{ fmt_date(r.event_date) }}</td>
-        <td class="px-3 py-2.5">{{ medal(r.place) }}</td>
-        <td class="px-3 py-2.5"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a></td>
-        <td class="px-3 py-2.5">{% if r.tournament_id and perms.can_read("tournament") %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</td>
-        <td class="px-3 py-2.5 text-ink-500">{{ r.discipline.name if r.discipline else "—" }}</td>
-        <td class="px-3 py-2.5 text-ink-500">{{ r.weight_class or "—" }}</td>
-        <td class="px-3 py-2.5 text-ink-500">{{ record(r) or "—" }}</td>
-        <td class="px-5 py-2.5 tabular-nums text-ink-500">{{ ages[r.id] }}</td>
+      <tr>
+        <td class="whitespace-nowrap tabular-nums text-muted">{{ fmt_date(r.event_date) }}</td>
+        <td>{{ medal(r.place, label=true) }}</td>
+        <td><a class="font-medium hover:text-link" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a></td>
+        <td>{% if r.tournament_id and perms.can_read("tournament") %}<a class="hover:text-link" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</td>
+        <td class="hidden text-muted sm:table-cell">{{ r.discipline.name if r.discipline else "—" }}</td>
+        <td class="hidden text-muted sm:table-cell">{{ r.weight_class or "—" }}</td>
+        <td class="hidden text-muted sm:table-cell">{{ record(r) or "—" }}</td>
+        <td class="hidden tabular-nums text-muted sm:table-cell">{{ ages[r.id] }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  {% else %}
-  <div class="empty-state">{{ icon("trophy") }}<p>{{ _("competitions.results.empty") }}</p><p class="text-sm">{{ _("competitions.results.empty_hint") }}</p></div>
-  {% endif %}
 </section>
+{% elif f.year or f.discipline or f.place %}
+<div class="card empty-state mt-4" data-empty="filtered">
+  {{ icon("trophy") }}<p>{{ _("competitions.results.empty") }}</p>
+  <a class="btn btn-secondary" href="/results">{{ icon("x", "size-4") }}{{ _("competitions.results.reset_filters") }}</a>
+</div>
+{% else %}
+<div class="card empty-state mt-4" data-empty="none">
+  {{ icon("trophy") }}<p>{{ _("competitions.results.empty_hint") }}</p>
+  {% if perms.can_read("tournament") %}<a class="btn btn-secondary" href="/tournaments">{{ icon("calendar", "size-4") }}{{ _("nav.tournaments") }}</a>{% endif %}
+</div>
+{% endif %}
 {% endblock %}

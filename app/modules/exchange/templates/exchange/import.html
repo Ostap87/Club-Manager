@@ -77,10 +77,10 @@
           {% else %}
           <span class="badge {{ {'new': 'badge-success', 'duplicate': 'badge-warning', 'error': 'badge-danger'}[r.status] }}" data-status="{{ r.status }}">{{ _("exchange.import.status." ~ r.status) }}</span>
           {% if r.matched_by %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.import.matched." ~ r.matched_by) }}: {{ r.match_name }}</span>{% endif %}
-          {% if r.error %}<span class="text-xs text-danger-600">{{ _(r.error) }}</span>{% endif %}
+          {% if r.error %}<span class="text-xs text-danger-fg">{{ _(r.error) }}</span>{% endif %}
           <label class="ml-auto flex items-center gap-2 text-sm">
             <span class="sr-only">{{ _("exchange.import.action") }}</span>
-            <select class="input py-1" name="action_{{ r.source_id }}">
+            <select class="input input-sm" name="action_{{ r.source_id }}">
               {% for a in ("create", "update", "skip") %}
               {% if r.status == "error" and a != "skip" %}{% elif r.status == "new" and a == "update" %}{% else %}
               <option value="{{ a }}"{% if a == r.default_action %} selected{% endif %}>{{ _("exchange.import.action." ~ a) }}</option>
@@ -97,12 +97,12 @@
               {% if h.status == "no_permission" %}<span class="badge badge-muted">{{ _("exchange.import.no_permission_handler") }}</span>{% elif h.status == "module_disabled" %}<span class="badge badge-muted">{{ _("exchange.import.disabled_handler") }}</span>{% endif %}
             </p>
             {% if h.diff %}
-            <div class="overflow-x-auto">
-            <table class="table mt-1 text-sm">
-              <thead><tr><th></th><th>{{ _("exchange.import.current") }}</th><th>{{ _("exchange.import.incoming") }}</th></tr></thead>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _(h.handler.label_key) }}: {{ r.name }}" data-diff-table>
+            <table class="table table-compact mt-1 text-sm">
+              <thead><tr><th scope="col"><span class="sr-only">{{ _("exchange.import.field") }}</span></th><th scope="col">{{ _("exchange.import.current") }}</th><th scope="col">{{ _("exchange.import.incoming") }}</th></tr></thead>
               <tbody>
                 {% for d in h.diff %}
-                <tr{% if d.changed %} class="font-medium"{% endif %}><td>{{ d.label }}</td><td>{{ d.current or "—" }}</td><td>{{ d.incoming or "—" }}</td></tr>
+                <tr{% if d.changed %} class="font-medium"{% endif %}><td>{{ d.label }}{% if d.changed %}<span class="sr-only"> ({{ _("exchange.import.changed") }})</span>{% endif %}</td><td>{{ d.current or "—" }}</td><td>{{ d.incoming or "—" }}</td></tr>
                 {% endfor %}
               </tbody>
             </table>

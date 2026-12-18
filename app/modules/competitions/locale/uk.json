@@ -231,5 +231,8 @@
   "competitions.summary.results.one": "{n} виступ",
   "competitions.summary.results.few": "{n} виступи",
   "competitions.summary.results.many": "{n} виступів",
-  "competitions.summary.no_results": "Виступів ще не записано"
+  "competitions.summary.no_results": "Виступів ще не записано",
+  "competitions.results.reset_filters": "Скинути фільтри",
+  "competitions.weight.stale_badge": "давно",
+  "competitions.status_of": "Статус: {name}"
 }

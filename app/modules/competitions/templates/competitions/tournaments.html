@@ -6,9 +6,9 @@
 
 {% macro row(t, past) -%}
 <a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-tint/40">
-  <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-tint/70 py-1.5 text-center{% if past %} opacity-70{% endif %}">
+  <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-tint/70 py-1.5 text-center">
     <span class="text-lg font-semibold leading-none tabular-nums">{{ t.starts_on.day }}</span>
-    <span class="text-[11px] uppercase text-ink-500 dark:text-ink-400">{{ _("competitions.month_short." ~ t.starts_on.month) }}</span>
+    <span class="text-xs uppercase text-muted">{{ _("competitions.month_short." ~ t.starts_on.month) }}</span>
   </div>
   <div class="min-w-0 flex-1">
     <p class="truncate font-medium">{{ t.name }}</p>
@@ -19,11 +19,11 @@
   {{ level_badge(t.level) }}
   {% if not past %}
     {% set days = (t.starts_on - today).days %}
-    <span class="hidden w-28 text-right text-sm tabular-nums text-ink-500 sm:inline">{% if days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", days) }}{% endif %}</span>
+    <span class="hidden w-28 text-right text-sm tabular-nums text-muted sm:inline">{% if days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", days) }}{% endif %}</span>
   {% else %}
-    <span class="hidden w-28 text-right text-sm tabular-nums text-ink-500 sm:inline">{{ fmt_date(t.starts_on) }}</span>
+    <span class="hidden w-28 text-right text-sm tabular-nums text-muted sm:inline">{{ fmt_date(t.starts_on) }}</span>
   {% endif %}
-  <span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ counts.get(t.id, 0) }}</span>
+  <span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ counts.get(t.id, 0) }}<span class="sr-only"> {{ _("competitions.registered_count") }}</span></span>
 </a>
 {%- endmacro %}
 

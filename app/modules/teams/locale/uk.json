@@ -204,5 +204,6 @@
   "teams.trash.leg": "Етап поїздки",
   "teams.summary.count.one": "{n} команда",
   "teams.summary.count.few": "{n} команди",
-  "teams.summary.count.many": "{n} команд"
+  "teams.summary.count.many": "{n} команд",
+  "teams.filter.reset_all": "Скинути фільтри"
 }

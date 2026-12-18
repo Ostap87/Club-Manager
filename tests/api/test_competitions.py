@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -162,6 +163,24 @@ def test_pages_render(admin_client: TestClient) -> None:
     assert "Kyiv Open" in admin_client.get("/").text
 
 
+def test_results_empty_states_and_place_in_words(admin_client: TestClient) -> None:
+    page = admin_client.get("/results").text
+    assert 'data-empty="none"' in page and 'href="/tournaments"' in page
+    assert page.count("Результатів змагань ще немає") == 1
+    a = admin_client.post("/api/v1/athletes", json=ADULT).json()
+    admin_client.post(
+        f"/api/v1/athletes/{a['id']}/results",
+        json={"event_name": "Cup", "event_date": PAST, "place": 0},
+    )
+    page = admin_client.get("/results").text
+    # The table scrolls in a named, focusable box; "Участь" is read, not only the dot.
+    assert 'role="region"' in page and 'class="sr-only">Участь</span>' in page
+    # On a phone the event name stays; the secondary columns wait for wider screens.
+    assert page.count('class="hidden sm:table-cell"') == 4
+    page = admin_client.get("/results?place=1").text
+    assert 'data-empty="filtered"' in page and "Скинути фільтри" in page
+
+
 def test_web_bulk_register_and_status(admin_client: TestClient) -> None:
     a = admin_client.post("/api/v1/athletes", json=ADULT).json()
     t = _tournament(admin_client)
@@ -174,6 +193,9 @@ def test_web_bulk_register_and_status(admin_client: TestClient) -> None:
     assert r.status_code in (302, 303), r.text[:300]
     regs = admin_client.get(f"/api/v1/tournaments/{t['id']}/registrations").json()
     assert len(regs) == 1
+    page = admin_client.get(f"/tournaments/{t['id']}").text
+    # Each status select is named after its athlete, not just «Статус».
+    assert re.search(rf'for="st-{regs[0]["id"]}">Статус: [^<]*Шевченко[^<]*</label>', page)
     r = admin_client.post(
         f"/tournaments/{t['id']}/registrations/{regs[0]['id']}/status",
         data={"csrf_token": token, "status": "confirmed"},

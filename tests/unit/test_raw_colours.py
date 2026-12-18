@@ -39,7 +39,6 @@ PENDING_MODULES = frozenset(
         "attendance",
         "groups",
         "mail",
-        "reports",
     }
 )
 # Single files not converted yet (another change owns them right now).
