@@ -296,8 +296,10 @@ reports, export) stays open to an administrator as before (`decide()`: admin all
 admin area (`/admin/*`, `/api/v1/admin/*`, invitations, staff two-step reset, the logo)
 opens section by section. A router-level dependency (`require_admin_area`) maps the path
 to a right (`app/core/rbac/admin_rights.py::route_right`): reading needs "read", any other
-method "write". An unmapped admin path is super-administrator only (a test lists every
-admin route, so a new page has to name its right). The tabs show only what opens.
+method "write". An unmapped path under this check is super-administrator only; a test
+walks every admin route, so a new page has to name its right, or be listed among the
+module pages still outside the rights (question 4 of §10.6). Deleting an athlete for good
+from the profile needs `admin.purge` as well. The tabs show only what opens.
 
 A person's level of a right: super-administrator, "write"; else their own
 `permission_grant` row (resource `admin.*`); else the built-in default below. The coaches'
