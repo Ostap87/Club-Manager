@@ -37,7 +37,13 @@ from app.core.rbac.admin_rights import (
     SUPERADMIN_ONLY_MESSAGE,
     own_levels,
 )
-from app.core.rbac.defaults import Rights, drop_admin_levels, drop_own_levels, load_rights, valid_level
+from app.core.rbac.defaults import (
+    Rights,
+    drop_admin_levels,
+    drop_own_levels,
+    load_rights,
+    valid_level,
+)
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
