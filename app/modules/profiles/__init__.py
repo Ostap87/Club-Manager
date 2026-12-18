@@ -28,8 +28,9 @@ module = ModuleSpec(
     resources=[
         # Own profile is always editable by its user; this level lets a coach read the
         # contact details of other users (on coach pages).
-        Resource(PROFILE, "perm.profile", "profiles", supports_propose=False),
-        Resource(COACH, "perm.coach", "profiles", supports_propose=False),
+        # Both are pages to look at: the managing is the administrator's.
+        Resource(PROFILE, "perm.profile", "profiles", read_only=True),
+        Resource(COACH, "perm.coach", "profiles", read_only=True),
     ],
     nav=[
         NavItem(

@@ -70,10 +70,33 @@ class Resource:
     module: str
     admin_only: bool = False  # never grantable to coaches, not shown in the matrix
     supports_propose: bool = True
+    # Nothing of the resource can be changed (a page to look at): the matrix offers only
+    # "none" and "read", and a stored higher level reads as "read".
+    read_only: bool = False
     # Export (e.g. CSV download) may be granted to coaches via the write level.
     exportable: bool = False
     # Optional per-level label overrides for the matrix, as (level, i18n key) pairs.
     level_labels: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def levels(self) -> tuple[Level, ...]:
+        """The levels the matrix offers and stores for this resource, lowest first."""
+        if self.read_only:
+            return (Level.NONE, Level.READ)
+        if not self.supports_propose:
+            return (Level.NONE, Level.READ, Level.WRITE)
+        return tuple(Level)
+
+    @property
+    def level_values(self) -> list[str]:
+        return [lvl.value for lvl in self.levels]
+
+    def clamp(self, level: Level) -> Level:
+        """The highest supported level not above ``level`` (a stored or preset level the
+        resource does not support reads as the next one down)."""
+        return max(
+            (lvl for lvl in self.levels if lvl.rank <= level.rank), key=lambda lvl: lvl.rank
+        )
 
 
 def parse_permission(perm: str) -> tuple[str, Action]:

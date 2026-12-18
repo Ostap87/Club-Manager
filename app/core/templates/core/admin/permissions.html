@@ -64,14 +64,14 @@
         {% for role in roles %}
         {% set cell = role_levels[role][r.resource.key] %}
         <td class="text-center">
-          {% with user_id=None, role=role.value, resource=r.resource.key, level=cell[0], marked=cell[1], supports_propose=r.resource.supports_propose, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=None, role=role.value, resource=r.resource.key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>
         {% endfor %}
         {% for c in coaches %}
         <td class="text-center">
-          {% with user_id=c.id, role=None, resource=r.resource.key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), supports_propose=r.resource.supports_propose, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=c.id, role=None, resource=r.resource.key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>

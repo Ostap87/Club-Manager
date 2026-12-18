@@ -137,8 +137,9 @@ def test_assignments_are_admin_only_and_keep_history(
     )
     assert a["groups"] == ["Діти 7–10", "Дорослі"] and a["is_current"] is True
 
-    # The coach can edit neither assignments nor create them.
-    set_level(admin_client, seed, "coach", "write")
+    # The coach can edit neither assignments nor create them: the coach cards are
+    # read-only, so even a "write" level cannot be stored.
+    assert set_level(admin_client, seed, "coach", "write") == 422
     assert coach_client.post(ASSIGN, json={"user_id": seed.coach.id}).status_code == 403
     assert coach_client.patch(f"{ASSIGN}/{a['id']}", json={"note": "x"}).status_code == 403
     assert coach_client.delete(f"{ASSIGN}/{a['id']}").status_code == 403
