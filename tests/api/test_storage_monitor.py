@@ -139,6 +139,8 @@ def test_storage_low_notification_deduplicated(
 ) -> None:
     from app.core.storage import storage_settings
 
+    # An administrator of the club who is not the super-administrator gets no notice.
+    add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
     assert monitor.daily_check(db, storage_settings()) == 0
     _low(disk, 5 * GB)
     today = date(2026, 12, 12)

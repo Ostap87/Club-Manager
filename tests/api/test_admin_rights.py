@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import migrate
+from app.core.context import Actor
 from app.core.models import (
     AuditLog,
     Club,
@@ -33,6 +34,7 @@ from app.core.rbac.admin_rights import (
     route_right,
 )
 from app.core.rbac.permissions import Level, resources
+from app.core.web.templating import build_admin_tabs
 from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete
 from tests.api.test_roles import _insert
@@ -550,6 +552,18 @@ def test_module_settings_need_the_options_right(
     _refused(deputy.post("/admin/cloud/disconnect"))
     # Business pages of modules stay open.
     assert deputy.get("/admin/disciplines").status_code == 200
+    # Only what opens is listed: the super-administrator sees every settings tab.
+    tabs = {p for p in reads if p.startswith("/admin/")}
+
+    def listed(actor: Actor) -> set[str]:
+        db.expire_all()
+        return {t.href for t in build_admin_tabs(db, actor)}
+
+    owner = Actor(seed.admin.id, None, seed.club.id, Role.ADMIN, is_superadmin=True)
+    as_deputy = Actor(deputy_id, None, seed.club.id, Role.ADMIN)
+    assert tabs <= listed(owner) and "/admin/storage" in listed(owner)
+    assert not tabs & listed(as_deputy) and "/admin/disciplines" in listed(as_deputy)
+    assert "/admin/notifications" not in deputy.get("/admin/disciplines").text  # no group
     # The super-administrator gives the right: the pages open.
     r = admin_client.put(
         RIGHTS, json={"user_id": deputy_id, "right": "admin.options", "level": "read"}
@@ -559,11 +573,22 @@ def test_module_settings_need_the_options_right(
         assert deputy.get(path).status_code != 403, path
     system = deputy.get("/admin/trash").text
     assert 'href="/admin/exchange"' in system and 'href="/admin/cloud"' in system
+    assert tabs <= listed(as_deputy) and "/admin/storage" not in listed(as_deputy)
     _refused(deputy.put("/api/v1/cloud/settings", json={}))  # reading is not changing
     admin_client.put(
         RIGHTS, json={"user_id": deputy_id, "right": "admin.options", "level": "write"}
     )
     assert deputy.put("/api/v1/cloud/settings", json={}).status_code != 403
+    # Whatever rights an administrator holds, the disk stays the super-administrator's.
+    for right in ADMIN_RIGHTS:
+        level = right.levels[-1].value
+        r = admin_client.put(
+            RIGHTS, json={"user_id": deputy_id, "right": right.key, "level": level}
+        )
+        assert r.status_code == 200, right.key
+    assert "/admin/storage" not in listed(as_deputy)
+    for path in ("/admin/storage", "/admin/storage/", "/api/v1/storage", "/api/v1/storage/"):
+        assert deputy.get(path).status_code in (403, 404), path
 
 
 def test_module_area_map() -> None:
