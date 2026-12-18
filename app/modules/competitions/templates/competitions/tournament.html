@@ -41,7 +41,7 @@
           {% if reg_edit_decision != "deny" %}
           <form method="post" action="/tournaments/{{ t.id }}/registrations/{{ r.id }}/status" class="print:hidden" x-data>
             {{ csrf() }}
-            <label class="sr-only" for="st-{{ r.id }}">{{ _("competitions.field.status") }}</label>
+            <label class="sr-only" for="st-{{ r.id }}">{{ _("competitions.status_of", name=r.athlete.full_name) }}</label>
             <select class="input input-sm text-xs" id="st-{{ r.id }}" name="status" @change="$el.form.requestSubmit()">
               {% for s in statuses %}<option value="{{ s }}"{% if r.status == s %} selected{% endif %}>{{ _("competitions.status." ~ s) }}</option>{% endfor %}
             </select>

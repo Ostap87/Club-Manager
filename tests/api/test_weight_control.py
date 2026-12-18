@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -170,6 +171,9 @@ def test_states_in_the_api_card_and_profile(admin_client: TestClient) -> None:
     assert "data-weight-control" in page and page.count("data-weight-state=") == 7
     assert page.index('data-weight-state="far"') < page.index('data-weight-state="ok"')
     assert "Понад межу: 2" in page and "Зважити: 1" in page and "+6 кг" in page
+    # The difference sits on its own line under the state, so the cell may wrap.
+    diffs = re.findall(r'<span class="([^"]*)" data-weight-diff>', page)
+    assert diffs and all("block" in c.split() and "whitespace-nowrap" not in c for c in diffs)
     assert f'action="/tournaments/{w["t"]}/weigh"' in page
     # On the athlete's own page: a badge next to the entry, only when above the limit.
     assert "data-overweight" in admin_client.get(f"/athletes/{w['over']}").text
@@ -207,7 +211,8 @@ def test_old_weighing_withdrawn_entry_and_started_tournament(admin_client: TestC
     page = admin_client.get(f"/tournaments/{t}").text
     assert "Зважити: 1" in page
     # The old date says so in words, not only in amber.
-    assert '<span class="badge badge-warning mt-0.5" data-weight-stale>давно</span>' in page
+    stale = re.search(r"<span [^>]*data-weight-stale[^>]*>([^<]*)</span>", page)
+    assert stale is not None and stale.group(1) == "давно"
     # A fresh weigh-in is not stale; the limit holds on the day of the tournament too.
     _weigh(admin_client, old, "75.5")
     assert _control(admin_client, t)[0]["stale"] is False

@@ -41,15 +41,15 @@
           <td class="tabular-nums">
             {% if c.weight_kg is not none %}
             {{ _("competitions.weight.kg", kg=kg(c.weight_kg)) }}
-            <span class="block text-xs {{ 'text-amber-700 dark:text-amber-400' if c.stale else 'text-ink-500 dark:text-ink-400' }}"{% if c.stale %} title="{{ _('competitions.weight.stale') }}"{% endif %}>{% if c.measured_on %}{{ fmt_date(c.measured_on) }}{% else %}{{ _("competitions.weight.stale") }}{% endif %}</span>
+            <span class="block text-xs {{ 'text-warning-fg' if c.stale else 'text-muted' }}"{% if c.stale %} title="{{ _('competitions.weight.stale') }}"{% endif %}>{% if c.measured_on %}{{ fmt_date(c.measured_on) }}{% else %}{{ _("competitions.weight.stale") }}{% endif %}</span>
             {% if c.stale and c.measured_on %}<span class="badge badge-warning mt-0.5" data-weight-stale>{{ _("competitions.weight.stale_badge") }}</span>{% endif %}
             {% else %}<span class="text-fg-faint">—</span>{% endif %}
           </td>
           <td>
             <span class="badge {{ weight.tones[c.state] }}">{{ _("competitions.weight.state." ~ c.state) }}</span>
-            {% if c.over %}<span class="ml-1 whitespace-nowrap font-semibold tabular-nums text-rose-600 dark:text-rose-400">{{ _("competitions.weight.diff_over", kg=kg(c.diff)) }}</span>
-            {% elif c.state == "under" and c.diff %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_under", kg=kg(c.diff)) }}</span>
-            {% elif c.state == "ok" and c.diff is not none %}<span class="ml-1 whitespace-nowrap text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("competitions.weight.diff_room", kg=kg(c.diff)) }}</span>{% endif %}
+            {% if c.over %}<span class="mt-0.5 block text-sm font-semibold tabular-nums text-danger-fg" data-weight-diff>{{ _("competitions.weight.diff_over", kg=kg(c.diff)) }}</span>
+            {% elif c.state == "under" and c.diff %}<span class="mt-0.5 block text-xs tabular-nums text-muted" data-weight-diff>{{ _("competitions.weight.diff_under", kg=kg(c.diff)) }}</span>
+            {% elif c.state == "ok" and c.diff is not none %}<span class="mt-0.5 block text-xs tabular-nums text-muted" data-weight-diff>{{ _("competitions.weight.diff_room", kg=kg(c.diff)) }}</span>{% endif %}
           </td>
           {% if weight.decision != "deny" %}
           <td class="pr-5 print:hidden">
