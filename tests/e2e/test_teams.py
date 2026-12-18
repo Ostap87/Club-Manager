@@ -29,7 +29,8 @@ def test_team_roster_logistics_csv_and_print(page: Page, tmp_path: Path) -> None
     page.locator("form button[type=submit]").last.click()
     expect(page).to_have_url(re.compile(r"/teams/[0-9A-Z]{26}$"))
 
-    page.locator("summary", has_text="Додати спортсменів").click()
+    # A new team has nobody yet, so the add form is already open.
+    expect(page.locator("#roster-add")).to_have_attribute("open", "")
     page.fill("#p-q", "Командний")
     expect(page.locator("[data-candidate]")).to_have_count(2)
     for box in page.locator("[data-candidate]").all():

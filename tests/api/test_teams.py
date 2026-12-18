@@ -387,16 +387,23 @@ def test_web_empty_states_and_reset(
 ) -> None:
     t = _team(admin_client, world["north"])
     html = admin_client.get(f"/teams/{t['id']}").text
-    assert 'id="roster-add"' in html and "data-roster-empty" in html
-    assert re.search(r"data-roster-empty>.*?data-empty-actions", html, re.S)
+    assert "data-roster-empty" in html and "data-empty-actions" not in html
+    # With nobody on the team the add form is open from the start; the empty state adds nothing.
+    assert re.search(r'<details id="roster-add"[^>]* open>', html)
+    assert html.count("Додати спортсменів") == 1
     assert "data-staff-empty" in html and "data-legs-empty" in html
     page = admin_client.get("/teams?q=nothing-like-this").text
     assert "data-empty-reset" in page and "Скинути фільтри" in page
+    assert re.search(r'data-filters-reset><svg', page)
     assert "data-empty-reset" not in admin_client.get("/teams").text
-    # Without the right to add, the empty roster offers nothing to press.
+    _add(admin_client, t["id"], world["a1"])
+    html = admin_client.get(f"/teams/{t['id']}").text
+    assert not re.search(r'<details id="roster-add"[^>]* open>', html)
+    # Without the right to add there is no add form at all.
     set_level(admin_client, seed, "team", "read")
-    html = coach_client.get(f"/teams/{t['id']}").text
-    assert "data-roster-empty" in html and "data-empty-actions" not in html
+    empty = _team(admin_client, world["north"])
+    html = coach_client.get(f"/teams/{empty['id']}").text
+    assert "data-roster-empty" in html and 'id="roster-add"' not in html
 
 
 def test_dashboard_widget_and_profile_section(

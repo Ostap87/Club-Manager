@@ -43,7 +43,7 @@
   </div>
   <div class="flex items-end gap-2">
     <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("teams.filter.apply") }}</button>
-    {% if filtered %}<a class="btn btn-ghost" href="/teams">{{ _("teams.filter.reset") }}</a>{% endif %}
+    {% if filtered %}<a class="btn btn-ghost" href="/teams" data-filters-reset>{{ icon("x", "size-4") }}{{ _("teams.filter.reset") }}</a>{% endif %}
   </div>
 </form>
 
