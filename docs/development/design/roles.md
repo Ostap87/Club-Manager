@@ -301,6 +301,19 @@ walks every admin route, so a new page has to name its right, or be listed among
 module pages still outside the rights (question 4 of §10.6). Deleting an athlete for good
 from the profile needs `admin.purge` as well. The tabs show only what opens.
 
+Settings pages of modules that reach outside the club's own data need `admin.options`:
+the club's cloud storage (`/admin/cloud`, `/api/v1/cloud/{settings,connect,disconnect,
+areas,retry}`, restoring a file from the cloud), the Telegram bot (`/admin/telegram`,
+`/api/v1/telegram/status`), club mail (`/admin/club-mail`,
+`/api/v1/notifications/club-mail`), where notifications are delivered
+(`/admin/notifications`, `/api/v1/notifications/{destinations,deliveries}`) and the
+attendance scanners (`/admin/attendance-devices`, `/api/v1/attendance/devices`). The core
+mounts every module router with `require_module_area`, which checks these prefixes
+(`module_area_right`) for administrators and lets everything else through to the route's
+own check, so no module file changes. Reference data (disciplines, age groups, ranks,
+weight categories, federations, member clubs, membership plans, coaches) is the club's
+business data and stays open.
+
 A person's level of a right: super-administrator, "write"; else their own
 `permission_grant` row (resource `admin.*`); else the built-in default below. The coaches'
 rights code (matrix, role defaults, resets) ignores `admin.*` rows.
@@ -313,7 +326,7 @@ rights code (matrix, role defaults, resets) ignores `admin.*` rows.
 | `admin.permissions` | The coaches' rights: role defaults and people's own levels. | read | none / read / write |
 | `admin.interface` | Pages and blocks hidden from coaches. | none | none / read / write |
 | `admin.modules` | Sections of the program switched on or off for the club. | none | none / read / write |
-| `admin.options` | The club's settings, including the logo. | none | none / read / write |
+| `admin.options` | The club's settings, including the logo; the cloud storage, Telegram bot, club mail, notification destinations and attendance scanners. | none | none / read / write |
 | `admin.trash` | Deleted records: see and restore. | write | none / read / write |
 | `admin.purge` | Delete records for good, one or all. | none | none / write |
 | `admin.audit` | The club's audit log. | none | none / read |
@@ -331,7 +344,11 @@ the person's tier `admin` in that club only (`UserClub.tier`); the shown role st
 theirs. They get the administrators' defaults and their own `admin.*` levels like any
 administrator. Only the super-administrator sets the flag (the user page, or
 `PUT /api/v1/admin/admin-rights/people/{user_id}`); setting or clearing it ends the
-person's sessions, and clearing it removes their `admin.*` rows. Their coach levels are
+person's sessions, and clearing it removes their `admin.*` rows and cancels the staff
+invitations they issued and nobody used yet (their athlete invitations stay). While they
+hold the flag, their staff invitations are honoured like an administrator's. Demoting an
+administrator to a non-administrator role removes their `admin.*` rows too, one audit
+entry each, so powers given later start from the defaults. Their coach levels are
 kept and apply again once the flag is cleared. For every other administrator they count
 as an administrator: only the super-administrator changes their role, activity,
 password, e-mail, sessions or deletes them.
@@ -361,11 +378,31 @@ removes the `admin.*` rows and the column.
    instead?
 3. Scoping an administrator to member clubs (gyms) inside one tenant club would touch
    modules outside this task; today an administrator sees every member club of his club.
-4. Module settings pages outside the admin area (cloud, Telegram, mail, storage monitor,
-   sport, club info, member clubs and others) are not covered by these rights yet.
+4. Other module admin pages outside the rights: the storage monitor (`/admin/storage`,
+   `/api/v1/storage`) and the data exchange page (`/admin/exchange`); listed in the route
+   map test.
 5. A club switcher for the super-administrator (today he reaches a club by being a member
    of it).
 6. A coach with the administrator's powers is not counted where the code counts
    administrators by role (for example "the last active administrator").
 7. Defaults per club (a `role_grant`-like editor for administrators) instead of per
    person only.
+
+### 10.7 Follow-up (from the Q8 review)
+
+1. Restoring a deleted record from a module's own page (a "restore" route outside
+   `/admin/trash`) does not check `admin.trash`.
+2. An athlete's change history on the profile shows audit entries to an administrator
+   without `admin.audit`.
+3. The web users page shows the super-administrator as a person (name only, no role) to
+   other administrators; the API already leaves him out.
+4. A "read" level shows the forms that write; saving is refused (403), but the forms
+   should be hidden or disabled.
+5. `/api/v1/storage` shows backup sizes, which are installation-wide, to any
+   administrator.
+6. The last-active-administrator check counts `role == "admin"` only and ignores coaches
+   with the administrator's powers.
+7. The grants `core_0013` inserts for existing administrators are not in the audit log
+   (a migration has no audit context).
+8. Audit details of a `user_club` change expose `is_superadmin`; the audit team owns
+   `app/core/audit/**` and should filter it in `visible_changes`.

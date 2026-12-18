@@ -635,6 +635,9 @@ flowchart TD
   path to an `admin.*` right; the level is the person's own `permission_grant` row, else a
   narrow built-in default; the super-administrator has every right, and unmapped admin
   paths, backups, the administrators' rights and making administrators are his alone.
+  Module routers are mounted with `require_module_area` too: a module's settings page
+  that reaches outside the club (cloud, Telegram bot, club mail, notification
+  destinations, attendance scanners) needs `admin.options`.
   `user_club.admin_rights` gives a coach-tier person the `admin` tier in that club only
   (`UserClub.tier`).
 * **Propose** stores a change request with a before/after diff. An admin approves or
