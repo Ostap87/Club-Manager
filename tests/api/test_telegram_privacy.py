@@ -107,6 +107,7 @@ def test_coach_sees_only_conversations_of_visible_athletes(
         msg_id = db.scalars(select(TgMessage.id).where(TgMessage.conversation_id == cid)).one()
         assert coach_client.get(f"/telegram/messages/{msg_id}/file").status_code == 404
     page = coach_client.get("/telegram").text
+    assert "1 непрочитане" in page and "непрочитаних" not in page  # the count agrees
     assert "Чат 13" not in page and "секретний" in page  # own conversations show their text
     # Linking to a person the coach cannot see is refused.
     r = coach_client.post(

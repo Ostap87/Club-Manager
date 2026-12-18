@@ -66,5 +66,7 @@
   "messages.section.title": "Повідомлення в кабінет",
   "messages.section.none": "Розмови з цим спортсменом ще немає.",
   "messages.section.open": "Написати в кабінет",
-  "messages.unread_sr": "непрочитаних"
+  "messages.unread_sr.one": "{n} непрочитане",
+  "messages.unread_sr.few": "{n} непрочитані",
+  "messages.unread_sr.many": "{n} непрочитаних"
 }

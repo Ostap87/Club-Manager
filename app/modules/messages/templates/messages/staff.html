@@ -37,7 +37,7 @@
           <a class="flex items-start gap-3 px-5 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
             <span class="avatar">{{ r.athlete.initials }}</span>
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread>{{ r.unread }}<span class="sr-only"> {{ _("messages.unread_sr") }}</span></span>{% endif %}</span>
+              <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread><span aria-hidden="true">{{ r.unread }}</span><span class="sr-only">{{ ngettext("messages.unread_sr", r.unread) }}</span></span>{% endif %}</span>
               <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{% if r.last.from_staff %}{{ _("messages.you") }}: {% endif %}{{ r.last.body }}</span>
               <span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(r.last.created_at) }}</span>
             </span>

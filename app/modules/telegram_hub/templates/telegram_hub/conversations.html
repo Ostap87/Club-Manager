@@ -24,7 +24,7 @@
           <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.last_text }}</span>
         </span>
         {% if not labels.get(c.id) %}<span class="badge badge-muted">{{ _("telegram_hub.unlinked") }}</span>{% endif %}
-        {% if c.unread %}<span class="badge badge-accent tabular-nums">{{ c.unread }}<span class="sr-only"> {{ _("telegram_hub.unread_sr") }}</span></span>{% endif %}
+        {% if c.unread %}<span class="badge badge-accent tabular-nums"><span aria-hidden="true">{{ c.unread }}</span><span class="sr-only">{{ ngettext("telegram_hub.unread_sr", c.unread) }}</span></span>{% endif %}
       </a></li>
       {% endfor %}
     </ul>
