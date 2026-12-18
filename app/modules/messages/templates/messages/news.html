@@ -77,7 +77,7 @@
       <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("messages.news.note") }}</p>
     </form>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("messages.news.no_audience") }}</p>
+    <div class="empty-state empty-state-inline" data-no-audience>{{ icon("users") }}<p>{{ _("messages.news.no_audience") }}</p></div>
     {% endif %}
   </section>
   {% endif %}

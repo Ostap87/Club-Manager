@@ -52,7 +52,7 @@
       {% if p.bio %}<p class="whitespace-pre-line text-sm leading-relaxed">{{ p.bio }}</p>{% endif %}
       {% if p.hobbies %}<p class="mt-3 text-sm"><span class="stat-label">{{ _("profiles.field.hobbies") }}:</span> {{ p.hobbies }}</p>{% endif %}
       {% else %}
-      <div class="empty-state empty-state-inline">{{ icon("user") }}<p>{{ _("profiles.about.empty") }}</p>{% if actor.user_id == card.user.id %}<a class="btn btn-secondary mt-2" href="/me">{{ icon("pencil", "size-4") }}{{ _("profiles.me.edit") }}</a>{% endif %}</div>
+      <div class="empty-state empty-state-inline">{{ icon("user") }}<p>{{ _("profiles.about.empty") }}</p>{% if actor.user_id == card.user.id %}<a class="btn btn-secondary mt-2" href="/me">{{ icon("user", "size-4") }}{{ _("profiles.me.edit") }}</a>{% endif %}</div>
       {% endif %}
     </section>
 
