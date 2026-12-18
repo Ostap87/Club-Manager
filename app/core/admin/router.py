@@ -573,6 +573,10 @@ class UserOut(BaseModel):
     )
     deleted: bool
     last_login_at: datetime | None
+    appointed_by: str | None = Field(
+        default=None, description="Who invited the person into the club (owner's decision Q2-6)"
+    )
+    appointed_by_name: str | None = None
 
 
 class UserCreateIn(BaseModel):
@@ -645,6 +649,9 @@ def _user_out(row: Any, actor: Actor) -> UserOut:
     # The super-administrator is never shown to anyone else, not even as a flag.
     if actor.is_superadmin:
         out.is_superadmin = u.is_superadmin
+    if row.appointed_by is not None:
+        out.appointed_by = row.appointed_by.id
+        out.appointed_by_name = row.appointed_by.display_name
     return out
 
 

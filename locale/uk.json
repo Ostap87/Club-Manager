@@ -291,6 +291,7 @@
   "admin.users.role": "Роль",
   "admin.users.status": "Статус",
   "admin.users.last_login": "Останній вхід",
+  "admin.users.appointed_by": "Запросив до клубу",
   "admin.users.active": "Активний",
   "admin.users.inactive": "Неактивний",
   "admin.users.temp_password": "Тимчасовий пароль",
