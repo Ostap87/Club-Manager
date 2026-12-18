@@ -257,7 +257,11 @@ class InvitationService:
         return inv, token
 
     def revoke(self, actor: Actor, invitation_id: str, *, authorized: bool = False) -> None:
+        """Cancel the link. One to the administrator role is the super-administrator's,
+        like the invitation."""
         inv = self._open(actor, invitation_id, authorized)
+        if inv.role == Role.ADMIN.value and not actor.is_superadmin:
+            raise SuperadminRequired()
         inv.revoked_at = utcnow()
         self.db.commit()
 

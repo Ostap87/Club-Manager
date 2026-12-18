@@ -237,6 +237,22 @@ def test_admin_cannot_take_over_another_admin(
     assert r.status_code == 204, r.text
 
 
+def test_admin_invitation_is_the_superadmins_to_cancel(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    r = admin_client.post("/api/v1/admin/invitations", json={"role": "admin"})
+    assert r.status_code == 201, r.text
+    inv = r.json()["id"]
+    _refused(deputy.post(f"/api/v1/admin/invitations/{inv}/renew"))
+    _refused(deputy.delete(f"/api/v1/admin/invitations/{inv}"))
+    _refused(deputy.post(f"/admin/invitations/{inv}/revoke"))
+    assert f"/admin/invitations/{inv}/revoke" not in deputy.get("/admin/users").text
+    assert f"/admin/invitations/{inv}/revoke" in admin_client.get("/admin/users").text
+    assert admin_client.delete(f"/api/v1/admin/invitations/{inv}").status_code == 204
+
+
 # ---- a coach with the administrator's powers ---------------------------------------------
 
 
