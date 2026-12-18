@@ -4,7 +4,7 @@
 {% block title %}{{ _("dashboard.customize.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/">{{ icon("chevron-left", "size-4") }}{{ _("nav.dashboard") }}</a>{% endblock %}
 {% block heading %}{{ _("dashboard.customize.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.customize.hint") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("dashboard.customize.hint") }}</p>{% endblock %}
 {% block content %}
 <form method="post" action="/dashboard/customize" class="card max-w-xl space-y-4 p-6" data-dashboard-widgets>
   {{ csrf() }}

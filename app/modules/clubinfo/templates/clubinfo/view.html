@@ -15,7 +15,7 @@
 {%- endmacro %}
 {% block title %}{{ _("clubinfo.title") }}{% endblock %}
 {% block heading %}{{ info.name }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("clubinfo.title") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("clubinfo.title") }}</p>{% endblock %}
 {% block actions %}
 {% if can_edit %}<a class="btn btn-secondary" href="/club/edit" data-club-edit>{{ icon("pencil", "size-4") }}{{ _("clubinfo.edit") }}</a>{% endif %}
 {% endblock %}

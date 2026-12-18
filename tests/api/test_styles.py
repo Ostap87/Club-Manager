@@ -181,6 +181,15 @@ def test_my_settings_go_without_the_band(admin_client: TestClient) -> None:
         assert "data-band" not in page.text, path
 
 
+def test_the_settings_pages_go_without_the_band(admin_client: TestClient) -> None:
+    """The pages with the admin tabs opt out in layout.html; /account/2fa sets band = false."""
+    for path in ("/admin/options", "/admin/modules", "/account/2fa"):
+        page = admin_client.get(path)
+        assert page.status_code == 200 and 'class="page-head' in page.text, path
+        assert "data-band" not in page.text, path
+    assert "data-admin-groups" in admin_client.get("/admin/options").text
+
+
 @pytest.mark.usefixtures("every_style")
 def test_a_stored_value_that_is_not_offered_never_breaks_a_page(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session

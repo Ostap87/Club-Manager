@@ -3,7 +3,7 @@
 {% from "groups/_macros.html" import times with context %}
 {% block title %}{{ _("groups.title") }}{% endblock %}
 {% block heading %}{{ _("groups.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.list.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("groups.list.lead") }}</p>{% endblock %}
 {% block actions %}
 {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
 {% endblock %}

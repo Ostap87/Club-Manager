@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("notifications.title") }}{% endblock %}
 {% block heading %}{{ _("notifications.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.unread_count", n=unread) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("notifications.unread_count", n=unread) }}</p>{% endblock %}
 {% block actions %}
 {% if can_rules %}<a class="btn btn-secondary" href="/notifications/rules">{{ icon("clipboard", "size-4") }}{{ _("notifications.rules_link") }}</a>{% endif %}
 <a class="btn btn-ghost" href="/me/notifications">{{ icon("toggle", "size-4") }}{{ _("notifications.settings_link") }}</a>

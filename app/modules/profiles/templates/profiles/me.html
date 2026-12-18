@@ -4,7 +4,7 @@
 {% block title %}{{ _("profiles.me.title") }}{% endblock %}
 {% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ _("profiles.me.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ user.display_name }}{% set role = role_label(actor) %}{% if role %} · {{ role }}{% endif %}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ user.display_name }}{% set role = role_label(actor) %}{% if role %} · {{ role }}{% endif %}</p>{% endblock %}
 {% block actions %}
 <a class="btn btn-secondary" href="/account/password">{{ icon("key", "size-4") }}{{ _("profiles.me.change_password") }}</a>
 <a class="btn btn-secondary" href="/account/2fa">{{ icon("lock", "size-4") }}{{ _("nav.two_factor") }}</a>

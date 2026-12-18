@@ -4,6 +4,7 @@ and a dark block of tokens; every text pair measured here reaches WCAG 4.5:1, ev
 a control, icon, status dot and focus ring 3:1. Translucent colours are laid over the
 surface they sit on. Run this file as a script to print the table."""
 
+import itertools
 import re
 from pathlib import Path
 
@@ -297,6 +298,40 @@ def test_dividers_stay_translucent(style: str, mode: str) -> None:
     t = tokens(style, mode)
     for name in ("tint", "line-soft", "chrome-hover", "chrome-line-soft"):
         assert 0 < parse(t[f"--color-{name}"])[3] <= 0.25, name
+
+
+def band_at(value: str, rem: float) -> Rgba:
+    """The colour of a fixed-length gradient (stops in rem) at a distance along its line."""
+    points = []
+    for arg in _args(value):
+        m = re.fullmatch(r"(#[0-9a-fA-F]{6})\s+([\d.]+)(rem)?", arg)
+        if m:
+            points.append((float(m.group(2)), parse(m.group(1))))
+    for (a, ca), (b, cb) in itertools.pairwise(points):
+        if a <= rem <= b:
+            k = (rem - a) / (b - a)
+            return (*(x + (y - x) * k for x, y in zip(ca[:3], cb[:3], strict=True)), 1.0)
+    raise AssertionError(f"{rem}rem is outside {value!r}")
+
+
+# The header text column: 34rem of text and 2rem of padding, along a 115deg line it reaches
+# about 40rem into the band at the height of a two-line header.
+BAND_TEXT_REACH = 40.0
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_white_text_on_the_band(mode: str) -> None:
+    t = tokens("business", mode)
+    on_band = parse(t["--color-on-band"])
+    page = parse(t["--color-page"])
+    opacity = float(t["--band-opacity"])
+    failing = []
+    for tenth in range(int(BAND_TEXT_REACH * 10) + 1):
+        band = band_at(t["--band-image"], tenth / 10)
+        value = ratio(on_band, over((*band[:3], opacity), page))
+        if value < 4.5:
+            failing.append(f"{tenth / 10}rem: {value:.2f}")
+    assert not failing, failing
 
 
 def test_roboto_is_bundled_for_the_contrast_style() -> None:

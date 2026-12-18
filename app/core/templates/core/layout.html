@@ -90,10 +90,11 @@
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {# The page header. In «Діловий» a coloured band lies behind it (static/src/styles.css,
-         ui-styles-spec.md §5): a page sets ``band = false`` to go without it; a page that
-         overrides this block has none unless it adds data-band itself. #}
+         ui-styles-spec.md §5): a page sets ``band = false`` to go without it, and the settings
+         pages (with the admin tabs) have none; a page that overrides this block has none
+         unless it adds data-band itself. #}
       {% block header %}
-      <div class="page-head mb-6 flex flex-wrap items-end justify-between gap-4"{% if band is not defined or band %} data-band{% endif %}>
+      <div class="page-head mb-6 flex flex-wrap items-end justify-between gap-4"{% if (band is not defined or band) and not admin_tab_groups %} data-band{% endif %}>
         <div class="page-head-text">
           {% block breadcrumbs %}{% endblock %}
           <h1 class="page-title">{% block heading %}{% endblock %}</h1>

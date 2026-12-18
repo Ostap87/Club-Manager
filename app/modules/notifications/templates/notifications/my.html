@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("notifications.my.title") }}{% endblock %}
 {% block heading %}{{ _("notifications.my.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.my.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("notifications.my.lead") }}</p>{% endblock %}
 {% block content %}
 {% if errors %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}</p></div>{% endif %}
 <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">

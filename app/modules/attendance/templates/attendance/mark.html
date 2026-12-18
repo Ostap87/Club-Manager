@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("nav.attendance") }}{% endblock %}
 {% block heading %}{{ _("nav.attendance") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.mark.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("attendance.mark.subtitle") }}</p>{% endblock %}
 {% block actions %}
 <a class="btn btn-secondary" href="/attendance/sessions" data-guide="attendance-history">{{ icon("history", "size-4") }}{{ _("attendance.sessions.title") }}</a>
 {% endblock %}

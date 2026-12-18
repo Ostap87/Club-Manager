@@ -5,7 +5,7 @@
 {% block breadcrumbs %}<a class="breadcrumb" href="/helpers">{{ icon("chevron-left", "size-4") }}{{ _("nav.helpers") }}</a>{% endblock %}
 {% block heading %}{{ h.full_name }}{% endblock %}
 {% block subheading %}
-<div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
+<div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-fg-faint">
   {% if h.deleted_at %}<span class="badge badge-danger">{{ _("helpers.archived") }}</span>
   {% elif h.is_active %}<span class="badge badge-success">{{ _("helpers.active") }}</span>
   {% else %}<span class="badge badge-muted">{{ _("helpers.inactive") }}</span>{% endif %}

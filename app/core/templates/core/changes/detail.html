@@ -9,7 +9,7 @@
 {% endblock %}
 {% block heading %}{{ v.title }}{% endblock %}
 {% block subheading %}
-<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ _("changes.requested_by", name=v.cr.requested_by_name or "—", when=fmt_dt(v.cr.requested_at)) }}</p>
+<p class="mt-1 text-sm text-fg-faint">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ _("changes.requested_by", name=v.cr.requested_by_name or "—", when=fmt_dt(v.cr.requested_at)) }}</p>
 {% endblock %}
 {% block actions %}
 <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>

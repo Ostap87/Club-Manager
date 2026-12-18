@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("shop.orders.title") }}{% endblock %}
 {% block heading %}{{ _("shop.orders.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.orders.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.orders.lead") }}</p>{% endblock %}
 {% block content %}
 {% include "shop/_tabs.html" %}
 <nav class="subtabs mb-4" aria-label="{{ _('shop.orders.filter') }}">

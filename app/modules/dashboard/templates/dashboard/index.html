@@ -5,7 +5,7 @@
 {% set tones = {"accent": "text-accent-700 dark:text-accent-300", "warning": "text-amber-700 dark:text-amber-400", "danger": "text-rose-600 dark:text-rose-400", "success": "text-emerald-700 dark:text-emerald-400"} %}
 {% block title %}{{ _("nav.dashboard") }}{% endblock %}
 {% block heading %}{{ _("dashboard.greeting", name=user.display_name) }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-600 first-letter:uppercase dark:text-ink-400" data-home-date><time datetime="{{ today.isoformat() }}">{{ _("dashboard.date", weekday=_("dashboard.weekday." ~ today.isoweekday()), day=today.day, month=_("dashboard.month." ~ today.month)) }}</time></p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-muted first-letter:uppercase" data-home-date><time datetime="{{ today.isoformat() }}">{{ _("dashboard.date", weekday=_("dashboard.weekday." ~ today.isoweekday()), day=today.day, month=_("dashboard.month." ~ today.month)) }}</time></p>{% endblock %}
 {% block actions %}
 {% if can_customize %}<a class="btn btn-ghost btn-sm" href="/dashboard/customize" data-dashboard-customize data-guide="home-customize">{{ icon("grid", "size-4") }}{{ _("dashboard.customize") }}</a>{% endif %}
 {% endblock %}

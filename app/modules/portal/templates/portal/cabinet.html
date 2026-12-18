@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("nav.portal") }}{% endblock %}
 {% block heading %}{{ athlete.full_name }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("portal.lead.parent") if current.link.relation == "parent" else _("portal.lead.self") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("portal.lead.parent") if current.link.relation == "parent" else _("portal.lead.self") }}</p>{% endblock %}
 {% block actions %}<a class="btn btn-secondary" href="/my/edit?a={{ athlete.id }}" data-portal-edit>{{ icon("pencil", "size-4") }}{{ _("portal.edit") }}</a>{% endblock %}
 {% block content %}
 {% if mine|length > 1 %}

@@ -8,7 +8,7 @@
    be set up, a page of its own. #}
 {% block title %}{{ _("auth.2fa.title") }}{% endblock %}
 {% block heading %}{{ _("auth.2fa.title") if forced else _("nav.my_settings") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.subtitle") if forced else _("account.settings.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("auth.2fa.subtitle") if forced else _("account.settings.lead") }}</p>{% endblock %}
 {% block content %}
 <div class="max-w-2xl space-y-4">
   {% if not forced %}

@@ -4,7 +4,7 @@
 {% block title %}{{ _("telegram_hub.broadcast.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/telegram/broadcasts">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.section.broadcasts") }}</a>{% endblock %}
 {% block heading %}{{ _("telegram_hub.broadcast.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ fmt_dt(b.created_at) }} · {{ author or "—" }}{% if b.selection.get("kind") %} · {{ _("telegram_hub.selection." ~ b.selection.kind) }}{% endif %}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ fmt_dt(b.created_at) }} · {{ author or "—" }}{% if b.selection.get("kind") %} · {{ _("telegram_hub.selection." ~ b.selection.kind) }}{% endif %}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}</p>{% endblock %}
 {% block content %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
   <section class="card p-5" aria-labelledby="rc-h">

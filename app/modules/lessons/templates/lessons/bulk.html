@@ -5,7 +5,7 @@
 {% block title %}{{ _("lessons.bulk.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/lessons">{{ icon("chevron-left", "size-4") }}{{ _("nav.lessons") }}</a>{% endblock %}
 {% block heading %}{{ _("lessons.bulk.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("lessons.bulk.lead", n=bulk_max) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("lessons.bulk.lead", n=bulk_max) }}</p>{% endblock %}
 {% block content %}
 <form method="post" action="/lessons/bulk" class="card grid max-w-4xl gap-4 p-6" data-bulk-form>
   {{ csrf() }}

@@ -4,7 +4,7 @@
 {% block title %}{{ _("trials.public.title") }} · {{ info.club_name }}{% endblock %}
 {% block heading %}{{ _("trials.public.title") }}{% endblock %}
 {% block subheading %}
-<p class="mt-2 text-sm text-ink-500 dark:text-ink-400" data-trial-public-club>{{ info.club_name }}{% if info.member_club_name %} · {{ info.member_club_name }}{% endif %}</p>
+<p class="mt-2 text-sm text-fg-faint" data-trial-public-club>{{ info.club_name }}{% if info.member_club_name %} · {{ info.member_club_name }}{% endif %}</p>
 {% endblock %}
 {% block content %}
 <form method="post" action="/trial/{{ token }}" class="card animate-rise grid gap-4 p-7" novalidate data-trial-public-form>

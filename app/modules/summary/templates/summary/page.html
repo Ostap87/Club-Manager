@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("summary.title") }}{% endblock %}
 {% block heading %}{{ _("summary.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("summary.lead", month=label, previous=previous_label) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("summary.lead", month=label, previous=previous_label) }}</p>{% endblock %}
 {% block actions %}
 {% if can_send %}
 <form method="post" action="/summary/send" data-summary-send

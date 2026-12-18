@@ -366,20 +366,20 @@ Per-style extras:
 | Lists (athletes, groups, membership, …) | **yes** | standard header; filters start below the band |
 | Forms and detail pages with the standard header | **yes** | the same rule |
 | Athlete profile | **no** (`{% set band = false %}`) | photo, gradient name and status badges in the header |
-| Settings (`core/admin/layout.html`) | **no** (one opt-out in that layout) | breadcrumb, page select, lead and «Діє на» are dense small text, with form controls at the top |
+| Settings (the pages with the admin tabs, `core/admin/_tabs.html`) | **no** (one opt-out in `layout.html`: no `data-band` while `admin_tab_groups` is set) | breadcrumb, page select, lead and «Діє на» are dense small text, with form controls at the top |
 | «Мої налаштування» (`account_settings.html`, `password.html`, `account_2fa.html`) | **no** (`{% set band = false %}`) | tabs and form controls at the top, like the settings pages |
 | Sign-in shell (login, reset, invitation, 2FA) | **yes, decorative** | the opaque card overlaps the band; any text outside the card follows the text rule |
 | Cabinet (`portal/cabinet.html`) | **yes** if it uses the standard header; otherwise no | same rule |
 | Dialogs, print, `/setup`, `offline.html` | **no** | — |
 
 **Hook.**
-- `layout.html` puts `data-band` on the wrapper of the desktop top-bar row and `block header`, unless the page set `band = false`. A page that overrides `block header` gets no band unless it adds `data-band` itself.
-- The band is `[data-style="business"] [data-band]::before`, behind the content (`z-index:-1`). It runs from the top of `main` down to 1.5 rem below the header at the left edge. `clip-path` gives its lower edge a 9° slope (higher on the right).
+- `layout.html` puts `data-band` on the wrapper of `block header`, unless the page set `band = false` or is a settings page. A page that overrides `block header` gets no band unless it adds `data-band` itself.
+- The band is `[data-style="business"] [data-band]::before`, behind the content (`z-index:-1`). It runs from the top of `main` down to 1 rem below the header at the left edge (0.5 rem clear of the content). `[data-band]` has `z-index: 1`, so a pop-over of the header lies over the cards. `clip-path` gives its lower edge a 9° slope (higher on the right).
 - Nothing outside the header lies over it.
 
 **Text rule (FIX B1).** With the brief's gradient, white text is 6.78 on `#4B44D6` and 5.20 on `#5C54F5`, but **3.75** on `#A960EE`, **2.74 ✗** on `#FF6A88` and **1.51 ✗** on `#FFCB57`. A 390 px phone title would cross all five stops. The fix:
-1. **Fixed-length stops.** `--band-image: linear-gradient(115deg, #4B44D6 0, #5C54F5 32rem, #A960EE 44rem, #FF6A88 60rem, #FFCB57 76rem)`. A phone shows only indigo to violet (worst point about 4.7 ✓). A 1280 px screen shows the warm colours on the right, as in the mock-up.
-2. **Text width.** In `business` the header text column is `max-width: 34rem`. h1, breadcrumb and subtitle are white (`--color-on-band: #FFF`).
+1. **Fixed-length stops.** `--band-image: linear-gradient(115deg, #4B44D6 0, #5C54F5 32rem, #A960EE 50rem, #FF6A88 60rem, #FFCB57 76rem)`. A phone shows only indigo to violet; white keeps ≥ 4.5 up to 40rem (4.55 there; the violet stop moved from 44rem, where 40rem gave 4.23). A 1280 px screen shows the warm colours on the right, as in the mock-up.
+2. **Text width.** In `business` the header text column is `max-width: 34rem`. h1, breadcrumb and subtitle are white (`--color-on-band: #FFF`): the header text column sets `--color-fg`, `-soft`, `-muted`, `-faint`, `--color-link` and `--color-icon` to it, and header blocks use those tokens, not raw `text-ink-*` / `text-accent-*`. Badges and chips there stand on a `--color-field` plate and keep the page's colours.
 3. **Controls on the band get a plate.** Ghost and icon buttons get `--color-field` with `--color-fg-soft` and `--color-field-line`; filled buttons keep their own fill.
 4. **Dark mode.** `--band-opacity: .7` over `#0A1929`: violet 6.05, pink 4.78, yellow 2.82. Rules 1–3 still hold.
 
