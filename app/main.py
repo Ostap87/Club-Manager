@@ -268,10 +268,11 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
     @app.exception_handler(PermissionDenied)
     async def _denied(request: Request, exc: PermissionDenied) -> Response:
         if _is_api(request):
-            return JSONResponse(
-                {"detail": "forbidden", "permission": exc.permission}, status_code=403
-            )
-        return _error_page(request, settings, 403, "error.forbidden")
+            body = {"detail": "forbidden", "permission": exc.permission}
+            if exc.message_key:
+                body["message"] = exc.message_key
+            return JSONResponse(body, status_code=403)
+        return _error_page(request, settings, 403, exc.message_key or "error.forbidden")
 
     @app.exception_handler(CsrfError)
     async def _csrf(request: Request, _exc: CsrfError) -> Response:

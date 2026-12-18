@@ -175,7 +175,9 @@ def add_user(
     )
     db.add(user)
     db.flush()
-    db.add(UserClub(user_id=user.id, club_id=club.id, role=role.value))
+    # inherit_defaults=False: a test coach has only the levels the test grants (the
+    # rights before the roles), not the coach role's defaults.
+    db.add(UserClub(user_id=user.id, club_id=club.id, role=role.value, inherit_defaults=False))
     db.commit()
     return user
 

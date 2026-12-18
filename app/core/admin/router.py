@@ -26,8 +26,9 @@ from app.core.config import Settings
 from app.core.context import Actor
 from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
-from app.core.models import Role
+from app.core.models import COACH_CLUB_ROLES, ClubRole
 from app.core.modules.registry import actor_role_label
+from app.core.rbac.defaults import RoleRightsService, built_in_level
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
 from app.core.web.templating import PageDep, redirect
@@ -35,7 +36,6 @@ from app.core.web.templating import PageDep, redirect
 web = APIRouter(prefix="/admin", include_in_schema=False)
 api = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
-ROLE_CHOICES = [Role.ADMIN.value, Role.COACH.value]
 LEVELS = [lvl.value for lvl in Level]
 
 
@@ -61,6 +61,12 @@ def render_users(
     svc = UserAdminService(db, actor, settings)
     invites = InvitationService(db, settings)
     rows = svc.list(include_deleted=show_deleted)
+    roles = svc.roles()
+    staff_options = [
+        option
+        for option in invites.options(actor.club_id)
+        if {ClubRole(r).tier.value for r in roles} & set(option.roles)
+    ]
     context: dict[str, Any] = {
         "rows": rows,
         # How each person's role is named, as in their own user menu (``actor_role_label``).
@@ -73,24 +79,25 @@ def render_users(
                     actor.club_id,
                     row.role,
                     is_superadmin=row.user.is_superadmin,
+                    club_role=row.club_role,
                 ),
             )
             for row in rows
         },
         "show_deleted": show_deleted,
-        "roles": ROLE_CHOICES,
+        "roles": roles,
         "errors": {},
         "form": {},
         "tab": "users",
         "invitations": [
             (inv, state_of(inv), invites.describe(inv)) for inv in invites.waiting(actor)
         ],
-        "invite_options": [
-            (option, option.choices(db, actor.club_id))
-            for option in invites.options(actor.club_id)
-            if set(option.roles) & set(ROLE_CHOICES)  # the dialog invites staff
-        ],
-        "invite_presets": PRESETS,
+        # The dialog invites staff; an option shows for the roles of its tiers.
+        "invite_options": [(option, option.choices(db, actor.club_id)) for option in staff_options],
+        "option_roles": {
+            option.key: [r for r in roles if ClubRole(r).tier.value in option.roles]
+            for option in staff_options
+        },
         "invite_hours": settings.invite_hours,
         "invite_errors": {},
         "invite_form": {},
@@ -164,7 +171,7 @@ def user_edit_page(
     return page.render(
         "core/admin/user_edit.html",
         row=row,
-        roles=ROLE_CHOICES,
+        roles=svc.roles(),
         errors={},
         tab="users",
         session_count=svc.session_count(user_id),
@@ -201,7 +208,7 @@ def user_update(
             "core/admin/user_edit.html",
             status_code=400,
             row=svc.get(user_id),
-            roles=ROLE_CHOICES,
+            roles=svc.roles(),
             errors=e.errors,
             tab="users",
             session_count=svc.session_count(user_id),
@@ -248,7 +255,7 @@ def user_reset_password(
             "core/admin/user_edit.html",
             status_code=400,
             row=svc.get(user_id),
-            roles=ROLE_CHOICES,
+            roles=svc.roles(),
             errors=e.errors,
             tab="users",
             session_count=svc.session_count(user_id),
@@ -301,31 +308,51 @@ def user_restore(user_id: str, db: DbSession, settings: SettingsDep, actor: Admi
 @web.get("/permissions")
 def permissions_page(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
     svc = PermissionMatrixService(db, actor)
+    rows = svc.rows()
+    keys = [r.resource.key for r in rows]
+    roles = RoleRightsService(db, actor)
+    coaches = svc.coaches()
     return page.render(
         "core/admin/permissions.html",
-        rows=svc.rows(),
-        coaches=svc.coaches(),
-        grants=svc.grants(),
+        rows=rows,
+        roles=list(COACH_CLUB_ROLES),
+        role_levels={role: roles.role_levels(role, keys) for role in COACH_CLUB_ROLES},
+        coaches=coaches,
+        rights=svc.rights(coaches),
         levels=LEVELS,
-        Level=Level,
-        presets=PRESETS,
         tab="permissions",
     )
 
 
-@web.post("/permissions/preset")
-def permissions_preset(
-    db: DbSession,
-    actor: AdminActor,
-    user_id: Annotated[str, Form()] = "",
-    preset: Annotated[str, Form()] = "",
+def _cell(
+    page: Any,
+    resource: str,
+    level: Level,
+    *,
+    user_id: str | None = None,
+    role: str | None = None,
+    marked: bool = False,
 ) -> Response:
-    try:
-        PermissionMatrixService(db, actor).apply_preset(user_id, preset)
-    except ValidationFailed as e:
-        db.rollback()
-        return redirect("/admin/permissions", flash=("error", next(iter(e.errors.values()))))
-    return redirect("/admin/permissions", flash=("success", "admin.presets.applied"))
+    """One cell of the matrix, after a change. ``marked``: the person's own level, or the
+    club's change of the role's default."""
+    res = resources.get(resource)
+    return page.render(  # type: ignore[no-any-return]
+        "core/admin/_level_select.html",
+        user_id=user_id,
+        role=role,
+        resource=resource,
+        level=level,
+        marked=marked,
+        levels=LEVELS,
+        supports_propose=res.supports_propose if res else False,
+        level_labels=dict(res.level_labels) if res else {},
+    )
+
+
+def _cell_error(page: Any, e: ValidationFailed) -> Response:
+    return page.toast(  # type: ignore[no-any-return]
+        Response(status_code=422), next(iter(e.errors.values())), level="error"
+    )
 
 
 @web.post("/permissions")
@@ -337,23 +364,83 @@ def permissions_set(
     resource: Annotated[str, Form()],
     level: Annotated[str, Form()],
 ) -> Response:
+    """A person's own level for one resource."""
     try:
         lvl = PermissionMatrixService(db, actor).set_level(user_id, resource, level)
     except ValidationFailed as e:
         db.rollback()
-        response = Response(status_code=422)
-        return page.toast(response, next(iter(e.errors.values())), level="error")
-    res = resources.get(resource)
-    response = page.render(
-        "core/admin/_level_select.html",
-        user_id=user_id,
-        resource=resource,
-        level=lvl,
-        levels=LEVELS,
-        supports_propose=res.supports_propose if res else False,
-        level_labels=dict(res.level_labels) if res else {},
-    )
-    return page.toast(response, "admin.permissions.saved")
+        return _cell_error(page, e)
+    cell = _cell(page, resource, lvl, user_id=user_id, marked=True)
+    return page.toast(cell, "admin.permissions.saved")
+
+
+@web.post("/permissions/clear")
+def permissions_clear(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    user_id: Annotated[str, Form()],
+    resource: Annotated[str, Form()],
+) -> Response:
+    """Drop a person's own level: the role's default applies again."""
+    try:
+        lvl = RoleRightsService(db, actor).clear_own_level(user_id, resource)
+    except ValidationFailed as e:
+        db.rollback()
+        return _cell_error(page, e)
+    cell = _cell(page, resource, lvl, user_id=user_id)
+    return page.toast(cell, "admin.permissions.cleared")
+
+
+@web.post("/permissions/reset")
+def permissions_reset(
+    db: DbSession, actor: AdminActor, user_id: Annotated[str, Form()] = ""
+) -> Response:
+    """All of a person's own levels go: the role's defaults apply."""
+    try:
+        RoleRightsService(db, actor).reset_person(user_id)
+    except ValidationFailed as e:
+        db.rollback()
+        return redirect("/admin/permissions", flash=("error", next(iter(e.errors.values()))))
+    return redirect("/admin/permissions", flash=("success", "admin.permissions.reset_done"))
+
+
+@web.post("/permissions/roles")
+def permissions_role_set(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    role: Annotated[str, Form()],
+    resource: Annotated[str, Form()],
+    level: Annotated[str, Form()],
+) -> Response:
+    """The role's default for one resource, for the whole club."""
+    try:
+        lvl = RoleRightsService(db, actor).set_role_level(role, resource, level)
+    except ValidationFailed as e:
+        db.rollback()
+        return _cell_error(page, e)
+    changed = lvl != built_in_level(ClubRole(role), resources.get(resource))
+    cell = _cell(page, resource, lvl, role=role, marked=changed)
+    return page.toast(cell, "admin.permissions.saved")
+
+
+@web.post("/permissions/roles/reset")
+def permissions_role_reset(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    role: Annotated[str, Form()],
+    resource: Annotated[str, Form()],
+) -> Response:
+    """The role's built-in default again."""
+    try:
+        lvl = RoleRightsService(db, actor).reset_role_level(role, resource)
+    except ValidationFailed as e:
+        db.rollback()
+        return _cell_error(page, e)
+    cell = _cell(page, resource, lvl, role=role)
+    return page.toast(cell, "admin.permissions.cleared")
 
 
 # ---- web: modules -----------------------------------------------------------------------
@@ -443,6 +530,7 @@ def audit_page(
             "password_reset",
             "session_revoked",
             "permission_preset",
+            "permission_reset",
             "approve",
             "reject",
             "propose",
@@ -462,9 +550,12 @@ class UserOut(BaseModel):
     username: str
     display_name: str
     email: str | None = None
-    role: str
+    role: str = Field(description="admin, head_coach, coach, assistant, parent or athlete")
+    tier: str = Field(description="The role's access tier: admin, coach or athlete")
     is_active: bool
-    is_superadmin: bool
+    is_superadmin: bool | None = Field(
+        default=None, description="Present only for the super-administrator"
+    )
     deleted: bool
     last_login_at: datetime | None
 
@@ -479,7 +570,17 @@ class UserCreateIn(BaseModel):
 
 class UserUpdateIn(BaseModel):
     display_name: str = Field(max_length=200)
-    role: str
+    role: str | None = Field(
+        default=None,
+        description=(
+            "The role, or the access tier as before the separate roles: a tier equal to "
+            "the person's current tier keeps their role (a head coach sent `coach` stays "
+            "a head coach). Left out: unchanged."
+        ),
+    )
+    club_role: str | None = Field(
+        default=None, description="The exact role; wins over `role` when both are sent"
+    )
     is_active: bool
     # Left out: the address stays as it is. Empty or null: no address.
     email: str | None = Field(default=None, max_length=300)
@@ -513,36 +614,41 @@ class AuditOut(BaseModel):
     summary: str | None
 
 
-def _user_out(row: Any) -> UserOut:
+def _user_out(row: Any, actor: Actor) -> UserOut:
     u = row.user
-    return UserOut(
+    out = UserOut(
         id=u.id,
         username=u.username,
         display_name=u.display_name,
         email=u.email,
-        role=row.role.value,
+        role=row.club_role.value,
+        tier=row.role.value,
         is_active=u.is_active,
-        is_superadmin=u.is_superadmin,
         deleted=u.deleted_at is not None,
         last_login_at=u.last_login_at,
     )
+    # The super-administrator is never shown to anyone else, not even as a flag.
+    if actor.is_superadmin:
+        out.is_superadmin = u.is_superadmin
+    return out
 
 
 def _unprocessable(e: ValidationFailed) -> HTTPException:
     return HTTPException(422, detail={"errors": e.errors})
 
 
-@api.get("/users", response_model=list[UserOut])
+@api.get("/users", response_model=list[UserOut], response_model_exclude_unset=True)
 def api_users(
     db: DbSession, settings: SettingsDep, actor: AdminActor, include_deleted: bool = False
 ) -> list[UserOut]:
     return [
-        _user_out(r)
+        _user_out(r, actor)
         for r in UserAdminService(db, actor, settings).list(include_deleted=include_deleted)
+        if actor.is_superadmin or not r.user.is_superadmin
     ]
 
 
-@api.post("/users", response_model=UserOut, status_code=201)
+@api.post("/users", response_model=UserOut, status_code=201, response_model_exclude_unset=True)
 def api_user_create(
     body: UserCreateIn, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> UserOut:
@@ -552,10 +658,10 @@ def api_user_create(
     except ValidationFailed as e:
         db.rollback()
         raise _unprocessable(e) from e
-    return _user_out(svc.get(user.id))
+    return _user_out(svc.get(user.id), actor)
 
 
-@api.patch("/users/{user_id}", response_model=UserOut)
+@api.patch("/users/{user_id}", response_model=UserOut, response_model_exclude_unset=True)
 def api_user_update(
     user_id: str,
     body: UserUpdateIn,
@@ -569,14 +675,23 @@ def api_user_update(
         old = None
         if "email" in body.model_fields_set:
             old = svc.set_email(user_id, body.email, commit=False)
-        svc.update(user_id, **body.model_dump(exclude={"email"}))
+        row = svc.get(user_id)
+        assert row.club_role is not None
+        role = body.club_role
+        if role is None:
+            role = (
+                row.club_role.value
+                if body.role is None or body.role == row.role.value
+                else body.role
+            )
+        svc.update(user_id, display_name=body.display_name, role=role, is_active=body.is_active)
         _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
         raise _unprocessable(e) from e
-    return _user_out(svc.get(user_id))
+    return _user_out(svc.get(user_id), actor)
 
 
 @api.post("/users/{user_id}/password", status_code=204)
@@ -620,26 +735,32 @@ def api_user_restore(
 
 @api.get("/permissions")
 def api_permissions(db: DbSession, actor: AdminActor) -> dict[str, Any]:
+    """Each coach-tier person's levels: their own where set (``own``), else their role's
+    default (unless ``inherit`` is false: a person from before the roles whose preset is
+    not known has only their own levels)."""
     svc = PermissionMatrixService(db, actor)
-    grants = svc.grants()
+    keys = [r.resource.key for r in svc.rows()]
+    coaches = svc.coaches()
+    rights = svc.rights(coaches)
     return {
-        "resources": [r.resource.key for r in svc.rows()],
+        "resources": keys,
         "coaches": [
             {
                 "id": c.id,
                 "display_name": c.display_name,
-                "levels": {
-                    r.resource.key: grants.get((c.id, r.resource.key), Level.NONE).value
-                    for r in svc.rows()
-                },
+                "role": rights[c.id].role.value,
+                "inherit": rights[c.id].inherit,
+                "levels": {k: rights[c.id].level(k).value for k in keys},
+                "own": [k for k in keys if rights[c.id].is_own(k)],
             }
-            for c in svc.coaches()
+            for c in coaches
         ],
     }
 
 
 @api.put("/permissions", status_code=204)
 def api_permission_set(body: GrantIn, db: DbSession, actor: AdminActor) -> Response:
+    """Set a person's own level (it wins over the role's default)."""
     try:
         PermissionMatrixService(db, actor).set_level(body.user_id, body.resource, body.level)
     except ValidationFailed as e:
@@ -648,14 +769,98 @@ def api_permission_set(body: GrantIn, db: DbSession, actor: AdminActor) -> Respo
     return Response(status_code=204)
 
 
+@api.delete("/permissions/{user_id}/{resource}")
+def api_permission_clear(
+    user_id: str, resource: str, db: DbSession, actor: AdminActor
+) -> dict[str, str]:
+    """Drop a person's own level; returns the level they have now (the role's)."""
+    try:
+        level = RoleRightsService(db, actor).clear_own_level(user_id, resource)
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {"level": level.value}
+
+
+@api.post("/permissions/{user_id}/reset", status_code=204)
+def api_permission_reset(user_id: str, db: DbSession, actor: AdminActor) -> Response:
+    """Drop all of a person's own levels: their role's defaults apply."""
+    try:
+        RoleRightsService(db, actor).reset_person(user_id)
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return Response(status_code=204)
+
+
+class RoleLevelIn(BaseModel):
+    resource: str
+    level: str
+
+
+def _role(role: str) -> ClubRole:
+    if role not in {r.value for r in COACH_CLUB_ROLES}:
+        raise HTTPException(404)
+    return ClubRole(role)
+
+
+@api.get("/roles")
+def api_roles(db: DbSession, actor: AdminActor) -> list[dict[str, Any]]:
+    """The roles with default rights (head coach, coach, assistant): the level of each
+    resource and which of them the club changed (``changed``)."""
+    keys = [r.resource.key for r in PermissionMatrixService(db, actor).rows()]
+    svc = RoleRightsService(db, actor)
+    out = []
+    for role in COACH_CLUB_ROLES:
+        levels = svc.role_levels(role, keys)
+        out.append(
+            {
+                "role": role.value,
+                "levels": {k: lvl.value for k, (lvl, _changed) in levels.items()},
+                "changed": [k for k, (_lvl, changed) in levels.items() if changed],
+            }
+        )
+    return out
+
+
+@api.put("/roles/{role}/permissions")
+def api_role_level_set(
+    role: str, body: RoleLevelIn, db: DbSession, actor: AdminActor
+) -> dict[str, str]:
+    """Change the role's default for one resource (every person of the role without an
+    own level for it gets it)."""
+    found = _role(role)
+    try:
+        level = RoleRightsService(db, actor).set_role_level(found, body.resource, body.level)
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {"level": level.value}
+
+
+@api.delete("/roles/{role}/permissions/{resource}")
+def api_role_level_reset(
+    role: str, resource: str, db: DbSession, actor: AdminActor
+) -> dict[str, str]:
+    """Back to the role's built-in default."""
+    found = _role(role)
+    try:
+        level = RoleRightsService(db, actor).reset_role_level(found, resource)
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {"level": level.value}
+
+
 class PresetIn(BaseModel):
     user_id: str
     preset: str = Field(max_length=32)
 
 
-@api.get("/permissions/presets")
+@api.get("/permissions/presets", deprecated=True)
 def api_permission_presets(db: DbSession, actor: AdminActor) -> list[dict[str, Any]]:
-    """Ready-made sets and the level each gives for every resource of the matrix."""
+    """Deprecated (the roles replace the presets): ready-made sets and the level each
+    gives for every resource of the matrix."""
     rows = PermissionMatrixService(db, actor).rows()
     return [
         {
@@ -666,9 +871,10 @@ def api_permission_presets(db: DbSession, actor: AdminActor) -> list[dict[str, A
     ]
 
 
-@api.post("/permissions/preset")
+@api.post("/permissions/preset", deprecated=True)
 def api_permission_preset(body: PresetIn, db: DbSession, actor: AdminActor) -> dict[str, str]:
-    """Replace all levels of one coach with a ready-made set; returns the new levels."""
+    """Deprecated (the roles replace the presets): replace all levels of one coach with a
+    ready-made set, which become the person's own; returns the new levels."""
     try:
         levels = PermissionMatrixService(db, actor).apply_preset(body.user_id, body.preset)
     except ValidationFailed as e:

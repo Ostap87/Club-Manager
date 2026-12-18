@@ -213,9 +213,15 @@ def invite_accept(
 class InvitationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role: str = "coach"
+    role: str = Field(
+        default="coach", description="admin, head_coach, coach or assistant (the staff roles)"
+    )
     display_name: str = Field(default="", max_length=200)
-    preset: str = Field(default="", description="Permission preset for a coach (see presets)")
+    preset: str = Field(
+        default="",
+        description="Deprecated: the role says it. With role=coach, head/assistant give "
+        "that role; viewer/none set the person's own levels",
+    )
     options: dict[str, list[str]] = Field(
         default_factory=dict, description='What modules add, e.g. {"member_clubs": [ids]}'
     )
@@ -223,7 +229,8 @@ class InvitationIn(BaseModel):
 
 class InvitationOut(BaseModel):
     id: str
-    role: str
+    role: str = Field(description="The role the person gets (head_coach, assistant...)")
+    tier: str = Field(description="Its access tier: admin, coach or athlete")
     display_name: str | None
     preset: str | None
     options: dict[str, Any]
@@ -242,6 +249,7 @@ class InvitationCreatedOut(InvitationOut):
 class InvitationInfoOut(BaseModel):
     club: str
     role: str
+    tier: str
     display_name: str | None
     expires_at: datetime
 
@@ -261,13 +269,15 @@ class AcceptedOut(BaseModel):
     username: str
     display_name: str
     role: str
+    tier: str
     next: str | None = Field(description="Where the web UI continues (2FA setup), if anywhere")
 
 
 def _out(inv: Invitation) -> dict[str, Any]:
     return {
         "id": inv.id,
-        "role": inv.role,
+        "role": inv.invited_role.value,
+        "tier": inv.role,
         "display_name": inv.display_name,
         "preset": inv.preset,
         "options": inv.options or {},
@@ -344,7 +354,8 @@ def api_invitation_info(token: str, db: DbSession, settings: SettingsDep) -> Res
     club = db.get(Club, inv.club_id)
     body = InvitationInfoOut(
         club=club.name if club else "",
-        role=inv.role,
+        role=inv.invited_role.value,
+        tier=inv.role,
         display_name=inv.display_name,
         expires_at=aware(inv.expires_at),
     )
@@ -379,12 +390,13 @@ def api_invitation_accept(
     except ValidationFailed as e:
         raise HTTPException(422, detail={"errors": e.errors}) from e
     resolved = AuthService(db, settings).resolve(session_token)
-    role = user.memberships[0].role if user.memberships else ""
+    membership = user.memberships[0] if user.memberships else None
     out = AcceptedOut(
         user_id=user.id,
         username=user.username,
         display_name=user.display_name,
-        role=role,
+        role=membership.club_role_enum.value if membership else "",
+        tier=membership.role if membership else "",
         next=pending_target(resolved),
     )
     response = JSONResponse(out.model_dump(mode="json"), status_code=201, headers=PRIVATE)

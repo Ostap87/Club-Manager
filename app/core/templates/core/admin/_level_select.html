@@ -1,11 +1,25 @@
-{# One cell of the permission matrix. Context: user_id, resource, level, levels, supports_propose. #}
-<select name="level" class="level-select level-{{ level.value if level.value is defined else level }}"
+{# One cell of the permission matrix. Context: resource, level, levels, supports_propose,
+   level_labels, and either user_id (a person's level) or role (the role's default for the
+   club); marked: the person's own level, or the club changed the role's default. #}
+{% set lv = level.value if level.value is defined else level %}
+{% set ids = {"role": role, "resource": resource} if role else {"user_id": user_id, "resource": resource} %}
+<span class="inline-flex items-center gap-1" data-cell{% if marked %} data-marked{% endif %}>
+<select name="level" class="level-select level-{{ lv }}"
         aria-label="{{ _('admin.permissions.level') }}"
-        hx-post="/admin/permissions" hx-trigger="change" hx-swap="outerHTML"
-        hx-vals='{{ {"user_id": user_id, "resource": resource}|tojson }}'>
+        hx-post="{{ '/admin/permissions/roles' if role else '/admin/permissions' }}" hx-trigger="change"
+        hx-target="closest [data-cell]" hx-swap="outerHTML"
+        hx-vals='{{ ids|tojson }}'>
   {% for lvl in levels %}
   {% if lvl != "propose" or supports_propose %}
-  <option value="{{ lvl }}"{% if lvl == (level.value if level.value is defined else level) %} selected{% endif %}>{{ _((level_labels or {}).get(lvl, "level." ~ lvl)) }}</option>
+  <option value="{{ lvl }}"{% if lvl == lv %} selected{% endif %}>{{ _((level_labels or {}).get(lvl, "level." ~ lvl)) }}</option>
   {% endif %}
   {% endfor %}
 </select>
+{% if marked %}
+{% set hint = "admin.permissions.role_reset" if role else "admin.permissions.own_clear" %}
+<button type="button" class="text-xs text-accent-600 dark:text-accent-300" title="{{ _(hint) }}" aria-label="{{ _(hint) }}"
+        hx-post="{{ '/admin/permissions/roles/reset' if role else '/admin/permissions/clear' }}"
+        hx-target="closest [data-cell]" hx-swap="outerHTML"
+        hx-vals='{{ ids|tojson }}'>&#8634;</button>
+{% endif %}
+</span>

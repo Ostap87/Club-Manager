@@ -1,0 +1,266 @@
+"""Default rights of the staff roles and the rights a person actually has.
+
+The effective level of a coach-tier person (head coach, coach, assistant) for a resource:
+
+1. the person's own level (a ``permission_grant`` row), else
+2. the club's level for the person's role (a ``role_grant`` row), else
+3. the role's built-in default (``BUILT_IN``), lowered to what the resource supports.
+
+Steps 2 and 3 apply only while the membership inherits the defaults
+(``UserClub.inherit_defaults``); otherwise a missing row is "none", as before the roles.
+``decide()`` still has the last word: the coach tier never deletes, restores, purges or
+approves, whatever the level.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import record
+from app.core.context import Actor
+from app.core.errors import ValidationFailed
+from app.core.models import (
+    COACH_CLUB_ROLES,
+    ClubRole,
+    PermissionGrant,
+    Role,
+    RoleGrant,
+    UserClub,
+)
+from app.core.rbac import presets
+from app.core.rbac.permissions import Level, Resource, resources
+from app.core.rbac.service import PermissionDenied
+
+
+def _preset(key: str) -> presets.Preset:
+    found = presets.get(key)
+    assert found is not None
+    return found
+
+
+# Built from the presets the roles replace (owner's decision Q2).
+BUILT_IN: dict[ClubRole, presets.Preset] = {
+    ClubRole.HEAD_COACH: _preset("head"),
+    ClubRole.COACH: _preset("coach"),
+    ClubRole.ASSISTANT: _preset("assistant"),
+}
+
+
+def built_in_level(role: ClubRole, resource: Resource | None) -> Level:
+    preset = BUILT_IN.get(role)
+    if preset is None or resource is None or resource.admin_only:
+        return Level.NONE
+    return presets.level_for(preset, resource)
+
+
+def club_levels(session: Session, club_id: str, role: ClubRole) -> dict[str, Level]:
+    """The club's changes to the role's defaults, by resource key."""
+    rows = session.scalars(
+        select(RoleGrant).where(RoleGrant.club_id == club_id, RoleGrant.role == role.value)
+    )
+    return {r.resource: Level(r.level) for r in rows}
+
+
+def role_level(role: ClubRole, resource_key: str, changed: dict[str, Level] | None = None) -> Level:
+    """The role's default for a resource: the club's change, else the built-in one."""
+    if changed and resource_key in changed:
+        return changed[resource_key]
+    return built_in_level(role, resources.get(resource_key))
+
+
+@dataclass
+class Rights:
+    """Everything needed to answer "which level" for one coach-tier membership."""
+
+    role: ClubRole
+    inherit: bool
+    own: dict[str, Level]
+    changed: dict[str, Level]
+
+    def level(self, resource_key: str) -> Level:
+        if resource_key in self.own:
+            return self.own[resource_key]
+        if not self.inherit:
+            return Level.NONE
+        return role_level(self.role, resource_key, self.changed)
+
+    def is_own(self, resource_key: str) -> bool:
+        return resource_key in self.own
+
+
+def load_rights(session: Session, club_id: str, user_id: str) -> Rights | None:
+    """The rights of a coach-tier member of the club; None for anybody else."""
+    membership = session.get(UserClub, (user_id, club_id))
+    if membership is None or membership.role != Role.COACH.value:
+        return None
+    role = membership.club_role_enum
+    own = {
+        g.resource: Level(g.level)
+        for g in session.scalars(
+            select(PermissionGrant).where(
+                PermissionGrant.club_id == club_id, PermissionGrant.user_id == user_id
+            )
+        )
+    }
+    inherit = bool(membership.inherit_defaults)
+    changed = club_levels(session, club_id, role) if inherit else {}
+    return Rights(role, inherit, own, changed)
+
+
+def _valid_level(resource_key: str, level: str) -> tuple[Resource, Level]:
+    res = resources.get(resource_key)
+    if res is None or res.admin_only:
+        raise ValidationFailed({"resource": "validation.invalid_choice"})
+    try:
+        lvl = Level(level)
+    except ValueError as e:
+        raise ValidationFailed({"level": "validation.invalid_choice"}) from e
+    if lvl == Level.PROPOSE and not res.supports_propose:
+        raise ValidationFailed({"level": "admin.permissions.error.no_propose"})
+    return res, lvl
+
+
+def _coach_role(role: str) -> ClubRole:
+    try:
+        found = ClubRole(role)
+    except ValueError as e:
+        raise ValidationFailed({"role": "validation.invalid_choice"}) from e
+    if found not in COACH_CLUB_ROLES:
+        raise ValidationFailed({"role": "validation.invalid_choice"})
+    return found
+
+
+class RoleRightsService:
+    """The administrator's side: the roles' defaults and the people's own levels. Every
+    change is in the audit log (``role_grant`` and ``permission_grant`` are audited; a
+    reset of a person adds one entry naming them)."""
+
+    def __init__(self, db: Session, actor: Actor) -> None:
+        if not actor.is_admin:
+            raise PermissionDenied("admin.permissions")
+        assert actor.club_id is not None
+        self.db = db
+        self.actor = actor
+        self.club_id: str = actor.club_id
+
+    # ---- the roles' defaults ------------------------------------------------------------
+
+    def role_levels(self, role: ClubRole, keys: Iterable[str]) -> dict[str, tuple[Level, bool]]:
+        """(level, changed by the club) for each resource key."""
+        changed = club_levels(self.db, self.club_id, role)
+        return {k: (role_level(role, k, changed), k in changed) for k in keys}
+
+    def set_role_level(self, role: str, resource_key: str, level: str) -> Level:
+        """Change the role's default for the club. Back to the built-in level, the club's
+        row goes away, so the matrix marks only real changes."""
+        club_role = _coach_role(role)
+        res, lvl = _valid_level(resource_key, level)
+        row = self.db.scalar(
+            select(RoleGrant).where(
+                RoleGrant.club_id == self.club_id,
+                RoleGrant.role == club_role.value,
+                RoleGrant.resource == resource_key,
+            )
+        )
+        if lvl == built_in_level(club_role, res):
+            if row is not None:
+                self.db.delete(row)
+        elif row is None:
+            self.db.add(
+                RoleGrant(
+                    club_id=self.club_id,
+                    role=club_role.value,
+                    resource=resource_key,
+                    level=lvl.value,
+                    updated_by=self.actor.user_id,
+                )
+            )
+        elif row.level != lvl.value:
+            row.level = lvl.value
+            row.updated_by = self.actor.user_id
+        self.db.commit()
+        return lvl
+
+    def reset_role_level(self, role: str, resource_key: str) -> Level:
+        """Back to the built-in default."""
+        club_role = _coach_role(role)
+        res = resources.get(resource_key)
+        if res is None or res.admin_only:
+            raise ValidationFailed({"resource": "validation.invalid_choice"})
+        for row in self.db.scalars(
+            select(RoleGrant).where(
+                RoleGrant.club_id == self.club_id,
+                RoleGrant.role == club_role.value,
+                RoleGrant.resource == resource_key,
+            )
+        ):
+            self.db.delete(row)
+        self.db.commit()
+        return built_in_level(club_role, res)
+
+    # ---- one person -----------------------------------------------------------------------
+
+    def _coach_membership(self, user_id: str) -> UserClub:
+        membership = self.db.get(UserClub, (user_id, self.club_id))
+        if membership is None or membership.role != Role.COACH.value:
+            raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        return membership
+
+    def rights(self, user_id: str) -> Rights:
+        self._coach_membership(user_id)
+        found = load_rights(self.db, self.club_id, user_id)
+        assert found is not None
+        return found
+
+    def clear_own_level(self, user_id: str, resource_key: str) -> Level:
+        """Drop the person's own level: the role's default applies again. Returns the
+        level the person has now."""
+        membership = self._coach_membership(user_id)
+        for g in self.db.scalars(
+            select(PermissionGrant).where(
+                PermissionGrant.club_id == self.club_id,
+                PermissionGrant.user_id == user_id,
+                PermissionGrant.resource == resource_key,
+            )
+        ):
+            self.db.delete(g)
+        self.db.commit()
+        if not membership.inherit_defaults:
+            return Level.NONE
+        return role_level(
+            membership.club_role_enum,
+            resource_key,
+            club_levels(self.db, self.club_id, membership.club_role_enum),
+        )
+
+    def reset_person(self, user_id: str, *, commit: bool = True) -> None:
+        """All of the person's own levels go; the role's defaults apply from now on."""
+        membership = self._coach_membership(user_id)
+        drop_own_levels(self.db, self.club_id, membership)
+        record(
+            self.db,
+            "permission_reset",
+            "user",
+            user_id,
+            summary=membership.club_role_enum.value,
+        )
+        if commit:
+            self.db.commit()
+
+
+def drop_own_levels(db: Session, club_id: str, membership: UserClub) -> None:
+    """Remove a person's own levels and let the role's defaults apply (a change of the
+    staff role does this too, so a narrower role never keeps a wider level). The caller
+    records the reason and commits."""
+    # One by one, so that the audit hook writes each removed level.
+    for g in db.scalars(
+        select(PermissionGrant).where(
+            PermissionGrant.club_id == club_id, PermissionGrant.user_id == membership.user_id
+        )
+    ):
+        db.delete(g)
+    membership.inherit_defaults = True

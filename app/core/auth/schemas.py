@@ -20,7 +20,9 @@ class MeOut(BaseModel):
     username: str
     display_name: str
     email: str | None = None
+    # The access tier (admin, coach or athlete); club_role is the role itself.
     role: str
+    club_role: str | None = None
     club: ClubOut
     must_change_password: bool
     csrf_token: str

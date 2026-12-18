@@ -8,6 +8,7 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Separate roles (owner's decision Q2): head coach, coach, assistant, parent and athlete next to the administrator. Each staff role has default rights the administrator changes for the whole club in the permission matrix, and a person's own levels still override them. Existing coaches get the role of their last preset with the same rights; cabinet accounts linked only as a parent become «Батьки». New API: `GET /api/v1/admin/roles`, `PUT`/`DELETE /api/v1/admin/roles/{role}/permissions`, `DELETE /api/v1/admin/permissions/{user_id}/{resource}`, `POST /api/v1/admin/permissions/{user_id}/reset`; users and invitations return the role and its `tier`, and `/api/v1/auth/me` adds `club_role`. The presets API is deprecated.
 - Minor athletes get a small amber "<18" badge on their profile photo and on list avatars, so coaches see at a glance who is under 18. It shows only to users who can already see the athlete's age.
 - The parent (emergency) contact can be marked as verified after the coach calls or meets the parents: a "Confirm" button for users with direct write access to contacts, a "Confirmed on {date}, {who}" status, and API `POST`/`DELETE /api/v1/athletes/{id}/emergency-contact/verify`. The mark clears itself whenever the phone or name changes, and every change is audited.
 - Club setting «Стиль інтерфейсу» and a personal style choice for staff on the account page; the athlete and parent cabinet always uses the club's style, and the style is applied on the first paint.
@@ -16,6 +17,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- `PATCH /api/v1/admin/users/{id}`: `role` is optional, and a value equal to the person's current access tier (`admin`, `coach`, `athlete`, as clients sent before the separate roles) keeps their role, so an old client no longer turns a head coach or an assistant into a plain coach and drops their own levels. The new optional `club_role` sets the exact role and wins over `role`.
+- Only the super-administrator creates, invites, promotes, demotes, deactivates, deletes or restores an administrator and renews an administrator's invitation; any other administrator gets 403 (`message`: `admin.users.error.superadmin_only`) and the forms no longer offer it. An invitation's `preset` is accepted only with the plain coach role.
+- The super-administrator is left out of `GET /api/v1/admin/users` and of the audit entries about their club membership for everyone else, and `is_superadmin` is returned to the super-administrator only.
 - The super-administrator's role is no longer shown anywhere (user menu, profile page, the users list), as the owner decided; every other account still shows its role.
 - Interface and manual: the belts are named «BJJ» everywhere («Пояси BJJ»), as the disciplines are, instead of «БЖЖ» in some places.
 - An account that is both an athlete and a parent of another athlete is now labelled simply «Спортсмен» (was «Спортсмен і батьки спортсмена»).

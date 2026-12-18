@@ -138,7 +138,7 @@ def _users(
     t = translator()
     terms = words(query)
     stmt = (
-        select(User, UserClub.role)
+        select(User, UserClub.club_role)
         .join(UserClub, UserClub.user_id == User.id)
         .where(UserClub.club_id == ctx.club_id, User.deleted_at.is_(None))
         .order_by(User.display_name, User.id)
@@ -152,7 +152,10 @@ def _users(
         SearchRow(
             title=u.display_name or u.username,
             href=f"/admin/users/{u.id}",
-            subtitle=f"{t.gettext(f'role.{role}')} · {u.username}",
+            # The super-administrator's role is never shown.
+            subtitle=u.username
+            if u.is_superadmin
+            else f"{t.gettext(f'role.{role}')} · {u.username}",
             initials=initials(u.display_name or u.username),
             badge="" if u.is_active else t.gettext("admin.users.inactive"),
         )

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.core.invitations.links import LINK_COOKIE, MaskInviteToken, invite_link
-from app.core.models import AuditLog, Invitation, PermissionGrant, User
+from app.core.models import AuditLog, Invitation, PermissionGrant, User, UserClub
 from app.modules.athletes.models import MemberClub
 from tests.api.conftest_b import athlete, club
 from tests.conftest import ADMIN_PASSWORD, Seed, make_settings, page_csrf, web_login
@@ -53,13 +53,13 @@ def test_coach_joins_by_link(
     mine, other = athlete(admin_client, "Свій", south), athlete(admin_client, "Чужий", north)
     inv = _invite(
         admin_client,
-        role="coach",
+        role="assistant",
         display_name="Тарас",
-        preset="coach",
         options={"member_clubs": [south, "no-such-club"]},
     )
     token = inv["token"]
     assert inv["url"] == f"http://testserver/invite/{token}" and inv["state"] == "pending"
+    assert (inv["role"], inv["tier"]) == ("assistant", "coach")
     assert inv["options"] == {"member_clubs": [south]}  # unknown ids are dropped
     # Only a hash is kept, and the list never shows the link again.
     row = db.scalar(select(Invitation).where(Invitation.id == inv["id"]))
@@ -91,8 +91,9 @@ def test_coach_joins_by_link(
         assert r.status_code == 303 and r.headers["location"] == "/"
         me = guest.get("/api/v1/auth/me").json()
         assert (me["username"], me["display_name"], me["role"]) == ("taras", "Тарас Новий", "coach")
+        assert me["club_role"] == "assistant"
         assert me["must_change_password"] is False
-        # The preset and the member club chosen by the administrator are in force.
+        # The role's defaults and the member club chosen by the administrator are in force.
         assert me["permissions"]["athlete.core"] != "none"
         ids = {a["id"] for a in guest.get("/api/v1/athletes").json()["items"]}
         assert mine in ids and other not in ids
@@ -121,10 +122,12 @@ def test_coach_joins_by_link(
         ("create", user.id, seed.club.id)
     }
     assert all(a.club_id == seed.club.id for a in created)
-    preset = db.scalars(select(AuditLog).where(AuditLog.action == "permission_preset")).all()
-    assert [(a.entity_id, a.actor_id) for a in preset] == [(user.id, seed.admin.id)]
-    grants = db.scalars(select(PermissionGrant).where(PermissionGrant.user_id == user.id)).all()
-    assert grants and all(g.updated_by == seed.admin.id for g in grants)
+    # The role brings its defaults: no preset is copied into own levels.
+    assert db.scalars(select(AuditLog).where(AuditLog.action == "permission_preset")).all() == []
+    assert db.scalars(select(PermissionGrant).where(PermissionGrant.user_id == user.id)).all() == []
+    membership = db.get(UserClub, (user.id, seed.club.id))
+    assert membership is not None and membership.club_role == "assistant"
+    assert membership.inherit_defaults
     assert token not in " ".join(
         str(a.changes) + str(a.summary) for a in db.scalars(select(AuditLog))
     )
@@ -179,7 +182,7 @@ def test_admin_side_pages_and_an_invited_administrator(
     # The form: the link is on the answer page once, and never in an address.
     r = admin_client.post(
         "/admin/invitations",
-        data={"display_name": "Олена", "role": "admin", "preset": "coach"},
+        data={"display_name": "Олена", "role": "admin"},
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"] == "/admin/users"
@@ -312,7 +315,9 @@ def test_an_invitation_is_worth_its_administrator(
         )
         assert r.status_code == 204, r.text
         web_login(other, "second", PASSWORD + "-2")
-        tokens = [_invite(other, role=role)["token"] for role in ("admin", "coach", "coach")]
+        # An administrator who is not the super-administrator invites no administrators.
+        assert _invite(other, 403, role="admin")["message"] == "admin.users.error.superadmin_only"
+        tokens = [_invite(other, role=role)["token"] for role in ("head_coach", "coach", "coach")]
     with TestClient(app) as guest:
         # Demoted: the invitations of that person stop working and leave the list.
         r = admin_client.patch(

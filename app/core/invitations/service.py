@@ -33,10 +33,18 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.ids import new_id
-from app.core.models import Invitation, Role, User, UserClub
+from app.core.models import (
+    PRESET_ROLES,
+    STAFF_CLUB_ROLES,
+    ClubRole,
+    Invitation,
+    Role,
+    User,
+    UserClub,
+)
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
-from app.core.rbac.service import PermissionDenied
+from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 INVITE_OPTION = "invitation.option"
 OPTION_FIELD = "opt_"  # form field prefix: opt_<key>
@@ -167,14 +175,28 @@ class InvitationService:
     ) -> tuple[Invitation, str]:
         """A new invitation and its token (the only time the token is known).
 
-        Administrators and coaches are invited by an administrator. An athlete (the
-        personal cabinet) is invited through the module that owns the cabinet: it passes
-        ``authorized=True`` after checking that the actor may give access to that
-        athlete, and this is the only role such a caller can invite to."""
+        The staff (``role``: one of ``STAFF_CLUB_ROLES``) is invited by an administrator.
+        An athlete or a parent (the personal cabinet, ``role="athlete"``) is invited
+        through the module that owns the cabinet: it passes ``authorized=True`` after
+        checking that the actor may give access to that athlete, and this is the only
+        role such a caller can invite to. ``preset`` is the old way to say which kind of
+        coach (``role="coach"``, ``preset="head"``): it gives the role it stands for;
+        other roles take no preset. Only the super-administrator invites an
+        administrator."""
         athlete = role == Role.ATHLETE.value
         club_id = self._club(actor, authorized and athlete)
         errors: dict[str, str] = {}
-        staff = role in {r.value for r in MANAGEABLE_ROLES}
+        club_role: ClubRole | None = None
+        if preset and role != ClubRole.COACH.value:
+            errors["preset"] = "validation.invalid_choice"
+        if role in {r.value for r in STAFF_CLUB_ROLES}:
+            club_role = ClubRole(role)
+            if club_role == ClubRole.ADMIN and not actor.is_superadmin:
+                raise SuperadminRequired()
+            if club_role == ClubRole.COACH and preset in PRESET_ROLES:
+                club_role = PRESET_ROLES[preset]
+            role = club_role.tier.value
+        staff = club_role is not None
         if not (staff or (athlete and authorized)):
             errors["role"] = "validation.invalid_choice"
         name = " ".join(display_name.split())
@@ -184,7 +206,8 @@ class InvitationService:
         if role == Role.COACH.value and preset:
             if presets.get(preset) is None:
                 errors["preset"] = "validation.invalid_choice"
-            chosen = preset
+            elif preset not in PRESET_ROLES:
+                chosen = preset  # "viewer", "none": levels of the person's own
         if errors:
             raise ValidationFailed(errors)
         values = option_values or {}
@@ -196,6 +219,7 @@ class InvitationService:
             club_id=club_id,
             token_hash="",
             role=role,
+            club_role=club_role.value if club_role else None,
             display_name=name or None,
             preset=chosen,
             options=options,
@@ -223,8 +247,11 @@ class InvitationService:
     def renew(
         self, actor: Actor, invitation_id: str, *, authorized: bool = False
     ) -> tuple[Invitation, str]:
-        """A fresh link for the same invitation; the old link stops working."""
+        """A fresh link for the same invitation; the old link stops working. A new link
+        to the administrator role is the super-administrator's, like the invitation."""
         inv = self._open(actor, invitation_id, authorized)
+        if inv.role == Role.ADMIN.value and not actor.is_superadmin:
+            raise SuperadminRequired()
         token = self._new_token(inv)
         self.db.commit()
         return inv, token
@@ -390,7 +417,9 @@ class InvitationService:
         except IntegrityError as exc:  # the username was taken a moment ago
             self.db.rollback()
             raise ValidationFailed({"username": "admin.users.error.username_taken"}) from exc
-        self.db.add(UserClub(user_id=user.id, club_id=inv.club_id, role=role.value))
+        membership = UserClub(user_id=user.id, club_id=inv.club_id)
+        membership.set_club_role(inv.invited_role)
+        self.db.add(membership)
         self.db.refresh(inv)
         inv.accepted_user_id = user.id
         self.db.flush()
@@ -402,7 +431,7 @@ class InvitationService:
             "invitation_accepted",
             "user",
             user.id,
-            summary=f"role={role.value} preset={inv.preset or '-'} "
+            summary=f"role={inv.invited_role.value} preset={inv.preset or '-'} "
             f"invited by {inviter.display_name} ({inviter.id})",
             club_id=inv.club_id,
         )
@@ -416,7 +445,13 @@ class InvitationService:
                 invited_by=inv.created_by,
             ),
         )
-        if role == Role.COACH and inv.preset and presets.get(inv.preset) is not None:
+        if (
+            role == Role.COACH
+            and inv.preset not in PRESET_ROLES
+            and inv.preset
+            and presets.get(inv.preset) is not None
+        ):
+            # A preset no role stands for (viewer, none): levels of the person's own.
             # The levels are the inviting administrator's decision, and the audit says
             # so (commits).
             granting = Actor(inviter.id, inviter.display_name, inv.club_id, Role.ADMIN, ip=ip)

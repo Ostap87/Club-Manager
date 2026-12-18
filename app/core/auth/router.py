@@ -202,6 +202,7 @@ def _me(db: Session, auth: Auth, actor: ActorDep, perms: Perms) -> MeOut:
         display_name=auth.user.display_name,
         email=auth.user.email,
         role=auth.role.value,
+        club_role=auth.club_role.value if auth.club_role else None,
         club=ClubOut(id=club.id, name=club.name),
         must_change_password=auth.user.must_change_password,
         csrf_token=auth.session.csrf_token,

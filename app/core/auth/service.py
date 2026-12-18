@@ -21,7 +21,7 @@ from app.core.auth.passwords import (
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
-from app.core.models import LoginAttempt, PasswordReset, Role, User, UserSession
+from app.core.models import ClubRole, LoginAttempt, PasswordReset, Role, User, UserSession
 
 # A session waiting for the TOTP code expires after this many minutes.
 PENDING_MINUTES = 5
@@ -53,6 +53,7 @@ class ResolvedSession:
     user: User
     role: Role
     athlete_id: str | None
+    club_role: ClubRole | None = None
 
 
 _BROWSERS = (  # first match wins: Edge and Opera also say "Chrome", Chrome says "Safari"
@@ -215,7 +216,9 @@ class AuthService:
             sess.last_seen_at = now
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
-        return ResolvedSession(sess, user, Role(membership.role), membership.athlete_id)
+        return ResolvedSession(
+            sess, user, Role(membership.role), membership.athlete_id, membership.club_role_enum
+        )
 
     def record_failure(self, user: User, ip: str, action: str) -> None:
         """Count a failed second-factor attempt like a failed password (shared lockout)."""

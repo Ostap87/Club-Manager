@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor
-from app.core.models import PermissionGrant, Role
+from app.core.models import Role
 from app.core.rbac.permissions import (
     Action,
     Decision,
@@ -18,9 +17,21 @@ from app.core.rbac.permissions import (
 
 
 class PermissionDenied(Exception):
-    def __init__(self, permission: str) -> None:
+    """403. ``message_key``: an i18n key saying why, when the generic one says too little."""
+
+    def __init__(self, permission: str, message_key: str | None = None) -> None:
         super().__init__(permission)
         self.permission = permission
+        self.message_key = message_key
+
+
+class SuperadminRequired(PermissionDenied):
+    """Only the super-administrator makes administrators, gives them their powers and
+    takes them away (owner's requirement): creating, inviting or promoting one, and
+    demoting, deactivating, deleting or restoring one."""
+
+    def __init__(self) -> None:
+        super().__init__("admin.users", "admin.users.error.superadmin_only")
 
 
 class PermissionService:
@@ -33,13 +44,11 @@ class PermissionService:
         if self._levels is None:
             self._levels = {}
             if self.actor.user_id and self.actor.club_id and self.actor.role == Role.COACH:
-                rows = self.session.scalars(
-                    select(PermissionGrant).where(
-                        PermissionGrant.user_id == self.actor.user_id,
-                        PermissionGrant.club_id == self.actor.club_id,
-                    )
-                )
-                self._levels = {r.resource: Level(r.level) for r in rows}
+                from app.core.rbac.defaults import load_rights  # it imports this module
+
+                rights = load_rights(self.session, self.actor.club_id, self.actor.user_id)
+                if rights is not None:
+                    self._levels = {r.key: rights.level(r.key) for r in resources.all()}
         return self._levels
 
     def level(self, resource: str) -> Level:
