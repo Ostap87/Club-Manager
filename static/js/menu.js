@@ -163,6 +163,9 @@
           else query.addListener(change);
           this.$watch("navOpen", function (open) {
             document.documentElement.classList.toggle("nav-open", open);
+            // Labelled as the dialog only: closed, its <nav> carries the same name.
+            var nav = self.$refs.nav;
+            if (open) nav.setAttribute("aria-label", nav.dataset.label); else nav.removeAttribute("aria-label");
             document.querySelectorAll(".skip-link").forEach(function (a) { a.inert = open; });
           });
           // Back to this page from the browser's cache with the menu still open (a link of it

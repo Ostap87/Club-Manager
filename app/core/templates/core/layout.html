@@ -61,7 +61,7 @@
 
   {# Sidebar #}
   <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" x-show="navOpen" x-transition.opacity @click="closeNav()" x-cloak></div>
-  <aside class="sidebar" id="sidebar" x-ref="nav" :class="navOpen && 'sidebar-open'" :inert="navHidden" :role="navOpen ? 'dialog' : null" :aria-modal="navOpen ? 'true' : null" :aria-label="navOpen ? $el.dataset.label : null" data-label="{{ _('nav.main') }}">
+  <aside class="sidebar" id="sidebar" x-ref="nav" :class="navOpen && 'sidebar-open'" :inert="navHidden" :role="navOpen ? 'dialog' : null" :aria-modal="navOpen ? 'true' : null" data-label="{{ _('nav.main') }}">
     <div class="flex shrink-0 items-center gap-3 px-5 pb-6 pt-5">
       <a href="/" class="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" data-home-link title="{{ _('nav.home_link') }}">
         {{ club_mark("md") }}
