@@ -338,20 +338,23 @@ def test_coach_access_scope_and_trainings(
 
 
 def test_page_marks_met_thresholds_and_empty_actions(admin_client: TestClient) -> None:
+    html = admin_client.get("/grading").text
+    assert "Ще немає активних спортсменів." in html  # nobody at all: add athletes first
+    assert 'href="/athletes/new" data-empty-actions' in html
     w = _world(admin_client)
     html = admin_client.get("/grading").text
     # A met threshold is said in words and a check, not only by the green bar (A18).
     assert "data-met" in html and "виконано" in html
-    assert 'role="region"' in html and "table-compact" in html
-    # The phone hint comes before the table, not after a long list.
-    assert html.index("data-scroll-hint") < html.index("data-grading>")
+    # On a phone one line under the name stands for the hidden columns.
+    assert "data-grading-phone>Біл" in html and "1/1 міс. · 2/2 трен." in html
     html = admin_client.get("/grading", params={"club": club(admin_client, "Північ")}).text
-    assert 'href="/grading?show=all" data-empty-actions' in html  # back to every club
+    assert 'href="/grading?show=all" data-empty-actions' in html and "Скинути фільтри" in html
     _rules(admin_client)  # the built-in defaults: nobody is ready
     html = admin_client.get("/grading", params={"show": "ready", "club": w["club"]}).text
     assert f'href="/grading?show=all&amp;club={w["club"]}" data-empty-actions' in html
     assert "Показати всіх (4)" in html
     r = admin_client.post("/grading/rules", data={"stripe_months": "abc"})
-    assert r.status_code == 422
-    assert 'id="g-error"' in r.text
-    assert 'id="g-stripe_months" aria-invalid="true" aria-describedby="g-error"' in r.text
+    assert r.status_code == 422 and 'id="g-error"' in r.text
+    # The field itself says what is wrong, and points to it.
+    assert 'aria-invalid="true" aria-describedby="g-stripe_months-error g-error"' in r.text
+    assert r.text.count("data-field-error") == 1

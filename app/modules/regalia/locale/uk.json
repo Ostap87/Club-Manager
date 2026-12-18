@@ -129,5 +129,7 @@
   "regalia.grading.met": "виконано",
   "regalia.grading.show_all": "Показати всіх ({count})",
   "regalia.grading.to_no_belt": "До спортсменів без пояса",
-  "regalia.grading.scroll_hint": "Таблиця ширша за екран: гортайте її вбік."
+  "regalia.grading.empty.no_athletes": "Ще немає активних спортсменів. Спочатку додайте спортсменів і запишіть їм пояси, тоді тут з'явиться, кому час до підвищення.",
+  "regalia.grading.phone_months": "{done}/{need} міс.",
+  "regalia.grading.phone_trainings": "{done}/{need} трен."
 }

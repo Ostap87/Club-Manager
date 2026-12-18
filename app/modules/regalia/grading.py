@@ -144,6 +144,7 @@ class Readiness:
     counts: dict[str, int]  # per state, before the ``show`` filter
     no_belt: list[Athlete]  # active BJJ athletes without a belt on record
     with_trainings: bool
+    people: int = 0  # active athletes in view, with a belt or not
 
 
 def awards_by_athlete(
@@ -378,7 +379,7 @@ class GradingService:
             if a.id not in belts
             and any((d.code or "").startswith(BJJ_PREFIX) for d in a.disciplines)
         ]
-        return Readiness(rows, counts, no_belt, last is not None)
+        return Readiness(rows, counts, no_belt, last is not None, len(people))
 
     def for_athlete(
         self, athlete: Athlete, awards: Iterable[RankAward], today: date

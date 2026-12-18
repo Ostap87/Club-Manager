@@ -9,8 +9,9 @@ from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
+from app.core.rbac.permissions import Decision
 from app.core.web.templating import PageDep, redirect
-from app.modules.athletes.service import MemberClubService
+from app.modules.athletes.service import CORE, MemberClubService
 from app.modules.regalia.grading import STATES, GradingService, Row, Rules
 from app.modules.regalia.schemas import GradingRowOut, GradingRulesIn, GradingRulesOut
 from app.modules.regalia.service import REGALIA
@@ -54,6 +55,7 @@ def _page(
         belts=svc.belts(),
         known_scales=SCALES,
         can_edit=svc.can_edit(),
+        can_add_athlete=svc.perms.decision(f"{CORE}.create") != Decision.DENY,
         errors=errors,
         v=values,
     )
