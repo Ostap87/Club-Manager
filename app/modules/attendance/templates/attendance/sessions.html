@@ -3,7 +3,9 @@
 {% block title %}{{ _("attendance.sessions.title") }}{% endblock %}
 {% block heading %}{{ _("attendance.sessions.title") }}{% endblock %}
 {% block actions %}
+{% if can_mark %}
 <a class="btn btn-primary" href="/attendance">{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
+{% endif %}
 {% endblock %}
 {% block content %}
 <form method="get" action="/attendance/sessions" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -74,7 +76,9 @@
   <a class="btn btn-secondary mt-2" href="/attendance/sessions" data-filter-reset>{{ _("attendance.sessions.reset") }}</a>
   {% else %}
   <p class="text-sm">{{ _("attendance.sessions.empty_hint") }}</p>
+  {% if can_mark %}
   <a class="btn btn-primary mt-2" href="/attendance" data-empty-actions>{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
+  {% endif %}
   {% endif %}
 </div>
 {% endif %}

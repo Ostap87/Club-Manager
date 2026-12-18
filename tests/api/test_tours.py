@@ -188,11 +188,16 @@ def test_empty_lists_say_what_to_do(
     filtered = reset(admin_client, f"/membership?club={home}")
     assert 'href="/membership?tab=active" data-filter-reset' in filtered
     assert "data-empty-actions" not in filtered
-    for resource in ("athlete.core", "tournament", "membership", "medical"):
+    # A coach who may only propose still marks: the sheet turns past days into requests.
+    set_level(admin_client, seed, "attendance", "propose")
+    assert 'href="/attendance"' in actions(coach_client, "/attendance/sessions")
+    assert 'btn-primary" href="/attendance"' in coach_client.get("/attendance/sessions").text
+    for resource in ("athlete.core", "tournament", "membership", "medical", "attendance"):
         set_level(admin_client, seed, resource, "read")
-    for url in ("/athletes", "/tournaments", "/membership", "/medical"):
+    for url in ("/athletes", "/tournaments", "/membership", "/medical", "/attendance/sessions"):
         assert coach_client.get(url).status_code == 200
         assert actions(coach_client, url) == "", url
+    assert 'btn-primary" href="/attendance"' not in coach_client.get("/attendance/sessions").text
     # Everybody has a valid certificate: the list of expiring ones is simply empty.
     a = athlete(admin_client, "Здоровий", home)
     assert 'href="/medical/new"' in actions(admin_client, "/medical")  # nobody has one yet
