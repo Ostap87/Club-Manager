@@ -266,7 +266,13 @@ def test_web_pages_and_htmx_save(admin_client: TestClient) -> None:
     assert "toast" in r.headers["HX-Trigger"]
     sid = admin_client.get("/api/v1/attendance/sessions").json()[0]["id"]
     assert admin_client.get(f"/attendance/sessions/{sid}").status_code == 200
-    assert admin_client.get("/attendance/sessions").status_code == 200
+    listed = admin_client.get("/attendance/sessions")
+    assert listed.status_code == 200
+    # Every row's link says which training it opens, not only "Відкрити".
+    when = f"{TODAY.strftime('%d.%m.%Y')}, Дім"
+    assert (
+        f'href="/attendance/sessions/{sid}" aria-label="Відкрити тренування {when}"' in listed.text
+    )
     profile = admin_client.get(f"/athletes/{a1}")
     assert "sec-attendance" in profile.text
     assert "attendance_overview" in nav_hrefs(admin_client) or "w-attendance_overview" in nav_hrefs(

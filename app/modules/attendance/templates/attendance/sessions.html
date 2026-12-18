@@ -63,7 +63,8 @@
         <td class="text-right tabular-nums">{{ n.present }}</td>
         <td class="text-right tabular-nums max-xl:hidden">{{ n.absent }}</td>
         <td class="text-right tabular-nums max-xl:hidden">{{ n.excused }}</td>
-        <td class="text-right max-sm:pl-0"><a class="btn btn-ghost btn-sm" href="/attendance/sessions/{{ s.id }}"><span class="max-sm:sr-only">{{ _("attendance.open") }}</span>{{ icon("chevron-right", "size-4") }}</a></td>
+        {% set when = fmt_date(s.held_on) ~ (" " ~ s.start_time.strftime("%H:%M") if s.start_time else "") ~ (", " ~ c.label if c else "") %}
+        <td class="text-right max-sm:pl-0"><a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/attendance/sessions/{{ s.id }}" aria-label="{{ _('attendance.sessions.open_row', when=when) }}"><span class="max-sm:sr-only">{{ _("attendance.open") }}</span>{{ icon("chevron-right", "size-4") }}</a></td>
       </tr>
       {% endfor %}
     </tbody>

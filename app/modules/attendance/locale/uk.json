@@ -37,6 +37,7 @@
 
   "attendance.sessions.title": "Історія тренувань",
   "attendance.sessions.mark": "Відмітити",
+  "attendance.sessions.open_row": "Відкрити тренування {when}",
   "attendance.sessions.all_clubs": "Усі клуби",
   "attendance.sessions.from": "З дати",
   "attendance.sessions.to": "По дату",

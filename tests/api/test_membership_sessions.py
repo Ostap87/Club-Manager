@@ -1014,7 +1014,7 @@ def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None
     assert re.search(r"data-status-phone>.*?Закінчується.*?data-debt-phone>Борг: 900", page, re.S)
     assert admin_client.post(f"{API}/{m}/payments", json={"amount": "900"}).status_code == 201
     page = admin_client.get("/membership").text
-    assert f'href="/membership/new?renew={m}" data-renew' in page
+    assert f'renew={m}" aria-label="Продовжити абонемент: Пробний Тест" data-renew' in page
 
 
 def test_old_news_is_not_told_to_whoever_appears_later(

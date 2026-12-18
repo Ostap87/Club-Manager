@@ -10,6 +10,7 @@
   "membership.entity": "Абонемент",
   "membership.new": "Новий абонемент",
   "membership.renew": "Продовжити",
+  "membership.renew_for": "Продовжити абонемент: {name}",
   "membership.open": "Відкрити",
   "membership.empty": "Абонементів за цими умовами немає.",
   "membership.danger": "Небезпечна зона",
