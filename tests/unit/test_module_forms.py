@@ -10,9 +10,13 @@ from datetime import date
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from jinja2 import ChoiceLoader, DictLoader
 
 from tests.unit.test_i18n import ROOT
-from tests.unit.test_page_behaviour import _render, _with
+from app.core.i18n import Translator, load_catalog
+from app.core.web.templating import templates
+from tests.unit.test_i18n import LOCALE_DIRS
+from tests.unit.test_page_behaviour import _Elements, _parse, _render, _with
 
 FORM = '{% from "core/partials/_form.html" import input, field_label with context %}'
 MODULES = ROOT / "app" / "modules"
@@ -65,3 +69,40 @@ def test_the_payment_dialog_is_a_named_native_dialog(client: TestClient) -> None
     assert not [a for _, a in page.tags if a.get("role") == "dialog"]
     # Focus goes back to the opener when the dialog closes, whatever closed it.
     assert "$refs.opener.focus()" in dialogs[0]["@close"]
+
+
+def _content(name: str, **context: object) -> _Elements:
+    """The `content` block of a page template alone: the layout is swapped for a bare one."""
+    t = Translator("uk", load_catalog("uk", LOCALE_DIRS))
+    env = templates().env
+    bare = DictLoader({"core/layout.html": "{% block content %}{% endblock %}"})
+    env = env.overlay(loader=ChoiceLoader([bare, env.loader]))
+    settings = SimpleNamespace(password_min_length=12, max_upload_mb=10)
+    html = env.get_template(name).render(
+        _=t.gettext, ngettext=t.ngettext, settings=settings, csrf_token="t", **context
+    )
+    return _parse(html)
+
+
+def _summary_targets(page: _Elements) -> dict[str, dict[str, str]]:
+    """Each link of the error summary -> the element it points at (focusable)."""
+    by_id = {a["id"]: a for _, a in page.tags if a.get("id")}
+    tags = {a["id"]: tag for tag, a in page.tags if a.get("id")}
+    found = {}
+    for link in _with(page, "data-error-link"):
+        target = link["href"].removeprefix("#")
+        assert target in by_id, target
+        focusable = tags[target] in {"input", "select", "textarea"} or "tabindex" in by_id[target]
+        assert focusable, target
+        found[target] = by_id[target]
+    return found
+
+
+def test_a_preset_athlete_is_the_target_of_its_error(client: TestClient) -> None:
+    athlete = SimpleNamespace(id="A1", full_name="????? ?????????")
+    errors = {"athlete_id": "validation.required"}
+    common = {"errors": errors, "v": {}, "athlete": athlete, "athletes": [], "will_propose": False, "today": date(2026, 12, 11)}
+    for name, target in (("membership/form.html", "ms-athlete"), ("medical/form.html", "md-athlete")):
+        page = _content(name, plans=[], **common)
+        assert target in _summary_targets(page), name
+        assert [tag for tag, a in page.tags if a.get("id") == target] == ["p"]

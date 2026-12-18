@@ -14,7 +14,7 @@
   {% endif %}
   {% if athlete %}
   <input type="hidden" name="athlete_id" value="{{ athlete.id }}">
-  <p class="flex items-center gap-2 font-medium">{{ icon("user", "size-5") }}{{ athlete.full_name }}</p>
+  <p class="flex items-center gap-2 font-medium" id="ms-athlete" tabindex="-1">{{ icon("user", "size-5") }}{{ athlete.full_name }}</p>
   {{ field_error(errors, "athlete_id") }}
   {% else %}
   <div>
