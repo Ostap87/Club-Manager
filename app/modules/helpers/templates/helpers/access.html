@@ -30,14 +30,14 @@
     </form>
     <p class="field-hint mt-3">{{ _("helpers.access.levels_hint") }}</p>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.access.no_candidates") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("users") }}<p>{{ _("helpers.access.no_candidates") }}</p></div>
     {% endif %}
   </section>
 
   <section class="card p-5" aria-labelledby="shares-h">
     <h2 id="shares-h" class="card-title mb-4">{{ icon("key", "size-5") }}{{ _("helpers.access.current") }}</h2>
     {% if shares %}
-    <div class="overflow-x-auto">
+    <div class="table-scroll">
       <table class="table">
         <thead><tr>
           <th scope="col">{{ _("helpers.access.user") }}</th>
@@ -53,10 +53,10 @@
                 {{ csrf() }}
                 <input type="hidden" name="grantee_user_id" value="{{ s.grantee_user_id }}">
                 <label class="sr-only" for="lvl-{{ s.id }}">{{ _("helpers.access.level") }}</label>
-                <select class="input py-1" id="lvl-{{ s.id }}" name="level">
+                <select class="input input-sm" id="lvl-{{ s.id }}" name="level">
                   {% for l in levels %}<option value="{{ l }}"{% if l == s.level %} selected{% endif %}>{{ _("helpers.level." ~ l) }}</option>{% endfor %}
                 </select>
-                <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}<span class="sr-only">{{ _("common.save") }}</span></button>
+                <button class="btn btn-secondary btn-sm btn-icon" type="submit" title="{{ _('common.save') }}">{{ icon("save") }}<span class="sr-only">{{ _("common.save") }}</span></button>
               </form>
             </td>
             <td class="text-right">
@@ -71,7 +71,7 @@
       </table>
     </div>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.access.none") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("key") }}<p>{{ _("helpers.access.none") }}</p></div>
     {% endif %}
   </section>
 </div>

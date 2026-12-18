@@ -311,3 +311,11 @@ def test_outside_contacts_are_grouped_by_organization(
         for x in (row.summary, row.changes)
     )
     assert "Олімп" not in logged and "охорони" not in logged
+
+
+def test_list_empty_states(admin_client: TestClient) -> None:
+    empty = admin_client.get("/helpers").text
+    assert "data-empty-actions" in empty and "Застосувати" in empty
+    filtered = admin_client.get("/helpers?q=zzz-nobody").text
+    assert "data-empty-reset" in filtered and "Скинути фільтри" in filtered
+    assert "data-empty-actions" not in filtered
