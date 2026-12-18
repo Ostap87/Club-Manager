@@ -34,7 +34,9 @@
     </section>
     {% endif %}
     {% elif q %}
-    <div class="card empty-state">{{ icon("search") }}<p>{{ _("lessons.search_none") }}</p></div>
+    <div class="card empty-state">{{ icon("search") }}<p>{{ _("lessons.search_none") }}</p>
+      <a class="btn btn-secondary mt-2" href="/lessons{% if show_all %}?show=all{% endif %}" data-filter-reset>{{ _("lessons.search_reset") }}</a>
+    </div>
     {% else %}
     <div class="card empty-state" data-lessons-empty>
       {{ icon("video") }}

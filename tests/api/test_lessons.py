@@ -109,6 +109,10 @@ def test_links_are_checked_and_kept_canonical(admin_client: TestClient, db: Sess
         'href="https://www.youtube.com/watch?v=abcdefghijk" target="_blank" '
         'rel="noopener noreferrer"' in library
     )
+    # A search that found nothing offers to drop it (audit ST-5).
+    none = admin_client.get("/lessons?q=немаєтакого&show=all").text
+    assert '<a class="btn btn-secondary mt-2" href="/lessons?show=all" data-filter-reset>' in none
+    assert "data-filter-reset" not in library
     assert db.scalar(select(func.count(Lesson.id))) == 2
 
 
