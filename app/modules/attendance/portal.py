@@ -45,11 +45,11 @@ CARD = PortalCard(
 def code_card(
     session: Session, club_id: str, athlete: Athlete, today: date
 ) -> dict[str, Any] | None:
-    """The athlete's own QR code, to show at the entrance from the phone. Only in a club
-    that scans codes somewhere (it has a device that is switched on): a code nobody
-    reads is nothing to show."""
-    if not qr.has_live_device(session, club_id):
-        return None
+    """The athlete's own QR code, to show at the entrance from the phone. It is there
+    whenever the attendance module is on for the cabinet (the portal asks only enabled
+    modules), whether or not an entrance device is switched on right now: the club may
+    scan with a device added later, or read the code from the screen. The first view
+    makes the code, as the printable card does."""
     code = qr.ensure_code(session, club_id, athlete.id)
     # Drawn by segno from the digits of the code: nothing a person typed is in it.
     return {"code": code, "svg": Markup(qr.qr_svg(code))}  # noqa: S704

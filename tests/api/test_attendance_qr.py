@@ -684,11 +684,9 @@ def test_cabinet_shows_own_code_only(app: FastAPI, admin_client: TestClient, db:
     other = portal_athlete(admin_client, "Сусід", _born(21), south)
     cabinet = _join(app, _invite(admin_client, mine, "self")["url"], "vlasnyi_qr")
 
-    # The club scans nowhere yet: a code would be of no use, the card is not there.
-    assert "data-attendance-code" not in cabinet.get("/my").text
+    # No entrance device yet: the code is in the cabinet all the same (the module is on),
+    # made by the first view.
     assert db.scalars(select(AttendanceCode)).all() == []
-
-    device = _device(admin_client, south)
     page = cabinet.get("/my").text
     shown = re.findall(r'data-attendance-code="(\d+)"', page)
     assert shown == [_code(admin_client, mine)]
@@ -709,10 +707,48 @@ def test_cabinet_shows_own_code_only(app: FastAPI, admin_client: TestClient, db:
     db.expire_all()
     assert {c.athlete_id: c.token for c in db.scalars(select(AttendanceCode))}[mine] == shown[0]
 
-    # The last device is switched off: the card goes away again.
+    # A device switched on and then off again changes nothing for the cabinet.
+    device = _device(admin_client, south)
+    assert re.findall(r'data-attendance-code="(\d+)"', cabinet.get("/my").text) == shown
     r = admin_client.patch(f"{API}/devices/{device['id']}", json={"is_active": False})
     assert r.status_code == 200
-    assert "data-attendance-code" not in cabinet.get("/my").text
+    assert re.findall(r'data-attendance-code="(\d+)"', cabinet.get("/my").text) == shown
+
+
+def _between(page: str, start: str, end: str) -> str:
+    return page[page.index(start) : page.index(end, page.index(start))]
+
+
+def test_cabinet_code_is_folded_into_a_button(app: FastAPI, admin_client: TestClient) -> None:
+    south = club(admin_client, "Оболонь")
+    aid = portal_athlete(admin_client, "Власний", _born(20), south)
+    cabinet = _join(app, _invite(admin_client, aid, "self")["url"], "zghornutyi_qr")
+    page = cabinet.get("/my").text
+    block = _between(page, 'data-portal-card="attendance_code"', "</section>")
+
+    # Folded: a real button that says what it opens and that it is closed now.
+    toggle = re.search(r"<button[^>]*data-attendance-qr-toggle[^>]*>", block)
+    assert toggle is not None
+    tag = toggle.group(0)
+    assert 'type="button"' in tag and 'aria-expanded="false"' in tag
+    assert ':aria-expanded="open.toString()"' in tag and 'aria-haspopup="dialog"' in tag
+    controls = re.search(r'aria-controls="([^"]+)"', tag)
+    assert controls is not None
+    assert "Показати QR-код" in block
+
+    # The large code is in a dialog that starts hidden and folds back on Escape, on a tap
+    # on the code and on "Close".
+    dialog = re.search(rf'<div id="{controls.group(1)}"[^>]*>', block)
+    assert dialog is not None
+    assert 'role="dialog"' in dialog.group(0) and 'aria-modal="true"' in dialog.group(0)
+    assert 'x-show="open"' in block and "x-cloak" in block and "x-teleport" in block
+    assert '@keydown.escape.window="hide()"' in block
+    # (``[&>svg]`` classes hold a ``>``: the tag runs up to the code itself.)
+    code_button = re.search(r'<button[^<]*data-attendance-code="\d+">', block)
+    assert code_button is not None
+    assert 'aria-label="Згорнути QR-код"' in code_button.group(0)
+    assert '@click="hide()"' in code_button.group(0)
+    assert "data-attendance-qr-close" in block and "Закрити" in block
 
 
 # ---- the module switch ----------------------------------------------------------------------
