@@ -18,7 +18,7 @@
 {% block mark %}{{ app_mark("lg") }}{% endblock %}
 {% block brand_name %}{% endblock %}
 {% block heading %}{{ _("app.name") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("setup.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("setup.subtitle") }}</p>{% endblock %}
 {% block content %}
 <form method="post" action="/setup" class="card animate-rise space-y-6 p-7" novalidate>
   {{ csrf() }}

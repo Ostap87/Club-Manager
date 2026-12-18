@@ -7,7 +7,7 @@
 {% block brand_attrs %} data-login-brand="{{ 'club' if brand else 'app' }}"{% endblock %}
 {% block brand_name %}{% endblock %}
 {% block heading %}{{ brand.name if brand else _("app.name") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.login.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("auth.login.subtitle") }}</p>{% endblock %}
 {% block content %}
 <form method="post" action="/login" class="card animate-rise space-y-4 p-7" novalidate>
   {{ csrf() }}
