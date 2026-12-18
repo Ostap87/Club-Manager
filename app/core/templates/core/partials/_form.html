@@ -38,16 +38,17 @@
 {% if invalid %} aria-invalid="true"{% endif %}{% if ids|trim %} aria-describedby="{{ ids|trim }}"{% endif %}
 {%- endmacro %}
 
-{# `id` replaces the default "f-<name>"; `attrs` is extra markup for the input (a fixed
-   string of the template, never user data). #}
-{% macro input(name, label, value="", type="text", errors=None, required=False, autocomplete=None, hint=None, maxlength=None, rules=False, id=None, attrs="") -%}
+{# `id` replaces the default "f-<name>". `attrs` is extra markup for the input: either a fixed
+   string of the template (never user data) or a dict such as {"min": 1, "inputmode": "numeric"}.
+   `classes` adds classes to the <input> (e.g. "w-28 tabular-nums"). #}
+{% macro input(name, label, value="", type="text", errors=None, required=False, autocomplete=None, hint=None, maxlength=None, rules=False, id=None, attrs="", classes="") -%}
 {% set invalid = errors and errors.get(name) %}
 {% set fid = id or "f-" ~ name %}
 <div>
   {{ field_label(fid, label, required) }}
   {# One line, each attribute with its own leading space: with trim_blocks the line breaks
      between {% if %} blocks vanish and the attributes would run together. #}
-  <input class="input{% if invalid %} input-invalid{% endif %}" id="{{ fid }}" name="{{ name }}" type="{{ type }}"{% if type != "password" %} value="{{ value or '' }}"{% endif %}{% if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif rules %} aria-describedby="{{ fid }}-rules"{% endif %}{% if attrs %} {{ attrs|safe }}{% endif %}>
+  <input class="input{% if classes %} {{ classes }}{% endif %}{% if invalid %} input-invalid{% endif %}" id="{{ fid }}" name="{{ name }}" type="{{ type }}"{% if type != "password" %} value="{{ value or '' }}"{% endif %}{% if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif rules %} aria-describedby="{{ fid }}-rules"{% endif %}{% if attrs is mapping %}{% for k, v in attrs.items() %} {{ k }}="{{ v }}"{% endfor %}{% elif attrs %} {{ attrs|safe }}{% endif %}>
   {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
   {{ field_error(errors, name) }}
   {% if rules %}{{ password_rules(fid) }}{% endif %}

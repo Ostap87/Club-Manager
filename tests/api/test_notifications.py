@@ -837,6 +837,10 @@ def test_web_pages_render(admin_client: TestClient, seed: Seed, db: Session) -> 
     assert admin_client.get(f"/notifications/rules/{rule.id}").status_code == 200
     r = admin_client.post("/notifications/rules/new", data={"name": ""})
     assert r.status_code == 422
+    r = admin_client.post("/notifications/rules/new", data={"name": "Без адресатів"})
+    assert r.status_code == 422
+    assert 'id="recipients-error"' in r.text
+    assert 'id="f-destination_ids" tabindex="-1" aria-describedby="recipients-error"' in r.text
     r = admin_client.post(
         "/me/notifications",
         data={"kinds": ["birthday"], "channels": ["in_app"]},

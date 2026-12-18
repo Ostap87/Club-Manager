@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% set tmap = {} %}
 {% for t in tournaments %}{% set _ = tmap.update({t.id: {"name": t.name, "starts_on": t.starts_on.isoformat(), "ends_on": t.ends_on.isoformat() if t.ends_on else "", "destination": t.location or ""}}) %}{% endfor %}
 {% macro val(k) %}{{ v.get(k) if v.get(k) is not none else "" }}{% endmacro %}
@@ -11,68 +11,69 @@
 {% if not member_clubs and not is_admin %}
 <div class="card empty-state">{{ icon("alert") }}<p>{{ _("teams.no_owner_club") }}</p></div>
 {% else %}
-<form method="post" action="{{ '/teams/' ~ team.id ~ '/edit' if team else '/teams/new' }}" class="card grid max-w-3xl gap-4 p-6"
+<form method="post" action="{{ '/teams/' ~ team.id ~ '/edit' if team else '/teams/new' }}" novalidate class="card max-w-3xl p-0" data-team-form
       x-data='{ t: {{ tmap|tojson }}, fill(id) { const x = this.t[id]; if (!x) return; for (const k of ["name", "starts_on", "ends_on", "destination"]) { const el = this.$root.querySelector("[name=" + k + "]"); if (el && !el.value) el.value = x[k]; } } }'>
   {{ csrf() }}
-  {% if tournaments %}
-  <div>
-    <label class="label" for="f-tour">{{ _("teams.field.tournament_id") }}</label>
-    <select class="input" id="f-tour" name="tournament_id" @change="fill($event.target.value)">
-      <option value="">{{ _("teams.field.none") }}</option>
-      {% for t in tournaments %}<option value="{{ t.id }}"{% if v.get("tournament_id") == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
-    </select>
-    <p class="field-hint">{{ _("teams.prefill_hint") }}</p>
-    {{ field_error(errors, "tournament_id") }}
-  </div>
-  {% endif %}
-  <div>
-    <label class="label" for="f-name">{{ _("teams.field.name") }}</label>
-    <input class="input{% if errors.name %} input-invalid{% endif %}" id="f-name" name="name" value="{{ val('name') }}" maxlength="200">
-    {{ field_error(errors, "name") }}
-  </div>
-  <div class="grid gap-4 sm:grid-cols-2">
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "tournament_id": _("teams.field.tournament_id"),
+      "name": _("teams.field.name"),
+      "member_club_id": _("teams.field.member_club_id"),
+      "discipline_id": _("teams.field.discipline_id"),
+      "starts_on": _("teams.field.starts_on"),
+      "ends_on": _("teams.field.ends_on"),
+      "destination": _("teams.field.destination"),
+      "status": _("teams.field.status"),
+      "notes": _("teams.field.notes"),
+    }) }}
+    {% if tournaments %}
     <div>
-      <label class="label" for="f-club">{{ _("teams.field.member_club_id") }}</label>
-      <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="f-club" name="member_club_id"{% if not is_admin %} required{% endif %}>
-        {% if is_admin %}<option value="">{{ _("teams.field.none") }}</option>{% endif %}
-        {% for c in member_clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "member_club_id") }}
-    </div>
-    <div>
-      <label class="label" for="f-disc">{{ _("teams.field.discipline_id") }}</label>
-      <select class="input" id="f-disc" name="discipline_id">
+      <label class="label" for="f-tournament_id">{{ _("teams.field.tournament_id") }}</label>
+      <select class="input{% if errors.tournament_id %} input-invalid{% endif %}" id="f-tournament_id" name="tournament_id" @change="fill($event.target.value)"{% if errors.tournament_id %} aria-invalid="true" aria-describedby="tournament_id-error"{% endif %}>
         <option value="">{{ _("teams.field.none") }}</option>
-        {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        {% for t in tournaments %}<option value="{{ t.id }}"{% if v.get("tournament_id") == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
       </select>
+      <p class="field-hint">{{ _("teams.prefill_hint") }}</p>
+      {{ field_error(errors, "tournament_id") }}
+    </div>
+    {% endif %}
+    {{ input("name", _("teams.field.name"), val("name"), errors=errors, required=True, maxlength=200) }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="label" for="f-member_club_id">{{ _("teams.field.member_club_id") }}{% if not is_admin %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
+        <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="f-member_club_id" name="member_club_id"{% if not is_admin %} required{% endif %}{% if errors.member_club_id %} aria-invalid="true" aria-describedby="member_club_id-error"{% endif %}>
+          {% if is_admin %}<option value="">{{ _("teams.field.none") }}</option>{% endif %}
+          {% for c in member_clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "member_club_id") }}
+      </div>
+      <div>
+        <label class="label" for="f-discipline_id">{{ _("teams.field.discipline_id") }}</label>
+        <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-discipline_id" name="discipline_id"{% if errors.discipline_id %} aria-invalid="true" aria-describedby="discipline_id-error"{% endif %}>
+          <option value="">{{ _("teams.field.none") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "discipline_id") }}
+      </div>
+      {{ input("starts_on", _("teams.field.starts_on"), val("starts_on"), type="date", errors=errors) }}
+      {{ input("ends_on", _("teams.field.ends_on"), val("ends_on"), type="date", errors=errors) }}
+      {{ input("destination", _("teams.field.destination"), val("destination"), errors=errors, maxlength=200) }}
+      <div>
+        <label class="label" for="f-status">{{ _("teams.field.status") }}</label>
+        <select class="input{% if errors.status %} input-invalid{% endif %}" id="f-status" name="status"{% if errors.status %} aria-invalid="true" aria-describedby="status-error"{% endif %}>
+          {% for s in statuses %}<option value="{{ s }}"{% if v.get("status") == s %} selected{% endif %}>{{ _("teams.status." ~ s) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "status") }}
+      </div>
     </div>
     <div>
-      <label class="label" for="f-start">{{ _("teams.field.starts_on") }}</label>
-      <input class="input" type="date" id="f-start" name="starts_on" value="{{ val('starts_on') }}">
-      {{ field_error(errors, "starts_on") }}
-    </div>
-    <div>
-      <label class="label" for="f-end">{{ _("teams.field.ends_on") }}</label>
-      <input class="input{% if errors.ends_on %} input-invalid{% endif %}" type="date" id="f-end" name="ends_on" value="{{ val('ends_on') }}">
-      {{ field_error(errors, "ends_on") }}
-    </div>
-    <div>
-      <label class="label" for="f-dest">{{ _("teams.field.destination") }}</label>
-      <input class="input" id="f-dest" name="destination" value="{{ val('destination') }}" maxlength="200">
-    </div>
-    <div>
-      <label class="label" for="f-status">{{ _("teams.field.status") }}</label>
-      <select class="input" id="f-status" name="status">
-        {% for s in statuses %}<option value="{{ s }}"{% if v.get("status") == s %} selected{% endif %}>{{ _("teams.status." ~ s) }}</option>{% endfor %}
-      </select>
+      <label class="label" for="f-notes">{{ _("teams.field.notes") }}</label>
+      <textarea class="input{% if errors.notes %} input-invalid{% endif %}" id="f-notes" name="notes" rows="3" maxlength="4000"{% if errors.notes %} aria-invalid="true" aria-describedby="notes-error"{% endif %}>{{ val('notes') }}</textarea>
+      {{ field_error(errors, "notes") }}
     </div>
   </div>
-  <div>
-    <label class="label" for="f-notes">{{ _("teams.field.notes") }}</label>
-    <textarea class="input" id="f-notes" name="notes" rows="3" maxlength="4000">{{ val('notes') }}</textarea>
-  </div>
-  <div class="flex gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("teams.save") }}</button>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("teams.save") }}</button>
     <a class="btn btn-ghost" href="{{ '/teams/' ~ team.id if team else '/teams' }}">{{ _("teams.cancel") }}</a>
   </div>
 </form>

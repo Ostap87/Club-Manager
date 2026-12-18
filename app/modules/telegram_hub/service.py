@@ -1250,7 +1250,7 @@ class HubService:
         text = clean_html(_text(raw.get("text"), TEXT_MAX + 500))
         errors: dict[str, str] = {}
         if not plain(text).strip():
-            errors["text"] = "telegram_hub.error.text_required"
+            errors["text"] = "telegram_hub.error.broadcast_text_required"
         elif len(text) > TEXT_MAX:
             errors["text"] = "telegram_hub.error.text_long"
         try:

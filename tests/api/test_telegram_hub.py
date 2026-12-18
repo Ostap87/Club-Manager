@@ -439,6 +439,8 @@ def test_post_with_document_upload_and_template_fill(
         files={"file": ("big.bin", big, "application/octet-stream")},
     )
     assert r.status_code == 422
+    assert "data-error-summary" in r.text and 'href="#f-file"' in r.text
+    assert 'aria-invalid="true" aria-describedby="file-error"' in r.text
 
 
 # ---- conversations, link codes and files ----------------------------------------------
@@ -675,6 +677,24 @@ def test_broadcast_preview_progress_opt_out_and_cancel(
     assert audit and all(
         "суботу" not in (a.summary or "") and "101" not in (a.summary or "") for a in audit
     )
+
+
+def test_broadcast_without_text_asks_for_the_text_not_a_file(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    # The broadcast form has no file field: the error must not suggest adding one.
+    club_id = club(admin_client, "Клуб Б")
+    _linked(db, seed, athlete(admin_client, "Дмитренко", club_id), "201")
+    r = admin_client.post(
+        "/api/v1/telegram/broadcasts", json={"kind": "member_club", "ref": club_id, "text": " "}
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"]["text"] == "telegram_hub.error.broadcast_text_required"
+    page = admin_client.post(
+        "/telegram/broadcasts", data={"kind": "member_club", "ref": club_id, "text": ""}
+    ).text
+    assert "Введіть текст повідомлення." in page
+    assert "додайте файл" not in page
 
 
 # ---- token, module toggle, dry run -----------------------------------------------------

@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error, input with context %}
+{% from "core/partials/_form.html" import csrf, field_error, input, error_summary with context %}
 {% set title = _("helpers.edit_title") if helper else _("helpers.new_title") %}
 {% block title %}{{ title }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="{{ '/helpers/' ~ helper.id if helper else '/helpers' }}">{{ icon("chevron-left", "size-4") }}{{ helper.full_name if helper else _("nav.helpers") }}</a>{% endblock %}
@@ -9,11 +9,21 @@
 {% if not own_list %}<p class="mt-1 text-sm text-fg-faint">{{ _("helpers.shared.owner", name=owner_name) }}</p>{% endif %}
 {% endblock %}
 {% block content %}
-{% if errors %}
-<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("helpers.form.has_errors") }}</p></div>
-{% endif %}
-<form method="post" action="{{ '/helpers/' ~ helper.id if helper else '/helpers' }}" novalidate class="max-w-3xl space-y-6">
+<form method="post" action="{{ '/helpers/' ~ helper.id if helper else '/helpers' }}" novalidate class="max-w-3xl space-y-6" data-helper-form>
   {{ csrf() }}
+  {{ error_summary(errors, {
+    "first_name": _("helpers.field.first_name"),
+    "last_name": _("helpers.field.last_name"),
+    "organization": _("helpers.field.organization"),
+    "position": _("helpers.field.position"),
+    "place": _("helpers.field.place"),
+    "phone": _("helpers.field.phone"),
+    "telegram": _("helpers.field.telegram"),
+    "email": _("helpers.field.email"),
+    "areas": _("helpers.field.areas"),
+    "athlete_id": _("helpers.field.athlete"),
+    "notes": _("helpers.field.notes"),
+  }, {"athlete_id": "f-athlete-q" if can_pick_athlete else "athlete-h"}) }}
   {% if not helper %}<input type="hidden" name="owner_user_id" value="{{ owner_user_id }}">{% endif %}
   <section class="card p-5" aria-labelledby="who-h">
     <h2 id="who-h" class="card-title mb-4">{{ icon("user", "size-5") }}{{ _("helpers.section.person") }}</h2>
@@ -27,7 +37,7 @@
       <div class="sm:col-span-2">{{ input("place", _("helpers.field.place"), v.get("place"), errors=errors, maxlength=300, autocomplete="off") }}</div>
     </div>
     <label class="mt-4 flex items-center gap-2 text-sm">
-      <input type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
+      <input class="checkbox" type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
       {{ _("helpers.field.is_active") }}
     </label>
   </section>
@@ -43,13 +53,13 @@
 
   <section class="card p-5" aria-labelledby="areas-h">
     <h2 id="areas-h" class="card-title mb-4">{{ icon("tag", "size-5") }}{{ _("helpers.field.areas") }}</h2>
-    <fieldset>
+    <fieldset id="f-areas" tabindex="-1"{% if errors.areas %} aria-describedby="areas-error"{% endif %}>
       <legend class="sr-only">{{ _("helpers.field.areas") }}</legend>
       {% set picked = v.get("areas") or [] %}
       <div class="flex flex-wrap gap-2">
         {% for a in areas %}
         <label class="chip chip-slate cursor-pointer gap-1.5">
-          <input type="checkbox" name="areas" value="{{ a }}" class="size-3.5 accent-current"{% if a in picked %} checked{% endif %}>{{ _("helpers.area." ~ a) }}
+          <input type="checkbox" name="areas" value="{{ a }}" class="checkbox"{% if a in picked %} checked{% endif %}>{{ _("helpers.area." ~ a) }}
         </label>
         {% endfor %}
       </div>
@@ -58,7 +68,7 @@
   </section>
 
   <section class="card p-5" aria-labelledby="athlete-h">
-    <h2 id="athlete-h" class="card-title mb-1">{{ icon("users", "size-5") }}{{ _("helpers.field.athlete") }}</h2>
+    <h2 id="athlete-h" class="card-title mb-1" tabindex="-1">{{ icon("users", "size-5") }}{{ _("helpers.field.athlete") }}</h2>
     <p class="field-hint mb-3">{{ _("helpers.hint.athlete") }}</p>
     {% if can_pick_athlete %}
     <div x-data="{ q: '', items: [], open: false, id: '', name: '',
@@ -78,7 +88,7 @@
       </div>
       <div class="relative max-w-md">
         <label class="sr-only" for="f-athlete-q">{{ _("helpers.athlete.search") }}</label>
-        <input class="input" id="f-athlete-q" type="search" x-model="q" autocomplete="off"
+        <input class="input{% if errors.athlete_id %} input-invalid{% endif %}" id="f-athlete-q" type="search" x-model="q" autocomplete="off"{% if errors.athlete_id %} aria-invalid="true" aria-describedby="athlete_id-error"{% endif %}
                placeholder="{{ _('helpers.athlete.search') }}"
                @input.debounce.300ms="search()" @focus="search()" @keydown.escape="open = false" @keydown.enter.prevent="search()">
         <ul x-show="open" x-cloak @click.outside="open = false"
@@ -101,11 +111,12 @@
   <section class="card p-5" aria-labelledby="notes-h">
     <h2 id="notes-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("helpers.field.notes") }}</h2>
     <label class="sr-only" for="f-notes">{{ _("helpers.field.notes") }}</label>
-    <textarea class="input min-h-28" id="f-notes" name="notes" rows="4" maxlength="4000">{{ v.get("notes") or "" }}</textarea>
+    <textarea class="input{% if errors.notes %} input-invalid{% endif %}" id="f-notes" name="notes" rows="4" maxlength="4000"{% if errors.notes %} aria-invalid="true" aria-describedby="notes-error"{% endif %}>{{ v.get("notes") or "" }}</textarea>
+    {{ field_error(errors, "notes") }}
   </section>
 
-  <div class="flex flex-wrap gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+  <div class="save-bar save-bar-page" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
     <a class="btn btn-ghost" href="{{ '/helpers/' ~ helper.id if helper else '/helpers' }}">{{ _("common.cancel") }}</a>
   </div>
 </form>

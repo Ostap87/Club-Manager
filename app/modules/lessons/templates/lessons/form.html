@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% from "lessons/_target.html" import target_select with context %}
 {% macro val(k) %}{{ v.get(k) if v.get(k) is not none else "" }}{% endmacro %}
 {% block title %}{{ lesson.title if lesson else _("lessons.new") }}{% endblock %}
@@ -10,73 +10,68 @@
 {% if not choices and not lesson %}
 <div class="card empty-state max-w-3xl" data-lesson-no-audience>{{ icon("info") }}<p>{{ _("lessons.no_audience") }}</p></div>
 {% endif %}
-<form method="post" action="{{ '/lessons/' ~ lesson.id ~ '/edit' if lesson else '/lessons/new' }}" class="card grid max-w-3xl gap-4 p-6" data-lesson-form>
+<form method="post" action="{{ '/lessons/' ~ lesson.id ~ '/edit' if lesson else '/lessons/new' }}" novalidate class="card max-w-3xl p-0" data-lesson-form>
   {{ csrf() }}
-  <div>
-    <label class="label" for="f-title">{{ _("lessons.field.title") }}</label>
-    <input class="input{% if errors.title %} input-invalid{% endif %}" id="f-title" name="title" value="{{ val('title') }}" maxlength="{{ title_max }}" required>
-    {{ field_error(errors, "title") }}
-  </div>
-  <div>
-    <label class="label" for="f-url">{{ _("lessons.field.url") }}</label>
-    <input class="input{% if errors.url %} input-invalid{% endif %}" id="f-url" name="url" type="url" inputmode="url" value="{{ val('url') }}" maxlength="2000" required placeholder="{{ _('lessons.field.url_placeholder') }}">
-    <p class="field-hint">{{ _("lessons.field.url_hint") }}</p>
-    {{ field_error(errors, "url") }}
-  </div>
-  <div class="grid gap-4 sm:grid-cols-2">
-    <div>
-      <label class="label" for="f-section">{{ _("lessons.field.section") }}</label>
-      <select class="input{% if errors.section_id %} input-invalid{% endif %}" id="f-section" name="section_id">
-        <option value="">{{ _("lessons.section.none") }}</option>
-        {% for s in sections %}<option value="{{ s.id }}"{% if v.get("section_id") == s.id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "section_id") }}
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "title": _("lessons.field.title"),
+      "url": _("lessons.field.url"),
+      "section_id": _("lessons.field.section"),
+      "target": _("lessons.field.target"),
+      "level": _("lessons.field.level"),
+      "discipline_id": _("lessons.field.discipline"),
+      "duration_min": _("lessons.field.duration"),
+      "sort_order": _("lessons.field.sort_order"),
+      "description": _("lessons.field.description"),
+    }) }}
+    {{ input("title", _("lessons.field.title"), val("title"), errors=errors, required=True, maxlength=title_max) }}
+    {{ input("url", _("lessons.field.url"), val("url"), type="url", errors=errors, required=True, maxlength=2000, hint=_("lessons.field.url_hint")) }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="label" for="f-section_id">{{ _("lessons.field.section") }}</label>
+        <select class="input{% if errors.section_id %} input-invalid{% endif %}" id="f-section_id" name="section_id"{% if errors.section_id %} aria-invalid="true" aria-describedby="section_id-error"{% endif %}>
+          <option value="">{{ _("lessons.section.none") }}</option>
+          {% for s in sections %}<option value="{{ s.id }}"{% if v.get("section_id") == s.id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "section_id") }}
+      </div>
+      <div>{{ target_select(choices, v.get("target") or "", errors, kept) }}{{ field_error(errors, "target") }}</div>
+      <div>
+        <label class="label" for="f-level">{{ _("lessons.field.level") }}</label>
+        <select class="input{% if errors.level %} input-invalid{% endif %}" id="f-level" name="level"{% if errors.level %} aria-invalid="true" aria-describedby="level-error"{% endif %}>
+          <option value="">{{ _("lessons.level.any") }}</option>
+          {% for l in levels %}<option value="{{ l }}"{% if v.get("level") == l %} selected{% endif %}>{{ _("lessons.level." ~ l) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "level") }}
+      </div>
+      {% if disciplines %}
+      <div>
+        <label class="label" for="f-discipline_id">{{ _("lessons.field.discipline") }}</label>
+        <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-discipline_id" name="discipline_id"{% if errors.discipline_id %} aria-invalid="true" aria-describedby="discipline_id-error"{% endif %}>
+          <option value="">{{ _("lessons.discipline.any") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "discipline_id") }}
+      </div>
+      {% endif %}
+      {{ input("duration_min", _("lessons.field.duration"), val("duration_min"), type="number", errors=errors, attrs={"min": 1, "max": 600, "inputmode": "numeric"}, classes="w-28 tabular-nums") }}
+      {{ input("sort_order", _("lessons.field.sort_order"), val("sort_order"), type="number", errors=errors, attrs={"min": 0, "max": 100000, "inputmode": "numeric"}, classes="w-28 tabular-nums", hint=_("lessons.field.sort_order_hint")) }}
     </div>
-    <div>{{ target_select(choices, v.get("target") or "", errors, kept) }}{{ field_error(errors, "target") }}</div>
     <div>
-      <label class="label" for="f-level">{{ _("lessons.field.level") }}</label>
-      <select class="input{% if errors.level %} input-invalid{% endif %}" id="f-level" name="level">
-        <option value="">{{ _("lessons.level.any") }}</option>
-        {% for l in levels %}<option value="{{ l }}"{% if v.get("level") == l %} selected{% endif %}>{{ _("lessons.level." ~ l) }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "level") }}
+      <label class="label" for="f-description">{{ _("lessons.field.description") }}</label>
+      <textarea class="input{% if errors.description %} input-invalid{% endif %}" id="f-description" name="description" rows="3" maxlength="{{ description_max }}"{% if errors.description %} aria-invalid="true" aria-describedby="description-error"{% endif %}>{{ val('description') }}</textarea>
+      {{ field_error(errors, "description") }}
     </div>
-    {% if disciplines %}
-    <div>
-      <label class="label" for="f-disc">{{ _("lessons.field.discipline") }}</label>
-      <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-disc" name="discipline_id">
-        <option value="">{{ _("lessons.discipline.any") }}</option>
-        {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "discipline_id") }}
-    </div>
-    {% endif %}
-    <div>
-      <label class="label" for="f-dur">{{ _("lessons.field.duration") }}</label>
-      <input class="input w-28 tabular-nums{% if errors.duration_min %} input-invalid{% endif %}" id="f-dur" name="duration_min" type="number" min="1" max="600" inputmode="numeric" value="{{ val('duration_min') }}">
-      {{ field_error(errors, "duration_min") }}
-    </div>
-    <div>
-      <label class="label" for="f-sort">{{ _("lessons.field.sort_order") }}</label>
-      <input class="input w-28 tabular-nums{% if errors.sort_order %} input-invalid{% endif %}" id="f-sort" name="sort_order" type="number" min="0" max="100000" inputmode="numeric" value="{{ val('sort_order') }}">
-      <p class="field-hint">{{ _("lessons.field.sort_order_hint") }}</p>
-      {{ field_error(errors, "sort_order") }}
+    <div class="rounded-lg bg-tint/65 p-4 text-sm" data-lesson-access-hint>
+      <p class="font-medium">{{ _("lessons.access.title") }}</p>
+      <ul class="mt-1 list-disc pl-5 text-ink-600 dark:text-ink-300">
+        <li>{{ _("lessons.access.youtube") }}</li>
+        <li>{{ _("lessons.access.drive") }}</li>
+      </ul>
     </div>
   </div>
-  <div>
-    <label class="label" for="f-desc">{{ _("lessons.field.description") }}</label>
-    <textarea class="input{% if errors.description %} input-invalid{% endif %}" id="f-desc" name="description" rows="3" maxlength="{{ description_max }}">{{ val('description') }}</textarea>
-    {{ field_error(errors, "description") }}
-  </div>
-  <div class="rounded-lg bg-tint/65 p-4 text-sm" data-lesson-access-hint>
-    <p class="font-medium">{{ _("lessons.access.title") }}</p>
-    <ul class="mt-1 list-disc pl-5 text-ink-600 dark:text-ink-300">
-      <li>{{ _("lessons.access.youtube") }}</li>
-      <li>{{ _("lessons.access.drive") }}</li>
-    </ul>
-  </div>
-  <div class="flex gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
     <a class="btn btn-ghost" href="/lessons">{{ _("common.cancel") }}</a>
   </div>
 </form>

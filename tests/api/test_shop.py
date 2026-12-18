@@ -167,6 +167,9 @@ def test_item_web_forms(admin_client: TestClient) -> None:
     wrong = admin_client.post("/shop/items/new", data={**form, "price": "дорого"})
     assert wrong.status_code == 422 and "Вкажіть ціну числом" in wrong.text
     assert 'value="Клубна футболка"' in wrong.text
+    assert "data-error-summary" in wrong.text and 'href="#f-price"' in wrong.text
+    assert 'aria-invalid="true" aria-describedby="price-error"' in wrong.text
+    assert 'id="price-error"' in wrong.text
 
     # Edit: the form shows the price as it is typed; the unticked box takes the item off.
     edit = admin_client.get(f"{url}/edit").text

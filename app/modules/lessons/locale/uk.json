@@ -31,7 +31,6 @@
   "lessons.audience.gone": "Адресата вже немає",
   "lessons.field.title": "Назва",
   "lessons.field.url": "Посилання на відео",
-  "lessons.field.url_placeholder": "https://youtu.be/…",
   "lessons.field.url_hint": "Посилання з YouTube або Google Диска, що починається з https://.",
   "lessons.field.section": "Розділ",
   "lessons.field.target": "Для кого",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import timedelta
 
@@ -177,6 +178,25 @@ def test_sharer_limits(world: dict[str, str], coach_client: TestClient) -> None:
         == 422
     )
     assert _share(coach_client, from_club=world["north"], targets=[world["south"]])[0] == 422
+
+
+def test_empty_source_club_is_required_not_out_of_scope(
+    world: dict[str, str], coach_client: TestClient
+) -> None:
+    r = coach_client.post(
+        "/sharing",
+        data={
+            "title": "Збори",
+            "targets": [world["south"]],
+            "all_athletes": "true",
+            "fields": ["full_name"],
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    error = re.search(r'id="from_club-error">([^<]*)<', r.text)
+    assert error and "Обов" in error.group(1)
+    assert "лише свої клуби" not in r.text
 
 
 def test_paused_expired_and_unrelated_clubs_see_nothing(
