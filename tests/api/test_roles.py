@@ -331,6 +331,26 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
                 ended_at=ended,
                 deleted_at=None,
             )
+        # Waiting coach invitations: without a preset (no levels), one already used, and
+        # one with a preset of its own.
+        for inv_id, preset, accepted in [
+            ("I_BARE", None, None),
+            ("I_USED", None, "2026-01-01 00:00:00"),
+            ("I_VIEW", "viewer", None),
+        ]:
+            _insert(
+                c,
+                "invitation",
+                id=inv_id,
+                token_hash=inv_id,
+                club_id="C1",
+                role="coach",
+                preset=preset,
+                options="{}",
+                created_by="U_ADMIN",
+                accepted_at=accepted,
+                revoked_at=None,
+            )
 
     command.upgrade(cfg, "heads")
     with sqlite3.connect(path) as c:
@@ -363,6 +383,10 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
         assert head["summary"] == head["trial"] == "none"
         assert ("U_ASSIST", "attendance") not in grants
         assert grants[("U_PLAIN", "attendance")] == "read"
+        invitations = dict(c.execute("SELECT id, preset FROM invitation"))
+        # The bare invitation still gives no levels, rather than the coach role's defaults.
+        assert invitations == {"I_BARE": "none", "I_USED": None, "I_VIEW": "viewer"}
+        c.execute("UPDATE invitation SET club_role = 'coach'")
         # The tier check holds.
         try:
             c.execute("UPDATE user_club SET club_role = 'parent' WHERE user_id = 'U_HEAD'")
@@ -384,6 +408,10 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
         assert after[("U_HEAD", "trial")] == "none"
         assert after[("U_ASSIST", "attendance")] == "write"
         assert ("U_ASSIST", "membership.payment") not in after  # none stays no row
+        # A preset of the invitation's own survives; a bare coach invitation gets the
+        # preset its role came from.
+        invitations = dict(c.execute("SELECT id, preset FROM invitation"))
+        assert invitations == {"I_BARE": "none", "I_USED": "coach", "I_VIEW": "viewer"}
         assert "role_grant" not in {
             r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }

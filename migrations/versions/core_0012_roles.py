@@ -10,7 +10,9 @@ Existing people keep exactly the rights they had:
   resource the defaults below know and the person had no level for gets an explicit
   "none", so nothing widens;
 * any other coach becomes "coach" without inheriting: as before, no level means none;
-* a cabinet account whose live links are all "parent" becomes "parent", else "athlete".
+* a cabinet account whose live links are all "parent" becomes "parent", else "athlete";
+* a waiting coach invitation without a preset gave no levels; it now says so ("none"),
+  or accepting it would give the coach role's defaults.
 
 The downgrade writes every inherited level back as the person's own level, so nobody
 loses or gains access either way.
@@ -121,6 +123,14 @@ role_grant = sa.table(
     sa.column("role", sa.String),
     sa.column("resource", sa.String),
     sa.column("level", sa.String),
+)
+invitation = sa.table(
+    "invitation",
+    sa.column("role", sa.String),
+    sa.column("club_role", sa.String),
+    sa.column("preset", sa.String),
+    sa.column("accepted_at", sa.DateTime(timezone=True)),
+    sa.column("revoked_at", sa.DateTime(timezone=True)),
 )
 audit = sa.table(
     "audit_log",
@@ -254,6 +264,16 @@ def upgrade() -> None:
     conn.execute(user_club.update().where(user_club.c.role == "admin").values(club_role="admin"))
     _migrate_coaches(conn)
     _migrate_cabinets(conn)
+    conn.execute(
+        invitation.update()
+        .where(
+            invitation.c.role == "coach",
+            invitation.c.preset.is_(None),
+            invitation.c.accepted_at.is_(None),
+            invitation.c.revoked_at.is_(None),
+        )
+        .values(preset="none")
+    )
     with op.batch_alter_table("user_club") as batch:
         batch.alter_column("club_role", existing_type=sa.String(length=16), nullable=False)
         batch.alter_column("inherit_defaults", existing_type=sa.Boolean(), server_default=None)
@@ -286,17 +306,16 @@ def downgrade() -> None:
             if level and level != "none":
                 _add_grant(conn, club_id, user_id, resource, level)
     op.drop_table("role_grant")
-    # A waiting invitation to a staff role keeps it as the preset that role came from.
-    invitation = sa.table(
-        "invitation",
-        sa.column("role", sa.String),
-        sa.column("club_role", sa.String),
-        sa.column("preset", sa.String),
-    )
+    # A waiting invitation to a staff role keeps it as the preset that role came from;
+    # one with a preset of its own (viewer, none) keeps that.
     for preset, role in PRESET_ROLES.items():
         conn.execute(
             invitation.update()
-            .where(invitation.c.role == "coach", invitation.c.club_role == role)
+            .where(
+                invitation.c.role == "coach",
+                invitation.c.club_role == role,
+                invitation.c.preset.is_(None),
+            )
             .values(preset=preset)
         )
     with op.batch_alter_table("invitation") as batch:
