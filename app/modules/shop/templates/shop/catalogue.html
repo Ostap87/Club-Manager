@@ -17,7 +17,7 @@
   <a class="pill{% if c == category %} ring-2 ring-accent-500{% endif %}" href="/shop?category={{ c }}{{ extra|safe }}"{% if c == category %} aria-current="true"{% endif %}>{{ _("shop.category." ~ c) }}</a>
   {% endfor %}
   {% if can_manage %}
-  <form method="get" action="/shop" class="ml-auto" x-data @change="$el.requestSubmit()">
+  <form method="get" action="/shop" class="ml-auto flex items-center gap-2" x-data @change="$el.requestSubmit()">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="show" value="all"{% if show_all %} checked{% endif %}>{{ _("shop.show_inactive") }}</label>
     <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
