@@ -103,6 +103,7 @@ not know (a new module) gets the role's default level.
 | `attendance` | write | write | write |
 | `team` | write | write | read |
 | `helper` | write | write | none |
+| `staff.appoint` | write | write | none |
 | `tournament` | write | read | read |
 | `coach` | write | read | read |
 | `membership.payment` | write | none | none |
@@ -273,7 +274,47 @@ legacy database (presets → roles, parent links → parent, downgrade fail-safe
 6. A coach with the administrator's powers works as built (§10.3). New: a coach may
    appoint his own helpers (head coach → coach or assistant, coach → assistant) with
    rights no wider than his own; wider powers come only from the super-administrator.
-   This is a separate task, not in this branch.
+   Built in `feat/coach-appoint`: §9.1.
+
+### 9.1 A coach appoints his own helpers (decision Q2-6)
+
+Module `myteam` (page «Моя команда», `/my-team`, API `/api/v1/my-team`), rules in core
+(`app/core/rbac/appoint.py`, used by the invitations too).
+
+- **Who appoints whom.** A head coach invites coaches and assistants, a coach assistants,
+  an assistant nobody. Never a head coach, an administrator, or the administrator's
+  powers (`user_club.admin_rights`); a staff role out of scope answers 403, a non-staff
+  role 422. The page is for the coach tier only; an administrator (and a coach with the
+  administrator's powers) uses the users page.
+- **The switch.** Resource `staff.appoint` in the rights matrix: `read` shows the list,
+  `write` invites, narrows and removes. Defaults: head coach write, coach write (his scope
+  is assistants only), assistant none; the viewer preset none. The administrator turns it
+  off per person or per role; without `read` the menu item and the page go away (403).
+- **The same invitation.** `InvitationService.create(..., appointing=True)`: the same
+  one-time link, expiry, acceptance page and audit (actor = the coach). No preset and no
+  invitation options (member clubs stay the administrator's choice). The coach renews or
+  revokes only his own invitations. An invitation stops working when its author loses
+  `staff.appoint` or the role scope (checked again at acceptance).
+- **Rights of the appointee.** The role's defaults of the club, clamped per resource to the
+  appointer's effective level at acceptance (`apply_caps`: an own level where the cap is
+  below the default, audited under the coach's name). Afterwards the coach may narrow per
+  resource (`PUT /my-team/{id}/permissions`, the form on `/my-team/{id}`); the cap is
+  `min(role default, coach's own level)`, a wider level is 403 (`myteam.error.too_wide`),
+  a nonsense level 422. Back to the default, the own level is removed. The clamp is not a
+  cascade: if the administrator later narrows the coach, the appointees keep what they
+  have; only the administrator widens anybody (the matrix stays his, decision 5).
+- **Whom he manages.** `user_club.appointed_by` (migration `core_0014_appointed_by`,
+  filled from accepted staff invitations; downgrade drops it). A coach manages only the
+  people he appointed, still of a role in his scope and without the administrator's
+  powers; someone appointed by another coach or by an administrator: 403; another club:
+  404. The users list (page and `GET /admin/users`) shows who appointed whom
+  (`appointed_by`, `appointed_by_name`); a super-administrator is not named to others.
+- **Removal is soft.** `DELETE /my-team/{id}` (form «Вивести з клубу» with a confirm
+  dialog): the account is switched off (`is_active = false`), its sessions and password
+  resets end, the invitations it issued are revoked; audit `staff_removed` plus the
+  field-level change of the user. An account in other clubs too is the administrator's
+  (403 `myteam.error.other_clubs`). The administrator switches the account on again.
+- **Tests:** `tests/api/test_coach_appoint.py`.
 
 ## 10. Administrators and the super-administrator (Q8)
 
