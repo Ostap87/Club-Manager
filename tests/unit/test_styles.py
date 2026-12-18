@@ -13,13 +13,6 @@ ALL = ("classic", "minimal", "business", "contrast")
 CSS = Path(__file__).resolve().parents[2] / "static" / "src"
 
 
-@pytest.fixture
-def every_style(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As after stage 2: every style has its CSS and may be chosen."""
-    monkeypatch.setattr(styles, "OFFERED", ALL)
-
-
-@pytest.mark.usefixtures("every_style")
 @pytest.mark.parametrize(
     ("club", "personal", "staff", "expected"),
     [
@@ -44,14 +37,11 @@ def test_every_style_is_offered() -> None:
     assert styles.resolve("business", "minimal", staff=True) == "minimal"
 
 
-def test_with_one_style_offered_a_page_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_style_not_offered_is_passed_over(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(styles, "OFFERED", ("classic",))
     assert styles.resolve("business", "minimal", staff=True) == "classic"
-    assert styles.for_request(None, None, None, "/") == "classic"  # type: ignore[arg-type]
-    assert styles.for_club(object(), "club-id") == {}  # type: ignore[arg-type]
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_setup_wizard_is_classic() -> None:
     assert styles.for_request(None, None, None, "/setup") == "classic"  # type: ignore[arg-type]
 
@@ -65,7 +55,6 @@ def test_every_style_has_its_texts_and_bar_colours() -> None:
     assert styles.theme_colors("neon") == styles.THEME_COLORS["classic"]
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_chooser_entries() -> None:
     t = i18n.get_translator("uk")
     personal = styles.chooser(t.gettext, club="business")

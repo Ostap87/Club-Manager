@@ -34,12 +34,6 @@ def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     options.reset_cache()
 
 
-@pytest.fixture
-def every_style(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As after stage 2: every style has its CSS and may be chosen."""
-    monkeypatch.setattr(styles, "OFFERED", ALL)
-
-
 def _style(html: str) -> str:
     match = re.search(r'<html[^>]* data-style="([^"]*)"', html)
     assert match, "no data-style on <html>"
@@ -91,7 +85,6 @@ def test_one_style_offered(
     assert _save_own(coach_client, "minimal").status_code == 422
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_club_option(admin_client: TestClient, seed: Seed, db: Session) -> None:
     page = admin_client.get(OPTIONS).text
     assert 'data-option="core.ui_style"' in page and "Стиль інтерфейсу" in page
@@ -126,7 +119,6 @@ def test_the_club_option(admin_client: TestClient, seed: Seed, db: Session) -> N
     assert _style(admin_client.get("/").text) == "classic"
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_personal_choice_of_the_staff(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
@@ -190,7 +182,6 @@ def test_the_settings_pages_go_without_the_band(admin_client: TestClient) -> Non
     assert "data-admin-groups" in admin_client.get("/admin/options").text
 
 
-@pytest.mark.usefixtures("every_style")
 def test_a_stored_value_that_is_not_offered_never_breaks_a_page(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
@@ -200,7 +191,6 @@ def test_a_stored_value_that_is_not_offered_never_breaks_a_page(
     assert _style(coach_client.get("/").text) == "business"
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_cabinet_and_the_signed_out_pages_show_the_club_style(
     app: FastAPI, admin_client: TestClient, client: TestClient, seed: Seed, db: Session
 ) -> None:
@@ -223,7 +213,6 @@ def test_the_cabinet_and_the_signed_out_pages_show_the_club_style(
     assert _style(client.get("/login").text) == "contrast"
 
 
-@pytest.mark.usefixtures("every_style")
 def test_an_invitation_shows_its_club_style_among_several_clubs(
     admin_client: TestClient, client: TestClient, seed: Seed, db: Session
 ) -> None:
