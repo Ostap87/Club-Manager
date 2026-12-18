@@ -30,6 +30,15 @@ TRASH_KIND = "trash_purge_soon"
 CHAT = "555001"  # a made-up Telegram chat id
 
 
+def _demote(db: Session, user_id: str, club_id: str) -> None:
+    """An administrator made a coach (role and tier together)."""
+    m = db.scalars(
+        select(UserClub).where(UserClub.user_id == user_id, UserClub.club_id == club_id)
+    ).one()
+    m.set_club_role(Role.COACH.value)
+    db.commit()
+
+
 def _dispatch(db: Session) -> dict[str, int]:
     return delivery.dispatch(db, NotifySettings(_env_file=None), "dev")
 
@@ -115,12 +124,7 @@ def test_a_notice_waiting_for_an_admin_who_is_one_no_more_is_not_shown(
     other = add_user(db, seed.club, "admin2", "Admin2-pass-123", Role.ADMIN)
     db.commit()
     _purge_soon(db, seed)
-    db.execute(
-        update(UserClub)
-        .where(UserClub.user_id == other.id, UserClub.club_id == seed.club.id)
-        .values(role=Role.COACH.value)
-    )
-    db.commit()
+    _demote(db, other.id, seed.club.id)
     stats = _dispatch(db)
     assert (stats["sent"], stats["cancelled"]) == (1, 1)
     assert _inbox(db, other.id) == []
@@ -267,12 +271,7 @@ def test_an_administrators_notice_waits_for_nobody_who_is_no_longer_one(
     other = add_user(db, seed.club, "admin2", "Admin2-pass-123", Role.ADMIN)
     db.commit()
     d = _queue_for(db, seed, other.id, Role.ADMIN, "storage_low")
-    db.execute(
-        update(UserClub)
-        .where(UserClub.user_id == other.id, UserClub.club_id == seed.club.id)
-        .values(role=Role.COACH.value)
-    )
-    db.commit()
+    _demote(db, other.id, seed.club.id)
     bot, _stats = _send(db)
     assert bot.sent() == []
     assert _status(db, d) == ("cancelled", "Access revoked")
