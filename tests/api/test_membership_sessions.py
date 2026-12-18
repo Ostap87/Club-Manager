@@ -1005,6 +1005,9 @@ def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None
     # One action a row (audit D20): the debt first, the renewal once it is paid; the plan
     # name opens the membership.
     assert f'href="/membership/{m}" data-open' in page and f"renew={m}" not in page
+    # On a phone the folded columns still tell the sessions, the state and the debt.
+    assert re.search(r"data-plan-phone>.*?1 з 2 · залишилось мало<", page, re.S)
+    assert re.search(r"data-status-phone>.*?Закінчується.*?900", page, re.S)
     assert admin_client.post(f"{API}/{m}/payments", json={"amount": "900"}).status_code == 201
     page = admin_client.get("/membership").text
     assert f'href="/membership/new?renew={m}" data-renew' in page
