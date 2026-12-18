@@ -42,3 +42,10 @@ button[aria-busy="true"], input[aria-busy="true"] { cursor: progress; }
 .error-summary:focus { outline: 2px solid var(--color-accent-500); outline-offset: 2px; }
 .error-summary a { text-decoration: underline; text-underline-offset: 2px; }
 .error-summary a:hover { text-decoration-thickness: 2px; }
+/* A finger: each link is a 44 px target, the entries 8 px apart (the marker stays
+   outside so a long message wraps under its own text). */
+@media (pointer: coarse) {
+  .error-summary ul { display: grid; gap: 0.5rem; list-style-position: outside; padding-inline-start: 1.25rem; }
+  .error-summary li { margin: 0; }
+  .error-summary a { display: inline-flex; align-items: center; max-width: 100%; min-height: var(--control-h-touch, 2.75rem); }
+}
