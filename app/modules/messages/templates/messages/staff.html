@@ -9,7 +9,7 @@
 {{ tabs() }}
 <div class="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
   <div class="grid gap-4">
-    <form method="get" action="/messages" class="card flex items-end gap-2 p-4" role="search" data-message-search>
+    <form method="get" action="/messages" class="card flex items-end gap-2" role="search" data-message-search>
       <div class="min-w-0 flex-1">
         <label class="label" for="m-q">{{ _("messages.find") }}</label>
         <input class="input" id="m-q" name="q" type="search" value="{{ q }}" placeholder="{{ _('messages.find_hint') }}">
@@ -18,26 +18,26 @@
     </form>
     {% if q %}
     <section class="card p-0" aria-labelledby="found-h" data-message-found>
-      <h2 id="found-h" class="card-title p-4 pb-2">{{ _("messages.found") }}</h2>
+      <div class="card-header"><h2 id="found-h" class="card-title">{{ icon("search", "size-5") }}{{ _("messages.found") }}</h2></div>
       {% if found %}
       <ul class="divide-y divide-tint">
-        {% for a in found %}<li><a class="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-tint/55" href="/messages/{{ a.id }}">{{ icon("message", "size-4") }}<span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span></a></li>{% endfor %}
+        {% for a in found %}<li><a class="flex items-center gap-3 px-5 py-2.5 text-sm hover:bg-tint/55" href="/messages/{{ a.id }}">{{ icon("message", "size-4") }}<span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span></a></li>{% endfor %}
       </ul>
       {% else %}
-      <p class="px-4 pb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("messages.found_none") }}</p>
+      <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("search") }}<p>{{ _("messages.found_none") }}</p></div>
       {% endif %}
     </section>
     {% endif %}
     <section class="card p-0" aria-labelledby="threads-h" data-message-threads>
-      <h2 id="threads-h" class="card-title p-4 pb-2">{{ icon("message", "size-5") }}{{ _("messages.threads") }}</h2>
+      <div class="card-header"><h2 id="threads-h" class="card-title">{{ icon("message", "size-5") }}{{ _("messages.threads") }}</h2></div>
       {% if threads %}
       <ul class="divide-y divide-tint">
         {% for r in threads %}
         <li>
-          <a class="flex items-start gap-3 px-4 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
+          <a class="flex items-start gap-3 px-5 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
             <span class="avatar">{{ r.athlete.initials }}</span>
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread>{{ r.unread }}</span>{% endif %}</span>
+              <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread>{{ r.unread }}<span class="sr-only"> {{ _("messages.unread_sr") }}</span></span>{% endif %}</span>
               <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{% if r.last.from_staff %}{{ _("messages.you") }}: {% endif %}{{ r.last.body }}</span>
               <span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(r.last.created_at) }}</span>
             </span>
@@ -46,7 +46,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      <div class="empty-state">{{ icon("message") }}<p class="font-medium">{{ _("messages.threads_empty") }}</p><p class="text-sm">{{ _("messages.threads_empty_hint") }}</p></div>
+      <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("message") }}<p class="font-medium">{{ _("messages.threads_empty") }}</p><p class="text-sm">{{ _("messages.threads_empty_hint") }}</p></div>
       {% endif %}
     </section>
   </div>
@@ -67,7 +67,7 @@
       {% for m in thread %}{{ bubble(m, m.from_staff, ("/messages/" ~ current.id ~ "/" ~ m.id ~ "/delete") if actor.is_admin else "") }}{% endfor %}
     </ul>
     {% else %}
-    <p class="mb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("messages.thread_empty") }}</p>
+    <div class="empty-state empty-state-inline mb-5">{{ icon("message") }}<p>{{ _("messages.thread_empty") }}</p></div>
     {% endif %}
     {% if can_write %}{{ composer("/messages/" ~ current.id, draft, errors, body_max, _("messages.write_hint")) }}{% endif %}
     {% else %}

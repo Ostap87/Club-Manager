@@ -65,5 +65,6 @@
   "messages.portal.open": "Повідомлення та всі оголошення",
   "messages.section.title": "Повідомлення в кабінет",
   "messages.section.none": "Розмови з цим спортсменом ще немає.",
-  "messages.section.open": "Написати в кабінет"
+  "messages.section.open": "Написати в кабінет",
+  "messages.unread_sr": "непрочитаних"
 }
