@@ -37,6 +37,8 @@
 <div class="card empty-state">
   {{ icon("package") }}
   <p>{{ _("shop.empty_category") if category else _("shop.cabinet.empty") }}</p>
+  {% if category %}<a href="/my/shop" class="btn btn-secondary mt-3">{{ _("common.all") }}</a>
+  {% else %}<a href="/my" class="btn btn-secondary mt-3">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

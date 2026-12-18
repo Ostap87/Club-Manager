@@ -20,7 +20,7 @@
     <p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.portal.no_slots") }}</p>
     {% endif %}
     {% if row.plan %}
-    <div class="mt-3 rounded-xl bg-black/4 p-3 text-sm dark:bg-white/5" data-portal-plan>
+    <div class="mt-3 rounded-xl bg-tint p-3 text-sm" data-portal-plan>
       <p class="stat-label">{{ _("groups.portal.this_week") }}</p>
       {% if row.plan.theme %}<p class="mt-1 font-medium">{{ row.plan.theme }}</p>{% endif %}
       {% if row.plan.content %}<p class="mt-1 whitespace-pre-line text-ink-600 dark:text-ink-300">{{ row.plan.content }}</p>{% endif %}
@@ -31,7 +31,7 @@
 </ul>
 {% endif %}
 {% if card.waiting %}
-<div class="{% if card.groups %}mt-4 border-t border-black/5 pt-4 dark:border-white/8{% endif %}" data-portal-waitlist>
+<div class="{% if card.groups %}mt-4 border-t border-line-soft pt-4{% endif %}" data-portal-waitlist>
   <p class="stat-label">{{ _("groups.portal.waiting") }}</p>
   <ul class="mt-2 grid gap-2 text-sm">
     {% for row in card.waiting %}

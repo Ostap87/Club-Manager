@@ -31,7 +31,7 @@
       <li class="flex flex-wrap items-start gap-3 py-3" id="lesson-{{ l.id }}" data-my-lesson="{{ l.id }}">
         <span class="mt-0.5 {{ 'text-emerald-600 dark:text-emerald-400' if seen else 'text-ink-400' }}">{{ icon("check" if seen else "video", "size-5") }}</span>
         <div class="min-w-0 flex-1">
-          <a class="font-medium text-accent-700 hover:underline dark:text-accent-300" href="{{ l.url }}" target="_blank" rel="noopener noreferrer" data-lesson-link>{{ l.title }}<span class="ml-1 inline-block align-middle">{{ icon("external", "size-3.5") }}</span></a>
+          <a class="hit-area font-medium text-accent-700 hover:underline dark:text-accent-300" href="{{ l.url }}" target="_blank" rel="noopener noreferrer" data-lesson-link>{{ l.title }}<span class="ml-1 inline-block align-middle">{{ icon("external", "size-3.5") }}</span></a>
           <p class="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-500 dark:text-ink-400">
             <span>{{ _("lessons.provider." ~ l.provider) }}</span>
             {% if l.level %}<span>{{ _("lessons.level." ~ l.level) }}</span>{% endif %}
@@ -50,8 +50,8 @@
   {% endfor %}
 </div>
 {% elif q %}
-<div class="card empty-state">{{ icon("search") }}<p>{{ _("lessons.search_none") }}</p></div>
+<div class="card empty-state">{{ icon("search") }}<p>{{ _("lessons.search_none") }}</p><a class="btn btn-secondary mt-3" href="/my/lessons?a={{ athlete.id }}">{{ _("common.all") }}</a></div>
 {% else %}
-<div class="card empty-state" data-my-lessons-empty>{{ icon("video") }}<p class="font-medium">{{ _("lessons.my.empty") }}</p><p class="text-sm">{{ _("lessons.my.empty_hint") }}</p></div>
+<div class="card empty-state" data-my-lessons-empty>{{ icon("video") }}<p class="font-medium">{{ _("lessons.my.empty") }}</p><p class="text-sm">{{ _("lessons.my.empty_hint") }}</p><a class="btn btn-secondary mt-3" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a></div>
 {% endif %}
 {% endblock %}
