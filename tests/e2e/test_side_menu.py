@@ -140,8 +140,12 @@ def test_open_drawer_holds_the_page(browser: Browser, base_url: str) -> None:
     # Wide with the menu open: the focus stays in the menu; narrow again it goes to the opener.
     page.set_viewport_size(DESKTOP)
     page.wait_for_function(IN_MENU)
-    assert not _inert(page.locator(".skip-link"))
-    assert not _inert(page.locator("[data-toasts]"))
+    # The resize handler releases the page asynchronously; the focus is already in the menu.
+    page.wait_for_function(
+        "!document.querySelector('.skip-link').hasAttribute('inert')"
+        " && !document.querySelector('[data-toasts]').hasAttribute('inert')"
+    )
+    assert page.evaluate(IN_MENU)
     page.set_viewport_size(PHONE)
     expect(opener).to_be_focused()
     context.close()
