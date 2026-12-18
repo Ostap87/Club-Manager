@@ -30,7 +30,7 @@
         {{ _("helpers.show_archived") }}
       </label>
       <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-      {% if q or area or archived %}<a class="btn btn-ghost" href="/helpers">{{ _("common.reset") }}</a>{% endif %}
+      {% if helpers and (q or area or archived) %}<a class="btn btn-ghost" href="/helpers">{{ _("common.reset") }}</a>{% endif %}
     </form>
   </div>
   {% if helpers %}

@@ -185,10 +185,11 @@ def test_share_validation_and_access_page(clients: dict[str, TestClient]) -> Non
     )
     page = owner.get("/helpers/access")
     assert page.status_code == 200 and "Coach2" in page.text and "Admin2" in page.text
-    # A bare input in a flex row shrinks to nothing on a phone; keep the level readable.
+    # On a phone the actions column hides; revoking stays reachable under the level.
     _share(owner, _user_id(clients["coach2"]), "read")
-    page = owner.get("/helpers/access")
-    assert '<select class="input input-sm w-auto" id="lvl-' in page.text
+    page = owner.get("/helpers/access").text
+    fold = page.split("data-phone-fold", 1)[1].split("</td>", 1)[0]
+    assert "/revoke" in fold and page.count("/revoke") == 2
 
 
 def test_module_gate_for_none_level(app: FastAPI, db: Session, seed: Seed) -> None:
@@ -323,3 +324,4 @@ def test_list_empty_states(admin_client: TestClient) -> None:
     filtered = admin_client.get("/helpers?q=zzz-nobody").text
     assert "data-empty-reset" in filtered and "Скинути фільтри" in filtered
     assert "data-empty-actions" not in filtered
+    assert "Скинути</a>" not in filtered  # one reset, in the empty state, not two
