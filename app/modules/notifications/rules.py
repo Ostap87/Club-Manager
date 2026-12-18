@@ -59,7 +59,16 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     RuleKind.RESULT_ADDED: (_CORE, "athlete.results"),
     RuleKind.TEAM_DEPARTURE: ("team",),
     RuleKind.CUSTOM: (),
+    # Not rule kinds: notices of other modules that go through the delivery queue. The
+    # recipient's right is asked again right before sending, like for a rule's kind.
+    "cabinet_message": ("message",),  # delivery.MESSAGE_KIND, the messages module
+    "summary_monthly": ("summary",),  # the monthly letter of the summary module
 }
+# Kinds only an administrator receives: a recipient who is no longer one gets nothing,
+# whatever channel it was queued for (the role is asked again right before sending).
+STORAGE_LOW = "storage_low"  # the storage_monitor module
+TRASH_PURGE_SOON = "trash_purge_soon"  # :mod:`.trash_notice`
+ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON})
 
 
 # The "day" of an occasion that has none of its own: it is told once, whenever it is found.
