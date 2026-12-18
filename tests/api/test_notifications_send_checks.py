@@ -238,6 +238,29 @@ def test_a_coach_whose_summary_reading_was_taken_away_gets_no_monthly_letter_on_
     assert _status(db, admin_copy) == ("sent", None)
 
 
+def _option(admin: TestClient, key: str, value: object) -> None:
+    r = admin.put("/api/v1/admin/options", json={"key": key, "value": value})
+    assert r.status_code == 200, r.text
+
+
+def test_the_monthly_letter_follows_the_club_choice_of_recipients_at_send_time(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    set_level(admin_client, seed, "summary", "read")
+    _option(admin_client, "summary.recipients", "admins_coaches")
+    _link_telegram(db, seed.coach.id, seed.club.id)
+    first = _queue_for(db, seed, seed.coach.id, Role.COACH, "summary_monthly")
+    bot, _stats = _send(db)
+    assert len(bot.sent()) == 1
+    assert _status(db, first) == ("sent", None)
+
+    later = _queue_for(db, seed, seed.coach.id, Role.COACH, "summary_monthly", link="/summary")
+    _option(admin_client, "summary.recipients", "admins")  # coaches dropped after queueing
+    bot, _stats = _send(db)
+    assert bot.sent() == []
+    assert _status(db, later) == ("cancelled", "Access revoked")
+
+
 def test_an_administrators_notice_waits_for_nobody_who_is_no_longer_one(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:

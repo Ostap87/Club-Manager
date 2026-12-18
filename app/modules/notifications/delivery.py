@@ -27,7 +27,7 @@ from app.core.db import savepoint, utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
-from app.core.modules.registry import ModuleAccess
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import Athlete, member_club_coach
 from app.modules.athletes.queries import live_clubs
@@ -603,6 +603,15 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
             return False
         whole_club = ClubContext(d.club_id, Actor(None, None, d.club_id, Role.ADMIN))
         return user_id in MessageService(session, whole_club).staff_readers(athlete)
+    if d.kind == SUMMARY_KIND:
+        # The summary module's own list of today: the club option ``summary.recipients``
+        # (administrators only, or also coaches), the module on for coaches and not
+        # hidden from this one, the ``summary`` read. Without the module, nobody.
+        if "summary" not in registry:
+            return False
+        from app.modules.summary.delivery import recipients
+
+        return any(r.user_id == user_id for r in recipients(session, d.club_id))
     return True
 
 
@@ -1069,6 +1078,7 @@ def _timezone(session: Session, club_id: str) -> str:
 
 
 MESSAGE_KIND = "cabinet_message"
+SUMMARY_KIND = "summary_monthly"  # the monthly letter of the summary module (Telegram)
 MESSAGE_WINDOW_MINUTES = 10
 
 
