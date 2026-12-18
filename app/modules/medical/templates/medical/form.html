@@ -1,25 +1,31 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
 {% block title %}{{ _("medical.new") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/medical">{{ icon("chevron-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
 {% block heading %}{{ _("medical.new") }}{% endblock %}
 {% block content %}
 <form method="post" action="/medical/new" enctype="multipart/form-data" class="card grid max-w-2xl gap-5 p-5">
   {{ csrf() }}
+  {% if errors %}
+  {% set labels = {} %}
+  {% for name in errors %}{% if name not in ("_", "form") %}{% set _x = labels.update({name: _("medical.field." ~ name)}) %}{% endif %}{% endfor %}
+  {{ error_summary(errors, labels, {"athlete_id": "md-athlete", "issued_on": "md-issued", "valid_until": "md-valid", "issuer": "md-issuer", "note": "md-note", "file": "md-file"}) }}
+  {% endif %}
   {% if athlete %}
   <input type="hidden" name="athlete_id" value="{{ athlete.id }}">
   <p class="flex items-center gap-2 font-medium">{{ icon("user", "size-5") }}{{ athlete.full_name }}</p>
+  {{ field_error(errors, "athlete_id") }}
   {% else %}
   <div>
-    <label class="label" for="md-athlete">{{ _("medical.field.athlete_id") }}</label>
-    <select class="input" id="md-athlete" name="athlete_id" required>
+    {{ field_label("md-athlete", _("medical.field.athlete_id"), required=True) }}
+    <select class="input{% if errors.get('athlete_id') %} input-invalid{% endif %}" id="md-athlete" name="athlete_id" required{{ invalid_attrs(errors, "athlete_id") }}>
       <option value="">{{ _("medical.form.choose_athlete") }}</option>
       {% for a in athletes %}<option value="{{ a.id }}"{% if a.id == v.get("athlete_id") %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
     </select>
+    {{ field_error(errors, "athlete_id") }}
   </div>
   {% endif %}
-  {{ field_error(errors, "athlete_id") }}
   {% include "medical/_fields.html" %}
   {% if will_propose %}<p class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("medical.form.will_propose") }}</p>{% endif %}
   <div class="flex gap-2">
