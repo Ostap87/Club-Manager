@@ -21,7 +21,8 @@ from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, make_settings, page_csrf
 
 BAR = re.compile(r'<nav class="bottom-nav".*?</nav>', re.S)
-BAR_LINK = re.compile(r'<a href="([^"]+)" class="bottom-nav-item( bottom-nav-active)?"')
+# Its menu link without JavaScript ("#sidebar") opens the menu, as the button does: not a place.
+BAR_LINK = re.compile(r'<a href="([^"#][^"]*)" class="bottom-nav-item( bottom-nav-active)?"')
 
 
 def _bar(client: TestClient, path: str = "/") -> list[str]:
