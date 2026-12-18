@@ -1,9 +1,18 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error, field_label, input, invalid_attrs, error_summary with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, input, invalid_attrs, required_mark, error_summary with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
 {{ input(name, label, v.get(name), type=type, errors=errors, required=required, autocomplete=autocomplete, hint=hint, maxlength=maxlength, attrs=attrs) }}
+{%- endmacro %}
+{# A field required only for a minor: `required` and the star follow the birth date. #}
+{% macro minor_field(name, label, type="text", maxlength=None) -%}
+{% set invalid = errors.get(name) %}
+<div>
+  <label class="label" for="f-{{ name }}">{{ label }}<span x-show="minor" x-cloak> {{ required_mark() }}</span></label>
+  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ v.get(name) or '' }}" autocomplete="off"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %} :required="minor"{{ invalid_attrs(errors, name) }}>
+  {{ field_error(errors, name) }}
+</div>
 {%- endmacro %}
 {% macro group_badge(key) -%}
 {% if groups.get(key) == "propose" %}<span class="badge badge-warning ml-auto">{{ _("athletes.form.needs_approval") }}</span>{% endif %}
@@ -185,9 +194,9 @@
           <span class="text-xs text-ink-500" x-show="!minor">{{ _("athletes.form.emergency_optional") }}</span>
         </div>
         <div class="grid gap-4 sm:grid-cols-3">
-          {{ field("emergency_name", _("athletes.field.emergency_name"), autocomplete="off", maxlength=200, attrs=':required="minor"') }}
+          {{ minor_field("emergency_name", _("athletes.field.emergency_name"), maxlength=200) }}
           {{ field("emergency_relationship", _("athletes.field.emergency_relationship"), autocomplete="off", maxlength=100) }}
-          {{ field("emergency_phone", _("athletes.field.emergency_phone"), type="tel", autocomplete="off", attrs=':required="minor"') }}
+          {{ minor_field("emergency_phone", _("athletes.field.emergency_phone"), type="tel") }}
         </div>
       </div>
 

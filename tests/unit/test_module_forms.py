@@ -146,3 +146,11 @@ def test_the_athlete_form_marks_every_invalid_field(client: TestClient) -> None:
         assert name + "-error" in field["aria-describedby"].split(), name
     assert "f-disciplines-hint" in targets["f-disciplines"]["aria-describedby"].split()
 
+
+def test_the_emergency_contacts_are_starred_only_for_a_minor(client: TestClient) -> None:
+    page = _athlete_form({})
+    for name in ("emergency_name", "emergency_phone"):
+        field = next(a for _, a in page.tags if a.get("id") == "f-" + name)
+        assert field[":required"] == "minor" and "required" not in field
+        label = re.search(rf'<label class="label" for="f-{name}">(.*?)</label>', page.html, re.S)  # type: ignore[attr-defined]
+        assert label and re.search(r'<span x-show="minor" x-cloak> <span[^>]*data-required-mark>', label[1]), name
