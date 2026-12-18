@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.context import SYSTEM, ClubContext
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.extensions import PortalCard
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.attendance import qr
 from app.modules.attendance.service import AttendanceService
 
@@ -49,7 +49,10 @@ def code_card(
     whenever the attendance module is on for the cabinet (the portal asks only enabled
     modules), whether or not an entrance device is switched on right now: the club may
     scan with a device added later, or read the code from the screen. The first view
-    makes the code, as the printable card does."""
+    makes the code, as the printable card does. An athlete who left the club («Вибув»)
+    has no card at all (nothing is made for one); a pause keeps it."""
+    if athlete.status == AthleteStatus.LEFT.value:
+        return None
     code = qr.ensure_code(session, club_id, athlete.id)
     # Drawn by segno from the digits of the code: nothing a person typed is in it.
     return {"code": code, "svg": Markup(qr.qr_svg(code))}  # noqa: S704

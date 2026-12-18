@@ -258,6 +258,32 @@ def test_the_same_phone_does_not_make_a_second_athlete(
     assert "Можливий дублікат" in admin_client.get("/trials").text
 
 
+def test_what_the_form_typed_is_not_in_the_audit_log(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    from app.core.models import AuditLog
+
+    token = _link(admin_client)
+    typed = {"first_name": "Інший", "email": "other@example.com"}
+    with _anon(app) as c:
+        _send(c, token, _person())
+        _send(c, token, _person(**typed))
+    trial = db.scalars(select(Trial).order_by(Trial.created_at.desc())).first()
+    assert trial is not None and trial.request_data
+    (entry,) = db.scalars(
+        select(AuditLog).where(AuditLog.entity_id == trial.id, AuditLog.action == "create")
+    ).all()
+    changes = entry.changes or {}
+    assert "request_data" not in changes and "request_data" in changes.get("_private", [])
+    stored = str(changes)
+    for value in (*typed.values(), "+380501234567", "Хочу спробувати"):
+        assert value not in stored, value
+    # The readers say the field is there and hidden.
+    shown = admin_client.get("/api/v1/admin/audit", params={"entity_id": trial.id})
+    assert shown.status_code == 200 and shown.json()
+    assert "other@example.com" not in shown.text and "Інший" not in shown.text
+
+
 def test_an_e_mail_of_an_athlete_of_the_club_attaches_the_request(
     app: FastAPI, admin_client: TestClient, db: Session
 ) -> None:
@@ -697,6 +723,60 @@ def test_conversion_is_counted_from_the_first_contact(
     assert fresh["newcomer"] is True
     _membership(db, fresh["athlete_id"], TODAY)
     assert admin_client.get(f"/api/v1/trials/{fresh['id']}").json()["newcomer"] is False
+
+
+def test_the_list_filtered_to_the_newcomers_of_a_period(
+    admin_client: TestClient, db: Session
+) -> None:
+    year = TODAY.year - 1
+    first = _trial_on(admin_client, "Новий", date(year, 10, 2))
+    member = _trial_on(admin_client, "Мав", date(year, 10, 3))
+    _membership(db, member["athlete_id"], date(year, 9, 1))
+    earlier = _trial_on(admin_client, "Раніше", date(year, 9, 20))
+    # A second trial of the newcomer and of the one who came first in September.
+    for athlete_id in (first["athlete_id"], earlier["athlete_id"]):
+        r = admin_client.post(
+            "/api/v1/trials",
+            json={
+                "athlete_id": athlete_id,
+                "first_contact_on": f"{year}-10-10",
+                "trial_date": f"{year}-10-10",
+            },
+        )
+        assert r.status_code == 201, r.text
+    period = {"date_from": f"{year}-10-01", "date_to": f"{year}-10-31"}
+    every = admin_client.get("/api/v1/trials", params=period).json()
+    assert len(every) == 4
+    only = admin_client.get("/api/v1/trials", params={**period, "newcomers": "true"}).json()
+    # The newcomer's first trial only: «Мав» was a member, «Раніше» came in September.
+    assert [t["id"] for t in only] == [first["id"]]
+    stats = admin_client.get("/api/v1/trials/stats", params=period).json()
+    assert stats["newcomers"] == len(only)
+    page = admin_client.get(
+        "/trials", params={"from": f"{year}-10-01", "to": f"{year}-10-31", "newcomers": "1"}
+    ).text
+    assert re.findall(r'data-trial-row="([^"]+)"', page) == [first["id"]]
+    assert re.search(r'id="f-newcomers"[^>]*checked', page)
+    plain = admin_client.get("/trials", params={"from": f"{year}-10-01", "to": f"{year}-10-31"})
+    assert len(re.findall(r"data-trial-row=", plain.text)) == 4
+    assert not re.search(r'id="f-newcomers"[^>]*checked', plain.text)
+
+
+def test_two_trials_on_the_first_day_give_one_newcomer_row(admin_client: TestClient) -> None:
+    year = TODAY.year - 1
+    first = _trial_on(admin_client, "Двічі", date(year, 10, 2))
+    r = admin_client.post(
+        "/api/v1/trials",
+        json={
+            "athlete_id": first["athlete_id"],
+            "first_contact_on": f"{year}-10-02",
+            "trial_date": f"{year}-10-02",
+        },
+    )
+    assert r.status_code == 201, r.text
+    period = {"date_from": f"{year}-10-01", "date_to": f"{year}-10-31", "newcomers": "true"}
+    only = admin_client.get("/api/v1/trials", params=period).json()
+    assert [t["id"] for t in only] == [first["id"]]
 
 
 def test_the_program_converts_a_trial_once_and_names_no_user(

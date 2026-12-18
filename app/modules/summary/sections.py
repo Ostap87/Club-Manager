@@ -8,7 +8,7 @@ installed and switched on (``SummarySection.requires``).
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import String, select
 from sqlalchemy.orm import Session
@@ -20,11 +20,21 @@ from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.service import CORE, AthleteRepository
 from app.modules.summary.extensions import SectionData, SummarySection
-from app.modules.summary.service import add_months, aware, club_zone, figure, month_bounds
+from app.modules.summary.service import (
+    add_months,
+    aware,
+    club_zone,
+    figure,
+    module_on,
+    month_bounds,
+)
 
 ATHLETE_ENTITY = "athlete"  # the entity type of athletes in the core change log
 ACTIVE = AthleteStatus.ACTIVE.value
 LEFT = AthleteStatus.LEFT.value
+# The trials module and its resource, by name: the summary does not depend on it.
+TRIALS_MODULE = "trials"
+TRIAL = "trial"
 
 
 # ---- athletes -----------------------------------------------------------------------------
@@ -111,14 +121,25 @@ def athletes(session: Session, ctx: ClubContext, first: date) -> SectionData | N
     # Hidden only when both months are empty: a drop to 0 is still news.
     if not any(fig["value"] or fig["previous"] for fig in data.values()):
         return None
-    may_list = PermissionService(session, ctx.actor).can_read(CORE)
+    perms = PermissionService(session, ctx.actor)
+    may_list = perms.can_read(CORE)
     data["links"] = {
         "active": f"/athletes?status={ACTIVE}" if may_list else None,
-        # The list has no filter by the day an athlete was added.
-        "new": None,
+        "new": newcomers_link(session, ctx, perms, first),
         "left": f"/athletes?status={LEFT}" if may_list else None,
     }
     return data
+
+
+def newcomers_link(
+    session: Session, ctx: ClubContext, perms: PermissionService, first: date
+) -> str | None:
+    """The trials list of the month's newcomers (the people who first came for a trial
+    this month), for a viewer who may read trials while the module is on."""
+    if not (module_on(session, ctx, TRIALS_MODULE) and perms.can_read(TRIAL)):
+        return None
+    last = add_months(first, 1) - timedelta(days=1)
+    return f"/trials?from={first.isoformat()}&to={last.isoformat()}&newcomers=1"
 
 
 def athletes_lines(data: SectionData, t: Translator) -> list[str]:

@@ -30,7 +30,7 @@ from app.core.models import (
 )
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
-from app.core.rbac.defaults import Rights, drop_own_levels, load_rights
+from app.core.rbac.defaults import Rights, drop_own_levels, load_rights, valid_level
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
@@ -376,15 +376,7 @@ class PermissionMatrixService:
         return {(g.user_id, g.resource): Level(g.level) for g in rows}
 
     def set_level(self, user_id: str, resource_key: str, level: str) -> Level:
-        res = resources.get(resource_key)
-        if res is None or res.admin_only:
-            raise ValidationFailed({"resource": "validation.invalid_choice"})
-        try:
-            lvl = Level(level)
-        except ValueError as e:
-            raise ValidationFailed({"level": "validation.invalid_choice"}) from e
-        if lvl == Level.PROPOSE and not res.supports_propose:
-            raise ValidationFailed({"level": "admin.permissions.error.no_propose"})
+        _res, lvl = valid_level(resource_key, level)
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})

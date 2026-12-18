@@ -65,6 +65,7 @@
   "trials.stats.title": "Статистика з {date_from} по {date_to}",
   "trials.stats.requests": "Заявки",
   "trials.stats.newcomers": "Новачки",
+  "trials.filter.newcomers": "Лише новачки",
   "trials.stats.held": "Відбулися",
   "trials.stats.no_shows": "Не прийшли",
   "trials.stats.conversion": "Купили абонемент: {n} з {m} ({rate} %)",

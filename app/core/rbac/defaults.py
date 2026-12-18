@@ -65,10 +65,17 @@ def club_levels(session: Session, club_id: str, role: ClubRole) -> dict[str, Lev
     return {r.resource: Level(r.level) for r in rows}
 
 
+def supported(resource_key: str, level: Level) -> Level:
+    """A stored level lowered to what the resource supports now (e.g. "write" on a
+    resource that became read-only reads as "read")."""
+    res = resources.get(resource_key)
+    return res.clamp(level) if res is not None else level
+
+
 def role_level(role: ClubRole, resource_key: str, changed: dict[str, Level] | None = None) -> Level:
     """The role's default for a resource: the club's change, else the built-in one."""
     if changed and resource_key in changed:
-        return changed[resource_key]
+        return supported(resource_key, changed[resource_key])
     return built_in_level(role, resources.get(resource_key))
 
 
@@ -83,7 +90,7 @@ class Rights:
 
     def level(self, resource_key: str) -> Level:
         if resource_key in self.own:
-            return self.own[resource_key]
+            return supported(resource_key, self.own[resource_key])
         if not self.inherit:
             return Level.NONE
         return role_level(self.role, resource_key, self.changed)
@@ -111,7 +118,9 @@ def load_rights(session: Session, club_id: str, user_id: str) -> Rights | None:
     return Rights(role, inherit, own, changed)
 
 
-def _valid_level(resource_key: str, level: str) -> tuple[Resource, Level]:
+def valid_level(resource_key: str, level: str) -> tuple[Resource, Level]:
+    """The resource and the level an administrator may store for it (only the levels
+    the resource supports, see ``Resource.levels``)."""
     res = resources.get(resource_key)
     if res is None or res.admin_only:
         raise ValidationFailed({"resource": "validation.invalid_choice"})
@@ -119,8 +128,9 @@ def _valid_level(resource_key: str, level: str) -> tuple[Resource, Level]:
         lvl = Level(level)
     except ValueError as e:
         raise ValidationFailed({"level": "validation.invalid_choice"}) from e
-    if lvl == Level.PROPOSE and not res.supports_propose:
-        raise ValidationFailed({"level": "admin.permissions.error.no_propose"})
+    if lvl not in res.levels:
+        key = "no_propose" if lvl == Level.PROPOSE else "read_only"
+        raise ValidationFailed({"level": f"admin.permissions.error.{key}"})
     return res, lvl
 
 
@@ -158,7 +168,7 @@ class RoleRightsService:
         """Change the role's default for the club. Back to the built-in level, the club's
         row goes away, so the matrix marks only real changes."""
         club_role = _coach_role(role)
-        res, lvl = _valid_level(resource_key, level)
+        res, lvl = valid_level(resource_key, level)
         row = self.db.scalar(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,

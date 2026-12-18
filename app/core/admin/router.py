@@ -343,8 +343,7 @@ def _cell(
         resource=resource,
         level=level,
         marked=marked,
-        levels=LEVELS,
-        supports_propose=res.supports_propose if res else False,
+        levels=res.level_values if res else [],
         level_labels=dict(res.level_labels) if res else {},
     )
 
@@ -737,13 +736,16 @@ def api_user_restore(
 def api_permissions(db: DbSession, actor: AdminActor) -> dict[str, Any]:
     """Each coach-tier person's levels: their own where set (``own``), else their role's
     default (unless ``inherit`` is false: a person from before the roles whose preset is
-    not known has only their own levels)."""
+    not known has only their own levels). ``resource_levels``: the levels each resource
+    supports (a read-only resource offers only "none" and "read")."""
     svc = PermissionMatrixService(db, actor)
-    keys = [r.resource.key for r in svc.rows()]
+    rows = svc.rows()
+    keys = [r.resource.key for r in rows]
     coaches = svc.coaches()
     rights = svc.rights(coaches)
     return {
         "resources": keys,
+        "resource_levels": {r.resource.key: r.resource.level_values for r in rows},
         "coaches": [
             {
                 "id": c.id,

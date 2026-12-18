@@ -9,11 +9,12 @@ contact with another birth date creates an athlete and is marked as well).
 
 ``first_contact_on`` is the day the person first got in touch for this trial. The
 conversion into a membership is counted from the athlete's earliest trial: a membership
-that starts strictly after the day of that trial (``trial_date``, or the first contact
-when no day is set). One that starts on the trial day itself is not a conversion.
+that starts on or after the day of that trial (``trial_date``, or the first contact
+when no day is set). One bought on the trial day itself counts as a conversion.
 
-``note`` is free text, often about a minor: the audit log records that it changed, never
-its value (``__audit_private__``). Older log entries are masked by the readers.
+``note`` is free text, often about a minor, and ``request_data`` is what a person typed
+into the public form: the audit log records that they changed, never their values
+(``__audit_private__``). Older log entries are masked by the readers.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ class TrialLink(BusinessModel, Base):
 
 class Trial(BusinessModel, Base):
     __tablename__ = "trial"
-    __audit_private__ = frozenset({"note"})
+    __audit_private__ = frozenset({"note", "request_data"})
 
     athlete_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True

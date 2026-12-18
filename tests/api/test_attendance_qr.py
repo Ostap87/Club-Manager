@@ -751,6 +751,46 @@ def test_cabinet_code_is_folded_into_a_button(app: FastAPI, admin_client: TestCl
     assert "data-attendance-qr-close" in block and "Закрити" in block
 
 
+def test_cabinet_code_is_gone_for_one_who_left_and_stays_on_a_pause(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    south = club(admin_client, "Оболонь")
+    aid = portal_athlete(admin_client, "Власний", _born(20), south)
+    cabinet = _join(app, _invite(admin_client, aid, "self")["url"], "vybuv_qr")
+    card = 'data-portal-card="attendance_code"'
+
+    def status(value: str) -> None:
+        r = admin_client.patch(f"/api/v1/athletes/{aid}", json={"status": value})
+        assert r.status_code == 200, r.text
+
+    status("paused")  # a pause: the code as before
+    page = cabinet.get("/my")
+    assert page.status_code == 200
+    assert card in page.text and re.findall(r'data-attendance-code="(\d+)"', page.text)
+
+    status("left")  # «Вибув»: no card at all
+    page = cabinet.get("/my")
+    assert page.status_code == 200
+    assert card not in page.text and "data-attendance-code" not in page.text
+    assert "data-attendance-qr-toggle" not in page.text
+
+    status("active")  # back: the same code again
+    assert card in cabinet.get("/my").text
+
+
+def test_one_who_left_gets_no_code_made_by_the_cabinet(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    south = club(admin_client, "Оболонь")
+    aid = portal_athlete(admin_client, "Власний", _born(20), south)
+    cabinet = _join(app, _invite(admin_client, aid, "self")["url"], "vybuv_bez_kodu")
+    r = admin_client.patch(f"/api/v1/athletes/{aid}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    assert cabinet.get("/my").status_code == 200
+    db.expire_all()
+    assert [c for c in db.scalars(select(AttendanceCode)) if c.athlete_id == aid] == []
+
+
 # ---- the module switch ----------------------------------------------------------------------
 
 

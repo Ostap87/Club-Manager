@@ -119,6 +119,16 @@ class Summary:
         return not self.sections
 
 
+def module_on(session: Session, ctx: ClubContext, module: str) -> bool:
+    """The module is installed, switched on for the viewer's club and role and not
+    hidden from the viewer."""
+    return (
+        module in registry
+        and ModuleAccess(session, ctx.club_id).is_enabled(module, ctx.actor.role)
+        and not module_hidden(session, ctx.actor, module)
+    )
+
+
 def sections_for(session: Session, ctx: ClubContext) -> list[tuple[str, SummarySection]]:
     """The contributions to ``summary.section`` the viewer's club and role have on, in
     their order. A module switched off (or hidden from the viewer) contributes nothing."""

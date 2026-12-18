@@ -25,9 +25,9 @@ module = ModuleSpec(
             SUMMARY,
             "perm.summary",
             MODULE,
-            supports_propose=False,
-            # Nothing on the page can be changed: "write" reads the same as "read".
-            level_labels=(("read", "summary.level.read"), ("write", "summary.level.read")),
+            # Nothing on the page can be changed: only "none" and "read".
+            read_only=True,
+            level_labels=(("read", "summary.level.read"),),
         )
     ],
     nav=[

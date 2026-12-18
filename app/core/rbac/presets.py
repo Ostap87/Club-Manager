@@ -88,7 +88,4 @@ def get(key: str) -> Preset | None:
 
 def level_for(preset: Preset, resource: Resource) -> Level:
     """The preset's level for a resource, lowered to what the resource supports."""
-    level = preset.levels.get(resource.key, preset.default)
-    if level == Level.PROPOSE and not resource.supports_propose:
-        return Level.READ
-    return level
+    return resource.clamp(preset.levels.get(resource.key, preset.default))
