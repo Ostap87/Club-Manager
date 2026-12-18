@@ -37,13 +37,18 @@ def test_resolve(club: object, personal: object, staff: bool, expected: str) -> 
     assert styles.resolve(club, personal, staff=staff) == expected
 
 
-def test_only_classic_is_offered_for_now() -> None:
-    """Stage 1: the other styles have no CSS yet, so they are neither offered nor kept."""
-    assert styles.offered() == ("classic",)
-    assert [c.value for c in styles.choices()] == ["classic"]
+def test_every_style_is_offered() -> None:
+    """Stage 3: every style has its CSS and may be chosen."""
+    assert styles.offered() == ALL
+    assert [c.value for c in styles.choices()] == list(ALL)
+    assert styles.resolve("business", "minimal", staff=True) == "minimal"
+
+
+def test_with_one_style_offered_a_page_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(styles, "OFFERED", ("classic",))
     assert styles.resolve("business", "minimal", staff=True) == "classic"
-    # One style: a page reads nothing to find it.
     assert styles.for_request(None, None, None, "/") == "classic"  # type: ignore[arg-type]
+    assert styles.for_club(object(), "club-id") == {}  # type: ignore[arg-type]
 
 
 @pytest.mark.usefixtures("every_style")
@@ -91,7 +96,3 @@ def test_the_browser_bar_has_the_colour_of_the_css(style: str) -> None:
         dark = _colour(values, f'[data-style="{style}"].dark', token)
     bar = styles.THEME_COLORS[style]
     assert (bar.light.lower(), bar.dark.lower()) == (light, dark)
-
-
-def test_an_invitation_reads_no_club_options_while_only_classic_is_offered() -> None:
-    assert styles.for_club(object(), "club-id") == {}  # type: ignore[arg-type]

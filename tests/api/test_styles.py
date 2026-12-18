@@ -68,18 +68,27 @@ def _save_own(client: TestClient, value: str, **headers: str) -> httpx.Response:
     return r
 
 
-def test_only_classic_for_now(admin_client: TestClient, coach_client: TestClient) -> None:
-    """Stage 1: every page is classic, and no other style can be chosen yet."""
+def test_every_style_is_offered(admin_client: TestClient, coach_client: TestClient) -> None:
+    """Stage 3: classic until the club chooses, and every style can be chosen."""
     html = admin_client.get("/").text
     assert _style(html) == "classic" and _bar(html) == "#f5f5f7"
-    r = admin_client.put(API, json={"key": styles.OPTION, "value": "business"})
-    assert r.status_code == 422
     listed = {o["key"]: o for o in admin_client.get(API).json()}[styles.OPTION]
     assert listed["value"] == "classic" and listed["is_default"] is True
-    assert [c["value"] for c in listed["choices"]] == ["classic"]
-    assert _save_own(coach_client, "minimal").status_code == 422
+    assert [c["value"] for c in listed["choices"]] == list(ALL)
+    assert admin_client.put(API, json={"key": styles.OPTION, "value": "neon"}).status_code == 422
+    assert _save_own(coach_client, "neon").status_code == 422
     page = coach_client.get(SETTINGS).text
     assert "Стиль інтерфейсу" in page and "Як у клубі (Класичний)" in page
+
+
+def test_one_style_offered(
+    admin_client: TestClient, coach_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With one style offered (as in stage 1) no other can be chosen."""
+    monkeypatch.setattr(styles, "OFFERED", ("classic",))
+    r = admin_client.put(API, json={"key": styles.OPTION, "value": "business"})
+    assert r.status_code == 422
+    assert _save_own(coach_client, "minimal").status_code == 422
 
 
 @pytest.mark.usefixtures("every_style")

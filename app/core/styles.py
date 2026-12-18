@@ -32,9 +32,9 @@ PREF = "ui.style"
 DEFAULT = "classic"
 # Every style the program knows, in the order of the choosers.
 STYLES: tuple[str, ...] = ("classic", "minimal", "business", "contrast")
-# The styles that have their CSS and may be chosen. A style is added here when its block
-# of static/src/app.css lands (S2.STY2a-c).
-OFFERED: tuple[str, ...] = ("classic",)
+# The styles that have their CSS (static/src/app.css for classic, static/src/styles.css for
+# the others) and may be chosen. A style is added to STYLES and here when its block lands.
+OFFERED: tuple[str, ...] = STYLES
 # What the personal chooser sends for "as the club" (the preference is removed).
 AS_CLUB = "club"
 
