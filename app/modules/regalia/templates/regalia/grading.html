@@ -4,15 +4,16 @@
 {% from "athletes/_belt.html" import belt %}
 {% from "regalia/_duration.html" import duration with context %}
 
+{# A met threshold is told by a check and words too, not by the green bar alone (A18). #}
 {% macro meter(share, done) -%}
-<div class="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-emerald-500' if done else 'bg-brand' }}" style="width: {{ share }}%"></div></div>
+<div class="mt-1 flex items-center gap-1.5"><div class="h-1.5 w-28 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-emerald-500' if done else 'bg-brand' }}" style="width: {{ share }}%"></div></div>{% if done %}<span class="text-success-fg" data-met>{{ icon("check", "size-3.5") }}<span class="sr-only">{{ _("regalia.grading.met") }}</span></span>{% endif %}</div>
 {%- endmacro %}
 
 {% macro scale_label(s) -%}{% if s in known_scales %}{{ _("sport.scale." ~ s) }}{% else %}{{ s }}{% endif %}{%- endmacro %}
 
 {% macro number(name, value, placeholder, label, top) -%}
 <label class="sr-only" for="g-{{ name }}">{{ label }}</label>
-<input class="input w-24 tabular-nums{% if errors.get(name) %} ring-2 ring-rose-500{% endif %}" id="g-{{ name }}" name="{{ name }}" type="number" min="0" max="{{ top }}" inputmode="numeric" value="{{ value if value is not none else '' }}" placeholder="{{ placeholder }}">
+<input class="input w-24 tabular-nums{% if errors.get(name) %} ring-2 ring-rose-500{% endif %}" id="g-{{ name }}"{% if errors.get(name) %} aria-invalid="true" aria-describedby="g-error"{% endif %} name="{{ name }}" type="number" min="0" max="{{ top }}" inputmode="numeric" value="{{ value if value is not none else '' }}" placeholder="{{ placeholder }}">
 {%- endmacro %}
 
 {% block title %}{{ _("regalia.grading.title") }}{% endblock %}
@@ -40,8 +41,9 @@
 </div>
 
 {% if data.rows %}
-<div class="card overflow-x-auto p-0">
-  <table class="table" data-grading>
+<div class="card p-0">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('regalia.grading.title') }}">
+  <table class="table table-compact" data-grading>
     <thead>
       <tr>
         <th scope="col">{{ _("regalia.grading.col.athlete") }}</th>
@@ -83,13 +85,24 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
+<p class="mt-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("regalia.grading.scroll_hint") }}</p>
 {% else %}
-<div class="card empty-state py-10">{{ icon("star") }}<p>{{ _("regalia.grading.empty." ~ show) if total else _("regalia.grading.empty.none") }}</p></div>
+<div class="card empty-state" data-grading-empty>
+  {{ icon("star") }}<p>{{ _("regalia.grading.empty." ~ show) if total else _("regalia.grading.empty.none") }}</p>
+  {% if total and show != "all" %}
+  <a class="btn btn-secondary mt-2" href="/grading?show=all{% if club_id %}&amp;club={{ club_id }}{% endif %}" data-empty-actions>{{ _("regalia.grading.show_all", count=total) }}</a>
+  {% elif club_id %}
+  <a class="btn btn-secondary mt-2" href="/grading?show={{ show }}" data-empty-actions>{{ _("regalia.grading.all_clubs") }}</a>
+  {% elif data.no_belt %}
+  <a class="btn btn-secondary mt-2" href="#no-belt" data-empty-actions>{{ _("regalia.grading.to_no_belt") }}</a>
+  {% endif %}
+</div>
 {% endif %}
 
 {% if data.no_belt %}
-<details class="card mt-6 p-5" data-grading-no-belt>
+<details class="card mt-6 p-5" id="no-belt" data-grading-no-belt{% if not total %} open{% endif %}>
   <summary class="cursor-pointer list-none text-sm font-medium">{{ icon("alert", "size-4 inline-block align-text-bottom text-amber-600 dark:text-amber-400") }} {{ _("regalia.grading.no_belt", count=data.no_belt|length) }}</summary>
   <p class="field-hint">{{ _("regalia.grading.no_belt_hint") }}</p>
   <ul class="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -108,26 +121,26 @@
   {% if can_edit %}
   <form method="post" action="/grading/rules" class="mt-4 grid gap-6">
     {{ csrf() }}
-    {% if errors %}<p class="field-error" role="alert">{{ _("regalia.grading.error.number") }}</p>{% endif %}
-    <div class="overflow-x-auto">
-      <table class="w-full max-w-2xl text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">
+    {% if errors %}<p class="field-error" id="g-error" role="alert">{{ _("regalia.grading.error.number") }}</p>{% endif %}
+    <div class="table-scroll">
+      <table class="table table-compact max-w-2xl" data-grading-rules-table>
+        <thead>
           <tr>
-            <th scope="col" class="py-2 pr-3 font-medium">{{ _("regalia.grading.rule.step") }}</th>
-            <th scope="col" class="py-2 pr-3 font-medium">{{ _("regalia.grading.rule.months") }}</th>
-            <th scope="col" class="py-2 font-medium">{{ _("regalia.grading.rule.trainings") }}</th>
+            <th scope="col">{{ _("regalia.grading.rule.step") }}</th>
+            <th scope="col">{{ _("regalia.grading.rule.months") }}</th>
+            <th scope="col">{{ _("regalia.grading.rule.trainings") }}</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-tint">
+        <tbody>
           <tr>
-            <th scope="row" class="py-2 pr-3 text-left font-medium">{{ _("regalia.grading.rule.stripe") }}<span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("regalia.grading.rule.stripe_hint") }}</span></th>
-            <td class="py-2 pr-3">{{ number("stripe_months", v.stripe_months if v else rules.stripe.months, "", _("regalia.grading.rule.stripe") ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
-            <td class="py-2">{{ number("stripe_trainings", v.stripe_trainings if v else rules.stripe.trainings, "", _("regalia.grading.rule.stripe") ~ ": " ~ _("regalia.grading.rule.trainings"), 5000) }}</td>
+            <th scope="row" class="text-sm font-medium normal-case tracking-normal text-fg">{{ _("regalia.grading.rule.stripe") }}<span class="block text-xs font-normal text-muted">{{ _("regalia.grading.rule.stripe_hint") }}</span></th>
+            <td>{{ number("stripe_months", v.stripe_months if v else rules.stripe.months, "", _("regalia.grading.rule.stripe") ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
+            <td>{{ number("stripe_trainings", v.stripe_trainings if v else rules.stripe.trainings, "", _("regalia.grading.rule.stripe") ~ ": " ~ _("regalia.grading.rule.trainings"), 5000) }}</td>
           </tr>
           <tr>
-            <th scope="row" class="py-2 pr-3 text-left font-medium">{{ _("regalia.grading.rule.belt") }}<span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("regalia.grading.rule.belt_hint") }}</span></th>
-            <td class="py-2 pr-3">{{ number("belt_months", v.belt_months if v else rules.belt.months, "", _("regalia.grading.rule.belt") ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
-            <td class="py-2">{{ number("belt_trainings", v.belt_trainings if v else rules.belt.trainings, "", _("regalia.grading.rule.belt") ~ ": " ~ _("regalia.grading.rule.trainings"), 5000) }}</td>
+            <th scope="row" class="text-sm font-medium normal-case tracking-normal text-fg">{{ _("regalia.grading.rule.belt") }}<span class="block text-xs font-normal text-muted">{{ _("regalia.grading.rule.belt_hint") }}</span></th>
+            <td>{{ number("belt_months", v.belt_months if v else rules.belt.months, "", _("regalia.grading.rule.belt") ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
+            <td>{{ number("belt_trainings", v.belt_trainings if v else rules.belt.trainings, "", _("regalia.grading.rule.belt") ~ ": " ~ _("regalia.grading.rule.trainings"), 5000) }}</td>
           </tr>
         </tbody>
       </table>
@@ -137,9 +150,9 @@
       <p class="field-hint">{{ _("regalia.grading.rule.per_belt_hint") }}</p>
       <div class="mt-3 grid items-start gap-6 lg:grid-cols-2">
         {% for scale, ranks in belts.items() %}
-        <div class="min-w-0 overflow-x-auto">
-        <table class="w-full text-sm">
-          <caption class="pb-1 text-left text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ scale_label(scale) }}</caption>
+        <div class="table-scroll min-w-0">
+        <table class="table table-compact">
+          <caption class="pb-1 text-left text-xs font-medium uppercase tracking-wide text-muted">{{ scale_label(scale) }}</caption>
           <thead class="sr-only">
             <tr>
               <th scope="col">{{ _("regalia.grading.col.now") }}</th>
@@ -147,13 +160,13 @@
               <th scope="col">{{ _("regalia.grading.rule.trainings") }}</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-tint">
+          <tbody>
             {% for k in ranks[:-1] %}
             {% set own = rules.own.get(k.id, (none, none)) %}
             <tr>
-              <th scope="row" class="py-1.5 pr-3 text-left font-normal"><span class="flex items-center gap-2">{{ belt(k.color) }}<span>{{ k.label }}</span></span></th>
-              <td class="py-1.5 pr-3">{{ number("months_" ~ k.id, v.get("months_" ~ k.id) if v else own[0], rules.belt.months, k.name ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
-              <td class="py-1.5">{{ number("trainings_" ~ k.id, v.get("trainings_" ~ k.id) if v else own[1], rules.belt.trainings, k.name ~ ": " ~ _("regalia.grading.rule.trainings"), 5000) }}</td>
+              <th scope="row" class="text-sm font-normal normal-case tracking-normal text-fg"><span class="flex items-center gap-2">{{ belt(k.color) }}<span>{{ k.label }}</span></span></th>
+              <td>{{ number("months_" ~ k.id, v.get("months_" ~ k.id) if v else own[0], rules.belt.months, k.name ~ ": " ~ _("regalia.grading.rule.months"), 240) }}</td>
+              <td>{{ number("trainings_" ~ k.id, v.get("trainings_" ~ k.id) if v else own[1], rules.belt.trainings, k.name ~ ": " ~ _("regalia.grading.rule.trainings"), 5000) }}</td>
             </tr>
             {% endfor %}
           </tbody>
