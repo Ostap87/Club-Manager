@@ -1,0 +1,440 @@
+"""Administrators act only in their clubs and with the rights the super-administrator gave
+them; a coach may be given the administrator's powers in one club (owner's decision Q8)."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from alembic import command
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import migrate
+from app.core.models import AuditLog, Club, PermissionGrant, Role, User, UserClub
+from app.core.rbac.admin_rights import ADMIN_RIGHTS, UnknownAdminPath, route_right
+from app.core.rbac.permissions import resources
+from tests.api.conftest_b import athlete
+from tests.api.test_roles import _insert
+from tests.conftest import ADMIN_PASSWORD, Seed, add_user, make_settings, page_csrf, web_login
+
+PASSWORD = "Long-Enough-Pass-2026"
+RIGHTS = "/api/v1/admin/admin-rights"
+
+
+def _signed_in(app: FastAPI, username: str, password: str = PASSWORD) -> TestClient:
+    c = TestClient(app)
+    web_login(c, username, password)
+    return c
+
+
+def _staff(admin: TestClient, db: Session, username: str, role: str) -> str:
+    """A staff account made by the super-administrator, ready to sign in."""
+    body = {"username": username, "display_name": username.title(), "role": role}
+    r = admin.post(
+        "/api/v1/admin/users",
+        json={**body, "email": f"{username}@example.com", "password": PASSWORD},
+    )
+    assert r.status_code == 201, r.text
+    made = db.get(User, r.json()["id"])
+    assert made is not None and not made.is_superadmin
+    made.must_change_password = False
+    db.commit()
+    return made.id
+
+
+def _club_b(db: Session) -> tuple[Club, User]:
+    other = Club(name="Club B", slug="club-b")
+    db.add(other)
+    db.flush()
+    return other, add_user(db, other, "admin_b", ADMIN_PASSWORD, Role.ADMIN)
+
+
+def _refused(r: Any) -> None:
+    assert r.status_code == 403, r.text
+
+
+# ---- an administrator of club A ----------------------------------------------------------
+
+
+def test_admin_of_club_a_never_reaches_club_b(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    _, admin_b = _club_b(db)
+    b = _signed_in(app, "admin_b", ADMIN_PASSWORD)
+    theirs = athlete(b, "Бетта", None)
+    coach_b = _staff(b, db, "coach_b", "coach")
+    # Club A's business data is open to its administrator; club B's never is.
+    ours = athlete(deputy, "Альфа", None)
+    listed = {a["id"] for a in deputy.get("/api/v1/athletes").json()["items"]}
+    assert ours in listed and theirs not in listed
+    assert deputy.get(f"/api/v1/athletes/{theirs}").status_code == 404
+    assert deputy.patch(f"/api/v1/athletes/{theirs}", json={"notes": "x"}).status_code == 404
+    users = {u["id"] for u in deputy.get("/api/v1/admin/users").json()}
+    assert coach_b not in users and admin_b.id not in users
+    body = {"display_name": "X", "role": "coach", "is_active": False}
+    assert deputy.patch(f"/api/v1/admin/users/{coach_b}", json=body).status_code == 404
+    assert deputy.get(f"/admin/users/{coach_b}").status_code == 404
+    # And the other way round.
+    assert b.get(f"/api/v1/athletes/{ours}").status_code == 404
+
+
+def test_admin_defaults_are_narrow(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    # Daily club work: staff accounts, the coaches' rights (to read), deleted records.
+    for path in (
+        "/admin/users",
+        "/api/v1/admin/users",
+        "/admin/permissions",
+        "/api/v1/admin/permissions",
+        "/admin/trash",
+    ):
+        assert deputy.get(path).status_code == 200, path
+    assert (
+        deputy.post(
+            "/api/v1/admin/users",
+            json={
+                "username": "coach_one",
+                "display_name": "C1",
+                "role": "coach",
+                "password": PASSWORD,
+            },
+        ).status_code
+        == 201
+    )
+    # Never: making an administrator, or anything installation-wide.
+    _refused(
+        deputy.post(
+            "/api/v1/admin/users",
+            json={
+                "username": "a2",
+                "display_name": "A2",
+                "role": "admin",
+                "password": PASSWORD,
+                "email": "a2@example.com",
+            },
+        )
+    )
+    for path in (
+        "/api/v1/admin/backups",
+        "/admin/backups",
+        RIGHTS,
+        "/admin/admin-rights",
+        "/api/v1/admin/modules",
+        "/admin/modules",
+        "/api/v1/admin/options",
+        "/admin/options",
+        "/api/v1/admin/audit",
+        "/admin/audit",
+        "/api/v1/admin/interface",
+    ):
+        _refused(deputy.get(path))
+    _refused(deputy.post("/api/v1/admin/backups"))
+    _refused(
+        deputy.put(
+            "/api/v1/admin/modules", json={"module": "sample", "role": "*", "enabled": False}
+        )
+    )
+    _refused(
+        deputy.put(
+            "/api/v1/admin/permissions",
+            json={"user_id": seed.coach.id, "resource": "report", "level": "write"},
+        )
+    )
+    _refused(deputy.post("/api/v1/admin/trash/purge-all"))
+    r = deputy.get("/api/v1/admin/modules")
+    assert r.json()["message"] == "admin.rights.error.denied"
+    # The tabs show only what opens.
+    people = deputy.get("/admin/users").text
+    assert 'href="/admin/permissions"' in people and 'href="/admin/admin-rights"' not in people
+    system = deputy.get("/admin/trash").text
+    assert 'href="/admin/trash"' in system and 'href="/admin/modules"' not in system
+    assert 'href="/admin/backups"' not in system and 'href="/admin/audit"' not in system
+    # The super-administrator has every right.
+    for path in ("/api/v1/admin/backups", RIGHTS, "/api/v1/admin/modules", "/api/v1/admin/audit"):
+        assert admin_client.get(path).status_code == 200, path
+    assert 'href="/admin/admin-rights"' in admin_client.get("/admin/users").text
+
+
+def test_superadmin_widens_and_narrows_an_admin(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    listed = admin_client.get(RIGHTS).json()
+    assert [r["key"] for r in listed["rights"]] == [r.key for r in ADMIN_RIGHTS]
+    (person,) = listed["people"]
+    assert person["id"] == deputy_id and person["own"] == []
+    assert seed.admin.id not in {p["id"] for p in listed["people"]}  # never shown
+    _refused(deputy.get("/api/v1/admin/modules"))
+    r = admin_client.put(
+        RIGHTS, json={"user_id": deputy_id, "right": "admin.modules", "level": "write"}
+    )
+    assert r.json() == {"level": "write"}
+    assert deputy.get("/api/v1/admin/modules").status_code == 200
+    r = admin_client.put(
+        RIGHTS, json={"user_id": deputy_id, "right": "admin.users", "level": "none"}
+    )
+    assert r.status_code == 200
+    _refused(deputy.get("/api/v1/admin/users"))
+    # A level the right does not have, an unknown right, someone who is no administrator.
+    bad = {"user_id": deputy_id, "right": "admin.audit", "level": "write"}
+    assert admin_client.put(RIGHTS, json=bad).status_code == 422
+    bad = {"user_id": deputy_id, "right": "admin.nothing", "level": "read"}
+    assert admin_client.put(RIGHTS, json=bad).status_code == 422
+    bad = {"user_id": seed.coach.id, "right": "admin.users", "level": "read"}
+    assert admin_client.put(RIGHTS, json=bad).status_code == 422
+    # Back to the default.
+    assert admin_client.delete(f"{RIGHTS}/{deputy_id}/admin.users").json() == {"level": "write"}
+    assert deputy.get("/api/v1/admin/users").status_code == 200
+    # Every change is in the audit log.
+    logged = db.scalars(select(AuditLog).where(AuditLog.entity_type == "permission_grant")).all()
+    assert {e.action for e in logged} >= {"create", "purge"}
+    # The rights are no coach's rights: the matrix neither lists nor touches them.
+    matrix = admin_client.get("/api/v1/admin/permissions").json()
+    assert "admin." not in str(matrix.get("grants", ""))
+    # An administrator never sets them, not even their own.
+    _refused(deputy.get(RIGHTS))
+    _refused(
+        deputy.put(RIGHTS, json={"user_id": deputy_id, "right": "admin.purge", "level": "write"})
+    )
+
+
+def test_admin_cannot_take_over_another_admin(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    other = _staff(admin_client, db, "other", "admin")
+    deputy = _signed_in(app, "deputy")
+    _refused(
+        deputy.post(
+            f"/api/v1/admin/users/{other}/password", json={"password": "Brand-New-Pass-2026"}
+        )
+    )
+    _refused(deputy.post(f"/api/v1/admin/users/{other}/revoke-sessions"))
+    body = {
+        "display_name": "Other",
+        "role": "admin",
+        "is_active": True,
+        "email": "mine@example.com",
+    }
+    _refused(deputy.patch(f"/api/v1/admin/users/{other}", json=body))
+    page = deputy.get(f"/admin/users/{other}").text
+    assert f'action="/admin/users/{other}/password"' not in page
+    # The super-administrator can.
+    r = admin_client.post(
+        f"/api/v1/admin/users/{other}/password", json={"password": "Brand-New-Pass-2026"}
+    )
+    assert r.status_code == 204, r.text
+
+
+# ---- a coach with the administrator's powers ---------------------------------------------
+
+
+def test_coach_given_admin_powers_has_them_in_that_club_only(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    other, _ = _club_b(db)
+    coach = seed.coach
+    # The same person also coaches in club B.
+    db.add(UserClub(user_id=coach.id, club_id=other.id, role=Role.COACH.value))
+    db.commit()
+    before = _signed_in(app, "coach", "Coach-Pass-2026!")
+    assert before.get("/api/v1/admin/users").status_code == 403
+    r = admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True})
+    assert r.status_code == 204, r.text
+    # The sessions ended: the new tier applies from the next sign-in.
+    assert before.get("/api/v1/auth/me").status_code == 401
+    c = _signed_in(app, "coach", "Coach-Pass-2026!")
+    assert c.get("/api/v1/auth/me").json()["role"] == "admin"
+    assert c.get("/api/v1/admin/users").status_code == 200
+    _refused(c.get("/api/v1/admin/modules"))  # the administrators' defaults
+    _refused(
+        c.post(
+            "/api/v1/admin/users",
+            json={
+                "username": "x1",
+                "display_name": "X",
+                "role": "admin",
+                "password": PASSWORD,
+                "email": "x@example.com",
+            },
+        )
+    )
+    # On the users page it shows as a coach, and is listed among the administrators.
+    people = {p["id"]: p for p in admin_client.get(RIGHTS).json()["people"]}
+    assert people[coach.id]["role"] == "coach"
+    # Club B: still a plain coach.
+    membership_b = db.scalar(
+        select(UserClub).where(UserClub.user_id == coach.id, UserClub.club_id == other.id)
+    )
+    assert membership_b is not None and membership_b.tier == Role.COACH
+    # Audited.
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.entity_type == "user_club",
+            AuditLog.entity_id == f"{coach.id}:{seed.club.id}",
+            AuditLog.action == "update",
+        )
+    )
+    # Taken away: a coach again, and the rights given meanwhile go too.
+    admin_client.put(RIGHTS, json={"user_id": coach.id, "right": "admin.audit", "level": "read"})
+    assert (
+        admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": False}).status_code == 204
+    )
+    left = db.scalars(
+        select(PermissionGrant).where(
+            PermissionGrant.user_id == coach.id, PermissionGrant.resource.like("admin.%")
+        )
+    ).all()
+    assert left == []
+    c = _signed_in(app, "coach", "Coach-Pass-2026!")
+    assert c.get("/api/v1/admin/users").status_code == 403
+
+
+def test_only_superadmin_gives_admin_powers(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    coach = seed.coach
+    _refused(deputy.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True}))
+    # Only a coach-tier person; never an administrator or the super-administrator.
+    r = admin_client.put(f"{RIGHTS}/people/{seed.admin.id}", json={"enabled": True})
+    assert r.status_code == 422
+    # The user page offers it to the super-administrator only.
+    assert "data-admin-powers" in admin_client.get(f"/admin/users/{coach.id}").text
+    assert "data-admin-powers" not in deputy.get(f"/admin/users/{coach.id}").text
+    # A coach with the powers is an administrator for the others: hands off.
+    admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True})
+    pw = {"password": "Brand-New-Pass-2026"}
+    _refused(deputy.post(f"/api/v1/admin/users/{coach.id}/password", json=pw))
+    _refused(deputy.delete(f"/api/v1/admin/users/{coach.id}"))
+    body = {"display_name": "Coach", "role": "assistant", "is_active": True}
+    _refused(deputy.patch(f"/api/v1/admin/users/{coach.id}", json=body))
+
+
+# ---- the map of the admin area -----------------------------------------------------------
+
+
+def test_every_admin_route_names_its_right(app: FastAPI) -> None:
+    """A new page of the admin area must say which right opens it; unnamed ones are the
+    super-administrator's alone, which is safe but rarely meant."""
+    deliberate = {"/admin/changes"}
+    unnamed = []
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        path = route.path_format
+        if not (path.startswith("/admin") or path.startswith("/api/v1/admin")):
+            continue
+        for method in route.methods:
+            try:
+                route_right(method, path)
+            except UnknownAdminPath:
+                if not any(path == d or path.startswith(d + "/") for d in deliberate):
+                    unnamed.append((method, path))
+    assert unnamed == []
+
+
+def test_purging_needs_its_own_right() -> None:
+    write = route_right("POST", "/admin/trash/x/1/restore")
+    assert write is not None and write[0] == "admin.trash"
+    assert route_right("POST", "/admin/trash/purge-all") == ("admin.purge", write[1])
+    assert route_right("DELETE", "/api/v1/admin/trash/athlete/X") == ("admin.purge", write[1])
+
+
+def test_no_module_resource_is_an_admin_right(app: FastAPI) -> None:
+    assert resources.all()
+    assert not [r.key for r in resources.all() if r.key.startswith("admin.")]
+
+
+# ---- the migration -----------------------------------------------------------------------
+
+
+def test_migration_keeps_what_existing_admins_had(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    settings.ensure_dirs()
+    cfg = migrate.alembic_config(settings)
+    cfg.attributes["no_logging"] = True
+    path = Path(str(cfg.get_main_option("sqlalchemy.url")).removeprefix("sqlite:///"))
+    command.upgrade(cfg, "heads")
+    command.downgrade(cfg, "core@core_0012")
+    with sqlite3.connect(path) as c:
+        assert "admin_rights" not in {r[1] for r in c.execute('PRAGMA table_info("user_club")')}
+        _insert(c, "club", id="C1", name="Club", slug="club")
+        for uid, superadmin in (("U_ROOT", 1), ("U_ADMIN", 0), ("U_COACH", 0)):
+            _insert(c, "user", id=uid, username=uid.lower(), is_superadmin=superadmin)
+        for uid, role in (("U_ROOT", "admin"), ("U_ADMIN", "admin"), ("U_COACH", "coach")):
+            _insert(c, "user_club", user_id=uid, club_id="C1", role=role, club_role=role)
+        _insert(
+            c,
+            "permission_grant",
+            id="G1",
+            club_id="C1",
+            user_id="U_ADMIN",
+            resource="admin.purge",
+            level="none",
+        )
+    command.upgrade(cfg, "heads")
+    with sqlite3.connect(path) as c:
+        grants = {
+            (u, r): lv
+            for u, r, lv in c.execute(
+                "SELECT user_id, resource, level FROM permission_grant"
+                " WHERE resource LIKE 'admin.%'"
+            )
+        }
+        flags = set(c.execute("SELECT user_id, admin_rights FROM user_club"))
+    assert flags == {("U_ROOT", 0), ("U_ADMIN", 0), ("U_COACH", 0)}
+    assert grants == {
+        ("U_ADMIN", "admin.permissions"): "write",
+        ("U_ADMIN", "admin.interface"): "write",
+        ("U_ADMIN", "admin.modules"): "write",
+        ("U_ADMIN", "admin.options"): "write",
+        ("U_ADMIN", "admin.purge"): "none",  # a level already set stays
+        ("U_ADMIN", "admin.audit"): "read",
+    }
+    # Whatever is left out has a default that is already the widest level.
+    widest = {r.key: r.levels[-1] for r in ADMIN_RIGHTS}
+    for r in ADMIN_RIGHTS:
+        if ("U_ADMIN", r.key) not in grants:
+            assert r.default == widest[r.key], r.key
+    command.downgrade(cfg, "core@core_0012")
+    with sqlite3.connect(path) as c:
+        assert c.execute(
+            "SELECT COUNT(*) FROM permission_grant WHERE resource LIKE 'admin.%'"
+        ).fetchone() == (0,)
+
+
+def test_rights_page_and_powers_form(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    page = admin_client.get("/admin/admin-rights")
+    assert page.status_code == 200
+    assert f'data-person="{deputy_id}"' in page.text and 'data-right="admin.purge"' in page.text
+    token = page_csrf(admin_client, "/admin/admin-rights")
+    cell = {"user_id": deputy_id, "resource": "admin.purge", "csrf_token": token}
+    r = admin_client.post("/admin/admin-rights", data={**cell, "level": "write"})
+    assert r.status_code == 200 and "data-marked" in r.text
+    r = admin_client.post("/admin/admin-rights/clear", data=cell)
+    assert r.status_code == 200 and "data-marked" not in r.text
+    # The powers form of the user page.
+    token = page_csrf(admin_client, f"/admin/users/{seed.coach.id}")
+    r = admin_client.post(
+        f"/admin/admin-rights/people/{seed.coach.id}",
+        data={"enabled": "true", "csrf_token": token},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert f'data-person="{seed.coach.id}"' in admin_client.get("/admin/admin-rights").text
