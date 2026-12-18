@@ -287,12 +287,16 @@ def test_weak_or_mismatched_password_keeps_the_link(
         (token,) = _links(TEST_OUTBOX[-1][2])
         r = _reset(guest, token, "short")
         assert r.status_code == 400 and "data-reset-invalid" not in r.text
+        assert 'id="password-errors"' in r.text
+        assert 'aria-describedby="f-new-rules password-errors" aria-invalid="true"' in r.text
         csrf = page_csrf(guest, f"/password/reset/{token}")
         r = guest.post(
             f"/password/reset/{token}",
             data={"new_password": NEW_PASSWORD, "confirm_password": "x", "csrf_token": csrf},
         )
         assert r.status_code == 400
+        assert 'aria-describedby="f-new-rules"' in r.text
+        assert 'aria-invalid="true" aria-describedby="password-errors"' in r.text
         api = guest.post(
             "/api/v1/auth/password/reset", json={"token": token, "new_password": NEW_PASSWORD}
         )

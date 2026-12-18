@@ -1,13 +1,38 @@
 {% extends "core/base.html" %}
-{# Standalone page frame for steps before a full session (2FA code, forced 2FA setup). #}
+{% from "core/partials/_brand.html" import club_mark, app_mark with context %}
+{# The frame of the pages outside the app chrome: sign-in, the 2FA code, password reset,
+   invitations, the first setup, errors for guests, public trial forms and the forced 2FA
+   setup. On top the club's mark (the program's when ``brand`` is None,
+   app/core/branding.py) with the club's name; under the content the program's name and
+   the theme toggle.
+   Blocks: width (max width of the column), frame (attributes of the column, e.g. x-data),
+   brand_attrs (attributes of the brand head),
+   mark (the mark), brand_name (the club's name under the mark), heading, subheading,
+   content, footer.
+   The name line is opt-in: a page that wants it sets ``{% set auth_brand_name = true %}``
+   at its top level (the sign-in pages). Pages that name the club themselves (the
+   public trial forms) leave it out and show the name once. #}
 {% block body %}
-<main id="main" class="grid min-h-full place-items-center px-4 py-12">
-  <div class="w-full max-w-xl">
-    <div class="mb-6 text-center">
-      <h1 class="text-gradient text-2xl font-bold tracking-tight">{% block heading %}{% endblock %}</h1>
+<main id="main" class="grid min-h-full place-items-center px-4 py-10 sm:py-12">
+  <div class="w-full min-w-0 {% block width %}max-w-xl{% endblock %}"{% block frame %}{% endblock %}>
+    <div class="mb-6 flex flex-col items-center text-center" data-auth-brand="{{ 'club' if brand else 'app' }}"{% block brand_attrs %}{% endblock %}>
+      {% block mark %}{{ club_mark("lg") }}{% endblock %}
+      {% block brand_name %}{% if auth_brand_name %}<p class="mt-3 max-w-full break-words text-sm font-semibold text-ink-600 dark:text-ink-300" data-auth-club>{{ brand.name if brand else _("app.name") }}</p>{% endif %}{% endblock %}
+      <h1 class="text-gradient mt-4 max-w-full break-words text-2xl font-bold tracking-tight">{% block heading %}{% endblock %}</h1>
       {% block subheading %}{% endblock %}
     </div>
     {% block content %}{% endblock %}
+    {% block footer %}
+    {% if brand %}
+    <p class="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-500 dark:text-ink-400" data-login-app>{{ app_mark("xs") }}<span>{{ _("app.name") }}</span></p>
+    {% endif %}
+    <div class="mt-4 flex justify-center">
+      <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
+        <svg class="size-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>
+        <svg class="hidden size-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m11.4 0 1.4 1.4M4.9 4.9l1.4 1.4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
+      </button>
+    </div>
+    {% endblock %}
   </div>
 </main>
 {% endblock %}

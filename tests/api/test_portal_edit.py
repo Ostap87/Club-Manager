@@ -454,3 +454,27 @@ def test_only_staff_decide_and_admins_hear_of_coach_proposals(
     db.flush()
     assert svc.can_decide(change) is False and svc.waiting() == (0, 0)
     db.rollback()
+
+
+def test_the_summary_names_the_parent_fields_and_links_to_them(
+    app: FastAPI, admin_client: TestClient
+) -> None:
+    child = _athlete(admin_client, "Мала", _born(10))
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama")
+    bad = _edit(
+        parent,
+        child,
+        last_name="Мала",
+        parent_0_name="Олена",
+        parent_0_phone="12",
+        parent_1_email="not-an-email",
+    )
+    assert bad.status_code == 422
+    assert 'href="#f-parent_0_phone"' in bad.text and 'href="#f-parent_1_email"' in bad.text
+    assert "Батьки / опікун 1 · Телефон:" in bad.text
+    assert "Батьки / опікун 2 · Електронна пошта:" in bad.text
+    assert "Батьки / опікун 2 · Ім&#39;я:" in bad.text
+    # No entry and no emergency phone: the error of the block links to its message.
+    bad = _edit(parent, child, last_name="Мала", emergency_phone="", parent_0_name="")
+    assert bad.status_code == 422
+    assert 'href="#parents-error"' in bad.text and 'id="parents-error"' in bad.text

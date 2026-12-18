@@ -1,52 +1,32 @@
-{% extends "core/base.html" %}
+{% extends "core/auth_shell.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% from "core/partials/_brand.html" import club_mark, app_mark with context %}
 {% block title %}{{ _("auth.login.title") }} · {{ _("app.name") }}{% endblock %}
-{% block body %}
-<main id="main" class="grid min-h-full place-items-center px-4 py-12">
-  <div class="w-full max-w-sm">
-    {# One club in the installation: its mark and name; otherwise the program's (the
-       context's ``brand`` is then None, app/core/branding.py). #}
-    <div class="mb-8 flex flex-col items-center text-center" data-login-brand="{{ 'club' if brand else 'app' }}">
-      {% if brand %}
-      {{ club_mark("lg") }}
-      <h1 class="text-gradient mt-5 max-w-full break-words text-2xl font-bold tracking-tight">{{ brand.name }}</h1>
-      {% else %}
-      {{ app_mark("lg") }}
-      <h1 class="text-gradient mt-5 text-3xl font-bold tracking-tight">{{ _("app.name") }}</h1>
-      {% endif %}
-      <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.login.subtitle") }}</p>
-    </div>
-
-    <form method="post" action="/login" class="card animate-rise space-y-4 p-7" novalidate>
-      {{ csrf() }}
-      <input type="hidden" name="next" value="{{ next }}">
-      {% if error %}
-      <div class="alert alert-error" role="alert">{{ _(error) }}</div>
-      {% endif %}
-      <div>
-        <label class="label" for="f-username">{{ _("auth.login.username") }}</label>
-        <input class="input" id="f-username" name="username" type="text" autocomplete="username" required autofocus
-               maxlength="64" value="{{ username or '' }}" autocapitalize="none" spellcheck="false">
-      </div>
-      <div>
-        <label class="label" for="f-password">{{ _("auth.login.password") }}</label>
-        <input class="input" id="f-password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
-        {% if reset_available %}
-        <p class="mt-2 text-right text-sm"><a href="/password/forgot" class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" data-forgot-link>{{ _("auth.reset.forgot_link") }}</a></p>
-        {% endif %}
-      </div>
-      <button type="submit" class="btn btn-primary w-full">{{ _("auth.login.submit") }}</button>
-    </form>
-    {% if brand %}
-    <p class="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-500 dark:text-ink-400" data-login-app>{{ app_mark("xs") }}<span>{{ _("app.name") }}</span></p>
-    {% endif %}
-    <div class="mt-6 flex justify-center">
-      <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">
-        <svg class="size-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>
-        <svg class="hidden size-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m11.4 0 1.4 1.4M4.9 4.9l1.4 1.4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/></svg>
-      </button>
-    </div>
+{% block width %}max-w-sm{% endblock %}
+{# One club in the installation: its mark and name; otherwise the program's (the
+   context's ``brand`` is then None, app/core/branding.py). The heading is the name. #}
+{% block brand_attrs %} data-login-brand="{{ 'club' if brand else 'app' }}"{% endblock %}
+{% block brand_name %}{% endblock %}
+{% block heading %}{{ brand.name if brand else _("app.name") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("auth.login.subtitle") }}</p>{% endblock %}
+{% block content %}
+<form method="post" action="/login" class="card animate-rise space-y-4 p-7" novalidate>
+  {{ csrf() }}
+  <input type="hidden" name="next" value="{{ next }}">
+  {% if error %}
+  <div class="alert alert-error" role="alert" id="login-error" tabindex="-1" data-login-error>{{ _(error) }}</div>
+  {% endif %}
+  <div>
+    <label class="label" for="f-username">{{ _("auth.login.username") }}</label>
+    <input class="input" id="f-username" name="username" type="text" autocomplete="username" required autofocus
+           maxlength="64" value="{{ username or '' }}" autocapitalize="none" spellcheck="false"{% if error %} aria-describedby="login-error"{% endif %}>
   </div>
-</main>
+  <div>
+    <label class="label" for="f-password">{{ _("auth.login.password") }}</label>
+    <input class="input" id="f-password" name="password" type="password" autocomplete="current-password" required maxlength="1024"{% if error %} aria-describedby="login-error"{% endif %}>
+    {% if reset_available %}
+    <p class="mt-2 text-right text-sm"><a href="/password/forgot" class="hit-area text-accent-700 underline-offset-4 hover:underline dark:text-accent-300" data-forgot-link>{{ _("auth.reset.forgot_link") }}</a></p>
+    {% endif %}
+  </div>
+  <button type="submit" class="btn btn-primary w-full">{{ _("auth.login.submit") }}</button>
+</form>
 {% endblock %}

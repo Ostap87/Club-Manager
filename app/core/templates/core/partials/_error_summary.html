@@ -8,11 +8,12 @@
    `labels`: field -> its label; an entry is then «Label: message». A field links to
    "#f-<field>" (the id of core/partials/_form.html), "_" and "form" are the form as a
    whole and link nowhere; `ids` maps a field to another id. A list of keys links each
-   message to `target` (an id), when given. Renders nothing without errors. #}
+   message to `target` (an id), when given. `id` names the box, for a field's
+   aria-describedby. Renders nothing without errors. #}
 {% from "core/partials/_icons.html" import icon %}
-{% macro error_summary(errors, labels=None, ids=None, target=None, classes="") -%}
+{% macro error_summary(errors, labels=None, ids=None, target=None, classes="", id=None) -%}
 {% if errors %}
-<div class="alert alert-error error-summary{% if classes %} {{ classes }}{% endif %}" role="alert" tabindex="-1" data-error-summary>
+<div class="alert alert-error error-summary{% if classes %} {{ classes }}{% endif %}" role="alert" tabindex="-1"{% if id %} id="{{ id }}"{% endif %} data-error-summary>
   {{ icon("alert") }}
   <div class="min-w-0">
     <p class="font-medium">{{ _("ui.error_summary.title") }}</p>

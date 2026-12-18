@@ -2,11 +2,11 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ item.name }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="/my/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
 {% block heading %}{{ item.name }}{% endblock %}
 {% block content %}
 <div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-  <div class="card grid aspect-square place-items-center overflow-hidden p-0 text-ink-300 dark:text-ink-600">
+  <div class="card grid aspect-square w-full place-items-center overflow-hidden p-0 text-ink-300 max-lg:mx-auto max-lg:max-w-60 dark:text-ink-600">
     {% if item.photo_key %}<img class="size-full object-cover" src="{{ photo_url(item) }}" alt="{{ item.name }}">{% else %}{{ icon("package", "size-24") }}{% endif %}
   </div>
   <div class="grid content-start gap-6">

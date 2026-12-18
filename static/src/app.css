@@ -971,7 +971,8 @@
     .nav-pin { @apply size-11; }
     .nav-row > a { @apply pr-12; }
     .segmented-item, .tab { @apply py-2; }
-    .pill { @apply py-2; }
+    /* At least as wide as it is high: a one-word pill («Усі») is still a 44 px target. */
+    .pill { @apply justify-center py-2; min-width: var(--control-h-touch); }
     .tab, .subtab, .segmented-item, .pill, .level-select { min-height: var(--control-h-touch); }
     .checkbox { @apply size-5; }
     /* A row with a checkbox or a radio is tapped as a whole. */

@@ -75,6 +75,7 @@ _ATHLETES = "app/modules/athletes/templates/athletes"
 CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/core/templates/core/account_2fa.html", "bg-white"): _QR,
     ("app/core/templates/core/account_2fa.html", "text-black"): _QR,
+    ("app/modules/attendance/templates/attendance/_portal_code.html", "bg-white"): _QR,
     # The scrim behind the phone menu is black @40 % in light and dark, darker than
     # --color-overlay (@30 %, under dialogs); no token carries it yet.
     ("app/core/templates/core/layout.html", "bg-black/40"): "phone menu scrim (black @40 %)",

@@ -461,6 +461,24 @@ def test_sign_in_page_of_several_clubs_shows_only_the_program(
 # ---- One club: the sign-in page ---------------------------------------------------------------
 
 
+def test_the_club_name_line_is_shown_by_the_sign_in_pages_only(
+    app: FastAPI, client: TestClient, admin_client: TestClient
+) -> None:
+    gone = client.get("/invite/" + "x" * 43)
+    assert gone.status_code == 404 and "data-invite-gone" in gone.text
+    assert re.search(r"data-auth-club>Test Club</p>", gone.text)
+    # The public trial form names the club itself: the frame adds no second line.
+    r = admin_client.post("/api/v1/trials/links", json={"member_club_id": None})
+    assert r.status_code == 201, r.text
+    token = str(r.json()["url"]).rsplit("/", 1)[-1]
+    with TestClient(app) as guest:
+        trial = guest.get(f"/trial/{token}")
+    assert trial.status_code == 200 and "data-trial-public-club" in trial.text
+    assert "data-auth-club" not in trial.text
+    body = trial.text.split("<body", 1)[1]
+    assert body.count("Test Club") == 1
+
+
 def test_sign_in_page_of_one_club_shows_its_mark(
     client: TestClient, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
