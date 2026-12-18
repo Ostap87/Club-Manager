@@ -163,6 +163,82 @@ def test_changing_the_role_drops_own_levels(
     assert r.status_code == 422
 
 
+def test_an_old_client_sending_the_tier_keeps_the_role(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    made = _user(admin_client, "lead", "head_coach")
+    url = f"/api/v1/admin/users/{made['id']}"
+    body = {"user_id": made["id"], "resource": "mail", "level": "read"}
+    assert admin_client.put("/api/v1/admin/permissions", json=body).status_code == 204
+
+    def own() -> list[PermissionGrant]:
+        db.expire_all()
+        return list(
+            db.scalars(select(PermissionGrant).where(PermissionGrant.user_id == made["id"]))
+        )
+
+    # `role` as the tier (what clients sent before the roles): nothing changes.
+    for sent in ({"role": "coach"}, {}):
+        r = admin_client.patch(url, json={"display_name": "Lead", "is_active": True} | sent)
+        assert r.status_code == 200 and r.json()["role"] == "head_coach", r.text
+        assert len(own()) == 1
+    # The exact role changes it, and wins over `role`.
+    r = admin_client.patch(
+        url,
+        json={"display_name": "Lead", "role": "coach", "club_role": "coach", "is_active": True},
+    )
+    assert r.status_code == 200 and r.json()["role"] == "coach"
+    assert own() == []
+    membership = db.get(UserClub, (made["id"], seed.club.id))
+    assert membership is not None and membership.club_role == "coach"
+    # A role that is not the tier still works as before.
+    r = admin_client.patch(
+        url, json={"display_name": "Lead", "role": "assistant", "is_active": True}
+    )
+    assert r.status_code == 200 and r.json()["role"] == "assistant"
+
+
+def test_the_superadministrator_is_hidden_from_the_api_and_the_audit(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    root = db.scalar(select(User).where(User.is_superadmin.is_(True)))
+    assert root is not None
+    deputy = _admin(app, admin_client, db, "deputy")
+    # The super-administrator's place in the club changes: an audited entry about them.
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{root.id}",
+        json={"display_name": "Root", "role": "admin", "is_active": True},
+    )
+    assert r.status_code == 200
+    assert r.json()["is_superadmin"] is True
+    db.add(
+        AuditLog(
+            club_id=seed.club.id,
+            actor_id=root.id,
+            action="update",
+            entity_type="user_club",
+            entity_id=f"{root.id}:{seed.club.id}",
+        )
+    )
+    db.commit()
+
+    users = deputy.get("/api/v1/admin/users").json()
+    assert root.id not in {u["id"] for u in users} and users
+    assert all("is_superadmin" not in u for u in users)
+    seen = {u["id"]: u for u in admin_client.get("/api/v1/admin/users").json()}
+    assert seen[root.id]["is_superadmin"] is True
+
+    def about_root(c: TestClient) -> list[Any]:
+        rows = c.get("/api/v1/admin/audit", params={"entity_type": "user_club"}).json()
+        return [e for e in rows if (e["entity_id"] or "").startswith(f"{root.id}:")]
+
+    assert about_root(admin_client) and about_root(deputy) == []
+    assert (
+        f"{root.id}:{seed.club.id}"
+        not in deputy.get("/admin/audit", params={"entity_type": "user_club"}).text
+    )
+
+
 def test_invitation_carries_the_role(admin_client: TestClient) -> None:
     inv = admin_client.post(
         "/api/v1/admin/invitations", json={"role": "head_coach", "display_name": "Іван"}
@@ -289,6 +365,12 @@ def test_only_the_superadministrator_makes_and_unmakes_administrators(
     _refused(deputy.post("/admin/invitations", data={"role": "admin"}))
     promote = {"display_name": "Plain", "role": "admin", "is_active": True}
     _refused(deputy.patch(f"/api/v1/admin/users/{coach['id']}", json=promote))
+    _refused(
+        deputy.patch(
+            f"/api/v1/admin/users/{coach['id']}",
+            json=promote | {"role": None, "club_role": "admin"},
+        )
+    )
     _refused(deputy.post(f"/admin/users/{coach['id']}", data=promote | {"is_active": "true"}))
     # Demoting, deactivating, deleting or restoring one.
     demote = {"display_name": "Other", "role": "coach", "is_active": True}

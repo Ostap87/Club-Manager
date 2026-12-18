@@ -515,6 +515,7 @@ class AuditQueryService:
         if not actor.is_admin:
             raise PermissionDenied("admin.audit")
         self.db = db
+        self.actor = actor
         self.club_id = actor.club_id
         self.gettext = gettext or default_gettext()
 
@@ -524,6 +525,15 @@ class AuditQueryService:
         stmt = select(AuditLog).where(
             (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None)
         )
+        if not self.actor.is_superadmin:
+            # The super-administrator's place in the club is never shown to anyone else.
+            for uid in self.db.scalars(select(User.id).where(User.is_superadmin.is_(True))):
+                stmt = stmt.where(
+                    ~(
+                        (AuditLog.entity_type == "user_club")
+                        & AuditLog.entity_id.startswith(f"{uid}:", autoescape=True)
+                    )
+                )
         if f.entity_type:
             stmt = stmt.where(AuditLog.entity_type == f.entity_type)
         if f.entity_id:

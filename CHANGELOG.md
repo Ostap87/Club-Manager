@@ -17,6 +17,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Changed
 
+- `PATCH /api/v1/admin/users/{id}`: `role` is optional, and a value equal to the person's current access tier (`admin`, `coach`, `athlete`, as clients sent before the separate roles) keeps their role, so an old client no longer turns a head coach or an assistant into a plain coach and drops their own levels. The new optional `club_role` sets the exact role and wins over `role`.
+- Only the super-administrator creates, invites, promotes, demotes, deactivates, deletes or restores an administrator and renews an administrator's invitation; any other administrator gets 403 (`message`: `admin.users.error.superadmin_only`) and the forms no longer offer it. An invitation's `preset` is accepted only with the plain coach role.
+- The super-administrator is left out of `GET /api/v1/admin/users` and of the audit entries about their club membership for everyone else, and `is_superadmin` is returned to the super-administrator only.
 - The super-administrator's role is no longer shown anywhere (user menu, profile page, the users list), as the owner decided; every other account still shows its role.
 - Interface and manual: the belts are named «BJJ» everywhere («Пояси BJJ»), as the disciplines are, instead of «БЖЖ» in some places.
 - An account that is both an athlete and a parent of another athlete is now labelled simply «Спортсмен» (was «Спортсмен і батьки спортсмена»).

@@ -552,7 +552,9 @@ class UserOut(BaseModel):
     role: str = Field(description="admin, head_coach, coach, assistant, parent or athlete")
     tier: str = Field(description="The role's access tier: admin, coach or athlete")
     is_active: bool
-    is_superadmin: bool
+    is_superadmin: bool | None = Field(
+        default=None, description="Present only for the super-administrator"
+    )
     deleted: bool
     last_login_at: datetime | None
 
@@ -567,7 +569,17 @@ class UserCreateIn(BaseModel):
 
 class UserUpdateIn(BaseModel):
     display_name: str = Field(max_length=200)
-    role: str
+    role: str | None = Field(
+        default=None,
+        description=(
+            "The role, or the access tier as before the separate roles: a tier equal to "
+            "the person's current tier keeps their role (a head coach sent `coach` stays "
+            "a head coach). Left out: unchanged."
+        ),
+    )
+    club_role: str | None = Field(
+        default=None, description="The exact role; wins over `role` when both are sent"
+    )
     is_active: bool
     # Left out: the address stays as it is. Empty or null: no address.
     email: str | None = Field(default=None, max_length=300)
@@ -601,9 +613,9 @@ class AuditOut(BaseModel):
     summary: str | None
 
 
-def _user_out(row: Any) -> UserOut:
+def _user_out(row: Any, actor: Actor) -> UserOut:
     u = row.user
-    return UserOut(
+    out = UserOut(
         id=u.id,
         username=u.username,
         display_name=u.display_name,
@@ -611,27 +623,31 @@ def _user_out(row: Any) -> UserOut:
         role=row.club_role.value,
         tier=row.role.value,
         is_active=u.is_active,
-        is_superadmin=u.is_superadmin,
         deleted=u.deleted_at is not None,
         last_login_at=u.last_login_at,
     )
+    # The super-administrator is never shown to anyone else, not even as a flag.
+    if actor.is_superadmin:
+        out.is_superadmin = u.is_superadmin
+    return out
 
 
 def _unprocessable(e: ValidationFailed) -> HTTPException:
     return HTTPException(422, detail={"errors": e.errors})
 
 
-@api.get("/users", response_model=list[UserOut])
+@api.get("/users", response_model=list[UserOut], response_model_exclude_unset=True)
 def api_users(
     db: DbSession, settings: SettingsDep, actor: AdminActor, include_deleted: bool = False
 ) -> list[UserOut]:
     return [
-        _user_out(r)
+        _user_out(r, actor)
         for r in UserAdminService(db, actor, settings).list(include_deleted=include_deleted)
+        if actor.is_superadmin or not r.user.is_superadmin
     ]
 
 
-@api.post("/users", response_model=UserOut, status_code=201)
+@api.post("/users", response_model=UserOut, status_code=201, response_model_exclude_unset=True)
 def api_user_create(
     body: UserCreateIn, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> UserOut:
@@ -641,10 +657,10 @@ def api_user_create(
     except ValidationFailed as e:
         db.rollback()
         raise _unprocessable(e) from e
-    return _user_out(svc.get(user.id))
+    return _user_out(svc.get(user.id), actor)
 
 
-@api.patch("/users/{user_id}", response_model=UserOut)
+@api.patch("/users/{user_id}", response_model=UserOut, response_model_exclude_unset=True)
 def api_user_update(
     user_id: str,
     body: UserUpdateIn,
@@ -658,14 +674,23 @@ def api_user_update(
         old = None
         if "email" in body.model_fields_set:
             old = svc.set_email(user_id, body.email, commit=False)
-        svc.update(user_id, **body.model_dump(exclude={"email"}))
+        row = svc.get(user_id)
+        assert row.club_role is not None
+        role = body.club_role
+        if role is None:
+            role = (
+                row.club_role.value
+                if body.role is None or body.role == row.role.value
+                else body.role
+            )
+        svc.update(user_id, display_name=body.display_name, role=role, is_active=body.is_active)
         _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
         raise _unprocessable(e) from e
-    return _user_out(svc.get(user_id))
+    return _user_out(svc.get(user_id), actor)
 
 
 @api.post("/users/{user_id}/password", status_code=204)
