@@ -428,7 +428,11 @@ def test_redact_entry_lists_its_fields_as_one_text_and_stays_in_its_club(
     assert "athlete.notes, restriction.title" in html
     # The two fields of the entry are named in words, not as "rows" / "fields".
     assert "Записів очищено" in html and "Поля без значень" in html
-    assert "medical_certificate.note" not in html and "999" not in html
+    # The count is looked for in its cell: a bare "999" also turns up in the version
+    # stamps of the static files (their mtime, the time of the checkout).
+    assert '<td class="diff-new">7</td>' in html
+    assert "medical_certificate.note" not in html
+    assert '<td class="diff-new">999</td>' not in html
 
     # The stored entry keeps the list.
     db.expire_all()
