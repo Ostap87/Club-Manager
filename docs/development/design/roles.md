@@ -361,6 +361,12 @@ kept and apply again once the flag is cleared. For every other administrator the
 as an administrator: only the super-administrator changes their role, activity,
 password, e-mail, sessions or deletes them.
 
+Nobody but the super-administrator changes their own coach levels or those of a coach
+with the powers (the matrix, presets, clearing, resetting a person); and such a coach does
+not change the defaults of the role he holds (`rbac.defaults.guard_person`,
+`guard_role`; 403 on the page and the API). Fixed after the Q8 review: a powered coach
+with `admin.permissions` could raise his own levels, which outlived his powers.
+
 ### 10.4 API and UI
 
 `GET /api/v1/admin/admin-rights` (rights with defaults, people with levels and own keys),

@@ -405,6 +405,80 @@ def test_coach_with_powers_invites_staff_until_the_powers_go(
     assert len(revoked) == 1
 
 
+def test_a_powered_coach_never_raises_his_own_coach_levels(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    me = seed.coach.id
+    plain = _staff(admin_client, db, "plain", "coach")
+    other = _staff(admin_client, db, "other", "coach")
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    for person in (me, other):
+        r = admin_client.put(f"{RIGHTS}/people/{person}", json={"enabled": True})
+        assert r.status_code == 204, r.text
+    for person in (me, deputy_id):
+        body = {"user_id": person, "right": "admin.permissions", "level": "write"}
+        assert admin_client.put(RIGHTS, json=body).status_code == 200
+    c = _signed_in(app, "coach", "Coach-Pass-2026!")
+    perms = "/api/v1/admin/permissions"
+
+    def own_levels() -> dict[str, str]:
+        db.expire_all()
+        rows = db.scalars(
+            select(PermissionGrant).where(
+                PermissionGrant.user_id.in_((me, other)),
+                PermissionGrant.resource.not_like("admin.%"),
+            )
+        )
+        return {f"{g.user_id}:{g.resource}": g.level for g in rows}
+
+    before = own_levels()
+    # His own row and another powered coach's: the API...
+    for target in (me, other):
+        body = {"user_id": target, "resource": "sample.item", "level": "write"}
+        _refused(c.put(perms, json=body))
+        _refused(c.delete(f"{perms}/{target}/sample.item"))
+        _refused(c.post(f"{perms}/{target}/reset"))
+        _refused(c.post(f"{perms}/preset", json={"user_id": target, "preset": "head"}))
+    # ...and the page.
+    token = page_csrf(c, "/admin/permissions")
+    for target in (me, other):
+        form = {"user_id": target, "resource": "sample.item", "csrf_token": token}
+        _refused(c.post("/admin/permissions", data={**form, "level": "write"}))
+        _refused(c.post("/admin/permissions/clear", data=form))
+        _refused(c.post("/admin/permissions/reset", data={"user_id": target, "csrf_token": token}))
+    # The defaults of his own role apply to him too.
+    _refused(
+        c.put(
+            "/api/v1/admin/roles/coach/permissions",
+            json={"resource": "sample.item", "level": "write"},
+        )
+    )
+    _refused(c.delete("/api/v1/admin/roles/coach/permissions/sample.item"))
+    role_form = {"role": "coach", "resource": "sample.item", "csrf_token": token}
+    _refused(c.post("/admin/permissions/roles", data={**role_form, "level": "write"}))
+    _refused(c.post("/admin/permissions/roles/reset", data=role_form))
+    assert own_levels() == before
+    # A plain coach and another role's defaults stay his to change.
+    body = {"user_id": plain, "resource": "sample.item", "level": "read"}
+    assert c.put(perms, json=body).status_code == 204
+    role = "/api/v1/admin/roles/assistant/permissions"
+    assert c.put(role, json={"resource": "sample.item", "level": "read"}).status_code == 200
+    # An ordinary administrator edits a plain coach, never a powered one.
+    deputy = _signed_in(app, "deputy")
+    body = {"user_id": plain, "resource": "sample.item", "level": "write"}
+    assert deputy.put(perms, json=body).status_code == 204
+    _refused(deputy.put(perms, json={**body, "user_id": me}))
+    # The super-administrator edits everybody, and every role's defaults.
+    for target in (me, other, plain):
+        body = {"user_id": target, "resource": "sample.item", "level": "write"}
+        assert admin_client.put(perms, json=body).status_code == 204, target
+        assert admin_client.post(f"{perms}/{target}/reset").status_code == 204
+    r = admin_client.put(
+        "/api/v1/admin/roles/coach/permissions", json={"resource": "sample.item", "level": "read"}
+    )
+    assert r.status_code == 200
+
+
 def test_a_demoted_admin_loses_their_admin_rights(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

@@ -41,6 +41,7 @@ from app.core.rbac.defaults import (
     Rights,
     drop_admin_levels,
     drop_own_levels,
+    guard_person,
     load_rights,
     valid_level,
 )
@@ -414,6 +415,7 @@ class PermissionMatrixService:
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        guard_person(self.actor, membership)
         grant = self.db.scalar(
             select(PermissionGrant).where(
                 PermissionGrant.club_id == self.club_id,
@@ -445,6 +447,7 @@ class PermissionMatrixService:
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        guard_person(self.actor, membership)
         existing = {
             g.resource: g
             for g in self.db.scalars(

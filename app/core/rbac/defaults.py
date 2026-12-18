@@ -35,7 +35,7 @@ from app.core.models import (
     UserClub,
 )
 from app.core.rbac import presets
-from app.core.rbac.admin_rights import ADMIN_PREFIX, is_admin_right
+from app.core.rbac.admin_rights import ADMIN_PREFIX, SUPERADMIN_ONLY_MESSAGE, is_admin_right
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied
 
@@ -150,6 +150,25 @@ def _coach_role(role: str) -> ClubRole:
     return found
 
 
+def guard_person(actor: Actor, membership: UserClub) -> None:
+    """Nobody but the super-administrator changes their own coach levels, nor those of a
+    coach with the administrator's powers: such a coach would raise his own (Q8)."""
+    if actor.is_superadmin:
+        return
+    if membership.user_id == actor.user_id or membership.admin_rights:
+        raise PermissionDenied("admin.permissions", SUPERADMIN_ONLY_MESSAGE)
+
+
+def guard_role(db: Session, actor: Actor, role: ClubRole) -> None:
+    """A coach with the administrator's powers does not change the defaults of the role
+    he holds himself: they apply to him too (Q8). The super-administrator may."""
+    if actor.is_superadmin or actor.user_id is None or actor.club_id is None:
+        return
+    own = db.get(UserClub, (actor.user_id, actor.club_id))
+    if own is not None and own.admin_rights and own.club_role_enum == role:
+        raise PermissionDenied("admin.permissions", SUPERADMIN_ONLY_MESSAGE)
+
+
 class RoleRightsService:
     """The administrator's side: the roles' defaults and the people's own levels. Every
     change is in the audit log (``role_grant`` and ``permission_grant`` are audited; a
@@ -175,6 +194,7 @@ class RoleRightsService:
         row goes away, so the matrix marks only real changes."""
         club_role = _coach_role(role)
         res, lvl = valid_level(resource_key, level)
+        guard_role(self.db, self.actor, club_role)
         row = self.db.scalar(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,
@@ -207,6 +227,7 @@ class RoleRightsService:
         res = resources.get(resource_key)
         if res is None or res.admin_only:
             raise ValidationFailed({"resource": "validation.invalid_choice"})
+        guard_role(self.db, self.actor, club_role)
         for row in self.db.scalars(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,
@@ -236,6 +257,7 @@ class RoleRightsService:
         """Drop the person's own level: the role's default applies again. Returns the
         level the person has now."""
         membership = self._coach_membership(user_id)
+        guard_person(self.actor, membership)
         if is_admin_right(resource_key):
             raise ValidationFailed({"resource": "validation.invalid_choice"})
         for g in self.db.scalars(
@@ -258,6 +280,7 @@ class RoleRightsService:
     def reset_person(self, user_id: str, *, commit: bool = True) -> None:
         """All of the person's own levels go; the role's defaults apply from now on."""
         membership = self._coach_membership(user_id)
+        guard_person(self.actor, membership)
         drop_own_levels(self.db, self.club_id, membership)
         record(
             self.db,
