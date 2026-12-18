@@ -39,6 +39,35 @@ what of it exists already, what is missing and in which order it is being built.
   records of all sections in one list ("Налаштування → Система → Кошик") with a
   "Відновити" button. A record of a deleted athlete or team waits for its owner to be
   restored first. API: `/api/v1/admin/trash`.
+  - *Retention.* Deleted records are removed for good after 90 days: the club options
+    `core.trash_purge` (on) and `core.trash_days` (30-365), changed by administrators
+    only and audited. Every row shows the days left (`days_left`, `purge_on`), and
+    only when the record really goes by itself (`retention.automatic`: the option is
+    on, the kind has a `purge`, the scheduler has the job and the administrators can
+    be told). Until the modules give their kinds a `purge` and the scheduler takes
+    `app.core.trash.JOBS`, nothing is removed automatically and the page says so.
+  - *Removal for good.* "Видалити назавжди" (`DELETE /api/v1/admin/trash/{kind}/{id}`)
+    and "Очистити все" (`POST /api/v1/admin/trash/purge-all`), administrators only,
+    each behind a confirm dialog that names what goes. "Очистити все" takes only what
+    its dialog counted: the records deleted up to `purge_until` of the list (sent back
+    as `until`). A kind is purgeable only when its
+    module gave it a `purge` (`TrashKind.purge`, with files through
+    `delete_after_commit`); the other kinds are restored only and never removed
+    automatically.
+  - *The daily job* `core.trash_retention` (`app.core.trash.run_retention`) purges, per
+    club and by the club's clock, what was deleted N days ago or earlier; one failing
+    record is logged and audited and the rest go on. Seven days before, the
+    administrators are told once a day at most (the event `TrashPurgeSoon` when a
+    module receives it, and a letter through `core.mailer` when the club has mail; a
+    missed day or a letter that could not be sent is made up for by the next notice).
+    Nothing goes unannounced: a record goes only when a notice that reached somebody
+    told about it at least 7 days before; with nobody to tell, nothing goes. On its
+    first run for a club, and after the club switches the option on again or changes
+    the days, the job removes nothing for 7 days and announces the backlog first. The
+    audit log names the program ("Програма (автоматичне видалення)") instead of a
+    person.
+  - *Backups* are not touched: a purged record still exists in older backups until
+    they rotate out.
 - **Club options:** the settings of the whole club in one place ("Налаштування → Система
   → Параметри клубу"), each with a line that says whom it affects, every change in the
   audit log. The first one is the club's time zone: the club's clock, not the server's,
@@ -1270,6 +1299,20 @@ owner shares it (read, or read and send). Passwords are stored encrypted with a 
 derived from the secret key. Permission resource: `mail` (coaches start at `none`).
 API: `/api/v1/mail/...`. Details, including the Gmail app password steps:
 [docs/mail.md](docs/mail.md).
+
+**Mail retention.** The program keeps its copies of the letters (received and sent,
+bodies and downloaded attachments) for 90 days: the club options `mail.retention` (on)
+and `mail.retention_days` (30-365), for administrators. The daily job `mail.retention`
+(`app/modules/mail/retention.py`) removes older letters from the database and the
+attachment files from the disk after the commit. Nothing is ever deleted on the mail
+server. A removed letter is not downloaded again: the folder's high-water mark
+(`mail_folder.last_uid`) stays, and every sync asks the server only for letters since
+the oldest day that is kept (IMAP `SINCE`), also when a folder is read from its start
+again; so the first sync never reaches further back than the retention, whatever
+`SCM_MAIL_INITIAL_DAYS` says. A letter still waiting to be sent, or with a change not
+yet written to the server, stays. The age of a letter is its `Date`: a letter dated
+before the retention is never taken, even if it has just arrived (the sync logs how
+many it left on the server).
 
 ## Storage and cloud copies
 

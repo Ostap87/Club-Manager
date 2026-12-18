@@ -8,7 +8,8 @@ Per mailbox, one IMAP connection per run:
 3. each folder: ``UIDVALIDITY`` checked (a change drops the folder's cache), new UIDs
    fetched incrementally (headers first; the first sync only the last
    ``SCM_MAIL_INITIAL_DAYS`` days and at most ``SCM_MAIL_INITIAL_MAX`` messages), flags
-   of recent messages refreshed, messages deleted on the server removed;
+   of recent messages refreshed, messages deleted on the server removed; nothing older
+   than the club's mail retention is fetched (``app.modules.mail.retention``);
 4. requested bodies and attachments are downloaded, a few new bodies prefetched.
 
 Queued messages are sent over SMTP and, when the provider does not do it itself, a copy
@@ -42,7 +43,7 @@ from app.core.storage import (
     put_for_row,
     storage_settings,
 )
-from app.modules.mail import crypto, transport
+from app.modules.mail import crypto, retention, transport
 from app.modules.mail.models import (
     BodyState,
     FolderRole,
@@ -368,11 +369,17 @@ def sync_folder(
         session.commit()
     initial = folder.last_uid == 0
     since = (now - timedelta(days=env.initial_days)).date() if initial else None
+    # Letters older than the club keeps are not fetched: what the retention removed must
+    # not come back, also when the folder is read from its start again.
+    kept_from = retention.oldest_kept(session, mb.club_id, now)
+    if kept_from is not None and (since is None or since < kept_from.date()):
+        since = kept_from.date()
     uids = imap.uids_since(folder.last_uid + 1, since)
     if initial:
         uids = uids[-env.initial_max :]
     batch = uids[: env.batch]
     created: list[MailMessage] = []
+    too_old = 0
     existing = set(
         session.scalars(
             select(MailMessage.uid).where(
@@ -388,6 +395,13 @@ def sync_folder(
         except Exception as e:  # one malformed message must not stop the folder
             log.warning("Could not parse mail headers: %s", type(e).__name__)
             h = parse_headers(b"")
+        sent = _aware(h.date)
+        if kept_from is not None and sent is not None and sent < kept_from:
+            # Filed by the server later than written (a moved or imported letter; rarely
+            # a sender whose clock is wrong): by its own date the retention would remove
+            # it the same night, so it is not taken at all. It stays on the server.
+            too_old += 1
+            continue
         flags = {f.lower() for f in head.flags}
         msg = MailMessage(
             club_id=mb.club_id,
@@ -419,6 +433,13 @@ def sync_folder(
     if batch:
         folder.last_uid = max(folder.last_uid, max(batch))
     session.commit()
+    if too_old:
+        # The number only: nothing of a letter goes to the log.
+        log.info(
+            "Mail sync: %d letter(s) dated before the club's mail retention were left on "
+            "the server only",
+            too_old,
+        )
     _refresh_flags(session, folder, imap, status.uidvalidity)
     for msg in created:
         auto_link(session, mb, msg)

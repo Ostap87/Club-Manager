@@ -1,17 +1,20 @@
-"""Admin "Trash" tab and JSON API: deleted records of the modules and their restore."""
+"""Admin "Trash" tab and JSON API: deleted records of the modules, their restore and
+their removal for good (one record, or everything that can go)."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Form, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from app.core.auth.deps import AdminActor, DbSession
+from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.clock import club_context
+from app.core.i18n import Translator, get_translator
 from app.core.tenancy import NotFound
-from app.core.trash import PAGE_SIZE, TrashError, TrashItem, TrashService
+from app.core.trash import PAGE, PAGE_SIZE, TrashError, TrashItem, TrashKind, TrashService
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers: /admin/trash and /api/v1/admin/trash.
@@ -23,6 +26,9 @@ class TrashKindOut(BaseModel):
     key: str
     label_key: str
     count: int
+    # False: records of this kind cannot be removed for good from here (their module
+    # gave no purge), and the daily job leaves them too.
+    purgeable: bool = False
 
 
 class TrashItemOut(BaseModel):
@@ -33,11 +39,46 @@ class TrashItemOut(BaseModel):
     deleted_by: str | None = None
     # False while the record it belongs to is deleted itself: restore that one first.
     restorable: bool
+    purgeable: bool = False
+    # The day it is removed for good automatically and the days until then; null when it
+    # is not (the club switched the removal off, or the kind cannot be purged).
+    purge_on: date | None = None
+    days_left: int | None = None
+    # What goes with the record when it is purged, in words; empty when nothing.
+    purge_note: str = ""
+
+
+class RetentionOut(BaseModel):
+    # What the club chose.
+    enabled: bool
+    days: int
+    # True when records really are removed automatically: the option is on, the daily
+    # job is scheduled and some kind of the club can be purged.
+    automatic: bool = False
 
 
 class TrashOut(BaseModel):
     kinds: list[TrashKindOut]
     items: list[TrashItemOut]
+    retention: RetentionOut
+    # Give it back to ``POST /purge-all`` as ``until``: «Очистити все» takes only the
+    # records deleted up to this moment (null: nothing can go).
+    purge_until: datetime | None = None
+
+
+class PurgeAllOut(BaseModel):
+    # Removed records by kind, and the records that could not be removed.
+    purged: dict[str, int]
+    failed: int
+
+
+def _until(value: str) -> datetime | None:
+    """The moment the confirm was shown for, as the page sent it back; None when it is
+    missing or not a moment."""
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except ValueError:
+        return None
 
 
 def _service(db: DbSession, actor: AdminActor) -> TrashService:
@@ -53,6 +94,41 @@ def _item_out(item: TrashItem) -> TrashItemOut:
         deleted_at=item.deleted_at,
         deleted_by=item.deleted_by,
         restorable=item.blocked_by is None,
+        purgeable=item.purgeable,
+        purge_on=item.purge_on,
+        days_left=item.days_left,
+        purge_note=item.purge_note,
+    )
+
+
+def _left(item: TrashItem, t: Translator) -> str:
+    """When the record goes for good, in words."""
+    if item.days_left is None:
+        return t.gettext("trash.left.never")
+    if item.days_left == 0:
+        return t.gettext("trash.left.today")
+    return t.ngettext("trash.left", item.days_left)
+
+
+def _purge_confirm(item: TrashItem, t: Translator) -> str:
+    """The question of the confirm dialog: which record, and what goes with it."""
+    parts = [
+        t.gettext("trash.purge.confirm", kind=t.gettext(item.kind.label_key), title=item.title),
+        item.purge_note,
+        t.gettext("trash.purge.no_way_back"),
+    ]
+    return " ".join(p for p in parts if p)
+
+
+def _purge_all_confirm(kinds: list[TrashKind], counts: dict[str, int], t: Translator) -> str:
+    """How many records of which kinds «Очистити все» removes."""
+    items = ", ".join(f"{t.gettext(k.label_key)}: {counts[k.key]}" for k in kinds)
+    total = sum(counts[k.key] for k in kinds)
+    return " ".join(
+        [
+            t.ngettext("trash.purge_all.confirm", total, items=items),
+            t.gettext("trash.purge.no_way_back"),
+        ]
     )
 
 
@@ -62,16 +138,43 @@ def trash_page(page: PageDep, db: DbSession, actor: AdminActor, kind: str = "") 
     kinds = svc.kinds()
     current = kind if kind in {k.key for k in kinds} else ""
     counts = svc.counts()
+    items = svc.items(current or None, t=page.t)
+    purgeable = svc.purgeable_counts()
+    purge_kinds = [k for k in kinds if k.key in purgeable]
     return page.render(
         "core/admin/trash.html",
         kinds=[k for k in kinds if counts.get(k.key)],
         counts=counts,
         total=sum(counts.values()),
         current=current,
-        items=svc.items(current or None),
+        items=items,
+        left={(i.kind.key, i.id): _left(i, page.t) for i in items},
+        confirms={(i.kind.key, i.id): _purge_confirm(i, page.t) for i in items if i.purgeable},
+        retention=svc.retention,
+        automatic=svc.automatic,
+        purge_total=sum(purgeable.values()),
+        purge_until=cutoff.isoformat() if (cutoff := svc.purge_cutoff()) else "",
+        purge_all_confirm=_purge_all_confirm(purge_kinds, purgeable, page.t),
+        kept_total=sum(counts.values()) - sum(purgeable.values()),
         page_size=PAGE_SIZE,
         tab="trash",
     )
+
+
+@web.post("/purge-all")
+def trash_purge_all(
+    db: DbSession, actor: AdminActor, until: Annotated[str, Form(max_length=64)] = ""
+) -> Response:
+    # Only what the confirm counted: the records deleted up to the moment the page
+    # was shown for. A form without it purges nothing.
+    moment = _until(until)
+    if moment is None:
+        return redirect(PAGE, flash=("error", "trash.error.stale"))
+    report = _service(db, actor).purge_all(moment)
+    db.commit()
+    if report.failed:
+        return redirect(PAGE, flash=("error", "trash.purged_some"))
+    return redirect(PAGE, flash=("success", "trash.purged_all"))
 
 
 @web.post("/{kind}/{item_id}/restore")
@@ -82,33 +185,89 @@ def trash_restore(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> 
         raise HTTPException(404) from e
     except TrashError as e:
         db.rollback()
-        return redirect("/admin/trash", flash=("error", e.key))
+        return redirect(PAGE, flash=("error", e.key))
     db.commit()
-    return redirect("/admin/trash", flash=("success", "common.restored"))
+    return redirect(PAGE, flash=("success", "common.restored"))
+
+
+@web.post("/{kind}/{item_id}/purge")
+def trash_purge(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
+    try:
+        _service(db, actor).purge(kind, item_id)
+    except NotFound as e:
+        raise HTTPException(404) from e
+    except TrashError as e:
+        db.rollback()
+        return redirect(PAGE, flash=("error", e.key))
+    db.commit()
+    return redirect(PAGE, flash=("success", "trash.purged"))
 
 
 @api.get("", response_model=TrashOut)
-def api_trash(db: DbSession, actor: AdminActor, kind: str | None = None) -> TrashOut:
-    """Deleted records of the club, the latest first (administrators only)."""
+def api_trash(
+    db: DbSession, settings: SettingsDep, actor: AdminActor, kind: str | None = None
+) -> TrashOut:
+    """Deleted records of the club, the latest first (administrators only), with the
+    club's retention: ``days_left`` says in how many days a record is removed for good
+    automatically."""
     svc = _service(db, actor)
     try:
-        items = svc.items(kind or None)
+        items = svc.items(kind or None, t=get_translator(settings.default_locale))
     except NotFound as e:
         raise HTTPException(404) from e
     counts = svc.counts()
+    keep = svc.retention
     return TrashOut(
         kinds=[
-            TrashKindOut(key=k.key, label_key=k.label_key, count=counts.get(k.key, 0))
+            TrashKindOut(
+                key=k.key,
+                label_key=k.label_key,
+                count=counts.get(k.key, 0),
+                purgeable=k.purge is not None,
+            )
             for k in svc.kinds()
         ],
         items=[_item_out(i) for i in items],
+        retention=RetentionOut(enabled=keep.enabled, days=keep.days, automatic=svc.automatic),
+        purge_until=svc.purge_cutoff(),
     )
+
+
+@api.post("/purge-all", response_model=PurgeAllOut)
+def api_trash_purge_all(
+    db: DbSession, actor: AdminActor, until: Annotated[datetime, Query()]
+) -> PurgeAllOut:
+    """Remove for good every deleted record that can be removed (kinds with
+    ``purgeable``) and was deleted at ``until`` or earlier: pass the ``purge_until`` of
+    the list the decision was made on, so a record deleted since is not taken along. It
+    cannot be undone. A record that could not be removed (something still refers to it,
+    or its module's purge failed) stays whole and is counted in ``failed``; the audit
+    log has an entry for each."""
+    report = _service(db, actor).purge_all(until)
+    db.commit()
+    return PurgeAllOut(purged=report.counts, failed=report.failed)
 
 
 @api.post("/{kind}/{item_id}/restore", status_code=204)
 def api_trash_restore(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
     try:
         _service(db, actor).restore(kind, item_id)
+    except NotFound as e:
+        raise HTTPException(404) from e
+    except TrashError as e:
+        db.rollback()
+        raise HTTPException(422, detail={"errors": {"_": e.key}}) from e
+    db.commit()
+    return Response(status_code=204)
+
+
+@api.delete("/{kind}/{item_id}", status_code=204)
+def api_trash_purge(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
+    """Remove one deleted record for good, with what belongs to it. It cannot be undone.
+    404: no such deleted record in the club; 422: its kind cannot be purged, another
+    record still refers to it, or its module's purge failed (the record stays whole)."""
+    try:
+        _service(db, actor).purge(kind, item_id)
     except NotFound as e:
         raise HTTPException(404) from e
     except TrashError as e:

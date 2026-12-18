@@ -242,6 +242,14 @@ def ui_style_choices() -> Sequence[OptionChoice]:
     return styles.choices()
 
 
+# Retention of the deleted records: on by default, 90 days (the owner's decision).
+TRASH_PURGE = "core.trash_purge"
+TRASH_DAYS = "core.trash_days"
+TRASH_GROUP = "trash.option.group"
+TRASH_DAYS_DEFAULT = 90
+TRASH_DAYS_MIN = 30
+TRASH_DAYS_MAX = 365
+
 CORE_OPTIONS: list[ClubOption] = [
     ClubOption(
         key=TIMEZONE,
@@ -261,6 +269,27 @@ CORE_OPTIONS: list[ClubOption] = [
         group=APPEARANCE_GROUP,
         choices=ui_style_choices,
         order=5,
+    ),
+    # Deleted records ("Видалені", ``app.core.trash``): removed for good after N days.
+    ClubOption(
+        key=TRASH_PURGE,
+        kind=OptionKind.BOOL,
+        default=True,
+        label_key="trash.option.purge.label",
+        hint_key="trash.option.purge.hint",
+        group=TRASH_GROUP,
+        order=90,
+    ),
+    ClubOption(
+        key=TRASH_DAYS,
+        kind=OptionKind.INT,
+        default=TRASH_DAYS_DEFAULT,
+        label_key="trash.option.days.label",
+        hint_key="trash.option.days.hint",
+        group=TRASH_GROUP,
+        order=91,
+        min=TRASH_DAYS_MIN,
+        max=TRASH_DAYS_MAX,
     ),
 ]
 

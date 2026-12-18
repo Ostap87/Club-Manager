@@ -293,6 +293,45 @@ The trials module reads memberships without depending on the membership module
 the club, from its table as the loaded metadata describes it. It publishes
 `TrialRequested` and `TrialStatusChanged`.
 
+### Deleted records: retention and removal for good
+
+`app/core/trash.py` lists and restores what the modules name through `trash.kind`; it
+also removes for good, but never by a path of its own.
+
+- **A kind is purgeable only when its module says how.** `TrashKind.purge(session, ctx,
+  row)` is the module's own removal (rows that belong to the record, files through
+  `delete_after_commit`, events); `purge_row` is the plain one for a record nothing
+  hangs on; `purge_note(session, ctx, row, t)` is one sentence for the confirm dialog
+  about what goes along. A kind without `purge` is listed and restored only: not by
+  hand, not by "Очистити все", not by the job. Core calls a purge inside a savepoint,
+  so one that fails leaves the record and its files whole.
+- **Three ways, one path:** `TrashService.purge` (one record), `purge_all`
+  (everything purgeable, one audit entry with the counts) and `purge_expired` (the
+  daily job). All three are for administrators only: the service refuses anybody else
+  when it is built.
+- **The job** `core.trash_retention` (`run_retention`, declared in
+  `app.core.trash.JOBS`; core is not a module, so `collect_jobs` takes it next to the
+  `scheduler.job` contributions) works club by club, each in its own transaction, by
+  the club's clock and the club options `core.trash_purge` / `core.trash_days`. It acts
+  as an administrator without a user; the audit log names the program.
+- **Nothing goes unannounced.** `TrashPurgeSoon(count, days, purge_on)` is published
+  once a day at most for the records that go within 7 days and were not announced yet
+  (a module that tells people subscribes; core also writes to the administrators
+  through `core.mailer`). A notice counts only when it reached somebody: the event is
+  marked only when a module subscribes to it, the letter only when it went out. A
+  record goes only when such a notice of at least 7 days ago covered it; otherwise
+  the job waits. On its first run for a club, and whenever it finds the club's choice
+  changed, the job holds its hand for 7 days (`TrashService.hold_until`) and
+  announces the backlog first; so it does when it finds records nobody was told about
+  in time and a notice can go out. The marks are audit entries of the entity `trash`:
+  `retention` (a hold began) and `notice` (said that day, by event or by mail).
+- **The page promises only what happens:** `TrashService.automatic` is true when the
+  option is on, some kind has a purge, the scheduler has the job and the
+  administrators can be told (`can_notify`); otherwise no row shows a day of removal.
+- **"Очистити все" takes what its dialog counted:** the page and the API
+  (`purge_until`) give the moment of the latest purgeable deletion; `purge_all(until)`
+  removes nothing deleted after it.
+
 ## Domain events
 
 ```mermaid
