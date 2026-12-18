@@ -8,7 +8,8 @@
 Data step: the emergency contact of an athlete becomes the first parent entry when it
 is one, that is when the contact was confirmed (only a parent's number was ever
 confirmed), the athlete is a minor today, or the relationship reads as a parent or a
-guardian. The mark goes with it. The emergency contact itself stays as it is.
+guardian. The mark goes with it; the phone is stored in E.164 and the name with its
+whitespace collapsed, as the forms do. The emergency contact itself stays as it is.
 
 Downgrade: the mark goes back to the athlete when the first entry's phone is still the
 emergency phone; an athlete without an emergency contact gets the first entry as one.
@@ -22,6 +23,7 @@ Create Date: 2026-12-19 10:00:00
 from collections.abc import Sequence
 from datetime import date
 
+import phonenumbers
 import sqlalchemy as sa
 from alembic import op
 
@@ -53,6 +55,26 @@ def relation_of(text: str | None) -> str | None:
         if word.startswith(prefixes):
             return relation
     return "other"
+
+
+def phone_of(raw: str | None) -> str | None:
+    """E.164 of a stored phone (frozen ``normalize_phone``, region UA). A number that
+    does not parse stays as it was written: a migration does not drop data."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        num = phonenumbers.parse(raw, "UA")
+    except phonenumbers.NumberParseException:
+        return raw[:32]
+    if not phonenumbers.is_valid_number(num):
+        return raw[:32]
+    return phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164)
+
+
+def name_of(raw: str | None) -> str | None:
+    """A name with its whitespace collapsed (as the forms store it)."""
+    return " ".join((raw or "").split())[:200] or None
 
 
 ATHLETE = sa.table(
@@ -97,11 +119,13 @@ def copy_parents(bind: sa.Connection, today: date) -> None:
     first parent entry. Idempotent (an athlete with an entry is skipped)."""
     now = utcnow()
     done = set(bind.scalars(sa.select(P.athlete_id).distinct()))
+    # Read everything first: inserting while a cursor is open is not portable.
     rows = bind.execute(
         sa.select(ATHLETE).where(A.emergency_phone.is_not(None) | A.emergency_name.is_not(None))
-    )
+    ).all()
     for row in rows:
-        if row.id in done or not (row.emergency_name or row.emergency_phone):
+        name, phone = name_of(row.emergency_name), phone_of(row.emergency_phone)
+        if row.id in done or not (name or phone):
             continue
         relation = relation_of(row.emergency_relationship)
         verified = row.emergency_verified_at is not None
@@ -113,9 +137,9 @@ def copy_parents(bind: sa.Connection, today: date) -> None:
                 club_id=row.club_id,
                 athlete_id=row.id,
                 position=0,
-                name=row.emergency_name,
+                name=name,
                 relation=relation,
-                phone=row.emergency_phone,
+                phone=phone,
                 verified_at=row.emergency_verified_at,
                 verified_by=row.emergency_verified_by,
                 created_at=now,
@@ -131,7 +155,7 @@ def restore_marks(bind: sa.Connection) -> None:
         .join(ATHLETE, A.id == P.athlete_id)
         .where(P.deleted_at.is_(None))
         .order_by(P.athlete_id, P.position)
-    )
+    ).all()
     seen: set[str] = set()
     for row in rows:
         if row.athlete_id in seen:
@@ -144,8 +168,8 @@ def restore_marks(bind: sa.Connection) -> None:
                 "emergency_relationship": RELATION_WORDS.get(row.relation or ""),
                 "emergency_phone": row.phone,
             }
-        if row.verified_at is not None and row.phone == (
-            values.get("emergency_phone") or row.emergency_phone
+        if row.verified_at is not None and row.phone == phone_of(
+            str(values.get("emergency_phone") or row.emergency_phone or "")
         ):
             values["emergency_verified_at"] = row.verified_at
             values["emergency_verified_by"] = row.verified_by

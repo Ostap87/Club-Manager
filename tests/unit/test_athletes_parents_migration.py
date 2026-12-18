@@ -24,6 +24,10 @@ ROWS = (
     ("A2", "2015-01-01", "Олена", "мама", "+380671110002", None),
     ("A3", "1990-01-01", "Марія", "дружина", "+380671110003", None),
     ("A4", "1990-01-01", "Петро", "тато", "+380671110004", None),
+    # Written before the phone was normalised, with a messy name, and confirmed.
+    ("A5", "1990-01-01", "  Ірина   Бойко ", "мати", "067 111 0005", MARKED),
+    # A minor whose emergency contact has no phone.
+    ("A6", "2015-01-01", "Тарас", "батько", None, None),
 )
 
 
@@ -64,11 +68,14 @@ def test_parents_migration_moves_the_mark_and_round_trips(tmp_path: Path) -> Non
             )
         }
     # A confirmed contact, a minor's and a parent-like relationship move; a wife does not.
-    assert set(parents) == {"A1", "A2", "A4"}
+    assert set(parents) == {"A1", "A2", "A4", "A5", "A6"}
     assert parents["A1"][:4] == (0, "Друг Іван", "other", "+380671110001")
     assert parents["A1"][4] and parents["A1"][5:] == ("U1", "C1")
     assert parents["A2"][2] == "mother" and parents["A2"][4] is None
     assert parents["A4"][2] == "father"
+    assert parents["A5"][1:4] == ("Ірина Бойко", "mother", "+380671110005")
+    assert parents["A5"][4] is not None
+    assert parents["A6"][1:4] == ("Тарас", "father", None)
     columns = {c["name"] for c in inspect(engine).get_columns("athlete")}
     assert "emergency_verified_at" not in columns and "emergency_name" in columns
 
@@ -77,7 +84,7 @@ def test_parents_migration_moves_the_mark_and_round_trips(tmp_path: Path) -> Non
         marks = dict(
             c.execute("SELECT id, emergency_verified_by FROM athlete ORDER BY id").fetchall()
         )
-    assert marks == {"A1": "U1", "A2": None, "A3": None, "A4": None}
+    assert marks == {"A1": "U1", "A2": None, "A3": None, "A4": None, "A5": "U1", "A6": None}
 
     command.upgrade(cfg, "heads")
     with engine.connect() as conn:
