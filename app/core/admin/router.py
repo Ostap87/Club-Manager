@@ -434,6 +434,7 @@ def audit_page(
             "delete",
             "restore",
             "purge",
+            "redact",
             "login",
             "login_failed",
             "login_locked",
