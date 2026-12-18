@@ -17,6 +17,8 @@ MODES = ("light", "dark")
 STATUSES = ("success", "warning", "danger", "info")
 BADGES = ("success", "warning", "danger")
 PHOTO = ":is(.profile-photo, .athlete-card-badges)"
+# The neutral scales: in the [data-style] reset, and the same in both modes of a style.
+SCALES = ("--color-ink-", "--color-surface-")
 
 _BLOCK = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _DECL = re.compile(r"(--[\w-]+)\s*:\s*([^;]+);")
@@ -27,7 +29,9 @@ Rgba = tuple[float, float, float, float]
 def _selectors(style: str, tail: str = "") -> dict[str, str]:
     light = f'[data-style="{style}"]{tail}'
     dark = f'[data-style="{style}"].dark{tail}, .dark [data-style="{style}"]{tail}'
-    return {light: "light", dark: "dark"}
+    # The token blocks also serve a light swatch (data-mode="light") inside a dark page.
+    pane = f'.dark [data-style="{style}"][data-mode="light"]{tail}, {light}'
+    return {light: "light", pane: "light", dark: "dark"}
 
 
 def _blocks() -> tuple[dict, dict]:
@@ -242,6 +246,27 @@ def test_a_swatch_inherits_no_token_from_the_page_style() -> None:
         assert " ".join(value.split()) == " ".join(classic[name].split()), name
 
 
+def test_the_classic_block_repeats_app_css() -> None:
+    # A classic swatch inside a page of another style must show the classic values.
+    css = re.sub(r"/\*.*?\*/", "", (SRC / "styles.css").read_text(encoding="utf-8"), flags=re.S)
+    css = css.replace("@layer base {", "")
+    found = {}
+    for match in _BLOCK.finditer(css):
+        selector = " ".join(match.group(1).split())
+        if selector in _selectors("classic"):
+            found[_selectors("classic")[selector]] = dict(_DECL.findall(match.group(2)))
+    app = re.sub(r"/\*.*?\*/", "", (SRC / "app.css").read_text(encoding="utf-8"), flags=re.S)
+    light = dict(_DECL.findall(app[app.index("@theme {") : app.index("\n  .dark {")]))
+    dark = dict(_DECL.findall(re.search(r"\n  \.dark \{(.*?)\n  \}", app, re.S).group(1)))
+    for mode, want in (("light", light), ("dark", dark)):
+        assert found[mode], mode
+        for name, value in found[mode].items():
+            assert " ".join(value.split()) == " ".join(want[name].split()), (mode, name)
+    assert set(dark) <= set(found["dark"])
+    colours = {n for n in light if n.startswith("--color-") and not n.startswith(SCALES)}
+    assert colours <= set(found["light"])
+
+
 def test_solid_badges_get_a_readable_backing_on_photos() -> None:
     # The photo rules (profile.css, athletes-list.css) put a badge's text on a white or
     # near-black backing; where a style's badge text is white, the style re-scopes it there.
@@ -260,7 +285,8 @@ def test_dark_redeclares_every_colour(style: str) -> None:
     assert classic_dark
     needed = {name for name, _ in _DECL.findall(classic_dark.group(1))}
     needed |= {name for name in BLOCKS[(style, "light")] if name.startswith("--color-")}
-    needed -= {name for name in needed if name.startswith("--color-accent-")}
+    # The accent, ink and surface scales are the same in both modes.
+    needed -= {name for name in needed if name.startswith(("--color-accent-", *SCALES))}
     missing = needed - set(BLOCKS[(style, "dark")])
     assert not missing, sorted(missing)
 

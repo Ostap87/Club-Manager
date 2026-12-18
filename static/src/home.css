@@ -10,7 +10,7 @@
     @apply grid size-10 place-items-center rounded-2xl bg-accent-500/10 text-accent-700
       dark:bg-accent-400/15 dark:text-accent-300;
   }
-  .tile-icon-first { @apply bg-brand text-white shadow-[var(--shadow-glow)] dark:bg-brand dark:text-white; }
+  .tile-icon-first { @apply text-white shadow-[var(--shadow-glow)]; background-image: var(--tile-brand-bg); }
   .tile-title { @apply line-clamp-2 text-sm font-semibold text-ink-900 dark:text-ink-100; }
   .tile-caption { @apply hidden truncate text-xs text-ink-500 md:block dark:text-ink-400; }
   .tile-count { @apply absolute top-3 right-3 tabular-nums; }
@@ -25,7 +25,7 @@
   .hint { @apply relative inline-flex shrink-0 align-middle; }
   .hint-btn {
     @apply inline-grid size-6 cursor-pointer place-items-center rounded-full text-ink-500 hover:bg-black/5
-      hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-accent-500 dark:text-ink-400
+      hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-focus dark:text-ink-400
       dark:hover:bg-white/8 dark:hover:text-accent-300;
   }
   .hint-btn[aria-expanded="true"] { @apply bg-accent-500/10 text-accent-700 dark:text-accent-300; }

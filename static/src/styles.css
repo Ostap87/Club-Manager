@@ -1,7 +1,7 @@
 /*
- * The three selectable interface styles (docs/development/design/ui-styles.md, section 5, and
- * ui-styles-spec.md, section 2). "classic" is the @theme and ".dark" values of app.css and
- * has no block here.
+ * The selectable interface styles (docs/development/design/ui-styles.md, section 5, and
+ * ui-styles-spec.md, section 2). "classic" is the @theme and ".dark" values of app.css; its
+ * block here repeats them, so that a classic swatch inside a page of another style is classic.
  *
  * <html> carries data-style="<key>" (and ".dark" in dark mode). Each style has two blocks in
  * the base layer, after the classic ones:
@@ -9,7 +9,9 @@
  * - [data-style="X"].dark, .dark [data-style="X"]: every colour token again (the classic
  *   ".dark" block has the same specificity as the light block and comes earlier, so a colour
  *   the dark block leaves out would keep its light value).
- * A swatch (an element with its own data-style inside the page) re-scopes the tokens too.
+ * A swatch (an element with its own data-style inside the page) re-scopes the tokens too; a
+ * swatch with data-mode="light" inside a dark page takes the light block (the first selector of
+ * each light block), one with the class "dark" the dark block.
  *
  * Colours are hex or rgb() so that tests/unit/test_style_contrast.py can measure them: every
  * text pair reaches 4.5:1, every control edge and focus ring 3:1. "tint" and "line-soft" stay
@@ -57,13 +59,199 @@
     --page-title-weight: 600;
     --band-image: none;
     --band-opacity: 0;
+    --btn-tracking-sm: normal;
+    --chrome-mark: var(--gradient-brand);
+    --tile-brand-bg: var(--gradient-brand);
+    /* The neutral scales of classic, which «Мінімал» keeps; the other styles tint them. */
+    --color-surface-50: oklch(97.6% 0.002 286);
+    --color-surface-100: oklch(96.5% 0.003 286);
+    --color-surface-200: oklch(92.4% 0.005 286);
+    --color-surface-300: oklch(87.1% 0.008 286);
+    --color-surface-400: oklch(70.5% 0.014 286);
+    --color-surface-500: oklch(55.2% 0.016 286);
+    --color-surface-600: oklch(44.2% 0.017 286);
+    --color-surface-700: oklch(37% 0.013 286);
+    --color-surface-800: oklch(27.4% 0.01 286);
+    --color-surface-850: oklch(23.5% 0.009 286);
+    --color-surface-900: oklch(20.5% 0.008 286);
+    --color-surface-950: oklch(14.5% 0.006 286);
+    --color-ink-100: oklch(96.7% 0.003 286);
+    --color-ink-200: oklch(92% 0.004 286);
+    --color-ink-300: oklch(87% 0.006 286);
+    --color-ink-400: oklch(70.5% 0.015 286);
+    --color-ink-500: oklch(55.2% 0.016 286);
+    --color-ink-600: oklch(44.2% 0.017 286);
+    --color-ink-700: oklch(37% 0.013 286);
+    --color-ink-900: oklch(21% 0.006 286);
     /* A swatch shows its own font, not the one inherited from the page. */
     font-family: var(--font-sans);
     font-feature-settings: var(--font-features);
   }
 
+  /* ---- classic «Класичний»: the values of app.css again ---- */
+  .dark [data-style="classic"][data-mode="light"], [data-style="classic"] {
+    --color-accent-50: oklch(96.2% 0.018 272.314);
+    --color-accent-100: oklch(93% 0.034 272.788);
+    --color-accent-200: oklch(87% 0.065 274.039);
+    --color-accent-300: oklch(78.5% 0.115 274.713);
+    --color-accent-400: oklch(67.3% 0.182 276.935);
+    --color-accent-500: oklch(58.5% 0.233 277.117);
+    --color-accent-600: oklch(51.1% 0.262 276.966);
+    --color-accent-700: oklch(45.7% 0.24 277.023);
+    --color-accent-800: oklch(39.8% 0.195 277.366);
+    --color-accent-900: oklch(35.9% 0.144 278.697);
+    --color-accent-950: oklch(25.7% 0.09 281.288);
+    --color-page: #f5f5f7;
+    --color-card: rgb(255 255 255 / 0.8);
+    --color-card-muted: rgb(255 255 255 / 0.45);
+    --color-raised: rgb(255 255 255 / 0.95);
+    --color-float: rgb(255 255 255 / 0.9);
+    --color-glass: rgb(255 255 255 / 0.72);
+    --color-chrome: rgb(255 255 255 / 0.85);
+    --color-chrome-line: rgb(255 255 255 / 0.7);
+    --color-chrome-fg: var(--color-ink-900);
+    --color-chrome-fg-muted: var(--color-ink-600);
+    --color-chrome-active-fg: var(--color-accent-700);
+    --color-chrome-icon: var(--color-icon);
+    --color-chrome-hover: var(--color-tint);
+    --color-chrome-line-soft: var(--color-line-soft);
+    --color-chrome-focus: var(--color-focus);
+    --color-chrome-active-icon: var(--color-accent-600);
+    --color-topbar: rgb(255 255 255 / 0.75);
+    --color-topbar-line: rgb(255 255 255 / 0.6);
+    --color-topbar-field: rgb(255 255 255 / 0.7);
+    --color-topbar-field-hover: #fff;
+    --color-bar: rgb(255 255 255 / 0.95);
+    --color-field: rgb(255 255 255 / 0.9);
+    --color-field-hover: #fff;
+    --color-field-disabled: var(--color-surface-100);
+    --color-tint: rgb(0 0 0 / 0.05);
+    --color-selected: #fff;
+    --color-overlay: rgb(0 0 0 / 0.3);
+    --color-fg: var(--color-ink-900);
+    --color-fg-soft: var(--color-ink-700);
+    --color-fg-muted: var(--color-ink-600);
+    --color-fg-on-tint: var(--color-ink-600);
+    --color-fg-faint: var(--color-ink-500);
+    --color-icon: var(--color-ink-500);
+    --color-line: var(--color-surface-200);
+    --color-line-soft: rgb(0 0 0 / 0.08);
+    --color-line-strong: var(--color-surface-300);
+    --color-card-line: rgb(255 255 255 / 0.8);
+    --color-field-line: #8b8b95;
+    --color-accent: var(--color-accent-600);
+    --color-on-accent: #fff;
+    --color-link: var(--color-accent-700);
+    --color-accent-soft: var(--color-accent-50);
+    --color-focus: var(--color-accent-500);
+    --color-on-primary: #fff;
+    --color-on-danger: #fff;
+    --color-success-fg: var(--color-emerald-700);
+    --color-warning-fg: var(--color-amber-800);
+    --color-danger-fg: var(--color-rose-700);
+    --color-info-fg: var(--color-sky-700);
+    --color-success-soft: var(--color-emerald-50);
+    --color-warning-soft: var(--color-amber-50);
+    --color-danger-soft: var(--color-rose-50);
+    --color-info-soft: var(--color-sky-50);
+    --color-success-dot: var(--color-emerald-500);
+    --color-warning-dot: var(--color-amber-500);
+    --color-danger-dot: var(--color-rose-500);
+    --color-info-dot: var(--color-sky-500);
+    --color-success-badge: var(--color-success-soft);
+    --color-warning-badge: var(--color-warning-soft);
+    --color-danger-badge: var(--color-danger-soft);
+    --color-success-on-badge: var(--color-success-fg);
+    --color-warning-on-badge: var(--color-warning-fg);
+    --color-danger-on-badge: var(--color-danger-fg);
+    --radius-card: 1.25rem;
+    --radius-dialog: 1.5rem;
+    --radius-control: 0.75rem;
+    --radius-button: 0.75rem;
+    --radius-button-sm: 0.5rem;
+    --radius-badge: 9999px;
+    --radius-icon: 1rem;
+    --shadow-soft: 0 1px 2px rgb(16 16 30 / 0.04), 0 8px 28px -10px rgb(16 16 30 / 0.12);
+    --shadow-lift: 0 2px 6px rgb(16 16 30 / 0.06), 0 18px 40px -14px rgb(16 16 30 / 0.22);
+    --shadow-glow: 0 8px 24px -6px rgb(124 58 237 / 0.45);
+    --shadow-dialog: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+    --page-decoration: radial-gradient(60rem 40rem at 105% -10%, rgb(124 58 237 / 0.10), transparent 60%), radial-gradient(50rem 36rem at -10% 110%, rgb(59 130 246 / 0.09), transparent 60%), radial-gradient(40rem 30rem at 60% 120%, rgb(236 72 153 / 0.06), transparent 60%);
+    --chrome-active-bg: linear-gradient(to right in oklab, color-mix(in oklab, var(--color-accent-500) 12%, transparent), color-mix(in oklab, var(--color-fuchsia-500) 8%, transparent));
+    --gradient-brand: linear-gradient(120deg, #2563eb 0%, #7c3aed 48%, #db2777 100%);
+    --gradient-text: linear-gradient(120deg, #2563eb 0%, #7c3aed 50%, #db2777 100%);
+    --btn-primary-bg: var(--gradient-brand);
+    --btn-primary-shadow: var(--shadow-glow);
+    --btn-danger-bg: linear-gradient(to bottom right in oklab, var(--color-rose-600), var(--color-red-700));
+    --btn-danger-line: transparent;
+    --backdrop-card: blur(24px) saturate(1.5);
+    --backdrop-bar: blur(40px) saturate(1.5);
+  }
+  [data-style="classic"].dark, .dark [data-style="classic"] {
+    --color-page: #0c0c12;
+    --color-card: color-mix(in oklab, var(--color-surface-900) 70%, transparent);
+    --color-card-muted: rgb(255 255 255 / 0.03);
+    --color-raised: color-mix(in oklab, var(--color-surface-900) 95%, transparent);
+    --color-float: color-mix(in oklab, var(--color-surface-850) 90%, transparent);
+    --color-glass: color-mix(in oklab, var(--color-surface-900) 65%, transparent);
+    --color-chrome: color-mix(in oklab, var(--color-surface-900) 75%, transparent);
+    --color-chrome-line: rgb(255 255 255 / 0.08);
+    --color-chrome-fg: var(--color-ink-100);
+    --color-chrome-fg-muted: var(--color-ink-400);
+    --color-chrome-active-fg: var(--color-accent-200);
+    --color-chrome-active-icon: var(--color-accent-300);
+    --color-topbar: color-mix(in oklab, var(--color-surface-900) 75%, transparent);
+    --color-topbar-line: rgb(255 255 255 / 0.08);
+    --color-topbar-field: rgb(255 255 255 / 0.05);
+    --color-topbar-field-hover: rgb(255 255 255 / 0.08);
+    --color-bar: color-mix(in oklab, var(--color-surface-900) 95%, transparent);
+    --color-field: rgb(255 255 255 / 0.05);
+    --color-field-hover: rgb(255 255 255 / 0.1);
+    --color-field-disabled: rgb(255 255 255 / 0.03);
+    --color-tint: rgb(255 255 255 / 0.08);
+    --color-selected: rgb(255 255 255 / 0.12);
+    --color-overlay: rgb(0 0 0 / 0.3);
+    --color-fg: var(--color-ink-100);
+    --color-fg-soft: var(--color-ink-300);
+    --color-fg-muted: var(--color-ink-400);
+    --color-fg-on-tint: var(--color-ink-400);
+    --color-fg-faint: var(--color-ink-400);
+    --color-icon: var(--color-ink-400);
+    --color-line: rgb(255 255 255 / 0.08);
+    --color-line-soft: rgb(255 255 255 / 0.1);
+    --color-line-strong: rgb(255 255 255 / 0.12);
+    --color-card-line: rgb(255 255 255 / 0.08);
+    --color-field-line: rgb(255 255 255 / 0.36);
+    --color-accent: var(--color-accent-500);
+    --color-on-accent: #fff;
+    --color-link: var(--color-accent-300);
+    --color-accent-soft: color-mix(in oklab, var(--color-accent-500) 15%, transparent);
+    --color-focus: var(--color-accent-500);
+    --color-on-primary: #fff;
+    --color-on-danger: #fff;
+    --color-success-fg: var(--color-emerald-300);
+    --color-warning-fg: var(--color-amber-300);
+    --color-danger-fg: var(--color-rose-300);
+    --color-info-fg: var(--color-sky-300);
+    --color-success-soft: color-mix(in oklab, var(--color-emerald-500) 15%, transparent);
+    --color-warning-soft: color-mix(in oklab, var(--color-amber-500) 15%, transparent);
+    --color-danger-soft: color-mix(in oklab, var(--color-rose-500) 15%, transparent);
+    --color-info-soft: color-mix(in oklab, var(--color-sky-500) 15%, transparent);
+    --color-success-dot: var(--color-emerald-500);
+    --color-warning-dot: var(--color-amber-500);
+    --color-danger-dot: var(--color-rose-500);
+    --color-info-dot: var(--color-sky-500);
+    --color-success-badge: var(--color-success-soft);
+    --color-warning-badge: var(--color-warning-soft);
+    --color-danger-badge: var(--color-danger-soft);
+    --color-success-on-badge: var(--color-success-fg);
+    --color-warning-on-badge: var(--color-warning-fg);
+    --color-danger-on-badge: var(--color-danger-fg);
+    --page-decoration: radial-gradient(60rem 40rem at 105% -10%, rgb(124 58 237 / 0.20), transparent 60%), radial-gradient(50rem 36rem at -10% 110%, rgb(59 130 246 / 0.14), transparent 60%), radial-gradient(40rem 30rem at 60% 120%, rgb(236 72 153 / 0.10), transparent 60%);
+    --chrome-active-bg: linear-gradient(to right in oklab, color-mix(in oklab, var(--color-accent-400) 20%, transparent), color-mix(in oklab, var(--color-fuchsia-400) 10%, transparent));
+  }
+
   /* ---- minimal «Мінімал» ---- */
-  [data-style="minimal"] {
+  .dark [data-style="minimal"][data-mode="light"], [data-style="minimal"] {
     /* The platform's system font where there is one; the bundled Inter elsewhere. */
     --font-sans: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
 
@@ -96,6 +284,10 @@
     --color-chrome-line-soft: rgb(60 60 67 / 0.12);
     --color-chrome-focus: #007aff;
     --color-chrome-active-icon: #0066cc;
+    --color-topbar: rgb(249 249 249 / 0.94);
+    --color-topbar-line: #c6c6c8;
+    --color-topbar-field: rgb(118 118 128 / 0.12);
+    --color-topbar-field-hover: rgb(118 118 128 / 0.18);
     --color-bar: rgb(249 249 249 / 0.94);
     --color-field: #ffffff;
     --color-field-hover: #ffffff;
@@ -184,6 +376,10 @@
     --color-chrome-line-soft: rgb(255 255 255 / 0.1);
     --color-chrome-focus: #0a84ff;
     --color-chrome-active-icon: #409cff;
+    --color-topbar: rgb(22 22 24 / 0.9);
+    --color-topbar-line: #38383a;
+    --color-topbar-field: rgb(118 118 128 / 0.24);
+    --color-topbar-field-hover: rgb(118 118 128 / 0.32);
     --color-bar: rgb(22 22 24 / 0.9);
     --color-field: #2c2c2e;
     --color-field-hover: #3a3a3c;
@@ -238,7 +434,7 @@
   }
 
   /* ---- business «Діловий» ---- */
-  [data-style="business"] {
+  .dark [data-style="business"][data-mode="light"], [data-style="business"] {
     /* Inter, as classic; tabular figures everywhere. */
     --font-features: "cv11", "ss01", "tnum";
 
@@ -254,6 +450,28 @@
     --color-accent-800: #3e3aa8;
     --color-accent-900: #363884;
     --color-accent-950: #20224d;
+
+    /* Neutral scales: the classic lightness steps in the navy of the style. */
+    --color-surface-50: #f5f7fb;
+    --color-surface-100: #f0f4f9;
+    --color-surface-200: #e0e7ef;
+    --color-surface-300: #cbd6e2;
+    --color-surface-400: #90a2b7;
+    --color-surface-500: #61748a;
+    --color-surface-600: #41556b;
+    --color-surface-700: #334151;
+    --color-surface-800: #1e2834;
+    --color-surface-850: #161f29;
+    --color-surface-900: #101820;
+    --color-surface-950: #060b11;
+    --color-ink-100: #f6f9fc;
+    --color-ink-200: #e0e5eb;
+    --color-ink-300: #cdd5de;
+    --color-ink-400: #8fa2b8;
+    --color-ink-500: #61748a;
+    --color-ink-600: #41556b;
+    --color-ink-700: #334151;
+    --color-ink-900: #0a2540;
 
     --color-page: #f6f9fc;
     --color-card: #ffffff;
@@ -271,6 +489,10 @@
     --color-chrome-line-soft: rgb(10 37 64 / 0.08);
     --color-chrome-focus: #5a52f0;
     --color-chrome-active-icon: #5a52f0;
+    --color-topbar: #ffffff;
+    --color-topbar-line: #e3e8ee;
+    --color-topbar-field: #f6f9fc;
+    --color-topbar-field-hover: #ffffff;
     --color-bar: rgb(255 255 255 / 0.95);
     --color-field: #ffffff;
     --color-field-hover: #ffffff;
@@ -360,6 +582,10 @@
     --color-chrome-line-soft: rgb(255 255 255 / 0.08);
     --color-chrome-focus: #8f88ff;
     --color-chrome-active-icon: #a09aff;
+    --color-topbar: #112b45;
+    --color-topbar-line: #1e3a5f;
+    --color-topbar-field: #0a1929;
+    --color-topbar-field-hover: #0f2236;
     --color-bar: rgb(10 25 41 / 0.95);
     --color-field: #0a1929;
     --color-field-hover: #0f2236;
@@ -417,7 +643,7 @@
   }
 
   /* ---- contrast «Контрастний» ---- */
-  [data-style="contrast"] {
+  .dark [data-style="contrast"][data-mode="light"], [data-style="contrast"] {
     --font-sans: "Roboto Variable", "Inter", system-ui, sans-serif;
     --font-features: normal;
 
@@ -434,6 +660,28 @@
     --color-accent-800: #20644d;
     --color-accent-900: #275444;
     --color-accent-950: #193228;
+
+    /* Neutral scales: the classic lightness steps in the slate of the style. */
+    --color-surface-50: #f5f7fa;
+    --color-surface-100: #f0f4f7;
+    --color-surface-200: #e1e7ec;
+    --color-surface-300: #ccd6df;
+    --color-surface-400: #92a2b1;
+    --color-surface-500: #637584;
+    --color-surface-600: #435565;
+    --color-surface-700: #34414d;
+    --color-surface-800: #1f2931;
+    --color-surface-850: #171f26;
+    --color-surface-900: #11181e;
+    --color-surface-950: #060b0f;
+    --color-ink-100: #e8eef3;
+    --color-ink-200: #e0e5ea;
+    --color-ink-300: #ced5dc;
+    --color-ink-400: #91a2b2;
+    --color-ink-500: #637584;
+    --color-ink-600: #435565;
+    --color-ink-700: #34414d;
+    --color-ink-900: #2c3e50;
 
     --color-page: #eef1f4;
     --color-card: #ffffff;
@@ -452,6 +700,12 @@
     --color-chrome-line-soft: rgb(255 255 255 / 0.12);
     --color-chrome-focus: #45c29a;
     --color-chrome-active-icon: #45c29a;
+    /* The top bar is chrome too (spec section 2.3); the phone's bottom bar takes the chrome
+       below, under "Bars". */
+    --color-topbar: #2c3e50;
+    --color-topbar-line: rgb(255 255 255 / 0.1);
+    --color-topbar-field: rgb(255 255 255 / 0.08);
+    --color-topbar-field-hover: rgb(255 255 255 / 0.14);
     --color-bar: #ffffff;
     --color-field: #ffffff;
     --color-field-hover: #ffffff;
@@ -512,6 +766,10 @@
 
     --page-decoration: none;
     --chrome-active-bg: linear-gradient(rgb(69 194 154 / 0.16), rgb(69 194 154 / 0.16));
+    /* The active menu entry is marked teal, not in the brick red of the primary button; the
+       first quick-action tile is teal too (white on #128263 is 4.9:1). */
+    --chrome-mark: linear-gradient(#45c29a, #45c29a);
+    --tile-brand-bg: linear-gradient(#128263, #128263);
     --gradient-brand: linear-gradient(#b23f2b, #b23f2b);
     --gradient-text: linear-gradient(#2c3e50, #2c3e50);
     --btn-primary-bg: linear-gradient(#b23f2b, #b23f2b);
@@ -522,6 +780,8 @@
     --backdrop-bar: none;
     --btn-transform: uppercase;
     --btn-tracking: 0.1em;
+    /* Small buttons: less spacing, so that short capitals do not fall apart (spec 2.3). */
+    --btn-tracking-sm: 0.05em;
     --btn-weight: 500;
     --card-title-size: 0.8125rem;
     --card-title-weight: 700;
@@ -545,6 +805,10 @@
     --color-chrome-line-soft: rgb(255 255 255 / 0.1);
     --color-chrome-focus: #45c29a;
     --color-chrome-active-icon: #45c29a;
+    --color-topbar: #0f1720;
+    --color-topbar-line: rgb(255 255 255 / 0.08);
+    --color-topbar-field: rgb(255 255 255 / 0.06);
+    --color-topbar-field-hover: rgb(255 255 255 / 0.12);
     --color-bar: #1f2c38;
     --color-field: #17212b;
     --color-field-hover: #1b2733;
@@ -623,5 +887,99 @@
     --color-success-on-badge: #45c29a;
     --color-warning-on-badge: #f7d27c;
     --color-danger-on-badge: #ff8a80;
+  }
+
+  /* ---- Bars of «Контрастний»: the top bar and the phone's bottom bar are chrome ---- */
+  /* What stands on the dark top bar takes the menu's colours, as the side menu does (app.css
+     ".sidebar"); the user menu that opens from it stays a light (raised) panel. */
+  [data-style="contrast"] .topbar-inner :is(.btn-icon, .topbar-brand, .user-trigger):not(.user-menu *) {
+    --color-fg: var(--color-chrome-fg);
+    --color-fg-faint: var(--color-chrome-fg-muted);
+    --color-icon: var(--color-chrome-icon);
+    --color-tint: var(--color-chrome-hover);
+    --color-focus: var(--color-chrome-focus);
+  }
+  [data-style="contrast"] :is(.topbar-brand, .user-trigger) { color: var(--color-fg); }
+  /* The search box: its words in the lighter menu text (the icon grey is only 3.9:1 here). */
+  [data-style="contrast"] .topbar .quick-search-btn {
+    --color-icon: var(--color-chrome-fg-muted);
+    --color-fg-faint: var(--color-chrome-fg-muted);
+    --color-line-soft: var(--color-chrome-line-soft);
+    --color-focus: var(--color-chrome-focus);
+  }
+  [data-style="contrast"] .bottom-nav {
+    --color-bar: var(--color-chrome);
+    --color-line-soft: var(--color-chrome-line);
+    --color-fg-muted: var(--color-chrome-fg-muted);
+    --color-link: var(--color-chrome-active-icon);
+    --color-tint: var(--color-chrome-hover);
+    --color-focus: var(--color-chrome-focus);
+  }
+  /* The entries of the user menu are menu links (".nav-link"), on a light panel here. */
+  [data-style="contrast"] .user-menu {
+    --color-chrome-fg: var(--color-fg);
+    --color-chrome-fg-muted: var(--color-fg-soft);
+    --color-chrome-active-fg: var(--color-link);
+    --color-chrome-active-icon: var(--color-link);
+    --chrome-active-bg: linear-gradient(var(--color-accent-soft), var(--color-accent-soft));
+  }
+}
+
+@layer components {
+  /* The key hint in the search box of the dark top bar of «Контрастний». */
+  [data-style="contrast"] .topbar .quick-kbd { border-color: var(--color-chrome-line-soft); }
+
+  /* ---- The band of «Діловий» behind the page header (ui-styles-spec.md, section 5) ----
+     layout.html puts data-band on the header; the settings pages (with the admin tabs) have
+     none. The band reaches from the top of <main> to 1.5rem below the header, out to the
+     edges of the content column; its lower edge rises to the right of the text. */
+  [data-style="business"] main:not(:has([data-admin-groups])) [data-band] {
+    position: relative;
+    isolation: isolate;
+  }
+  [data-style="business"] main:not(:has([data-admin-groups])) [data-band]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -1.5rem -1rem -1.5rem -1rem;
+    pointer-events: none;
+    background-image: var(--band-image);
+    opacity: var(--band-opacity);
+    /* Flat under the text column (36rem with the padding), so that no white line of the
+       header ends up below the edge; rising to the right after it. */
+    clip-path: polygon(0 0, 100% 0, 100% max(2.5rem, calc(100% - 12vw)), min(36rem, 100%) 100%, 0 100%);
+  }
+  @media (min-width: 40rem) {
+    [data-style="business"] main:not(:has([data-admin-groups])) [data-band]::before { inset-inline: -1.5rem; }
+  }
+  @media (min-width: 64rem) {
+    [data-style="business"] main:not(:has([data-admin-groups])) [data-band]::before { inset: -2rem -2rem -1.5rem; }
+  }
+  /* The text on the band is white and no wider than the band's indigo to violet part. */
+  [data-style="business"] main:not(:has([data-admin-groups])) [data-band] .page-head-text {
+    max-width: 34rem;
+    color: #fff;
+    --color-fg: #fff;
+    --color-fg-soft: #fff;
+    --color-fg-muted: #fff;
+    --color-fg-faint: #fff;
+    --color-link: #fff;
+    --color-icon: #fff;
+    --color-ink-300: #fff;
+    --color-ink-400: #fff;
+    --color-ink-500: #fff;
+    --color-ink-600: #fff;
+    --color-ink-700: #fff;
+    --color-ink-900: #fff;
+    --gradient-text: linear-gradient(#fff, #fff);
+  }
+  /* Ghost and icon buttons on the band stand on a plate; filled buttons keep their fill. */
+  [data-style="business"] main:not(:has([data-admin-groups])) [data-band] .page-head-actions :is(.btn-ghost, .btn-icon) {
+    background-color: var(--color-field);
+    color: var(--color-fg-soft);
+    box-shadow: inset 0 0 0 1px var(--color-field-line);
+  }
+  [data-style="business"] main:not(:has([data-admin-groups])) [data-band] .page-head-actions :is(.btn-ghost, .btn-icon):hover {
+    background-color: var(--color-field-hover);
   }
 }

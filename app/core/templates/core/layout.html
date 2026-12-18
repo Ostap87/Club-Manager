@@ -6,7 +6,7 @@
 {% from "core/partials/_user_menu.html" import user_menu with context %}
 {% macro topbar_items() %}
 {% for item in topbar %}
-<a href="{{ item.href }}" class="btn-icon relative{% if item.active %} text-accent-600 dark:text-accent-300{% endif %}" aria-label="{{ item.label }}{% if item.count %} ({{ item.count }}){% endif %}" title="{{ item.label }}" data-topbar="{{ item.href }}">
+<a href="{{ item.href }}" class="btn-icon relative{% if item.active %} text-chrome-active-icon{% endif %}" aria-label="{{ item.label }}{% if item.count %} ({{ item.count }}){% endif %}" title="{{ item.label }}" data-topbar="{{ item.href }}">
   {{ icon(item.icon) }}{% if item.count %}<span class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-on-danger tabular-nums" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
 </a>
 {% endfor %}
@@ -62,7 +62,7 @@
   <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" x-show="navOpen" x-transition.opacity @click="navOpen = false" x-cloak></div>
   <aside class="sidebar" :class="navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'">
     <div class="flex shrink-0 items-center gap-3 px-5 pb-6 pt-5">
-      <a href="/" class="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500" data-home-link title="{{ _('nav.home_link') }}">
+      <a href="/" class="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" data-home-link title="{{ _('nav.home_link') }}">
         {{ club_mark("md") }}
         <span class="line-clamp-2 min-w-0 break-words text-sm font-semibold leading-tight" title="{{ club_name }}">{{ club_name }}</span>
       </a>
@@ -89,14 +89,17 @@
 
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      {# The page header. In «Діловий» a coloured band lies behind it (static/src/styles.css,
+         ui-styles-spec.md §5): a page sets ``band = false`` to go without it; a page that
+         overrides this block has none unless it adds data-band itself. #}
       {% block header %}
-      <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <div class="page-head mb-6 flex flex-wrap items-end justify-between gap-4"{% if band is not defined or band %} data-band{% endif %}>
+        <div class="page-head-text">
           {% block breadcrumbs %}{% endblock %}
-          <h1 class="text-[1.75rem] leading-tight font-semibold tracking-tight">{% block heading %}{% endblock %}</h1>
+          <h1 class="page-title">{% block heading %}{% endblock %}</h1>
           {% block subheading %}{% endblock %}
         </div>
-        <div class="flex flex-wrap items-center gap-2">{% block actions %}{% endblock %}</div>
+        <div class="page-head-actions flex flex-wrap items-center gap-2">{% block actions %}{% endblock %}</div>
       </div>
       {% endblock %}
       {# Banner slot: modules may install a ``layout_banners`` template global (e.g. low disk space). #}

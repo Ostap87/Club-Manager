@@ -96,6 +96,11 @@
   --color-chrome-line-soft: var(--color-line-soft);
   --color-chrome-focus: var(--color-focus);
   --color-chrome-active-icon: var(--color-accent-600);
+  /* The top bar, and the search box on it. */
+  --color-topbar: rgb(255 255 255 / 0.75);
+  --color-topbar-line: rgb(255 255 255 / 0.6);
+  --color-topbar-field: rgb(255 255 255 / 0.7);
+  --color-topbar-field-hover: #fff;
   --color-bar: rgb(255 255 255 / 0.95);
   --color-field: rgb(255 255 255 / 0.9);
   --color-field-hover: #fff;
@@ -194,6 +199,9 @@
     --gradient-text: linear-gradient(120deg, #2563eb 0%, #7c3aed 50%, #db2777 100%);
     --btn-primary-bg: var(--gradient-brand);
     --btn-primary-shadow: var(--shadow-glow);
+    /* The mark of the active menu entry, and the first quick-action tile on the home page. */
+    --chrome-mark: var(--gradient-brand);
+    --tile-brand-bg: var(--gradient-brand);
     --btn-danger-bg: linear-gradient(to bottom right in oklab, var(--color-rose-600), var(--color-red-700));
     --btn-danger-line: transparent;
     --backdrop-card: blur(24px) saturate(1.5);
@@ -206,6 +214,7 @@
     --control-h-touch: 2.75rem;
     --btn-transform: none;
     --btn-tracking: normal;
+    --btn-tracking-sm: normal;
     --btn-weight: 500;
     --card-title-size: 0.875rem;
     --card-title-weight: 600;
@@ -231,6 +240,10 @@
     --color-chrome-fg-muted: var(--color-ink-400);
     --color-chrome-active-fg: var(--color-accent-200);
     --color-chrome-active-icon: var(--color-accent-300);
+    --color-topbar: color-mix(in oklab, var(--color-surface-900) 75%, transparent);
+    --color-topbar-line: rgb(255 255 255 / 0.08);
+    --color-topbar-field: rgb(255 255 255 / 0.05);
+    --color-topbar-field-hover: rgb(255 255 255 / 0.08);
     --color-bar: color-mix(in oklab, var(--color-surface-900) 95%, transparent);
     --color-field: rgb(255 255 255 / 0.05);
     --color-field-hover: rgb(255 255 255 / 0.1);
@@ -355,6 +368,7 @@
     @apply px-2.5 py-1 text-sm;
     min-height: var(--control-h-sm);
     border-radius: var(--radius-button-sm);
+    letter-spacing: var(--btn-tracking-sm);
   }
   /* Small white text on a gradient reads better a little bolder. */
   .btn-sm.btn-primary, .btn-sm.btn-danger { @apply font-semibold; }
@@ -748,7 +762,8 @@
     background-image: var(--chrome-active-bg);
   }
   .nav-link-active::before {
-    @apply absolute top-2 bottom-2 -left-3 w-1 rounded-r-full bg-brand content-[''];
+    @apply absolute top-2 bottom-2 -left-3 w-1 rounded-r-full content-[''];
+    background-image: var(--chrome-mark);
   }
   .nav-link-active svg { @apply text-chrome-active-icon; }
   /* Menu groups: <details> with the entries inside; the chevron turns when open. */
@@ -862,13 +877,13 @@
   .modal-backdrop { @apply fixed inset-0 z-40 bg-overlay backdrop-blur-sm; }
   .modal {
     @apply fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2
-      overflow-y-auto rounded-[var(--radius-dialog)] border border-card-line bg-raised p-6 shadow-dialog;
+      overflow-y-auto rounded-[var(--radius-dialog)] border border-card-line bg-raised p-6 shadow-[var(--shadow-dialog)];
     -webkit-backdrop-filter: var(--backdrop-card);
     backdrop-filter: var(--backdrop-card);
   }
   .dialog {
     @apply m-auto w-[calc(100%-2rem)] max-w-md rounded-[var(--radius-dialog)] border border-card-line bg-raised p-6 text-fg
-      shadow-dialog;
+      shadow-[var(--shadow-dialog)];
     -webkit-backdrop-filter: var(--backdrop-card);
     backdrop-filter: var(--backdrop-card);
   }
@@ -882,7 +897,7 @@
       0 0 0 9999px rgb(15 23 42 / 0.45);
   }
   .tour-pop {
-    @apply fixed z-[62] w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/5 bg-raised p-4 shadow-dialog outline-none dark:border-white/10;
+    @apply fixed z-[62] w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/5 bg-raised p-4 shadow-[var(--shadow-dialog)] outline-none dark:border-white/10;
   }
   .dialog-wide { @apply max-h-[90vh] max-w-4xl overflow-y-auto; }
   /* (The search of the top bar: static/src/search.css.) */
@@ -1013,10 +1028,12 @@
     color: var(--color-accent);
   }
   .style-option:has(:checked) .style-option-check { display: block; }
+  /* Two pictures: the style in light and in dark mode. */
+  .style-swatches { display: flex; flex: none; gap: 0.25rem; }
   .style-swatch {
     position: relative;
     flex: none;
-    width: 4rem;
+    width: 3.5rem;
     height: 2.75rem;
     overflow: hidden;
     border: 1px solid var(--color-line);
@@ -1036,13 +1053,13 @@
   }
   .style-swatch-card {
     position: absolute;
-    left: 0.75rem;
+    left: 0.5rem;
     top: 0.5rem;
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: 0.1875rem;
-    width: 2.5rem;
+    width: 2.25rem;
     height: 1.5rem;
     padding: 0 0.3125rem;
     border: 1px solid var(--color-card-line);
@@ -1054,7 +1071,7 @@
   .style-swatch-card > span + span { background: var(--color-fg-muted); width: 40%; }
   .style-swatch-button {
     position: absolute;
-    right: 0.5rem;
+    right: 0.375rem;
     bottom: 0.3125rem;
     width: 1rem;
     height: 0.375rem;
@@ -1066,6 +1083,7 @@
   .style-swatch[data-style="contrast"] {
     box-shadow: inset 10px 6px 0 0 var(--color-chrome);
   }
+  .style-swatch[data-style="contrast"] .style-swatch-card { left: 0.875rem; }
 }
 
 /* ---- The shell (stage 2) ----
