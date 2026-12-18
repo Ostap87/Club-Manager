@@ -31,7 +31,7 @@ class SuperadminRequired(PermissionDenied):
     demoting, deactivating, deleting or restoring one."""
 
     def __init__(self) -> None:
-        super().__init__("admin.superadmin", "admin.users.error.superadmin_only")
+        super().__init__("admin.users", "admin.users.error.superadmin_only")
 
 
 class PermissionService:
