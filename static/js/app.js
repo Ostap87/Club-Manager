@@ -420,13 +420,19 @@ document.addEventListener("DOMContentLoaded", function () {
     var bar = document.querySelector("[data-tabs]");
     if (panel && bar && panel.classList.contains("tab-panel-off")) showTab(bar, panel.dataset.tabPanel, false);
   }
+  // Centre the element before focusing it: the browser's own scroll on focus stops at
+  // the screen edge, where a phone keeps it behind the sticky .save-bar or the bottom nav.
+  function focusInView(el) {
+    if (el.scrollIntoView) el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+  }
   function focusErrors(root) {
     if (!root || !root.querySelector) return;
     var el = root.querySelector("[data-error-summary]") || root.querySelector('[aria-invalid="true"]');
     if (!el && root.matches && root.matches("[data-error-summary], [aria-invalid='true']")) el = root;
     if (!el) return;
     revealInTabs(el);
-    el.focus();
+    focusInView(el);
   }
   document.addEventListener("DOMContentLoaded", function () { focusErrors(document); });
   document.addEventListener("htmx:afterSettle", function (e) {
@@ -441,7 +447,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!field) return;
     e.preventDefault();
     revealInTabs(field);
-    field.focus();
+    focusInView(field);
   });
 
   // ---- Athlete progress history: collapsible blocks and the progress dialog ----------

@@ -69,3 +69,34 @@ def test_a_lesson_reaches_the_cabinet(page: Page, browser: Browser, base_url: st
     expect(page.locator("[data-lesson-watched]").first).to_have_attribute(
         "data-lesson-watched", "1"
     )
+
+
+def test_an_error_link_brings_the_field_above_the_save_bar_on_a_phone(page: Page) -> None:
+    """On a phone the sticky save bar and the bottom nav cover the lower edge of the screen:
+    a link of the error summary must put its field in plain view, not leave it behind them
+    (the browser does not scroll on focus when the field is inside the viewport)."""
+    login(page)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/lessons/new")
+    page.fill("#f-sort_order", "999999")
+    page.locator("[data-lesson-form] [data-save-bar] button[type=submit]").click()
+    summary = page.locator("[data-error-summary]")
+    expect(summary).to_be_focused()
+    link = summary.locator('a[href="#f-sort_order"]')
+    expect(link).to_have_count(1)
+    field = page.locator("#f-sort_order")
+    bar = page.locator("[data-lesson-form] [data-save-bar]")
+    # Put the field at the very bottom of the screen, under the save bar, then follow the
+    # link from the keyboard so that nothing else scrolls the page.
+    field.evaluate(
+        "el => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight + 4)"
+    )
+    assert field.evaluate("el => el.getBoundingClientRect().bottom") > bar.evaluate(
+        "el => el.getBoundingClientRect().top"
+    )
+    link.evaluate("el => el.focus({preventScroll: true})")
+    page.keyboard.press("Enter")
+    expect(field).to_be_focused()
+    field_bottom = field.evaluate("el => el.getBoundingClientRect().bottom")
+    bar_top = bar.evaluate("el => el.getBoundingClientRect().top")
+    assert field_bottom <= bar_top, (field_bottom, bar_top)
