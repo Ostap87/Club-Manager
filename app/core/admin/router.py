@@ -530,6 +530,7 @@ def audit_page(
             "password_reset",
             "session_revoked",
             "permission_preset",
+            "permission_reset",
             "approve",
             "reject",
             "propose",
