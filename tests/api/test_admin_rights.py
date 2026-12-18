@@ -436,6 +436,57 @@ def test_a_demoted_admin_loses_their_admin_rights(
     _refused(c.get("/api/v1/admin/modules"))
 
 
+def test_role_leaving_the_coach_tier_drops_the_powers_levels(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    coach = _staff(admin_client, db, "trainer", "coach")
+    assert admin_client.put(f"{RIGHTS}/people/{coach}", json={"enabled": True}).status_code == 204
+
+    def give() -> None:
+        r = admin_client.put(
+            RIGHTS, json={"user_id": coach, "right": "admin.modules", "level": "write"}
+        )
+        assert r.status_code == 200, r.text
+
+    def own() -> list[PermissionGrant]:
+        db.expire_all()
+        return list(
+            db.scalars(
+                select(PermissionGrant).where(
+                    PermissionGrant.user_id == coach, PermissionGrant.resource.like("admin.%")
+                )
+            )
+        )
+
+    give()
+    # Made an administrator: the powers' flag goes and its levels with it.
+    body = {"display_name": "Trainer", "role": "admin", "is_active": True}
+    assert admin_client.patch(f"/api/v1/admin/users/{coach}", json=body).status_code == 200
+    assert own() == []
+    assert db.scalar(
+        select(AuditLog).where(
+            AuditLog.entity_type == "permission_grant", AuditLog.action == "purge"
+        )
+    )
+    # A cabinet role, set from code: the same.
+    body = {"display_name": "Trainer", "role": "coach", "is_active": True}
+    assert admin_client.patch(f"/api/v1/admin/users/{coach}", json=body).status_code == 200
+    assert admin_client.put(f"{RIGHTS}/people/{coach}", json={"enabled": True}).status_code == 204
+    give()
+    membership = db.get(UserClub, (coach, seed.club.id))
+    assert membership is not None
+    membership.set_club_role("athlete")
+    db.commit()
+    assert own() == [] and not membership.admin_rights
+    # Back to coach and given the powers again: the defaults, not the old levels.
+    membership.set_club_role("coach")
+    db.commit()
+    assert admin_client.put(f"{RIGHTS}/people/{coach}", json={"enabled": True}).status_code == 204
+    person = {p["id"]: p for p in admin_client.get(RIGHTS).json()["people"]}[coach]
+    assert person["own"] == []
+    assert person["levels"]["admin.modules"] == "none"
+
+
 # ---- the map of the admin area -----------------------------------------------------------
 
 

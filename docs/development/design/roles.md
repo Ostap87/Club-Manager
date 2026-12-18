@@ -354,7 +354,9 @@ person's sessions, and clearing it removes their `admin.*` rows and cancels the 
 invitations they issued and nobody used yet (their athlete invitations stay). While they
 hold the flag, their staff invitations are honoured like an administrator's. Demoting an
 administrator to a non-administrator role removes their `admin.*` rows too, one audit
-entry each, so powers given later start from the defaults. Their coach levels are
+entry each, so powers given later start from the defaults; so does any change of a
+powered coach's role out of the coach tier (`app/core/models.py`,
+`_drop_lost_admin_levels`, next to `_reconcile_role` that clears the flag). Their coach levels are
 kept and apply again once the flag is cleared. For every other administrator they count
 as an administrator: only the super-administrator changes their role, activity,
 password, e-mail, sessions or deletes them.

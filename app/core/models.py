@@ -20,7 +20,7 @@ from sqlalchemy import (
     event,
     inspect,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, SoftDeleteMixin, TimestampMixin, utcnow
 
@@ -229,6 +229,29 @@ def _reconcile_role(_mapper: Any, _connection: Any, target: UserClub) -> None:
     if target.role != Role.COACH.value:
         # An administrator has the powers anyway; a cabinet account never gets them.
         target.admin_rights = False
+
+
+def _drop_lost_admin_levels(session: Session, _ctx: Any, _instances: Any) -> None:
+    """A coach-tier person with the administrator's powers whose role leaves the coach
+    tier loses the powers (``_reconcile_role``) and their own ``admin.*`` levels with
+    them, so powers given later start from the defaults. Runs before the audit hook
+    (``insert=True``), so each removed level is audited."""
+    from app.core.rbac.defaults import drop_admin_levels  # it imports this module
+
+    for target in list(session.dirty):
+        if not isinstance(target, UserClub) or not target.admin_rights:
+            continue
+        state = inspect(target)
+        if target.club_role and state.attrs.club_role.history.has_changes():
+            tier = ClubRole(target.club_role).tier.value
+        else:
+            tier = target.role
+        if tier != Role.COACH.value:
+            target.admin_rights = False
+            drop_admin_levels(session, target.club_id, target.user_id)
+
+
+event.listen(Session, "before_flush", _drop_lost_admin_levels, insert=True)
 
 
 class UserSession(Base):
