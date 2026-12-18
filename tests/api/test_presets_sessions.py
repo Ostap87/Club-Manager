@@ -15,7 +15,7 @@ from app.core.auth.service import describe_user_agent
 from app.core.models import AuditLog, UserSession
 from app.core.rbac.permissions import Level, Resource
 from app.core.rbac.presets import PRESETS, Preset, level_for
-from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, page_csrf, web_login
+from tests.conftest import COACH_PASSWORD, Seed, page_csrf, web_login
 
 CHROME_WINDOWS = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "

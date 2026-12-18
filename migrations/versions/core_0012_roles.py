@@ -16,7 +16,7 @@ The downgrade writes every inherited level back as the person's own level, so no
 loses or gains access either way.
 
 Revision ID: core_0012
-Revises: core_0010
+Revises: core_0011
 Create Date: 2026-12-17 12:00:00
 """
 
@@ -28,7 +28,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "core_0012"
-down_revision: str | Sequence[str] | None = "core_0010"
+down_revision: str | Sequence[str] | None = "core_0011"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

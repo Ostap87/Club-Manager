@@ -211,7 +211,7 @@ def test_parent_role_follows_the_links_and_sees_only_linked_children(
 
 def _insert(c: sqlite3.Connection, table: str, **values: Any) -> None:
     """A row with ``values``; other required columns get a filler of their type."""
-    for _cid, name, kind, notnull, default, pk in c.execute(f'PRAGMA table_info("{table}")'):
+    for _cid, name, kind, notnull, default, _pk in c.execute(f'PRAGMA table_info("{table}")'):
         if name in values or not notnull or default is not None:
             continue
         kind = kind.upper()
@@ -223,7 +223,8 @@ def _insert(c: sqlite3.Connection, table: str, **values: Any) -> None:
             values[name] = f"{table}-{name}-{len(values)}"
     cols = ", ".join(f'"{k}"' for k in values)
     marks = ", ".join("?" for _ in values)
-    c.execute(f'INSERT INTO "{table}" ({cols}) VALUES ({marks})', list(values.values()))
+    sql = f'INSERT INTO "{table}" ({cols}) VALUES ({marks})'  # noqa: S608 - test-only, fixed names
+    c.execute(sql, list(values.values()))
 
 
 def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
@@ -233,7 +234,7 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
     cfg.attributes["no_logging"] = True
     path = Path(str(cfg.get_main_option("sqlalchemy.url")).removeprefix("sqlite:///"))
     command.upgrade(cfg, "heads")
-    command.downgrade(cfg, "core@core_0010")
+    command.downgrade(cfg, "core@core_0011")
     with sqlite3.connect(path) as c:
         assert "club_role" not in {r[1] for r in c.execute('PRAGMA table_info("user_club")')}
         _insert(c, "club", id="C1", name="Club", slug="club")
@@ -341,7 +342,7 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
             raise AssertionError("the tier check is missing")
 
     # Down again: the inherited levels become own ones, so nobody gains or loses access.
-    command.downgrade(cfg, "core@core_0010")
+    command.downgrade(cfg, "core@core_0011")
     with sqlite3.connect(path) as c:
         after = {
             (u, r): lvl
