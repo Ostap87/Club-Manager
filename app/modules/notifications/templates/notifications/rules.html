@@ -8,16 +8,26 @@
 {% if can_write %}<a class="btn btn-primary" href="/notifications/rules/new">{{ icon("plus", "size-4") }}{{ _("notifications.rules.add") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
+{# The phone copy of a cell (hook=False) carries no test hook: the note is counted once. #}
+{% macro club_cell(r, hook=True) %}{% if r.member_club_id and clubs.get(r.member_club_id) %}{% set c = clubs[r.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% if club_notes.get(c.id) %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400"{% if hook %} data-club-note{% endif %}>{{ _("notifications.club." ~ club_notes[c.id]) }}</p>{% endif %}{% else %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.all_clubs") }}</span>{% endif %}{% endmacro %}
+{% macro recipients_cell(r, hook=True) %}
+          <div class="flex flex-wrap gap-1">
+            {% for d in r.destination_ids %}{% if dests.get(d) %}<span class="pill{% if club_notes.get(dests[d].member_club_id) %} opacity-60{% endif %}">{{ icon("send" if dests[d].kind == "telegram" else "mail", "size-3.5") }}{{ dests[d].name }}</span>{% endif %}{% endfor %}
+            {% for u in r.user_ids %}{% if users.get(u) %}<span class="pill">{{ icon("user", "size-3.5") }}{{ users[u].display_name }}</span>{% endif %}{% endfor %}
+            {% for e in r.emails %}<span class="pill">{{ icon("mail", "size-3.5") }}{{ e }}</span>{% endfor %}
+          </div>
+          {% for d in r.destination_ids %}{% if dests.get(d) and club_notes.get(dests[d].member_club_id) %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400"{% if hook %} data-club-note{% endif %}>{{ dests[d].name }}: {{ _("notifications.club." ~ club_notes[dests[d].member_club_id]) }}</p>{% endif %}{% endfor %}
+{% endmacro %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.hint") }}</p>
 {% if rules %}
 <div class="card overflow-hidden">
-  <div class="overflow-x-auto">
+  <div class="table-scroll">
     <table class="table">
       <thead><tr>
         <th>{{ _("notifications.field.name") }}</th>
         <th>{{ _("notifications.field.kind") }}</th>
-        <th>{{ _("notifications.field.member_club") }}</th>
-        <th>{{ _("notifications.rules.recipients") }}</th>
+        <th class="hidden sm:table-cell">{{ _("notifications.field.member_club") }}</th>
+        <th class="hidden sm:table-cell">{{ _("notifications.rules.recipients") }}</th>
         <th><span class="sr-only">{{ _("common.actions") }}</span></th>
       </tr></thead>
       <tbody>
@@ -32,6 +42,10 @@
             {% elif r.days_before %}{{ _("notifications.rules.days_before", n=r.days_before) }} · {{ r.send_time }}
             {% else %}{{ _("notifications.rules.on_day") }} · {{ r.send_time }}{% endif %}
           </p>
+          <div class="mt-2 space-y-2 text-sm sm:hidden" data-phone-fold>
+            <div>{{ club_cell(r, False) }}</div>
+            <div>{{ recipients_cell(r, False) }}</div>
+          </div>
         </td>
         <td>
           <span class="text-sm">{{ _("notifications.kind." ~ r.kind) }}</span>
@@ -41,21 +55,14 @@
             {% else %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
           </div>
         </td>
-        <td>{% if r.member_club_id and clubs.get(r.member_club_id) %}{% set c = clubs[r.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% if club_notes.get(c.id) %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-club-note>{{ _("notifications.club." ~ club_notes[c.id]) }}</p>{% endif %}{% else %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.rules.all_clubs") }}</span>{% endif %}</td>
-        <td class="text-sm">
-          <div class="flex flex-wrap gap-1">
-            {% for d in r.destination_ids %}{% if dests.get(d) %}<span class="pill{% if club_notes.get(dests[d].member_club_id) %} opacity-60{% endif %}">{{ icon("send" if dests[d].kind == "telegram" else "mail", "size-3.5") }}{{ dests[d].name }}</span>{% endif %}{% endfor %}
-            {% for u in r.user_ids %}{% if users.get(u) %}<span class="pill">{{ icon("user", "size-3.5") }}{{ users[u].display_name }}</span>{% endif %}{% endfor %}
-            {% for e in r.emails %}<span class="pill">{{ icon("mail", "size-3.5") }}{{ e }}</span>{% endfor %}
-          </div>
-          {% for d in r.destination_ids %}{% if dests.get(d) and club_notes.get(dests[d].member_club_id) %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-club-note>{{ dests[d].name }}: {{ _("notifications.club." ~ club_notes[dests[d].member_club_id]) }}</p>{% endif %}{% endfor %}
-        </td>
+        <td class="hidden sm:table-cell">{{ club_cell(r) }}</td>
+        <td class="hidden text-sm sm:table-cell">{{ recipients_cell(r) }}</td>
         <td class="whitespace-nowrap text-right">
           {% if deleted %}
           {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>{% endif %}
           {% else %}
-          {% if can_write %}<a class="btn-icon" href="/notifications/rules/{{ r.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>{% endif %}
-          {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/delete" class="inline" data-confirm="{{ _('notifications.rules.delete_confirm') }}">{{ csrf() }}<button class="btn-icon text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
+          {% if can_write %}<a class="btn-icon btn-icon-sm" href="/notifications/rules/{{ r.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil") }}</a>{% endif %}
+          {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/delete" class="inline" data-confirm="{{ _('notifications.rules.delete_confirm') }}">{{ csrf() }}<button class="btn-icon btn-icon-sm text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash") }}</button></form>{% endif %}
           {% endif %}
         </td>
       </tr>
@@ -65,6 +72,8 @@
   </div>
 </div>
 {% else %}
-<div class="card empty-state">{{ icon("bell") }}<p>{{ _("notifications.rules.empty") }}</p></div>
+<div class="card empty-state">{{ icon("bell") }}<p>{{ _("notifications.rules.empty") }}</p>
+  {% if can_write %}<a class="btn btn-primary mt-2" href="/notifications/rules/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("notifications.rules.add") }}</a>{% endif %}
+</div>
 {% endif %}
 {% endblock %}

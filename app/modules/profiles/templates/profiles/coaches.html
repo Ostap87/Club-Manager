@@ -44,7 +44,7 @@
 </div>
 {% else %}
 <div class="card empty-state">{{ icon("id-badge") }}<p>{{ _("profiles.coaches.empty") }}</p>
-  {% if actor.is_admin %}<a class="btn btn-primary btn-sm mt-3" href="/admin/coaches">{{ icon("plus", "size-4") }}{{ _("profiles.admin.add") }}</a>{% endif %}
+  {% if actor.is_admin %}<a class="btn btn-primary mt-2" href="/admin/coaches" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("profiles.admin.add") }}</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

@@ -97,5 +97,6 @@
   "helpers.area.venue": "Зал / майданчик",
   "helpers.area.it": "ІТ / техніка",
   "helpers.area.security": "Охорона",
-  "helpers.area.medical": "Медицина"
+  "helpers.area.medical": "Медицина",
+  "helpers.reset_filters": "Скинути фільтри"
 }

@@ -43,14 +43,14 @@
         {% if h.email %}<div><dt class="label">{{ _("helpers.field.email") }}</dt><dd><a class="inline-flex items-center gap-1.5 break-all hover:underline" href="mailto:{{ h.email }}">{{ icon("mail", "size-4") }}{{ h.email }}</a></dd></div>{% endif %}
       </dl>
       {% else %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_contacts") }}</p>
+      <div class="empty-state empty-state-inline">{{ icon("phone") }}<p>{{ _("helpers.no_contacts") }}</p></div>
       {% endif %}
       {% if h.place %}<p class="mt-4 flex items-start gap-1.5 text-sm">{{ icon("map-pin", "size-4 mt-0.5 shrink-0") }}<span class="min-w-0 break-words">{{ h.place }}</span></p>{% endif %}
     </section>
     <section class="card p-5" aria-labelledby="notes-h">
       <h2 id="notes-h" class="card-title mb-4">{{ icon("document", "size-5") }}{{ _("helpers.field.notes") }}</h2>
       {% if h.notes %}<p class="whitespace-pre-line text-sm">{{ h.notes }}</p>
-      {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_notes") }}</p>{% endif %}
+      {% else %}<div class="empty-state empty-state-inline">{{ icon("document") }}<p>{{ _("helpers.no_notes") }}</p></div>{% endif %}
     </section>
   </div>
   <aside class="space-y-6">
@@ -58,16 +58,16 @@
       <h2 id="areas-h" class="card-title mb-4">{{ icon("tag", "size-5") }}{{ _("helpers.field.areas") }}</h2>
       {% if h.areas %}
       <ul class="flex flex-wrap gap-1.5">{% for a in h.areas %}<li class="chip chip-slate">{{ _("helpers.area." ~ a) }}</li>{% endfor %}</ul>
-      {% else %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.no_areas") }}</p>{% endif %}
+      {% else %}<div class="empty-state empty-state-inline">{{ icon("tag") }}<p>{{ _("helpers.no_areas") }}</p></div>{% endif %}
     </section>
     <section class="card p-5" aria-labelledby="athlete-h">
       <h2 id="athlete-h" class="card-title mb-4">{{ icon("users", "size-5") }}{{ _("helpers.field.athlete") }}</h2>
       {% if athlete %}
       <a class="inline-flex items-center gap-2 font-medium hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>
       {% elif h.athlete_id %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.athlete.hidden") }}</p>
+      <div class="empty-state empty-state-inline">{{ icon("users") }}<p>{{ _("helpers.athlete.hidden") }}</p></div>
       {% else %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.athlete.none") }}</p>
+      <div class="empty-state empty-state-inline">{{ icon("users") }}<p>{{ _("helpers.athlete.none") }}</p></div>
       {% endif %}
     </section>
   </aside>

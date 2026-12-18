@@ -33,6 +33,7 @@ All notable changes to Sport Club Manager. The format follows
 - Tournaments, results, teams, reports and data exchange work on a phone: the key column stays visible and wide tables scroll inside their own frame; empty lists lead to the next step; filters can be reset everywhere; the weigh-in difference wraps instead of being cut off; each registration status names its athlete for screen readers.
 - The club can choose one of four interface styles, «Класичний», «Мінімал», «Діловий» and «Контрастний», each in a light and a dark theme, and staff can pick their own in «Мої налаштування»; the manual describes both.
 - Medical certificates, insurance and the belt grading list work on a phone: the key columns (name and status) stay, the rest moves under the name; an empty list leads to the next step («Додати спортсмена» when there are no athletes yet); the certificate date is the one visible link into it; invalid grading thresholds name their own error.
+- Messages, Telegram, notifications, helpers, the shop and coach profiles work on a phone: hidden columns fold under the first cell, wide tables scroll inside their own frame, and the main actions (for example revoking a helper's access) stay reachable; unread items carry the word «Нове» and a correctly inflected screen-reader count; empty lists lead to the next step for those who may take it.
 
 ### Developers
 

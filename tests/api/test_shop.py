@@ -459,3 +459,12 @@ def test_sold_out_while_the_page_was_open(admin_client: TestClient) -> None:
     )
     assert r.status_code == 200 and "зараз не можна замовити" in r.text
     assert _orders(admin_client) == []
+
+
+def test_empty_filters_lead_back(admin_client: TestClient) -> None:
+    item = _item(admin_client)
+    _order(admin_client, item["id"], customer="Гість", size="S")
+    page = admin_client.get("/shop/orders?status=issued").text
+    assert 'href="/shop/orders?status=all"' in page and "data-empty-reset" in page
+    cat = admin_client.get("/shop?category=belt").text
+    assert "data-empty-reset" in cat and "Усі товари" in cat

@@ -26,11 +26,11 @@
         </select>
       </div>
       <label class="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}>
+        <input class="checkbox" type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}>
         {{ _("helpers.show_archived") }}
       </label>
       <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-      {% if q or area or archived %}<a class="btn btn-ghost" href="/helpers">{{ _("common.reset") }}</a>{% endif %}
+      {% if helpers and (q or area or archived) %}<a class="btn btn-ghost" href="/helpers">{{ _("common.reset") }}</a>{% endif %}
     </form>
   </div>
   {% if helpers %}
@@ -45,7 +45,12 @@
   {% else %}
   <div class="card empty-state">{{ icon("user-plus") }}
     <p>{{ _("helpers.empty_archived" if archived else ("helpers.empty_filtered" if q or area else "helpers.empty")) }}</p>
-    {% if not archived %}<a class="btn btn-primary btn-sm mt-3" href="/helpers/new">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
+    {% if q or area or archived %}
+    <div class="mt-2 flex flex-wrap justify-center gap-2">
+      <a class="btn btn-secondary" href="/helpers" data-empty-reset>{{ icon("x", "size-4") }}{{ _("helpers.reset_filters") }}</a>
+      {% if not archived %}<a class="btn btn-primary" href="/helpers/new">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
+    </div>
+    {% else %}<a class="btn btn-primary mt-2" href="/helpers/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
   </div>
   {% endif %}
 </section>
@@ -67,12 +72,12 @@
       {% for h in s.helpers %}{{ helper_card(h, fmt_phone) }}{% endfor %}
     </div>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.shared.empty_list") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("user-plus") }}<p>{{ _("helpers.shared.empty_list") }}</p></div>
     {% endif %}
   </div>
   {% endfor %}
   {% else %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.shared.none") }}</p>
+  <div class="empty-state empty-state-inline">{{ icon("share") }}<p>{{ _("helpers.shared.none") }}</p></div>
   {% endif %}
 </section>
 {% endblock %}

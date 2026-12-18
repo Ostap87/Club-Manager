@@ -30,36 +30,42 @@
     </form>
     <p class="field-hint mt-3">{{ _("helpers.access.levels_hint") }}</p>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.access.no_candidates") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("users") }}<p>{{ _("helpers.access.no_candidates") }}</p></div>
     {% endif %}
   </section>
 
   <section class="card p-5" aria-labelledby="shares-h">
     <h2 id="shares-h" class="card-title mb-4">{{ icon("key", "size-5") }}{{ _("helpers.access.current") }}</h2>
     {% if shares %}
-    <div class="overflow-x-auto">
+    <div class="table-scroll">
       <table class="table">
         <thead><tr>
           <th scope="col">{{ _("helpers.access.user") }}</th>
           <th scope="col">{{ _("helpers.access.level") }}</th>
-          <th scope="col" class="text-right">{{ _("common.actions") }}</th>
+          <th scope="col" class="hidden text-right sm:table-cell">{{ _("common.actions") }}</th>
         </tr></thead>
         <tbody>
           {% for s in shares %}
           <tr>
             <td class="font-medium">{{ names.get(s.grantee_user_id, "—") }}</td>
             <td>
-              <form method="post" action="/helpers/access" class="flex items-center gap-2">
+              <form method="post" action="/helpers/access" class="flex flex-wrap items-center gap-2">
                 {{ csrf() }}
                 <input type="hidden" name="grantee_user_id" value="{{ s.grantee_user_id }}">
                 <label class="sr-only" for="lvl-{{ s.id }}">{{ _("helpers.access.level") }}</label>
-                <select class="input py-1" id="lvl-{{ s.id }}" name="level">
+                <select class="input input-sm w-auto" id="lvl-{{ s.id }}" name="level">
                   {% for l in levels %}<option value="{{ l }}"{% if l == s.level %} selected{% endif %}>{{ _("helpers.level." ~ l) }}</option>{% endfor %}
                 </select>
-                <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}<span class="sr-only">{{ _("common.save") }}</span></button>
+                <button class="btn btn-secondary btn-sm btn-icon" type="submit" title="{{ _('common.save') }}">{{ icon("save") }}<span class="sr-only">{{ _("common.save") }}</span></button>
               </form>
+              <div class="mt-2 sm:hidden" data-phone-fold>
+                <form method="post" action="/helpers/access/{{ s.id }}/revoke" data-confirm="{{ _('helpers.access.revoke_confirm') }}">
+                  {{ csrf() }}
+                  <button class="btn btn-ghost btn-sm text-rose-600 dark:text-rose-400" type="submit">{{ icon("x", "size-4") }}{{ _("helpers.access.revoke") }}</button>
+                </form>
+              </div>
             </td>
-            <td class="text-right">
+            <td class="hidden text-right sm:table-cell">
               <form method="post" action="/helpers/access/{{ s.id }}/revoke" data-confirm="{{ _('helpers.access.revoke_confirm') }}">
                 {{ csrf() }}
                 <button class="btn btn-ghost btn-sm text-rose-600 dark:text-rose-400" type="submit">{{ icon("x", "size-4") }}{{ _("helpers.access.revoke") }}</button>
@@ -71,7 +77,7 @@
       </table>
     </div>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.access.none") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("key") }}<p>{{ _("helpers.access.none") }}</p></div>
     {% endif %}
   </section>
 </div>

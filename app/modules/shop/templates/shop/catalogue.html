@@ -20,7 +20,7 @@
   <form method="get" action="/shop" class="ml-auto" x-data @change="$el.requestSubmit()">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="show" value="all"{% if show_all %} checked{% endif %}>{{ _("shop.show_inactive") }}</label>
-    <noscript><button class="btn btn-secondary btn-sm" type="submit">{{ _("common.filter") }}</button></noscript>
+    <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
   </form>
   {% endif %}
 </div>
@@ -51,8 +51,12 @@
 <div class="card empty-state">
   {{ icon("package") }}
   {% if category %}<p>{{ _("shop.empty_category") }}</p>
+  <div class="mt-2 flex flex-wrap justify-center gap-2">
+    <a class="btn btn-secondary" href="/shop{% if show_all %}?show=all{% endif %}" data-empty-reset>{{ _("shop.all_items") }}</a>
+    {% if can_manage %}<a class="btn btn-primary" href="/shop/items/new">{{ icon("plus", "size-4") }}{{ _("shop.item.new") }}</a>{% endif %}
+  </div>
   {% else %}<p class="font-medium">{{ _("shop.empty") }}</p>
-  {% if can_manage %}<p class="text-sm">{{ _("shop.empty_hint") }}</p><a href="/shop/items/new" class="btn btn-primary mt-3" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("shop.item.new") }}</a>{% endif %}{% endif %}
+  {% if can_manage %}<p class="text-sm">{{ _("shop.empty_hint") }}</p><a href="/shop/items/new" class="btn btn-primary mt-2" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("shop.item.new") }}</a>{% endif %}{% endif %}
 </div>
 {% endif %}
 {% endblock %}

@@ -7,29 +7,32 @@
 {% block content %}
 {% include "telegram_hub/_tabs.html" %}
 <div class="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-  <section class="card p-4 {% if current %}hidden lg:block{% endif %}" aria-labelledby="convs-h" data-tg-conversations>
+  <section class="card {% if current %}hidden lg:block{% endif %}" aria-labelledby="convs-h" data-tg-conversations>
     <h2 id="convs-h" class="card-title mb-3">{{ icon("inbox", "size-5") }}{{ _("telegram_hub.section.conversations") }}</h2>
     <form method="get" action="/telegram" class="mb-3 grid gap-2">
       <label class="sr-only" for="f-q">{{ _("telegram_hub.search") }}</label>
       <input class="input" id="f-q" type="search" name="q" value="{{ q }}" placeholder="{{ _('telegram_hub.search') }}">
       <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="unread" value="true"{% if unread %} checked{% endif %}>{{ _("telegram_hub.filter.unread") }}</label>
-      <button class="btn btn-secondary btn-sm" type="submit">{{ icon("search", "size-4") }}{{ _("telegram_hub.find") }}</button>
+      <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
     </form>
     {% if convs %}
     <ul class="space-y-1">
       {% for c in convs %}
-      <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5 {% if current and current.id == c.id %}bg-black/4 dark:bg-white/8{% endif %}" href="/telegram{{ qs(c=c.id, q=q, unread=unread) }}" data-conversation="{{ c.id }}">
+      <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5 {% if current and current.id == c.id %}bg-black/4 dark:bg-white/8{% endif %}" href="/telegram{{ qs(c=c.id, q=q, unread=unread) }}"{% if current and current.id == c.id %} aria-current="page"{% endif %} data-conversation="{{ c.id }}">
         <span class="min-w-0 flex-1">
           <span class="block truncate font-medium">{{ labels.get(c.id) or c.name }}</span>
           <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.last_text }}</span>
         </span>
         {% if not labels.get(c.id) %}<span class="badge badge-muted">{{ _("telegram_hub.unlinked") }}</span>{% endif %}
-        {% if c.unread %}<span class="badge badge-accent tabular-nums">{{ c.unread }}</span>{% endif %}
+        {% if c.unread %}<span class="badge badge-accent tabular-nums"><span aria-hidden="true">{{ c.unread }}</span><span class="sr-only">{{ ngettext("telegram_hub.unread_sr", c.unread) }}</span></span>{% endif %}
       </a></li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.conversations.empty") }}</p>
+    <div class="empty-state empty-state-inline" data-tg-empty>{{ icon("inbox") }}
+      {% if q or unread %}<p>{{ _("telegram_hub.conversations.none_found") }}</p><a class="btn btn-secondary mt-2" href="/telegram" data-empty-reset>{{ icon("x", "size-4") }}{{ _("telegram_hub.reset_filters") }}</a>
+      {% else %}<p>{{ _("telegram_hub.conversations.empty") }}</p>{% endif %}
+    </div>
     {% endif %}
   </section>
 
@@ -94,8 +97,7 @@
     {% endif %}
     {% else %}
     <h2 id="conv-h" class="sr-only">{{ _("telegram_hub.section.conversations") }}</h2>
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.pick_conversation") }}</p>
-    <p class="mt-3 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.conversations.how") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("message") }}<p class="font-medium">{{ _("telegram_hub.pick_conversation") }}</p><p class="max-w-prose text-sm">{{ _("telegram_hub.conversations.how") }}</p></div>
     {% endif %}
   </section>
 </div>

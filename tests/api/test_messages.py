@@ -68,6 +68,7 @@ def test_a_parent_writes_and_the_club_answers(
     # The staff sees the thread with one unread message, in the menu too.
     threads = admin_client.get("/api/v1/messages/threads").json()
     assert [(t["athlete_id"], t["unread"]) for t in threads] == [(child, 1)]
+    assert "1 непрочитане" in admin_client.get("/messages").text  # spoken in the right form
     home = admin_client.get("/").text
     assert _count(home, "/messages") == 1
     opened = admin_client.get(f"/messages/{child}")

@@ -25,7 +25,9 @@
   </ul>
   <p class="field-hint mt-3">{{ _("telegram_hub.team.consent_hint") }}</p>
   {% else %}
-  <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.team.no_group") }}</p>
+  <div class="empty-state empty-state-inline" data-tg-empty>{{ icon("users") }}<p class="max-w-prose">{{ _("telegram_hub.team.no_group") }}</p>
+    {% if hub_admin %}<a class="btn btn-secondary mt-2" href="/telegram/chats">{{ icon("send", "size-4") }}{{ _("telegram_hub.section.chats") }}</a>{% endif %}
+  </div>
   {% endif %}
 </section>
 {% endblock %}
