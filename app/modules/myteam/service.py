@@ -34,7 +34,7 @@ from app.core.models import (
 )
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.appoint import APPOINT, appointer, caps, own_grant, scope_of
-from app.core.rbac.defaults import club_levels, load_rights, role_level, valid_level
+from app.core.rbac.defaults import Rights, club_levels, load_rights, role_level, valid_level
 from app.core.rbac.permissions import Level, Resource
 from app.core.rbac.service import PermissionDenied, PermissionService
 
@@ -166,6 +166,11 @@ class AppointService:
     def waiting(self) -> list[Invitation]:
         return InvitationService(self.db, self.settings).waiting_appointed(self.actor)
 
+    def can_handle(self, inv: Invitation) -> bool:
+        """May the coach renew or revoke the invitation now (a head coach made a coach
+        is no longer the one to renew his coach invitations)?"""
+        return self.can_write and inv.invited_role in self.scope
+
     # ---- inviting -------------------------------------------------------------------
 
     def invite(self, role: str, display_name: str) -> tuple[Invitation, str]:
@@ -200,6 +205,7 @@ class AppointService:
         rights = load_rights(self.db, self.club_id, person.user.id)
         assert rights is not None
         limit = caps(self.db, self.club_id, self.user_id, person.role)
+        grants = self._grants(person.user.id)
         access = ModuleAccess(self.db, self.club_id)
         out: list[LevelRow] = []
         for spec in registry.all():
@@ -213,48 +219,99 @@ class AppointService:
                         res,
                         spec.label_key,
                         rights.level(res.key),
-                        limit.get(res.key, Level.NONE),
+                        self._ceiling(
+                            person,
+                            rights,
+                            res.key,
+                            grants.get(res.key),
+                            limit.get(res.key, Level.NONE),
+                        ),
                         rights.is_own(res.key),
                     )
                 )
         return out
 
+    def _grants(self, user_id: str) -> dict[str, PermissionGrant]:
+        return {
+            g.resource: g
+            for g in self.db.scalars(
+                select(PermissionGrant).where(
+                    PermissionGrant.club_id == self.club_id, PermissionGrant.user_id == user_id
+                )
+            )
+        }
+
+    def _admins_level(self, person: Appointee, grant: PermissionGrant | None) -> bool:
+        """Is the person's level an administrator's decision? Their own level set by
+        somebody else than this coach, or all levels when the administrator turned the
+        role's defaults off (a preset)."""
+        if not person.membership.inherit_defaults:
+            return True
+        return grant is not None and grant.updated_by != self.user_id
+
+    def _ceiling(
+        self,
+        person: Appointee,
+        rights: Rights,
+        key: str,
+        grant: PermissionGrant | None,
+        cap: Level,
+    ) -> Level:
+        """The widest level the coach may set: the cap, and never above an
+        administrator's decision (the coach lowers it, never undoes it)."""
+        if self._admins_level(person, grant):
+            current = rights.level(key)
+            return current if current.rank < cap.rank else cap
+        return cap
+
     def narrow(self, user_id: str, resource_key: str, level: str, *, commit: bool = True) -> Level:
         """Set an appointee's level for a resource, never wider than the cap (the role's
-        default, lowered to the coach's own level). Back to the role's default, the own
-        level goes away. A wider level is refused (403): only the administrator widens."""
+        default, lowered to the coach's own level) nor than a level the administrator set.
+        Back to the role's default, the coach's own row goes away; an administrator's row
+        is only ever lowered, and stays his (it remains the ceiling). A wider level is
+        refused (403): only the administrator widens."""
         self.require_write()
         person = self.appointee(user_id)
         _res, lvl = valid_level(resource_key, level)
         rights = load_rights(self.db, self.club_id, person.user.id)
         assert rights is not None
-        if lvl == rights.level(resource_key):
+        current = rights.level(resource_key)
+        if lvl == current:
             return lvl
         cap = caps(self.db, self.club_id, self.user_id, person.role).get(resource_key, Level.NONE)
-        if lvl.rank > cap.rank:
-            raise PermissionDenied(APPOINT, TOO_WIDE)
-        baseline = (
-            role_level(person.role, resource_key, club_levels(self.db, self.club_id, person.role))
-            if rights.inherit
-            else Level.NONE
-        )
         grant = own_grant(self.db, self.club_id, person.user.id, resource_key)
-        if lvl == baseline:
-            if grant is not None:
-                self.db.delete(grant)
-        elif grant is None:
-            self.db.add(
-                PermissionGrant(
-                    club_id=self.club_id,
-                    user_id=person.user.id,
-                    resource=resource_key,
-                    level=lvl.value,
-                    updated_by=self.user_id,
-                )
-            )
-        else:
+        admins = self._admins_level(person, grant)
+        ceiling = current if admins and current.rank < cap.rank else cap
+        if lvl.rank > ceiling.rank:
+            raise PermissionDenied(APPOINT, TOO_WIDE)
+        if admins:
+            # Lowered, never removed or re-owned: the administrator's ceiling stays.
+            # (Without a row the level is "none" here: nothing to lower.)
+            assert grant is not None
+            owner = grant.updated_by
             grant.level = lvl.value
-            grant.updated_by = self.user_id
+            self.db.flush()  # the audit hook writes the change under the coach's name
+            grant.updated_by = owner
+        else:
+            baseline = role_level(
+                person.role, resource_key, club_levels(self.db, self.club_id, person.role)
+            )
+            if lvl == baseline:
+                if grant is not None:
+                    self.db.delete(grant)
+            elif grant is None:
+                self.db.add(
+                    PermissionGrant(
+                        club_id=self.club_id,
+                        user_id=person.user.id,
+                        resource=resource_key,
+                        level=lvl.value,
+                        updated_by=self.user_id,
+                    )
+                )
+            else:
+                grant.level = lvl.value
+                grant.updated_by = self.user_id
         if commit:
             self.db.commit()
         return lvl
