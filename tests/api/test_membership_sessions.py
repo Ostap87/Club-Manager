@@ -333,7 +333,11 @@ def test_two_overlapping_memberships_and_one_by_time(admin_client: TestClient) -
     assert _numbers(admin_client, by_time["id"]) == (None, None, None, None)
     assert _get(admin_client, by_time["id"])["status"] == "active"
     # The current membership is the row of the list: the excess is seen there.
-    assert "Понад абонемент: 1 тренування" in _text(admin_client.get("/membership?tab=all").text)
+    page = admin_client.get("/membership?tab=all").text
+    assert "Понад абонемент: 1 тренування" in _text(page)
+    # ...on a phone and a tablet too, where the column folds under the name and the plan.
+    for copy in ("data-plan-phone", "data-ends-compact"):
+        assert re.search(copy + r">.*?data-over-compact>Понад абонемент: 1 тренування<", page, re.S)
 
     # A deleted membership takes no trainings: they go to the one that is left.
     assert admin_client.delete(f"{API}/{early}").status_code == 204
