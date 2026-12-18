@@ -55,7 +55,7 @@
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
           <p class="truncate font-semibold">{{ t.name }}</p>
-          <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ [period(t), t.destination]|select|join(" · ") }}</p>
+          <p class="truncate text-sm text-muted">{{ [period(t), t.destination]|select|join(" · ") }}</p>
         </div>
         {{ status_badge(t.status) }}
       </div>
@@ -66,7 +66,7 @@
         {% if t.member_club %}<span class="chip chip-{{ t.member_club.color }}">{{ t.member_club.short_name or t.member_club.name }}</span>{% endif %}
       </div>
       {% if c.next_leg %}
-      <p class="mt-auto flex items-center gap-1.5 text-xs text-ink-500 dark:text-ink-400">{{ icon("bus", "size-3.5") }}{{ _("teams.next_leg") }}: {{ c.next_leg.title }} · {{ c.next_leg.starts_at.strftime("%d.%m %H:%M") }}</p>
+      <p class="mt-auto flex items-center gap-1.5 text-xs text-muted">{{ icon("bus", "size-3.5") }}{{ _("teams.next_leg") }}: {{ c.next_leg.title }} · {{ c.next_leg.starts_at.strftime("%d.%m %H:%M") }}</p>
       {% endif %}
     </a>
   </li>

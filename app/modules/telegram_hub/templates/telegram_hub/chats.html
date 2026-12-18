@@ -23,7 +23,7 @@
       <tbody>
         {% for c in chats %}
         <tr data-chat="{{ c.id }}">
-          <td><a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/telegram/chats/{{ c.id }}">{{ c.title or c.chat_id }}</a>{% if open_requests.get(c.id) %} <span class="badge badge-warning" data-open-requests>{{ _("telegram_hub.requests.count", count=open_requests[c.id]) }}</span>{% endif %}{% if c.username %}<span class="block text-xs text-ink-500 dark:text-ink-400">@{{ c.username }}</span>{% endif %}
+          <td><a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/telegram/chats/{{ c.id }}">{{ c.title or c.chat_id }}</a>{% if open_requests.get(c.id) %} <span class="badge badge-warning" data-open-requests>{{ _("telegram_hub.requests.count", count=open_requests[c.id]) }}</span>{% endif %}{% if c.username %}<span class="block text-xs text-muted">@{{ c.username }}</span>{% endif %}
             <span class="block text-xs text-ink-500 sm:hidden dark:text-ink-400" data-phone-fold>{{ _("telegram_hub.kind." ~ c.kind) }}{% if c.checked_at %} · {{ _("telegram_hub.chat.can_post") }}: {{ _("common.yes") if c.can_post else _("common.no") }}{% endif %}</span>
             {% if c.last_error %}<span class="block text-xs text-rose-600 sm:hidden dark:text-rose-400">{{ error_text(c.last_error) }}</span>{% endif %}</td>
           <td class="hidden sm:table-cell">{{ _("telegram_hub.kind." ~ c.kind) }}</td>
@@ -43,7 +43,7 @@
 {% if hub_admin %}
 <section class="card max-w-3xl p-5" aria-labelledby="add-h">
   <h2 id="add-h" class="card-title mb-2">{{ icon("plus", "size-5") }}{{ _("telegram_hub.chats.add") }}</h2>
-  <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chats.add_intro") }}</p>
+  <p class="mb-4 text-sm text-muted">{{ _("telegram_hub.chats.add_intro") }}</p>
   <form method="post" action="/telegram/chats" class="grid gap-3 sm:grid-cols-2">
     {{ csrf() }}
     <div>

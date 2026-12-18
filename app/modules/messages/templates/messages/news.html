@@ -17,7 +17,7 @@
       <div class="flex flex-wrap items-start gap-3">
         <div class="min-w-0 flex-1">
           <h2 class="font-semibold">{{ r.news.title }}</h2>
-          <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400"><span class="badge badge-accent">{{ r.audience }}</span> {{ r.news.author_name }} · <span class="tabular-nums">{{ fmt_dt(r.news.created_at) }}</span>{% if not r.news.is_active %} · {{ _("messages.news.closed") }}{% endif %}</p>
+          <p class="mt-0.5 text-xs text-muted"><span class="badge badge-accent">{{ r.audience }}</span> {{ r.news.author_name }} · <span class="tabular-nums">{{ fmt_dt(r.news.created_at) }}</span>{% if not r.news.is_active %} · {{ _("messages.news.closed") }}{% endif %}</p>
         </div>
         {% if can_write and r.news.is_active and (actor.is_admin or r.news.audience != "all") %}
         <form method="post" action="/messages/announcements/{{ r.news.id }}/close" data-confirm="{{ _('messages.news.close_confirm') }}">
@@ -74,7 +74,7 @@
         {{ field_error(errors, "body") }}
       </div>
       <div><button class="btn btn-primary" type="submit">{{ icon("megaphone", "size-4") }}{{ _("messages.news.publish") }}</button></div>
-      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("messages.news.note") }}</p>
+      <p class="text-xs text-muted">{{ _("messages.news.note") }}</p>
     </form>
     {% else %}
     <div class="empty-state empty-state-inline" data-no-audience>{{ icon("users") }}<p>{{ _("messages.news.no_audience") }}</p></div>

@@ -10,16 +10,16 @@
       <span class="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-500/10 text-accent-600 dark:text-accent-300">{{ icon("cake" if e.kind == "birthday" else "trophy", "size-4") }}</span>
       <span class="min-w-0 flex-1">
         <span class="block truncate text-sm font-medium">{{ e.title }}</span>
-        <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("notifications.widget.birthday", age=e.age) if e.kind == "birthday" else _("notifications.widget.tournament") }} · {{ fmt_date(e.on) }}</span>
+        <span class="block truncate text-xs tabular-nums text-muted">{{ _("notifications.widget.birthday", age=e.age) if e.kind == "birthday" else _("notifications.widget.tournament") }} · {{ fmt_date(e.on) }}</span>
       </span>
       <span class="badge {{ 'badge-accent' if e.days == 0 else 'badge-muted' }} whitespace-nowrap">{% if e.days == 0 %}{{ _("notifications.widget.today") }}{% elif e.days == 1 %}{{ _("notifications.widget.tomorrow") }}{% else %}{{ ngettext("notifications.widget.in_days", e.days) }}{% endif %}</span>
     </a>
   </li>
   {% endfor %}
 </ul>
-{% if ctx.more %}<p class="mt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("notifications.widget.more", n=ctx.more) }}</p>{% endif %}
+{% if ctx.more %}<p class="mt-2 text-xs text-muted">{{ _("notifications.widget.more", n=ctx.more) }}</p>{% endif %}
 {% else %}
-<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.widget.empty") }}</p>
+<p class="text-sm text-muted">{{ _("notifications.widget.empty") }}</p>
 {% endif %}
 {% if ctx.failed %}
 <div class="mt-3 flex flex-wrap gap-2">

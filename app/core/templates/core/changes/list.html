@@ -11,7 +11,7 @@
     <a href="{{ base }}?status={{ s }}" class="segmented-item shrink-0 whitespace-nowrap{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
     {% endfor %}
   </div>
-  <span class="ml-auto text-sm text-ink-500 dark:text-ink-400">{{ ngettext("changes.count", total) }}</span>
+  <span class="ml-auto text-sm text-muted">{{ ngettext("changes.count", total) }}</span>
 </div>
 
 <div class="grid gap-3">
@@ -20,11 +20,11 @@
     <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">{{ icon("inbox", "size-5") }}</span>
     <div class="min-w-0 flex-1">
       <p class="truncate font-medium">{{ v.title }}</p>
-      <p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ ngettext("changes.fields", v.rows|length) }}</p>
+      <p class="truncate text-xs text-muted">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ ngettext("changes.fields", v.rows|length) }}</p>
     </div>
     {% if v.cr.status == "pending" and v.has_conflict %}<span class="badge badge-warning">{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
     <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>
-    <div class="w-44 text-right text-xs text-ink-500 dark:text-ink-400">
+    <div class="w-44 text-right text-xs text-muted">
       <p>{{ v.cr.requested_by_name or "" }}</p>
       <p class="tabular-nums">{{ fmt_dt(v.cr.requested_at) }}</p>
     </div>

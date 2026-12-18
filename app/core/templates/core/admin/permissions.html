@@ -11,19 +11,19 @@
     <span class="level-dot level-{{ lvl }}" aria-hidden="true"></span>
     <div>
       <p class="font-medium">{{ _("level." ~ lvl) }}</p>
-      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("level." ~ lvl ~ ".hint") }}</p>
+      <p class="text-xs text-muted">{{ _("level." ~ lvl ~ ".hint") }}</p>
     </div>
   </div>
   {% endfor %}
 </div>
-<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.never_delete") }}</p>
+<p class="mb-4 text-sm text-muted">{{ _("admin.permissions.never_delete") }}</p>
 
-<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.roles_hint") }}</p>
+<p class="mb-4 text-sm text-muted">{{ _("admin.permissions.roles_hint") }}</p>
 
 {% if not rows %}
 <div class="card empty-state">{{ _("admin.permissions.no_resources") }}</div>
 {% else %}
-{% if not coaches %}<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.no_coaches") }}</p>{% endif %}
+{% if not coaches %}<p class="mb-4 text-sm text-muted">{{ _("admin.permissions.no_coaches") }}</p>{% endif %}
 <div class="card overflow-x-auto">
   <table class="table matrix">
     <thead>
@@ -40,7 +40,7 @@
         {% set rc = rights[c.id] %}
         <th scope="col" class="text-center" data-person="{{ c.id }}">
           {{ c.display_name }}
-          <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</span>
+          <span class="block text-xs font-normal text-muted">{{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</span>
           {% if rc.own or not rc.inherit %}
           <form method="post" action="/admin/permissions/reset" class="inline"
                 data-confirm="{{ _('admin.permissions.reset_confirm') }}" data-confirm-title="{{ _('admin.permissions.reset') }}" data-confirm-label="{{ _('admin.permissions.reset') }}">

@@ -9,12 +9,12 @@
 {% set plate = brand.plate if has_logo else "light" %}
 <section class="card scroll-mt-20" id="logo" aria-labelledby="logo-h" data-logo-card x-data="{ plate: '{{ plate }}', preview: '', busy: false }">
   <h2 id="logo-h" class="card-title">{{ _("branding.logo.title") }}</h2>
-  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("branding.logo.lead") }}</p>
+  <p class="mt-1 text-sm text-muted">{{ _("branding.logo.lead") }}</p>
 
   <div class="mt-4 grid gap-3 sm:grid-cols-2">
     {% for theme in ("light", "dark") %}
     <div class="min-w-0">
-      <p class="mb-1.5 text-xs font-medium text-ink-500 dark:text-ink-400">{{ _("branding.logo.preview." ~ theme) }}</p>
+      <p class="mb-1.5 text-xs font-medium text-muted">{{ _("branding.logo.preview." ~ theme) }}</p>
       <div class="logo-preview logo-preview-{{ theme }}" data-plate="{{ plate }}" :data-plate="plate" data-logo-preview="{{ theme }}">
         <span class="contents" x-show="!preview">{{ club_mark("md") }}</span>
         <span class="club-mark club-mark-logo size-10 rounded-2xl" x-show="preview" x-cloak aria-hidden="true"><img :src="preview" alt=""></span>

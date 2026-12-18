@@ -33,13 +33,14 @@
 {% endmacro %}
 {% block body %}
 {% set club_name = club.name if club else _("app.name") %}
-<div class="min-h-full" x-data="{ navOpen: false }" @keydown.escape.window="navOpen = false">
+<div class="min-h-full" x-data="sideNav" @keydown.escape.window="closeNav()">
   {# The top bar, at every width. While a temporary password must be changed it holds only
      the user menu (with the theme and signing out). #}
-  <header class="topbar" data-topbar-row data-no-print>
+  <header class="topbar" data-topbar-row data-no-print :inert="navOpen">
     <div class="topbar-inner">
       {# A phone has the menu button in the bar at the bottom. #}
-      <button type="button" class="btn-icon lg:hidden{% if bottom_nav %} max-md:hidden{% endif %}" @click="navOpen = true" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
+      <button type="button" class="btn-icon lg:hidden{% if bottom_nav %} max-md:hidden{% endif %}" @click="openNav($event)" aria-controls="sidebar" aria-haspopup="dialog" :aria-expanded="navOpen.toString()" aria-label="{{ _('nav.open_menu') }}" data-guide="menu">{{ icon("menu") }}</button>
+      <noscript class="nav-nojs"><a href="#sidebar" class="btn-icon lg:hidden{% if bottom_nav %} max-md:hidden{% endif %}" aria-label="{{ _('nav.open_menu') }}">{{ icon("menu") }}</a></noscript>
       <a href="/" class="topbar-brand lg:hidden" data-home-link title="{{ club_name }}">
         {{ club_mark("sm") }}<span class="topbar-name">{{ club_name }}</span>
       </a>
@@ -59,14 +60,15 @@
   </header>
 
   {# Sidebar #}
-  <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" x-show="navOpen" x-transition.opacity @click="navOpen = false" x-cloak></div>
-  <aside class="sidebar" :class="navOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'">
+  <div class="fixed inset-0 z-30 bg-black/40 lg:hidden" x-show="navOpen" x-transition.opacity @click="closeNav()" x-cloak></div>
+  <aside class="sidebar" id="sidebar" x-ref="nav" :class="navOpen && 'sidebar-open'" :inert="navHidden" :role="navOpen ? 'dialog' : null" :aria-modal="navOpen ? 'true' : null" data-label="{{ _('nav.main') }}">
     <div class="flex shrink-0 items-center gap-3 px-5 pb-6 pt-5">
       <a href="/" class="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" data-home-link title="{{ _('nav.home_link') }}">
         {{ club_mark("md") }}
         <span class="line-clamp-2 min-w-0 break-words text-sm font-semibold leading-tight" title="{{ club_name }}">{{ club_name }}</span>
       </a>
-      <button type="button" class="btn-icon ml-auto lg:hidden" @click="navOpen = false" aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
+      <button type="button" class="btn-icon ml-auto lg:hidden" @click="closeNav()" data-nav-close aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
+      <noscript class="nav-nojs"><a href="#" class="btn-icon ml-auto lg:hidden" aria-label="{{ _('common.close') }}">{{ icon("x") }}</a></noscript>
     </div>
 
     <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}" data-guide="menu">
@@ -87,7 +89,7 @@
     </nav>
   </aside>
 
-  <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]">
+  <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]" :inert="navOpen">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {# The page header. In «Діловий» a coloured band lies behind it (static/src/styles.css,
          ui-styles-spec.md §5): a page sets ``band = false`` to go without it, and the settings
@@ -111,28 +113,29 @@
 
   {# Phone: the first entries of the menu under the thumb; the rest is behind "menu". #}
   {% if bottom_nav %}
-  <nav class="bottom-nav" aria-label="{{ _('nav.bottom') }}" data-bottom-nav data-no-print>
+  <nav class="bottom-nav" aria-label="{{ _('nav.bottom') }}" data-bottom-nav data-no-print :inert="navOpen">
     {% for item in bottom_nav %}
     <a href="{{ item.href }}" class="bottom-nav-item{% if item.active %} bottom-nav-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
       <span class="relative">{{ icon(item.icon) }}{% if item.count %}<span class="bottom-nav-count" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}</span>
       <span class="bottom-nav-label">{{ item.full or item.label }}</span>{% if item.count %}<span class="sr-only">({{ item.count }})</span>{% endif %}
     </a>
     {% endfor %}
-    <button class="bottom-nav-item" @click="navOpen = true" aria-haspopup="true" :aria-expanded="navOpen.toString()" data-bottom-menu data-guide="menu">
+    <button class="bottom-nav-item" @click="openNav($event)" aria-controls="sidebar" aria-haspopup="dialog" :aria-expanded="navOpen.toString()" data-bottom-menu data-guide="menu">
       <span class="relative">{{ icon("menu") }}</span>
       <span class="bottom-nav-label">{{ _("nav.menu") }}</span>
     </button>
+    <noscript class="nav-nojs"><a href="#sidebar" class="bottom-nav-item"><span class="relative">{{ icon("menu") }}</span><span class="bottom-nav-label">{{ _("nav.menu") }}</span></a></noscript>
   </nav>
   {% endif %}
 
   {# The offer to put the application on the home screen (static/js/pwa.js opens it). #}
-  <div class="install-card" data-install hidden data-no-print role="region" aria-label="{{ _('pwa.install.title') }}">
+  <div class="install-card" data-install hidden data-no-print role="region" aria-label="{{ _('pwa.install.title') }}" :inert="navOpen">
     {{ app_mark("md") }}
     <div class="min-w-0 flex-1">
       <p class="text-sm font-semibold">{{ _("pwa.install.title") }}</p>
-      <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="prompt">{{ _("pwa.install.prompt") }}</p>
-      <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="ios" hidden>{{ _("pwa.install.ios") }}</p>
-      <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400" data-install-text="android" hidden>{{ _("pwa.install.android") }}</p>
+      <p class="mt-0.5 text-xs text-muted" data-install-text="prompt">{{ _("pwa.install.prompt") }}</p>
+      <p class="mt-0.5 text-xs text-muted" data-install-text="ios" hidden>{{ _("pwa.install.ios") }}</p>
+      <p class="mt-0.5 text-xs text-muted" data-install-text="android" hidden>{{ _("pwa.install.android") }}</p>
       <button class="btn btn-primary btn-sm mt-2" data-install-go hidden>{{ _("pwa.install.button") }}</button>
     </div>
     <button class="btn-icon -mr-1 -mt-1 shrink-0" data-install-close aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>

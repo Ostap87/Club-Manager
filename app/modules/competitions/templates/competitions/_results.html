@@ -25,7 +25,7 @@
   <li>
     <details class="group">
       <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
-        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.event_date.isoformat() }}">{{ fmt_date(r.event_date) }}</time>
+        <time class="w-24 shrink-0 text-xs tabular-nums text-muted" datetime="{{ r.event_date.isoformat() }}">{{ fmt_date(r.event_date) }}</time>
         {{ medal(r.place) }}
         <span class="min-w-0 flex-1 truncate text-sm">
           <span class="font-medium">{% if r.tournament_id and ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</span>
@@ -37,7 +37,7 @@
         {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
       </summary>
       {% if r.location or r.age_category or r.rank or r.notes %}
-      <p class="mb-2 text-sm text-ink-500 dark:text-ink-400">
+      <p class="mb-2 text-sm text-muted">
         {{ [r.location, r.age_category, r.rank.name if r.rank else none, r.notes]|select|join(" · ") }}
       </p>
       {% endif %}

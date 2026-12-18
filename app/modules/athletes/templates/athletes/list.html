@@ -7,7 +7,7 @@
 {% block title %}{% if f.deleted %}{{ _("athletes.recycle_bin") }}{% else %}{{ _("nav.athletes.list") }}{% endif %}{% endblock %}
 {% block head %}<script src="{{ static('js/athletes-list.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.list.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-muted">{{ _("athletes.list.subtitle") }}</p>{% endblock %}
 {% block actions %}
 {% if not no_clubs %}
 {% if actor.is_admin %}

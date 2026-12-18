@@ -50,10 +50,10 @@
 <div class="flex flex-wrap items-center gap-3 rounded-2xl bg-tint/50 p-4 ring-1 ring-tint">
   <span class="grid size-10 place-items-center rounded-xl {% if ctx.status in ('valid', 'upcoming') %}chip-emerald{% elif ctx.status == 'expiring' %}chip-amber{% elif ctx.status == 'expired' %}chip-rose{% else %}chip-muted{% endif %} ring-1">{{ icon("shield", "size-5") }}</span>
   <div class="min-w-0 flex-1">
-    <p class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("insurance.current") }}</p>
+    <p class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("insurance.current") }}</p>
     {% if ctx.current %}
     <p class="truncate font-semibold">{{ ctx.current.provider }}{% if ctx.current.policy_number %} · № {{ ctx.current.policy_number }}{% endif %}</p>
-    <p class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ period(ctx.current) }}</p>
+    <p class="text-sm tabular-nums text-muted">{{ period(ctx.current) }}</p>
     {% else %}
     <p class="font-semibold">{{ _("insurance.status.none") }}</p>
     {% endif %}
@@ -71,7 +71,7 @@
       <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
         <span class="min-w-0 flex-1">
           <span class="block truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
-          <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% endif %}</span>
+          <span class="block truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% endif %}</span>
         </span>
         {% if p.scan_key %}<a href="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="{{ _('insurance.scan_open') }}" aria-label="{{ _('insurance.scan_open') }}">{{ icon("document", "size-4") }}</a>{% endif %}
         {{ status_badge(ctx.statuses[p.id]) }}
@@ -107,7 +107,7 @@
   {% endfor %}
 </ul>
 {% else %}
-<p class="mt-4 text-sm text-ink-500 dark:text-ink-400">{{ _("insurance.empty") }}</p>
+<p class="mt-4 text-sm text-muted">{{ _("insurance.empty") }}</p>
 {% endif %}
 
 {% if ctx.decision != "deny" and not a.deleted_at %}

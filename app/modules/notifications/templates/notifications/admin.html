@@ -38,7 +38,7 @@
               {% if d.member_club_id and clubs.get(d.member_club_id) %}{% set c = clubs[d.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endif %}
               {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% elif not d.is_active %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
             </div>
-            {% if club_notes.get(d.member_club_id) %}<p class="mt-1 text-xs font-normal text-ink-500 dark:text-ink-400" data-club-note>{{ _("notifications.club." ~ club_notes[d.member_club_id]) }}</p>{% endif %}
+            {% if club_notes.get(d.member_club_id) %}<p class="mt-1 text-xs font-normal text-muted" data-club-note>{{ _("notifications.club." ~ club_notes[d.member_club_id]) }}</p>{% endif %}
           </td>
           <td class="font-mono text-xs">{{ d.address }}</td>
           <td class="whitespace-nowrap text-right">
@@ -125,15 +125,15 @@
       {% for d in deliveries %}
       <tr>
         <td class="whitespace-nowrap text-xs tabular-nums">{{ fmt_dt(d.created_at) }}</td>
-        <td class="text-sm"><p>{{ _("notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-ink-500 dark:text-ink-400" title="{{ d.title }}">{{ d.title }}</p></td>
+        <td class="text-sm"><p>{{ _("notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-muted" title="{{ d.title }}">{{ d.title }}</p></td>
         <td class="text-sm"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="max-w-[14rem] truncate font-mono text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span></span></td>
         <td class="whitespace-nowrap">
           <span class="badge {{ {'sent': 'badge-success', 'failed': 'badge-danger', 'queued': 'badge-warning', 'sending': 'badge-accent'}.get(d.status, 'badge-muted') }}">{{ _("notifications.status." ~ d.status) }}</span>
-          <p class="mt-1 text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ _("notifications.field.attempts") }}: {{ d.attempts }}{% if d.sent_at %} · {{ fmt_dt(d.sent_at) }}{% endif %}</p>
+          <p class="mt-1 text-xs tabular-nums text-muted">{{ _("notifications.field.attempts") }}: {{ d.attempts }}{% if d.sent_at %} · {{ fmt_dt(d.sent_at) }}{% endif %}</p>
         </td>
         <td class="max-w-xs text-xs text-red-700 dark:text-red-300">
           {{ d.last_error or "" }}
-          {% if d.status == "failed" %}<p class="mt-1 text-ink-500 dark:text-ink-400">{{ _("notifications.admin.next_attempt", time=fmt_dt(d.next_attempt_at)) if d.next_attempt_at else _("notifications.admin.gave_up") }}</p>{% endif %}
+          {% if d.status == "failed" %}<p class="mt-1 text-muted">{{ _("notifications.admin.next_attempt", time=fmt_dt(d.next_attempt_at)) if d.next_attempt_at else _("notifications.admin.gave_up") }}</p>{% endif %}
         </td>
         <td class="text-right">
           {% if d.status == "failed" %}

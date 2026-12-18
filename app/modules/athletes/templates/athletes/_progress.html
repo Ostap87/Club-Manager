@@ -28,7 +28,7 @@
     <div class="stat"><dt class="stat-label">{{ _("athletes.progress.weight_range") }}</dt><dd class="stat-value whitespace-nowrap text-2xl">{{ _("athletes.progress.weight_range_value", low=w.lowest|num, high=w.highest|num) }}</dd></div>
   </dl>
   <div class="mt-4 min-w-0">{{ weight_chart(w.chart, scope ~ "-wfill") }}</div>
-  <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("athletes.progress.weighins", w.count) }}</p>
+  <p class="mt-1 text-xs text-muted">{{ ngettext("athletes.progress.weighins", w.count) }}</p>
   {% else %}
   <div class="empty-state py-6">{{ icon("scale") }}<p>{{ _("athletes.weight.empty") }}</p></div>
   {% endif %}
@@ -54,9 +54,9 @@
         <span class="dot dot-{{ e.color }} size-2.5"></span>
       </span>
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ e.on.isoformat() }}">{{ fmt_date(e.on) }}</time>
+        <time class="w-24 shrink-0 text-xs tabular-nums text-muted" datetime="{{ e.on.isoformat() }}">{{ fmt_date(e.on) }}</time>
         <span class="text-sm font-medium">{% if e.href %}<a class="hover:underline" href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}</span>
-        {% if e.subtitle %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ e.subtitle }}</span>{% endif %}
+        {% if e.subtitle %}<span class="text-sm text-muted">{{ e.subtitle }}</span>{% endif %}
       </div>
     </li>
     {% endfor %}

@@ -4,7 +4,7 @@
 {% block title %}{{ _("athletes.csv.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="{{ '/athletes/' ~ single.id if single else '/athletes' }}">{{ icon("chevron-left", "size-4") }}{{ single.short_name if single else _("nav.athletes") }}</a>{% endblock %}
 {% block heading %}{{ _("athletes.csv.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.csv.subtitle_one") if single else _("athletes.csv.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-muted">{{ _("athletes.csv.subtitle_one") if single else _("athletes.csv.subtitle") }}</p>{% endblock %}
 {% block content %}
 {% if errors.get("form") %}<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _(errors.form) }}</p></div>{% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -25,7 +25,7 @@
     <form method="post" action="/athletes/csv/clear" class="mt-4" data-confirm="{{ _('athletes.csv.clear_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("trash", "size-4") }}{{ _("athletes.csv.clear") }}</button></form>
     {% endif %}
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400" data-csv-empty>{{ _("athletes.csv.empty") }}</p>
+    <p class="text-sm text-muted" data-csv-empty>{{ _("athletes.csv.empty") }}</p>
     {% endif %}
     {% if single %}
     <p class="field-hint mt-4">{{ _("athletes.csv.one_hint") }}</p>
@@ -34,7 +34,7 @@
 
   <section class="card p-5" aria-labelledby="cols-h">
     <h2 id="cols-h" class="card-title mb-1">{{ icon("columns", "size-5") }}{{ _("athletes.csv.columns") }}</h2>
-    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.csv.columns_hint") }}</p>
+    <p class="mb-4 text-sm text-muted">{{ _("athletes.csv.columns_hint") }}</p>
     <form method="post" action="/athletes/csv" data-csv-form data-allow-resubmit>
       {{ csrf() }}
       {% if single %}<input type="hidden" name="a" value="{{ single.id }}">{% endif %}

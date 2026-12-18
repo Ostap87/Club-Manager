@@ -124,7 +124,7 @@
 <details class="card mt-6 p-5" id="rules" data-grading-rules{% if errors %} open{% endif %}>
   <summary class="cursor-pointer list-none">
     <span class="card-title">{{ icon("settings", "size-5") }}{{ _("regalia.grading.rules") }}</span>
-    <span class="mt-1 block text-sm text-ink-500 dark:text-ink-400">{{ _("regalia.grading.rules_summary", sm=duration(rules.stripe.months), st=rules.stripe.trainings, bm=duration(rules.belt.months), bt=rules.belt.trainings) }}</span>
+    <span class="mt-1 block text-sm text-muted">{{ _("regalia.grading.rules_summary", sm=duration(rules.stripe.months), st=rules.stripe.trainings, bm=duration(rules.belt.months), bt=rules.belt.trainings) }}</span>
   </summary>
   <p class="field-hint">{{ _("regalia.grading.rules_hint") }}{% if not data.with_trainings %} {{ _("regalia.grading.no_trainings") }}{% endif %}</p>
   {% if can_edit %}
@@ -189,7 +189,7 @@
   {% elif rules.by_rank %}
   <ul class="mt-3 grid gap-1 text-sm sm:grid-cols-2" data-grading-own>
     {% for scale, ranks in belts.items() %}{% for k in ranks if k.id in rules.by_rank %}
-    <li class="flex items-center gap-2">{{ belt(k.color) }}<span>{{ k.label }}:</span><span class="tabular-nums text-ink-500 dark:text-ink-400">{{ _("regalia.grading.rule.own", m=duration(rules.by_rank[k.id].months), t=rules.by_rank[k.id].trainings) }}</span></li>
+    <li class="flex items-center gap-2">{{ belt(k.color) }}<span>{{ k.label }}:</span><span class="tabular-nums text-muted">{{ _("regalia.grading.rule.own", m=duration(rules.by_rank[k.id].months), t=rules.by_rank[k.id].trainings) }}</span></li>
     {% endfor %}{% endfor %}
   </ul>
   {% endif %}

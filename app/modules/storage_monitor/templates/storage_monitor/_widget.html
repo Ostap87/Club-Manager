@@ -5,7 +5,7 @@
   <a href="/admin/storage" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
 </div>
 {% if s.level == "unknown" %}
-<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.unknown") }}</p>
+<p class="text-sm text-muted">{{ _("storage_monitor.unknown") }}</p>
 {% else %}
 <p class="text-sm"><span class="text-xl font-semibold tabular-nums">{{ ctx.size(s.free, _) }}</span> {{ _("storage_monitor.widget.free_of", total=ctx.size(s.total, _)) }}</p>
 <div class="mt-2 h-2 overflow-hidden rounded-full bg-line-soft" role="img" aria-label="{{ _('storage_monitor.used_percent', percent=s.used_percent) }}">

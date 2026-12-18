@@ -17,13 +17,13 @@
 {%- endmacro %}
 {% macro kv(label, value, mono=False, field=None) -%}
 <div class="min-w-0">
-  <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ label }}</dt>
+  <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
   <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}{{ field_pending(field) }}</dd>
 </div>
 {%- endmacro %}
 {% macro phone_kv(label, raw, shown, field) -%}
 <div class="min-w-0">
-  <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ label }}</dt>
+  <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
   <dd class="mt-0.5 tabular-nums">{% if raw %}<span class="flex items-center"><a class="text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ raw }}">{{ shown }}</a>{{ copy_btn(raw, label) }}{{ field_pending(field) }}</span>{{ messengers(raw) }}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ field_pending(field) }}</span>{% endif %}</dd>
 </div>
 {%- endmacro %}
@@ -66,9 +66,9 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         <div>
           <p class="text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("athletes.entity") }}</p>
           <h1 id="profile-name" class="mt-1 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
-            <span class="text-gradient">{{ a.last_name }}</span> {{ a.first_name }}{% if a.patronymic %} <span class="text-ink-500 dark:text-ink-400">{{ a.patronymic }}</span>{% endif %}{{ copy_btn(a.full_name, _("athletes.copy.full_name")) }}
+            <span class="text-gradient">{{ a.last_name }}</span> {{ a.first_name }}{% if a.patronymic %} <span class="text-muted">{{ a.patronymic }}</span>{% endif %}{{ copy_btn(a.full_name, _("athletes.copy.full_name")) }}
           </h1>
-          {% if a.nickname %}<p class="mt-1 text-ink-500 dark:text-ink-400">«{{ a.nickname }}»</p>{% endif %}
+          {% if a.nickname %}<p class="mt-1 text-muted">«{{ a.nickname }}»</p>{% endif %}
         </div>
 
         <div class="flex flex-wrap gap-1.5">
@@ -99,12 +99,12 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
 
         <dl class="profile-facts">
           <div class="profile-fact">
-            <dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.field.age") }}</dt>
+            <dt class="text-xs text-muted">{{ _("athletes.field.age") }}</dt>
             <dd class="text-lg font-semibold tabular-nums">{{ v.age }}</dd>
           </div>
           {% if v.can_weight %}
           <div class="profile-fact">
-            <dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.field.current_weight") }}</dt>
+            <dt class="text-xs text-muted">{{ _("athletes.field.current_weight") }}</dt>
             <dd class="text-lg font-semibold tabular-nums">{% if a.current_weight_kg is not none %}{{ a.current_weight_kg|num }}<span class="text-sm font-normal text-ink-500"> {{ _("athletes.unit.kg") }}</span>{% else %}—{% endif %}</dd>
           </div>
           {% endif %}
@@ -181,7 +181,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
       <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
         {{ phone_kv(_("athletes.field.phone"), a.phone, v.phone, "phone") }}
         <div class="min-w-0">
-          <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.field.email") }}</dt>
+          <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.field.email") }}</dt>
           <dd class="mt-0.5 flex min-w-0 items-center">{% if a.email %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{{ copy_btn(a.email, _("athletes.field.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{{ field_pending("email") }}</dd>
         </div>
         <div class="col-span-2">{{ kv(_("athletes.field.address"), a.address, False, "address") }}</div>
@@ -208,11 +208,11 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
             {{ kv(_("athletes.parents.relation"), _("athletes.parents.relation." ~ p.relation) if p.relation else "") }}
             {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None) }}
             <div class="min-w-0">
-              <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.parents.email") }}</dt>
+              <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.email") }}</dt>
               <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ p.email }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.parents.telegram") }}</dt>
+              <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.telegram") }}</dt>
               <dd class="mt-0.5 flex min-w-0 items-center">{% if p.telegram %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="https://t.me/{{ p.telegram }}" target="_blank" rel="noopener noreferrer">@{{ p.telegram }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
             </div>
           </dl>
@@ -221,7 +221,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         {% endfor %}
       </ul>
       {% else %}
-      <p class="text-sm text-ink-500 dark:text-ink-400" data-parents-empty>{{ _("athletes.parents.empty") }}</p>
+      <p class="text-sm text-muted" data-parents-empty>{{ _("athletes.parents.empty") }}</p>
       {% endif %}
     {% endcall %}
     {% endif %}
@@ -244,7 +244,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
     {% if not a.deleted_at %}
     <form method="post" action="/athletes/{{ a.id }}/delete" data-confirm="{{ _('athletes.delete_confirm', name=a.full_name) }}" class="flex flex-wrap items-center justify-between gap-3">
       {{ csrf() }}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.delete_hint") }}</p>
+      <p class="text-sm text-muted">{{ _("athletes.delete_hint") }}</p>
       <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
     </form>
     {% else %}
@@ -371,7 +371,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         <span class="absolute -left-[1.3rem] top-1.5 size-2 rounded-full bg-accent-500"></span>
         <p><span class="font-medium">{{ h.actor_name or "—" }}</span> · {{ _("audit.action." ~ h.action) }}{% if item.label %} · {{ item.label }}{% endif %} <span class="text-ink-500">· {{ fmt_dt(h.created_at) }}</span></p>
         {% if item.fields %}
-        <p class="mt-0.5 text-ink-500 dark:text-ink-400">{{ item.fields|join(", ") }}</p>
+        <p class="mt-0.5 text-muted">{{ item.fields|join(", ") }}</p>
         {% endif %}
       </li>
       {% endfor %}

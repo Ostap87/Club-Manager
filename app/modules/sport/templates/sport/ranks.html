@@ -40,7 +40,7 @@
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("sport.ranks.hint") }}</p>
+<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("sport.ranks.hint") }}</p>
 <datalist id="scales">{% for s in scales %}<option value="{{ s }}">{% endfor %}</datalist>
 
 <div class="grid gap-6">

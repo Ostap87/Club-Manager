@@ -5,7 +5,7 @@
 {% set outcome_badges = {"create": "success", "propose": "accent", "duplicate": "warning", "error": "danger"} %}
 {% block title %}{{ _("athletes.import.title") }}{% endblock %}
 {% block heading %}{{ _("athletes.import.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.import.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-muted">{{ _("athletes.import.subtitle") }}</p>{% endblock %}
 {% block actions %}
 <a class="btn btn-ghost" href="/athletes">{{ icon("users", "size-4") }}{{ _("nav.athletes") }}</a>
 <a class="btn btn-secondary" href="/athletes/import/template.csv" id="import-template">{{ icon("download", "size-4") }}{{ _("athletes.import.template") }}</a>
@@ -14,7 +14,7 @@
 {% if report and report.committed %}
 <div class="card mb-6 p-5" role="status" id="import-done">
   <p class="flex items-center gap-2 font-medium">{{ icon("check", "size-5 text-emerald-600") }}{{ _("athletes.import.done") }}</p>
-  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.import.done_summary", created=report.summary.create, proposed=report.summary.propose, skipped=report.summary.duplicate + report.summary.error) }}</p>
+  <p class="mt-1 text-sm text-muted">{{ _("athletes.import.done_summary", created=report.summary.create, proposed=report.summary.propose, skipped=report.summary.duplicate + report.summary.error) }}</p>
   <div class="mt-4 flex flex-wrap gap-2">
     <a class="btn btn-primary" href="/athletes">{{ _("athletes.import.to_list") }}</a>
     <a class="btn btn-secondary" href="/athletes/import">{{ _("athletes.import.again") }}</a>
@@ -49,11 +49,11 @@
     <button class="btn btn-primary" type="submit" id="import-preview">{{ icon("search", "size-4") }}{{ _("athletes.import.preview") }}</button>
   </div>
   <details class="mt-4 text-sm">
-    <summary class="cursor-pointer text-ink-500 dark:text-ink-400">{{ _("athletes.import.columns_help") }}</summary>
+    <summary class="cursor-pointer text-muted">{{ _("athletes.import.columns_help") }}</summary>
     <ul class="mt-2 flex flex-wrap gap-1.5">
       {% for f in fields %}<li class="badge badge-muted">{{ _("athletes.field.current_weight" if f == "weight_kg" else "athletes.field." ~ f) }}</li>{% endfor %}
     </ul>
-    <p class="mt-2 text-ink-500 dark:text-ink-400">{{ _("athletes.import.format_help") }}</p>
+    <p class="mt-2 text-muted">{{ _("athletes.import.format_help") }}</p>
   </details>
 </form>
 {% endif %}
@@ -63,7 +63,7 @@
 <div class="mb-4 grid gap-3 sm:grid-cols-4" id="import-summary">
   {% for k in ["create", "propose", "duplicate", "error"] %}
   <div class="card p-4">
-    <p class="text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("athletes.import.outcome." ~ k) }}</p>
+    <p class="text-xs uppercase tracking-wide text-muted">{{ _("athletes.import.outcome." ~ k) }}</p>
     <p class="mt-1 text-2xl font-semibold {{ outcome_colors[k] }}" data-count="{{ k }}">{{ s[k] }}</p>
   </div>
   {% endfor %}
@@ -117,7 +117,7 @@
   <input type="hidden" name="default_club" value="{{ default_club }}">
   <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s.propose) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("athletes.import.commit", n=s.create + s.propose) }}</button>
   <a class="btn btn-ghost" href="/athletes/import">{{ _("common.cancel") }}</a>
-  {% if s.duplicate or s.error %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.import.skip_note") }}</p>{% endif %}
+  {% if s.duplicate or s.error %}<p class="text-sm text-muted">{{ _("athletes.import.skip_note") }}</p>{% endif %}
 </form>
 {% endif %}
 {% endblock %}

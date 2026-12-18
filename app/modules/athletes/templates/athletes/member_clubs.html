@@ -46,9 +46,9 @@
     </label>
     {% endfor %}
   </div>
-  <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.clubs.coaches_hint") }}</p>
+  <p class="mt-1 text-xs text-muted">{{ _("athletes.clubs.coaches_hint") }}</p>
   {% else %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.clubs.no_coaches") }}</p>
+  <p class="text-sm text-muted">{{ _("athletes.clubs.no_coaches") }}</p>
   {% endif %}
 </fieldset>
 {%- endmacro %}
@@ -57,7 +57,7 @@
 {% block content %}
 {% include "core/admin/_tabs.html" %}
 
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.clubs.hint") }}</p>
+<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("athletes.clubs.hint") }}</p>
 
 {% for c, _sel, n in items %}
 <form id="club-del-{{ c.id }}" method="post" action="/admin/member-clubs/{{ c.id }}/delete" class="hidden"
@@ -91,7 +91,7 @@
 </div>
 
 {% if unassigned %}
-<p class="mt-4 text-sm text-ink-500 dark:text-ink-400">
+<p class="mt-4 text-sm text-muted">
   <a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/athletes?club=none">{{ ngettext("athletes.clubs.unassigned", unassigned) }}</a>
 </p>
 {% endif %}

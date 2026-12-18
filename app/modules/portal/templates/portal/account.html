@@ -30,7 +30,7 @@
           <span class="avatar">{{ r.user.display_name[:1]|upper }}</span>
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{{ r.user.display_name }}</span>
-            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ r.link.relation) }} · {{ _("portal.account.since", date=fmt_date(r.link.created_at)) }}{% if r.user.last_login_at %} · {{ _("portal.account.last_login", date=fmt_dt(r.user.last_login_at)) }}{% endif %}</span>
+            <span class="block text-xs text-muted">{{ _("portal.relation." ~ r.link.relation) }} · {{ _("portal.account.since", date=fmt_date(r.link.created_at)) }}{% if r.user.last_login_at %} · {{ _("portal.account.last_login", date=fmt_dt(r.user.last_login_at)) }}{% endif %}</span>
           </span>
           {% if not r.valid %}<span class="badge badge-muted">{{ _("portal.account.adult", adult_age=adult_age) }}</span>{% endif %}
           {% if r.user.deleted_at %}<span class="badge badge-muted">{{ _("portal.account.removed") }}</span>{% elif not r.user.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}
@@ -56,7 +56,7 @@
         <li class="flex flex-wrap items-center gap-3 px-5 py-3" data-invitation="{{ state }}">
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{{ inv.display_name or _("portal.relation." ~ relation) }}</span>
-            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ relation) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% elif state == "void" %}{{ _("portal.account.void") }}{% else %}{{ _("portal.account.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
+            <span class="block text-xs text-muted">{{ _("portal.relation." ~ relation) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% elif state == "void" %}{{ _("portal.account.void") }}{% else %}{{ _("portal.account.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
           </span>
           {% if can_manage %}
           <form method="post" action="/athletes/{{ athlete.id }}/account/invitations/{{ inv.id }}/renew">
@@ -78,7 +78,7 @@
   {% if can_manage %}
   <section class="card content-start p-5" aria-labelledby="invite-h">
     <h2 id="invite-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("portal.account.invite") }}</h2>
-    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("portal.account.invite_lead", age=ngettext("portal.age", age)) }}</p>
+    <p class="mb-4 text-sm text-muted">{{ _("portal.account.invite_lead", age=ngettext("portal.age", age)) }}</p>
     <form method="post" action="/athletes/{{ athlete.id }}/account/invite" class="grid gap-4" data-portal-invite>
       {{ csrf() }}
       <fieldset>
@@ -87,7 +87,7 @@
           {% for r in relations %}
           <label class="flex items-start gap-3 text-sm">
             <input class="mt-1" type="radio" name="relation" value="{{ r }}"{% if v.get("relation") == r or relations|length == 1 %} checked{% endif %} required>
-            <span><span class="font-medium">{{ _("portal.relation." ~ r) }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("portal.relation." ~ r ~ ".hint") }}</span></span>
+            <span><span class="font-medium">{{ _("portal.relation." ~ r) }}</span><span class="block text-muted">{{ _("portal.relation." ~ r ~ ".hint") }}</span></span>
           </label>
           {% endfor %}
         </div>
@@ -99,14 +99,14 @@
         {{ field_error(errors, "display_name") }}
       </div>
       <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.account.create_link") }}</button></div>
-      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("portal.account.link_note", hours=invite_hours) }}</p>
+      <p class="text-xs text-muted">{{ _("portal.account.link_note", hours=invite_hours) }}</p>
     </form>
     {% if candidates %}
     <form method="post" action="/athletes/{{ athlete.id }}/account/link" class="mt-6 grid gap-4 border-t border-tint pt-5" data-portal-link-existing>
       {{ csrf() }}
       <div>
         <h3 class="text-sm font-semibold">{{ _("portal.account.existing") }}</h3>
-        <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("portal.account.existing_lead") }}</p>
+        <p class="mt-1 text-sm text-muted">{{ _("portal.account.existing_lead") }}</p>
       </div>
       <div>
         <label class="label" for="l-user">{{ _("portal.account.existing_account") }}</label>

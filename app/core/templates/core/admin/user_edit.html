@@ -57,7 +57,7 @@
     <form method="post" action="/admin/users/{{ u.id }}/password" class="card space-y-4 p-6">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.reset_password") }}</h2>
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.reset_password_hint") }}</p>
+      <p class="text-sm text-muted">{{ _("admin.users.reset_password_hint") }}</p>
       {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024, rules=True) }}
       <div class="flex justify-end">
         <button type="submit" class="btn btn-secondary">{{ _("admin.users.reset_password") }}</button>
@@ -68,7 +68,7 @@
           data-confirm="{{ _('admin.users.sessions_confirm', name=u.display_name) }}" data-confirm-label="{{ _('admin.users.sessions_revoke') }}">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.sessions") }}</h2>
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.sessions_hint") }} {{ ngettext("admin.users.sessions_count", session_count|default(0)) }}</p>
+      <p class="text-sm text-muted">{{ _("admin.users.sessions_hint") }} {{ ngettext("admin.users.sessions_count", session_count|default(0)) }}</p>
       <div class="flex justify-end">
         <button type="submit" class="btn btn-secondary" data-revoke-sessions{% if not session_count|default(0) %} disabled{% endif %}>{{ icon("logout", "size-4") }}{{ _("admin.users.sessions_revoke") }}</button>
       </div>
@@ -79,14 +79,14 @@
           data-confirm="{{ _('admin.users.delete_confirm', name=u.display_name) }}" data-confirm-title="{{ _('admin.users.delete') }}" data-confirm-label="{{ _('ui.confirm.move_to_deleted') }}">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.delete") }}</h2>
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.delete_hint") }}</p>
+      <p class="text-sm text-muted">{{ _("admin.users.delete_hint") }}</p>
       <div class="flex justify-end">
         <button type="submit" class="btn btn-danger">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
       </div>
     </form>
     {% endif %}
     {% elif is_self %}
-    <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.self_hint") }}</div>
+    <div class="card p-6 text-sm text-muted">{{ _("admin.users.self_hint") }}</div>
     {% endif %}
   </div>
 </div>

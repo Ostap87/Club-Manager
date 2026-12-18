@@ -16,7 +16,7 @@
     </div>
     <p class="mt-2 text-sm text-ink-600 dark:text-ink-300">{{ _("setup.storage.main.text") }}</p>
     <p class="mt-3 break-all rounded-xl bg-tint/60 px-3 py-2 font-mono text-xs" data-storage-data-dir>{{ s.data_dir }}</p>
-    {% if s.usage %}<p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("setup.storage.main.free", free=size(s.usage.free), total=size(s.usage.total)) }}</p>{% endif %}
+    {% if s.usage %}<p class="mt-2 text-sm text-muted">{{ _("setup.storage.main.free", free=size(s.usage.free), total=size(s.usage.total)) }}</p>{% endif %}
     <p class="field-hint">{{ _("setup.storage.main.move") }}</p>
   </section>
 
@@ -45,15 +45,15 @@
     {% if s.target %}
     <dl class="mt-5 grid gap-3 border-t border-line-soft/72 pt-4 text-sm sm:grid-cols-2">
       <div class="sm:col-span-2">
-        <dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("setup.storage.copy.folder") }}</dt>
+        <dt class="text-xs text-muted">{{ _("setup.storage.copy.folder") }}</dt>
         <dd class="break-all font-mono text-xs" data-storage-target>{{ s.target }}</dd>
       </div>
       <div>
-        <dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("setup.storage.copy.count") }}</dt>
+        <dt class="text-xs text-muted">{{ _("setup.storage.copy.count") }}</dt>
         <dd class="tabular-nums">{{ _("setup.storage.copy.count_of", there=s.copies|length, local=s.local_backups) }}</dd>
       </div>
       <div>
-        <dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("setup.storage.copy.last") }}</dt>
+        <dt class="text-xs text-muted">{{ _("setup.storage.copy.last") }}</dt>
         <dd class="tabular-nums">{{ fmt_dt(c.last_ok) if c.last_ok else _("setup.storage.copy.never") }}</dd>
       </div>
     </dl>
@@ -87,7 +87,7 @@
       <input type="hidden" name="action" value="skip">
       <button type="submit" class="btn btn-ghost" data-storage-skip>{{ _("setup.storage.skip") }}</button>
     </form>
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("setup.storage.skip_hint") }}</p>
+    <p class="text-sm text-muted">{{ _("setup.storage.skip_hint") }}</p>
     {% else %}
     <a class="btn btn-ghost" href="/">{{ icon("arrow-left", "size-4") }}{{ _("setup.storage.home") }}</a>
     {% endif %}

@@ -17,7 +17,7 @@
     {% if status.get("username") %}<li>{{ _("telegram_hub.admin.username") }}: @{{ status.username }}{% if bot_username and status.username != bot_username %} <span class="badge badge-warning">{{ _("telegram_hub.admin.username_mismatch") }}</span>{% endif %}</li>{% endif %}
     {% if "webhook" in status %}<li>{{ _("telegram_hub.admin.webhook") }}: {% if status.webhook %}<span class="badge badge-danger">{{ _("telegram_hub.admin.webhook_set") }}</span>{% else %}<span class="badge badge-success">{{ _("telegram_hub.admin.webhook_none") }}</span>{% endif %}</li>{% endif %}
     {% else %}
-    <li class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.admin.never_checked") }}</li>
+    <li class="text-muted">{{ _("telegram_hub.admin.never_checked") }}</li>
     {% endif %}
   </ul>
   <form method="post" action="/admin/telegram/status" class="mt-4">{{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("telegram_hub.admin.check") }}</button></form>
@@ -48,13 +48,13 @@
     </table>
   </div>
   {% else %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chats.empty_admin") }}</p>
+  <p class="text-sm text-muted">{{ _("telegram_hub.chats.empty_admin") }}</p>
   {% endif %}
 </section>
 
 <section class="card p-5" aria-labelledby="ul-h">
   <h2 id="ul-h" class="card-title mb-2">{{ icon("eye-off", "size-5") }}{{ _("telegram_hub.admin.unlinked") }}</h2>
-  <p class="mb-3 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.admin.unlinked_intro") }}</p>
+  <p class="mb-3 text-sm text-muted">{{ _("telegram_hub.admin.unlinked_intro") }}</p>
   <form method="post" action="/admin/telegram/settings" class="grid gap-2">
     {{ csrf() }}
     {% for u in users %}<label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="unlinked_user_ids" value="{{ u.id }}"{% if u.id in unlinked %} checked{% endif %}>{{ u.display_name }}</label>{% endfor %}
@@ -64,7 +64,7 @@
 
 <section class="card p-5" aria-labelledby="tp-h">
   <h2 id="tp-h" class="card-title mb-2">{{ icon("document", "size-5") }}{{ _("telegram_hub.compose.templates") }}</h2>
-  <p class="mb-3 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.admin.templates_intro") }}</p>
+  <p class="mb-3 text-sm text-muted">{{ _("telegram_hub.admin.templates_intro") }}</p>
   {% for key in templates %}
   <details class="mb-2 rounded-xl border border-black/5 p-3 dark:border-white/10">
     <summary class="cursor-pointer text-sm font-medium">{{ _("telegram_hub.tpl." ~ key ~ ".name") }}</summary>

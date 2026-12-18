@@ -39,7 +39,7 @@
       {% for r in result.rows %}
       <tr data-bulk-row="{{ 'bad' if r.error else 'good' }}">
         <td class="tabular-nums">{{ r.line }}</td>
-        <td><span class="font-medium">{{ r.title or "—" }}</span><span class="block max-w-md truncate text-xs text-ink-500 dark:text-ink-400">{{ r.url }}</span></td>
+        <td><span class="font-medium">{{ r.title or "—" }}</span><span class="block max-w-md truncate text-xs text-muted">{{ r.url }}</span></td>
         <td>{{ r.section or "—" }}{% if r.new_section %} <span class="badge badge-accent">{{ _("lessons.bulk.new_section") }}</span>{% endif %}</td>
         <td>{% if r.error %}<span class="text-red-700 dark:text-red-400">{{ _(r.error) }}</span>{% elif result.created %}<span class="badge badge-success">{{ _("lessons.bulk.done") }}</span>{% else %}<span class="badge badge-success">{{ _("lessons.bulk.ok") }}</span>{% endif %}</td>
       </tr>

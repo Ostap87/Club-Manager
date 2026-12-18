@@ -46,7 +46,7 @@
       {{ _avatar(name, "size-10") }}
       <span class="min-w-0">
         <span class="block truncate text-sm font-medium">{{ name }}</span>
-        {% if role %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ role }}</span>{% endif %}
+        {% if role %}<span class="block truncate text-xs text-muted">{{ role }}</span>{% endif %}
       </span>
     </div>
     {% for item in links %}
@@ -54,7 +54,7 @@
     {% endfor %}
     {% if links %}<div class="user-menu-sep" role="separator"></div>{% endif %}
     <div role="group" aria-label="{{ _('theme.label') }}" class="px-1.5 py-1">
-      <p class="px-1.5 pb-1.5 pt-1 text-xs font-medium text-ink-500 dark:text-ink-400" aria-hidden="true">{{ _("theme.label") }}</p>
+      <p class="px-1.5 pb-1.5 pt-1 text-xs font-medium text-muted" aria-hidden="true">{{ _("theme.label") }}</p>
       <div class="segmented w-full">
         {% for value, ic in (("light", "sun"), ("dark", "moon"), ("auto", "monitor")) %}
         <button type="button" role="menuitemradio" tabindex="-1" aria-checked="{{ 'true' if chosen == value else 'false' }}"

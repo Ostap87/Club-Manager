@@ -25,7 +25,7 @@
     <li>
       <a href="{{ c.href }}" class="card card-hover block">
         <p class="font-semibold">{{ c.title }}</p>
-        <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ piece }}</p>
+        <p class="mt-1 text-sm text-muted">{{ piece }}</p>
       </a>
     </li>
     {% endfor %}
@@ -45,7 +45,7 @@
       <li>
         <a href="{{ c.href }}" class="card card-hover block h-full" data-manual-chapter="{{ c.slug }}">
           <p class="font-semibold">{{ c.title }}</p>
-          {% if c.summary %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ c.summary }}</p>{% endif %}
+          {% if c.summary %}<p class="mt-1 text-sm text-muted">{{ c.summary }}</p>{% endif %}
         </a>
       </li>
       {% endfor %}

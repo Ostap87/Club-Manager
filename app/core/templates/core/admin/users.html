@@ -24,7 +24,7 @@
 {% endif %}
 
 <div class="mb-4 flex items-center justify-between gap-4">
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ ngettext("admin.users.count", rows|length) }}</p>
+  <p class="text-sm text-muted">{{ ngettext("admin.users.count", rows|length) }}</p>
   <a class="btn btn-ghost btn-sm" href="/admin/users{{ '' if show_deleted else '?deleted=true' }}">
     {{ _("admin.users.hide_deleted") if show_deleted else _("admin.users.show_deleted") }}
   </a>
@@ -40,7 +40,7 @@
         <span class="avatar">{{ u.display_name[:1]|upper }}</span>
         <span class="min-w-0 flex-1">
           <span class="block truncate font-semibold">{{ u.display_name }}</span>
-          {% if role_keys[u.id] %}<span class="block truncate text-ink-500 dark:text-ink-400" data-user-position>{{ _(role_keys[u.id]) }}</span>{% endif %}
+          {% if role_keys[u.id] %}<span class="block truncate text-muted" data-user-position>{{ _(role_keys[u.id]) }}</span>{% endif %}
         </span>
         {% if u.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
         {% elif not u.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}
@@ -48,18 +48,18 @@
       </summary>
       <div class="border-t border-line-soft/72 px-4 pb-4 pt-3">
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-          <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.username") }}</dt>
+          <dt class="text-muted">{{ _("admin.users.username") }}</dt>
           <dd class="break-all font-mono text-xs leading-5">{{ u.username }}</dd>
-          <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.role") }}</dt>
+          <dt class="text-muted">{{ _("admin.users.role") }}</dt>
           <dd>{{ "—" if u.is_superadmin else _("role." ~ row.club_role.value) }}</dd>
-          <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.status") }}</dt>
+          <dt class="text-muted">{{ _("admin.users.status") }}</dt>
           <dd class="flex flex-wrap gap-1">
             {% if u.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
             {% elif not u.is_active %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>
             {% else %}<span class="badge badge-success">{{ _("admin.users.active") }}</span>{% endif %}
             {% if u.must_change_password and not u.deleted_at %}<span class="badge badge-warning">{{ _("admin.users.temp_password") }}</span>{% endif %}
           </dd>
-          <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.last_login") }}</dt>
+          <dt class="text-muted">{{ _("admin.users.last_login") }}</dt>
           <dd>{{ fmt_dt(u.last_login_at) or "—" }}</dd>
         </dl>
         <div class="mt-3 flex justify-end">
@@ -102,7 +102,7 @@
           <td>{{ _("role." ~ inv.invited_role.value) }}</td>
           <td class="text-sm text-ink-600 dark:text-ink-300">
             {% if inv.role == "coach" %}{{ _("admin.presets." ~ inv.preset) if inv.preset else _("invite.admin.role_rights") }}{% else %}{{ _("invite.admin.full_access") }}{% endif %}
-            {% for line in described %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ line }}</span>{% endfor %}
+            {% for line in described %}<span class="block text-xs text-muted">{{ line }}</span>{% endfor %}
           </td>
           <td class="whitespace-nowrap tabular-nums">
             {% if state == "expired" %}<span class="badge badge-danger">{{ _("invite.admin.expired") }}</span>{% else %}{{ fmt_dt(inv.expires_at) }}{% endif %}

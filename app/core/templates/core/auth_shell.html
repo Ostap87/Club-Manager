@@ -24,7 +24,7 @@
     {% block content %}{% endblock %}
     {% block footer %}
     {% if brand %}
-    <p class="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-500 dark:text-ink-400" data-login-app>{{ app_mark("xs") }}<span>{{ _("app.name") }}</span></p>
+    <p class="mt-6 flex items-center justify-center gap-1.5 text-xs text-muted" data-login-app>{{ app_mark("xs") }}<span>{{ _("app.name") }}</span></p>
     {% endif %}
     <div class="mt-4 flex justify-center">
       <button type="button" class="btn-icon" data-theme-toggle aria-label="{{ _('theme.toggle') }}" title="{{ _('theme.toggle') }}">

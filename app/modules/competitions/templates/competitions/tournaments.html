@@ -12,7 +12,7 @@
   </div>
   <div class="min-w-0 flex-1">
     <p class="truncate font-medium">{{ t.name }}</p>
-    <p class="truncate text-sm text-ink-500 dark:text-ink-400">
+    <p class="truncate text-sm text-muted">
       {{ [t.location, t.federation.short_name if t.federation else none, t.organizer]|select|join(" · ") or fmt_date(t.starts_on) }}
     </p>
   </div>

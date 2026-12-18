@@ -27,6 +27,6 @@
 </form>
 <form method="post" action="/login/2fa/cancel" class="mt-4 text-center">
   {{ csrf() }}
-  <button type="submit" class="btn btn-ghost btn-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.back_to_login") }}</button>
+  <button type="submit" class="btn btn-ghost btn-sm text-muted">{{ _("auth.2fa.back_to_login") }}</button>
 </form>
 {% endblock %}

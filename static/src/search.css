@@ -8,8 +8,7 @@
   .quick-search-btn > svg { @apply text-icon; }
   /* The Ctrl K mark: only where there is a keyboard and room for it. */
   .quick-kbd {
-    @apply ml-auto hidden rounded-md border border-black/10 px-1.5 py-0.5 font-sans text-[0.7rem] font-medium text-fg-soft
-      dark:border-white/15;
+    @apply ml-auto hidden rounded-md border border-line-soft px-1.5 py-0.5 font-sans text-[0.7rem] font-medium text-fg-soft;
   }
   @media (min-width: 1280px) and (pointer: fine) {
     .quick-kbd { @apply inline-block; }
@@ -21,7 +20,7 @@
     @apply sticky -top-4 z-10 -mx-4 -mt-4 flex items-center gap-2 bg-inherit px-4 pt-4 pb-1;
   }
   .quick-search-icon, .quick-search-spin {
-    @apply pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-400;
+    @apply pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-icon;
   }
   .quick-search-spin { @apply hidden; }
   .quick-search-busy .quick-search-spin { @apply block; }
@@ -31,7 +30,7 @@
   .quick-search-scopes .pill { @apply cursor-pointer; }
   .quick-search-results { @apply mt-3; }
   .quick-search-keys {
-    @apply mt-3 border-t border-black/5 px-2 pt-3 text-xs text-ink-500 dark:border-white/8 dark:text-ink-400;
+    @apply mt-3 border-t border-line-soft px-2 pt-3 text-xs text-fg-muted;
   }
   @media (pointer: coarse) {
     .quick-search-keys { @apply hidden; }
@@ -39,9 +38,9 @@
 
   /* A result row: an avatar, a colour or an icon tile, the text and a badge. */
   .quick-item { @apply flex min-h-11 items-center gap-3 rounded-xl px-2 py-2 text-sm; }
-  .quick-item:hover, .quick-item-active { @apply bg-accent-500/10 dark:bg-accent-400/15; }
+  .quick-item:hover, .quick-item-active { @apply bg-accent-soft; }
   .quick-item-tile {
-    @apply grid size-9 shrink-0 place-items-center rounded-xl bg-black/5 text-ink-500 dark:bg-white/8 dark:text-ink-400;
+    @apply grid size-9 shrink-0 place-items-center rounded-xl bg-tint text-fg-on-tint;
   }
 
   /* A phone: the dialog takes the whole screen; 16 px text keeps iOS from zooming. */

@@ -45,7 +45,7 @@
   <ul class="grid gap-3 sm:grid-cols-2 md:gap-4 xl:grid-cols-4" aria-labelledby="home-facts-h" data-home-facts data-guide="home-facts">
     {% for f in facts %}
     <li class="card p-4" data-home-fact="{{ f.key }}">
-      <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ icon(f.icon, "size-4") }}{{ _(f.label_key) }}</p>
+      <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">{{ icon(f.icon, "size-4") }}{{ _(f.label_key) }}</p>
       <p class="mt-1 text-2xl font-semibold tabular-nums {{ tones.get(f.tone, tones.accent) }}">{% if f.href %}<a class="hover:underline" href="{{ f.href }}" aria-label="{{ _(f.label_key) }}: {{ f.count }}">{{ f.count }}</a>{% else %}{{ f.count }}{% endif %}</p>
       {% if f.items %}
       <p class="mt-1 text-sm text-ink-600 dark:text-ink-300">

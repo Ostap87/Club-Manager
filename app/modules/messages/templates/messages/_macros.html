@@ -12,12 +12,12 @@
 {% macro bubble(m, mine, delete_url="") -%}
 <li class="flex {% if mine %}justify-end{% else %}justify-start{% endif %}" data-message="{{ 'staff' if m.from_staff else 'cabinet' }}">
   <div class="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm {% if mine %}bg-accent-600 text-white{% else %}bg-tint{% endif %}">
-    <p class="mb-0.5 text-xs {% if mine %}text-white/80{% else %}text-ink-500 dark:text-ink-400{% endif %}">{{ m.author_name or "—" }} · <span class="tabular-nums">{{ fmt_dt(m.created_at) }}</span></p>
+    <p class="mb-0.5 text-xs {% if mine %}text-white/80{% else %}text-fg-on-tint{% endif %}">{{ m.author_name or "—" }} · <span class="tabular-nums">{{ fmt_dt(m.created_at) }}</span></p>
     <p class="whitespace-pre-line break-words">{{ m.body }}</p>
     {% if delete_url %}
     <form method="post" action="{{ delete_url }}" class="mt-1 text-right" data-confirm="{{ _('messages.delete_confirm') }}">
       {{ csrf() }}
-      <button class="text-xs underline {% if mine %}text-white/80{% else %}text-ink-500 dark:text-ink-400{% endif %}" type="submit">{{ _("common.delete") }}</button>
+      <button class="text-xs underline {% if mine %}text-white/80{% else %}text-fg-on-tint{% endif %}" type="submit">{{ _("common.delete") }}</button>
     </form>
     {% endif %}
   </div>

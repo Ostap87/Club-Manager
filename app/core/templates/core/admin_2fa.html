@@ -5,7 +5,7 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
-<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("auth.2fa.admin_hint") }}</p>
+<p class="mb-4 text-sm text-muted">{{ _("auth.2fa.admin_hint") }}</p>
 <div class="card overflow-x-auto">
   {% if users %}
   <table class="table w-full">

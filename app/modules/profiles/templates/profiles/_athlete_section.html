@@ -9,12 +9,12 @@
       {{ coach_avatar(c, url, "size-11 text-base") }}
       <div class="min-w-0">
         <p class="truncate font-medium">{{ c.user.display_name }}</p>
-        <p class="truncate text-xs text-ink-500 dark:text-ink-400">{% for a in c.current %}{{ a.groups|join(", ") or a.member_club.label }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+        <p class="truncate text-xs text-muted">{% for a in c.current %}{{ a.groups|join(", ") or a.member_club.label }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
       </div>
     </a>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.athlete_section.empty") }}</p>
+<p class="text-sm text-muted">{{ _("profiles.athlete_section.empty") }}</p>
 {% endif %}

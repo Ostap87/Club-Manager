@@ -38,6 +38,8 @@ All notable changes to Sport Club Manager. The format follows
 - Forms of athletes, memberships, medical certificates and insurance mark required fields with ?*? the same way, list their errors in one summary at the top with links to the fields, and keep fields one height. The athlete form's ?????????? bar is no longer hidden behind the phone's bottom menu. The payment dialog of a membership is a real dialog: the page behind it can't be used, Escape closes it and the focus goes back to ????????.
 - Sign-in, password, invitation, two-step and first-run pages share one frame with the club mark; every error is listed at the top and linked to its field; on a phone the cabinet shows the photo beside the chips, its cards have 44 px targets and empty states that say what to do next; the cabinet edit summary names the parents' fields.
 - The forms for teams, contacts, lessons (one by one and in bulk), shop items, notification rules, Telegram posts and broadcasts, and data sharing list every mistake at the top with a link to its field, mark the field itself, mark required fields for screen readers, share one field size, and keep the save button in reach on a phone.
+- On a phone or tablet the closed side menu is out of the way of the keyboard and screen readers: Tab no longer walks through its hidden links. The open menu takes the focus to its close button, keeps the page behind it out of reach and gives the focus back to the menu button when it closes (the button, a tap beside it or Escape).
+- Secondary text, the search box and its dialog follow the colours of the chosen style and theme (`.text-muted` and the colour tokens), and the shop's filter button without JavaScript has the normal size, next to its checkbox.
 
 ### Developers
 
