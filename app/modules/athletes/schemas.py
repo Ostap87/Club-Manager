@@ -62,7 +62,9 @@ class AthleteIn(BaseModel):
     emergency_relationship: str | None = None
     emergency_phone: str | None = None
     parents: list[ParentIn] | None = Field(
-        default=None, description="Parents / guardians, at most two (replaces the list)"
+        default=None,
+        description="Parents / guardians, at most two. A list replaces the current entries; "
+        "[] removes them all; null (or leaving the field out) changes nothing.",
     )
     notes: str | None = None
     consent_given: bool | None = None

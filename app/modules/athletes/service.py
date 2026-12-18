@@ -270,15 +270,24 @@ def validate_state(state: Mapping[str, Any], today: date) -> dict[str, str]:
         for f in ("emergency_name", "emergency_phone"):
             if not state.get(f):
                 errors[f] = "athletes.error.emergency_required"
-        parents = with_emergency_parent(state, today) or state.get("parents") or []
+        # At least one parent's phone. With no entries at all the emergency phone serves
+        # (it becomes the first entry); entries without a phone must get one.
+        parents = state.get("parents") or []
         if not any(p.get("phone") for p in parents):
-            errors["parents"] = "athletes.error.parent_phone_required"
+            if parents:
+                errors["parent_0_phone"] = "athletes.error.parent_phone_required"
+            elif not state.get("emergency_phone"):
+                errors["parents"] = "athletes.error.parent_phone_required"
     return errors
 
 
 # ---- parents / guardians --------------------------------------------------------------
 
 PARENT_KEYS = ("name", "relation", "phone", "email", "telegram")
+# Fields whose change may make the emergency contact the first parent entry.
+PARENT_SOURCES = frozenset(
+    {"birth_date", "emergency_name", "emergency_relationship", "emergency_phone", "parents"}
+)
 RELATIONS = tuple(r.value for r in ParentRelation)
 _RELATION_PREFIXES: dict[str, tuple[str, ...]] = {
     ParentRelation.MOTHER: ("мат", "мам", "неньк", "mother", "mom", "mum", "mam"),
@@ -386,14 +395,13 @@ def form_parents(values: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def with_emergency_parent(state: Mapping[str, Any], today: date) -> list[dict[str, Any]] | None:
-    """The parents of a minor with the emergency contact added as the first one, when no
-    entry has a phone yet and the emergency contact has one (the emergency contact
-    "can be one of them"). None when nothing is to be added."""
+    """The emergency contact as the only parent entry of a minor who has no entries yet
+    and whose emergency contact has a phone (the emergency contact "can be one of
+    them"). None when nothing is to be added."""
     birth = _parse_date(state.get("birth_date")) if state.get("birth_date") else None
-    parents = list(state.get("parents") or [])
-    if not is_minor(birth, today) or any(p.get("phone") for p in parents):
+    if not is_minor(birth, today) or state.get("parents"):
         return None
-    if not state.get("emergency_phone") or len(parents) >= MAX_PARENTS:
+    if not state.get("emergency_phone"):
         return None
     first = {
         "name": state.get("emergency_name"),
@@ -402,7 +410,7 @@ def with_emergency_parent(state: Mapping[str, Any], today: date) -> list[dict[st
         "email": None,
         "telegram": None,
     }
-    return [first, *parents]
+    return [first]
 
 
 def search_names(
@@ -935,6 +943,8 @@ class AthleteService:
                 elif f == "consent_given":
                     out[f] = value in (True, "true", "on", "1", "yes")
                 elif f == "parents":
+                    if value is None:  # no change; [] clears the entries
+                        continue
                     out[f] = clean_parents(value, errors)
                 elif f == "weight_kg":
                     out[f] = str(parse_kg(value)) if value not in (None, "") else None
@@ -985,6 +995,12 @@ class AthleteService:
             changes = {k: v for k, v in values.items() if v not in (None, "", [], False)}
         else:
             changes = {k: v for k, v in values.items() if v != current.get(k)}
+        if create or changes.keys() & PARENT_SOURCES:
+            # A derived change of the parents group: it is permitted, applied or proposed
+            # like any other parents change, and shows in the diff.
+            filled = with_emergency_parent({**current, **changes}, self.today())
+            if filled is not None and filled != current.get("parents"):
+                changes["parents"] = filled
         for f in changes:
             if decisions.get(GROUP_OF[f], Decision.DENY) == Decision.DENY:
                 raise PermissionDenied(f"{GROUP_OF[f]}.{'create' if create else 'update'}")
@@ -1048,7 +1064,6 @@ class AthleteService:
     # ---- applying canonical values ----------------------------------------------------
 
     def create_from(self, values: Mapping[str, Any]) -> Athlete:
-        values = self._with_parent({**snapshot(None), **values}, values)
         errors = validate_state({**snapshot(None), **values}, self.today())
         if errors:
             raise ValidationFailed(errors)
@@ -1070,7 +1085,6 @@ class AthleteService:
         return a
 
     def update_from(self, a: Athlete, values: Mapping[str, Any]) -> Athlete:
-        values = self._with_parent({**snapshot(a), **values}, values)
         errors = validate_state({**snapshot(a), **values}, self.today())
         if errors:
             raise ValidationFailed(errors)
@@ -1091,12 +1105,6 @@ class AthleteService:
             ),
         )
         return a
-
-    def _with_parent(self, state: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, Any]:
-        """A minor's emergency contact becomes the first parent entry when no entry has a
-        phone yet (a derived change: it follows the emergency contact's own approval)."""
-        filled = with_emergency_parent(state, self.today())
-        return dict(values) if filled is None else {**values, "parents": filled}
 
     def _assign_parents(self, a: Athlete, entries: Sequence[Mapping[str, Any]]) -> None:
         """Make the live entries match `entries`: a row keeps its identity (and the
@@ -1121,6 +1129,7 @@ class AthleteService:
             row.deleted_at = utcnow()
             row.verified_at = None
             row.verified_by = None
+        a.updated_at = utcnow()
         a.parent_rows.sort(key=lambda p: p.position)
 
     def _assign(self, a: Athlete, values: Mapping[str, Any]) -> None:
@@ -1183,6 +1192,7 @@ class AthleteService:
             return p
         p.verified_at = utcnow() if verified else None
         p.verified_by = self.ctx.actor.user_id if verified else None
+        a.updated_at = utcnow()
         self.session.flush()
         bus.publish(
             self.session,

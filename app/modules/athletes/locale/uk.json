@@ -75,7 +75,7 @@
   "athletes.form.parents_hint": "До двох осіб. Для неповнолітнього потрібен хоча б один телефон батьків; якщо його не вказати, першим записується екстрений контакт. Зміна імені чи телефону знімає позначку «підтверджено».",
   "athletes.error.telegram": "Ім'я користувача Telegram: 5–32 латинські літери, цифри або «_»",
   "athletes.error.parents_max": "Не більше двох батьків або опікунів",
-  "athletes.error.parent_phone_required": "Для неповнолітнього вкажіть телефон батьків або опікуна",
+  "athletes.error.parent_phone_required": "Додайте телефон одного з батьків",
   "athletes.flash.parent_verified": "Контакт підтверджено",
   "athletes.flash.parent_unverified": "Підтвердження контакту скасовано",
   "athletes.call": "Зателефонувати",

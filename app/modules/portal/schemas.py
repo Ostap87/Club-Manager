@@ -102,5 +102,6 @@ class OwnDataIn(BaseModel):
     parents: list[ParentIn] | None = Field(
         default=None,
         description="Parents / guardians, at most two: the whole list replaces the current "
-        "one. The coach's confirmation mark is not part of it.",
+        "one; [] asks to remove them all; null changes nothing. The coach's confirmation "
+        "mark is not part of it.",
     )

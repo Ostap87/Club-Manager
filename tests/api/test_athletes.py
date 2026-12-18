@@ -7,7 +7,7 @@ import re
 from datetime import date
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog
@@ -165,10 +165,84 @@ def test_minor_gets_the_emergency_contact_as_first_parent(admin_client: TestClie
     # A parent with a phone of their own: the emergency contact is not copied.
     r = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY, "parents": [PARENT]})
     assert [p["name"] for p in r.json()["parents"]] == ["Петро Коваль"]
-    # A minor with a parent but no phone anywhere is rejected.
-    no_phone = {**MINOR, "emergency_name": "Олена", "parents": [{"name": "Петро"}]}
+    # Entries without a phone: the error points at the first entry's phone, even when
+    # the emergency contact has one.
+    no_phone = {**MINOR, **EMERGENCY, "parents": [{"name": "Петро"}]}
     r = admin_client.post("/api/v1/athletes", json=no_phone)
-    assert r.status_code == 422 and "parents" in r.text
+    assert r.status_code == 422
+    assert r.json()["errors"] == {"parent_0_phone": "athletes.error.parent_phone_required"}
+
+
+def _drop_parents(db: Session, athlete_id: str) -> None:
+    db.execute(
+        text("UPDATE athlete_parent SET deleted_at = CURRENT_TIMESTAMP WHERE athlete_id = :a"),
+        {"a": athlete_id},
+    )
+    db.commit()
+
+
+def test_emergency_parent_follows_the_contacts_permission(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    club = _club(admin_client, "Home", [seed.coach.id])
+    minor = admin_client.post(
+        "/api/v1/athletes", json={**MINOR, **EMERGENCY, "member_club": club}
+    ).json()
+    _drop_parents(db, minor["id"])  # e.g. a minor from before the block
+    url = f"/api/v1/athletes/{minor['id']}"
+    set_level(admin_client, seed, "athlete.core", "write")
+    set_level(admin_client, seed, "athlete.contacts", "propose")
+
+    # An edit of the core data creates no parent entry behind the contacts permission.
+    r = coach_client.patch(url, json={"nickname": "Кобзар"})
+    assert r.status_code == 200, r.text
+    assert r.json()["nickname"] == "Кобзар" and r.json()["parents"] == []
+    count = "SELECT count(*) FROM athlete_parent WHERE athlete_id = :a AND deleted_at IS NULL"
+    assert db.execute(text(count), {"a": minor["id"]}).scalar() == 0
+
+    # A change of the emergency contact proposes the derived entry with it.
+    r = coach_client.patch(url, json={"emergency_phone": "067 999 88 77"})
+    assert r.status_code == 202, r.text
+    change = admin_client.get(f"/api/v1/changes/{r.json()['change_id']}").json()
+    assert [p["phone"] for p in change["payload"]["parents"]] == ["+380679998877"]
+    assert admin_client.get(url).json()["parents"] == []
+    r = admin_client.post(f"/api/v1/changes/{r.json()['change_id']}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    assert [p["phone"] for p in admin_client.get(url).json()["parents"]] == ["+380679998877"]
+
+
+def test_parents_null_keeps_and_empty_list_clears(admin_client: TestClient) -> None:
+    adult = admin_client.post("/api/v1/athletes", json={**ADULT, "parents": [PARENT]}).json()
+    url = f"/api/v1/athletes/{adult['id']}"
+    r = admin_client.patch(url, json={"nickname": "Кобзар", "parents": None})
+    assert r.status_code == 200 and [p["name"] for p in r.json()["parents"]] == ["Петро Коваль"]
+    r = admin_client.patch(url, json={"parents": []})
+    assert r.status_code == 200 and r.json()["parents"] == []
+
+
+def test_parent_changes_touch_the_athlete(admin_client: TestClient, db: Session) -> None:
+    adult = admin_client.post("/api/v1/athletes", json={**ADULT, "parents": [PARENT]}).json()
+    stamp = "SELECT updated_at FROM athlete WHERE id = :a"
+
+    def touched() -> object:
+        db.rollback()
+        return db.execute(text(stamp), {"a": adult["id"]}).scalar()
+
+    db.execute(
+        text("UPDATE athlete SET updated_at = '2000-01-01 00:00:00' WHERE id = :a"),
+        {"a": adult["id"]},
+    )
+    db.commit()
+    admin_client.post(_verify_url(adult["id"], adult["parents"][0]["id"]))
+    assert not str(touched()).startswith("2000")
+    db.execute(
+        text("UPDATE athlete SET updated_at = '2000-01-01 00:00:00' WHERE id = :a"),
+        {"a": adult["id"]},
+    )
+    db.commit()
+    r = admin_client.patch(f"/api/v1/athletes/{adult['id']}", json={"parents": []})
+    assert r.status_code == 200, r.text
+    assert not str(touched()).startswith("2000")
 
 
 def test_admin_verifies_and_unverifies_a_parent(admin_client: TestClient, seed: Seed) -> None:

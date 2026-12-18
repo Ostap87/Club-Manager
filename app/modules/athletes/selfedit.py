@@ -64,6 +64,8 @@ def clean(raw: Mapping[str, Any]) -> dict[str, Any]:
         text = None if value is None else str(value)
         try:
             if f == "parents":
+                if value is None:  # no change; [] clears the entries
+                    continue
                 out[f] = clean_parents(value, errors)
             elif f in _PHONES:
                 out[f] = normalize_phone(text)
