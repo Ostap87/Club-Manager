@@ -41,6 +41,7 @@
 </div>
 
 {% if data.rows %}
+<p class="mb-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("regalia.grading.scroll_hint") }}</p>
 <div class="card p-0">
   <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('regalia.grading.title') }}">
   <table class="table table-compact" data-grading>
@@ -87,7 +88,6 @@
   </table>
   </div>
 </div>
-<p class="mt-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("regalia.grading.scroll_hint") }}</p>
 {% else %}
 <div class="card empty-state" data-grading-empty>
   {{ icon("star") }}<p>{{ _("regalia.grading.empty." ~ show) if total else _("regalia.grading.empty.none") }}</p>

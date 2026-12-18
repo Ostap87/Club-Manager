@@ -343,6 +343,8 @@ def test_page_marks_met_thresholds_and_empty_actions(admin_client: TestClient) -
     # A met threshold is said in words and a check, not only by the green bar (A18).
     assert "data-met" in html and "виконано" in html
     assert 'role="region"' in html and "table-compact" in html
+    # The phone hint comes before the table, not after a long list.
+    assert html.index("data-scroll-hint") < html.index("data-grading>")
     html = admin_client.get("/grading", params={"club": club(admin_client, "Північ")}).text
     assert 'href="/grading?show=all" data-empty-actions' in html  # back to every club
     _rules(admin_client)  # the built-in defaults: nobody is ready

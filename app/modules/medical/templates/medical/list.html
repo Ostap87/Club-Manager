@@ -24,6 +24,7 @@
 </div>
 
 {% if rows %}
+<p class="mb-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("medical.scroll_hint") }}</p>
 <div class="card p-0">
   <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('nav.medical') }}">
   <table class="table table-sticky">
@@ -60,7 +61,6 @@
   </table>
   </div>
 </div>
-<p class="mt-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("medical.scroll_hint") }}</p>
 {% else %}
 <div class="card empty-state">
   {{ icon("heart") }}<p>{{ _("medical.empty") }}</p>

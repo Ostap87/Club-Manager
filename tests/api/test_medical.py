@@ -306,7 +306,9 @@ def test_list_and_detail_next_actions(
     valid = _cert(admin_client, athlete(admin_client, "Дійсна", home), TODAY + timedelta(days=90))
     _cert(admin_client, athlete(admin_client, "Скоро", home), TODAY + timedelta(days=10))
     html = admin_client.get("/medical", params={"tab": "all"}).text
-    assert 'class="table-scroll" tabindex="0" role="region"' in html and "data-scroll-hint" in html
+    assert 'class="table-scroll" tabindex="0" role="region"' in html
+    # The phone hint comes before the table, not after a long list.
+    assert html.index("data-scroll-hint") < html.index('class="table-scroll"')
     # One action per row (audit D20); the date opens the certificate.
     assert html.count("data-row-action=") == 2
     assert 'data-row-action="open"' in html and 'data-row-action="add"' in html
