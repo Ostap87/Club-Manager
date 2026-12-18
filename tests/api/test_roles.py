@@ -282,6 +282,8 @@ def test_parent_role_follows_the_links_and_sees_only_linked_children(
 
     user = db.scalar(select(User).where(User.username == "tato"))
     assert user is not None
+    page = admin_client.get(f"/admin/users/{user.id}").text
+    assert "data-fixed-role>Батьки або представник<" in page
     # The parent is also an athlete of the club: the cabinet role is "athlete".
     own = _athlete(admin_client, "Тато", _born(30))
     link = _link(admin_client, own, user_id=user.id, relation="self")
