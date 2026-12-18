@@ -3,6 +3,9 @@ one athlete or of a personal selection with chosen columns."""
 
 from __future__ import annotations
 
+import csv
+import io
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +14,7 @@ from app.core.models import AuditLog
 from app.modules.athletes.models import Athlete
 from app.modules.telegram_hub.models import TgConversation
 from tests.api.conftest_b import athlete
+from tests.api.test_athletes import ADULT
 from tests.conftest import Seed, page_csrf
 
 
@@ -171,3 +175,21 @@ def test_consent_for_adults_and_the_printable_form(
     assert "Я, Мама, законний представник (мати)" in form
     # Documents are hidden from a coach by default: no form either.
     assert coach_client.get(f"/athletes/{minor}/consent-form").status_code == 403
+
+
+def test_parents_phones_column_keeps_the_places(admin_client: TestClient) -> None:
+    parents = [
+        {"name": "Олена", "relation": "mother"},
+        {"name": "Петро", "relation": "father", "phone": "067 111 22 33"},
+    ]
+    aid = admin_client.post("/api/v1/athletes", json={**ADULT, "parents": parents}).json()["id"]
+    token = page_csrf(admin_client, f"/athletes/csv?a={aid}")
+    r = admin_client.post(
+        "/athletes/csv",
+        data={"csrf_token": token, "a": aid, "columns": ["parents", "parents_phone"]},
+    )
+    assert r.status_code == 200, r.text
+    rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
+    names, phones = rows[1][:2]
+    assert names == "Олена (Мати); Петро (Батько)"
+    assert phones.startswith(", ") and phones.endswith("67 111 2233")

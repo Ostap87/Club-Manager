@@ -274,10 +274,13 @@ class AthleteImporter:
         columns). A phone without a name is left to the service to report."""
         names, phones = names.lstrip("'"), phones.lstrip("'")
         name_list = [n for n in re.split(r"\s*[;|]\s*", names.strip()) if n]
-        phone_list = [p for p in SPLIT.split(phones.strip()) if p]
+        # The phones keep their places: ", +380..." is the second entry's phone.
+        phone_list = SPLIT.split(phones.strip()) if phones.strip() else []
         out: list[dict[str, Any]] = []
         for i in range(max(len(name_list), len(phone_list))):
             text = name_list[i] if i < len(name_list) else ""
+            if not text and not (phone_list[i] if i < len(phone_list) else ""):
+                continue
             relation = None
             found = re.fullmatch(r"(.*?)\s*\(([^()]*)\)", text)
             if found:
@@ -287,7 +290,7 @@ class AthleteImporter:
                 {
                     "name": text or None,
                     "relation": relation,
-                    "phone": phone_list[i] if i < len(phone_list) else None,
+                    "phone": (phone_list[i] if i < len(phone_list) else "") or None,
                 }
             )
         return out

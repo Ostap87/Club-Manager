@@ -189,3 +189,16 @@ def test_web_preview_then_commit(admin_client: TestClient) -> None:
 
     r = admin_client.post("/athletes/import", data={"commit": "1", "payload": "%%%"})
     assert r.status_code == 422
+
+
+def test_parents_phones_keep_their_places(admin_client: TestClient) -> None:
+    data = _csv(
+        "Прізвище;Ім'я;Дата народження;Батьки / опікуни;Телефони батьків",
+        'Бойко;Ольга;05.03.1995;"Олена (Мати); Петро (Батько)";, 067 111 22 33',
+    )
+    body = _import(admin_client, data, dry_run="false")
+    assert body["summary"]["create"] == 1, body
+    items = admin_client.get("/api/v1/athletes", params={"q": "Бойко"}).json()["items"]
+    parents = admin_client.get(f"/api/v1/athletes/{items[0]['id']}").json()["parents"]
+    got = [(p["name"], p["relation"], p["phone"]) for p in parents]
+    assert got == [("Олена", "mother", None), ("Петро", "father", "+380671112233")]

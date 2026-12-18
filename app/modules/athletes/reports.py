@@ -84,6 +84,13 @@ def _age_label(a: Athlete, rc: RunContext) -> str:
     return "" if g is None else (g.name or rc.t.gettext(g.label_key))
 
 
+def _parents_phones(a: Athlete) -> str | None:
+    """The parents' phones in the order of the entries, an empty place for an entry
+    without one (so that the import matches each phone to its name)."""
+    phones = [format_phone(p.phone) if p.phone else "" for p in a.parents]
+    return ", ".join(phones) if any(phones) else None
+
+
 def _parents_names(a: Athlete, rc: RunContext) -> str:
     """The parents / guardians: "Name (relation)", joined with "; "."""
     out = []
@@ -354,7 +361,7 @@ COLUMNS = [
         "parents_phone",
         "athletes.field.parents_phone",
         CONTACTS,
-        lambda a, rc: ", ".join(format_phone(p.phone) for p in a.parents if p.phone) or None,
+        lambda a, rc: _parents_phones(a),
         order=46,
     ),
     _col(
