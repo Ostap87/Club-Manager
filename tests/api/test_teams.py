@@ -394,7 +394,7 @@ def test_web_empty_states_and_reset(
     assert "data-staff-empty" in html and "data-legs-empty" in html
     page = admin_client.get("/teams?q=nothing-like-this").text
     assert "data-empty-reset" in page and "Скинути фільтри" in page
-    assert re.search(r'data-filters-reset><svg', page)
+    assert re.search(r"data-filters-reset><svg", page)
     assert "data-empty-reset" not in admin_client.get("/teams").text
     _add(admin_client, t["id"], world["a1"])
     html = admin_client.get(f"/teams/{t['id']}").text
