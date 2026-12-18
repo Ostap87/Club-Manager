@@ -178,5 +178,42 @@ def may_open(levels: dict[str, Level], href: str) -> bool:
     try:
         needed = route_right("GET", href)
     except UnknownAdminPath:
-        return True
+        needed = module_area_right("GET", href)
     return needed is None or levels[needed[0]].rank >= needed[1].rank
+
+
+# Settings pages of modules that reach outside the club's own data: the club's cloud
+# storage, Telegram bot, club mail, where notifications are delivered, the attendance
+# scanners. They need ``admin.options`` on top of the module's own "administrator" check
+# (applied from the core where the module routers are mounted: ``require_module_area``).
+# (prefix, right, only the methods that write). Reference data (disciplines, ranks,
+# federations, membership plans, coaches...) stays the club's business data.
+MODULE_AREAS: tuple[tuple[str, str, bool], ...] = (
+    ("/admin/cloud", "admin.options", False),
+    ("/api/v1/cloud/settings", "admin.options", False),
+    ("/api/v1/cloud/connect", "admin.options", False),
+    ("/api/v1/cloud/disconnect", "admin.options", False),
+    ("/api/v1/cloud/areas", "admin.options", False),
+    ("/api/v1/cloud/retry", "admin.options", False),
+    # GET is any staff member's status of a file; POST .../restore is the administrator's.
+    ("/api/v1/cloud/objects", "admin.options", True),
+    ("/admin/telegram", "admin.options", False),
+    ("/api/v1/telegram/status", "admin.options", False),
+    ("/admin/club-mail", "admin.options", False),
+    ("/api/v1/notifications/club-mail", "admin.options", False),
+    ("/admin/notifications", "admin.options", False),
+    ("/api/v1/notifications/destinations", "admin.options", False),
+    ("/api/v1/notifications/deliveries", "admin.options", False),
+    ("/admin/attendance-devices", "admin.options", False),
+    ("/api/v1/attendance/devices", "admin.options", False),
+)
+
+
+def module_area_right(method: str, path: str) -> tuple[str, Level] | None:
+    """(right, level) a module's settings request needs from an administrator; None for
+    every other path of a module."""
+    reading = method.upper() in _READING
+    for prefix, key, writes_only in MODULE_AREAS:
+        if _under(path, prefix) and not (writes_only and reading):
+            return key, Level.READ if reading else Level.WRITE
+    return None

@@ -25,7 +25,7 @@ from app.core import clock, options, timezones
 from app.core.context import Actor
 from app.core.db import get_db
 from app.core.events.bus import bus
-from app.core.models import AuditLog, Club, Role
+from app.core.models import AuditLog, Club, PermissionGrant, Role
 from app.core.modules.registry import registry
 from app.core.options import ClubOptions
 from app.modules.athletes.models import Athlete, MemberClub
@@ -927,7 +927,14 @@ def test_another_clubs_administrator_reaches_no_device_and_no_code(
     other = Club(name="Other Club", slug="other-club-qr")
     db.add(other)
     db.flush()
-    add_user(db, other, "admin-other-qr", ADMIN_PASSWORD, Role.ADMIN)
+    stranger_admin = add_user(db, other, "admin-other-qr", ADMIN_PASSWORD, Role.ADMIN)
+    # The scanners page needs admin.options; with it he still sees only his own club.
+    db.add(
+        PermissionGrant(
+            club_id=other.id, user_id=stranger_admin.id, resource="admin.options", level="write"
+        )
+    )
+    db.commit()
     did = hall.device["id"]
     with TestClient(app) as stranger:
         web_login(stranger, "admin-other-qr", ADMIN_PASSWORD)

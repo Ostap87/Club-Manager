@@ -27,6 +27,7 @@ from app.core.auth.deps import (
     PasswordChangeRequired,
     get_actor,
     module_guard,
+    require_module_area,
     verify_csrf,
 )
 from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
@@ -172,7 +173,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     mount_public_routers(app, registry)
 
     for spec in registry.all():
-        guard = [Depends(module_guard(spec.name))]
+        # The module first (absent when off), then an administrator's right for the
+        # module's settings pages (owner's decision Q8).
+        guard = [Depends(module_guard(spec.name)), Depends(require_module_area)]
         if spec.web_router is not None:
             app.include_router(spec.web_router, dependencies=guard)
         if spec.api_router is not None:

@@ -23,8 +23,14 @@ from app.core.models import (
     User,
     UserClub,
 )
-from app.core.rbac.admin_rights import ADMIN_RIGHTS, UnknownAdminPath, route_right
-from app.core.rbac.permissions import resources
+from app.core.rbac.admin_rights import (
+    ADMIN_RIGHTS,
+    MODULE_AREAS,
+    UnknownAdminPath,
+    module_area_right,
+    route_right,
+)
+from app.core.rbac.permissions import Level, resources
 from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete
 from tests.api.test_roles import _insert
@@ -440,22 +446,19 @@ def _routes(app: FastAPI) -> list[tuple[str, set[str], set[str]]]:
 
 # Admin pages of modules that check only "an administrator" (design §10.6, question 4)
 # or the super-administrator themselves. A new one has to be named here or get a right.
+# The settings pages of modules that reach outside the club's data need ``admin.options``
+# (``module_area_right``), checked where the module routers are mounted.
 OUTSIDE_THE_RIGHTS = (
     "/admin/age-groups",
-    "/admin/attendance-devices",
     "/admin/changes",
-    "/admin/cloud",
-    "/admin/club-mail",
     "/admin/coaches",
     "/admin/disciplines",
     "/admin/exchange",
     "/admin/federations",
     "/admin/member-clubs",
     "/admin/membership-plans",
-    "/admin/notifications",
     "/admin/ranks",
     "/admin/storage",
-    "/admin/telegram",
     "/admin/weight-categories",
     "/api/v1/admin/storage-location",
 )
@@ -478,12 +481,75 @@ def test_every_admin_route_names_its_right(app: FastAPI) -> None:
     assert unnamed == []
     ungated = sorted(
         path
-        for path, _, deps in routes
+        for path, methods, deps in routes
         if (path.startswith("/admin") or path.startswith("/api/v1/admin"))
         and "require_admin_area" not in deps
+        and not (
+            "require_module_area" in deps
+            and all(module_area_right(m, path) is not None for m in methods)
+        )
         and not any(path == p or path.startswith(p + "/") for p in OUTSIDE_THE_RIGHTS)
     )
     assert ungated == []
+    # Every module settings prefix still names a route that has the check.
+    for prefix, _, _ in MODULE_AREAS:
+        assert any(
+            (path == prefix or path.startswith(prefix + "/")) and "require_module_area" in deps
+            for path, _, deps in routes
+        ), prefix
+
+
+def test_module_settings_need_the_options_right(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    reads = (
+        "/admin/cloud",
+        "/api/v1/cloud/settings",
+        "/admin/telegram",
+        "/api/v1/telegram/status",
+        "/admin/club-mail",
+        "/api/v1/notifications/club-mail",
+        "/admin/notifications",
+        "/api/v1/notifications/destinations",
+        "/admin/attendance-devices",
+        "/api/v1/attendance/devices",
+    )
+    for path in reads:
+        assert admin_client.get(path).status_code != 403, path
+        r = deputy.get(path)
+        assert r.status_code == 403, path
+    # The cloud: connecting it, its settings, sending everything up.
+    _refused(deputy.put("/api/v1/cloud/settings", json={}))
+    _refused(deputy.post("/api/v1/cloud/connect"))
+    _refused(deputy.post("/api/v1/cloud/areas/documents/upload-all"))
+    _refused(deputy.post("/admin/cloud/disconnect"))
+    # Business pages of modules stay open.
+    assert deputy.get("/admin/disciplines").status_code == 200
+    # The super-administrator gives the right: the pages open.
+    r = admin_client.put(
+        RIGHTS, json={"user_id": deputy_id, "right": "admin.options", "level": "read"}
+    )
+    assert r.status_code == 200
+    for path in reads:
+        assert deputy.get(path).status_code != 403, path
+    _refused(deputy.put("/api/v1/cloud/settings", json={}))  # reading is not changing
+    admin_client.put(
+        RIGHTS, json={"user_id": deputy_id, "right": "admin.options", "level": "write"}
+    )
+    assert deputy.put("/api/v1/cloud/settings", json={}).status_code != 403
+
+
+def test_module_area_map() -> None:
+    assert module_area_right("GET", "/admin/cloud") == ("admin.options", Level.READ)
+    assert module_area_right("POST", "/admin/cloud/settings") == ("admin.options", Level.WRITE)
+    # Any staff member's status of a file is no setting; restoring one is.
+    assert module_area_right("GET", "/api/v1/cloud/objects") is None
+    restore = module_area_right("POST", "/api/v1/cloud/objects/x/restore")
+    assert restore == ("admin.options", Level.WRITE)
+    assert module_area_right("GET", "/api/v1/notifications/rules") is None
+    assert module_area_right("GET", "/admin/disciplines") is None
 
 
 def test_purging_needs_its_own_right() -> None:
