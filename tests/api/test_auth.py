@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -117,6 +119,20 @@ def test_password_change_rejects_weak_and_wrong(admin_client: TestClient) -> Non
     assert change("wrong-password", "Another-Good-Pass-1") == 400
     assert change(ADMIN_PASSWORD, "short") == 400
     assert change(ADMIN_PASSWORD, "Another-Good-Pass-1") == 204
+
+
+def test_password_form_marks_the_field_the_error_is_about(admin_client: TestClient) -> None:
+    def invalid(current: str, new: str, confirm: str) -> list[str]:
+        r = admin_client.post(
+            "/account/password",
+            data={"current_password": current, "new_password": new, "confirm_password": confirm},
+        )
+        assert r.status_code == 400
+        return re.findall(r'id="(f-[a-z]+)"[^>]*aria-invalid="true"', r.text)
+
+    assert invalid("wrong-password", "Another-Good-Pass-1", "Another-Good-Pass-1") == ["f-current"]
+    assert invalid(ADMIN_PASSWORD, "Another-Good-Pass-1", "Another-Good-Pass-2") == ["f-confirm"]
+    assert invalid(ADMIN_PASSWORD, "short", "short") == ["f-new"]
 
 
 def test_tampered_form_gets_html_error_not_json(admin_client: TestClient, seed: Seed) -> None:
