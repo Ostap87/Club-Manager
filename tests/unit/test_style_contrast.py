@@ -72,6 +72,44 @@ def tokens(style: str, mode: str) -> dict[str, str]:
     return merged
 
 
+def _rules() -> dict[str, dict[str, str]]:
+    css = re.sub(r"/\*.*?\*/", "", (SRC / "styles.css").read_text(encoding="utf-8"), flags=re.S)
+    css = re.sub(r"@layer \w+ \{", "", css)
+    rules: dict[str, dict[str, str]] = {}
+    for match in _BLOCK.finditer(css):
+        selector = " ".join(match.group(1).split())
+        rules.setdefault(selector, {}).update(_DECL.findall(match.group(2)))
+    return rules
+
+
+RULES = _rules()
+# The re-scopes of a style in order: the panel colours kept on <body>, then the top bar,
+# then the user menu that opens from it (styles.css, the bars of «Контрастний»).
+TOPBAR = (" body", " .topbar")
+USER_MENU = (" .user-menu",)
+_VAR = re.compile(r"var\((--[\w-]+)\)")
+
+
+def resolve(value: str, t: dict[str, str]) -> str:
+    while _VAR.search(value):
+        value = _VAR.sub(lambda m: t[m.group(1)], value)
+    return value
+
+
+def scoped(style: str, mode: str, tails: tuple[str, ...]) -> dict[str, str]:
+    """The tokens inside the elements a style re-scopes (each rule read against the one
+    before it)."""
+    t = tokens(style, mode)
+    for tail in tails:
+        decls = RULES.get(f'[data-style="{style}"]{tail}', {})
+        t.update({name: resolve(value, t) for name, value in decls.items()})
+    return t
+
+
+def colours(t: dict[str, str]) -> dict[str, "Rgba"]:
+    return {k.removeprefix("--color-"): parse(v) for k, v in t.items() if k.startswith("--color-")}
+
+
 def _args(value: str) -> list[str]:
     """The top-level arguments of a function such as linear-gradient(...)."""
     inner = value[value.index("(") + 1 : value.rindex(")")]
@@ -136,7 +174,7 @@ BLACK = parse("#000000")
 def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
     """(label, contrast, required minimum) for one style in one mode."""
     t = tokens(style, mode)
-    c = {k.removeprefix("--color-"): parse(v) for k, v in t.items() if k.startswith("--color-")}
+    c = colours(t)
     page = c["page"]
     card = over(c["card"], page)
     surfaces = {
@@ -193,6 +231,36 @@ def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
         ("chrome-active-icon / active-bg", ratio(c["chrome-active-icon"], chrome_active), 3.0),
         ("chrome-icon / chrome", ratio(c["chrome-icon"], chrome), 3.0),
         ("chrome-focus / chrome (ring)", ratio(c["chrome-focus"], chrome), 3.0),
+    ]
+
+    # The top bar (shell.css .topbar) and its search box (search.css): the label and the
+    # Ctrl K hint in fg-soft, the icon in icon; with the style's re-scope of the bar, if any.
+    bar = colours(scoped(style, mode, TOPBAR))
+    topbar = over(c["topbar"], page)
+    search = over(c["topbar-field"], topbar)
+    search_hover = over(c["topbar-field-hover"], topbar)
+    out += [
+        ("fg / topbar", ratio(bar["fg"], topbar), 4.5),
+        ("fg-faint / topbar (role)", ratio(bar["fg-faint"], topbar), 4.5),
+        ("icon / topbar", ratio(bar["icon"], topbar), 3.0),
+        ("fg / topbar hover", ratio(bar["fg"], over(bar["tint"], topbar)), 4.5),
+        ("focus / topbar (ring)", ratio(bar["focus"], topbar), 3.0),
+        ("fg-soft / topbar-field", ratio(bar["fg-soft"], search), 4.5),
+        ("fg-soft / topbar-field-hover", ratio(bar["fg-soft"], search_hover), 4.5),
+        ("icon / topbar-field", ratio(bar["icon"], search), 3.0),
+    ]
+    # The user menu opens from the bar as a raised panel, with its entries as menu links.
+    menu_t = scoped(style, mode, TOPBAR + USER_MENU)
+    menu = colours(menu_t)
+    raised = surfaces["raised"]
+    menu_active = over(parse(menu_t["--chrome-active-bg"]), raised)
+    out += [
+        ("fg / user menu", ratio(menu["fg"], raised), 4.5),
+        ("fg-faint / user menu", ratio(menu["fg-faint"], raised), 4.5),
+        ("chrome-fg / user menu", ratio(menu["chrome-fg"], raised), 4.5),
+        ("chrome-fg-muted / user menu", ratio(menu["chrome-fg-muted"], raised), 4.5),
+        ("chrome-active-fg / user menu active", ratio(menu["chrome-active-fg"], menu_active), 4.5),
+        ("icon / user menu", ratio(menu["icon"], raised), 3.0),
     ]
 
     # A status badge on a photo stands on its own backing, over any picture (black..white).

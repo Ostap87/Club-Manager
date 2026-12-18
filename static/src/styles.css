@@ -370,7 +370,7 @@
     --color-chrome-line: #38383a;
     --color-chrome-fg: #ffffff;
     --color-chrome-fg-muted: #e5e5ea;
-    --color-chrome-active-fg: #409cff;
+    --color-chrome-active-fg: #5ca9ff;
     --color-chrome-icon: #8e8e93;
     --color-chrome-hover: rgb(118 118 128 / 0.24);
     --color-chrome-line-soft: rgb(255 255 255 / 0.1);
@@ -893,22 +893,45 @@
   }
 
   /* ---- Bars of «Контрастний»: the top bar and the phone's bottom bar are chrome ---- */
-  /* What stands on the dark top bar takes the menu's colours, as the side menu does (app.css
-     ".sidebar"); the user menu that opens from it stays a light (raised) panel. */
-  [data-style="contrast"] .topbar-inner :is(.btn-icon, .topbar-brand, .user-trigger):not(.user-menu *) {
+  /* The top bar takes the menu's colours, as the side menu does (app.css ".sidebar"). The
+     user menu that opens from it stays a light (raised) panel: it takes back the page's
+     colours, kept on <body> for it. */
+  [data-style="contrast"] body {
+    --panel-fg: var(--color-fg);
+    --panel-fg-soft: var(--color-fg-soft);
+    --panel-fg-muted: var(--color-fg-muted);
+    --panel-fg-faint: var(--color-fg-faint);
+    --panel-icon: var(--color-icon);
+    --panel-tint: var(--color-tint);
+    --panel-focus: var(--color-focus);
+    --panel-line-soft: var(--color-line-soft);
+  }
+  [data-style="contrast"] .topbar {
     --color-fg: var(--color-chrome-fg);
+    --color-fg-soft: var(--color-chrome-fg);
+    --color-fg-muted: var(--color-chrome-fg-muted);
     --color-fg-faint: var(--color-chrome-fg-muted);
     --color-icon: var(--color-chrome-icon);
     --color-tint: var(--color-chrome-hover);
     --color-focus: var(--color-chrome-focus);
+    --color-line-soft: var(--color-chrome-line-soft);
   }
   [data-style="contrast"] :is(.topbar-brand, .user-trigger) { color: var(--color-fg); }
-  /* The search box: its words in the lighter menu text (the icon grey is only 3.9:1 here). */
-  [data-style="contrast"] .topbar .quick-search-btn {
-    --color-icon: var(--color-chrome-fg-muted);
-    --color-fg-faint: var(--color-chrome-fg-muted);
-    --color-line-soft: var(--color-chrome-line-soft);
-    --color-focus: var(--color-chrome-focus);
+  /* The entries of the user menu are menu links (".nav-link"), on a light panel here. */
+  [data-style="contrast"] .user-menu {
+    --color-fg: var(--panel-fg);
+    --color-fg-soft: var(--panel-fg-soft);
+    --color-fg-muted: var(--panel-fg-muted);
+    --color-fg-faint: var(--panel-fg-faint);
+    --color-icon: var(--panel-icon);
+    --color-tint: var(--panel-tint);
+    --color-focus: var(--panel-focus);
+    --color-line-soft: var(--panel-line-soft);
+    --color-chrome-fg: var(--panel-fg);
+    --color-chrome-fg-muted: var(--panel-fg-soft);
+    --color-chrome-active-fg: var(--color-link);
+    --color-chrome-active-icon: var(--color-link);
+    --chrome-active-bg: linear-gradient(var(--color-accent-soft), var(--color-accent-soft));
   }
   [data-style="contrast"] .bottom-nav {
     --color-bar: var(--color-chrome);
@@ -917,14 +940,6 @@
     --color-link: var(--color-chrome-active-icon);
     --color-tint: var(--color-chrome-hover);
     --color-focus: var(--color-chrome-focus);
-  }
-  /* The entries of the user menu are menu links (".nav-link"), on a light panel here. */
-  [data-style="contrast"] .user-menu {
-    --color-chrome-fg: var(--color-fg);
-    --color-chrome-fg-muted: var(--color-fg-soft);
-    --color-chrome-active-fg: var(--color-link);
-    --color-chrome-active-icon: var(--color-link);
-    --chrome-active-bg: linear-gradient(var(--color-accent-soft), var(--color-accent-soft));
   }
 }
 

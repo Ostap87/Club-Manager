@@ -117,7 +117,7 @@ Notation: L = light, D = dark. "= brief" means the value is from brief §5; "der
 | card / card-muted | `#FFFFFF` / white @60 % | `#1C1C1E` / `rgb(28 28 30/.6)` |
 | raised / float | `#FFFFFF` | `#2C2C2E` |
 | glass, chrome, bar | `rgb(249 249 249/.94)` (brief) | `rgb(22 22 24/.9)` (brief) |
-| chrome-fg / -muted / active-bg / active-fg | `#000` / `#3A3A3C` / `rgb(0 102 204/.10)` / `#0066CC` | `#FFF` / `#E5E5EA` / `rgb(10 132 255/.18)` / `#409CFF` |
+| chrome-fg / -muted / active-bg / active-fg | `#000` / `#3A3A3C` / `rgb(0 102 204/.10)` / `#0066CC` | `#FFF` / `#E5E5EA` / `rgb(10 132 255/.18)` / `#5CA9FF` (4.5 on the active entry of the raised user menu) |
 | chrome-line, card-line, line | `#C6C6C8` (hairline) | `#38383A` |
 | line-soft | `#E5E5EA` | `#2C2C2E` |
 | field / field-disabled | `#FFFFFF` / `#F2F2F7` | `#2C2C2E` (derived) / `rgb(118 118 128/.12)` |
