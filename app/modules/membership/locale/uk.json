@@ -11,7 +11,7 @@
   "membership.new": "Новий абонемент",
   "membership.renew": "Продовжити",
   "membership.renew_for": "Продовжити абонемент: {name}",
-  "membership.open": "Відкрити",
+  "membership.open_for": "Відкрити абонемент: {name}",
   "membership.empty": "Абонементів за цими умовами немає.",
   "membership.danger": "Небезпечна зона",
   "membership.delete_confirm": "Видалити абонемент? Відновити: Налаштування → Система → Видалені записи.",

@@ -1015,6 +1015,19 @@ def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None
     assert admin_client.post(f"{API}/{m}/payments", json={"amount": "900"}).status_code == 201
     page = admin_client.get("/membership").text
     assert f'renew={m}" aria-label="Продовжити абонемент: Пробний Тест" data-renew' in page
+    # Paid and running: nothing to pay or renew, the row opens the membership.
+    a2 = athlete(admin_client, "Сплачений", home)
+    m2 = _membership(admin_client, a2, _plan(admin_client, None, "Без ліку"))["id"]
+    assert admin_client.post(f"{API}/{m2}/payments", json={"amount": "900"}).status_code == 201
+    assert _get(admin_client, m2)["status"] == "active"
+    page = admin_client.get("/membership").text
+    row = next(r for r in re.findall(r"<tr>(.*?)</tr>", page, re.S) if f"/athletes/{a2}" in r)
+    action = re.search(r"data-row-action>(.*?)</div>", row, re.S)
+    assert action and re.sub(r"<svg.*?</svg>", "", action.group(1)).strip() == (
+        f'<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" '
+        f'href="/membership/{m2}" aria-label="Відкрити абонемент: Сплачений Тест" '
+        "data-open-row></a>"
+    )
 
 
 def test_old_news_is_not_told_to_whoever_appears_later(

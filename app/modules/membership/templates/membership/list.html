@@ -80,11 +80,12 @@
         <td class="text-right tabular-nums max-sm:hidden">{% if r.debt > 0 %}<span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(r.debt, r.membership.currency) }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
         {% endif %}
         {# One action a row: the payment owed, or else the renewal when the membership is
-           ending; everything else is on the membership page (the plan name opens it). #}
+           ending, or else the way to the membership page, where everything else is. #}
         <td>
           <div class="flex justify-end whitespace-nowrap" data-row-action>
             {% if can_pay and r.debt > 0 %}{{ pay_dialog(r.membership, methods, today, request.url.path ~ "?tab=" ~ tab, _("membership.payment.short")) }}
-            {% elif can_create and r.status in ("expiring", "expired", "used_up") %}<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/membership/new?renew={{ r.membership.id }}" aria-label="{{ _('membership.renew_for', name=r.athlete.full_name) }}" data-renew>{{ icon("restore", "size-4") }}<span class="max-sm:sr-only">{{ _("membership.renew") }}</span></a>{% endif %}
+            {% elif can_create and r.status in ("expiring", "expired", "used_up") %}<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/membership/new?renew={{ r.membership.id }}" aria-label="{{ _('membership.renew_for', name=r.athlete.full_name) }}" data-renew>{{ icon("restore", "size-4") }}<span class="max-sm:sr-only">{{ _("membership.renew") }}</span></a>
+            {% else %}<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/membership/{{ r.membership.id }}" aria-label="{{ _('membership.open_for', name=r.athlete.full_name) }}" data-open-row>{{ icon("chevron-right", "size-4") }}</a>{% endif %}
           </div>
         </td>
       </tr>
