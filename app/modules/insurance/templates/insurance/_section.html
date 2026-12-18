@@ -1,7 +1,7 @@
 {# Insurance section. ctx: policies, status, current, statuses {id: status}, badges,
    tournaments, show_tournament_links, decision / edit_decision, can_upload. #}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_form.html" import csrf, field_label with context %}
 
 {% macro status_badge(s) -%}
 <span class="badge {{ ctx.badges.get(s, 'badge-muted') }}">{{ _("insurance.status." ~ s) }}</span>
@@ -14,7 +14,7 @@
 {% macro fields(p, prefix) -%}
 <div class="grid gap-3 sm:grid-cols-2">
   <div>
-    <label class="label" for="{{ prefix }}-prov">{{ _("insurance.field.provider") }}</label>
+    {{ field_label(prefix ~ "-prov", _("insurance.field.provider"), required=True) }}
     <input class="input" id="{{ prefix }}-prov" name="provider" maxlength="200" value="{{ (p.provider if p else '') or '' }}" required>
   </div>
   <div>
@@ -92,7 +92,7 @@
       <form method="post" action="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" enctype="multipart/form-data" class="mb-3 flex flex-wrap items-center gap-2 print:hidden" x-data="{ picked: false }">
         {{ csrf() }}
         <label class="label sr-only" for="ins-scan-{{ p.id }}">{{ _("insurance.field.scan") }}</label>
-        <input class="input max-w-xs py-1.5 text-sm" id="ins-scan-{{ p.id }}" name="scan" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" @change="picked = $event.target.files.length > 0">
+        <input class="input max-w-xs" id="ins-scan-{{ p.id }}" name="scan" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" @change="picked = $event.target.files.length > 0">
         <button class="btn btn-secondary btn-sm" type="submit" :disabled="!picked">{{ icon("upload", "size-4") }}{% if p.scan_key %}{{ _("insurance.scan_replace") }}{% else %}{{ _("insurance.scan_upload") }}{% endif %}</button>
       </form>
       {% endif %}
@@ -119,7 +119,7 @@
     {% if ctx.can_upload %}
     <div>
       <label class="label" for="ins-new-scan">{{ _("insurance.scan") }}</label>
-      <input class="input py-1.5 text-sm" id="ins-new-scan" name="scan" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+      <input class="input" id="ins-new-scan" name="scan" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
       <p class="field-hint">{{ _("insurance.scan_hint") }}</p>
     </div>
     {% endif %}

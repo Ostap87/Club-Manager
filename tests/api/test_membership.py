@@ -307,3 +307,26 @@ def test_profile_widget_and_module_toggle(admin_client: TestClient) -> None:
         for c in ds["columns"]
     }
     assert "membership_debt" not in cols
+
+
+@pytest.mark.parametrize("bad", ["//evil.example", "/\\evil.example", "https://evil.example", ""])
+def test_payment_form_next_stays_on_site(admin_client: TestClient, bad: str) -> None:
+    a = athlete(admin_client, "??????????", club(admin_client, "???"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = admin_client.post(
+        f"/membership/{m['id']}/payments",
+        data={"amount": "100", "next": bad},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == f"/membership/{m['id']}"
+
+
+def test_payment_form_next_keeps_local_path(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "??????????", club(admin_client, "???"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = admin_client.post(
+        f"/membership/{m['id']}/payments",
+        data={"amount": "100", "next": f"/athletes/{a}"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == f"/athletes/{a}"

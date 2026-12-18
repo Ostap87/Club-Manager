@@ -1,25 +1,26 @@
 {# Certificate fields + drag-and-drop scan. Needs: v, errors, c (or none), today. #}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import field_error with context %}
+{% from "core/partials/_form.html" import field_error, field_label, invalid_attrs with context %}
 <div class="grid gap-4 sm:grid-cols-2">
   <div>
-    <label class="label" for="md-issued">{{ _("medical.field.issued_on") }}</label>
-    <input class="input tabular-nums" id="md-issued" type="date" name="issued_on" max="{{ today.isoformat() }}" required value="{{ v.get('issued_on') or (c.issued_on.isoformat() if c else '') }}">
+    {{ field_label("md-issued", _("medical.field.issued_on"), required=True) }}
+    <input class="input tabular-nums{% if (errors or {}).get('issued_on') %} input-invalid{% endif %}" id="md-issued" type="date" name="issued_on" max="{{ today.isoformat() }}" required value="{{ v.get('issued_on') or (c.issued_on.isoformat() if c else '') }}"{{ invalid_attrs(errors, "issued_on") }}>
     {{ field_error(errors, "issued_on") }}
   </div>
   <div>
-    <label class="label" for="md-valid">{{ _("medical.field.valid_until") }}</label>
-    <input class="input tabular-nums" id="md-valid" type="date" name="valid_until" required value="{{ v.get('valid_until') or (c.valid_until.isoformat() if c else '') }}">
+    {{ field_label("md-valid", _("medical.field.valid_until"), required=True) }}
+    <input class="input tabular-nums{% if (errors or {}).get('valid_until') %} input-invalid{% endif %}" id="md-valid" type="date" name="valid_until" required value="{{ v.get('valid_until') or (c.valid_until.isoformat() if c else '') }}"{{ invalid_attrs(errors, "valid_until") }}>
     {{ field_error(errors, "valid_until") }}
   </div>
   <div class="sm:col-span-2">
     <label class="label" for="md-issuer">{{ _("medical.field.issuer") }}</label>
-    <input class="input" id="md-issuer" name="issuer" maxlength="200" value="{{ v.get('issuer') or (c.issuer if c and c.issuer else '') }}">
+    <input class="input{% if (errors or {}).get('issuer') %} input-invalid{% endif %}" id="md-issuer" name="issuer" maxlength="200" value="{{ v.get('issuer') or (c.issuer if c and c.issuer else '') }}"{{ invalid_attrs(errors, "issuer") }}>
     {{ field_error(errors, "issuer") }}
   </div>
   <div class="sm:col-span-2">
     <label class="label" for="md-note">{{ _("medical.field.note") }}</label>
-    <input class="input" id="md-note" name="note" maxlength="500" value="{{ v.get('note') or (c.note if c and c.note else '') }}">
+    <input class="input{% if (errors or {}).get('note') %} input-invalid{% endif %}" id="md-note" name="note" maxlength="500" value="{{ v.get('note') or (c.note if c and c.note else '') }}"{{ invalid_attrs(errors, "note") }}>
+    {{ field_error(errors, "note") }}
   </div>
   <div class="sm:col-span-2"
        x-data="{ dragging: false, name: '', preview: '',

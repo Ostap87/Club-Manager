@@ -1,16 +1,16 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, input, invalid_attrs, required_mark, error_summary with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
+{{ input(name, label, v.get(name), type=type, errors=errors, required=required, autocomplete=autocomplete, hint=hint, maxlength=maxlength, attrs=attrs) }}
+{%- endmacro %}
+{# A field required only for a minor: `required` and the star follow the birth date. #}
+{% macro minor_field(name, label, type="text", maxlength=None) -%}
 {% set invalid = errors.get(name) %}
 <div>
-  <label class="label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
-  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ v.get(name) or '' }}"
-         {%- if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}
-         {%- if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}
-         {%- if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %} {{ attrs|safe }}>
-  {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
+  <label class="label" for="f-{{ name }}">{{ label }}<span x-show="minor" x-cloak> {{ required_mark() }}</span></label>
+  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ v.get(name) or '' }}" autocomplete="off"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %} :required="minor"{{ invalid_attrs(errors, name) }}>
   {{ field_error(errors, name) }}
 </div>
 {%- endmacro %}
@@ -39,7 +39,10 @@
 <div class="alert alert-info mb-5">{{ icon("info") }}<p>{{ _("athletes.form.propose_notice") }}</p></div>
 {% endif %}
 {% if errors %}
-<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("athletes.form.has_errors") }}</p></div>
+{# A field is named by its label; a parent row by the message alone. #}
+{% set labels = {} %}
+{% for name in errors %}{% if name not in ("_", "form") and not name.startswith("parent_") %}{% set _x = labels.update({name: _("athletes.field." ~ name)}) %}{% endif %}{% endfor %}
+{{ error_summary(errors, labels, {"photo": "f-photo-area", "parents": "f-parent_0_name"}, classes="mb-5") }}
 {% endif %}
 
 <form method="post" enctype="multipart/form-data" novalidate
@@ -53,7 +56,7 @@
     {% if g_core != "deny" %}
     <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
       <p class="label">{{ _("athletes.field.photo") }}</p>
-      <div x-ref="viewport" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
+      <div x-ref="viewport" id="f-photo-area" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
            class="dropzone relative aspect-square cursor-pointer touch-none overflow-hidden p-0 select-none"
            :class="{ 'dropzone-active': dragging, 'cursor-move': isNew }"
            @click="if (!isNew) browse()" @keydown.enter.prevent="browse()" @keydown="key($event)"
@@ -111,7 +114,7 @@
         {{ field("patronymic", _("athletes.field.patronymic"), autocomplete="off", maxlength=100) }}
         {{ field("nickname", _("athletes.field.nickname"), autocomplete="off", maxlength=100) }}
         <div>
-          <label class="label" for="f-birth_date">{{ _("athletes.field.birth_date") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
+          {{ field_label("f-birth_date", _("athletes.field.birth_date"), required=True) }}
           <input class="input{% if errors.get('birth_date') %} input-invalid{% endif %}" id="f-birth_date" name="birth_date" type="date" required
                  max="{{ today }}" x-model="birth" value="{{ v.get('birth_date') or '' }}"{% if errors.get('birth_date') %} aria-invalid="true" aria-describedby="birth_date-error"{% endif %}>
           <p class="field-hint" x-show="minor" x-cloak><span class="badge badge-accent">{{ _("athletes.minor") }}</span></p>
@@ -119,7 +122,7 @@
         </div>
         <div>
           <label class="label" for="f-sex">{{ _("athletes.field.sex") }}</label>
-          <select class="input" id="f-sex" name="sex">
+          <select class="input{% if errors.get('sex') %} input-invalid{% endif %}" id="f-sex" name="sex"{{ invalid_attrs(errors, "sex") }}>
             <option value="">—</option>
             {% for s in sexes %}<option value="{{ s }}"{% if v.get("sex") == s %} selected{% endif %}>{{ _("athletes.sex." ~ s) }}</option>{% endfor %}
           </select>
@@ -127,7 +130,7 @@
         </div>
         <div>
           <label class="label" for="f-status">{{ _("athletes.field.status") }}</label>
-          <select class="input" id="f-status" name="status">
+          <select class="input{% if errors.get('status') %} input-invalid{% endif %}" id="f-status" name="status"{{ invalid_attrs(errors, "status") }}>
             {% for s in statuses %}<option value="{{ s }}"{% if v.get("status") == s %} selected{% endif %}>{{ _("athletes.status." ~ s) }}</option>{% endfor %}
           </select>
           {{ field_error(errors, "status") }}
@@ -137,7 +140,7 @@
         <div>
           <label class="label" for="f-member_club">{{ _("athletes.field.member_club") }}</label>
           {% set only = clubs[0].id if club_required and clubs|length == 1 else none %}
-          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}>
+          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}{{ invalid_attrs(errors, "member_club") }}>
             <option value="">{{ _("athletes.clubs.choose") if club_required else _("athletes.clubs.none") }}</option>
             {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club") == c.id or (only == c.id and not v.get("member_club")) %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
           </select>
@@ -147,7 +150,8 @@
         {{ field("weight_class_target", _("athletes.field.weight_class_target"), maxlength=32, hint=_("athletes.form.weight_class_hint")) }}
       </div>
 
-      <fieldset class="mt-5">
+      {# The error summary links here: the fieldset takes the focus and names its error. #}
+      <fieldset class="mt-5" id="f-disciplines" tabindex="-1"{{ invalid_attrs(errors, "disciplines", "f-disciplines-hint") }}>
         <legend class="label">{{ _("athletes.field.disciplines") }}</legend>
         <div class="flex flex-wrap gap-2">
           {% for d in disciplines %}
@@ -157,7 +161,7 @@
           </label>
           {% endfor %}
         </div>
-        <p class="field-hint">{{ _("athletes.form.disciplines_hint") }}</p>
+        <p class="field-hint" id="f-disciplines-hint">{{ _("athletes.form.disciplines_hint") }}</p>
         {{ field_error(errors, "disciplines") }}
       </fieldset>
     </section>
@@ -190,9 +194,9 @@
           <span class="text-xs text-ink-500" x-show="!minor">{{ _("athletes.form.emergency_optional") }}</span>
         </div>
         <div class="grid gap-4 sm:grid-cols-3">
-          {{ field("emergency_name", _("athletes.field.emergency_name"), autocomplete="off", maxlength=200, attrs=':required="minor"') }}
+          {{ minor_field("emergency_name", _("athletes.field.emergency_name"), maxlength=200) }}
           {{ field("emergency_relationship", _("athletes.field.emergency_relationship"), autocomplete="off", maxlength=100) }}
-          {{ field("emergency_phone", _("athletes.field.emergency_phone"), type="tel", autocomplete="off", attrs=':required="minor"') }}
+          {{ minor_field("emergency_phone", _("athletes.field.emergency_phone"), type="tel") }}
         </div>
       </div>
 
@@ -223,7 +227,7 @@
         {{ field("consent_date", _("athletes.field.consent_date"), type="date", attrs='max="' ~ today ~ '"') }}
         <div>
           <label class="label" for="f-consent_doc">{{ _("athletes.field.consent_doc") }}</label>
-          <input class="input file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300" id="f-consent_doc" name="consent_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+          <input class="input py-1 file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300" id="f-consent_doc" name="consent_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
           {% if athlete and athlete.consent_doc_key %}<p class="field-hint">{{ _("athletes.document_attached") }}</p>{% endif %}
           {{ field_error(errors, "consent_doc") }}
         </div>
@@ -240,7 +244,7 @@
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div>
           <label class="label" for="f-id_doc_type">{{ _("athletes.field.id_doc_type") }}</label>
-          <select class="input" id="f-id_doc_type" name="id_doc_type">
+          <select class="input{% if errors.get('id_doc_type') %} input-invalid{% endif %}" id="f-id_doc_type" name="id_doc_type"{{ invalid_attrs(errors, "id_doc_type") }}>
             <option value="">—</option>
             {% for t in id_doc_types %}<option value="{{ t }}"{% if v.get("id_doc_type") == t %} selected{% endif %}>{{ _("athletes.id_doc_type." ~ t) }}</option>{% endfor %}
           </select>
@@ -275,15 +279,17 @@
     <section class="card p-5" aria-labelledby="g-notes">
       <h2 id="g-notes" class="card-title mb-4">{{ icon("clipboard", "size-5") }}{{ _("athletes.field.notes") }}{{ group_badge("athlete.notes") }}</h2>
       <label class="sr-only" for="f-notes">{{ _("athletes.field.notes") }}</label>
-      <textarea class="input min-h-28" id="f-notes" name="notes" rows="4" maxlength="10000">{{ v.get("notes") or "" }}</textarea>
+      <textarea class="input" id="f-notes" name="notes" rows="4" maxlength="10000">{{ v.get("notes") or "" }}</textarea>
       {{ field_error(errors, "notes") }}
     </section>
     {% endif %}
+  </div>
 
-    <div class="glass sticky bottom-4 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl p-3">
-      <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
-      <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
-    </div>
+  {# Outside the column so the bar sticks while any part of the form is in view (a phone shows the photo card first). #}
+  <div class="save-bar save-bar-page flex-wrap lg:col-start-2 justify-end gap-2" data-save-bar>
+    <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
+    <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
+
   </div>
 </form>
 {% endblock %}

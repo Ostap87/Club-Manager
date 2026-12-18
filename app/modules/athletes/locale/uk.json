@@ -279,7 +279,6 @@
   "athletes.weight.note_placeholder": "Напр. після тренування",
   "athletes.weight.delete_confirm": "Видалити цей запис ваги?",
   "athletes.form.propose_notice": "Частина змін піде адміністратору на схвалення. Ви побачите їх у розділі «Мої пропозиції».",
-  "athletes.form.has_errors": "Перевірте поля, позначені червоним.",
   "athletes.form.needs_approval": "Потребує схвалення",
   "athletes.form.propose_hint": "Зміни в цьому блоці буде надіслано на схвалення",
   "athletes.form.photo_area": "Область кадрування фото",
