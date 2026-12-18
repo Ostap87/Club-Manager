@@ -1,0 +1,3 @@
+{{ _("notifications.msg.trash.title") }}
+{{ ngettext("notifications.msg.trash.body", count, date=purge_on|d) }} ({{ ngettext("notifications.msg.in_days", days) }}).
+{{ _("notifications.msg.trash.where") }}

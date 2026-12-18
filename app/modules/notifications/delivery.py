@@ -27,7 +27,7 @@ from app.core.db import savepoint, utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
-from app.core.modules.registry import ModuleAccess
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.modules.athletes.models import Athlete, member_club_coach
 from app.modules.athletes.queries import live_clubs
@@ -54,7 +54,7 @@ from app.modules.notifications.models import (
     RuleKind,
 )
 from app.modules.notifications.outgoing import config_for
-from app.modules.notifications.rules import KIND_RESOURCES, Item, Memo, due_items
+from app.modules.notifications.rules import ADMIN_KINDS, KIND_RESOURCES, Item, Memo, due_items
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 
@@ -550,7 +550,12 @@ def club_block(session: Session, d: Delivery, cache: dict[str, str | None]) -> s
 
 
 def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool:
-    """Re-check right before sending: access may have been revoked after queueing."""
+    """Re-check right before sending, on every channel (Telegram, e-mail, in-app): access
+    may have been revoked after queueing. The rule and its author, the recipient's
+    membership and role, the resources of the kind (``KIND_RESOURCES``, also for the
+    notices of other modules such as ``summary_monthly``), an administrators' kind
+    (``ADMIN_KINDS``) and, for a notice of an event, the right it was queued by
+    (``_event_allowed``)."""
     if d.rule_id is not None:
         if d.rule_id not in rules:
             rule = session.get(ReminderRule, d.rule_id)
@@ -566,14 +571,54 @@ def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool
         role = member_role(session, d.club_id, d.recipient_user_id)
         if role is None:
             return False
+        if d.kind in ADMIN_KINDS and role != Role.ADMIN:
+            return False
         if role == Role.COACH and not kind_readable(
             session, d.club_id, d.recipient_user_id, role, d.kind
         ):
             return False
         if role == Role.ATHLETE and d.athlete_id is None:
             return False  # a cabinet account hears only about its own athletes
+        if role != Role.ATHLETE and not _event_allowed(session, d, d.recipient_user_id):
+            return False
     # A personal cabinet's notice: the ownership, the kind and the channel, again.
     return d.athlete_id is None or cabinet.still_allowed(session, d)
+
+
+def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
+    """A notice of an event goes to those the event's own rule named when it was queued:
+    the deciders of a change request, the staff who may read a cabinet's thread. Asked
+    again here: a coach who lost the right since then hears nothing. The record is found
+    by the link of the notice; a record that is gone tells nobody."""
+    if d.kind == CHANGE_KIND:
+        change_id = _link_id(d.link, "/changes/")
+        cr = session.get(ChangeRequest, change_id) if change_id else None
+        return cr is not None and cr.club_id == d.club_id and user_id in deciders(session, cr)
+    if d.kind == MESSAGE_KIND:
+        from app.modules.messages.service import MessageService
+
+        athlete_id = _link_id(d.link, "/messages/")
+        athlete = session.get(Athlete, athlete_id) if athlete_id else None
+        if athlete is None or athlete.club_id != d.club_id or athlete.deleted_at is not None:
+            return False
+        whole_club = ClubContext(d.club_id, Actor(None, None, d.club_id, Role.ADMIN))
+        return user_id in MessageService(session, whole_club).staff_readers(athlete)
+    if d.kind == SUMMARY_KIND:
+        # The summary module's own list of today: the club option ``summary.recipients``
+        # (administrators only, or also coaches), the module on for coaches and not
+        # hidden from this one, the ``summary`` read. Without the module, nobody.
+        if "summary" not in registry:
+            return False
+        from app.modules.summary.delivery import recipients
+
+        return any(r.user_id == user_id for r in recipients(session, d.club_id))
+    return True
+
+
+def _link_id(link: str | None, prefix: str) -> str | None:
+    if not link or not link.startswith(prefix):
+        return None
+    return link[len(prefix) :].split("?", 1)[0].strip("/") or None
 
 
 def dispatch(
@@ -1033,6 +1078,7 @@ def _timezone(session: Session, club_id: str) -> str:
 
 
 MESSAGE_KIND = "cabinet_message"
+SUMMARY_KIND = "summary_monthly"  # the monthly letter of the summary module (Telegram)
 MESSAGE_WINDOW_MINUTES = 10
 
 

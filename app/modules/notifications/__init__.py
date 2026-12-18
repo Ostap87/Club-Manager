@@ -19,6 +19,8 @@ from app.core.modules.registry import (
     TopbarItem,
 )
 from app.core.rbac.permissions import Resource
+from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
+from app.modules.notifications import trash_notice
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
 from app.modules.notifications.cabinet_router import web as cabinet_web
@@ -98,6 +100,8 @@ module = ModuleSpec(
         MAILER_EXTENSION_POINT: [MAILER],
         # ...and the reset link also to the Telegram chat the person linked.
         RESET_CHANNEL_EXTENSION_POINT: [RESET_CHANNEL],
+        # Core removes deleted records unannounced never: it asks whom the notice reaches.
+        TRASH_NOTICE_EXTENSION_POINT: [trash_notice.reach],
         PROFILE_TAB: [ME_TAB],
         # Bell with the unread in-app count next to the user card.
         TOPBAR_EXTENSION_POINT: [

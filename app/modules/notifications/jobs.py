@@ -11,7 +11,8 @@ from app.core.db import get_db
 from app.core.events.bus import bus
 from app.core.jobs import ScheduledJob
 from app.core.modules.registry import registry
-from app.modules.notifications import delivery
+from app.core.trash import TrashPurgeSoon
+from app.modules.notifications import delivery, trash_notice
 from app.modules.notifications.settings import get_notify_settings
 
 log = logging.getLogger("scm.notifications")
@@ -130,9 +131,17 @@ def _on_change_decided(evt: ChangeDecided) -> None:
         delivery.on_change_decided(session, evt.club_id, evt.change_id)
 
 
+def _on_trash_purge_soon(evt: TrashPurgeSoon) -> None:
+    """Deleted records go for good in a week -> tell the club's administrators in the
+    application (core mails them the letter on its own)."""
+    with get_db().session() as session:
+        trash_notice.on_purge_soon(session, evt)
+
+
 def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
     bus.subscribe(ChangeDecided, _on_change_decided)
+    bus.subscribe(TrashPurgeSoon, _on_trash_purge_soon)
     if "messages" in registry:
         from app.modules.messages.events import AnnouncementPublished, MessageSent
 

@@ -312,7 +312,9 @@ also removes for good, but never by a path of its own.
   once a day at most for the records that go within 7 days and were not announced yet
   (a module that tells people subscribes; core also writes to the administrators
   through `core.mailer`). A notice counts only when it reached somebody: the event is
-  marked only when a module subscribes to it, the letter only when it went out. A
+  marked only when the modules of `trash.notice` (a `callable(session, club_id) -> int`;
+  notifications) say it reaches at least one administrator now, the letter only when
+  it went out. A
   record goes only when such a notice of at least 7 days ago covered it; otherwise
   the job waits. On its first run for a club, and whenever it finds the club's choice
   changed, the job holds its hand for 7 days (`TrashService.hold_until`) and
