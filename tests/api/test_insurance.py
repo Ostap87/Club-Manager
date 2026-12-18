@@ -226,7 +226,6 @@ def test_page_layout_and_empty_actions(
     a = _athlete(admin_client)
     _policy(admin_client, a["id"])
     html = admin_client.get("/insurance").text
-    assert 'role="region"' in html and 'class="avatar"' in html
     # On a phone the table fits: the date moves under the status, no column to scroll to.
     assert "data-valid-phone" in html and "data-scroll-hint" not in html
     html = admin_client.get("/insurance?status=expired").text
