@@ -9,7 +9,6 @@ from typing import Any
 
 from alembic import command
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,6 +17,7 @@ from app.core import migrate
 from app.core.models import AuditLog, Club, PermissionGrant, Role, User, UserClub
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, UnknownAdminPath, route_right
 from app.core.rbac.permissions import resources
+from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete
 from tests.api.test_roles import _insert
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user, make_settings, page_csrf, web_login
@@ -326,24 +326,78 @@ def test_only_superadmin_gives_admin_powers(
 # ---- the map of the admin area -----------------------------------------------------------
 
 
-def test_every_admin_route_names_its_right(app: FastAPI) -> None:
-    """A new page of the admin area must say which right opens it; unnamed ones are the
-    super-administrator's alone, which is safe but rarely meant."""
-    deliberate = {"/admin/changes"}
-    unnamed = []
+def _routes(app: FastAPI) -> list[tuple[str, set[str], set[str]]]:
+    """(path, methods, names of every dependency) of each route, those of included
+    routers too (``app.routes`` holds those as one entry each)."""
+
+    def names(dependant: Any, acc: set[str]) -> set[str]:
+        for sub in dependant.dependencies:
+            acc.add(getattr(sub.call, "__name__", ""))
+            names(sub, acc)
+        return acc
+
+    out = []
     for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        path = route.path_format
-        if not (path.startswith("/admin") or path.startswith("/api/v1/admin")):
-            continue
-        for method in route.methods:
+        contexts = (
+            route.effective_route_contexts()
+            if hasattr(route, "effective_route_contexts")
+            else [route]
+        )
+        for ctx in contexts:
+            dependant = getattr(ctx, "dependant", None)
+            if dependant is None:
+                continue
+            path = getattr(ctx, "path_format", None) or ctx.path
+            out.append((path, set(ctx.methods or ()), names(dependant, set())))
+    return out
+
+
+# Admin pages of modules that check only "an administrator" (design §10.6, question 4)
+# or the super-administrator themselves. A new one has to be named here or get a right.
+OUTSIDE_THE_RIGHTS = (
+    "/admin/age-groups",
+    "/admin/attendance-devices",
+    "/admin/changes",
+    "/admin/cloud",
+    "/admin/club-mail",
+    "/admin/coaches",
+    "/admin/disciplines",
+    "/admin/exchange",
+    "/admin/federations",
+    "/admin/member-clubs",
+    "/admin/membership-plans",
+    "/admin/notifications",
+    "/admin/ranks",
+    "/admin/storage",
+    "/admin/telegram",
+    "/admin/weight-categories",
+    "/api/v1/admin/storage-location",
+)
+
+
+def test_every_admin_route_names_its_right(app: FastAPI) -> None:
+    """A route behind the admin area's check must say which right opens it (unnamed ones
+    are the super-administrator's alone, which is safe but rarely meant), and an admin
+    path without the check must be one of those known to be outside the rights."""
+    routes = _routes(app)
+    gated = [r for r in routes if "require_admin_area" in r[2]]
+    assert len(gated) > 50  # the walk sees the included routers
+    unnamed = []
+    for path, methods, _ in gated:
+        for method in methods:
             try:
                 route_right(method, path)
             except UnknownAdminPath:
-                if not any(path == d or path.startswith(d + "/") for d in deliberate):
-                    unnamed.append((method, path))
+                unnamed.append((method, path))
     assert unnamed == []
+    ungated = sorted(
+        path
+        for path, _, deps in routes
+        if (path.startswith("/admin") or path.startswith("/api/v1/admin"))
+        and "require_admin_area" not in deps
+        and not any(path == p or path.startswith(p + "/") for p in OUTSIDE_THE_RIGHTS)
+    )
+    assert ungated == []
 
 
 def test_purging_needs_its_own_right() -> None:
@@ -351,6 +405,27 @@ def test_purging_needs_its_own_right() -> None:
     assert write is not None and write[0] == "admin.trash"
     assert route_right("POST", "/admin/trash/purge-all") == ("admin.purge", write[1])
     assert route_right("DELETE", "/api/v1/admin/trash/athlete/X") == ("admin.purge", write[1])
+
+
+def test_purging_an_athlete_from_the_profile_needs_the_right(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    gone = athlete(admin_client, "Purged", None)
+    assert admin_client.delete(f"/api/v1/athletes/{gone}").status_code == 204
+    # The default leaves records for good to the super-administrator.
+    assert 'name="confirm_name"' not in deputy.get(f"/athletes/{gone}").text
+    _refused(deputy.post(f"/athletes/{gone}/purge", data={"confirm_name": "Purged"}))
+    assert deputy.get(f"/athletes/{gone}").status_code == 200  # still there
+    admin_client.put(RIGHTS, json={"user_id": deputy_id, "right": "admin.purge", "level": "write"})
+    assert 'name="confirm_name"' in deputy.get(f"/athletes/{gone}").text
+    r = deputy.post(
+        f"/athletes/{gone}/purge", data={"confirm_name": "Purged"}, follow_redirects=False
+    )
+    assert r.status_code == 303, r.text
+    db.expire_all()
+    assert db.get(Athlete, gone) is None
 
 
 def test_no_module_resource_is_an_admin_right(app: FastAPI) -> None:
