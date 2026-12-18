@@ -283,20 +283,6 @@ def device_by_token(session: Session, token: str) -> AttendanceDevice | None:
     return device
 
 
-def has_live_device(session: Session, club_id: str) -> bool:
-    """The club scans codes somewhere: only then a code is of any use to an athlete."""
-    found = session.scalar(
-        select(AttendanceDevice.id)
-        .where(
-            AttendanceDevice.club_id == club_id,
-            AttendanceDevice.deleted_at.is_(None),
-            AttendanceDevice.is_active.is_(True),
-        )
-        .limit(1)
-    )
-    return found is not None
-
-
 class RateLimiter:
     """At most ``limit`` hits of one key in ``window`` seconds, counted in this process."""
 
