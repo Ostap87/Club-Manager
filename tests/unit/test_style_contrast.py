@@ -1,10 +1,12 @@
-"""Contrast of the three selectable styles (docs/development/design/ui-styles.md, section 5;
+"""Contrast of the selectable styles (docs/development/design/ui-styles.md, section 5;
 ui-styles-spec.md, sections 2 and 7). static/src/styles.css gives each style a light block
 and a dark block of tokens; every text pair measured here reaches WCAG 4.5:1, every edge of
 a control, icon, status dot and focus ring 3:1. Translucent colours are laid over the
-surface they sit on. Run this file as a script to print the table."""
+surface they sit on, a gradient is read at each of its stops. Classic (app.css) is measured
+too, with the pairs it misses listed. Run this file as a script to print the table."""
 
 import itertools
+import math
 import re
 from pathlib import Path
 
@@ -64,8 +66,49 @@ def _reset_block() -> dict[str, str]:
     raise AssertionError("styles.css has no [data-style] reset block")
 
 
+# The Tailwind colours classic names (tailwindcss/theme.css), for the classic tokens only.
+PALETTE = {
+    "--color-emerald-50": "oklch(97.9% .021 166.113)",
+    "--color-emerald-300": "oklch(84.5% .143 164.978)",
+    "--color-emerald-500": "oklch(69.6% .17 162.48)",
+    "--color-emerald-700": "oklch(50.8% .118 165.612)",
+    "--color-amber-50": "oklch(98.7% .022 95.277)",
+    "--color-amber-300": "oklch(87.9% .169 91.605)",
+    "--color-amber-500": "oklch(76.9% .188 70.08)",
+    "--color-amber-800": "oklch(47.3% .137 46.201)",
+    "--color-rose-50": "oklch(96.9% .015 12.422)",
+    "--color-rose-300": "oklch(81% .117 11.638)",
+    "--color-rose-500": "oklch(64.5% .246 16.439)",
+    "--color-rose-600": "oklch(58.6% .253 17.585)",
+    "--color-rose-700": "oklch(51.4% .222 16.935)",
+    "--color-sky-50": "oklch(97.7% .013 236.62)",
+    "--color-sky-300": "oklch(82.8% .111 230.318)",
+    "--color-sky-500": "oklch(68.5% .169 237.323)",
+    "--color-sky-700": "oklch(50% .134 242.749)",
+    "--color-fuchsia-400": "oklch(74% .238 322.16)",
+    "--color-fuchsia-500": "oklch(66.7% .295 322.15)",
+    "--color-red-700": "oklch(50.5% .213 27.518)",
+}
+
+
+def _classic() -> dict[str, dict[str, str]]:
+    """Classic as app.css gives it: @theme and the :root tokens, the ".dark" block over them."""
+    app = re.sub(r"/\*.*?\*/", "", (SRC / "app.css").read_text(encoding="utf-8"), flags=re.S)
+    theme = dict(_DECL.findall(app[app.index("@theme {") : app.index("@keyframes")]))
+    root = dict(_DECL.findall(re.search(r"\n  :root \{(.*?)\n  \}", app, re.S).group(1)))
+    dark = dict(_DECL.findall(re.search(r"\n  \.dark \{(.*?)\n  \}", app, re.S).group(1)))
+    light = {**PALETTE, **theme, **root}
+    return {"light": light, "dark": {**light, **dark}}
+
+
+CLASSIC = _classic()
+
+
 def tokens(style: str, mode: str) -> dict[str, str]:
     """The values in force: the light block, and in dark the dark block over it."""
+    if style == "classic":
+        t = CLASSIC[mode]
+        return {name: resolve(" ".join(value.split()), t) for name, value in t.items()}
     merged = dict(BLOCKS[(style, "light")])
     if mode == "dark":
         merged.update(BLOCKS[(style, "dark")])
@@ -125,21 +168,58 @@ def _args(value: str) -> list[str]:
 
 
 def stops(value: str) -> list[str]:
-    """The colours of a gradient (angles and positions dropped)."""
+    """The colours of a gradient (direction, angles and positions dropped)."""
     colours = []
     for arg in _args(value):
-        if re.match(r"^[\d.]+deg$", arg):
+        if re.match(r"^[\d.]+deg$", arg) or arg.startswith("to "):
             continue
         colours.append(re.sub(r"\s+[\d.]+(%|rem|px)?$", "", arg) if arg.startswith("#") else arg)
     return colours
 
 
+def _oklch(l_pct: float, chroma: float, hue: float) -> Rgba:
+    lum, h = l_pct / 100, math.radians(hue)
+    a, b = chroma * math.cos(h), chroma * math.sin(h)
+    l_ = (lum + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m_ = (lum - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s_ = (lum - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    linear = (
+        4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+    )
+
+    def encode(v: float) -> float:
+        v = min(max(v, 0.0), 1.0)
+        return 255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
+
+    return (*(encode(v) for v in linear), 1.0)
+
+
+def fills(value: str) -> list[Rgba]:
+    """Every colour of a fill: the stops of a gradient, or the one colour."""
+    value = value.strip().lower()
+    if value.startswith("linear-gradient("):
+        return [parse(stop) for stop in dict.fromkeys(stops(value))]
+    return [parse(value)]
+
+
 def parse(value: str) -> Rgba:
     value = value.strip().lower()
     if value.startswith("linear-gradient("):
-        colours = set(stops(value))
+        colours = fills(value)
         assert len(colours) == 1, f"not a solid fill: {value!r}"
-        value = colours.pop()
+        return colours[0]
+    # color-mix(in oklab, X P%, transparent) is X at P% opacity.
+    mix = re.fullmatch(r"color-mix\(in oklab,\s*(.+?)\s+([\d.]+)%,\s*transparent\)", value)
+    if mix:
+        base = parse(mix.group(1))
+        return (*base[:3], base[3] * float(mix.group(2)) / 100)
+    lch = re.fullmatch(r"oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)", value)
+    if lch:
+        return _oklch(*(float(g) for g in lch.groups()))
+    if re.fullmatch(r"#[0-9a-f]{3}", value):
+        value = "#" + "".join(ch * 2 for ch in value[1:])
     if re.fullmatch(r"#[0-9a-f]{6}", value):
         return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16), 1.0)
     rgb = re.fullmatch(r"rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:/\s*([\d.]+)\s*)?\)", value)
@@ -184,16 +264,21 @@ def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
         "field": over(c["field"], card),
     }
     chrome = over(c["chrome"], page)
-    chrome_active = over(parse(t["--chrome-active-bg"]), chrome)
     selected = over(c["selected"], over(c["tint"], card))
-    primary = parse(t["--btn-primary-bg"])
-    danger_bg = t["--btn-danger-bg"]
-    danger_fill = card if danger_bg == "none" else over(parse(danger_bg), card)
+    danger_bg = t["--btn-danger-bg"].replace("none", "rgb(0 0 0 / 0)")
 
+    def worst(fg: Rgba, fill: str, under: Rgba) -> float:
+        """The lowest contrast along a fill (each stop of a gradient) laid over a surface."""
+        return min(ratio(fg, over(stop, under)) for stop in fills(fill))
+
+    # The reset block gives the styles that keep it the classic value: the brand gradient.
+    tile = resolve(t.get("--tile-brand-bg", _reset_block()["--tile-brand-bg"]), t)
     out = [
-        ("on-primary / primary button", ratio(c["on-primary"], primary), 4.5),
+        ("on-primary / primary button", worst(c["on-primary"], t["--btn-primary-bg"], card), 4.5),
         ("on-accent / accent", ratio(c["on-accent"], c["accent"]), 4.5),
-        ("on-danger / danger button", ratio(c["on-danger"], danger_fill), 4.5),
+        ("on-danger / danger button", worst(c["on-danger"], danger_bg, card), 4.5),
+        # The first quick-action tile on the home page: a white icon (home.css .tile-icon-first).
+        ("white icon / tile-brand-bg", worst(WHITE, tile, card), 3.0),
         ("white / accent-600", ratio(WHITE, c["accent-600"]), 4.5),
         ("fg-on-tint / tint on page", ratio(c["fg-on-tint"], over(c["tint"], page)), 4.5),
         ("fg-on-tint / tint on card", ratio(c["fg-on-tint"], over(c["tint"], card)), 4.5),
@@ -227,8 +312,16 @@ def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
         ("chrome-fg / chrome", ratio(c["chrome-fg"], chrome), 4.5),
         ("chrome-fg-muted / chrome", ratio(c["chrome-fg-muted"], chrome), 4.5),
         ("chrome-fg / chrome-hover", ratio(c["chrome-fg"], hover), 4.5),
-        ("chrome-active-fg / active-bg", ratio(c["chrome-active-fg"], chrome_active), 4.5),
-        ("chrome-active-icon / active-bg", ratio(c["chrome-active-icon"], chrome_active), 3.0),
+        (
+            "chrome-active-fg / active-bg",
+            worst(c["chrome-active-fg"], t["--chrome-active-bg"], chrome),
+            4.5,
+        ),
+        (
+            "chrome-active-icon / active-bg",
+            worst(c["chrome-active-icon"], t["--chrome-active-bg"], chrome),
+            3.0,
+        ),
         ("chrome-icon / chrome", ratio(c["chrome-icon"], chrome), 3.0),
         ("chrome-focus / chrome (ring)", ratio(c["chrome-focus"], chrome), 3.0),
     ]
@@ -253,13 +346,16 @@ def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
     menu_t = scoped(style, mode, TOPBAR + USER_MENU)
     menu = colours(menu_t)
     raised = surfaces["raised"]
-    menu_active = over(parse(menu_t["--chrome-active-bg"]), raised)
     out += [
         ("fg / user menu", ratio(menu["fg"], raised), 4.5),
         ("fg-faint / user menu", ratio(menu["fg-faint"], raised), 4.5),
         ("chrome-fg / user menu", ratio(menu["chrome-fg"], raised), 4.5),
         ("chrome-fg-muted / user menu", ratio(menu["chrome-fg-muted"], raised), 4.5),
-        ("chrome-active-fg / user menu active", ratio(menu["chrome-active-fg"], menu_active), 4.5),
+        (
+            "chrome-active-fg / user menu active",
+            worst(menu["chrome-active-fg"], menu_t["--chrome-active-bg"], raised),
+            4.5,
+        ),
         ("icon / user menu", ratio(menu["icon"], raised), 3.0),
     ]
 
@@ -277,13 +373,34 @@ def pairs(style: str, mode: str) -> list[tuple[str, float, float]]:
     return out
 
 
-CASES = [(s, m) for s in STYLES for m in MODES]
+# Classic is measured as well; its values cannot change (it stays as it was), so the pairs it
+# misses are listed here, each to be met if classic is ever reworked.
+MEASURED = ("classic", *STYLES)
+CASES = [(s, m) for s in MEASURED for m in MODES]
+# The classic gradient text is the large page title (1.75rem), where 3:1 is the AA minimum.
+CLASSIC_SHORT: dict[str, set[str]] = {
+    "light": {
+        "line-strong / card (edge)",
+        "fg-faint / page",
+        "gradient-text #db2777 / page",
+        "success-dot / card",
+        "warning-dot / card",
+        "info-dot / card",
+    },
+    "dark": {
+        "fg-muted / selected",
+        "gradient-text #2563eb / page",
+        "gradient-text #7c3aed / page",
+        "gradient-text #db2777 / page",
+    },
+}
 
 
 @pytest.mark.parametrize(("style", "mode"), CASES)
 def test_every_pair_reaches_wcag_aa(style: str, mode: str) -> None:
-    failing = [f"{label}: {v:.2f} < {need}" for label, v, need in pairs(style, mode) if v < need]
-    assert not failing, failing
+    failing = {label for label, v, need in pairs(style, mode) if v < need}
+    known = CLASSIC_SHORT[mode] if style == "classic" else set()
+    assert failing == known, sorted(failing ^ known)
 
 
 def test_the_owner_approved_fixes() -> None:
