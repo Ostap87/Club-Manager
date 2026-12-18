@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -667,6 +668,9 @@ def test_broadcast_preview_progress_opt_out_and_cancel(
         select(TgBroadcastRecipient).where(TgBroadcastRecipient.broadcast_id == second)
     ).all()
     assert {r.status for r in rows} == {"cancelled"}
+    # On a phone the hidden author and progress columns fold under the date.
+    folds = re.findall(r"data-phone-fold>(.*?)</td>", admin_client.get("/telegram/broadcasts").text)
+    assert len(folds) == 2 and all(">Admin<" in f and " / " in f for f in folds), folds
     audit = db.scalars(select(AuditLog).where(AuditLog.entity_type == "tg_broadcast")).all()
     assert audit and all(
         "суботу" not in (a.summary or "") and "101" not in (a.summary or "") for a in audit
