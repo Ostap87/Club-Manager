@@ -11,8 +11,8 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 {%- endmacro %}
 
-{% macro error_summary(errors, labels=None, ids=None, target=None, classes="") -%}
-{{ _error_summary(errors, labels, ids, target, classes) }}
+{% macro error_summary(errors, labels=None, ids=None, target=None, classes="", id=None) -%}
+{{ _error_summary(errors, labels, ids, target, classes, id) }}
 {%- endmacro %}
 
 {% macro field_error(errors, name) -%}

@@ -128,7 +128,16 @@ def test_password_form_marks_the_field_the_error_is_about(admin_client: TestClie
             data={"current_password": current, "new_password": new, "confirm_password": confirm},
         )
         assert r.status_code == 400
-        return re.findall(r'id="(f-[a-z]+)"[^>]*aria-invalid="true"', r.text)
+        # The summary has an id and the invalid field is described by it.
+        assert 'id="password-errors"' in r.text
+        described = re.findall(r'id="(f-[a-z]+)"[^>]*aria-describedby="([^"]*)"', r.text)
+        bad = re.findall(r'id="(f-[a-z]+)"[^>]*aria-invalid="true"', r.text)
+        for field, ids in described:
+            if field in ("f-current", "f-new", "f-confirm"):
+                assert ("password-errors" in ids.split()) == (field in bad), (field, ids)
+        if "f-new" in bad:
+            assert ("f-new", "f-new-rules password-errors") in described
+        return bad
 
     assert invalid("wrong-password", "Another-Good-Pass-1", "Another-Good-Pass-1") == ["f-current"]
     assert invalid(ADMIN_PASSWORD, "Another-Good-Pass-1", "Another-Good-Pass-2") == ["f-confirm"]
