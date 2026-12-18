@@ -160,7 +160,7 @@ this table.
 | — | Athlete and parents | The profile is filled in by the athlete or by a parent. When the date of birth makes the athlete a minor, the form asks for a parent's phone. The coach or the club administrator checks that the parents know about the profile and that the data and numbers are right, and marks it; the parents do not have to confirm anything in the application |
 | — | Live checks (GEEKOM, Google Drive, Telegram) | The very last task of the programme |
 | — | Label of an account that is an athlete and also a parent | «Спортсмен» (approved 17.12.2026; replaces «Спортсмен і батьки спортсмена») |
-| — | Parents' contacts in the athlete's contacts | A separate block «Батьки / опікуни» in the athlete's contacts (approved 17.12.2026): up to two people, each with name, relation, phone, e-mail, Telegram and the coach's «підтверджено» mark of #127. The emergency contact stays as it is and can be one of them. Stage 3, task 3.P (with the parent role of Q2) |
+| — | Parents' contacts in the athlete's contacts | A separate block «Батьки / опікуни» in the athlete's contacts (approved 17.12.2026): up to two people, each with name, relation, phone, e-mail, Telegram and the coach's «підтверджено» mark of #127. The emergency contact stays as it is and can be one of them. Stage 3, task 3.P (with the parent role of Q2). **Done** (PR feat/parents-contacts, migration `athletes_0009`) |
 
 ## Added by the owner on 17.12.2026
 
