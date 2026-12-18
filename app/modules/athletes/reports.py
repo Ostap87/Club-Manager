@@ -84,6 +84,22 @@ def _age_label(a: Athlete, rc: RunContext) -> str:
     return "" if g is None else (g.name or rc.t.gettext(g.label_key))
 
 
+def _parents_phones(a: Athlete) -> str | None:
+    """The parents' phones in the order of the entries, an empty place for an entry
+    without one (so that the import matches each phone to its name)."""
+    phones = [format_phone(p.phone) if p.phone else "" for p in a.parents]
+    return ", ".join(phones) if any(phones) else None
+
+
+def _parents_names(a: Athlete, rc: RunContext) -> str:
+    """The parents / guardians: "Name (relation)", joined with "; "."""
+    out = []
+    for p in a.parents:
+        relation = rc.t.gettext(f"athletes.parents.relation.{p.relation}") if p.relation else ""
+        out.append(" ".join(x for x in (p.name or "", f"({relation})" if relation else "") if x))
+    return "; ".join(x for x in out if x)
+
+
 def _status_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     return [(s.value, t.gettext(f"athletes.status.{s.value}")) for s in AthleteStatus]
 
@@ -335,6 +351,20 @@ COLUMNS = [
         order=44,
     ),
     _col(
+        "parents",
+        "athletes.field.parents",
+        CONTACTS,
+        lambda a, rc: _parents_names(a, rc) or None,
+        order=45,
+    ),
+    _col(
+        "parents_phone",
+        "athletes.field.parents_phone",
+        CONTACTS,
+        lambda a, rc: _parents_phones(a),
+        order=46,
+    ),
+    _col(
         "consent",
         "athletes.field.consent_given",
         DOCUMENTS,
@@ -414,6 +444,8 @@ EXPORT_COLUMNS = frozenset(
         "email",
         "emergency",
         "emergency_phone",
+        "parents",
+        "parents_phone",
         "consent",
         "joined",
         "club",

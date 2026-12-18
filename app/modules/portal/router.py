@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import Any
 
@@ -21,8 +22,9 @@ from app.core.storage import StorageDep, file_response
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.domain import age_on, format_phone
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import MAX_PARENTS, Athlete
 from app.modules.athletes.selfedit import SELF_FIELDS
+from app.modules.athletes.service import RELATIONS, form_parents, parents_from_form
 from app.modules.portal.schemas import (
     AccountOut,
     CandidateOut,
@@ -89,6 +91,7 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
         photo=photo_url(athlete),
         phone=format_phone(athlete.phone),
         emergency_phone=format_phone(athlete.emergency_phone),
+        parents=[(p, format_phone(p.phone)) for p in athlete.parents],
         cards=svc.cards(athlete, today),
         requests=svc.requests(athlete, page.t),
         today=today,
@@ -103,9 +106,16 @@ def cabinet_edit(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Res
         "portal/edit.html",
         athlete=current.athlete,
         current=current,
-        v=svc.edit_values(current.athlete),
+        v=_edit_form(svc.edit_values(current.athlete)),
         errors={},
+        relations=RELATIONS,
+        max_parents=MAX_PARENTS,
     )
+
+
+def _edit_form(values: dict[str, Any]) -> dict[str, Any]:
+    """The edit form's values: the parents' entries as flat `parent_<n>_<key>` fields."""
+    return {**values, **form_parents(values)}
 
 
 @web.post("/my/edit")
@@ -117,7 +127,9 @@ async def cabinet_edit_save(
     today = ctx.today()
     current = svc.my_athlete(a, today)
     form = await request.form()
-    raw = {f: str(form.get(f) or "") for f in SELF_FIELDS if f in form}
+    raw: dict[str, Any] = {f: str(form.get(f) or "") for f in SELF_FIELDS if f in form}
+    if any(k.startswith("parent_") for k in form):
+        raw["parents"] = parents_from_form(form.get)
     try:
         made = svc.propose(current.athlete, raw, today)
     except ValidationFailed as exc:
@@ -127,8 +139,10 @@ async def cabinet_edit_save(
             status_code=422,
             athlete=current.athlete,
             current=current,
-            v=raw,
+            v=_edit_form(raw),
             errors=exc.errors,
+            relations=RELATIONS,
+            max_parents=MAX_PARENTS,
         )
     db.commit()
     if made.made:
@@ -352,11 +366,19 @@ def api_my_athletes(db: DbSession, ctx: ClubCtx) -> list[MyAthleteOut]:
     return [_mine_out(m, today) for m in PortalService(db, ctx).mine(today)]
 
 
+def _payload_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, list | dict):  # the parents' entries
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
 def _own_change_out(cr: Any) -> OwnChangeOut:
     return OwnChangeOut(
         id=cr.id,
         status=cr.status,
-        fields={f: (None if v is None else str(v)) for f, v in cr.payload.items()},
+        fields={f: _payload_text(v) for f, v in cr.payload.items()},
         requested_at=cr.requested_at,
         decided_at=cr.decided_at,
         decision_note=cr.decision_note,

@@ -17,7 +17,7 @@ from app.modules.telegram_hub.jobs import JOBS
 from app.modules.telegram_hub.router import api, profile_section, web, widget_context
 from app.modules.telegram_hub.seed import seed
 from app.modules.telegram_hub.service import RESOURCE
-from app.modules.telegram_hub.updates import HANDLER
+from app.modules.telegram_hub.updates import HANDLER, on_startup
 
 api_router = APIRouter()
 api_router.include_router(api)
@@ -58,6 +58,7 @@ module = ModuleSpec(
     web_router=web,
     models="app.modules.telegram_hub.models",
     seed=seed,
+    on_startup=on_startup,
     extensions={
         JOB_EXTENSION_POINT: JOBS,
         TELEGRAM_UPDATE_HANDLER: [HANDLER],

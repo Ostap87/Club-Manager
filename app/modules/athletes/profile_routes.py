@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.changes.service import ChangeRequestService
@@ -20,7 +20,7 @@ from app.core.models import AuditLog, ChangeRequest, ChangeStatus
 from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, file_response
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents
 from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import LineChart, line_chart
@@ -45,7 +45,7 @@ from app.modules.athletes.service import (
     AgeGroupService,
     AthleteService,
 )
-from app.modules.athletes.views import AthleteView, _service, _visible, verifier_name
+from app.modules.athletes.views import AthleteView, _service, _visible, verifier_names
 
 web = APIRouter(include_in_schema=False)
 
@@ -260,6 +260,25 @@ def _pending_fields(pending: Sequence[ChangeRequest]) -> set[str]:
     return out
 
 
+# Technical columns of a parent entry that say nothing to the reader of the history.
+_PARENT_HIDDEN = frozenset({"id", "athlete_id", "club_id", "position"})
+
+
+def _history(rows: list[AuditLog], a: Athlete, t: Translator) -> list[dict[str, Any]]:
+    """The profile's history entries: the athlete's own and their parent entries' ones,
+    the latter labelled with the entry's number and without the technical columns."""
+    numbers = {p.id: p.position + 1 for p in a.parent_rows}
+    out = []
+    for h in rows:
+        fields = list((h.changes or {}).keys())
+        label = ""
+        if h.entity_type == "athlete_parent":
+            label = t.gettext("athletes.parents.history_entry", n=numbers.get(h.entity_id or "", 1))
+            fields = [f for f in fields if f not in _PARENT_HIDDEN]
+        out.append({"h": h, "label": label, "fields": fields})
+    return out
+
+
 @web.get("/athletes/{athlete_id}")
 def athlete_profile(
     athlete_id: str,
@@ -280,20 +299,24 @@ def athlete_profile(
     chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
     changes = ChangeRequestService(db, ctx)
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
-    history = []
+    history: list[dict[str, Any]] = []
     if ctx.actor.is_admin:
-        history = list(
+        rows = list(
             db.scalars(
                 select(AuditLog)
                 .where(
                     AuditLog.club_id == ctx.club_id,
-                    AuditLog.entity_type.in_(("athlete",)),
-                    AuditLog.entity_id == a.id,
+                    or_(
+                        (AuditLog.entity_type == "athlete") & (AuditLog.entity_id == a.id),
+                        (AuditLog.entity_type == "athlete_parent")
+                        & AuditLog.entity_id.in_([p.id for p in a.parent_rows]),
+                    ),
                 )
                 .order_by(AuditLog.created_at.desc())
                 .limit(15)
             )
         )
+        history = _history(rows, a, page.t)
     by_tab = _sections_by_tab(_sections(db, ctx, perms, a, page.t))
     progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
     has_progress = progress["weight"] is not None or progress["blocks"] or progress["timeline"]
@@ -327,9 +350,9 @@ def athlete_profile(
         pending_fields=_pending_fields(pending),
         doc_tiles=documents.tiles(a, view, pending, today),
         history=history,
-        changes_summary=_changes_summary(history, page),
+        changes_summary=_changes_summary([item["h"] for item in history], page),
         has_progress=bool(has_progress),
-        verifier=verifier_name(db, view),
+        verifiers=verifier_names(db, view),
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,
         today=today.isoformat(),
@@ -417,13 +440,14 @@ def athlete_weight_delete(
     return redirect(f"/athletes/{a.id}#weight", flash=("success", "athletes.flash.weight_deleted"))
 
 
-# ---- web: emergency contact verification ----------------------------------------------
+# ---- web: parents' contact verification -----------------------------------------------
 
 
-def _emergency_verify(
+def _parent_verify(
     athlete_id: str,
+    parent_id: str,
     verified: bool,
-    page: Any,
+    page: Page,
     db: Any,
     ctx: ClubContext,
     perms: PermissionService,
@@ -432,11 +456,11 @@ def _emergency_verify(
     svc = _service(db, ctx, perms, storage, 0)
     a = svc.repo.get(athlete_id)
     try:
-        svc.set_emergency_verified(a, verified)
+        p = svc.set_parent_verified(a, parent_id, verified)
     except ValidationFailed as exc:
         db.rollback()
         return redirect(
-            f"/athletes/{a.id}#emergency",
+            f"/athletes/{a.id}#parents",
             flash=("error", next(iter(exc.errors.values()))),
             htmx=page.is_htmx,
         )
@@ -444,24 +468,36 @@ def _emergency_verify(
     if page.is_htmx:
         view = AthleteView(a, ctx.today(), perms, AgeGroupService(db, ctx).groups())
         return page.render(
-            "athletes/_emergency_verify.html", v=view, a=a, verifier=verifier_name(db, view)
+            "athletes/_parent_verify.html", v=view, a=a, p=p, verifiers=verifier_names(db, view)
         )
-    key = "athletes.flash.emergency_verified" if verified else "athletes.flash.emergency_unverified"
-    return redirect(f"/athletes/{a.id}#emergency", flash=("success", key))
+    key = "athletes.flash.parent_verified" if verified else "athletes.flash.parent_unverified"
+    return redirect(f"/athletes/{a.id}#parents", flash=("success", key))
 
 
-@web.post("/athletes/{athlete_id}/emergency-contact/verify")
-def athlete_emergency_verify(
-    athlete_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+@web.post("/athletes/{athlete_id}/parents/{parent_id}/verify")
+def athlete_parent_verify(
+    athlete_id: str,
+    parent_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
-    return _emergency_verify(athlete_id, True, page, db, ctx, perms, storage)
+    return _parent_verify(athlete_id, parent_id, True, page, db, ctx, perms, storage)
 
 
-@web.post("/athletes/{athlete_id}/emergency-contact/unverify")
-def athlete_emergency_unverify(
-    athlete_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+@web.post("/athletes/{athlete_id}/parents/{parent_id}/unverify")
+def athlete_parent_unverify(
+    athlete_id: str,
+    parent_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
-    return _emergency_verify(athlete_id, False, page, db, ctx, perms, storage)
+    return _parent_verify(athlete_id, parent_id, False, page, db, ctx, perms, storage)
 
 
 # ---- web: lifecycle (admin) -----------------------------------------------------------

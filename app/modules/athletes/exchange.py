@@ -13,10 +13,12 @@ from datetime import date
 from typing import Any
 
 from app.core.errors import ValidationFailed
+from app.core.i18n import Translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
 from app.modules.athletes.disciplines import name_lookup
 from app.modules.athletes.domain import fold
+from app.modules.athletes.handlers import parent_text
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import (
     CONTACTS,
@@ -60,6 +62,9 @@ CONTACT_COLUMNS: dict[str, tuple[str, ...]] = {
     "email": ("email",),
     "emergency": ("emergency_name", "emergency_relationship"),
     "emergency_phone": ("emergency_phone",),
+    # The entries travel whole (without the coach's mark: it belongs to this club).
+    "parents": ("parents",),
+    "parents_phone": ("parents",),
 }
 CONSENT_COLUMNS: dict[str, tuple[str, ...]] = {"consent": ("consent_given", "consent_date")}
 IDENTITY_COLUMNS: dict[str, tuple[str, ...]] = {"id_doc_type": FIELD_GROUPS[IDENTITY]}
@@ -79,12 +84,14 @@ def _fields(columns_map: Mapping[str, tuple[str, ...]], columns: set[str]) -> li
     return out
 
 
-def _display(value: Any) -> str:
+def _display(value: Any, t: Translator) -> str:
     if value is None or value == "" or value == []:
         return ""
     if isinstance(value, bool):
         return "✓" if value else "—"
     if isinstance(value, list):
+        if all(isinstance(v, dict) for v in value):  # the parents' entries
+            return "; ".join(parent_text(v, t) for v in value)
         return ", ".join(str(v) for v in value)
     if isinstance(value, str) and len(value) == 10 and value[4] == "-" and value[7] == "-":
         try:
@@ -154,7 +161,7 @@ def _make(
         rows = []
         for f, value in data.items():
             label = xc.t.gettext(f"athletes.field.{f}")
-            rows.append(DiffRow(f, label, _display(current.get(f)), _display(value)))
+            rows.append(DiffRow(f, label, _display(current.get(f), xc.t), _display(value, xc.t)))
         return rows
 
     def apply(

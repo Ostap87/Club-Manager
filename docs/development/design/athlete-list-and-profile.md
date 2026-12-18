@@ -371,6 +371,7 @@ Shown to: the administrator always; a coach when the module is on for coaches, n
 | overview · 10 | `personal` | «Особисті дані» | core | `athlete.core` | no |
 | overview · 20 | `contacts` | «Контакти» | core | `athlete.contacts` | no |
 | overview · 30 | `emergency` | «Екстрений контакт» | core | `athlete.contacts` | no |
+| overview · 35 | `parents` | «Батьки / опікуни» | core | `athlete.contacts` | no |
 | overview · 40 | `coaches` | «Тренери» | profiles | `coach` | yes · open |
 | overview · 50 | `notes` | «Нотатки» | core | `athlete.notes` | no; only when filled |
 | overview · 90 | `danger` | «Небезпечна зона» | core | administrator only | no (keep) |

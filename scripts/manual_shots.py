@@ -51,7 +51,8 @@ RECORDS = {
     # confirmation show on the profile picture of the manual.
     "minor": "select id from athlete where deleted_at is null and photo_key is not null"
     " and birth_date > date('now', '-18 years') and birth_date <= date('now', '-12 years')"
-    " order by emergency_verified_at is null, sort_name limit 1",
+    " order by not exists (select 1 from athlete_parent p where p.athlete_id = athlete.id"
+    " and p.verified_at is not null and p.deleted_at is null), sort_name limit 1",
     # Somebody under 15: the cabinet of such an athlete belongs to a parent.
     "child": "select id from athlete where deleted_at is null"
     " and birth_date > date('now', '-13 years') order by sort_name limit 1",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -572,3 +573,21 @@ def test_module_disabled(admin_client: TestClient, db: Session, seed: Seed) -> N
     assert admin_client.get("/admin/exchange").status_code == 404
     page = admin_client.get("/athletes").text
     assert 'href="/exchange"' not in page and 'href="/admin/exchange"' not in page
+
+
+def test_preview_shows_the_parents_in_words(
+    admin_client: TestClient, tmp_path: Path, template_db: Path
+) -> None:
+    parent = {
+        "name": "Петро Коваль",
+        "relation": "father",
+        "phone": "067 111 22 33",
+        "email": "petro@example.com",
+        "telegram": "petro_k",
+    }
+    aid = admin_client.post("/api/v1/athletes", json={**ADULT, "parents": [parent]}).json()["id"]
+    data = _export(admin_client, [aid], columns=["full_name", "parents"], files=[])
+    with other_installation(tmp_path, template_db) as (b, _session, _club_id):
+        text = json.dumps(_preview(b, data), ensure_ascii=False)
+    assert "Петро Коваль (Батько)" in text
+    assert "petro@example.com" in text and "@petro_k" in text

@@ -107,7 +107,8 @@ A conversation is linked to a person in one of these ways:
 - **By code:** on the conversation page, "Пов'язати", or `POST /api/v1/telegram/link-codes`
   gives a code `T…`. The person sends `/start T…` to the bot. A code works once, for 72 hours.
 - **By phone:** the person shares their own contact in the chat. It links only when the
-  number matches exactly one athlete, guardian (emergency phone) or helper.
+  number matches exactly one athlete, guardian (emergency phone or a parent's phone in
+  «Батьки / опікуни») or helper.
 - **Manually:** a coach searches among the people they may see.
 
 `/stop` in the chat turns broadcasts off for that person; `/start` turns them on again.

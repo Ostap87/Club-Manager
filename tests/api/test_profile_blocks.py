@@ -46,7 +46,7 @@ def test_block_order_and_open_state(admin_client: TestClient) -> None:
     assert admin_client.patch(f"/api/v1/athletes/{a}", json={"notes": "Ліве коліно"}).is_success
     html = admin_client.get(f"/athletes/{a}").text
     overview = BLOCK.findall(_panel(html, "overview"))
-    assert overview[:4] == ["personal", "contacts", "emergency", "coaches"]
+    assert overview[:5] == ["personal", "contacts", "emergency", "parents", "coaches"]
     assert overview.index("notes") > overview.index("coaches")
     assert 'id="danger"' in _panel(html, "overview")
     assert BLOCK.findall(_panel(html, "training"))[:3] == ["membership", "attendance", "groups"]

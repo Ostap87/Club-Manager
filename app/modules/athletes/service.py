@@ -9,6 +9,7 @@ when an admin approves a proposal.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -30,7 +31,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import CropBox, document, square_photo
-from app.core.tenancy import TenantRepository
+from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.disciplines import VARIANT_PARENTS
 from app.modules.athletes.domain import (
     AGE_GROUPS,
@@ -42,13 +43,16 @@ from app.modules.athletes.domain import (
 )
 from app.modules.athletes.extensions import ATHLETE_FILES, AthleteDocuments
 from app.modules.athletes.models import (
+    MAX_PARENTS,
     AgeGroupDef,
     Athlete,
+    AthleteParent,
     AthleteStatus,
     Attire,
     Discipline,
     IdDocType,
     MemberClub,
+    ParentRelation,
     Sex,
     WeightEntry,
     member_club_coach,
@@ -84,6 +88,7 @@ FIELD_GROUPS: dict[str, tuple[str, ...]] = {
         "emergency_name",
         "emergency_relationship",
         "emergency_phone",
+        "parents",
     ),
     NOTES: ("notes",),
     DOCUMENTS: ("consent_given", "consent_date", "consent_doc"),
@@ -217,6 +222,7 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
             "status": AthleteStatus.ACTIVE.value,
             "consent_given": False,
             "disciplines": [],
+            "parents": [],
         }
     return {
         "last_name": a.last_name,
@@ -240,6 +246,7 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         "emergency_name": a.emergency_name,
         "emergency_relationship": a.emergency_relationship,
         "emergency_phone": a.emergency_phone,
+        "parents": [parent_values(p) for p in a.parents],
         "notes": a.notes,
         "consent_given": bool(a.consent_given),
         "consent_date": _iso(a.consent_date),
@@ -263,7 +270,147 @@ def validate_state(state: Mapping[str, Any], today: date) -> dict[str, str]:
         for f in ("emergency_name", "emergency_phone"):
             if not state.get(f):
                 errors[f] = "athletes.error.emergency_required"
+        # At least one parent's phone. With no entries at all the emergency phone serves
+        # (it becomes the first entry); entries without a phone must get one.
+        parents = state.get("parents") or []
+        if not any(p.get("phone") for p in parents):
+            if parents:
+                errors["parent_0_phone"] = "athletes.error.parent_phone_required"
+            elif not state.get("emergency_phone"):
+                errors["parents"] = "athletes.error.parent_phone_required"
     return errors
+
+
+# ---- parents / guardians --------------------------------------------------------------
+
+PARENT_KEYS = ("name", "relation", "phone", "email", "telegram")
+# Fields whose change may make the emergency contact the first parent entry.
+PARENT_SOURCES = frozenset(
+    {"birth_date", "emergency_name", "emergency_relationship", "emergency_phone", "parents"}
+)
+RELATIONS = tuple(r.value for r in ParentRelation)
+_RELATION_PREFIXES: dict[str, tuple[str, ...]] = {
+    ParentRelation.MOTHER: ("мат", "мам", "неньк", "mother", "mom", "mum", "mam"),
+    ParentRelation.FATHER: ("бат", "тат", "пап", "father", "dad"),
+    ParentRelation.GUARDIAN: ("опік", "піклув", "guardian"),
+}
+TELEGRAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{4,31}$")
+
+
+def parent_values(p: AthleteParent) -> dict[str, Any]:
+    """Canonical values of a parent entry. The coach's mark is not among them: no input
+    (form, API, self-edit, proposal) can set it."""
+    return {k: getattr(p, k) for k in PARENT_KEYS}
+
+
+def relation_of(text: str | None) -> str | None:
+    """mother / father / guardian / other of a free-text relationship (None: empty)."""
+    word = (text or "").strip().casefold()
+    if not word:
+        return None
+    for relation, prefixes in _RELATION_PREFIXES.items():
+        if word.startswith(prefixes):
+            return str(relation)
+    return ParentRelation.OTHER.value
+
+
+def normalize_telegram(raw: str | None) -> str | None:
+    """A Telegram username without "@" or the t.me link around it."""
+    text = (raw or "").strip()
+    for prefix in ("https://", "http://", "t.me/", "telegram.me/", "@"):
+        if text.lower().startswith(prefix):
+            text = text[len(prefix) :]
+    text = text.strip("/")
+    if not text:
+        return None
+    if not TELEGRAM_RE.match(text):
+        raise ValueError(raw)
+    return text
+
+
+def clean_parents(value: Any, errors: dict[str, str]) -> list[dict[str, Any]]:
+    """Up to two entries of PARENT_KEYS; empty entries are dropped. Errors go under
+    ``parent_<n>_<key>`` (the form's field names) or ``parents``."""
+    if value is None:
+        return []
+    if not isinstance(value, list | tuple):
+        errors["parents"] = "athletes.error.choice"
+        return []
+    out: list[dict[str, Any]] = []
+    for n, item in enumerate(value):
+        if not isinstance(item, Mapping):
+            errors["parents"] = "athletes.error.choice"
+            continue
+        entry: dict[str, Any] = {}
+        for key in PARENT_KEYS:
+            raw = item.get(key)
+            text = " ".join(str(raw).split()) if raw is not None else ""
+            err = f"parent_{n}_{key}"
+            try:
+                if key == "phone":
+                    entry[key] = normalize_phone(text or None)
+                elif key == "email":
+                    entry[key] = normalize_email(text or None)
+                elif key == "telegram":
+                    entry[key] = normalize_telegram(text or None)
+                elif key == "relation":
+                    entry[key] = text or None
+                    if text and text not in RELATIONS:
+                        errors[err] = "athletes.error.choice"
+                else:
+                    entry[key] = text or None
+                    if len(text) > 200:
+                        errors[err] = "athletes.error.too_long"
+            except ValueError:
+                errors[err] = {
+                    "phone": "athletes.error.phone",
+                    "email": "athletes.error.email",
+                }.get(key, "athletes.error.telegram")
+                entry[key] = text or None
+        if not any(entry.values()):
+            continue
+        if not entry["name"]:
+            errors[f"parent_{n}_name"] = "athletes.error.required"
+        out.append(entry)
+    if len(out) > MAX_PARENTS:
+        errors["parents"] = "athletes.error.parents_max"
+    return out
+
+
+def parents_from_form(get: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """The parents block of a submitted form (fields ``parent_<n>_<key>``)."""
+    return [
+        {key: str(get(f"parent_{n}_{key}") or "") for key in PARENT_KEYS}
+        for n in range(MAX_PARENTS)
+    ]
+
+
+def form_parents(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Form field values (``parent_<n>_<key>``) of the canonical parents list."""
+    out: dict[str, Any] = {}
+    for n, entry in enumerate(values.get("parents") or []):
+        for key in PARENT_KEYS:
+            out[f"parent_{n}_{key}"] = entry.get(key)
+    return out
+
+
+def with_emergency_parent(state: Mapping[str, Any], today: date) -> list[dict[str, Any]] | None:
+    """The emergency contact as the only parent entry of a minor who has no entries yet
+    and whose emergency contact has a phone (the emergency contact "can be one of
+    them"). None when nothing is to be added."""
+    birth = _parse_date(state.get("birth_date")) if state.get("birth_date") else None
+    if not is_minor(birth, today) or state.get("parents"):
+        return None
+    if not state.get("emergency_phone"):
+        return None
+    first = {
+        "name": state.get("emergency_name"),
+        "relation": relation_of(state.get("emergency_relationship")),
+        "phone": state.get("emergency_phone"),
+        "email": None,
+        "telegram": None,
+    }
+    return [first]
 
 
 def search_names(
@@ -795,6 +942,10 @@ class AthleteService:
                     out[f] = normalize_email(None if value is None else str(value))
                 elif f == "consent_given":
                     out[f] = value in (True, "true", "on", "1", "yes")
+                elif f == "parents":
+                    if value is None:  # no change; [] clears the entries
+                        continue
+                    out[f] = clean_parents(value, errors)
                 elif f == "weight_kg":
                     out[f] = str(parse_kg(value)) if value not in (None, "") else None
                 else:
@@ -844,6 +995,12 @@ class AthleteService:
             changes = {k: v for k, v in values.items() if v not in (None, "", [], False)}
         else:
             changes = {k: v for k, v in values.items() if v != current.get(k)}
+        if create or changes.keys() & PARENT_SOURCES:
+            # A derived change of the parents group: it is permitted, applied or proposed
+            # like any other parents change, and shows in the diff.
+            filled = with_emergency_parent({**current, **changes}, self.today())
+            if filled is not None and filled != current.get("parents"):
+                changes["parents"] = filled
         for f in changes:
             if decisions.get(GROUP_OF[f], Decision.DENY) == Decision.DENY:
                 raise PermissionDenied(f"{GROUP_OF[f]}.{'create' if create else 'update'}")
@@ -949,9 +1106,38 @@ class AthleteService:
         )
         return a
 
+    def _assign_parents(self, a: Athlete, entries: Sequence[Mapping[str, Any]]) -> None:
+        """Make the live entries match `entries`: a row keeps its identity (and the
+        coach's mark) when the same phone comes back, otherwise rows are reused in order;
+        what is left over is removed (soft delete)."""
+        live = list(a.parents)
+        matched: dict[int, AthleteParent] = {}
+        for n, entry in enumerate(entries):
+            same = next((p for p in live if entry.get("phone") and p.phone == entry["phone"]), None)
+            if same is not None:
+                matched[n] = same
+                live.remove(same)
+        for n, entry in enumerate(entries):
+            row = matched.get(n) or (live.pop(0) if live else None)
+            if row is None:
+                row = AthleteParent(club_id=self.ctx.club_id)
+                a.parent_rows.append(row)
+            row.position = n
+            for key in PARENT_KEYS:
+                setattr(row, key, entry.get(key))
+        for row in live:
+            row.deleted_at = utcnow()
+            row.verified_at = None
+            row.verified_by = None
+        a.updated_at = utcnow()
+        a.parent_rows.sort(key=lambda p: p.position)
+
     def _assign(self, a: Athlete, values: Mapping[str, Any]) -> None:
         for f, v in values.items():
             if f == "weight_kg":
+                continue
+            if f == "parents":
+                self._assign_parents(a, v or [])
                 continue
             if f == "disciplines":
                 old = sorted(d.id for d in a.disciplines if d.is_active)
@@ -983,21 +1169,30 @@ class AthleteService:
                 setattr(a, f, v)
         rebuild_search(a)
 
-    # ---- emergency contact verification -----------------------------------------------
+    # ---- the coach's mark on a parent's contact ---------------------------------------
 
-    def can_verify_emergency(self) -> bool:
-        """Confirming the parent contact is a direct edit of contact data."""
+    def can_verify_parents(self) -> bool:
+        """Confirming a parent's contact is a direct edit of contact data: "propose" is
+        not enough, and the athlete's or a parent's own edit never sets it."""
         return self.perms.can(f"{CONTACTS}.update")
 
-    def set_emergency_verified(self, a: Athlete, verified: bool) -> Athlete:
-        if not self.can_verify_emergency():
+    def parent(self, a: Athlete, parent_id: str) -> AthleteParent:
+        found = next((p for p in a.parents if p.id == parent_id), None)
+        if found is None:
+            raise NotFound(f"AthleteParent {parent_id}")
+        return found
+
+    def set_parent_verified(self, a: Athlete, parent_id: str, verified: bool) -> AthleteParent:
+        if not self.can_verify_parents():
             raise PermissionDenied(f"{CONTACTS}.update")
-        if verified and not a.emergency_phone:
-            raise ValidationFailed({"emergency_phone": "athletes.emergency.verify_no_phone"})
-        if verified == (a.emergency_verified_at is not None):
-            return a
-        a.emergency_verified_at = utcnow() if verified else None
-        a.emergency_verified_by = self.ctx.actor.user_id if verified else None
+        p = self.parent(a, parent_id)
+        if verified and not p.phone:
+            raise ValidationFailed({"parents": "athletes.parents.verify_no_phone"})
+        if verified == (p.verified_at is not None):
+            return p
+        p.verified_at = utcnow() if verified else None
+        p.verified_by = self.ctx.actor.user_id if verified else None
+        a.updated_at = utcnow()
         self.session.flush()
         bus.publish(
             self.session,
@@ -1005,10 +1200,10 @@ class AthleteService:
                 club_id=self.ctx.club_id,
                 actor_id=self.ctx.actor.user_id,
                 athlete_id=a.id,
-                fields=("emergency_verified_at", "emergency_verified_by"),
+                fields=("parents",),
             ),
         )
-        return a
+        return p
 
     # ---- weight -----------------------------------------------------------------------
 

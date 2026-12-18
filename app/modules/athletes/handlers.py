@@ -39,6 +39,25 @@ def _fmt_date(v: Any) -> str:
         return str(v)
 
 
+def parent_text(p: dict[str, Any], t: Translator) -> str:
+    """One parent's entry in words: "Name (relation) phone, e-mail, @telegram"."""
+    relation = p.get("relation")
+    head = " ".join(
+        part
+        for part in (
+            p.get("name") or "",
+            f"({t.gettext(f'athletes.parents.relation.{relation}')})" if relation else "",
+        )
+        if part
+    )
+    rest = [
+        format_phone(str(p["phone"])) if p.get("phone") else "",
+        p.get("email") or "",
+        f"@{p['telegram']}" if p.get("telegram") else "",
+    ]
+    return " ".join([head, ", ".join(r for r in rest if r)]).strip()
+
+
 class AthleteChangeHandler(ChangeHandler):
     entity_type = "athlete"
     label_key = "athletes.entity"
@@ -81,6 +100,8 @@ class AthleteChangeHandler(ChangeHandler):
             return t.gettext(f"athletes.status.{value}")
         if field in ("phone", "emergency_phone"):
             return format_phone(str(value))
+        if field == "parents":
+            return "; ".join(parent_text(p, t) for p in value if isinstance(p, dict))
         if field == "photo":
             return t.gettext("athletes.photo_attached")
         if field == "consent_doc":

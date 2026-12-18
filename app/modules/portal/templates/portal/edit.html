@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, input with context %}
+{% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% block title %}{{ _("portal.edit") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
 {% block heading %}{{ _("portal.edit") }}{% endblock %}
@@ -26,6 +27,11 @@
     {{ input("emergency_name", _("athletes.field.emergency_name"), v.get("emergency_name") or "", errors=errors, maxlength=200) }}
     {{ input("emergency_relationship", _("athletes.field.emergency_relationship"), v.get("emergency_relationship") or "", errors=errors, maxlength=100) }}
     {{ input("emergency_phone", _("athletes.field.emergency_phone"), v.get("emergency_phone") or "", type="tel", errors=errors, maxlength=32) }}
+  </section>
+  <section class="card p-5" aria-labelledby="e-parents">
+    <h2 id="e-parents" class="card-title mb-3">{{ icon("users", "size-5") }}{{ _("athletes.section.parents") }}</h2>
+    <p class="field-hint mb-4">{{ _("portal.edit.parents_hint") }}</p>
+    {{ parents_fields(v, errors, relations, max_parents) }}
   </section>
   <div class="flex flex-wrap items-center gap-3">
     <button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.edit.send") }}</button>

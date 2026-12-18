@@ -32,6 +32,9 @@
       {% if athlete.emergency_name or emergency_phone %}
       <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt><dd class="mt-1">{{ [athlete.emergency_name, athlete.emergency_relationship, emergency_phone]|select|join(" · ") }}</dd></div>
       {% endif %}
+      {% for p, shown in parents %}
+      <div class="sm:col-span-2" data-cabinet-parent><dt class="stat-label">{{ _("athletes.parents.entry", n=loop.index) }}</dt><dd class="mt-1">{{ [p.name, _("athletes.parents.relation." ~ p.relation) if p.relation else "", shown, p.email, ("@" ~ p.telegram) if p.telegram else ""]|select|join(" · ") }}{% if p.verified_at %} <span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}</dd></div>
+      {% endfor %}
       {% if athlete.current_weight_kg %}<div><dt class="stat-label">{{ _("portal.field.weight") }}</dt><dd class="mt-1 tabular-nums">{{ athlete.current_weight_kg|num }} {{ _("portal.kg") }}</dd></div>{% endif %}
     </dl>
     <p class="mt-5 text-xs text-ink-500 dark:text-ink-400">{{ _("portal.wrong_data") }}</p>

@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
 {% set invalid = errors.get(name) %}
 <div>
@@ -193,6 +194,16 @@
           {{ field("emergency_relationship", _("athletes.field.emergency_relationship"), autocomplete="off", maxlength=100) }}
           {{ field("emergency_phone", _("athletes.field.emergency_phone"), type="tel", autocomplete="off", attrs=':required="minor"') }}
         </div>
+      </div>
+
+      <div class="mt-5 rounded-2xl border border-line-soft p-4" id="parents">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <h3 class="flex items-center gap-2 font-medium">{{ icon("users", "size-4") }}{{ _("athletes.section.parents") }}</h3>
+          <span class="badge badge-danger" x-show="minor" x-cloak>{{ _("athletes.parents.required") }}</span>
+          <span class="text-xs text-ink-500 dark:text-ink-400" x-show="!minor">{{ _("athletes.form.parents_optional") }}</span>
+        </div>
+        <p class="field-hint mb-3">{{ _("athletes.form.parents_hint") }}</p>
+        {{ parents_fields(v, errors, relations, max_parents) }}
       </div>
     </section>
     {% else %}

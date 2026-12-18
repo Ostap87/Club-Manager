@@ -89,6 +89,11 @@
       {{ kv(_("athletes.field.address"), a.address, wide=True) }}
       {{ kv(_("athletes.field.emergency_name"), join([a.emergency_name, ("(" ~ a.emergency_relationship ~ ")") if a.emergency_relationship else ""])) }}
       {{ kv(_("athletes.field.emergency_phone"), v.emergency_phone) }}
+      {% for p in v.parents %}
+      {{ kv(_("athletes.parents.entry", n=loop.index), join([p.name, ("(" ~ _("athletes.parents.relation." ~ p.relation) ~ ")") if p.relation else "", ("· " ~ _("athletes.parents.verified")) if p.verified_at else ""])) }}
+      {{ kv(_("athletes.parents.phone"), v.parent_phones.get(p.id, "")) }}
+      {% if p.email or p.telegram %}{{ kv(_("athletes.parents.email_telegram"), join([p.email, ("@" ~ p.telegram) if p.telegram else ""], ", "), wide=True) }}{% endif %}
+      {% endfor %}
     </dl>
   </section>
   {% endif %}

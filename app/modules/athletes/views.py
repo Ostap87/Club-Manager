@@ -82,8 +82,15 @@ class AthleteView:
         self.emergency_missing = (
             self.minor and self.can_contacts and not (a.emergency_name and a.emergency_phone)
         )
-        self.emergency_verified = self.can_contacts and a.emergency_verified_at is not None
-        # Confirming the contact is a direct edit of contact data: "propose" is not enough.
+        self.parents = list(a.parents) if self.can_contacts else []
+        self.parent_phones = {p.id: format_phone(p.phone) for p in self.parents if p.phone}
+        self.parents_verified = any(p.verified_at for p in self.parents)
+        # A minor without a parent's phone (the emergency contact is not one of them yet).
+        self.parents_missing = (
+            self.minor and self.can_contacts and not any(p.phone for p in self.parents)
+        )
+        # Confirming a parent's contact is a direct edit of contact data: "propose" is not
+        # enough.
         self.can_verify = self.can_contacts and perms.can(f"{CONTACTS}.update")
         version = a.updated_at.strftime("%Y%m%d%H%M%S") if a.updated_at else ""
         self.photo_url = f"/athletes/{a.id}/photo?v={version}" if a.photo_key else None
@@ -92,12 +99,15 @@ class AthleteView:
         self.chips = [Chip(d.name, d.color) for d in a.disciplines if d.is_active]
 
 
-def verifier_name(db: Any, v: AthleteView) -> str:
-    """Who confirmed the emergency contact (only for viewers who see contacts)."""
-    if not v.emergency_verified or not v.a.emergency_verified_by:
-        return ""
-    user = db.get(User, v.a.emergency_verified_by)
-    return user.display_name if user is not None else ""
+def verifier_names(db: Any, v: AthleteView) -> dict[str, str]:
+    """Who confirmed each parent's contact, by user id (only for viewers who see contacts)."""
+    ids = {p.verified_by for p in v.parents if p.verified_at and p.verified_by}
+    names: dict[str, str] = {}
+    for user_id in ids:
+        user = db.get(User, user_id)
+        if user is not None:
+            names[user_id] = user.display_name
+    return names
 
 
 def _discipline_choices(db: Any, ctx: ClubContext) -> list[Any]:
