@@ -1,90 +1,94 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% macro val(k) %}{{ v.get(k) if v.get(k) is not none else "" }}{% endmacro %}
 {% block title %}{{ item.name if item else _("shop.item.new") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="{{ '/shop/items/' ~ item.id if item else '/shop' }}">{{ icon("chevron-left", "size-4") }}{{ item.name if item else _("nav.shop") }}</a>{% endblock %}
 {% block heading %}{{ _("shop.item.edit") if item else _("shop.item.new") }}{% endblock %}
 {% block content %}
-<form method="post" action="{{ '/shop/items/' ~ item.id ~ '/edit' if item else '/shop/items/new' }}" enctype="multipart/form-data" class="card grid max-w-3xl gap-4 p-6">
+<form method="post" action="{{ '/shop/items/' ~ item.id ~ '/edit' if item else '/shop/items/new' }}" enctype="multipart/form-data" novalidate class="card max-w-3xl p-0" data-shop-item-form>
   {{ csrf() }}
-  <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
-    <div>
-      <label class="label" for="f-name">{{ _("shop.field.name") }}</label>
-      <input class="input{% if errors.name %} input-invalid{% endif %}" id="f-name" name="name" value="{{ val('name') }}" maxlength="160" required placeholder="{{ _('shop.field.name_hint') }}">
-      {{ field_error(errors, "name") }}
-    </div>
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "name": _("shop.field.name"),
+      "code": _("shop.field.code"),
+      "category": _("shop.field.category"),
+      "availability": _("shop.field.availability"),
+      "price": _("shop.field.price"),
+      "currency": _("shop.field.currency"),
+      "sizes": _("shop.field.sizes"),
+      "description": _("shop.field.description"),
+      "photo": _("shop.field.photo"),
+      "sort_order": _("shop.field.sort_order"),
+    }, {"currency": "f-cur"}) }}
+    {{ input("name", _("shop.field.name"), val("name"), errors=errors, required=True, maxlength=160, hint=_("shop.field.name_hint")) }}
     <div>
       <label class="label" for="f-code">{{ _("shop.field.code") }}</label>
-      <input class="input font-mono{% if errors.code %} input-invalid{% endif %}" id="f-code" name="code" value="{{ val('code') }}" maxlength="40" autocapitalize="characters" spellcheck="false" aria-describedby="f-code-hint">
+      <input class="input font-mono{% if errors.code %} input-invalid{% endif %}" id="f-code" name="code" value="{{ val('code') }}" maxlength="40" autocapitalize="characters" spellcheck="false"{% if errors.code %} aria-invalid="true" aria-describedby="code-error f-code-hint"{% else %} aria-describedby="f-code-hint"{% endif %}>
+      <p class="field-hint" id="f-code-hint">{{ _("shop.field.code_hint") }}</p>
       {{ field_error(errors, "code") }}
     </div>
-    <p class="field-hint -mt-2 sm:col-span-2" id="f-code-hint">{{ _("shop.field.code_hint") }}</p>
-  </div>
-  <div class="grid gap-4 sm:grid-cols-2">
-    <div>
-      <label class="label" for="f-cat">{{ _("shop.field.category") }}</label>
-      <select class="input{% if errors.category %} input-invalid{% endif %}" id="f-cat" name="category">
-        {% for c in categories %}<option value="{{ c }}"{% if v.get("category") == c %} selected{% endif %}>{{ _("shop.category." ~ c) }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "category") }}
-    </div>
-    <div>
-      <label class="label" for="f-avail">{{ _("shop.field.availability") }}</label>
-      <select class="input{% if errors.availability %} input-invalid{% endif %}" id="f-avail" name="availability">
-        {% for a in availabilities %}<option value="{{ a }}"{% if v.get("availability") == a %} selected{% endif %}>{{ _("shop.availability." ~ a) }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "availability") }}
-    </div>
-    <div>
-      <label class="label" for="f-price">{{ _("shop.field.price") }}</label>
-      <div class="flex gap-2">
-        <input class="input tabular-nums{% if errors.price %} input-invalid{% endif %}" id="f-price" name="price" inputmode="decimal" value="{{ val('price') }}" maxlength="14">
-        <label class="sr-only" for="f-cur">{{ _("shop.field.currency") }}</label>
-        <select class="input w-24" id="f-cur" name="currency">
-          {% for c in currencies %}<option value="{{ c }}"{% if v.get("currency") == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="label" for="f-category">{{ _("shop.field.category") }}</label>
+        <select class="input{% if errors.category %} input-invalid{% endif %}" id="f-category" name="category"{% if errors.category %} aria-invalid="true" aria-describedby="category-error"{% endif %}>
+          {% for c in categories %}<option value="{{ c }}"{% if v.get("category") == c %} selected{% endif %}>{{ _("shop.category." ~ c) }}</option>{% endfor %}
         </select>
+        {{ field_error(errors, "category") }}
       </div>
-      <p class="field-hint">{{ _("shop.field.price_hint") }}</p>
-      {{ field_error(errors, "price") }}
+      <div>
+        <label class="label" for="f-availability">{{ _("shop.field.availability") }}</label>
+        <select class="input{% if errors.availability %} input-invalid{% endif %}" id="f-availability" name="availability"{% if errors.availability %} aria-invalid="true" aria-describedby="availability-error"{% endif %}>
+          {% for a in availabilities %}<option value="{{ a }}"{% if v.get("availability") == a %} selected{% endif %}>{{ _("shop.availability." ~ a) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "availability") }}
+      </div>
+      <div>
+        <label class="label" for="f-price">{{ _("shop.field.price") }}</label>
+        <div class="flex gap-2">
+          <input class="input tabular-nums{% if errors.price %} input-invalid{% endif %}" id="f-price" name="price" inputmode="decimal" value="{{ val('price') }}" maxlength="14"{% if errors.price %} aria-invalid="true" aria-describedby="price-error"{% endif %}>
+          <label class="sr-only" for="f-cur">{{ _("shop.field.currency") }}</label>
+          <select class="input w-24 shrink-0{% if errors.currency %} input-invalid{% endif %}" id="f-cur" name="currency"{% if errors.currency %} aria-invalid="true" aria-describedby="currency-error"{% endif %}>
+            {% for c in currencies %}<option value="{{ c }}"{% if v.get("currency") == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+          </select>
+        </div>
+        <p class="field-hint">{{ _("shop.field.price_hint") }}</p>
+        {{ field_error(errors, "price") }}
+        {{ field_error(errors, "currency") }}
+      </div>
+      <div>
+        <label class="label" for="f-sizes">{{ _("shop.field.sizes") }}</label>
+        <input class="input{% if errors.sizes %} input-invalid{% endif %}" id="f-sizes" name="sizes" value="{{ val('sizes') }}" maxlength="200" placeholder="{{ _('shop.field.sizes_placeholder') }}"{% if errors.sizes %} aria-invalid="true" aria-describedby="sizes-error"{% endif %}>
+        <p class="field-hint">{{ _("shop.field.sizes_hint") }}</p>
+        {{ field_error(errors, "sizes") }}
+      </div>
     </div>
     <div>
-      <label class="label" for="f-sizes">{{ _("shop.field.sizes") }}</label>
-      <input class="input{% if errors.sizes %} input-invalid{% endif %}" id="f-sizes" name="sizes" value="{{ val('sizes') }}" maxlength="200" placeholder="{{ _('shop.field.sizes_placeholder') }}">
-      <p class="field-hint">{{ _("shop.field.sizes_hint") }}</p>
-      {{ field_error(errors, "sizes") }}
+      <label class="label" for="f-description">{{ _("shop.field.description") }}</label>
+      <textarea class="input{% if errors.description %} input-invalid{% endif %}" id="f-description" name="description" rows="4" maxlength="2000"{% if errors.description %} aria-invalid="true" aria-describedby="description-error"{% endif %}>{{ val('description') }}</textarea>
+      {{ field_error(errors, "description") }}
     </div>
-  </div>
-  <div>
-    <label class="label" for="f-desc">{{ _("shop.field.description") }}</label>
-    <textarea class="input{% if errors.description %} input-invalid{% endif %}" id="f-desc" name="description" rows="4" maxlength="2000">{{ val('description') }}</textarea>
-    {{ field_error(errors, "description") }}
-  </div>
-  <div class="grid gap-4 sm:grid-cols-2">
-    <div>
-      <label class="label" for="f-photo">{{ _("shop.field.photo") }}</label>
-      <input class="input" id="f-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
-      <p class="field-hint">{{ _("shop.field.photo_hint") }}</p>
-      {{ field_error(errors, "photo") }}
-      {% if item and item.photo_key %}
-      <label class="mt-2 flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="photo_remove" value="1">{{ _("shop.field.photo_remove") }}</label>
-      {% endif %}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="label" for="f-photo">{{ _("shop.field.photo") }}</label>
+        <input class="input{% if errors.photo %} input-invalid{% endif %}" id="f-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"{% if errors.photo %} aria-invalid="true" aria-describedby="photo-error"{% endif %}>
+        <p class="field-hint">{{ _("shop.field.photo_hint") }}</p>
+        {{ field_error(errors, "photo") }}
+        {% if item and item.photo_key %}
+        <label class="mt-2 flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="photo_remove" value="1">{{ _("shop.field.photo_remove") }}</label>
+        {% endif %}
+      </div>
+      {{ input("sort_order", _("shop.field.sort_order"), val("sort_order"), type="number", errors=errors, hint=_("shop.field.sort_order_hint")) }}
     </div>
-    <div>
-      <label class="label" for="f-sort">{{ _("shop.field.sort_order") }}</label>
-      <input class="input w-28 tabular-nums{% if errors.sort_order %} input-invalid{% endif %}" id="f-sort" name="sort_order" type="number" min="0" max="9999" inputmode="numeric" value="{{ val('sort_order') }}">
-      <p class="field-hint">{{ _("shop.field.sort_order_hint") }}</p>
-      {{ field_error(errors, "sort_order") }}
-    </div>
+    {% if item %}
+    <label class="flex items-start gap-3 text-sm">
+      <input class="checkbox mt-0.5" type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
+      <span><span class="font-medium">{{ _("shop.field.is_active") }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("shop.field.is_active_hint") }}</span></span>
+    </label>
+    {% endif %}
   </div>
-  {% if item %}
-  <label class="flex items-start gap-3 text-sm">
-    <input class="checkbox mt-0.5" type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
-    <span><span class="font-medium">{{ _("shop.field.is_active") }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("shop.field.is_active_hint") }}</span></span>
-  </label>
-  {% endif %}
-  <div class="flex gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
     <a class="btn btn-ghost" href="{{ '/shop/items/' ~ item.id if item else '/shop' }}">{{ _("common.cancel") }}</a>
   </div>
 </form>
