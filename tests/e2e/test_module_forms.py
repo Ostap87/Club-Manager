@@ -63,6 +63,15 @@ def test_the_payment_dialog_is_modal_and_gives_the_focus_back(page: Page) -> Non
     expect(opener).to_be_focused()
 
 
+def test_the_payment_dialog_opens_without_show_modal(page: Page) -> None:
+    page.add_init_script("delete HTMLDialogElement.prototype.showModal")
+    login(page)
+    _membership(page)
+    dialog = page.locator("[data-pay-dialog]")
+    dialog.locator("xpath=preceding-sibling::button").click()
+    expect(dialog).to_be_visible()
+    expect(page.locator("#pay-amount-" + page.url.rsplit("/", 1)[1])).to_be_focused()
+
 def test_the_athlete_save_bar_stays_above_the_phone_bar_with_errors(page: Page) -> None:
     page.set_viewport_size({"width": 390, "height": 844})
     login(page)

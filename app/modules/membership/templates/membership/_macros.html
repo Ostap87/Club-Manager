@@ -18,10 +18,11 @@
    Escape closes it and the focus goes back to the button that opened it. A click on the
    backdrop closes it too (the form fills the dialog, so a click on the dialog itself is
    one outside the form), unless the press started inside, e.g. a text selection dragged out.
+   A browser without showModal() gets the dialog open in place, focus on the amount.
    `back` is where to return after saving. #}
 {% macro pay_dialog(m, methods, today, back, label) -%}
 <div x-data class="inline-block">
-  <button type="button" class="btn btn-secondary btn-sm" x-ref="opener" aria-haspopup="dialog" @click="$refs.dialog.showModal(); $refs.amount.focus()">{{ icon("plus", "size-4") }}{{ label }}</button>
+  <button type="button" class="btn btn-secondary btn-sm" x-ref="opener" aria-haspopup="dialog" @click="typeof $refs.dialog.showModal === 'function' ? $refs.dialog.showModal() : $refs.dialog.setAttribute('open', ''); $refs.amount.focus()">{{ icon("plus", "size-4") }}{{ label }}</button>
   <dialog x-ref="dialog" class="dialog p-0 text-left whitespace-normal" aria-labelledby="pay-h-{{ m.id }}" data-pay-dialog
           @mousedown="$el._downOnBackdrop = $event.target === $el"
           @click.self="$el._downOnBackdrop && $el.close()" @close="$refs.opener.focus()">
