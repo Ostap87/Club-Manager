@@ -253,6 +253,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         {{ csrf() }}
         <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
       </form>
+      {% if can_purge %}
       <form method="post" action="/athletes/{{ a.id }}/purge" data-confirm="{{ _('athletes.purge_confirm') }}{% if purge_documents %} {{ purge_documents }}{% endif %}" data-confirm-title="{{ _('athletes.purge_title') }}" data-confirm-label="{{ _('athletes.purge') }}" class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
         {{ csrf() }}
         <div>
@@ -262,6 +263,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         </div>
         <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("athletes.purge") }}</button>
       </form>
+      {% endif %}
     </div>
     {% endif %}
   </section>
