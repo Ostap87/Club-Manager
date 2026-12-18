@@ -734,9 +734,9 @@
   main .grid > * { min-width: 0; }
   fieldset { min-width: 0; }
   .sidebar {
-    @apply fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-chrome-line bg-chrome
-      shadow-[var(--shadow-soft)] transition-transform duration-200
-      lg:inset-y-3 lg:left-3 lg:translate-x-0 lg:rounded-[var(--radius-dialog)] lg:border;
+    @apply invisible fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-chrome-line bg-chrome
+      shadow-[var(--shadow-soft)] transition-[translate,transform,visibility] duration-200
+      lg:visible lg:inset-y-3 lg:left-3 lg:translate-x-0 lg:rounded-[var(--radius-dialog)] lg:border;
     -webkit-backdrop-filter: var(--backdrop-bar);
     backdrop-filter: var(--backdrop-bar);
     /* The menu has its own text, icon, hover, divider and focus colours (dark in
@@ -748,6 +748,11 @@
     --color-line-soft: var(--color-chrome-line-soft);
     --color-focus: var(--color-chrome-focus);
   }
+  /* Below 1024 px the menu is a drawer (static/js/menu.js "sideNav"). Closed, it is hidden,
+     not only moved off the screen, so Tab and screen readers skip its links. Closing, it
+     hides at the end of the slide out (.sidebar transitions the visibility); opening, it shows
+     at once, so the focus can move into it. */
+  .sidebar-open { @apply visible translate-x-0 transition-[translate,transform]; }
   .nav-link {
     @apply relative flex items-center gap-3 px-3 py-2 text-sm font-medium text-chrome-fg-muted transition-all
       hover:bg-tint hover:text-chrome-fg;

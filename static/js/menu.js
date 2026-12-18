@@ -1,4 +1,7 @@
-// The user menu of the top bar (core/partials/_user_menu.html).
+// The user menu of the top bar (core/partials/_user_menu.html), and below it the side menu
+// of a narrow screen (Alpine component "sideNav", core/layout.html).
+//
+// The user menu:
 //
 // [data-user-menu-open] opens and closes the panel [data-user-menu] and keeps
 // aria-expanded in step. Enter, Space or ArrowDown on the trigger open it on the first
@@ -111,5 +114,56 @@
       // The focus goes back to the trigger first, so that Tab moves on from there.
       case "Tab": close(true); break;
     }
+  });
+})();
+// The side menu (core/layout.html). From 1024 px it is always on the screen. Below that it is
+// a drawer: closed, it is inert and hidden (static/src/app.css .sidebar), so Tab and screen
+// readers skip its links; open, the page behind it is inert. Opening moves the focus to its
+// close button; closing (the button, the scrim, Escape) brings it back to the button that
+// opened it.
+(function () {
+  "use strict";
+
+  var WIDE = "(min-width: 1024px)";
+
+  function shown(el) { return !!el && el.isConnected && el.getClientRects().length > 0; }
+
+  document.addEventListener("alpine:init", function () {
+    window.Alpine.data("sideNav", function () {
+      var query = window.matchMedia(WIDE);
+      return {
+        navOpen: false,
+        wide: query.matches,
+        opener: null,
+        init: function () {
+          var self = this;
+          var change = function (e) {
+            self.wide = e.matches;
+            if (e.matches) { self.navOpen = false; self.opener = null; }
+          };
+          if (query.addEventListener) query.addEventListener("change", change);
+          else query.addListener(change);
+        },
+        // Closed on a narrow screen: nothing in the menu can take the focus.
+        get navHidden() { return !this.wide && !this.navOpen; },
+        openNav: function (e) {
+          if (this.wide) return;
+          this.opener = (e && e.currentTarget) || document.activeElement;
+          this.navOpen = true;
+          var self = this;
+          this.$nextTick(function () {
+            var close = self.$refs.nav.querySelector("[data-nav-close]");
+            if (close) close.focus();
+          });
+        },
+        closeNav: function () {
+          if (!this.navOpen) return;
+          this.navOpen = false;
+          var back = this.opener;
+          this.opener = null;
+          this.$nextTick(function () { if (shown(back)) back.focus(); });
+        },
+      };
+    });
   });
 })();
