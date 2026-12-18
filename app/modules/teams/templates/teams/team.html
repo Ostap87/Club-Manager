@@ -103,7 +103,7 @@
   <div class="px-5">{{ hidden_note(roster.hidden) }}</div>
   {% if athletes %}{{ roster_table(athletes, "roster") }}{% elif not reserves %}
   <div class="empty-state empty-state-inline mx-5 mb-5" data-roster-empty>{{ icon("users") }}<p>{{ _("teams.roster.empty") }}</p>
-    {% if can_write and not team.deleted_at %}<button class="btn btn-primary" type="button" x-data @click="const d = document.getElementById('roster-add'); d.open = true; d.querySelector('summary').focus()" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("teams.roster.add") }}</button>{% endif %}
+    {% if can_write and not team.deleted_at %}<button class="btn btn-primary mt-3" type="button" x-data @click="const d = document.getElementById('roster-add'); d.open = true; d.querySelector('summary').focus()" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("teams.roster.add") }}</button>{% endif %}
   </div>{% endif %}
   {% if reserves %}
   <h3 id="reserves" class="px-5 pt-4 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ _("teams.section.reserves") }}</h3>
