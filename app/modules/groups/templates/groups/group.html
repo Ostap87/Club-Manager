@@ -169,7 +169,10 @@
     {% endif %}
 
     {% if can_write %}
-    <form method="post" action="/schedule/groups/{{ group.id }}/slots" class="mt-4 grid gap-3 border-t border-black/5 pt-4 dark:border-white/8" data-slot-form>
+    {# The end follows the start (+ the usual length) until the coach types an end of
+       their own; an empty end is filled the same way by the server. #}
+    <form method="post" action="/schedule/groups/{{ group.id }}/slots" class="mt-4 grid gap-3 border-t border-black/5 pt-4 dark:border-white/8" data-slot-form data-default-length="{{ default_length }}"
+          x-data="{ length: {{ default_length }}, follow: {{ 'false' if slot.get('ends_at') else 'true' }}, endOf(start) { const [h, m] = start.split(':').map(Number); if (Number.isNaN(h) || Number.isNaN(m)) return ''; const t = Math.min(h * 60 + m + this.length, 23 * 60 + 59); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') }, prefill(start) { if (start && (this.follow || !$refs.end.value)) { $refs.end.value = this.endOf(start); this.follow = true } } }">
       {{ csrf() }}
       <div>
         <label class="label" for="s-day">{{ _("groups.field.weekday") }}</label>
@@ -181,12 +184,13 @@
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label" for="s-start">{{ _("groups.field.starts_at") }}</label>
-          <input class="input tabular-nums{% if errors.starts_at %} input-invalid{% endif %}" id="s-start" type="time" name="starts_at" value="{{ slot.get('starts_at', '') }}" required>
+          <input class="input tabular-nums{% if errors.starts_at %} input-invalid{% endif %}" id="s-start" type="time" name="starts_at" value="{{ slot.get('starts_at', '') }}" required @change="prefill($event.target.value)">
           {{ field_error(errors, "starts_at") }}
         </div>
         <div>
           <label class="label" for="s-end">{{ _("groups.field.ends_at") }}</label>
-          <input class="input tabular-nums{% if errors.ends_at %} input-invalid{% endif %}" id="s-end" type="time" name="ends_at" value="{{ slot.get('ends_at', '') }}" required>
+          <input class="input tabular-nums{% if errors.ends_at %} input-invalid{% endif %}" id="s-end" type="time" name="ends_at" value="{{ slot.get('ends_at', '') }}" x-ref="end" @input="follow = false" aria-describedby="s-end-hint">
+          <p class="field-hint" id="s-end-hint">{{ _("groups.field.ends_at_hint", minutes=default_length) }}</p>
           {{ field_error(errors, "ends_at") }}
         </div>
       </div>

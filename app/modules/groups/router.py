@@ -31,6 +31,7 @@ from app.modules.groups.schemas import (
 )
 from app.modules.groups.service import (
     COLORS,
+    DEFAULT_LENGTH,
     GROUP,
     WEEKDAYS,
     GroupService,
@@ -231,6 +232,7 @@ def _group_page(
         is_admin=svc.ctx.actor.is_admin,
         slots=svc.slots([group], today),
         weekdays=WEEKDAYS,
+        default_length=DEFAULT_LENGTH,
         can_write=can_write,
         can_open_athlete=svc.perms.can("athlete.core.read"),
         errors=errors,
