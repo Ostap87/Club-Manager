@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.core.models import User
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
@@ -35,17 +36,40 @@ def _leg(session: Session, leg: TeamLeg) -> str:
 
 
 KINDS = [
-    TrashKind("team", Team, "teams.trash.team", _team, order=46),
+    TrashKind(
+        "team",
+        Team,
+        "teams.trash.team",
+        _team,
+        # Its members, staff and legs go with it.
+        purge=purge_kind("team_member", "team_staff", "team_leg", "team_leg_person"),
+        order=46,
+    ),
     TrashKind(
         "team_member",
         TeamMember,
         "teams.trash.member",
         _member,
         parents=(("team_id", Team), ("athlete_id", Athlete)),
+        purge=purge_kind("team_leg_person"),
         order=47,
     ),
     TrashKind(
-        "team_staff", TeamStaff, "teams.trash.staff", _staff, parents=(("team_id", Team),), order=48
+        "team_staff",
+        TeamStaff,
+        "teams.trash.staff",
+        _staff,
+        parents=(("team_id", Team),),
+        purge=purge_kind("team_leg_person"),
+        order=48,
     ),
-    TrashKind("team_leg", TeamLeg, "teams.trash.leg", _leg, parents=(("team_id", Team),), order=49),
+    TrashKind(
+        "team_leg",
+        TeamLeg,
+        "teams.trash.leg",
+        _leg,
+        parents=(("team_id", Team),),
+        purge=purge_kind("team_leg_person"),
+        order=49,
+    ),
 ]

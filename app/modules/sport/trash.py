@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, join
 from app.modules.athletes.models import Athlete, Discipline
 from app.modules.athletes.trash import athlete_name
@@ -31,9 +32,15 @@ KINDS = [
         "sport.trash.membership",
         _membership,
         parents=(("athlete_id", Athlete),),
+        purge=purge_kind(),
         order=80,
     ),
     TrashKind(
-        "weight_category", WeightCategory, "sport.trash.weight_category", _category, order=82
+        "weight_category",
+        WeightCategory,
+        "sport.trash.weight_category",
+        _category,
+        purge=purge_kind(),
+        order=82,
     ),
 ]

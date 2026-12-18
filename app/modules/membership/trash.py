@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.db import BusinessModel
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
@@ -45,6 +47,11 @@ def _plan(session: Session, plan: MembershipPlan) -> str:
     return join(plan.name, f"{plan.price} {plan.currency}")
 
 
+def _own_rows(session: Session, m: Membership) -> list[BusinessModel]:
+    """The payments and periods of a membership: the ORM would empty their link to it."""
+    return [*m.payments, *m.freezes]
+
+
 KINDS = [
     TrashKind(
         "membership",
@@ -52,6 +59,8 @@ KINDS = [
         "membership.trash.membership",
         _membership,
         parents=(("athlete_id", Athlete),),
+        # Its payments and periods go with it.
+        purge=purge_kind("membership_payment", "membership_freeze", children=_own_rows),
         order=70,
     ),
     TrashKind(
@@ -60,6 +69,7 @@ KINDS = [
         "membership.trash.payment",
         _payment,
         parents=(("athlete_id", Athlete), ("membership_id", Membership)),
+        purge=purge_kind(),
         order=72,
     ),
     TrashKind(
@@ -70,7 +80,16 @@ KINDS = [
         parents=(("membership_id", Membership),),
         # The period must still fit between the other periods of the membership.
         restore=restore_freeze,
+        purge=purge_kind(),
         order=73,
     ),
-    TrashKind("membership_plan", MembershipPlan, "membership.trash.plan", _plan, order=74),
+    TrashKind(
+        "membership_plan",
+        MembershipPlan,
+        "membership.trash.plan",
+        _plan,
+        # Refused while any membership, deleted or not, was sold on the plan.
+        purge=purge_kind(),
+        order=74,
+    ),
 ]

@@ -1,12 +1,12 @@
 """Deleted records: the club's retention, the days left, removal for good of one record
 and of all, the daily job and the notice seven days before.
 
-On ``main`` no module gives its kinds a ``purge`` yet (the modules' ``trash.py`` are not
-part of this change), so the tests give the athlete the purge its module already has
-(``AthleteService.purge``) and a member club the plain one: exactly the two lines the
-modules add. For the same reason the scheduler does not have the daily job yet
-(``app.core.jobs.collect_jobs`` is not part of this change either): the tests say it
-has, except those about the page of an installation where it has not.
+Every module gives its kinds a ``purge`` (``tests/api/test_trash_purge_kinds.py`` proves
+each one). These tests keep it to two kinds, so that what is purgeable and what is kept
+can both be shown: the athlete (``AthleteService.purge``) and a member club (the plain
+one); every other kind has its purge taken away for the test. The tests say the
+scheduler has the daily job, except those about the page of an installation where it
+has not.
 
 The job holds its hand for seven days when it first sees a club or a new choice of the
 club; ``settled`` puts the club past that, as a club is after its first week.
@@ -74,18 +74,23 @@ def _athlete_note(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str
 
 @pytest.fixture(autouse=True)
 def purgeable_kinds(app: object) -> Iterator[None]:
-    """The athlete and the member club can be purged; every other kind stays as it is."""
-    spec = registry.get("athletes")
-    assert spec is not None
-    kinds = spec.extensions[TRASH_EXTENSION_POINT]
-    before = list(kinds)
-    for i, kind in enumerate(before):
-        if kind.key == "athlete" and kind.purge is None:
-            kinds[i] = replace(kind, purge=_purge_athlete, purge_note=_athlete_note)
-        elif kind.key == "member_club" and kind.purge is None:
-            kinds[i] = replace(kind, purge=purge_row)
+    """The athlete and the member club can be purged; every other kind cannot."""
+    saved: list[tuple[list[Any], list[Any]]] = []
+    for spec in registry.all():
+        kinds = spec.extensions.get(TRASH_EXTENSION_POINT)
+        if not kinds:
+            continue
+        saved.append((kinds, list(kinds)))
+        for i, kind in enumerate(list(kinds)):
+            if kind.key == "athlete":
+                kinds[i] = replace(kind, purge=_purge_athlete, purge_note=_athlete_note)
+            elif kind.key == "member_club":
+                kinds[i] = replace(kind, purge=purge_row)
+            else:
+                kinds[i] = replace(kind, purge=None, purge_note=None)
     yield
-    kinds[:] = before
+    for kinds, before in saved:
+        kinds[:] = before
 
 
 @pytest.fixture(autouse=True)
@@ -668,11 +673,6 @@ def test_the_job_is_declared_for_the_scheduler() -> None:
     assert job.cron == {"hour": 4, "minute": 10}
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="app/core/jobs.py::collect_jobs has to take app.core.trash.JOBS (the "
-    "coordinator's change: core is not a module and cannot use scheduler.job)",
-)
 def test_the_scheduler_has_the_job() -> None:
     job = find_job(registry, JOB_ID)
     assert job is not None and job.cron == {"hour": 4, "minute": 10}

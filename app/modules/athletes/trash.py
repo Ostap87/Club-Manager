@@ -3,13 +3,18 @@ and the athlete's name for the records of other modules that belong to an athlet
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.events.bus import bus
+from app.core.purge import purge_kind
+from app.core.rbac.service import PermissionService
+from app.core.storage import current_storage
 from app.core.trash import TrashKind, day, join, restore_row
 from app.modules.athletes.models import Athlete, MemberClub
-from app.modules.athletes.service import AthleteRestored
+from app.modules.athletes.service import AthleteRestored, AthleteService
 
 
 def athlete_name(session: Session, athlete_id: str | None) -> str:
@@ -30,13 +35,40 @@ def _restore_athlete(session: Session, ctx: ClubContext, a: Athlete) -> None:
     )
 
 
+def _service(session: Session, ctx: ClubContext) -> AthleteService:
+    return AthleteService(session, ctx, PermissionService(session, ctx.actor), current_storage())
+
+
+def _purge_athlete(session: Session, ctx: ClubContext, a: Athlete) -> None:
+    """The same as the profile's «Видалити назавжди»: everything of the athlete goes,
+    the documents of other modules with their scans too (``athlete.files``)."""
+    _service(session, ctx).purge(a)
+
+
+def _athlete_note(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
+    """What goes with the athlete, in the words of the profile's confirm dialog."""
+    docs = _service(session, ctx).documents(a)
+    items = [t.gettext(d.label_key, count=d.count) for d in docs]
+    return t.gettext("athletes.purge_documents", items=", ".join(items)) if items else ""
+
+
 def _club(session: Session, c: MemberClub) -> str:
     return join(c.name, c.city)
 
 
 KINDS = [
     TrashKind(
-        "athlete", Athlete, "athletes.trash.athlete", _athlete, restore=_restore_athlete, order=10
+        "athlete",
+        Athlete,
+        "athletes.trash.athlete",
+        _athlete,
+        restore=_restore_athlete,
+        purge=_purge_athlete,
+        purge_note=_athlete_note,
+        order=10,
     ),
-    TrashKind("member_club", MemberClub, "athletes.trash.member_club", _club, order=15),
+    # Refused while anything of the club is still in use (its trainings, coaches, shares).
+    TrashKind(
+        "member_club", MemberClub, "athletes.trash.member_club", _club, purge=purge_kind(), order=15
+    ),
 ]

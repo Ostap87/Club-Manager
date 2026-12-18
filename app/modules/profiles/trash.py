@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.core.models import User
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import MemberClub
 from app.modules.profiles.models import CoachAssignment
@@ -27,6 +28,7 @@ KINDS = [
         "profiles.trash.assignment",
         _assignment,
         parents=(("member_club_id", MemberClub),),
+        purge=purge_kind("coach_assignment_discipline"),
         order=20,
     ),
 ]

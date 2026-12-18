@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, join, restore_row
 from app.modules.lessons.models import Lesson, LessonSection
 
@@ -54,13 +55,23 @@ def _restore_section(session: Session, ctx: ClubContext, section: LessonSection)
 KINDS = [
     # A lesson outlives its section (it stays in the library without one), so the section
     # is not a parent.
-    TrashKind("lesson", Lesson, "lessons.trash.lesson", _lesson, restore=_restore_lesson, order=90),
+    TrashKind(
+        "lesson",
+        Lesson,
+        "lessons.trash.lesson",
+        _lesson,
+        restore=_restore_lesson,
+        # Who has watched it goes with it.
+        purge=purge_kind("lesson_view"),
+        order=90,
+    ),
     TrashKind(
         "lesson_section",
         LessonSection,
         "lessons.trash.section",
         _section,
         restore=_restore_section,
+        purge=purge_kind(),
         order=92,
     ),
 ]

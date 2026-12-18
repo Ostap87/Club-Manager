@@ -53,6 +53,8 @@ def _put(client: TestClient, key: str, value: Any, expect: int = 200) -> Any:
 
 # Retention of the deleted records (core) and of the mail: the last on the page.
 RETENTION = ["core.trash_purge", "core.trash_days", "mail.retention", "mail.retention_days"]
+TRIALS = ["trials.price", "trials.newcomer_days", "trials.privacy_url"]
+SUMMARY = ["summary.send", "summary.recipients"]
 
 
 def _listed(client: TestClient) -> dict[str, dict[str, Any]]:
@@ -167,10 +169,14 @@ def test_defaults_then_a_value_of_every_kind(
         "core.ui_style",
         ZONE,
         "sample.flag",
+        "trials.price",  # the modules' options, mixed by their order
         "sample.limit",
+        "trials.newcomer_days",
         "sample.mode",
+        "trials.privacy_url",
         "sample.note",
         "membership.freeze",  # a real module's option: freezing memberships
+        *SUMMARY,
         *RETENTION,
     ]
     zone = listed[ZONE]
@@ -204,6 +210,8 @@ def test_defaults_then_a_value_of_every_kind(
     listed = {k: o["value"] for k, o in _listed(admin_client).items()}
     kept = {"core.trash_purge": True, "core.trash_days": 90}
     kept |= {"mail.retention": True, "mail.retention_days": 90}
+    kept |= {"trials.price": 0, "trials.newcomer_days": 30, "trials.privacy_url": ""}
+    kept |= {"summary.send": False, "summary.recipients": "admins"}
     assert listed == {**expected, "core.ui_style": "classic", "membership.freeze": True, **kept}
 
 
@@ -395,10 +403,19 @@ def test_options_of_a_switched_off_module(
     _put(admin_client, "sample.limit", 7)
     disable_module(admin_client, "sample")
     # Not listed, not on the page, not settable, not resettable.
-    assert list(_listed(admin_client)) == ["core.ui_style", ZONE, "membership.freeze", *RETENTION]
+    rest = [*TRIALS, "membership.freeze", *SUMMARY, *RETENTION]
+    assert list(_listed(admin_client)) == ["core.ui_style", ZONE, *rest]
     page = admin_client.get(PAGE).text
     assert f'data-option="{ZONE}"' in page and 'data-option="sample.limit"' not in page
-    assert _headings(page) == ["Вигляд", "Загальні", "Абонементи", "Видалені записи", "Пошта"]
+    assert _headings(page) == [
+        "Вигляд",
+        "Загальні",
+        "Пробні заняття",
+        "Абонементи",
+        "Підсумок місяця",
+        "Видалені записи",
+        "Пошта",
+    ]
     _put(admin_client, "sample.limit", 3, expect=404)
     assert admin_client.delete(f"{API}/sample.limit").status_code == 404
     token = page_csrf(admin_client, PAGE)
@@ -602,7 +619,9 @@ def test_the_page_lists_and_saves_through_the_form(
         "Вигляд",
         "Загальні",
         "Тестовий модуль",
+        "Пробні заняття",
         "Абонементи",
+        "Підсумок місяця",
         "Видалені записи",
         "Пошта",
     ]

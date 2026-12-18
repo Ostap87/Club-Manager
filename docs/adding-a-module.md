@@ -419,7 +419,7 @@ pictures: [manual.md](manual.md). `tests/unit/test_manual.py` checks every chapt
 
 ## Deleted records in the trash
 
-Deletes are soft, so tell the administrator's trash ("Налаштування → Система → Кошик")
+Deletes are soft, so tell the administrator's trash ("Налаштування → Система → Видалені записи")
 about the records of your module, otherwise a record deleted by mistake can only be
 brought back by hand in the database. In `app/modules/<name>/trash.py`:
 
@@ -454,6 +454,19 @@ own instead of a unique index: repeat the check there and raise `TrashError` (or
 usual `ValidationFailed`), else the trash brings back a second copy. The trash is opt-in on purpose: do not list tables that are private
 to one user or hold secrets. `tests/api/test_trash.py` puts one record of every kind into
 the trash and restores it, so the demo data (`seed`) should have a record of yours.
+
+Every kind also needs `purge=`: how the record goes for good, by hand («Видалити
+назавжди», «Очистити все») and by the daily removal after the club's 90 days.
+`tests/api/test_trash_purge_kinds.py` refuses a kind without one. Most kinds take
+`purge_kind()` of `app/core/purge.py`, which follows the foreign keys of the schema: rows
+with `SET NULL` keep living without the link, rows with `CASCADE` go along (name the
+tables of the record's own rows, `purge_kind("injury_note")`; a live row of any other
+table refuses the purge: «на цей запис посилаються інші записи»), anything else refuses
+while a row points at the record. `files=lambda row: [row.scan_key]` removes its files
+after the commit; `children=` lists rows the ORM must delete first (a relationship
+without a cascade would empty their link instead). A record with more of its own (the
+athlete) gives its own function, and `purge_note=` says in the confirm dialog what goes
+with it.
 
 ## Time: the club's today
 

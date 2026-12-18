@@ -53,6 +53,7 @@ from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
 from app.core.web import search as search_router
 from app.core.web import tours as tours_router
+from app.core.web.public import mount_public_routers
 from app.core.web.templating import Page, init_templates, login_redirect
 
 log = logging.getLogger("scm")
@@ -165,6 +166,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(account_router.web)
     app.include_router(search_router.web)
     app.include_router(branding_router.web)
+
+    # Pages without signing in (``app.core.web.public``): no module guard, the routes
+    # check the link and the module themselves.
+    mount_public_routers(app, registry)
 
     for spec in registry.all():
         guard = [Depends(module_guard(spec.name))]
