@@ -16,13 +16,13 @@
   <section class="card p-0" aria-labelledby="marks-h">
     <h2 id="marks-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("attendance.session.marks") }}</h2>
     {% if marks %}
-    <div class="overflow-x-auto">
+    <div class="table-scroll">
     <table class="table table-compact">
       <tbody>
         {% for m in marks %}
         {% set a = names.get(m.athlete_id) %}
         <tr>
-          <td>{% if a %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}{% if m.source == qr_source %} <span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif %}</td>
+          <td>{% if a %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% else %}<span class="text-muted">—</span>{% endif %}{% if m.source == qr_source %} <span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif %}</td>
           <td class="text-right"><span class="badge {{ badge[m.status] }}">{{ _("attendance.status." ~ m.status) }}</span></td>
         </tr>
         {% endfor %}
@@ -30,7 +30,7 @@
     </table>
     </div>
     {% else %}
-    <div class="empty-state">{{ icon("users") }}<p>{{ _("attendance.session.no_marks") }}</p></div>
+    <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("attendance.session.no_marks") }}</p></div>
     {% endif %}
   </section>
 

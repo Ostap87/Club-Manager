@@ -226,6 +226,8 @@ def sessions_page(
         counts=counts_by_session(db, [s.id for s in items]),
         clubs={c.id: c for c in svc.clubs()},
         disciplines={d.id: d for d in svc.disciplines()},
+        # Same rule as the sheet's save button: a "propose" coach still marks.
+        can_mark=svc.decision(None) != Decision.DENY,
     )
 
 

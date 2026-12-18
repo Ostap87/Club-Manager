@@ -13,10 +13,10 @@
    what the coach came for. #}
 <details class="card fold mb-4 p-0" open data-fold-narrow="{{ '1' if club_asked else '' }}" data-trainings>
   <summary class="fold-summary">{{ icon("clock", "size-5") }}<span class="min-w-0 flex-1">{{ _("attendance.trainings.today") if day == today else _("attendance.trainings.on", date=fmt_date(day)) }}</span><span class="badge badge-muted tabular-nums">{{ trainings|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
-  <ul class="divide-y divide-black/5 dark:divide-white/8">
+  <ul class="divide-y divide-tint">
     {% for t in trainings %}
     <li>
-      <a class="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]" href="{{ t.href }}" data-training>
+      <a class="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-tint/55" href="{{ t.href }}" data-training>
         <span class="w-12 shrink-0 font-semibold tabular-nums">{{ t.time }}</span>
         <span class="min-w-0 flex-1">
           <span class="chip chip-{{ t.color }}">{{ t.label }}</span>

@@ -218,6 +218,8 @@ def test_a_freeze_extends_the_term_on_every_screen(
     html = admin_client.get("/membership").text
     cell = re.search(r"<td[^>]*data-ends>(.*?)</td>", html, re.S)
     assert cell and _text(cell.group(1)) == "03.04.2026 +14 днів заморожування"
+    phone = re.search(r"data-plan-phone>(.*?)\n", html)
+    assert phone and "03.04.2026 · +14 днів заморожування" in _text(phone.group(1))
     assert "Заморожений" in html
     # The page: both dates, until when it is frozen, the history and the sum.
     page = _text(admin_client.get(f"/membership/{m}").text)

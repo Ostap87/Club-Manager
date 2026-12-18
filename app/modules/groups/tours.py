@@ -11,7 +11,7 @@ TOURS = (
         permission=f"{GROUP}.read",
         steps=(
             TourStep("groups.tour.tabs.title", "groups.tour.tabs.text", "schedule-tabs"),
-            TourStep("groups.tour.new.title", "groups.tour.new.text", "group-add"),
+            TourStep("groups.tour.new.title", "groups.tour.new.text", "groups-tab"),
             TourStep("groups.tour.week.title", "groups.tour.week.text", "schedule-week"),
         ),
     ),

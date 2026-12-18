@@ -37,6 +37,7 @@
 
   "attendance.sessions.title": "Історія тренувань",
   "attendance.sessions.mark": "Відмітити",
+  "attendance.sessions.open_row": "Відкрити тренування {when}",
   "attendance.sessions.all_clubs": "Усі клуби",
   "attendance.sessions.from": "З дати",
   "attendance.sessions.to": "По дату",
@@ -184,5 +185,6 @@
   "attendance.scan.notice": "Зверніться до тренера",
   "attendance.scan.failed": "Немає зв'язку із сервером. Спробуйте ще раз.",
   "attendance.scan.retry": "Код не встигли прочитати. Відскануйте ще раз.",
-  "attendance.scan.gone": "Цей пристрій вимкнено. Зверніться до адміністратора."
+  "attendance.scan.gone": "Цей пристрій вимкнено. Зверніться до адміністратора.",
+  "attendance.sessions.reset": "Скинути фільтри"
 }

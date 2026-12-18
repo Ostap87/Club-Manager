@@ -333,7 +333,11 @@ def test_two_overlapping_memberships_and_one_by_time(admin_client: TestClient) -
     assert _numbers(admin_client, by_time["id"]) == (None, None, None, None)
     assert _get(admin_client, by_time["id"])["status"] == "active"
     # The current membership is the row of the list: the excess is seen there.
-    assert "Понад абонемент: 1 тренування" in _text(admin_client.get("/membership?tab=all").text)
+    page = admin_client.get("/membership?tab=all").text
+    assert "Понад абонемент: 1 тренування" in _text(page)
+    # ...on a phone and a tablet too, where the column folds under the name and the plan.
+    for copy in ("data-plan-phone", "data-ends-compact"):
+        assert re.search(copy + r">.*?data-over-compact>Понад абонемент: 1 тренування<", page, re.S)
 
     # A deleted membership takes no trainings: they go to the one that is left.
     assert admin_client.delete(f"{API}/{early}").status_code == 204
@@ -527,7 +531,9 @@ def test_tables_scroll_inside_their_card(admin_client: TestClient) -> None:
     for path in ("/membership", f"/membership/{m}", f"/athletes/{a1}"):
         html = admin_client.get(path).text
         tables = len(re.findall(r"<table\b", html))
-        wrapped = len(re.findall(r'<div class="[^"]*overflow-x-auto[^"]*">\s*<table\b', html))
+        wrapped = len(
+            re.findall(r'<div class="[^"]*(?:overflow-x-auto|table-scroll)[^"]*">\s*<table\b', html)
+        )
         assert tables == wrapped, path
         assert not re.search(r'<table[^>]*class="[^"]*(?:min-w-|\bw-\[)', html), path
     # The list of used trainings opens by keyboard: a native details/summary.
@@ -990,13 +996,38 @@ def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None
     # Issued today for two trainings: active, in no "expiring" list, no chip, no amber.
     assert _get(admin_client, m)["status"] == "active"
     assert expiring() == [] and widget() == "0" and _chips(admin_client, home) == {}
-    assert "font-semibold text-amber-700" not in admin_client.get("/membership").text
+    page = admin_client.get("/membership").text
+    assert "font-semibold text-amber-700" not in page and "data-sessions-low" not in page
     # Once somebody trained on it, one left is "expiring" everywhere.
     _train(admin_client, home, {a1: "present"}, back=1)
     assert _get(admin_client, m)["status"] == "expiring"
     assert expiring() == [m] and widget() == "1"
     assert list(_chips(admin_client, home)) == ["Залишилось 1 тренування"]
-    assert "font-semibold text-amber-700" in admin_client.get("/membership").text
+    page = admin_client.get("/membership").text
+    assert "font-semibold text-amber-700" in page
+    assert "data-sessions-low>залишилось мало<" in page  # not the colour alone (audit A18)
+    # One action a row (audit D20): the debt first, the renewal once it is paid; the plan
+    # name opens the membership.
+    assert f'href="/membership/{m}" data-open' in page and f"renew={m}" not in page
+    # On a phone the folded columns still tell the sessions, the state and the debt.
+    assert re.search(r"data-plan-phone>.*?1 з 2 · залишилось мало<", page, re.S)
+    assert re.search(r"data-status-phone>.*?Закінчується.*?data-debt-phone>Борг: 900", page, re.S)
+    assert admin_client.post(f"{API}/{m}/payments", json={"amount": "900"}).status_code == 201
+    page = admin_client.get("/membership").text
+    assert f'renew={m}" aria-label="Продовжити абонемент: Пробний Тест" data-renew' in page
+    # Paid and running: nothing to pay or renew, the row opens the membership.
+    a2 = athlete(admin_client, "Сплачений", home)
+    m2 = _membership(admin_client, a2, _plan(admin_client, None, "Без ліку"))["id"]
+    assert admin_client.post(f"{API}/{m2}/payments", json={"amount": "900"}).status_code == 201
+    assert _get(admin_client, m2)["status"] == "active"
+    page = admin_client.get("/membership").text
+    row = next(r for r in re.findall(r"<tr>(.*?)</tr>", page, re.S) if f"/athletes/{a2}" in r)
+    action = re.search(r"data-row-action>(.*?)</div>", row, re.S)
+    assert action and re.sub(r"<svg.*?</svg>", "", action.group(1)).strip() == (
+        f'<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" '
+        f'href="/membership/{m2}" aria-label="Відкрити абонемент: Сплачений Тест" '
+        "data-open-row></a>"
+    )
 
 
 def test_old_news_is_not_told_to_whoever_appears_later(
@@ -1346,8 +1377,9 @@ def test_more_than_five_hundred_athletes(admin_client: TestClient, db: Session, 
 
     usage = usage_of(db, cid, memberships)
     assert len(usage) == many and {(u.used, u.left, u.over) for u in usage.values()} == {(2, 1, 0)}
-    listed = _text(admin_client.get("/membership", params={"tab": "expiring"}).text)
-    assert listed.count("1 з 3") == many
+    listed = admin_client.get("/membership", params={"tab": "expiring"}).text
+    cells = re.findall(r"data-sessions-cell>(.*?)</td>", listed, re.S)
+    assert len(cells) == many and all("1 з 3" in _text(c) for c in cells)
     actor = Actor(seed.admin.id, "admin", cid, Role.ADMIN)
     flags = athlete_flags(
         db,

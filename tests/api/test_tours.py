@@ -160,6 +160,10 @@ def test_empty_lists_say_what_to_do(
         start = html.index("data-empty-actions")
         return html[max(0, start - 300) : start + 600]
 
+    def reset(client: TestClient, url: str) -> str:
+        html = client.get(url).text
+        return html[html.index("empty-state") :] if "data-filter-reset" in html else ""
+
     both = actions(admin_client, "/athletes")
     assert 'href="/athletes/new"' in both and 'href="/athletes/import"' in both
     assert actions(admin_client, "/athletes?q=nobody") == ""  # a search that found nothing
@@ -172,15 +176,28 @@ def test_empty_lists_say_what_to_do(
     assert actions(admin_client, "/membership?tab=debtors") == ""
     assert actions(admin_client, "/attendance/sessions?from=2020-01-01&to=2020-01-31") == ""
     assert actions(admin_client, "/attendance/sessions?deleted=1") == ""
+    # ...it offers the way back to the whole list instead (audit ST-5).
+    assert 'href="/attendance/sessions" data-filter-reset' in reset(
+        admin_client, "/attendance/sessions?from=2020-01-01&to=2020-01-31"
+    )
+    assert 'href="/membership" data-filter-reset' in reset(admin_client, "/membership?tab=debtors")
     assert "на вкладці" in admin_client.get("/insurance").text
     assert "на сторінці турніру" in admin_client.get("/results").text
     # Somebody who may only read gets the explanation without the button.
     home = club(admin_client, "Північ", [seed.coach.id])
-    for resource in ("athlete.core", "tournament", "membership", "medical"):
+    filtered = reset(admin_client, f"/membership?club={home}")
+    assert 'href="/membership?tab=active" data-filter-reset' in filtered
+    assert "data-empty-actions" not in filtered
+    # A coach who may only propose still marks: the sheet turns past days into requests.
+    set_level(admin_client, seed, "attendance", "propose")
+    assert 'href="/attendance"' in actions(coach_client, "/attendance/sessions")
+    assert 'btn-primary" href="/attendance"' in coach_client.get("/attendance/sessions").text
+    for resource in ("athlete.core", "tournament", "membership", "medical", "attendance"):
         set_level(admin_client, seed, resource, "read")
-    for url in ("/athletes", "/tournaments", "/membership", "/medical"):
+    for url in ("/athletes", "/tournaments", "/membership", "/medical", "/attendance/sessions"):
         assert coach_client.get(url).status_code == 200
         assert actions(coach_client, url) == "", url
+    assert 'btn-primary" href="/attendance"' not in coach_client.get("/attendance/sessions").text
     # Everybody has a valid certificate: the list of expiring ones is simply empty.
     a = athlete(admin_client, "Здоровий", home)
     assert 'href="/medical/new"' in actions(admin_client, "/medical")  # nobody has one yet

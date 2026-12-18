@@ -35,7 +35,7 @@
           <div><dt class="stat-label">{{ _("attendance.field.member_club_id") }}</dt><dd class="mt-1">{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}—{% endif %}</dd></div>
           <div><dt class="stat-label">{{ _("attendance.devices.last_used") }}</dt><dd class="mt-1 tabular-nums" data-device-last-used>{{ fmt_dt(d.last_used_at) if d.last_used_at else _("attendance.devices.never_used") }}</dd></div>
         </dl>
-        <div class="flex flex-wrap gap-2 border-t border-black/5 pt-3 dark:border-white/8">
+        <div class="flex flex-wrap gap-2 border-t border-tint pt-3">
           <form method="post" action="/admin/attendance-devices/{{ d.id }}/toggle">
             {{ csrf() }}
             <button class="btn btn-secondary btn-sm" type="submit">{{ icon("toggle", "size-4") }}{{ _("attendance.devices.switch_off") if d.is_active else _("attendance.devices.switch_on") }}</button>

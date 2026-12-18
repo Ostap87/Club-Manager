@@ -28,9 +28,9 @@
   <input type="hidden" name="source" value="{{ source }}">
   {% if existing %}<input type="hidden" name="session_id" value="{{ existing.id }}">{% endif %}
 
-  <div class="flex flex-wrap items-center gap-3 border-b border-black/5 p-4 dark:border-white/8">
-    {# On a phone the bar at the bottom counts and the line above names the training. #}
-    <span class="badge badge-accent tabular-nums{% if can_save and athletes %} max-sm:hidden{% endif %}"{% if not (can_save and athletes) %} aria-live="polite"{% endif %}>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
+  <div class="flex flex-wrap items-center gap-3 border-b border-tint p-4">
+    {# One count: the save bar at the bottom carries it while there is one (audit D18). #}
+    {% if not (can_save and athletes) %}<span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>{% endif %}
     {% if source_label %}<span class="chip chip-{{ source_color }} max-sm:hidden" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
     {% if existing %}
     <a class="chip chip-muted hover:opacity-80" href="/attendance/sessions/{{ existing.id }}">{{ icon("history", "size-3.5") }}{{ _("attendance.mark.reopened") }}</a>
@@ -45,16 +45,16 @@
   </div>
 
   {% if athletes|length > 10 %}
-  <div class="border-b border-black/5 px-4 py-2 dark:border-white/8" data-sheet-filter>
+  <div class="border-b border-tint px-4 py-2" data-sheet-filter>
     <label class="sr-only" for="att-q">{{ _("attendance.mark.filter") }}</label>
     <input class="input" id="att-q" type="search" x-model="q" autocomplete="off" placeholder="{{ _('attendance.mark.filter') }}" @keydown.enter.prevent>
   </div>
   {% endif %}
   {% if athletes %}
-  <ul class="divide-y divide-black/5 dark:divide-white/8" role="list" aria-label="{{ _('attendance.mark.list') }}">
+  <ul class="divide-y divide-tint" role="list" aria-label="{{ _('attendance.mark.list') }}">
     {% for a in athletes %}
     <li data-row tabindex="0" data-name="{{ names[a.id] }}" x-show="shown($el)"
-        class="flex min-h-14 items-center gap-3 px-4 py-2.5 outline-none transition focus-visible:bg-accent-50/60 sm:gap-4 dark:focus-visible:bg-white/5"
+        class="flex min-h-14 items-center gap-3 px-4 py-2.5 outline-none transition focus-visible:bg-accent-50/60 sm:gap-4 dark:focus-visible:bg-tint/60"
         :class="marks['{{ a.id }}'] === 'present' ? '' : 'opacity-80'"
         {% if can_save %}@keydown.space.prevent="toggle('{{ a.id }}')" @keydown.e.prevent="excuse('{{ a.id }}')"{% endif %}
         @keydown.arrow-down.prevent="move($el, 1)" @keydown.arrow-up.prevent="move($el, -1)">
@@ -78,18 +78,18 @@
     {% endfor %}
   </ul>
   {% else %}
-  <div class="empty-state">{{ icon("calendar") }}<p>{{ _("attendance.mark.no_athletes") if club_id else _("attendance.mark.pick_club") }}</p></div>
+  <div class="empty-state empty-state-inline m-4">{{ icon("calendar") }}<p>{{ _("attendance.mark.no_athletes") if club_id else _("attendance.mark.pick_club") }}</p></div>
   {% endif %}
 
   {% if can_save and athletes %}
-  <div class="border-t border-black/5 p-4 dark:border-white/8">
+  <div class="border-t border-tint p-4">
     <label class="label" for="att-note">{{ _("attendance.field.note") }}</label>
     <input class="input" id="att-note" name="note" maxlength="500" value="{{ existing.note if existing and existing.note else '' }}" @input="dirty = true">
     <p class="mt-2 hidden text-xs text-ink-500 sm:block dark:text-ink-400">{{ _("attendance.mark.keys") }}</p>
   </div>
   {# Stays at the bottom of the window while the list is longer than the screen. #}
   <div class="save-bar" data-save-bar>
-    <span class="badge badge-accent tabular-nums" aria-live="polite">{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
+    <span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
     <span class="text-xs text-amber-700 dark:text-amber-300" x-show="dirty" x-cloak data-unsaved>{{ _("attendance.mark.unsaved") }}</span>
     <button class="btn btn-primary ml-auto max-sm:flex-1" type="submit" data-guide="attendance-save">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
   </div>

@@ -20,7 +20,7 @@
   </div>
   {% if ctx.chart and st.total %}
   <svg viewBox="0 0 {{ ctx.chart.width }} {{ ctx.chart.height }}" class="h-auto w-full max-w-md text-emerald-500" role="img" aria-label="{{ _('attendance.profile.chart_label') }}">
-    <line x1="0" x2="{{ ctx.chart.width }}" y1="{{ ctx.chart.baseline }}" y2="{{ ctx.chart.baseline }}" class="stroke-black/10 dark:stroke-white/15" stroke-width="1"/>
+    <line x1="0" x2="{{ ctx.chart.width }}" y1="{{ ctx.chart.baseline }}" y2="{{ ctx.chart.baseline }}" class="stroke-line-soft" stroke-width="1"/>
     {% for b in ctx.chart.bars %}
     <g>
       <title>{{ b.label }}: {{ b.value }} / {{ b.total }}</title>

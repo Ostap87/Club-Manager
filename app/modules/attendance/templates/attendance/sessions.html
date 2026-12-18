@@ -3,7 +3,9 @@
 {% block title %}{{ _("attendance.sessions.title") }}{% endblock %}
 {% block heading %}{{ _("attendance.sessions.title") }}{% endblock %}
 {% block actions %}
+{% if can_mark %}
 <a class="btn btn-primary" href="/attendance">{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
+{% endif %}
 {% endblock %}
 {% block content %}
 <form method="get" action="/attendance/sessions" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -38,30 +40,31 @@
 </form>
 
 {% if items %}
-<div class="card overflow-x-auto p-0">
+<div class="card table-scroll p-0">
   <table class="table table-sticky">
     <thead>
       <tr>
         <th>{{ _("attendance.field.held_on") }}</th>
         <th>{{ _("attendance.field.member_club_id") }}</th>
-        <th>{{ _("attendance.field.discipline_id") }}</th>
+        <th class="max-sm:hidden">{{ _("attendance.field.discipline_id") }}</th>
         <th class="text-right">{{ _("attendance.status.present") }}</th>
-        <th class="text-right">{{ _("attendance.status.absent") }}</th>
-        <th class="text-right">{{ _("attendance.status.excused") }}</th>
-        <th><span class="sr-only">{{ _("attendance.open") }}</span></th>
+        <th class="text-right max-xl:hidden">{{ _("attendance.status.absent") }}</th>
+        <th class="text-right max-xl:hidden">{{ _("attendance.status.excused") }}</th>
+        <th class="max-sm:pl-0"><span class="sr-only">{{ _("attendance.open") }}</span></th>
       </tr>
     </thead>
     <tbody>
       {% for s in items %}
       {% set n = counts[s.id] %}
       <tr>
-        <td class="tabular-nums">{{ fmt_date(s.held_on) }}{% if s.start_time %} <span class="text-ink-500">{{ s.start_time.strftime("%H:%M") }}</span>{% endif %}</td>
-        <td>{% set c = clubs.get(s.member_club_id) %}{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>
-        <td>{% set d = disciplines.get(s.discipline_id) %}{% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>
+        <td class="tabular-nums">{{ fmt_date(s.held_on) }}{% if s.start_time %} <span class="text-muted">{{ s.start_time.strftime("%H:%M") }}</span>{% endif %}</td>
+        <td>{% set c = clubs.get(s.member_club_id) %}{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+        <td class="max-sm:hidden">{% set d = disciplines.get(s.discipline_id) %}{% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
         <td class="text-right tabular-nums">{{ n.present }}</td>
-        <td class="text-right tabular-nums">{{ n.absent }}</td>
-        <td class="text-right tabular-nums">{{ n.excused }}</td>
-        <td class="text-right"><a class="btn btn-ghost btn-sm" href="/attendance/sessions/{{ s.id }}">{{ _("attendance.open") }}{{ icon("chevron-right", "size-4") }}</a></td>
+        <td class="text-right tabular-nums max-xl:hidden">{{ n.absent }}</td>
+        <td class="text-right tabular-nums max-xl:hidden">{{ n.excused }}</td>
+        {% set when = fmt_date(s.held_on) ~ (" " ~ s.start_time.strftime("%H:%M") if s.start_time else "") ~ (", " ~ c.label if c else "") %}
+        <td class="text-right max-sm:pl-0"><a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/attendance/sessions/{{ s.id }}" aria-label="{{ _('attendance.sessions.open_row', when=when) }}"><span class="max-sm:sr-only">{{ _("attendance.open") }}</span>{{ icon("chevron-right", "size-4") }}</a></td>
       </tr>
       {% endfor %}
     </tbody>
@@ -70,9 +73,13 @@
 {% else %}
 <div class="card empty-state">
   {{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p>
-  {% if not (f.member_club_id or f.discipline_id or f.date_from or f.date_to or f.deleted) %}
+  {% if f.member_club_id or f.discipline_id or f.date_from or f.date_to or f.deleted %}
+  <a class="btn btn-secondary mt-2" href="/attendance/sessions" data-filter-reset>{{ _("attendance.sessions.reset") }}</a>
+  {% else %}
   <p class="text-sm">{{ _("attendance.sessions.empty_hint") }}</p>
+  {% if can_mark %}
   <a class="btn btn-primary mt-2" href="/attendance" data-empty-actions>{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
+  {% endif %}
   {% endif %}
 </div>
 {% endif %}

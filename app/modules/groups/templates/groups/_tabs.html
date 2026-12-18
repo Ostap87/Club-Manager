@@ -5,5 +5,5 @@
   {% if perms.can_read("training.plan") %}
   <a class="tab{% if tab == 'plans' %} tab-active{% endif %}" href="/schedule/plans"{% if tab == 'plans' %} aria-current="page"{% endif %}>{{ _("groups.tab.plans") }}</a>
   {% endif %}
-  <a class="tab{% if tab == 'groups' %} tab-active{% endif %}" href="/schedule/groups"{% if tab == 'groups' %} aria-current="page"{% endif %}>{{ _("groups.tab.groups") }}</a>
+  <a class="tab{% if tab == 'groups' %} tab-active{% endif %}" href="/schedule/groups" data-guide="groups-tab"{% if tab == 'groups' %} aria-current="page"{% endif %}>{{ _("groups.tab.groups") }}</a>
 </nav>

@@ -10,7 +10,8 @@
   "membership.entity": "Абонемент",
   "membership.new": "Новий абонемент",
   "membership.renew": "Продовжити",
-  "membership.open": "Відкрити",
+  "membership.renew_for": "Продовжити абонемент: {name}",
+  "membership.open_for": "Відкрити абонемент: {name}",
   "membership.empty": "Абонементів за цими умовами немає.",
   "membership.danger": "Небезпечна зона",
   "membership.delete_confirm": "Видалити абонемент? Відновити: Налаштування → Система → Видалені записи.",
@@ -252,5 +253,9 @@
   "membership.trash.payment": "Оплата абонемента",
   "membership.trash.freeze": "Заморожування абонемента",
   "membership.trash.plan": "Тариф абонемента",
-  "membership.summary": "{plan} · до {date}"
+  "membership.summary": "{plan} · до {date}",
+  "membership.filter.reset": "Скинути фільтри",
+  "membership.filter.show_active": "Показати активні",
+  "membership.sessions.low": "залишилось мало",
+  "membership.sessions.none_left": "не залишилось"
 }

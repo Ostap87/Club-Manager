@@ -224,7 +224,7 @@ Priority: **H** blocks or misleads, **M** clearly worse than intended, **L** pol
 | D17 | `/athletes/{id}?tab=sport` | Current weight three times: photo card, first row of the list, last point of the chart | Acceptable; remove the «Вага» tile from the photo card on this tab only if space is needed |
 | D18 | `/attendance` | Counter «✓ 2 / 2» at the top and again in the save bar | The save bar (it is sticky) |
 | D19 | `/schedule` | Tabs «Розклад / План тижня / Групи» while the menu has only «Розклад»; the primary «Нова група» on the week view belongs to the «Групи» tab | Move the button to «Групи» |
-| D20 | `/medical`, `/membership` | Per row: «+ Оплата», a renew icon and a chevron, plus the name link | Name link plus one primary row action; the rest in a row menu |
+| D20 | `/medical`, `/membership` | Per row: «+ Оплата», a renew icon and a chevron, plus the name link | Name link plus one primary row action; the rest in a row menu. Decision (T10a): no row menu on `/membership`; the one action is the payment owed, else the renewal of an ending membership, else a chevron to the membership page, where an active or frozen one is renewed |
 
 ---
 

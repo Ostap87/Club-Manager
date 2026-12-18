@@ -33,7 +33,7 @@
   {% if plan.theme %}<p class="mt-3 font-semibold">{{ plan.theme }}</p>{% endif %}
   {% if plan.content %}<p class="mt-1 whitespace-pre-line text-sm">{{ plan.content }}</p>{% endif %}
   {% else %}
-  <p class="mt-3 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.plan.empty") }}</p>
+  <p class="empty-state empty-state-inline mt-3">{{ _("groups.plan.empty") }}</p>
   {% endif %}
 </section>
 {% endif %}
@@ -41,7 +41,7 @@
   <section class="card p-0" id="members" aria-labelledby="members-h">
     <h2 id="members-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("groups.members") }} <span class="tabular-nums text-ink-400">{% if places.capacity is not none %}{{ places.taken }} / {{ places.capacity }}{% else %}{{ members|length }}{% endif %}</span></h2>
     {% if members %}
-    <ul class="divide-y divide-black/5 dark:divide-white/8" data-members>
+    <ul class="divide-y divide-tint" data-members>
       {% for m, a in members %}
       <li class="flex items-center gap-3 px-5 py-2.5{% if a.status != 'active' %} opacity-60{% endif %}" data-member="{{ a.id }}">
         <span class="min-w-0 flex-1">
@@ -59,14 +59,14 @@
       {% endfor %}
     </ul>
     {% else %}
-    <div class="empty-state">{{ icon("users") }}<p>{{ _("groups.members.empty") }}</p></div>
+    <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("groups.members.empty") }}</p></div>
     {% endif %}
 
     {% if places.capacity is not none or waiting %}
-    <div class="border-t border-black/5 dark:border-white/8" id="waitlist" data-waitlist>
+    <div class="border-t border-tint" id="waitlist" data-waitlist>
       <h3 class="flex items-center gap-2 px-5 pt-4 text-sm font-semibold">{{ icon("clock", "size-4") }}{{ _("groups.waitlist.title") }} <span class="tabular-nums text-ink-400">{{ waiting|length }}</span></h3>
       {% if waiting %}
-      <ol class="mt-2 divide-y divide-black/5 dark:divide-white/8" data-waitlist-entries>
+      <ol class="mt-2 divide-y divide-tint" data-waitlist-entries>
         {% for w in waiting %}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5" data-waiting="{{ w.athlete.id }}">
           <span class="w-6 text-sm font-semibold tabular-nums" title="{{ _('groups.waitlist.position_title') }}">{{ w.position }}</span>
@@ -95,13 +95,13 @@
         {% endfor %}
       </ol>
       {% else %}
-      <p class="px-5 pb-4 pt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.waitlist.empty") }}</p>
+      <div class="empty-state empty-state-inline mx-5 mt-2 mb-4">{{ icon("clock") }}<p>{{ _("groups.waitlist.empty") }}</p></div>
       {% endif %}
     </div>
     {% endif %}
 
     {% if can_write %}
-    <details class="border-t border-black/5 dark:border-white/8" id="add-members" tabindex="-1"{% if not members or errors.athlete_ids %} open{% endif %} data-add-members>
+    <details class="border-t border-tint" id="add-members" tabindex="-1"{% if not members or errors.athlete_ids %} open{% endif %} data-add-members>
       <summary class="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("groups.members.add") }}</summary>
       {% if candidates %}
       <form method="post" action="/schedule/groups/{{ group.id }}/members" class="grid gap-3 px-5 pb-5" x-data="{ q: '' }">
@@ -111,7 +111,7 @@
         <ul class="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2" role="list">
           {% for a in candidates %}
           <li data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 dark:hover:bg-white/5">
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-tint/75">
               <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}"{% if a.id in picked %} checked{% endif %}>
               <span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span>
               <span class="text-xs tabular-nums text-ink-400">{{ a.birth_date.year }}</span>
@@ -141,7 +141,7 @@
         </div>
       </form>
       {% else %}
-      <p class="px-5 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.members.no_candidates") }}</p>
+      <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("groups.members.no_candidates") }}</p></div>
       {% endif %}
     </details>
     {% endif %}
@@ -152,7 +152,7 @@
     {% if slots %}
     <ul class="grid gap-2" data-slots>
       {% for s in slots %}
-      <li class="flex items-center gap-3 rounded-xl border border-black/5 px-3 py-2 dark:border-white/8">
+      <li class="flex items-center gap-3 rounded-xl border border-tint px-3 py-2">
         <span class="w-24 text-sm font-medium">{{ _("groups.weekday." ~ s.weekday) }}</span>
         <span class="min-w-0 flex-1 text-sm"><span class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</span>{% if s.started_on > today %} <span class="badge badge-muted" data-slot-later>{{ _("groups.slot.from", date=fmt_date(s.started_on)) }}</span>{% endif %}{% if s.place %}<span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ s.place }}</span>{% endif %}</span>
         {% if can_write %}
@@ -165,13 +165,13 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("groups.no_slots") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("clock") }}<p>{{ _("groups.no_slots") }}</p></div>
     {% endif %}
 
     {% if can_write %}
     {# The end follows the start (+ the usual length) until the coach types an end of
        their own; an empty end is filled the same way by the server. #}
-    <form method="post" action="/schedule/groups/{{ group.id }}/slots" class="mt-4 grid gap-3 border-t border-black/5 pt-4 dark:border-white/8" data-slot-form data-default-length="{{ default_length }}"
+    <form method="post" action="/schedule/groups/{{ group.id }}/slots" class="mt-4 grid gap-3 border-t border-tint pt-4" data-slot-form data-default-length="{{ default_length }}"
           x-data="{ length: {{ default_length }}, follow: {{ 'false' if slot.get('ends_at') else 'true' }}, endOf(start) { const [h, m] = start.split(':').map(Number); if (Number.isNaN(h) || Number.isNaN(m)) return ''; const t = Math.min(h * 60 + m + this.length, 23 * 60 + 59); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') }, prefill(start) { if (start && (this.follow || !$refs.end.value)) { $refs.end.value = this.endOf(start); this.follow = true } } }">
       {{ csrf() }}
       <div>

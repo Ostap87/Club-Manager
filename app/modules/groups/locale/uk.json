@@ -137,7 +137,7 @@
   "groups.tour.tabs.title": "Розклад, плани, групи",
   "groups.tour.tabs.text": "Розклад складається з груп. У «Групах» задається склад і час тренувань, у «Плані тижня» записується, що група відпрацьовує.",
   "groups.tour.new.title": "Почніть із групи",
-  "groups.tour.new.text": "Створіть групу, додайте до неї спортсменів і вкажіть дні та години. Тренування самі з'являться в розкладі.",
+  "groups.tour.new.text": "Групи створюються на вкладці «Групи»: додайте до групи спортсменів і вкажіть дні та години. Тренування самі з'являться в розкладі.",
   "groups.tour.week.title": "Тиждень",
   "groups.tour.week.text": "У клітинці видно час, групу, місце й тренера. «Відмітити» відкриває відвідуваність зі списком саме цієї групи.",
   "groups.portal.title": "Мої тренування",
@@ -211,5 +211,8 @@
   "training_group_waitlist.field.note": "Нотатка до черги",
   "training_group_waitlist.field.ended_on": "Вийшов із черги",
   "training_group_waitlist.field.outcome": "Як вийшов із черги",
-  "groups.portal.this_week": "Цього тижня відпрацьовуємо"
+  "groups.portal.this_week": "Цього тижня відпрацьовуємо",
+  "groups.filter.reset": "Скинути фільтри",
+  "groups.schedule.to_groups": "Перейти до груп",
+  "groups.plan.none_found": "За цими умовами груп немає."
 }
