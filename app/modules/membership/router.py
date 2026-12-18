@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep, safe_next
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
@@ -526,14 +526,16 @@ async def payment_save(
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
     form = _form(await request.form())
-    back = form.get("next") if str(form.get("next", "")).startswith("/") else f"/membership/{m.id}"
+    # Only a local path: "//host" or "/\host" would send the browser to another site.
+    raw = str(form.get("next") or "")
+    back = raw if safe_next(raw) == raw else f"/membership/{m.id}"
     try:
         svc.record_payment(m, form, ctx.today())
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(str(back), flash=("error", next(iter(exc.errors.values()))))
+        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
     db.commit()
-    return redirect(str(back), flash=("success", "membership.flash.payment"))
+    return redirect(back, flash=("success", "membership.flash.payment"))
 
 
 @web.post("/membership/{membership_id}/delete")
