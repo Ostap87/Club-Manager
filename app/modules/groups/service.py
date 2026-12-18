@@ -455,7 +455,11 @@ class GroupService:
         wanted = list(dict.fromkeys(str(a) for a in athlete_ids if a))
         if not wanted:
             raise ValidationFailed({"athlete_ids": "groups.error.pick"})
-        # A place that freed up unnoticed goes to the queue first, never past it.
+        # Whoever left the club and still has a row here gives the place up first, so
+        # the place is not counted twice when that athlete comes back. A place that
+        # freed up unnoticed goes to the queue first, never past it.
+        if group.capacity is not None:
+            waitlist.release_gone(self.session, self.ctx.club_id, today, group_id=group.id)
         self._settle(group, today)
         already = set(self.member_ids(group))
         allowed = {a.id for a in self.candidates(group)}

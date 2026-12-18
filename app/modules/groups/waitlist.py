@@ -12,6 +12,13 @@ to another member club drops out of every queue, and gives up the place in every
 with a limit: the membership ends that day (``release_gone``), so coming back never
 takes a group over its limit. The athlete is added again, or waits in the queue.
 
+A group with a limit never goes over it when somebody comes back (restored from the
+deleted, back from «Вибув», back in the member club): a membership that was not ended
+when the athlete left (the reaction failed, or the athlete's row was changed straight
+in the database) and would take the group over its limit now ends, and the athlete
+waits at the end of the queue (``return_over_limit``). Only an administrator puts
+somebody over the limit, by hand and with an entry in the audit log.
+
 This file knows nothing about permissions: ``GroupService`` checks them and calls it. It
 needs only a session and the club, so the subscriber of the athletes' events (an athlete
 left or was deleted) uses it too.
@@ -32,7 +39,7 @@ from app.core.clock import club_today
 from app.core.db import get_db
 from app.core.events.bus import DomainEvent, bus
 from app.modules.athletes.models import Athlete, AthleteStatus
-from app.modules.athletes.service import AthleteDeleted, AthleteUpdated
+from app.modules.athletes.service import AthleteDeleted, AthleteRestored, AthleteUpdated
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, WaitlistEntry
 
 CAPACITY_MAX = 1000
@@ -41,6 +48,7 @@ PROMOTED, JOINED, REMOVED, DROPPED = "promoted", "joined", "removed", "dropped"
 # Audit actions (``audit.action.<name>`` in the locale).
 AUDIT_PROMOTED = "waitlist_promoted"
 AUDIT_OVER_LIMIT = "group_over_limit"
+AUDIT_RETURN_QUEUED = "waitlist_return_queued"
 # Fields of an athlete that decide whether the athlete holds a place or may wait.
 ATHLETE_FIELDS = frozenset({"status", "member_club"})
 
@@ -60,6 +68,16 @@ class WaitlistPromoted(DomainEvent):
 
     group_id: str
     athlete_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReturnQueued(DomainEvent):
+    """The athlete came back to a full group: not over the limit, at the end of its
+    queue (``position``) instead."""
+
+    group_id: str
+    athlete_id: str
+    position: int
 
 
 @dataclass(frozen=True)
@@ -256,6 +274,88 @@ def release_gone(
     return list(groups.values())
 
 
+def return_over_limit(
+    session: Session, club_id: str, today: date, athlete_id: str
+) -> list[TrainingGroup]:
+    """The athlete is back (restored, active again, in the member club of the group
+    again) and still has a membership in a group with a limit that the athlete would now
+    take over it: that membership ends today and the athlete waits at the end of the
+    queue of the group. Written to the audit log as automatic and told to the
+    subscribers of ``ReturnQueued`` after the commit. Answers with the groups touched."""
+    session.flush()
+    rows = session.execute(
+        select(TrainingGroupMember, TrainingGroup, Athlete)
+        .join(Athlete, Athlete.id == TrainingGroupMember.athlete_id)
+        .join(TrainingGroup, TrainingGroup.id == TrainingGroupMember.group_id)
+        .where(
+            TrainingGroupMember.club_id == club_id,
+            TrainingGroupMember.athlete_id == athlete_id,
+            TrainingGroupMember.deleted_at.is_(None),
+            TrainingGroupMember.left_on.is_(None),
+            TrainingGroup.deleted_at.is_(None),
+            TrainingGroup.capacity.is_not(None),
+            _in_club(),
+        )
+        .order_by(TrainingGroup.id)
+    ).all()
+    touched: list[TrainingGroup] = []
+    for member, group, athlete in rows:
+        assert group.capacity is not None
+        held = taken(session, club_id, [group.id]).get(group.id, 0)
+        if held <= group.capacity:
+            continue
+        member.left_on = today
+        waits = session.execute(
+            _entries(session, club_id, WaitlistEntry.group_id == group.id)
+        ).all()
+        if not any(entry.athlete_id == athlete_id for entry, _a in waits):
+            session.add(
+                WaitlistEntry(
+                    club_id=club_id,
+                    group_id=group.id,
+                    athlete_id=athlete_id,
+                    position=len(waits) + 1,
+                    added_on=today,
+                )
+            )
+        session.flush()
+        renumber(session, club_id, group.id)
+        session.flush()
+        position = position_of(session, club_id, group.id, athlete_id) or len(waits) + 1
+        record(
+            session,
+            AUDIT_RETURN_QUEUED,
+            "training_group_member",
+            member.id,
+            summary="automatic: came back to a full group, waits at the end of the queue",
+            # Field names with a label of their own (``groups.field.<name>``), and
+            # names next to the ids: the journal is read by people.
+            changes={
+                "automatic": [None, True],
+                "promoted_group": [None, group.name],
+                "promoted_athlete": [None, athlete.full_name],
+                "promoted_group_id": [None, group.id],
+                "promoted_athlete_id": [None, athlete.id],
+                "left_on": [None, today.isoformat()],
+                "places_taken": [held, held - 1],
+                "queue_position": [None, position],
+            },
+            club_id=club_id,
+        )
+        bus.publish(
+            session,
+            ReturnQueued(
+                club_id=club_id,
+                actor_id=actor_for(session).user_id,
+                group_id=group.id,
+                athlete_id=athlete_id,
+                position=position,
+            ),
+        )
+        touched.append(group)
+    return touched
+
+
 def leave_queue(
     session: Session, club_id: str, group_id: str, athlete_ids: Sequence[str], today: date
 ) -> None:
@@ -377,16 +477,19 @@ def athlete_changed(session: Session, club_id: str, athlete_id: str, today: date
     """The athlete left the club, was deleted or moved to another member club: out of
     the queues and out of the groups with a limit, and the places the athlete held go
     to those who wait. Does nothing for an athlete who holds no such place (any more),
-    so saving the card again tells nobody that a place was freed."""
+    so saving the card again tells nobody that a place was freed. The athlete came
+    back: a membership left over from before does not take a group over its limit
+    (``return_over_limit``)."""
     athlete = session.get(Athlete, athlete_id)
     if athlete is None or athlete.club_id != club_id:
         return
     drop_gone(session, club_id, today, athlete_id=athlete_id)
     for group in release_gone(session, club_id, today, athlete_id=athlete_id):
         place_freed(session, club_id, group, today)
+    return_over_limit(session, club_id, today, athlete_id)
 
 
-def _on_athlete(evt: AthleteDeleted | AthleteUpdated) -> None:
+def _on_athlete(evt: AthleteDeleted | AthleteUpdated | AthleteRestored) -> None:
     if isinstance(evt, AthleteUpdated) and not ATHLETE_FIELDS.intersection(evt.fields):
         return
     with get_db().session() as session:
@@ -397,3 +500,4 @@ def _on_athlete(evt: AthleteDeleted | AthleteUpdated) -> None:
 def on_startup() -> None:
     bus.subscribe(AthleteDeleted, _on_athlete)
     bus.subscribe(AthleteUpdated, _on_athlete)
+    bus.subscribe(AthleteRestored, _on_athlete)
