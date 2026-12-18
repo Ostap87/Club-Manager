@@ -120,7 +120,9 @@
 // a drawer: closed, it is inert and hidden (static/src/app.css .sidebar), so Tab and screen
 // readers skip its links; open, the page behind it is inert. Opening moves the focus to its
 // close button; closing (the button, the scrim, Escape) brings it back to the button that
-// opened it.
+// opened it. While it is open the page does not scroll under it (html.nav-open) and the skip
+// link, which lies outside the component, is inert too. A resize across 1024 px keeps the
+// focus on something on the screen.
 (function () {
   "use strict";
 
@@ -137,12 +139,35 @@
         opener: null,
         init: function () {
           var self = this;
+          // The last element that took the focus: the browser drops the focus, without an
+          // event, from an element that a resize hides, before the "change" below.
+          var last = null;
+          document.addEventListener("focusin", function (e) { last = e.target; });
           var change = function (e) {
+            var nav = self.$refs.nav;
             self.wide = e.matches;
             if (e.matches) { self.navOpen = false; self.opener = null; }
+            // The close button (wide) or the whole menu (narrow) has just gone from the
+            // screen with the focus: it moves to the current entry, or to the menu button.
+            self.$nextTick(function () {
+              var at = document.activeElement;
+              if (at && at !== document.body && !(at === last && nav.contains(at) && self.navHidden)) return;
+              if (!last || !nav.contains(last)) return;
+              var to = e.matches
+                ? nav.querySelector("a[aria-current=page]") || nav.querySelector("a[href]")
+                : Array.prototype.filter.call(document.querySelectorAll("[aria-controls=sidebar]"), shown)[0];
+              if (shown(to)) to.focus();
+            });
           };
           if (query.addEventListener) query.addEventListener("change", change);
           else query.addListener(change);
+          this.$watch("navOpen", function (open) {
+            document.documentElement.classList.toggle("nav-open", open);
+            document.querySelectorAll(".skip-link").forEach(function (a) { a.inert = open; });
+          });
+          // Back to this page from the browser's cache with the menu still open (a link of it
+          // was followed): it comes back closed.
+          window.addEventListener("pageshow", function (e) { if (e.persisted && self.navOpen) self.closeNav(); });
         },
         // Closed on a narrow screen: nothing in the menu can take the focus.
         get navHidden() { return !this.wide && !this.navOpen; },

@@ -11,6 +11,7 @@ from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
 
+PHONE = {"width": 390, "height": 800}
 TABLET = {"width": 820, "height": 1000}
 DESKTOP = {"width": 1280, "height": 800}
 STYLES = ("classic", "minimal", "business", "contrast")
@@ -98,4 +99,59 @@ def test_wide_menu_is_reachable(browser: Browser, base_url: str) -> None:
             expect(menu).to_be_visible()
             assert not _inert(menu)
             assert _tab_through(page), (style, dark)
+    context.close()
+
+
+def test_open_drawer_holds_the_page(browser: Browser, base_url: str) -> None:
+    """Open, the drawer is a labelled modal dialog: the skip link is out of reach, the page
+    behind does not scroll, and a resize keeps the focus on the screen."""
+    context = browser.new_context(base_url=base_url, viewport=PHONE, locale="uk-UA")
+    page = context.new_page()
+    login(page)
+    page.goto("/athletes")
+    menu = page.locator("aside.sidebar")
+    opener = page.locator("[data-bottom-nav] button[aria-controls=sidebar]")
+    expect(opener).to_have_attribute("aria-haspopup", "dialog")
+    assert menu.get_attribute("aria-label") is None
+    opener.click()
+    expect(menu).to_be_visible()
+    expect(menu).to_have_attribute("aria-modal", "true")
+    assert menu.get_attribute("aria-label")
+    assert _inert(page.locator(".skip-link"))
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        assert page.evaluate(
+            "!document.activeElement.closest('.skip-link, main, header, [data-bottom-nav]')"
+        )
+    page.mouse.move(PHONE["width"] - 10, PHONE["height"] // 2)
+    page.mouse.wheel(0, 2000)
+    page.wait_for_timeout(200)
+    assert page.evaluate("window.scrollY") == 0
+    # Wide with the menu open: the focus stays in the menu; narrow again it goes to the opener.
+    page.set_viewport_size(DESKTOP)
+    page.wait_for_function(IN_MENU)
+    assert not _inert(page.locator(".skip-link"))
+    page.set_viewport_size(PHONE)
+    expect(opener).to_be_focused()
+    context.close()
+
+
+def test_drawer_without_javascript(browser: Browser, base_url: str) -> None:
+    context = browser.new_context(base_url=base_url, viewport=PHONE, locale="uk-UA")
+    login(context.new_page())
+    page = browser.new_context(
+        base_url=base_url,
+        viewport=PHONE,
+        locale="uk-UA",
+        java_script_enabled=False,
+        storage_state=context.storage_state(),
+    ).new_page()
+    page.goto("/athletes")
+    menu = page.locator("aside.sidebar")
+    expect(menu).to_be_hidden()
+    page.locator("[data-bottom-nav] a[href='#sidebar']").click()
+    expect(menu).to_be_visible()
+    menu.locator("a[href='#']").click()
+    expect(menu).to_be_hidden()
+    page.context.close()
     context.close()

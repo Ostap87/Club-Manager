@@ -753,6 +753,16 @@
      hides at the end of the slide out (.sidebar transitions the visibility); opening, it shows
      at once, so the focus can move into it. */
   .sidebar-open { @apply visible translate-x-0 transition-[translate,transform]; }
+  /* The page behind the open drawer does not scroll. */
+  html.nav-open { overflow: hidden; }
+  .sidebar nav { overscroll-behavior: contain; }
+  /* Without JavaScript the drawer opens as the target of the links in <noscript> of
+     core/layout.html (#sidebar) and closes with its link to "#"; the buttons need the script. */
+  @media (scripting: none) {
+    .sidebar:target { @apply visible translate-x-0; }
+    button:is([aria-controls="sidebar"], [data-nav-close]) { display: none; }
+    .nav-nojs { display: contents; }
+  }
   .nav-link {
     @apply relative flex items-center gap-3 px-3 py-2 text-sm font-medium text-chrome-fg-muted transition-all
       hover:bg-tint hover:text-chrome-fg;
