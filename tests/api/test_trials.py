@@ -699,6 +699,43 @@ def test_conversion_is_counted_from_the_first_contact(
     assert admin_client.get(f"/api/v1/trials/{fresh['id']}").json()["newcomer"] is False
 
 
+def test_the_list_filtered_to_the_newcomers_of_a_period(
+    admin_client: TestClient, db: Session
+) -> None:
+    year = TODAY.year - 1
+    first = _trial_on(admin_client, "Новий", date(year, 10, 2))
+    member = _trial_on(admin_client, "Мав", date(year, 10, 3))
+    _membership(db, member["athlete_id"], date(year, 9, 1))
+    earlier = _trial_on(admin_client, "Раніше", date(year, 9, 20))
+    # A second trial of the newcomer and of the one who came first in September.
+    for athlete_id in (first["athlete_id"], earlier["athlete_id"]):
+        r = admin_client.post(
+            "/api/v1/trials",
+            json={
+                "athlete_id": athlete_id,
+                "first_contact_on": f"{year}-10-10",
+                "trial_date": f"{year}-10-10",
+            },
+        )
+        assert r.status_code == 201, r.text
+    period = {"date_from": f"{year}-10-01", "date_to": f"{year}-10-31"}
+    every = admin_client.get("/api/v1/trials", params=period).json()
+    assert len(every) == 4
+    only = admin_client.get("/api/v1/trials", params={**period, "newcomers": "true"}).json()
+    # The newcomer's first trial only: «Мав» was a member, «Раніше» came in September.
+    assert [t["id"] for t in only] == [first["id"]]
+    stats = admin_client.get("/api/v1/trials/stats", params=period).json()
+    assert stats["newcomers"] == len(only)
+    page = admin_client.get(
+        "/trials", params={"from": f"{year}-10-01", "to": f"{year}-10-31", "newcomers": "1"}
+    ).text
+    assert re.findall(r'data-trial-row="([^"]+)"', page) == [first["id"]]
+    assert re.search(r'id="f-newcomers"[^>]*checked', page)
+    plain = admin_client.get("/trials", params={"from": f"{year}-10-01", "to": f"{year}-10-31"})
+    assert len(re.findall(r"data-trial-row=", plain.text)) == 4
+    assert not re.search(r'id="f-newcomers"[^>]*checked', plain.text)
+
+
 def test_the_program_converts_a_trial_once_and_names_no_user(
     admin_client: TestClient, db: Session, events: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

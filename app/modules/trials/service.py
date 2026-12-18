@@ -116,6 +116,8 @@ class TrialFilter:
     date_to: date
     member_club_id: str = ""
     status: str = ""
+    # Only the first trials of the period's newcomers (the "newcomers" of ``stats``).
+    newcomers: bool = False
 
     @classmethod
     def parse(cls, params: Mapping[str, str], today: date) -> TrialFilter:
@@ -136,6 +138,7 @@ class TrialFilter:
             date_to=to,
             member_club_id=params.get("member_club", "").strip()[:26],
             status=status if status in STATUSES else "",
+            newcomers=params.get("newcomers", "").strip().lower() in ("1", "true", "on"),
         )
 
 
@@ -370,7 +373,25 @@ class TrialService:
             Trial.trial_time.desc(),
             Trial.created_at.desc(),
         )
-        return self._rows([(t, a) for t, a in self.session.execute(stmt)])
+        pairs = [(t, a) for t, a in self.session.execute(stmt)]
+        if f.newcomers:
+            fresh, _starts = self._period_newcomers({a.id for _t, a in pairs}, f)
+            pairs = [(t, a) for t, a in pairs if fresh.get(a.id) == t.first_contact_on]
+        return self._rows(pairs)
+
+    def _period_newcomers(
+        self, athlete_ids: Iterable[str], f: TrialFilter
+    ) -> tuple[dict[str, date], dict[str, list[date]]]:
+        """The newcomers of the period among ``athlete_ids`` with their first contact (the
+        first contact ever is in the period and no membership started before it), and
+        the start days of their memberships."""
+        firsts = first_contacts(self.session, self.ctx.club_id, athlete_ids)
+        in_range = [a for a, d in firsts.items() if f.date_from <= d <= f.date_to]
+        starts = memberships.start_days(self.session, self.ctx.club_id, in_range)
+        fresh = {
+            a: firsts[a] for a in in_range if not any(d < firsts[a] for d in starts.get(a, []))
+        }
+        return fresh, starts
 
     def _rows(self, pairs: list[tuple[Trial, Athlete]]) -> list[TrialRow]:
         athlete_ids = [a.id for _t, a in pairs]
@@ -430,7 +451,6 @@ class TrialService:
             base = base.where(Trial.member_club_id == f.member_club_id)
         pairs = [(t, a) for t, a in self.session.execute(base)]
         out = Stats(conversion_known=memberships.available(self.session, self.ctx.club_id))
-        firsts = first_contacts(self.session, self.ctx.club_id, {a.id for _t, a in pairs})
 
         def in_period(d: date | None) -> bool:
             return d is not None and f.date_from <= d <= f.date_to
@@ -443,12 +463,9 @@ class TrialService:
                 out.held += 1
             if in_period(day) and t.status == TrialStatus.NO_SHOW.value:
                 out.no_shows += 1
-        in_range = [a for a, d in firsts.items() if in_period(d)]
-        starts = memberships.start_days(self.session, self.ctx.club_id, in_range)
-        fresh = [a for a in in_range if not any(d < firsts[a] for d in starts.get(a, []))]
+        fresh, starts = self._period_newcomers({a.id for _t, a in pairs}, f)
         out.newcomers = len(fresh)
-        for athlete_id in fresh:
-            first = firsts[athlete_id]
+        for athlete_id, first in fresh.items():
             bought = memberships.bought_after(starts.get(athlete_id, []), first)
             if bought is not None:
                 out.converted += 1

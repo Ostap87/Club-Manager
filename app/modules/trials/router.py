@@ -331,13 +331,21 @@ def api_list(
     date_to: str = "",
     member_club_id: str = "",
     status: str = "",
+    newcomers: bool = False,
 ) -> list[TrialOut]:
     """Trials whose first contact or day is in the period (default: the last 30 days),
-    within what the viewer sees."""
+    within what the viewer sees. ``newcomers``: only the first trial of each newcomer of
+    the period (as the stats count them)."""
     perms.require(f"{TRIAL}.read")
     _sync(db, ctx)
     f = TrialFilter.parse(
-        {"from": date_from, "to": date_to, "member_club": member_club_id, "status": status},
+        {
+            "from": date_from,
+            "to": date_to,
+            "member_club": member_club_id,
+            "status": status,
+            "newcomers": "1" if newcomers else "",
+        },
         ctx.today(),
     )
     return [_out(r, perms) for r in TrialService(db, ctx, perms).rows(f)]

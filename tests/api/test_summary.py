@@ -203,12 +203,13 @@ def test_athletes_counted_at_month_borders_in_the_club_zone(
     assert a["active"]["previous"] == 3
     assert a["links"] == {
         "active": "/athletes?status=active",
-        "new": None,
+        "new": "/trials?from=2026-02-01&to=2026-02-28&newcomers=1",
         "left": "/athletes?status=left",
     }
 
     jan = _section(_summary(admin_client, JAN), "athletes")
     assert jan is not None and jan["new"]["value"] == 1 and jan["left"]["value"] == 1
+    assert jan["links"]["new"] == "/trials?from=2026-01-01&to=2026-01-31&newcomers=1"
 
 
 def test_a_status_changed_back_later_is_read_from_the_change_log(
@@ -762,3 +763,31 @@ def test_one_club_failing_does_not_stop_the_others(
     assert _job(app) == 1
     assert [to for to, _subject, _text in TEST_OUTBOX] == ["boss@example.com"]
     assert _sent_marks(db) == [FEB]
+
+
+def test_the_new_figure_links_to_the_newcomers_of_the_month_in_trials(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _world(admin_client, db, seed)
+    feb_link = "/trials?from=2026-02-01&amp;to=2026-02-28&amp;newcomers=1"
+    a = _section(_summary(admin_client), "athletes")
+    assert a is not None
+    assert a["links"]["new"] == "/trials?from=2026-02-01&to=2026-02-28&newcomers=1"
+    html = admin_client.get("/summary").text
+    assert f'href="{feb_link}"' in html
+    # A coach sees the link only with the right to read trials.
+    assert set_level(admin_client, seed, "summary", "read") == 204
+    assert set_level(admin_client, seed, "trial", "none") == 204
+    a = _section(_summary(coach_client), "athletes")
+    assert a is not None and a["links"]["new"] is None
+    assert "newcomers=1" not in coach_client.get("/summary").text
+    assert set_level(admin_client, seed, "trial", "read") == 204
+    a = _section(_summary(coach_client), "athletes")
+    assert a is not None and a["links"]["new"] == (
+        "/trials?from=2026-02-01&to=2026-02-28&newcomers=1"
+    )
+    # The trials module switched off for the club: no link for anybody.
+    disable_module(admin_client, "trials")
+    a = _section(_summary(admin_client), "athletes")
+    assert a is not None and a["links"]["new"] is None
+    assert "newcomers=1" not in admin_client.get("/summary").text

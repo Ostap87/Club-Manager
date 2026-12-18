@@ -34,6 +34,10 @@
       {% for s in statuses %}<option value="{{ s }}"{% if s == f.status %} selected{% endif %}>{{ _("trials.status." ~ s) }}</option>{% endfor %}
     </select>
   </div>
+  <label class="flex items-center gap-2 py-2 text-sm" for="f-newcomers">
+    <input class="checkbox" type="checkbox" id="f-newcomers" name="newcomers" value="1"{% if f.newcomers %} checked{% endif %} data-trial-newcomers>
+    {{ _("trials.filter.newcomers") }}
+  </label>
   <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
   <a class="btn btn-ghost" href="/trials">{{ _("common.reset") }}</a>
 </form>
