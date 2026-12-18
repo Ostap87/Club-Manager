@@ -286,9 +286,32 @@ to a coach or an assistant too.
 
 An administrator acts only in the clubs where he has a `user_club` row; the session is
 bound to one of them and every tenant query filters by its club. There is no "all clubs"
-shortcut and no club switcher, so nothing reaches another club's data. The
-super-administrator, too, works in the club of his session (he is added to the clubs he
-looks after).
+shortcut, and nobody but the super-administrator moves a session to another club, so
+nothing reaches another club's data. The sign-in binds the session to the first
+membership (no club choice there).
+
+The super-administrator, too, works in the club of his session, one club at a time, but
+he may move his session to any club of the installation with the club switcher
+(`app/core/auth/club_switch.py`, owner's decision Q8-5):
+
+- In a club where he has no `user_club` row he acts as an administrator by his flag
+  (`users.is_superadmin`, resolved in `AuthService.resolve`). No membership row is
+  written; the session simply points at the club, and losing the flag ends such a
+  session. He is therefore not listed among that club's users.
+- The web form `POST /account/club` (CSRF) and the API `GET`/`POST /api/v1/account/club`
+  rebind `user_session.club_id` and send him to the home page, never to a record of the
+  club left. Anybody else is refused with 403 (no audit entry for a refusal), an unknown
+  club gives 404.
+- Each switch is one audit entry `club_switch` on the entity `club` (the club entered,
+  `club_id` of the entry), with the clubs left and entered in `changes`.
+- What a session carries from the club left goes away: the cookies carrying a token of
+  that club over a redirect (`CLUB_SCOPED_COOKIES`: invitation link, exchange resume,
+  attendance device link) are deleted; personal preferences, tours and hints are
+  `user_pref` rows keyed by user and club; the rest (theme, open menu groups, pinned
+  entries, filtered by what the new club offers) is not about a club's data.
+- The menu sits in the top bar next to the club's mark, labelled neutrally «Клуб» (his
+  role is never named), lists the clubs with their marks and checks the current one. It
+  is not drawn for anybody else, nor for an installation with one club.
 
 ### 10.2 Rights in the admin area
 
@@ -394,7 +417,7 @@ removes the `admin.*` rows and the column.
 4. The storage monitor (`/admin/storage`, `/api/v1/storage`) is super-administrator
    only; the data exchange page (`/admin/exchange`) is governed by `admin.options`.
    Built in this branch.
-5. A club switcher for the super-administrator: to build, a separate task.
+5. A club switcher for the super-administrator: built (branch `feat/club-switch`, §10.1).
 6. A coach with the administrator's powers is not counted as an administrator in the
    "last active administrator" check: kept.
 7. Defaults per person only; no per-club defaults editor.
