@@ -115,5 +115,6 @@
   "entity.exchange": "Перенесення даних (файл)",
   "exchange.export.reset_filters": "Скинути фільтри",
   "exchange.import.field": "Поле",
-  "exchange.import.changed": "змінено"
+  "exchange.import.changed": "змінено",
+  "exchange.export.reset": "Скинути"
 }

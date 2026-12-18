@@ -38,6 +38,7 @@
   </select>
   {% if v.preset %}<input type="hidden" name="preset" value="{{ v.preset }}">{% endif %}
   <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("exchange.export.filter") }}</button>
+  {% if params.q or params.club or params.discipline %}<a class="btn btn-ghost" href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" data-filters-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset") }}</a>{% endif %}
 </form>
 
 <form method="post" action="/exchange/export" class="grid gap-6" x-data="{ all: false }" data-allow-resubmit>

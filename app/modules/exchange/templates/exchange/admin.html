@@ -30,7 +30,9 @@
     </table>
   </div>
   {% else %}
-  <p class="px-5 pt-2 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.admin.history_empty") }}</p>
+  <div class="empty-state empty-state-inline" data-history-empty>{{ icon("history") }}<p>{{ _("exchange.admin.history_empty") }}</p>
+    <a class="btn btn-secondary mt-3" href="/exchange/import">{{ icon("upload", "size-4") }}{{ _("exchange.tab.import") }}</a>
+  </div>
   {% endif %}
 </section>
 {% endblock %}
