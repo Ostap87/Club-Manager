@@ -80,7 +80,13 @@ def _status_at(
 def athletes(session: Session, ctx: ClubContext, first: date) -> SectionData | None:
     """Active at the end of the month, new (created in the month) and left (their status
     became «Вибув» in the month, by the change log); each with the month before. Only
-    athletes the viewer may see and that are not deleted."""
+    athletes the viewer may see and that are not deleted.
+
+    ``trial_new``: of the new ones, those the trials list «Лише новачки» of the month
+    shows (only for a viewer who may read trials while that module is on). It counts
+    only athletes also counted in ``new``, so it is never larger: a newcomer whose card
+    was added in another month (a first contact entered later, an import) is in the
+    linked trials list but not in this figure."""
     zone = club_zone(session, ctx)
     start, end = month_bounds(zone, first)
     prev_start, _ = month_bounds(zone, add_months(first, -1))
@@ -123,21 +129,48 @@ def athletes(session: Session, ctx: ClubContext, first: date) -> SectionData | N
         return None
     perms = PermissionService(session, ctx.actor)
     may_list = perms.can_read(CORE)
+    trials_on = trials_visible(session, ctx, perms)
+    data["trial_new"] = None
+    if trials_on:
+
+        def created_in(lo: datetime, hi: datetime) -> set[str]:
+            return {a_id for a_id, at in created.items() if lo <= at < hi}
+
+        data["trial_new"] = figure(
+            len(_trial_newcomers(session, ctx, first) & created_in(start, end)),
+            len(
+                _trial_newcomers(session, ctx, add_months(first, -1))
+                & created_in(prev_start, start)
+            ),
+        )
     data["links"] = {
         "active": f"/athletes?status={ACTIVE}" if may_list else None,
-        "new": newcomers_link(session, ctx, perms, first),
+        # The athletes list has no filter by the day a card was added.
+        "new": "/athletes" if may_list else None,
+        "trial_new": newcomers_link(first) if trials_on else None,
         "left": f"/athletes?status={LEFT}" if may_list else None,
     }
     return data
 
 
-def newcomers_link(
-    session: Session, ctx: ClubContext, perms: PermissionService, first: date
-) -> str | None:
+def trials_visible(session: Session, ctx: ClubContext, perms: PermissionService) -> bool:
+    """The viewer may read trials while the trials module is on for them."""
+    return module_on(session, ctx, TRIALS_MODULE) and perms.can_read(TRIAL)
+
+
+def _trial_newcomers(session: Session, ctx: ClubContext, first: date) -> set[str]:
+    """The athletes of the trials list «Лише новачки» of the month: the same rule and the
+    same scope as that list (read only when the trials module is on for the viewer)."""
+    from app.modules.trials.service import TrialFilter, TrialService
+
+    last = add_months(first, 1) - timedelta(days=1)
+    rows = TrialService(session, ctx).rows(TrialFilter(first, last, newcomers=True))
+    return {row.athlete.id for row in rows}
+
+
+def newcomers_link(first: date) -> str:
     """The trials list of the month's newcomers (the people who first came for a trial
-    this month), for a viewer who may read trials while the module is on."""
-    if not (module_on(session, ctx, TRIALS_MODULE) and perms.can_read(TRIAL)):
-        return None
+    this month)."""
     last = add_months(first, 1) - timedelta(days=1)
     return f"/trials?from={first.isoformat()}&to={last.isoformat()}&newcomers=1"
 
@@ -146,6 +179,11 @@ def athletes_lines(data: SectionData, t: Translator) -> list[str]:
     return [
         _line(t, "summary.athletes.active", data["active"]),
         _line(t, "summary.athletes.new", data["new"]),
+        *(
+            [t.gettext("summary.athletes.from_trials_line", value=data["trial_new"]["value"])]
+            if data.get("trial_new")
+            else []
+        ),
         _line(t, "summary.athletes.left", data["left"]),
     ]
 

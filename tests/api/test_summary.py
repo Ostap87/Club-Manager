@@ -203,13 +203,16 @@ def test_athletes_counted_at_month_borders_in_the_club_zone(
     assert a["active"]["previous"] == 3
     assert a["links"] == {
         "active": "/athletes?status=active",
-        "new": "/trials?from=2026-02-01&to=2026-02-28&newcomers=1",
+        "new": "/athletes",
+        "trial_new": "/trials?from=2026-02-01&to=2026-02-28&newcomers=1",
         "left": "/athletes?status=left",
     }
+    # Nobody came through a trial: the second figure is 0, not hidden.
+    assert a["trial_new"] == {"value": 0, "previous": 0, "change": 0}
 
     jan = _section(_summary(admin_client, JAN), "athletes")
     assert jan is not None and jan["new"]["value"] == 1 and jan["left"]["value"] == 1
-    assert jan["links"]["new"] == "/trials?from=2026-01-01&to=2026-01-31&newcomers=1"
+    assert jan["links"]["trial_new"] == "/trials?from=2026-01-01&to=2026-01-31&newcomers=1"
 
 
 def test_a_status_changed_back_later_is_read_from_the_change_log(
@@ -765,29 +768,115 @@ def test_one_club_failing_does_not_stop_the_others(
     assert _sent_marks(db) == [FEB]
 
 
-def test_the_new_figure_links_to_the_newcomers_of_the_month_in_trials(
+def _trial(admin: TestClient, last: str, first_contact: date) -> str:
+    """A trial of a new person (a new athlete card); returns the athlete's id."""
+    r = admin.post(
+        "/api/v1/trials",
+        json={
+            "person": {"first_name": "Тест", "last_name": last, "birth_date": "2000-01-01"},
+            "first_contact_on": first_contact.isoformat(),
+            "trial_date": first_contact.isoformat(),
+        },
+    )
+    assert r.status_code == 201, r.text
+    return str(r.json()["athlete_id"])
+
+
+def _trial_world(admin: TestClient, db: Session, seed: Seed) -> dict[str, str]:
+    """February: a plain newcomer and a trial newcomer; a trial newcomer whose card was
+    added in January (counted in January's «Нові», in February's trials list)."""
+    w = _world(admin, db, seed)
+    plain = athlete(admin, "Звичайний", w["north"])
+    _created(db, plain, datetime(2026, 2, 5, 10, tzinfo=UTC))
+    came = _trial(admin, "Пробний", date(2026, 2, 10))
+    _created(db, came, datetime(2026, 2, 10, 10, tzinfo=UTC))
+    earlier = _trial(admin, "Давній", date(2026, 2, 12))
+    _created(db, earlier, datetime(2026, 1, 20, 10, tzinfo=UTC))
+    return {**w, "plain": plain, "came": came, "earlier": earlier}
+
+
+def test_two_figures_for_new_athletes(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    _world(admin_client, db, seed)
-    feb_link = "/trials?from=2026-02-01&amp;to=2026-02-28&amp;newcomers=1"
+    _trial_world(admin_client, db, seed)
+    feb_trials = "/trials?from=2026-02-01&to=2026-02-28&newcomers=1"
     a = _section(_summary(admin_client), "athletes")
     assert a is not None
-    assert a["links"]["new"] == "/trials?from=2026-02-01&to=2026-02-28&newcomers=1"
+    assert a["new"]["value"] == 2
+    # «Давній» is in the trials list but his card was added in January: M <= N.
+    assert a["trial_new"] == {"value": 1, "previous": 0, "change": 1}
+    assert a["links"]["new"] == "/athletes" and a["links"]["trial_new"] == feb_trials
+    listed = admin_client.get(
+        "/api/v1/trials",
+        params={"date_from": "2026-02-01", "date_to": "2026-02-28", "newcomers": "true"},
+    ).json()
+    assert len(listed) == 2
+    jan = _section(_summary(admin_client, JAN), "athletes")
+    assert jan is not None and jan["new"]["value"] == 1 and jan["trial_new"]["value"] == 0
     html = admin_client.get("/summary").text
-    assert f'href="{feb_link}"' in html
-    # A coach sees the link only with the right to read trials.
+    assert "з них із пробних: 1" in html
+    assert f'href="{feb_trials.replace("&", "&amp;")}"' in html
+    # A coach without the right to read trials sees «Нові» only.
     assert set_level(admin_client, seed, "summary", "read") == 204
     assert set_level(admin_client, seed, "trial", "none") == 204
     a = _section(_summary(coach_client), "athletes")
-    assert a is not None and a["links"]["new"] is None
-    assert "newcomers=1" not in coach_client.get("/summary").text
+    assert a is not None and a["trial_new"] is None and a["links"]["trial_new"] is None
+    assert "з них із пробних" not in coach_client.get("/summary").text
     assert set_level(admin_client, seed, "trial", "read") == 204
     a = _section(_summary(coach_client), "athletes")
-    assert a is not None and a["links"]["new"] == (
-        "/trials?from=2026-02-01&to=2026-02-28&newcomers=1"
-    )
-    # The trials module switched off for the club: no link for anybody.
+    assert a is not None and a["trial_new"] is not None
+    assert a["trial_new"]["value"] <= a["new"]["value"]
+    assert a["links"]["trial_new"] == feb_trials
+    # The trials module switched off for the club: «Нові» only, for anybody.
     disable_module(admin_client, "trials")
     a = _section(_summary(admin_client), "athletes")
-    assert a is not None and a["links"]["new"] is None
-    assert "newcomers=1" not in admin_client.get("/summary").text
+    assert a is not None and a["trial_new"] is None and a["links"]["trial_new"] is None
+    assert a["new"]["value"] == 2
+    assert "з них із пробних" not in admin_client.get("/summary").text
+
+
+def test_trial_newcomers_of_another_club_are_not_counted(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.modules.trials.models import Trial
+
+    _trial_world(admin_client, db, seed)
+    other = Club(name="Інший клуб", slug="other-club", created_at=LONG_AGO)
+    db.add(other)
+    db.flush()
+    stranger = Athlete(
+        club_id=other.id,
+        first_name="Чужий",
+        last_name="Спортсмен",
+        birth_date=date(2000, 1, 1),
+        created_at=datetime(2026, 2, 10, tzinfo=UTC),
+    )
+    db.add(stranger)
+    db.flush()
+    db.add(Trial(club_id=other.id, athlete_id=stranger.id, first_contact_on=date(2026, 2, 10)))
+    db.commit()
+    a = _section(_summary(admin_client), "athletes")
+    assert a is not None and a["new"]["value"] == 2 and a["trial_new"]["value"] == 1
+
+
+def test_the_letter_and_telegram_carry_the_second_figure_by_the_trials_right(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _trial_world(admin_client, db, seed)
+    _mail_on(admin_client)
+    _option(admin_client, "summary.send", True)
+    _option(admin_client, "summary.recipients", "admins_coaches")
+    _email(db, seed.admin, "boss@example.com")
+    assert set_level(admin_client, seed, "summary", "read") == 204
+    assert set_level(admin_client, seed, "trial", "none") == 204
+    db.add(
+        NotificationPref(user_id=seed.coach.id, channels=["telegram"], telegram_chat_id="100200300")
+    )
+    db.commit()
+    assert _job(app) == 2
+    letters = {to: text for to, _subject, text in TEST_OUTBOX}
+    assert "Нові за місяць: 2" in letters["boss@example.com"]
+    assert "з них із пробних: 1" in letters["boss@example.com"]
+    queued = list(db.scalars(select(Delivery).where(Delivery.kind == delivery.KIND)))
+    assert len(queued) == 1 and "Нові за місяць" in queued[0].body
+    assert "з них із пробних" not in queued[0].body
