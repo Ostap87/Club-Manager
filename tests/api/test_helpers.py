@@ -185,6 +185,10 @@ def test_share_validation_and_access_page(clients: dict[str, TestClient]) -> Non
     )
     page = owner.get("/helpers/access")
     assert page.status_code == 200 and "Coach2" in page.text and "Admin2" in page.text
+    # A bare input in a flex row shrinks to nothing on a phone; keep the level readable.
+    _share(owner, _user_id(clients["coach2"]), "read")
+    page = owner.get("/helpers/access")
+    assert '<select class="input input-sm w-auto" id="lvl-' in page.text
 
 
 def test_module_gate_for_none_level(app: FastAPI, db: Session, seed: Seed) -> None:

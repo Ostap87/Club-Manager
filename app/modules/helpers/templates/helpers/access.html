@@ -53,7 +53,7 @@
                 {{ csrf() }}
                 <input type="hidden" name="grantee_user_id" value="{{ s.grantee_user_id }}">
                 <label class="sr-only" for="lvl-{{ s.id }}">{{ _("helpers.access.level") }}</label>
-                <select class="input input-sm" id="lvl-{{ s.id }}" name="level">
+                <select class="input input-sm w-auto" id="lvl-{{ s.id }}" name="level">
                   {% for l in levels %}<option value="{{ l }}"{% if l == s.level %} selected{% endif %}>{{ _("helpers.level." ~ l) }}</option>{% endfor %}
                 </select>
                 <button class="btn btn-secondary btn-sm btn-icon" type="submit" title="{{ _('common.save') }}">{{ icon("save") }}<span class="sr-only">{{ _("common.save") }}</span></button>
