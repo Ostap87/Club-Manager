@@ -206,6 +206,34 @@ def test_parent_role_follows_the_links_and_sees_only_linked_children(
     assert _me(parent)["club_role"] == "parent"
 
 
+def test_the_superadministrators_role_is_never_shown(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    body = {"username": "deputy", "display_name": "Deputy", "role": "admin"}
+    r = admin_client.post(
+        "/api/v1/admin/users", json={**body, "email": "deputy@example.com", "password": PASSWORD}
+    )
+    assert r.status_code == 201, r.text
+    other = r.json()
+    root = db.scalar(select(User).where(User.is_superadmin.is_(True)))
+    assert root is not None and root.username == seed.admin.username
+    label = "Адміністратор"
+    made = db.get(User, other["id"])
+    assert made is not None
+    made.must_change_password = False
+    db.commit()
+    deputy = _signed_in(app, "deputy")
+    users = deputy.get("/admin/users").text
+    root_card = users.split(f'data-user-card="{root.username}"')[1].split("</details>")[0]
+    deputy_card = users.split('data-user-card="deputy"')[1].split("</details>")[0]
+    assert label not in root_card and label in deputy_card
+    edit = deputy.get(f"/admin/users/{root.id}").text
+    assert 'id="f-role"' not in edit
+    assert 'id="f-role"' in deputy.get(f"/admin/users/{other['id']}").text
+    found = deputy.get("/search", params={"scope": "users", "q": root.username}).text
+    assert f"/admin/users/{root.id}" in found and f"{label} · {root.username}" not in found
+
+
 # ---- the migration -----------------------------------------------------------------------
 
 

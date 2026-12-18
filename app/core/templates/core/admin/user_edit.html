@@ -23,6 +23,10 @@
     {{ input("display_name", _("admin.users.name"), u.display_name, errors=errors, required=True, maxlength=200) }}
     {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint"), maxlength=254) }}
     <input type="hidden" name="email_field" value="1">
+    {# The super-administrator's role is never shown. #}
+    {% if u.is_superadmin %}
+    <input type="hidden" name="role" value="{{ row.club_role.value }}">
+    {% else %}
     <div>
       <label class="label" for="f-role">{{ _("admin.users.role") }}</label>
       {% if row.club_role.value not in roles %}
@@ -35,6 +39,7 @@
       {% if protected or is_self %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
       {% endif %}
     </div>
+    {% endif %}
     <label class="flex items-center gap-3">
       <input type="checkbox" class="checkbox" name="is_active" value="true"{% if u.is_active %} checked{% endif %}{% if protected or is_self %} disabled{% endif %}>
       <span class="text-sm">{{ _("admin.users.active") }}</span>

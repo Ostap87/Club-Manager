@@ -51,7 +51,7 @@
           <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.username") }}</dt>
           <dd class="break-all font-mono text-xs leading-5">{{ u.username }}</dd>
           <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.role") }}</dt>
-          <dd>{{ _("role." ~ row.club_role.value) }}</dd>
+          <dd>{{ "—" if u.is_superadmin else _("role." ~ row.club_role.value) }}</dd>
           <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.status") }}</dt>
           <dd class="flex flex-wrap gap-1">
             {% if u.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
