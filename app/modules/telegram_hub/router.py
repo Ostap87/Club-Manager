@@ -44,6 +44,7 @@ from app.modules.telegram_hub.service import (
     TEMPLATES,
     HubService,
     Upload,
+    digits,
 )
 from app.modules.telegram_hub.settings import hub_settings
 from app.modules.telegram_hub.updates import pending_chats
@@ -802,14 +803,15 @@ def profile_section(session: Session, ctx: ClubContext, athlete: Any) -> dict[st
     convs = {c.entity_type: c for c in svc.conversations_for_athlete(athlete.id)}
     rows = [{"kind": "athlete", "name": "", "conv": convs.get("athlete")}]
     parent = next((p for p in athlete.parents if p.name or p.phone), None)
-    if parent or athlete.emergency_name or athlete.emergency_phone or convs.get("guardian"):
-        rows.append(
-            {
-                "kind": "guardian",
-                "name": (parent.name if parent else None) or athlete.emergency_name or "",
-                "conv": convs.get("guardian"),
-            }
-        )
+    guardian = convs.get("guardian")
+    if parent or athlete.emergency_name or athlete.emergency_phone or guardian:
+        name = (parent.name if parent else None) or athlete.emergency_name or ""
+        # A chat linked by a shared phone: the name of the person with that number.
+        tail = digits(guardian.phone) if guardian else ""
+        people = [(p.phone, p.name) for p in athlete.parents]
+        people.append((athlete.emergency_phone, athlete.emergency_name))
+        matched = next((n for phone, n in people if tail and n and digits(phone) == tail), None)
+        rows.append({"kind": "guardian", "name": matched or name, "conv": guardian})
     return {"tg_rows": rows, "tg_can_write": svc.can_write, "tg_athlete": athlete}
 
 

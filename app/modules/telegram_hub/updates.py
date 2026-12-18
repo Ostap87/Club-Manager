@@ -11,6 +11,8 @@ every update. Here:
   files are downloaded later by the job, within the size limit); ``/start CODE`` with a
   hub link code links the chat to an athlete, guardian or helper; a shared contact whose
   phone matches exactly one person links the chat too; ``/stop`` opts out of broadcasts.
+  A chat linked to a guardian that way loses the link when the athlete's contacts no
+  longer have that phone (``AthleteUpdated``).
 * group messages: stored only when an admin enabled it for that group. ``/events``
   answers with the club's coming competitions and ``/ask TEXT`` stores a request for the
   people who may post to the chat; both only when an admin enabled them for that group.
@@ -29,9 +31,12 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.clock import club_today
+from app.core.db import get_db
+from app.core.events.bus import bus
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete, AthleteParent
+from app.modules.athletes.service import AthleteUpdated
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler, linked_pref
 from app.modules.telegram_hub.models import (
     ChatStatus,
@@ -450,6 +455,59 @@ def _link_by_phone(session: Session, conv: TgConversation) -> None:
             summary=f"entity={matches[0][0]} source=phone",
             club_id=conv.club_id,
         )
+
+
+def guardian_phones(athlete: Athlete | None) -> set[str]:
+    """The guardian's numbers of the athlete (emergency contact and parent entries), as
+    :func:`digits` tails."""
+    if athlete is None or athlete.deleted_at is not None:
+        return set()
+    phones = [athlete.emergency_phone, *(p.phone for p in athlete.parents)]
+    return {d for d in map(digits, phones) if d}
+
+
+def unlink_stale_guardians(session: Session, club_id: str, athlete_id: str) -> int:
+    """Chats linked to the athlete's guardian through a shared contact whose phone is no
+    longer one of the guardian's numbers (an entry removed or its phone changed) lose
+    the link. Chats linked by a code or by hand stay: a person chose them."""
+    convs = session.scalars(
+        select(TgConversation).where(
+            TgConversation.club_id == club_id,
+            TgConversation.entity_type == EntityType.GUARDIAN.value,
+            TgConversation.entity_id == athlete_id,
+            TgConversation.link_source == LinkSource.PHONE.value,
+        )
+    ).all()
+    if not convs:
+        return 0
+    phones = guardian_phones(session.get(Athlete, athlete_id))
+    n = 0
+    for conv in convs:
+        if digits(conv.phone) in phones:
+            continue
+        record(
+            session,
+            "telegram_conversation_unlinked",
+            "tg_conversation",
+            conv.id,
+            summary="entity=guardian source=phone",
+            club_id=club_id,
+        )
+        conv.entity_type = conv.entity_id = conv.link_source = None
+        n += 1
+    return n
+
+
+def _on_athlete_updated(evt: AthleteUpdated) -> None:
+    if not {"parents", "emergency_phone"} & set(evt.fields):
+        return
+    with get_db().session() as session:
+        if unlink_stale_guardians(session, evt.club_id, evt.athlete_id):
+            session.commit()
+
+
+def on_startup() -> None:
+    bus.subscribe(AthleteUpdated, _on_athlete_updated)
 
 
 def module_enabled_helpers(session: Session, club_id: str) -> bool:

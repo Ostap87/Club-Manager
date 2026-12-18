@@ -524,6 +524,57 @@ def test_shared_phone_links_only_an_exact_single_match(
     assert conv.entity_type is None
 
 
+def test_parent_phone_links_the_guardian_and_unlinks_when_it_goes(
+    admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
+) -> None:
+    club_id = club(admin_client, "Клуб А")
+    a = athlete(admin_client, "Мельник", club_id)
+    mum = {"name": "Олена Мельник", "relation": "mother", "phone": "+380501110001"}
+    dad = {"name": "Петро Мельник", "relation": "father", "phone": "+380501110002"}
+    r = admin_client.patch(f"/api/v1/athletes/{a}", json={"parents": [mum, dad]})
+    assert r.status_code == 200, r.text
+
+    def share(update_id: int, chat_id: int, phone: str) -> TgConversation:
+        contact = {"phone_number": phone, "user_id": chat_id, "first_name": "Хтось"}
+        tg.updates = [private(update_id, chat_id, "", contact=contact)]
+        poll(db, tg)
+        db.expire_all()
+        return db.scalars(
+            select(TgConversation).where(TgConversation.chat_id == str(chat_id))
+        ).one()
+
+    conv = share(1, 71, "380501110002")
+    assert (conv.entity_type, conv.entity_id, conv.link_source) == ("guardian", a, "phone")
+    # The athlete's Telegram block names the person whose number linked the chat.
+    page = admin_client.get(f"/athletes/{a}").text
+    assert 'dark:text-ink-400">· Петро Мельник</span>' in page
+
+    # The second entry is removed: its chat loses the link, the mother's stays.
+    other = share(2, 72, "380501110001")
+    assert other.entity_type == "guardian"
+    r = admin_client.patch(f"/api/v1/athletes/{a}", json={"parents": [mum]})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(TgConversation, conv.id).entity_type is None
+    assert db.get(TgConversation, other.id).entity_id == a
+    unlinked = db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "telegram_conversation_unlinked", AuditLog.entity_id == conv.id
+        )
+    ).all()
+    assert len(unlinked) == 1
+    # A removed entry's number links nobody any more.
+    assert share(3, 73, "380501110002").entity_type is None
+
+    # The mother's phone changes: her chat loses the link too.
+    r = admin_client.patch(
+        f"/api/v1/athletes/{a}", json={"parents": [{**mum, "phone": "+380501110009"}]}
+    )
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(TgConversation, other.id).entity_type is None
+
+
 def test_group_messages_are_stored_only_when_enabled(
     admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
 ) -> None:
