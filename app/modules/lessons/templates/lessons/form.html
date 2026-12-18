@@ -54,8 +54,8 @@
         {{ field_error(errors, "discipline_id") }}
       </div>
       {% endif %}
-      {{ input("duration_min", _("lessons.field.duration"), val("duration_min"), type="number", errors=errors) }}
-      {{ input("sort_order", _("lessons.field.sort_order"), val("sort_order"), type="number", errors=errors, hint=_("lessons.field.sort_order_hint")) }}
+      {{ input("duration_min", _("lessons.field.duration"), val("duration_min"), type="number", errors=errors, attrs={"min": 1, "max": 600, "inputmode": "numeric"}, classes="w-28 tabular-nums") }}
+      {{ input("sort_order", _("lessons.field.sort_order"), val("sort_order"), type="number", errors=errors, attrs={"min": 0, "max": 100000, "inputmode": "numeric"}, classes="w-28 tabular-nums", hint=_("lessons.field.sort_order_hint")) }}
     </div>
     <div>
       <label class="label" for="f-description">{{ _("lessons.field.description") }}</label>

@@ -78,7 +78,7 @@
         <label class="mt-2 flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="photo_remove" value="1">{{ _("shop.field.photo_remove") }}</label>
         {% endif %}
       </div>
-      {{ input("sort_order", _("shop.field.sort_order"), val("sort_order"), type="number", errors=errors, hint=_("shop.field.sort_order_hint")) }}
+      {{ input("sort_order", _("shop.field.sort_order"), val("sort_order"), type="number", errors=errors, attrs={"min": 0, "max": 9999, "inputmode": "numeric"}, classes="w-28 tabular-nums", hint=_("shop.field.sort_order_hint")) }}
     </div>
     {% if item %}
     <label class="flex items-start gap-3 text-sm">
