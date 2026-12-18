@@ -633,3 +633,117 @@ def test_the_role_column_switches_it_off_for_the_whole_role(
         204,
     )
     _accept(app, pending["url"], "late")
+
+
+def _grant(db: Session, user_id: str, resource: str) -> PermissionGrant | None:
+    db.expire_all()
+    return db.scalar(
+        select(PermissionGrant).where(
+            PermissionGrant.user_id == user_id, PermissionGrant.resource == resource
+        )
+    )
+
+
+def test_the_coach_never_undoes_the_administrators_levels(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    head_id, head = _staff(app, admin_client, db, "head", "head_coach")
+    coach_id, _coach = _appoint(app, head, "coach", "second")
+    assert _levels(head, coach_id)["staff.appoint"]["level"] == "write"
+    _set(admin_client, coach_id, "staff.appoint", "none")
+    _set(admin_client, coach_id, "athlete.core", "read")
+    levels = _levels(head, coach_id)
+    assert levels["staff.appoint"]["cap"] == "none" and levels["athlete.core"]["cap"] == "read"
+    for resource, level in (("staff.appoint", "write"), ("athlete.core", "write")):
+        r = head.put(f"{TEAM}/{coach_id}/permissions", json={"resource": resource, "level": level})
+        assert r.status_code == 403, r.text
+    # A forged form gets the same answer.
+    r = head.post(
+        f"/my-team/{coach_id}/permissions",
+        data={"csrf_token": page_csrf(head, f"/my-team/{coach_id}"), "level_athlete.core": "write"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 403
+    grant = _grant(db, coach_id, "athlete.core")
+    assert grant is not None and grant.level == "read" and grant.updated_by == seed.admin.id
+
+    # Lowering is fine and the row stays the administrator's: no way back up.
+    r = head.put(
+        f"{TEAM}/{coach_id}/permissions", json={"resource": "athlete.core", "level": "none"}
+    )
+    assert r.status_code == 200, r.text
+    grant = _grant(db, coach_id, "athlete.core")
+    assert grant is not None and grant.level == "none" and grant.updated_by == seed.admin.id
+    assert db.scalars(
+        select(AuditLog).where(
+            AuditLog.entity_type == "permission_grant", AuditLog.actor_id == head_id
+        )
+    ).all()
+    r = head.put(
+        f"{TEAM}/{coach_id}/permissions", json={"resource": "athlete.core", "level": "read"}
+    )
+    assert r.status_code == 403
+
+    # The defaults switched off for the person (a preset): every level is a ceiling.
+    membership = db.get(UserClub, (coach_id, seed.club.id))
+    assert membership is not None
+    membership.inherit_defaults = False
+    db.commit()
+    levels = _levels(head, coach_id)
+    assert all(RANK[row["cap"]] <= RANK[row["level"]] for row in levels.values())
+    assert levels["attendance"]["level"] == "none"
+    r = head.put(f"{TEAM}/{coach_id}/permissions", json={"resource": "attendance", "level": "read"})
+    assert r.status_code == 403
+
+
+def test_a_helper_never_keeps_more_than_his_coach(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    head_id, head = _staff(app, admin_client, db, "head", "head_coach")
+    coach_id, coach = _appoint(app, head, "coach", "second")
+    helper_id, _helper = _appoint(app, coach, "assistant", "third")
+    assert RANK[_levels(coach, helper_id)["athlete.core"]["level"]] >= 1
+    # The administrator lowers the head coach: down the whole line, in his name.
+    _set(admin_client, head_id, "athlete.core", "none")
+    for user_id in (coach_id, helper_id):
+        grant = _grant(db, user_id, "athlete.core")
+        assert grant is not None and grant.level == "none"
+        assert grant.updated_by == seed.admin.id
+        assert db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_type == "permission_grant",
+                AuditLog.entity_id == grant.id,
+                AuditLog.actor_id == seed.admin.id,
+            )
+        ).all()
+    # A role's default lowered: the appointees of that role's people come down too.
+    before = _levels(coach, helper_id)["attendance"]["level"]
+    assert RANK[before] >= 1
+    r = admin_client.put(
+        "/api/v1/admin/roles/coach/permissions", json={"resource": "attendance", "level": "none"}
+    )
+    assert r.status_code == 200, r.text
+    grant = _grant(db, helper_id, "attendance")
+    assert grant is not None and grant.level == "none" and grant.updated_by == seed.admin.id
+    # Raising the coach again does not raise the helper: that is the administrator's.
+    _set(admin_client, head_id, "athlete.core", "write")
+    grant = _grant(db, helper_id, "athlete.core")
+    assert grant is not None and grant.level == "none"
+
+
+def test_invitations_the_coach_no_longer_handles(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    head_id, head = _staff(app, admin_client, db, "head", "head_coach")
+    coach_inv = _invite(head, "coach")
+    helper_inv = _invite(head, "assistant")
+    membership = db.get(UserClub, (head_id, seed.club.id))
+    assert membership is not None
+    membership.set_club_role("coach")
+    db.commit()
+    flags = {i["id"]: i["can_manage"] for i in head.get(TEAM).json()["invitations"]}
+    assert flags == {coach_inv["id"]: False, helper_inv["id"]: True}
+    page = head.get("/my-team").text
+    assert f"/my-team/invitations/{coach_inv['id']}/renew" not in page
+    assert f"/my-team/invitations/{coach_inv['id']}/revoke" not in page
+    assert f"/my-team/invitations/{helper_inv['id']}/revoke" in page
