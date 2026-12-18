@@ -38,6 +38,8 @@ DEFAULT_MODULES = [
     "app.modules.portal",
     "app.modules.messages",
     "app.modules.lessons",
+    "app.modules.trials",
+    "app.modules.summary",
 ]
 
 

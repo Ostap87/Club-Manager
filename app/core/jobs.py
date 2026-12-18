@@ -1,6 +1,7 @@
 """Generic scheduled jobs contributed by modules.
 
-A module registers jobs under the ``scheduler.job`` extension point::
+Core's own jobs come from :func:`core_jobs`. A module registers jobs under the
+``scheduler.job`` extension point::
 
     extensions={JOB_EXTENSION_POINT: [ScheduledJob("medical.daily_check", run, {"hour": 6})]}
 
@@ -85,10 +86,19 @@ class JobLocked(Exception):
     """Another worker is running the job, or ran it moments ago."""
 
 
+def core_jobs() -> list[ScheduledJob]:
+    """Jobs of core itself, which is not a module and has no extension point to fill:
+    the removal for good of old deleted records (``app.core.trash``)."""
+    # Imported here: ``app.core.trash`` imports this module for ``ScheduledJob``.
+    from app.core.trash import JOBS as TRASH_JOBS
+
+    return list(TRASH_JOBS)
+
+
 def collect_jobs(registry: ModuleRegistry) -> list[ScheduledJob]:
-    """Jobs of the installed modules, in module load order. A module that is not
-    installed contributes nothing. Duplicate ids are a programming error."""
-    jobs: dict[str, ScheduledJob] = {}
+    """Jobs of core, then of the installed modules in module load order. A module that
+    is not installed contributes nothing. Duplicate ids are a programming error."""
+    jobs: dict[str, ScheduledJob] = {job.id: job for job in core_jobs()}
     for module, item in registry.extensions(JOB_EXTENSION_POINT):
         if not isinstance(item, ScheduledJob):
             raise TypeError(f"{module}: {JOB_EXTENSION_POINT} items must be ScheduledJob")

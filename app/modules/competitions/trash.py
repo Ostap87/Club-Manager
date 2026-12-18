@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.purge import purge_kind
 from app.core.trash import TrashError, TrashKind, day, join, restore_row
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
@@ -47,7 +48,15 @@ def _restore_registration(session: Session, ctx: ClubContext, r: Registration) -
 
 
 KINDS = [
-    TrashKind("tournament", Tournament, "competitions.trash.tournament", _tournament, order=40),
+    TrashKind(
+        "tournament",
+        Tournament,
+        "competitions.trash.tournament",
+        _tournament,
+        # Its registrations go with it; results, policies and teams keep their place.
+        purge=purge_kind("tournament_registration"),
+        order=40,
+    ),
     # A result outlives its tournament (the event's name and date are kept in the result),
     # so only the athlete is a parent.
     TrashKind(
@@ -56,6 +65,7 @@ KINDS = [
         "competitions.trash.result",
         _result,
         parents=(("athlete_id", Athlete),),
+        purge=purge_kind(),
         order=42,
     ),
     TrashKind(
@@ -65,6 +75,7 @@ KINDS = [
         _registration,
         parents=(("athlete_id", Athlete), ("tournament_id", Tournament)),
         restore=_restore_registration,
+        purge=purge_kind(),
         order=44,
     ),
 ]

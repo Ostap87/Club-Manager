@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
@@ -23,6 +24,8 @@ KINDS = [
         "insurance.trash.policy",
         _policy,
         parents=(("athlete_id", Athlete),),
+        # The scan leaves the disk after the commit.
+        purge=purge_kind(files=lambda p: [p.scan_key]),
         order=60,
     ),
 ]

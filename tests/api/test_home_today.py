@@ -17,7 +17,13 @@ from tests.conftest import Seed, club_day
 
 TODAY = club_day()
 MONTHS = "січня лютого березня квітня травня червня липня серпня вересня жовтня листопада грудня"
-ADMIN_TILES = ["/attendance", "/athletes/new", "/membership/new", "/messages/announcements"]
+ADMIN_TILES = [
+    "/attendance",
+    "/athletes/new",
+    "/membership/new",
+    "/messages/announcements",
+    "/summary",  # the monthly summary: administrators and who may read it
+]
 # A fact and the block that says the same; birthdays have no block.
 FACT_BLOCKS = {
     "trainings_today": "attendance_overview",
@@ -111,7 +117,7 @@ def test_greeting_date_tiles_and_a_new_club(
     # The four tiles in their order, in one grid.
     assert _tiles(html) == ADMIN_TILES
     grid = _block(html, "data-home-actions", "ul")
-    assert 'data-count="4"' in grid and grid.count("<li") == 4
+    assert 'data-count="5"' in grid and grid.count("<li") == 5
     assert "Написати оголошення" in grid and "tile-icon-first" in grid
     # A new club: the first steps above the tiles, the "no athletes" card instead of facts.
     assert main.index("data-home-first-steps") < main.index("data-home-actions")
@@ -259,7 +265,7 @@ def test_the_messages_module_off_takes_the_fourth_tile(
     assert set_level(admin_client, seed, "message", "write") == 204
     assert "/messages/announcements" in _tiles(_home(coach_client))
     disable_module(admin_client, "messages")
-    assert _tiles(_home(admin_client)) == ADMIN_TILES[:3]
+    assert _tiles(_home(admin_client)) == [t for t in ADMIN_TILES if not t.startswith("/messages")]
     assert "/messages/announcements" not in _tiles(_home(coach_client))
 
 

@@ -175,7 +175,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `core.reset_channel` | core | `ResetChannel` (`key`, `label_key`, `configured`, `reaches`, `send`; `app/core/auth/reset_channels.py`) | notifications sends the same single-use password reset link to the user's linked Telegram chat, next to the letter |
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
-| `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`; `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
+| `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
 | `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Параметри клубу*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
@@ -267,16 +267,9 @@ The `web_router` and `api_router` of a module get the module guard, which needs 
 signed-in user, so a module cannot serve a page to somebody who is not signed in through
 them. The trials module needs one (the public form «Записатися на пробне») and contributes
 it to the extension point `core.public_router`: a list of `APIRouter`s with full paths
-(`/trial/{token}`, `/api/v1/trials/public/{token}`), meant to be included by
-`create_app` as they are, without the module guard:
-
-```python
-for _module, router in registry.extensions("core.public_router"):
-    app.include_router(router)
-```
-
-Core does not include them yet (core is not changed by the module's task); until it
-does, the tests of the module mount them themselves. Such a router is responsible for
+(`/trial/{token}`, `/api/v1/trials/public/{token}`). `create_app` includes the routers
+of every installed module as they are, without the module guard and without a prefix
+(`app/core/web/public.py`, `mount_public_routers`). Such a router is responsible for
 itself:
 
 - it decides whether its module is on for the club the page belongs to (the trials
@@ -445,8 +438,9 @@ access rules.
 
 ## Scheduled jobs
 
-`app/core/jobs.py` runs the `ScheduledJob` contributions of all installed modules
-(extension point `scheduler.job`) in one APScheduler background scheduler, using cron
+`app/core/jobs.py` runs core's own jobs (`core_jobs()`: `core.trash_retention`, the
+removal for good of old deleted records) and the `ScheduledJob` contributions of all
+installed modules (extension point `scheduler.job`) in one APScheduler background scheduler, using cron
 fields in `SCM_TIMEZONE` (the installation's zone; what "today" is inside a job is each
 club's own, see "Time: the club's today"). A job does not run twice at once:
 `max_instances=1` inside a

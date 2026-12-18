@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
@@ -21,6 +22,7 @@ KINDS = [
         "trials.trash.trial",
         _trial,
         parents=(("athlete_id", Athlete),),
+        purge=purge_kind(),
         order=62,
     ),
 ]

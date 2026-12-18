@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.purge import purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import MemberClub
 from app.modules.attendance.models import AttendanceSession
@@ -24,6 +25,8 @@ KINDS = [
         _session,
         # No parent: an administrator sees the trainings of a deleted club in the history.
         restore=restore_session,
+        # Its marks go with it.
+        purge=purge_kind("attendance_mark"),
         order=30,
     ),
 ]
