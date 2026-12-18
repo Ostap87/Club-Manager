@@ -4,7 +4,7 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("admin.modules.hint") }}</p>
+<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.modules.hint") }}</p>
 
 {% if not modules %}
 <div class="card empty-state">{{ _("admin.modules.empty") }}</div>

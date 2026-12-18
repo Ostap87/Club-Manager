@@ -15,7 +15,7 @@
   <span class="text-accent-600 dark:text-accent-300">{{ icon("folder") }}</span>
   <span class="min-w-0 flex-1">
     <span class="block font-medium">{{ _("storage_monitor.location.title") }}</span>
-    <span class="block text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.location.hint") }}</span>
+    <span class="block text-sm text-muted">{{ _("storage_monitor.location.hint") }}</span>
   </span>
   {{ icon("chevron-right", "size-4") }}
 </a>
@@ -23,14 +23,14 @@
 <section class="card mb-6 p-5" aria-labelledby="st-disk" data-storage-disk>
   <h2 id="st-disk" class="card-title mb-3">{{ icon("server", "size-5") }}{{ _("storage_monitor.disk.title") }}</h2>
   {% if s.level == "unknown" %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.unknown") }}</p>
+  <p class="text-sm text-muted">{{ _("storage_monitor.unknown") }}</p>
   {% else %}
   <div class="flex flex-wrap items-baseline justify-between gap-2">
     <p><span class="text-2xl font-semibold tabular-nums" data-free>{{ size(s.free) }}</span> {{ _("storage_monitor.widget.free_of", total=size(s.total)) }}</p>
     <span class="badge {% if s.level == 'critical' %}badge-danger{% elif s.level == 'warn' %}badge-warning{% else %}badge-success{% endif %}" data-storage-level="{{ s.level }}">{{ _("storage_monitor.level." ~ s.level) }}</span>
   </div>
   <div class="mt-3" role="img" aria-label="{{ _('storage_monitor.used_percent', percent=s.used_percent) }}">{{ bar(s.used_percent, s.level) }}</div>
-  <p class="mt-2 text-sm text-ink-500 dark:text-ink-400 tabular-nums">{{ _("storage_monitor.disk.summary", used=size(s.used), percent=s.used_percent, free_percent=s.free_percent) }}</p>
+  <p class="mt-2 text-sm text-muted tabular-nums">{{ _("storage_monitor.disk.summary", used=size(s.used), percent=s.used_percent, free_percent=s.free_percent) }}</p>
   {% endif %}
   <p class="field-hint mt-3">{{ _("storage_monitor.thresholds", percent=o.warn_percent, min=o.min_free_mb) }}</p>
 </section>
@@ -43,7 +43,7 @@
   <dl class="space-y-3 text-sm">
     {% for key, value, extra in [("database", b.database, None), ("uploads", b.uploads, b.uploads_files), ("backups", b.backups, b.backups_files), ("other", b.other, None)] %}
     <div data-part="{{ key }}">
-      <div class="flex justify-between gap-2"><dt>{{ _("storage_monitor.parts." ~ key) }}{% if extra is not none %} <span class="text-ink-500 dark:text-ink-400">· {{ ngettext("storage_monitor.files", extra) }}</span>{% endif %}</dt><dd class="tabular-nums font-medium">{{ size(value) }}</dd></div>
+      <div class="flex justify-between gap-2"><dt>{{ _("storage_monitor.parts." ~ key) }}{% if extra is not none %} <span class="text-muted">· {{ ngettext("storage_monitor.files", extra) }}</span>{% endif %}</dt><dd class="tabular-nums font-medium">{{ size(value) }}</dd></div>
       <div class="mt-1">{{ bar(100 * value / total, "ok") }}</div>
     </div>
     {% endfor %}
@@ -68,7 +68,7 @@
   </table>
   </div>
   {% else %}
-  <p class="px-5 pt-2 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.areas.empty") }}</p>
+  <p class="px-5 pt-2 pb-5 text-sm text-muted">{{ _("storage_monitor.areas.empty") }}</p>
   {% endif %}
 </section>
 </div>
@@ -83,7 +83,7 @@
     {% if q.low %}<p class="mt-1 text-sm text-amber-700 dark:text-amber-300">{{ _("storage_monitor.cloud.low") }}</p>{% endif %}
   </div>
   {% else %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("storage_monitor.cloud.none") }}</p>
+  <p class="text-sm text-muted">{{ _("storage_monitor.cloud.none") }}</p>
   {% endfor %}
 </section>
 {% endblock %}

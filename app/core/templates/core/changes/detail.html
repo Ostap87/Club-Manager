@@ -41,7 +41,7 @@
       <tr class="{% if r.conflict and v.cr.status == 'pending' %}bg-amber-50/60 dark:bg-amber-950/20{% endif %}">
         <th scope="row" class="!normal-case !tracking-normal text-sm font-medium !text-ink-900 dark:!text-ink-100">{{ r.label }}</th>
         {% if v.cr.action == "update" %}
-        <td class="text-ink-500 dark:text-ink-400">{{ r.before }}</td>
+        <td class="text-muted">{{ r.before }}</td>
         <td class="{% if r.changed %}diff-old{% endif %}">{{ r.current }}</td>
         {% endif %}
         <td class="{% if r.changed or v.cr.action == 'create' %}diff-new font-medium{% endif %}">{{ r.proposed }}</td>
@@ -68,7 +68,7 @@
 </form>
 {% else %}
 <div class="mt-4 flex flex-wrap items-center gap-3">
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("changes.waiting") }}</p>
+  <p class="text-sm text-muted">{{ _("changes.waiting") }}</p>
   {% if can_withdraw %}
   <form method="post" action="/changes/{{ v.cr.id }}/withdraw" class="ml-auto" data-confirm="{{ _('changes.withdraw_confirm') }}" data-confirm-label="{{ _('changes.withdraw') }}">
     {{ csrf() }}

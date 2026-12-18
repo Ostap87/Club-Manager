@@ -23,10 +23,10 @@
       </div>
       <div class="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
         <p class="font-semibold leading-snug">{{ i.name }}</p>
-        <p class="font-semibold tabular-nums">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-ink-500 dark:text-ink-400">{{ _("shop.price.ask") }}</span>{% endif %}</p>
+        <p class="font-semibold tabular-nums">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
         <div class="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
           <span class="badge {{ availability_badge[i.availability] }}">{{ _("shop.availability." ~ i.availability) }}</span>
-          {% if i.size_list %}<span class="text-ink-500 dark:text-ink-400">{{ i.size_list|join(", ") }}</span>{% endif %}
+          {% if i.size_list %}<span class="text-muted">{{ i.size_list|join(", ") }}</span>{% endif %}
         </div>
       </div>
     </a>

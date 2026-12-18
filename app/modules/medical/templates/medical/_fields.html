@@ -36,7 +36,7 @@
       <template x-if="preview"><img :src="preview" alt="" class="max-h-48 rounded-lg object-contain"></template>
       <span x-show="!preview" class="text-ink-400">{{ icon("upload", "size-7") }}</span>
       <span class="text-sm font-medium" x-text="name || {{ _('medical.file.drop')|tojson|forceescape }}"></span>
-      <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("medical.file.hint") }}</span>
+      <span class="text-xs text-muted">{{ _("medical.file.hint") }}</span>
       <input class="sr-only" id="md-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" x-ref="file" @change="pick($event.target.files)">
     </label>
     {% if c and c.file_key %}<p class="field-hint">{{ _("medical.file.replace_hint") }}</p>{% endif %}

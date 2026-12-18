@@ -9,7 +9,7 @@
     <a href="/athletes/{{ a.id }}#restrictions" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
       <span class="min-w-0 flex-1">
         <span class="block truncate text-sm font-medium">{{ a.full_name }}</span>
-        <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ r.title }}</span>
+        <span class="block truncate text-xs text-muted">{{ r.title }}</span>
       </span>
       <span class="chip chip-{{ ctx.colors.get(r.level, 'amber') }} tabular-nums">{% if r.until %}{{ _("restrictions.widget.until", date=fmt_date(r.until)) }}{% else %}{{ _("restrictions.level." ~ r.level) }}{% endif %}</span>
     </a>

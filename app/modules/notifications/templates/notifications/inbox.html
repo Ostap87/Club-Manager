@@ -24,11 +24,11 @@
 <ul class="card divide-y divide-tint overflow-hidden">
   {% for n in items %}
   <li class="flex items-start gap-3 p-4{% if n.read_at is none %} bg-accent-500/5{% endif %}">
-    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl {{ 'bg-accent-500/15 text-accent-700 dark:text-accent-300' if n.read_at is none else 'bg-tint text-ink-500 dark:text-ink-400' }}">{{ icon("bell", "size-4") }}</span>
+    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl {{ 'bg-accent-500/15 text-accent-700 dark:text-accent-300' if n.read_at is none else 'bg-tint text-fg-on-tint' }}">{{ icon("bell", "size-4") }}</span>
     <div class="min-w-0 flex-1">
       <p class="text-sm {{ 'font-semibold' if n.read_at is none else 'font-medium' }}">{% if n.read_at is none %}<span class="badge badge-accent mr-1.5 align-middle" data-unread-badge>{{ _("notifications.status.unread") }}</span>{% endif %}{{ n.title }}</p>
       {% if n.body %}<p class="mt-0.5 whitespace-pre-line text-sm text-ink-600 dark:text-ink-300">{{ n.body }}</p>{% endif %}
-      <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("notifications.kind." ~ n.kind) if has_t("notifications.kind." ~ n.kind) else n.kind }} · {{ fmt_dt(n.created_at) }}</p>
+      <p class="mt-1 text-xs text-muted">{{ _("notifications.kind." ~ n.kind) if has_t("notifications.kind." ~ n.kind) else n.kind }} · {{ fmt_dt(n.created_at) }}</p>
     </div>
     <form method="post" action="/notifications/{{ n.id }}/read" class="shrink-0">{{ csrf() }}
       {% if n.link %}

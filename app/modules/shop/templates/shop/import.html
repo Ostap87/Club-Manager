@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
-{% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "update": "text-sky-600 dark:text-sky-400", "same": "text-ink-500 dark:text-ink-400", "error": "text-rose-600 dark:text-rose-400"} %}
+{% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "update": "text-sky-600 dark:text-sky-400", "same": "text-muted", "error": "text-rose-600 dark:text-rose-400"} %}
 {% set outcome_badges = {"create": "success", "update": "accent", "same": "muted", "error": "danger"} %}
 {% block title %}{{ _("shop.import.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
@@ -14,7 +14,7 @@
 {% if report and report.committed %}
 <div class="card mb-6 p-5" role="status" id="import-done">
   <p class="flex items-center gap-2 font-medium">{{ icon("check", "size-5 text-emerald-600") }}{{ _("shop.import.done") }}</p>
-  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.done_summary", created=report.summary.create, updated=report.summary["update"], skipped=report.summary.same + report.summary.error) }}</p>
+  <p class="mt-1 text-sm text-muted">{{ _("shop.import.done_summary", created=report.summary.create, updated=report.summary["update"], skipped=report.summary.same + report.summary.error) }}</p>
   <div class="mt-4 flex flex-wrap gap-2">
     <a class="btn btn-primary" href="/shop?show=all">{{ _("shop.import.to_catalogue") }}</a>
     <a class="btn btn-secondary" href="/shop/import">{{ _("shop.import.again") }}</a>
@@ -41,14 +41,14 @@
   </div>
   <div class="flex flex-wrap items-center gap-3">
     <button class="btn btn-primary" type="submit" id="import-preview">{{ icon("search", "size-4") }}{{ _("shop.import.preview") }}</button>
-    <span class="text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.preview_note") }}</span>
+    <span class="text-sm text-muted">{{ _("shop.import.preview_note") }}</span>
   </div>
   <details class="text-sm">
-    <summary class="cursor-pointer text-ink-500 dark:text-ink-400">{{ _("shop.import.columns_help") }}</summary>
+    <summary class="cursor-pointer text-muted">{{ _("shop.import.columns_help") }}</summary>
     <ul class="mt-2 flex flex-wrap gap-1.5">
       {% for c in columns %}<li class="badge badge-muted">{{ c }}</li>{% endfor %}
     </ul>
-    <p class="mt-2 text-ink-500 dark:text-ink-400">{{ _("shop.import.format_help") }}</p>
+    <p class="mt-2 text-muted">{{ _("shop.import.format_help") }}</p>
   </details>
 </form>
 {% endif %}
@@ -58,14 +58,14 @@
 <div class="mb-4 grid gap-3 grid-cols-2 sm:grid-cols-4" id="import-summary">
   {% for k in ["create", "update", "same", "error"] %}
   <div class="card p-4">
-    <p class="text-xs uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("shop.import.outcome." ~ k) }}</p>
+    <p class="text-xs uppercase tracking-wide text-muted">{{ _("shop.import.outcome." ~ k) }}</p>
     <p class="mt-1 text-2xl font-semibold {{ outcome_colors[k] }}" data-count="{{ k }}">{{ s[k] }}</p>
   </div>
   {% endfor %}
 </div>
 
 {% if report.ignored %}
-<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.ignored", names=report.ignored|join(", ")) }}</p>
+<p class="mb-4 text-sm text-muted">{{ _("shop.import.ignored", names=report.ignored|join(", ")) }}</p>
 {% endif %}
 
 <form class="card mb-4 grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-end" method="post" action="/shop/import" enctype="multipart/form-data">
@@ -101,7 +101,7 @@
           {% for c in r.changes %}<li>{{ _("shop.field.is_active" if c.field == "is_active" else "shop.field." ~ c.field) }}: <span class="line-through text-ink-400">{{ c.old }}</span> → {{ c.new }}</li>{% endfor %}
         </ul>
         {% endif %}
-        {% if r.photo_state %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("shop.import.photo_state." ~ r.photo_state, name=r.photo) }}</p>{% endif %}
+        {% if r.photo_state %}<p class="mt-1 text-xs text-muted">{{ _("shop.import.photo_state." ~ r.photo_state, name=r.photo) }}</p>{% endif %}
         {% if r.errors %}
         <ul class="mt-1 text-xs text-rose-600 dark:text-rose-400">
           {% for f, key in r.errors.items() %}<li>{{ _("shop.import.col." ~ f) }}: {{ _(key) }}</li>{% endfor %}
@@ -126,7 +126,7 @@
     {{ csrf() }}
     <button class="btn btn-ghost" type="submit" id="import-cancel">{{ _("common.cancel") }}</button>
   </form>
-  {% if s.error %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("shop.import.skip_note") }}</p>{% endif %}
+  {% if s.error %}<p class="text-sm text-muted">{{ _("shop.import.skip_note") }}</p>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

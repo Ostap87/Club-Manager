@@ -27,13 +27,13 @@
     <h2 id="st-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("telegram_hub.post.status") }}</h2>
     <p class="mb-3">{{ post_status(post) }}</p>
     <dl class="grid gap-2 text-sm">
-      {% if post.scheduled_at %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.compose.scheduled_at") }}</dt><dd>{{ fmt_dt(post.scheduled_at) }}</dd></div>{% endif %}
-      {% if post.sent_at %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.post.sent_at") }}</dt><dd>{{ fmt_dt(post.sent_at) }}</dd></div>{% endif %}
-      {% if post.edited_at %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.post.edited_at") }}</dt><dd>{{ fmt_dt(post.edited_at) }}</dd></div>{% endif %}
-      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.post.options") }}</dt><dd>{{ _("telegram_hub.compose.silent") if post.silent else "" }}{% if post.silent and post.pin %} · {% endif %}{{ _("telegram_hub.compose.pin") if post.pin else "" }}{% if not post.silent and not post.pin %}—{% endif %}</dd></div>
-      {% if post.excluded %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.post.excluded") }}</dt><dd>{{ post.excluded }}</dd></div>{% endif %}
-      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.post.attempts") }}</dt><dd>{{ post.attempts }}</dd></div>
-      {% if post.last_error %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.error") }}</dt><dd class="text-rose-600 dark:text-rose-400">{{ error_text(post.last_error) }}</dd></div>{% endif %}
+      {% if post.scheduled_at %}<div><dt class="text-muted">{{ _("telegram_hub.compose.scheduled_at") }}</dt><dd>{{ fmt_dt(post.scheduled_at) }}</dd></div>{% endif %}
+      {% if post.sent_at %}<div><dt class="text-muted">{{ _("telegram_hub.post.sent_at") }}</dt><dd>{{ fmt_dt(post.sent_at) }}</dd></div>{% endif %}
+      {% if post.edited_at %}<div><dt class="text-muted">{{ _("telegram_hub.post.edited_at") }}</dt><dd>{{ fmt_dt(post.edited_at) }}</dd></div>{% endif %}
+      <div><dt class="text-muted">{{ _("telegram_hub.post.options") }}</dt><dd>{{ _("telegram_hub.compose.silent") if post.silent else "" }}{% if post.silent and post.pin %} · {% endif %}{{ _("telegram_hub.compose.pin") if post.pin else "" }}{% if not post.silent and not post.pin %}—{% endif %}</dd></div>
+      {% if post.excluded %}<div><dt class="text-muted">{{ _("telegram_hub.post.excluded") }}</dt><dd>{{ post.excluded }}</dd></div>{% endif %}
+      <div><dt class="text-muted">{{ _("telegram_hub.post.attempts") }}</dt><dd>{{ post.attempts }}</dd></div>
+      {% if post.last_error %}<div><dt class="text-muted">{{ _("telegram_hub.chat.error") }}</dt><dd class="text-rose-600 dark:text-rose-400">{{ error_text(post.last_error) }}</dd></div>{% endif %}
     </dl>
     <div class="mt-4 flex flex-wrap gap-2">
       {% if post.status in ("failed", "error") and can_edit %}

@@ -1025,7 +1025,7 @@
   }
 }
 
-/* Header text still in raw shades (the athletes, mail, attendance, groups, trials and summary
+/* Header text still in raw shades (the mail, attendance, groups, trials and summary
    pages, which other streams own; tests/unit/test_band_headers.py lists them). Outside the
    layers, so that it wins over the utility; it goes when those headers move to text-fg-faint
    and text-link. */

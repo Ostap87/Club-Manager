@@ -7,5 +7,5 @@
 </div>
 <div class="flex flex-wrap items-center gap-3">
   <span class="badge {{ badge }}">{{ _("backup.level." ~ level) }}</span>
-  <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(h.last_success_at) if h and h.last_success_at else _("backup.status.never") }}</span>
+  <span class="text-sm tabular-nums text-muted">{{ fmt_dt(h.last_success_at) if h and h.last_success_at else _("backup.status.never") }}</span>
 </div>

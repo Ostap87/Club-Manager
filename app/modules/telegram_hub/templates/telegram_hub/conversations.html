@@ -21,7 +21,7 @@
       <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5 {% if current and current.id == c.id %}bg-black/4 dark:bg-white/8{% endif %}" href="/telegram{{ qs(c=c.id, q=q, unread=unread) }}"{% if current and current.id == c.id %} aria-current="page"{% endif %} data-conversation="{{ c.id }}">
         <span class="min-w-0 flex-1">
           <span class="block truncate font-medium">{{ labels.get(c.id) or c.name }}</span>
-          <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{{ c.last_text }}</span>
+          <span class="block truncate text-xs text-muted">{{ c.last_text }}</span>
         </span>
         {% if not labels.get(c.id) %}<span class="badge badge-muted">{{ _("telegram_hub.unlinked") }}</span>{% endif %}
         {% if c.unread %}<span class="badge badge-accent tabular-nums"><span aria-hidden="true">{{ c.unread }}</span><span class="sr-only">{{ ngettext("telegram_hub.unread_sr", c.unread) }}</span></span>{% endif %}
@@ -42,7 +42,7 @@
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 id="conv-h" class="text-lg font-semibold">{{ target.label if target else current.name }}</h2>
-        <p class="text-sm text-ink-500 dark:text-ink-400">{{ current.name }}{% if current.username %} · @{{ current.username }}{% endif %}{% if current.opted_out %} · {{ _("telegram_hub.opted_out") }}{% endif %}{% if current.blocked %} · {{ _("telegram_hub.blocked") }}{% endif %}</p>
+        <p class="text-sm text-muted">{{ current.name }}{% if current.username %} · @{{ current.username }}{% endif %}{% if current.opted_out %} · {{ _("telegram_hub.opted_out") }}{% endif %}{% if current.blocked %} · {{ _("telegram_hub.blocked") }}{% endif %}</p>
       </div>
       <div class="flex flex-wrap gap-2">
         {% if target and target.href %}<a class="btn btn-secondary btn-sm" href="{{ target.href }}" data-open-person>{{ icon("user", "size-4") }}{{ _("telegram_hub.open." ~ ("helper" if target.entity_type == "helper" else "athlete")) }}</a>{% endif %}
@@ -55,7 +55,7 @@
     <ol class="mb-4 grid max-h-[32rem] gap-3 overflow-y-auto" data-tg-messages>
       {% for m in messages %}
       <li class="max-w-[85%] rounded-2xl px-4 py-2 text-sm {% if m.direction == 'out' %}ml-auto bg-accent-500/10 dark:bg-accent-500/15{% else %}bg-tint{% endif %}" data-message="{{ m.direction }}">
-        <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-500 dark:text-ink-400">
+        <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
           <span>{{ authors.get(m.author_user_id) or m.sender_name or current.name }}</span>
           <span>{{ fmt_dt(m.created_at) }}</span>
           {% if m.status and m.status != "sent" %}<span class="badge {{ 'badge-danger' if m.status == 'error' else 'badge-muted' }}">{{ _("telegram_hub.post_status." ~ m.status) }}</span>{% endif %}

@@ -32,7 +32,7 @@
                :class="isNew ? 'absolute left-0 top-0 origin-top-left' : 'size-full object-cover'"
                :style="isNew ? imgStyle() : {}">
         </template>
-        <div x-show="!url" class="grid size-full place-items-center p-4 text-center text-sm text-ink-500 dark:text-ink-400">
+        <div x-show="!url" class="grid size-full place-items-center p-4 text-center text-sm text-muted">
           <div class="space-y-2">
             <span class="mx-auto grid size-12 place-items-center rounded-2xl bg-accent-500/10 text-accent-600 dark:text-accent-300">{{ icon("camera", "size-6") }}</span>
             <p>{{ _("profiles.form.photo_drop") }}</p>

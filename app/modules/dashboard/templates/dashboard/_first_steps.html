@@ -2,7 +2,7 @@
 <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
   <div>
     <h2 id="{{ wid }}" class="card-title">{{ _("dashboard.first_steps") }}</h2>
-    <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.first_steps.progress", done=ctx.done, total=ctx.steps|length) }}</p>
+    <p class="mt-1 text-sm text-muted">{{ _("dashboard.first_steps.progress", done=ctx.done, total=ctx.steps|length) }}</p>
   </div>
   <form method="post" action="/dashboard/first-steps/dismiss">
     {{ csrf() }}
@@ -15,7 +15,7 @@
     <span class="grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold {% if s.done %}bg-emerald-600 text-white{% else %}bg-ink-100 text-ink-700 dark:bg-tint dark:text-fg-soft{% endif %}" aria-hidden="true">{% if s.done %}✓{% else %}{{ loop.index }}{% endif %}</span>
     <div class="min-w-0">
       <p class="font-medium">{{ _("dashboard.first_steps." ~ s.key) }}{% if s.done %} <span class="sr-only">({{ _("dashboard.first_steps.done") }})</span>{% endif %}</p>
-      <p class="mt-0.5 text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.first_steps." ~ s.key ~ ".hint") }}</p>
+      <p class="mt-0.5 text-sm text-muted">{{ _("dashboard.first_steps." ~ s.key ~ ".hint") }}</p>
       {% if s.href and not s.done %}
       <a href="{{ s.href }}" class="mt-1 inline-block text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("dashboard.first_steps.go") }}</a>
       {% endif %}

@@ -7,7 +7,7 @@
     {% if cur.is_belt %}{{ belt(cur.rank.color, cur.stripes) }}{% else %}<span class="chip chip-{{ cur.rank.color }}">{{ cur.rank.label }}</span>{% endif %}
     <span class="min-w-0 flex-1">
       <span class="block font-medium">{{ cur.rank.name }}{% if cur.is_belt and cur.stripes %} · {{ ngettext("regalia.portal.stripes", cur.stripes) }}{% endif %}</span>
-      <span class="block text-xs text-ink-500 dark:text-ink-400">{% if cur.award.discipline and not cur.is_belt %}{{ cur.award.discipline.name }} · {% endif %}{{ _("regalia.portal.since", date=fmt_date(cur.since)) }}{% if cur.stripe_since %} · {{ _("regalia.portal.stripe_since", date=fmt_date(cur.stripe_since)) }}{% endif %}</span>
+      <span class="block text-xs text-muted">{% if cur.award.discipline and not cur.is_belt %}{{ cur.award.discipline.name }} · {% endif %}{{ _("regalia.portal.since", date=fmt_date(cur.since)) }}{% if cur.stripe_since %} · {{ _("regalia.portal.stripe_since", date=fmt_date(cur.stripe_since)) }}{% endif %}</span>
     </span>
   </li>
   {% endfor %}
@@ -16,7 +16,7 @@
 {% if card.titles %}
 <ul class="{% if card.current %}mt-4 {% endif %}grid gap-1 text-sm" data-portal-titles>
   {% for t in card.titles %}
-  <li class="flex flex-wrap justify-between gap-x-3"><span>{{ t.name }}</span>{% if t.awarded_on %}<span class="tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(t.awarded_on) }}</span>{% endif %}</li>
+  <li class="flex flex-wrap justify-between gap-x-3"><span>{{ t.name }}</span>{% if t.awarded_on %}<span class="tabular-nums text-muted">{{ fmt_date(t.awarded_on) }}</span>{% endif %}</li>
   {% endfor %}
 </ul>
 {% endif %}

@@ -36,7 +36,7 @@
         {% for r in regs %}
         <li class="flex flex-wrap items-center gap-3 py-2.5{% if r.status == 'withdrawn' %} opacity-60{% endif %}">
           <a href="/athletes/{{ r.athlete_id }}#results" class="min-w-0 flex-1 truncate text-sm font-medium hover:text-accent-700 dark:hover:text-accent-300">{{ r.athlete.full_name }}</a>
-          <span class="text-xs text-ink-500 dark:text-ink-400">{{ [r.discipline.name if r.discipline else none, r.weight_class, r.age_category]|select|join(" · ") }}</span>
+          <span class="text-xs text-muted">{{ [r.discipline.name if r.discipline else none, r.weight_class, r.age_category]|select|join(" · ") }}</span>
           {% for w in warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
           {% if reg_edit_decision != "deny" %}
           <form method="post" action="/tournaments/{{ t.id }}/registrations/{{ r.id }}/status" class="print:hidden" x-data>
@@ -185,9 +185,9 @@
           ("competitions.tfield.federation_id", t.federation.name if t.federation else none),
           ("competitions.tfield.registration_deadline", fmt_date(t.registration_deadline) if t.registration_deadline else none),
         ) if value %}
-        <div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _(label) }}</dt><dd>{{ value }}</dd></div>
+        <div><dt class="text-xs text-muted">{{ _(label) }}</dt><dd>{{ value }}</dd></div>
         {% endfor %}
-        {% if t.notes %}<div><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("competitions.field.notes") }}</dt><dd class="whitespace-pre-line">{{ t.notes }}</dd></div>{% endif %}
+        {% if t.notes %}<div><dt class="text-xs text-muted">{{ _("competitions.field.notes") }}</dt><dd class="whitespace-pre-line">{{ t.notes }}</dd></div>{% endif %}
       </dl>
       {% if t.registration_deadline and not is_past %}
         {% set left = (t.registration_deadline - today).days %}

@@ -38,8 +38,8 @@
             <span class="avatar">{{ r.athlete.initials }}</span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread><span aria-hidden="true">{{ r.unread }}</span><span class="sr-only">{{ ngettext("messages.unread_sr", r.unread) }}</span></span>{% endif %}</span>
-              <span class="block truncate text-xs text-ink-500 dark:text-ink-400">{% if r.last.from_staff %}{{ _("messages.you") }}: {% endif %}{{ r.last.body }}</span>
-              <span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(r.last.created_at) }}</span>
+              <span class="block truncate text-xs text-muted">{% if r.last.from_staff %}{{ _("messages.you") }}: {% endif %}{{ r.last.body }}</span>
+              <span class="block text-xs tabular-nums text-muted">{{ fmt_dt(r.last.created_at) }}</span>
             </span>
           </a>
         </li>
@@ -58,7 +58,7 @@
       {% if perms.can("athlete.core.read") %}<a class="btn btn-ghost btn-sm" href="/athletes/{{ current.id }}">{{ icon("user", "size-4") }}{{ _("messages.open_profile") }}</a>{% endif %}
     </div>
     {% if holders %}
-    <p class="mb-4 text-xs text-ink-500 dark:text-ink-400" data-message-holders>{{ _("messages.holders") }} {% for h in holders %}{{ h.user.display_name }} ({{ _("portal.relation." ~ h.link.relation)|lower }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+    <p class="mb-4 text-xs text-muted" data-message-holders>{{ _("messages.holders") }} {% for h in holders %}{{ h.user.display_name }} ({{ _("portal.relation." ~ h.link.relation)|lower }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
     {% else %}
     <div class="alert alert-warning mb-4" role="status" data-message-nobody>{{ icon("alert") }}<p>{{ _("messages.nobody") }}</p></div>
     {% endif %}

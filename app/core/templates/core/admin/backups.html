@@ -36,7 +36,7 @@
   <section class="card flex flex-col justify-between gap-4 p-5" aria-labelledby="backup-create">
     <div>
       <h2 id="backup-create" class="card-title">{{ icon("download", "size-4") }}{{ _("backup.create.title") }}</h2>
-      <p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("backup.create.hint", n=retention) }}</p>
+      <p class="mt-2 text-sm text-muted">{{ _("backup.create.hint", n=retention) }}</p>
       <p class="mt-2 text-sm"><a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/setup/storage">{{ _("setup.storage.link") }}</a></p>
     </div>
     <form method="post" action="/admin/backups">
@@ -75,5 +75,5 @@
   {% endif %}
 </div>
 
-<p class="mt-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("backup.restore_hint") }}</p>
+<p class="mt-4 max-w-3xl text-sm text-muted">{{ _("backup.restore_hint") }}</p>
 {% endblock %}

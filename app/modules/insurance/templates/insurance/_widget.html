@@ -10,7 +10,7 @@
     <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
       <span class="min-w-0 flex-1">
         <span class="block truncate text-sm font-medium">{{ r.a.full_name }}</span>
-        <span class="block truncate text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ r.policy.provider }} · {{ fmt_date(r.policy.valid_until) }}</span>
+        <span class="block truncate text-xs tabular-nums text-muted">{{ r.policy.provider }} · {{ fmt_date(r.policy.valid_until) }}</span>
       </span>
       <span class="badge {% if r.days < 0 %}badge-danger{% else %}badge-warning{% endif %} tabular-nums">{% if r.days >= 0 %}{{ ngettext("insurance.days_left", r.days) }}{% else %}{{ _("insurance.status.expired") }}{% endif %}</span>
     </a>
@@ -19,6 +19,6 @@
 </ul>
 {% if ctx.more %}<p class="mt-2 text-xs text-ink-500">{{ _("insurance.widget.more", count=ctx.more) }}</p>{% endif %}
 {% else %}
-<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("insurance.widget.none", days=ctx.days) }}</p>
+<p class="text-sm text-muted">{{ _("insurance.widget.none", days=ctx.days) }}</p>
 {% endif %}
 {% if ctx.missing %}<a href="/insurance?status=none" class="mt-3 inline-flex text-xs font-medium text-ink-500 hover:underline dark:text-ink-400">{{ _("insurance.widget.missing", count=ctx.missing) }}</a>{% endif %}

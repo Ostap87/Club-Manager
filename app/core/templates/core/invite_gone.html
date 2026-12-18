@@ -5,7 +5,7 @@
 {% block content %}
 <div class="card space-y-4 p-7 text-center" data-invite-gone="{{ state }}">
   <p>{{ _("invite.gone." ~ state) }}</p>
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("invite.gone.ask") }}</p>
+  <p class="text-sm text-muted">{{ _("invite.gone.ask") }}</p>
   <div><a class="btn btn-secondary" href="/login">{{ _("invite.gone.login") }}</a></div>
 </div>
 {% endblock %}

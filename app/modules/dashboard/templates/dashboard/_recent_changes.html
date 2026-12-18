@@ -8,8 +8,8 @@
   <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
     <span class="badge audit-{{ row.action }}">{{ _("audit.action." ~ row.action) if has_t("audit.action." ~ row.action) else row.action }}</span>
     <span class="font-medium">{{ _("entity." ~ row.entity_type) if has_t("entity." ~ row.entity_type) else row.entity_type }}</span>
-    <span class="text-ink-500 dark:text-ink-400">{{ row.actor_name or _("admin.audit.system") }}</span>
-    <span class="ml-auto text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(row.created_at) }}</span>
+    <span class="text-muted">{{ row.actor_name or _("admin.audit.system") }}</span>
+    <span class="ml-auto text-xs tabular-nums text-muted">{{ fmt_dt(row.created_at) }}</span>
   </li>
   {% endfor %}
 </ul>

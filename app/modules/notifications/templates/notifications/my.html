@@ -18,7 +18,7 @@
           {% if n.id in unread %}<span class="badge badge-info shrink-0">{{ _("notifications.my.new") }}</span>{% endif %}
         </p>
         {% if n.body %}<p class="mt-1 whitespace-pre-line break-words text-sm text-ink-600 dark:text-ink-300">{{ n.body }}</p>{% endif %}
-        <p class="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-ink-500 dark:text-ink-400">
+        <p class="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted">
           <span>{{ fmt_dt(n.created_at) }}</span>
           {% if n.link and n.link.startswith("/my") %}<a class="link" href="{{ n.link }}">{{ _("notifications.msg.open") }}</a>{% endif %}
         </p>
@@ -26,7 +26,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.my.empty") }}</p>
+    <p class="text-sm text-muted">{{ _("notifications.my.empty") }}</p>
     {% endif %}
   </section>
 
@@ -41,7 +41,7 @@
           {% set tg_off = not pref.telegram_chat_id %}
           <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if tg_off }}"><input type="checkbox" class="checkbox" name="channels" value="telegram"{% if "telegram" in v.channels %} checked{% endif %}{% if tg_off %} disabled{% endif %}>{{ icon("send", "size-4") }}{{ _("notifications.channel.telegram") }}</label>
           {% set mail_off = not address %}
-          <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if mail_off }}"><input type="checkbox" class="checkbox" name="channels" value="email"{% if "email" in v.channels %} checked{% endif %}{% if mail_off %} disabled{% endif %}>{{ icon("mail", "size-4") }}{{ _("notifications.channel.email") }}{% if address %} <span class="min-w-0 break-all text-ink-500 dark:text-ink-400">({{ address }})</span>{% endif %}</label>
+          <label class="flex items-center gap-2 text-sm{{ ' opacity-50' if mail_off }}"><input type="checkbox" class="checkbox" name="channels" value="email"{% if "email" in v.channels %} checked{% endif %}{% if mail_off %} disabled{% endif %}>{{ icon("mail", "size-4") }}{{ _("notifications.channel.email") }}{% if address %} <span class="min-w-0 break-all text-muted">({{ address }})</span>{% endif %}</label>
         </div>
         <p class="field-hint">{{ _("notifications.my.channels_hint") }}{% if quiet %} <span data-quiet>{{ _("notifications.my.quiet_hint", start=quiet[0], end=quiet[1]) }}</span>{% endif %} {{ _("notifications.my.cap_hint", n=daily_cap) }}</p>
         {% if not address %}<p class="field-hint">{{ _("notifications.my.no_address") }} <a class="link" href="/account/password">{{ _("notifications.my.set_address") }}</a></p>{% endif %}
@@ -69,9 +69,9 @@
         <button class="btn btn-ghost" type="submit">{{ icon("x", "size-4") }}{{ _("notifications.me.telegram_unlink") }}</button>
       </form>
       {% elif not telegram_configured %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.my.telegram_off") }}</p>
+      <p class="text-sm text-muted">{{ _("notifications.my.telegram_off") }}</p>
       {% else %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_not_linked") }}</p>
+      <p class="text-sm text-muted">{{ _("notifications.me.telegram_not_linked") }}</p>
       {% if pref.link_code %}
       <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}</p>
       <code class="block select-all rounded-xl bg-tint px-4 py-3 text-center font-mono text-lg tracking-wider">/start {{ pref.link_code }}</code>

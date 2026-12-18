@@ -54,7 +54,7 @@
   <li>
     <details class="group">
       <summary class="flex cursor-pointer list-none flex-wrap items-center gap-3 py-2.5">
-        <time class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ r.tournament.starts_on.isoformat() }}">{{ fmt_date(r.tournament.starts_on) }}</time>
+        <time class="w-24 shrink-0 text-xs tabular-nums text-muted" datetime="{{ r.tournament.starts_on.isoformat() }}">{{ fmt_date(r.tournament.starts_on) }}</time>
         <span class="min-w-0 flex-1 truncate text-sm font-medium">
           {% if ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.tournament.name }}</a>{% else %}{{ r.tournament.name }}{% endif %}
           {% if r.discipline %}<span class="text-ink-500"> · {{ r.discipline.name }}</span>{% endif %}
@@ -85,7 +85,7 @@
   {% endfor %}
 </ul>
 {% else %}
-<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("competitions.summary.no_upcoming") }}</p>
+<p class="text-sm text-muted">{{ _("competitions.summary.no_upcoming") }}</p>
 {% endif %}
 
 {% if ctx.decision != "deny" and not a.deleted_at and ctx.upcoming %}

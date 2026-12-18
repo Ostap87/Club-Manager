@@ -4,7 +4,7 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("admin.interface.hint") }}</p>
+<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.interface.hint") }}</p>
 
 <form method="get" action="/admin/interface" class="mb-4 flex flex-wrap items-end gap-3" data-ui-target>
   <div>
@@ -18,7 +18,7 @@
   </div>
   <noscript><button type="submit" class="btn btn-secondary">{{ _("common.show") }}</button></noscript>
   {% if target != "*" %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.interface.user_hint") }}</p>
+  <p class="text-sm text-muted">{{ _("admin.interface.user_hint") }}</p>
   {% endif %}
 </form>
 {% if target != "*" %}
@@ -41,7 +41,7 @@
       <li class="flex items-center justify-between gap-3 py-2{% if e.parent %} pl-5{% endif %}" data-ui-element="{{ e.key }}">
         <span class="min-w-0 flex-1 text-sm">
           <span{% if not e.visible %} class="text-ink-400 line-through dark:text-ink-500"{% endif %}>{{ _(e.label_key) }}</span>
-          <span class="ml-1 text-xs text-ink-500 dark:text-ink-400">{{ _("admin.interface.kind." ~ e.kind) }}</span>
+          <span class="ml-1 text-xs text-muted">{{ _("admin.interface.kind." ~ e.kind) }}</span>
         </span>
         <form method="post" action="/admin/interface" hx-post="/admin/interface" hx-trigger="change" class="inline-flex shrink-0 items-center gap-2">
           {{ csrf() }}

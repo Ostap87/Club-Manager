@@ -55,9 +55,9 @@
       <button class="btn btn-ghost" type="submit">{{ icon("x", "size-4") }}{{ _("notifications.me.telegram_unlink") }}</button>
     </form>
     {% elif not telegram_configured %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_off") }}</p>
+    <p class="text-sm text-muted">{{ _("notifications.me.telegram_off") }}</p>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("notifications.me.telegram_not_linked") }}</p>
+    <p class="text-sm text-muted">{{ _("notifications.me.telegram_not_linked") }}</p>
     {% if pref.link_code %}
     <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}</p>
     <code class="block select-all rounded-xl bg-tint px-4 py-3 text-center font-mono text-lg tracking-wider">/start {{ pref.link_code }}</code>

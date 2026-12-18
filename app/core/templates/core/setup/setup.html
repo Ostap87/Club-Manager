@@ -44,7 +44,7 @@
 
   <section class="space-y-4">
     <h2 class="text-base font-semibold">{{ _("setup.step.manager") }}</h2>
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("setup.manager.hint") }}</p>
+    <p class="text-sm text-muted">{{ _("setup.manager.hint") }}</p>
     {{ field("display_name", "setup.display_name", value=form.display_name, autocomplete="name") }}
     {{ field("username", "setup.username", value=form.username, hint="setup.username.hint", autocomplete="username", maxlength=64) }}
     {{ field("email", "setup.email", type="email", value=form.email, hint="setup.email.hint", autocomplete="email", maxlength=254) }}

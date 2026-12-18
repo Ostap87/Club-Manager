@@ -6,7 +6,7 @@
 {% block heading %}{{ _("telegram_hub.compose") }}{% endblock %}
 {% block content %}
 {% if not chats %}
-<section class="card max-w-2xl p-5"><p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.compose.no_chats") }}</p></section>
+<section class="card max-w-2xl p-5"><p class="text-sm text-muted" data-tg-empty>{{ _("telegram_hub.compose.no_chats") }}</p></section>
 {% else %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
   <section class="card p-0" aria-labelledby="compose-h">
@@ -86,7 +86,7 @@
 
   <aside class="card content-start p-5" aria-labelledby="tpl-h">
     <h2 id="tpl-h" class="card-title mb-2">{{ icon("document", "size-5") }}{{ _("telegram_hub.compose.templates") }}</h2>
-    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.compose.templates_intro") }}</p>
+    <p class="mb-4 text-sm text-muted">{{ _("telegram_hub.compose.templates_intro") }}</p>
     {% if errors.get("template") or errors.get("tournament_id") or errors.get("team_id") %}<p class="mb-3 text-sm text-rose-600 dark:text-rose-400" role="alert">{{ _(errors.get("template") or errors.get("tournament_id") or errors.get("team_id")) }}</p>{% endif %}
     {% for key in templates %}
     <details class="mb-2 rounded-xl border border-black/5 p-3 dark:border-white/10"{% if values.get('template') == key %} open{% endif %}>

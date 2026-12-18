@@ -2,19 +2,19 @@
 {% from "core/partials/_form.html" import csrf with context %}
 <div data-tg-profile>
   {% if ctx.tg_note %}
-  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _(ctx.tg_note) }}</p>
+  <p class="text-sm text-muted">{{ _(ctx.tg_note) }}</p>
   {% else %}
   <ul class="divide-y divide-tint">
     {% for row in ctx.tg_rows %}
     <li class="py-3" data-tg-person="{{ row.kind }}">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
-          <p class="text-sm font-medium">{{ _("telegram_hub.profile." ~ row.kind) }}{% if row.name %} <span class="font-normal text-ink-500 dark:text-ink-400">· {{ row.name }}</span>{% endif %}</p>
+          <p class="text-sm font-medium">{{ _("telegram_hub.profile." ~ row.kind) }}{% if row.name %} <span class="font-normal text-muted">· {{ row.name }}</span>{% endif %}</p>
           {% if row.conv %}
-          <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("telegram_hub.profile.linked") }}{% if row.conv.username %} · @{{ row.conv.username }}{% endif %}{% if row.conv.last_message_at %} · {{ fmt_dt(row.conv.last_message_at) }}{% endif %}</p>
+          <p class="text-xs text-muted">{{ _("telegram_hub.profile.linked") }}{% if row.conv.username %} · @{{ row.conv.username }}{% endif %}{% if row.conv.last_message_at %} · {{ fmt_dt(row.conv.last_message_at) }}{% endif %}</p>
           {% if row.conv.blocked %}<p class="text-xs text-rose-600 dark:text-rose-400">{{ _("telegram_hub.profile.blocked") }}</p>{% endif %}
           {% else %}
-          <p class="text-xs text-ink-500 dark:text-ink-400" data-tg-not-linked>{{ _("telegram_hub.profile.not_linked") }}</p>
+          <p class="text-xs text-muted" data-tg-not-linked>{{ _("telegram_hub.profile.not_linked") }}</p>
           {% endif %}
         </div>
         {% if row.conv %}

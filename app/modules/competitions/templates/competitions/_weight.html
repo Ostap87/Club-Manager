@@ -36,7 +36,7 @@
           <td class="pl-5"><a class="font-medium hover:text-link" href="/athletes/{{ c.athlete.id }}?tab=sport#weight">{{ c.athlete.full_name }}</a></td>
           <td>
             {% if c.registration.weight_class %}{{ c.registration.weight_class }}{% else %}<span class="text-fg-faint">—</span>{% endif %}
-            {% if c.limit %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ limit_text(c.limit) }}</span>{% endif %}
+            {% if c.limit %}<span class="block text-xs text-muted">{{ limit_text(c.limit) }}</span>{% endif %}
           </td>
           <td class="tabular-nums">
             {% if c.weight_kg is not none %}

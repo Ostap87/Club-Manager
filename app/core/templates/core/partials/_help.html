@@ -11,12 +11,12 @@
   </div>
   <div class="mt-4 grid gap-2">
     {% if tours %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("help.here") }}</p>
+    <p class="text-sm text-muted">{{ _("help.here") }}</p>
     {% for t in tours %}
     <button type="button" class="btn btn-secondary justify-start" data-tour-start="{{ t.key }}">{{ icon("sparkles", "size-4") }}{{ _(t.title_key) }}</button>
     {% endfor %}
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("help.none_here") }}</p>
+    <p class="text-sm text-muted">{{ _("help.none_here") }}</p>
     {% endif %}
     {% if path != "/" %}<a class="btn btn-ghost justify-start" href="/?tour=1">{{ icon("home", "size-4") }}{{ _("help.welcome") }}</a>{% endif %}
     {# The chapter about this page; the whole manual (the «Довідка» item of the user
@@ -43,7 +43,7 @@
 <div id="tour-backdrop" class="tour-backdrop" hidden data-no-print></div>
 <div id="tour-ring" class="tour-ring" hidden aria-hidden="true" data-no-print></div>
 <section id="tour-pop" class="tour-pop" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" tabindex="-1" data-no-print>
-  <p class="text-xs tabular-nums text-ink-500 dark:text-ink-400" id="tour-count" data-template="{{ _('tour.count') }}"></p>
+  <p class="text-xs tabular-nums text-muted" id="tour-count" data-template="{{ _('tour.count') }}"></p>
   <h2 id="tour-title" class="mt-1 text-base font-semibold"></h2>
   <p id="tour-text" class="mt-1 text-sm"></p>
   <div class="mt-4 flex flex-wrap items-center gap-2">

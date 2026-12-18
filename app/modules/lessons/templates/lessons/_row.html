@@ -5,7 +5,7 @@
   <span class="mt-0.5 text-ink-400">{{ icon("video", "size-5") }}</span>
   <div class="min-w-0 flex-1">
     <a class="font-medium text-accent-700 hover:underline dark:text-accent-300" href="{{ l.url }}" target="_blank" rel="noopener noreferrer" data-lesson-link>{{ l.title }}<span class="ml-1 inline-block align-middle">{{ icon("external", "size-3.5") }}</span></a>
-    <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500 dark:text-ink-400">
+    <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
       <span class="badge badge-muted">{{ _("lessons.provider." ~ l.provider) }}</span>
       {% if l.level %}<span>{{ _("lessons.level." ~ l.level) }}</span>{% endif %}
       {% if l.duration_min %}<span class="tabular-nums">{{ _("lessons.minutes", n=l.duration_min) }}</span>{% endif %}

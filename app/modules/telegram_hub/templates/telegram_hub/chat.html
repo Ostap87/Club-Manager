@@ -26,14 +26,14 @@
   {% if requests or chat.allow_requests %}
   <section class="card p-5" aria-labelledby="req-h" data-requests>
     <h2 id="req-h" class="card-title mb-1">{{ icon("inbox", "size-5") }}{{ _("telegram_hub.requests.title") }}</h2>
-    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.requests.intro") }}</p>
+    <p class="mb-4 text-sm text-muted">{{ _("telegram_hub.requests.intro") }}</p>
     {% if requests %}
     <ul class="divide-y divide-tint">
       {% for r in requests %}
       <li class="py-3" data-request="{{ r.id }}" data-status="{{ r.status }}">
         <div class="flex flex-wrap items-center gap-2">
           <span class="badge {{ {'open': 'badge-warning', 'answered': 'badge-success'}.get(r.status, 'badge-muted') }}">{{ _("telegram_hub.requests.status." ~ r.status) }}</span>
-          <span class="text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(r.created_at) }} · {{ r.sender_name }}</span>
+          <span class="text-xs text-muted">{{ fmt_dt(r.created_at) }} · {{ r.sender_name }}</span>
         </div>
         <p class="mt-1 whitespace-pre-wrap break-words text-sm">{{ r.text }}</p>
         <div class="mt-2 flex flex-wrap gap-2">
@@ -60,7 +60,7 @@
       <li class="py-3" data-post="{{ p.id }}">
         <a class="flex flex-wrap items-center gap-2" href="/telegram/posts/{{ p.id }}">
           {{ post_status(p) }}
-          <span class="text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }} · {{ authors.get(p.author_user_id, "") }}</span>
+          <span class="text-xs text-muted">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }} · {{ authors.get(p.author_user_id, "") }}</span>
         </a>
         <p class="mt-1 line-clamp-2 text-sm">{{ plain(p.text) or (_("telegram_hub.media." ~ p.media_kind) if p.media_kind else "") }}</p>
       </li>
@@ -74,7 +74,7 @@
     {% if group_messages %}
     <h3 class="mt-6 mb-2 font-semibold">{{ _("telegram_hub.chat.messages") }}</h3>
     <ul class="grid gap-2 text-sm" data-group-messages>
-      {% for m in group_messages %}<li><span class="text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(m.created_at) }} · {{ m.sender_name }}</span><p class="whitespace-pre-wrap break-words">{{ m.text }}</p></li>{% endfor %}
+      {% for m in group_messages %}<li><span class="text-xs text-muted">{{ fmt_dt(m.created_at) }} · {{ m.sender_name }}</span><p class="whitespace-pre-wrap break-words">{{ m.text }}</p></li>{% endfor %}
     </ul>
     {% endif %}
   </section>
@@ -84,13 +84,13 @@
     <section class="card p-5" aria-labelledby="info-h">
       <h2 id="info-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("telegram_hub.chat.info") }}</h2>
       <dl class="grid gap-2 text-sm">
-        <div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.bot_status") }}</dt><dd>{{ _("telegram_hub.bot_status." ~ chat.bot_status) if chat.bot_status else "—" }}</dd></div>
-        <div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.can_post") }}</dt><dd>{% if chat.checked_at %}{{ _("common.yes") if chat.can_post else _("common.no") }} · {{ fmt_dt(chat.checked_at) }}{% else %}{{ _("telegram_hub.chat.not_checked") }}{% endif %}</dd></div>
-        {% if chat.last_error %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.error") }}</dt><dd class="text-rose-600 dark:text-rose-400">{{ error_text(chat.last_error) }}</dd></div>{% endif %}
+        <div><dt class="text-muted">{{ _("telegram_hub.chat.bot_status") }}</dt><dd>{{ _("telegram_hub.bot_status." ~ chat.bot_status) if chat.bot_status else "—" }}</dd></div>
+        <div><dt class="text-muted">{{ _("telegram_hub.chat.can_post") }}</dt><dd>{% if chat.checked_at %}{{ _("common.yes") if chat.can_post else _("common.no") }} · {{ fmt_dt(chat.checked_at) }}{% else %}{{ _("telegram_hub.chat.not_checked") }}{% endif %}</dd></div>
+        {% if chat.last_error %}<div><dt class="text-muted">{{ _("telegram_hub.chat.error") }}</dt><dd class="text-rose-600 dark:text-rose-400">{{ error_text(chat.last_error) }}</dd></div>{% endif %}
         {% if chat.kind != "channel" and (chat.schedule_mode != "off" or chat.allow_requests) %}
-        <div data-bot-commands><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.commands") }}</dt><dd>{% if chat.schedule_mode != "off" %}<code>{{ "/events" }}</code> — {{ _("telegram_hub.chat.commands.events") }}<br>{% endif %}{% if chat.allow_requests %}<code>{{ "/ask" }}</code> — {{ _("telegram_hub.chat.commands.ask") }}{% endif %}</dd></div>
+        <div data-bot-commands><dt class="text-muted">{{ _("telegram_hub.chat.commands") }}</dt><dd>{% if chat.schedule_mode != "off" %}<code>{{ "/events" }}</code> — {{ _("telegram_hub.chat.commands.events") }}<br>{% endif %}{% if chat.allow_requests %}<code>{{ "/ask" }}</code> — {{ _("telegram_hub.chat.commands.ask") }}{% endif %}</dd></div>
         {% endif %}
-        {% if chat.invite_link %}<div><dt class="text-ink-500 dark:text-ink-400">{{ _("telegram_hub.chat.invite_link") }}</dt><dd class="break-all" data-invite-link>{{ chat.invite_link }}</dd></div>{% endif %}
+        {% if chat.invite_link %}<div><dt class="text-muted">{{ _("telegram_hub.chat.invite_link") }}</dt><dd class="break-all" data-invite-link>{{ chat.invite_link }}</dd></div>{% endif %}
       </dl>
     </section>
     {% if hub_admin %}

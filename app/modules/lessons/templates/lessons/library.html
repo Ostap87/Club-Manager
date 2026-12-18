@@ -51,8 +51,8 @@
   {% if can_write %}
   <aside class="card p-5" aria-labelledby="sections-h" data-guide="lessons-sections" data-lesson-sections>
     <h2 id="sections-h" class="card-title mb-3">{{ icon("folder", "size-5") }}{{ _("lessons.sections") }}</h2>
-    <p class="mb-3 text-sm text-ink-500 dark:text-ink-400">{{ _("lessons.sections_hint") }}</p>
-    {% if sections|length > own_sections|length %}<p class="mb-3 text-xs text-ink-500 dark:text-ink-400" data-sections-shared>{{ _("lessons.sections_shared") }}</p>{% endif %}
+    <p class="mb-3 text-sm text-muted">{{ _("lessons.sections_hint") }}</p>
+    {% if sections|length > own_sections|length %}<p class="mb-3 text-xs text-muted" data-sections-shared>{{ _("lessons.sections_shared") }}</p>{% endif %}
     {% if sections %}
     <ul class="mb-4 grid gap-2">
       {% for s in sections %}

@@ -46,7 +46,7 @@
   {% if search_scopes|length > 1 %}
   <fieldset class="mt-3 min-w-0" role="radiogroup" aria-labelledby="quick-search-scope-h">
     <div class="mb-1.5 flex items-center gap-1">
-      <span id="quick-search-scope-h" class="text-xs font-medium text-ink-500 dark:text-ink-400">{{ _("search.scope") }}</span>
+      <span id="quick-search-scope-h" class="text-xs font-medium text-muted">{{ _("search.scope") }}</span>
       {{ hint("search.hints.scope", about=_("search.scope")) }}
     </div>
     <div class="quick-search-scopes">
@@ -63,7 +63,7 @@
   <input type="hidden" name="scope" value="{{ qs_first.key }}">
   {% endif %}
   <div id="quick-search-results" class="quick-search-results">
-    {% if qs_first.hint(perms) %}<p class="px-2 py-3 text-sm text-ink-500 dark:text-ink-400" data-quick-hint>{{ _(qs_first.hint(perms)) }}</p>{% endif %}
+    {% if qs_first.hint(perms) %}<p class="px-2 py-3 text-sm text-muted" data-quick-hint>{{ _(qs_first.hint(perms)) }}</p>{% endif %}
     <ul id="quick-search-list" role="listbox" aria-label="{{ _('search.results') }}"></ul>
   </div>
   <p id="quick-search-status" class="sr-only" role="status"></p>

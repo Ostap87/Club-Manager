@@ -35,7 +35,7 @@
   {{ input("password", _("auth.login.password"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024, rules=True) }}
   {{ input("password2", _("invite.password2"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024) }}
   <button type="submit" class="btn btn-primary w-full">{{ _("invite.submit") }}</button>
-  <p class="text-center text-xs text-ink-500 dark:text-ink-400">{{ _("invite.after") }}</p>
+  <p class="text-center text-xs text-muted">{{ _("invite.after") }}</p>
 </form>
 {% endif %}
 {% endblock %}

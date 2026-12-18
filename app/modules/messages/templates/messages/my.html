@@ -21,7 +21,7 @@
       {% for m in thread %}{{ bubble(m, not m.from_staff) }}{% endfor %}
     </ul>
     {% else %}
-    <p class="mb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("messages.my.thread_empty") }}</p>
+    <p class="mb-5 text-sm text-muted">{{ _("messages.my.thread_empty") }}</p>
     {% endif %}
     {{ composer("/my/messages?a=" ~ athlete.id, draft, errors, body_max, _("messages.my.write_hint")) }}
   </section>
@@ -33,13 +33,13 @@
       {% for n in news %}
       <li>
         <p class="font-medium">{{ n.title }}</p>
-        <p class="text-xs text-ink-500 dark:text-ink-400">{{ n.author_name }} · <span class="tabular-nums">{{ fmt_dt(n.created_at) }}</span></p>
+        <p class="text-xs text-muted">{{ n.author_name }} · <span class="tabular-nums">{{ fmt_dt(n.created_at) }}</span></p>
         <p class="mt-1 whitespace-pre-line break-words text-sm">{{ n.body }}</p>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("messages.my.news_empty") }}</p>
+    <p class="text-sm text-muted">{{ _("messages.my.news_empty") }}</p>
     {% endif %}
   </section>
 </div>

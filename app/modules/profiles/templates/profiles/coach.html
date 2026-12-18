@@ -6,9 +6,9 @@
   <div class="min-w-0 space-y-1.5">
     <p class="flex flex-wrap items-center gap-2 font-medium"><span class="chip chip-{{ a.member_club.color }}">{{ icon("shield", "size-3.5") }}{{ a.member_club.label }}</span>{{ discipline_chips(a.disciplines) }}</p>
     {% if a.groups %}<p class="text-sm text-ink-600 dark:text-ink-300">{{ a.groups|join(", ") }}</p>{% endif %}
-    {% if a.note %}<p class="text-xs text-ink-500 dark:text-ink-400">{{ a.note }}</p>{% endif %}
+    {% if a.note %}<p class="text-xs text-muted">{{ a.note }}</p>{% endif %}
   </div>
-  <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_date(a.since) }} – {{ fmt_date(a.until) if a.until else _("profiles.now") }}</span>
+  <span class="text-sm tabular-nums text-muted">{{ fmt_date(a.since) }} – {{ fmt_date(a.until) if a.until else _("profiles.now") }}</span>
 </li>
 {%- endmacro %}
 {% block title %}{{ card.user.display_name }}{% endblock %}
@@ -65,7 +65,7 @@
           <p class="stat-label">{{ m.label }}</p>
           {% if m.id in counts %}
           <p class="stat-value tabular-nums">{{ counts[m.id] }}</p>
-          <p class="text-xs text-ink-500 dark:text-ink-400">{{ ngettext("profiles.coach.athletes", counts[m.id]) }}</p>
+          <p class="text-xs text-muted">{{ ngettext("profiles.coach.athletes", counts[m.id]) }}</p>
           {% else %}
           <p class="stat-value text-ink-400">—</p>
           {% endif %}

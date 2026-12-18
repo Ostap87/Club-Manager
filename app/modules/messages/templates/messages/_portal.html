@@ -3,7 +3,7 @@
   {% for n in card.news %}
   <li>
     <p class="font-medium">{{ n.title }}</p>
-    <p class="text-xs text-ink-500 dark:text-ink-400"><span class="tabular-nums">{{ fmt_date(n.created_at) }}</span> · {{ n.author_name }}</p>
+    <p class="text-xs text-muted"><span class="tabular-nums">{{ fmt_date(n.created_at) }}</span> · {{ n.author_name }}</p>
     <p class="mt-1 line-clamp-3 whitespace-pre-line break-words">{{ n.body }}</p>
   </li>
   {% endfor %}

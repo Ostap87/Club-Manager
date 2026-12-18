@@ -22,10 +22,6 @@ _RAW = re.compile(rf"(?:[\w-]+:)*(?:text|bg|border|decoration)-(?:{_PALETTE})-\d
 # Pages owned by other streams that still use raw ink shades; styles.css keeps their text
 # white with one rule outside the layers until they move to text-fg-faint.
 LEFT = {
-    "app/modules/athletes/templates/athletes/csv.html",
-    "app/modules/athletes/templates/athletes/import.html",
-    "app/modules/athletes/templates/athletes/list.html",
-    "app/modules/athletes/templates/athletes/sharing.html",
     "app/modules/mail/templates/mail/access.html",
 }
 # Modules on unmerged branches of another stream: their header blocks keep the raw shades of

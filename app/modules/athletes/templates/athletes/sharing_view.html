@@ -18,7 +18,7 @@
 {% endblock %}
 {% block content %}
 {% if share.note %}<p class="mb-4 max-w-3xl text-sm text-ink-600 dark:text-ink-300">{{ share.note }}</p>{% endif %}
-<p class="mb-3 flex items-center gap-2 text-sm text-ink-500 dark:text-ink-400">{{ icon("shield", "size-4") }}{{ _("athletes.sharing.readonly_hint") }}</p>
+<p class="mb-3 flex items-center gap-2 text-sm text-muted">{{ icon("shield", "size-4") }}{{ _("athletes.sharing.readonly_hint") }}</p>
 {% if not rows %}
 <div class="card empty-state">{{ icon("users") }}<p>{{ _("athletes.sharing.no_rows") }}</p></div>
 {% else %}

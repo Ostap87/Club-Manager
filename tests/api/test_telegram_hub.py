@@ -552,7 +552,7 @@ def test_parent_phone_links_the_guardian_and_unlinks_when_it_goes(
     assert (conv.entity_type, conv.entity_id, conv.link_source) == ("guardian", a, "phone")
     # The athlete's Telegram block names the person whose number linked the chat.
     page = admin_client.get(f"/athletes/{a}").text
-    assert 'dark:text-ink-400">· Петро Мельник</span>' in page
+    assert 'text-muted">· Петро Мельник</span>' in page
 
     # The second entry is removed: its chat loses the link, the mother's stays.
     other = share(2, 72, "380501110001")

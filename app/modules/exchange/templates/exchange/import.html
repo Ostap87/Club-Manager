@@ -19,7 +19,7 @@
   <h2 id="x-done" class="card-title mb-3">{{ icon("check", "size-5") }}{{ _("exchange.import.done") }}</h2>
   <dl class="grid gap-2 sm:grid-cols-5">
     {% for k in ("created", "updated", "proposed", "skipped", "errors") %}
-    <div class="rounded-xl bg-tint/60 p-3"><dt class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.count." ~ k) }}</dt><dd class="text-xl font-semibold tabular-nums" data-count="{{ k }}">{{ result[k] }}</dd></div>
+    <div class="rounded-xl bg-tint/60 p-3"><dt class="text-xs text-fg-on-tint">{{ _("exchange.count." ~ k) }}</dt><dd class="text-xl font-semibold tabular-nums" data-count="{{ k }}">{{ result[k] }}</dd></div>
     {% endfor %}
   </dl>
   <a class="btn btn-secondary mt-4" href="/exchange/import?new=1">{{ icon("upload", "size-4") }}{{ _("exchange.import.again") }}</a>
@@ -33,9 +33,9 @@
   <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="x-src">
     <h2 id="x-src" class="card-title sm:col-span-2">{{ icon("package", "size-5") }}{{ preview.upload.file_name }}</h2>
     <dl class="grid gap-1 text-sm sm:col-span-2 sm:grid-cols-4">
-      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.source") }}</dt><dd>{{ m.source_installation.name }}</dd></div>
-      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.exporter") }}</dt><dd>{{ m.exporter or "—" }}</dd></div>
-      <div><dt class="text-ink-500 dark:text-ink-400">{{ _("exchange.import.created") }}</dt><dd class="tabular-nums">{{ page.fmt_iso(m.created_at) }}</dd></div>
+      <div><dt class="text-muted">{{ _("exchange.import.source") }}</dt><dd>{{ m.source_installation.name }}</dd></div>
+      <div><dt class="text-muted">{{ _("exchange.import.exporter") }}</dt><dd>{{ m.exporter or "—" }}</dd></div>
+      <div><dt class="text-muted">{{ _("exchange.import.created") }}</dt><dd class="tabular-nums">{{ page.fmt_iso(m.created_at) }}</dd></div>
       <div><dd><span class="badge {{ 'badge-success' if preview.upload.encrypted else 'badge-muted' }}">{{ icon("lock" if preview.upload.encrypted else "unlock", "size-3.5") }}{{ _("exchange.import.encrypted") if preview.upload.encrypted else _("exchange.import.not_encrypted") }}</span></dd></div>
     </dl>
     {% if preview.skipped_handlers %}
@@ -69,14 +69,14 @@
           <button type="button" class="flex min-w-0 items-center gap-2 text-left" @click="open = !open" :aria-expanded="open">
             {{ icon("chevron-right", "size-4") }}
             <span class="font-medium">{{ r.name }}</span>
-            <span class="text-sm tabular-nums text-ink-500 dark:text-ink-400">{{ r.birth_date }}</span>
+            <span class="text-sm tabular-nums text-muted">{{ r.birth_date }}</span>
           </button>
           {% if r.done %}
           <span class="badge badge-success" data-done="{{ r.done }}">{{ icon("check", "size-3.5") }}{{ _("exchange.count." ~ r.done) }}</span>
-          <span class="ml-auto text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.import.row_done") }}</span>
+          <span class="ml-auto text-sm text-muted">{{ _("exchange.import.row_done") }}</span>
           {% else %}
           <span class="badge {{ {'new': 'badge-success', 'duplicate': 'badge-warning', 'error': 'badge-danger'}[r.status] }}" data-status="{{ r.status }}">{{ _("exchange.import.status." ~ r.status) }}</span>
-          {% if r.matched_by %}<span class="text-xs text-ink-500 dark:text-ink-400">{{ _("exchange.import.matched." ~ r.matched_by) }}: {{ r.match_name }}</span>{% endif %}
+          {% if r.matched_by %}<span class="text-xs text-muted">{{ _("exchange.import.matched." ~ r.matched_by) }}: {{ r.match_name }}</span>{% endif %}
           {% if r.error %}<span class="text-xs text-danger-fg">{{ _(r.error) }}</span>{% endif %}
           <label class="ml-auto flex items-center gap-2 text-sm">
             <span class="sr-only">{{ _("exchange.import.action") }}</span>
@@ -114,7 +114,7 @@
           <div>
             <p class="text-xs font-semibold tracking-wide text-ink-500 uppercase dark:text-ink-400">{{ _("exchange.import.reference") }}</p>
             <dl class="mt-1 grid gap-1 text-sm sm:grid-cols-2">
-              {% for label, value in r.reference %}<div><dt class="inline text-ink-500 dark:text-ink-400">{{ label }}:</dt> <dd class="inline">{{ value }}</dd></div>{% endfor %}
+              {% for label, value in r.reference %}<div><dt class="inline text-muted">{{ label }}:</dt> <dd class="inline">{{ value }}</dd></div>{% endfor %}
             </dl>
           </div>
           {% endif %}

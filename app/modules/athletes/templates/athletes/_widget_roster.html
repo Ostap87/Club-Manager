@@ -22,6 +22,6 @@
   <div class="flex h-2 overflow-hidden rounded-full bg-tint" role="img" aria-label="{{ _('athletes.widget.minor_share', pct=ctx.minor_pct) }}">
     <div class="bg-brand h-full" style="width: {{ ctx.minor_pct }}%"></div>
   </div>
-  <p class="mt-1.5 text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.widget.minor_share", pct=ctx.minor_pct) }} · {{ _("athletes.widget.total", count=ctx.total) }}</p>
+  <p class="mt-1.5 text-xs text-muted">{{ _("athletes.widget.minor_share", pct=ctx.minor_pct) }} · {{ _("athletes.widget.total", count=ctx.total) }}</p>
 </div>
 {% endif %}

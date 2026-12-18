@@ -12,11 +12,11 @@
   <li class="card flex flex-wrap items-start justify-between gap-3 p-4" data-my-order="{{ o.id }}">
     <div class="min-w-0">
       <p class="font-semibold">{{ o.item_name }}</p>
-      <p class="mt-0.5 text-sm text-ink-500 dark:text-ink-400">
+      <p class="mt-0.5 text-sm text-muted">
         {% if mine|length > 1 %}{{ names.get(o.athlete_id, "") }} · {% endif %}{% if o.size %}{{ _("shop.field.size") }} {{ o.size }} · {% endif %}{{ _("shop.orders.qty", n=o.quantity) }}{% if o.total is not none %} · {{ money(o.total, o.currency) }}{% endif %}
       </p>
       {% if o.note %}<p class="mt-1 text-sm">{{ o.note }}</p>{% endif %}
-      <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ fmt_dt(o.created_at) }}</p>
+      <p class="mt-1 text-xs text-muted">{{ fmt_dt(o.created_at) }}</p>
     </div>
     <div class="flex items-center gap-2">
       <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>

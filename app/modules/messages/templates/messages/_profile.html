@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 <div class="flex flex-wrap items-center gap-3" data-message-section>
   <p class="min-w-0 flex-1 text-sm">
-    {% if ctx.last %}<span class="block truncate">{{ ctx.last.author_name }}: {{ ctx.last.body }}</span><span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(ctx.last.created_at) }}</span>{% else %}{{ _("messages.section.none") }}{% endif %}
+    {% if ctx.last %}<span class="block truncate">{{ ctx.last.author_name }}: {{ ctx.last.body }}</span><span class="block text-xs tabular-nums text-muted">{{ fmt_dt(ctx.last.created_at) }}</span>{% else %}{{ _("messages.section.none") }}{% endif %}
   </p>
   <a class="btn btn-secondary btn-sm" href="/messages/{{ ctx.athlete.id }}">{{ icon("message", "size-4") }}{{ _("messages.section.open") }}</a>
 </div>

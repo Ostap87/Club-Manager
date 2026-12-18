@@ -8,9 +8,9 @@
 {# On a phone the date, the customer and the sum fold into the item cell; the copy has no test hook. #}
 {% macro who_cell(r, hook=True) %}{% set o = r.order %}
           {% if r.athlete %}{% if can_open_athlete %}<a class="hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>{% else %}{{ r.athlete.full_name }}{% endif %}{% endif %}
-          {% if o.customer %}<span class="{% if r.athlete %}block text-xs text-ink-500 dark:text-ink-400{% endif %}">{{ o.customer }}</span>{% endif %}
+          {% if o.customer %}<span class="{% if r.athlete %}block text-xs text-muted{% endif %}">{{ o.customer }}</span>{% endif %}
           {% if not r.athlete and not o.customer %}<span class="text-ink-400">—</span>{% endif %}
-          {% if r.from_cabinet %}<span class="block text-xs text-ink-500 dark:text-ink-400"{% if hook %} data-from-cabinet{% endif %}>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{% endif %}
+          {% if r.from_cabinet %}<span class="block text-xs text-muted"{% if hook %} data-from-cabinet{% endif %}>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{% endif %}
 {% endmacro %}
 {% macro sum_cell(o) %}{% if o.total is not none %}{{ money(o.total, o.currency) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{% endmacro %}
 {% include "shop/_tabs.html" %}
@@ -40,11 +40,11 @@
         <td class="hidden whitespace-nowrap tabular-nums text-ink-500 sm:table-cell dark:text-ink-400">{{ fmt_dt(o.created_at) }}</td>
         <td>
           {% if r.item_open %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}">{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}
-          <span class="block text-xs text-ink-500 dark:text-ink-400">{{ [o.size, _("shop.orders.qty", n=o.quantity) if o.quantity > 1 else none]|select|join(" · ") }}</span>
+          <span class="block text-xs text-muted">{{ [o.size, _("shop.orders.qty", n=o.quantity) if o.quantity > 1 else none]|select|join(" · ") }}</span>
           {% if o.note %}<span class="block text-xs">{{ o.note }}</span>{% endif %}
           <div class="mt-1.5 text-sm sm:hidden" data-phone-fold>
             {{ who_cell(r, False) }}
-            <span class="block text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ fmt_dt(o.created_at) }} · {{ sum_cell(o) }}</span>
+            <span class="block text-xs tabular-nums text-muted">{{ fmt_dt(o.created_at) }} · {{ sum_cell(o) }}</span>
           </div>
         </td>
         <td class="hidden sm:table-cell">{{ who_cell(r) }}</td>
@@ -72,7 +72,7 @@
   </table>
   </div>
 </div>
-{% if more > 0 %}<p class="mt-3 text-sm text-ink-500 dark:text-ink-400" data-orders-more>{{ _("shop.orders.more", shown=rows|length, total=counts[status]) }}</p>{% endif %}
+{% if more > 0 %}<p class="mt-3 text-sm text-muted" data-orders-more>{{ _("shop.orders.more", shown=rows|length, total=counts[status]) }}</p>{% endif %}
 {% else %}
 <div class="card empty-state">
   {{ icon("clipboard") }}

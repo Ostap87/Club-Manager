@@ -22,7 +22,7 @@
   <div class="flex flex-wrap items-center gap-3">
     <span class="badge {% if acc.status == 'connected' %}badge-success{% else %}badge-danger{% endif %}">{{ _("cloud.state." ~ acc.status) }}</span>
     {% if acc.account_email %}<span class="text-sm font-medium">{{ acc.account_email }}</span>{% endif %}
-    {% if acc.last_sync_at %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.last_sync", when=fmt_dt(acc.last_sync_at)) }}</span>{% endif %}
+    {% if acc.last_sync_at %}<span class="text-sm text-muted">{{ _("cloud.last_sync", when=fmt_dt(acc.last_sync_at)) }}</span>{% endif %}
   </div>
   {% if acc.status == "reauth" %}<p class="mt-2 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.reauth_unreadable") if acc.last_error == "token_unreadable" else _("cloud.reauth") }}</p>{% endif %}
   {% if acc.last_error and acc.status == "connected" %}<p class="mt-2 text-sm text-amber-700 dark:text-amber-300">{{ _("cloud.error_code." ~ acc.last_error) if has_t("cloud.error_code." ~ acc.last_error) else _("cloud.error_code.other", code=acc.last_error) }}</p>{% endif %}
@@ -81,7 +81,7 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.areas.empty") }}</td></tr>
+    <tr><td colspan="7" class="text-sm text-muted">{{ _("cloud.areas.empty") }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -96,7 +96,7 @@
           <select class="input" id="bk-mode" name="backups_mode">{% for m in ("off", "latest", "all") %}<option value="{{ m }}"{% if row.backups_mode == m %} selected{% endif %}>{{ _("cloud.backups.opt." ~ m) }}</option>{% endfor %}</select></div>
         <div><label class="label" for="bk-keep">{{ _("cloud.backups.keep") }}</label>
           <input class="input w-28" id="bk-keep" name="backups_keep" type="number" min="1" max="365" value="{{ row.backups_keep }}"></div>
-        <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.backups.counts", uploaded=backup_counts.get("uploaded", 0), queued=backup_counts.get("queued", 0), errors=backup_counts.get("error", 0)) }}</p>
+        <p class="text-sm text-muted">{{ _("cloud.backups.counts", uploaded=backup_counts.get("uploaded", 0), queued=backup_counts.get("queued", 0), errors=backup_counts.get("error", 0)) }}</p>
       </div>
       <p class="field-hint mt-2">{{ _("cloud.backups.hint") }}</p>
     </fieldset>
@@ -130,7 +130,7 @@
   {% endfor %}
   </tbody></table></div>
   {% else %}
-  <p class="px-5 pt-2 pb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("cloud.errors.none") }}</p>
+  <p class="px-5 pt-2 pb-5 text-sm text-muted">{{ _("cloud.errors.none") }}</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -5,7 +5,7 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.admin.hint") }}</p>
+<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("profiles.admin.hint") }}</p>
 
 {% for a in rows %}
 <form id="close-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/close" class="hidden" data-confirm="{{ _('profiles.admin.close_confirm', name=user_names.get(a.user_id, '')) }}">{{ csrf() }}</form>
@@ -32,7 +32,7 @@
           <td>
             <p class="font-medium">{{ user_names.get(a.user_id, "—") }}</p>
             <div class="mt-1 flex flex-wrap gap-1">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</div>
-            {% if a.groups %}<p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ a.groups|join(", ") }}</p>{% endif %}
+            {% if a.groups %}<p class="mt-1 text-xs text-muted">{{ a.groups|join(", ") }}</p>{% endif %}
           </td>
           <td><span class="chip chip-{{ a.member_club.color }}">{{ a.member_club.label }}</span></td>
           <td class="whitespace-nowrap tabular-nums text-sm">

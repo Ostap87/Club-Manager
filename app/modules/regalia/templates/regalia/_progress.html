@@ -4,21 +4,21 @@
 <div class="grid gap-5 lg:grid-cols-2" data-progress-ranks>
   {% for ladder in ctx.ladders %}
   <div class="min-w-0">
-    <h4 class="mb-2 text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{% if ladder.scale in ctx.known_scales %}{{ _("sport.scale." ~ ladder.scale) }}{% else %}{{ ladder.scale }}{% endif %}</h4>
+    <h4 class="mb-2 text-xs font-medium uppercase tracking-wide text-muted">{% if ladder.scale in ctx.known_scales %}{{ _("sport.scale." ~ ladder.scale) }}{% else %}{{ ladder.scale }}{% endif %}</h4>
     <ol class="relative space-y-3 border-l border-line-soft pl-5">
       {% for s in ladder.steps %}
       <li class="relative">
         <span class="absolute -left-[1.6rem] top-1 size-2.5 rounded-full bg-accent-500 ring-4 ring-white dark:ring-surface-900"></span>
         <div class="flex flex-wrap items-center gap-2">
-          <time class="text-xs tabular-nums text-ink-500 dark:text-ink-400" datetime="{{ s.award.awarded_on.isoformat() }}">{{ fmt_date(s.award.awarded_on) }}</time>
+          <time class="text-xs tabular-nums text-muted" datetime="{{ s.award.awarded_on.isoformat() }}">{{ fmt_date(s.award.awarded_on) }}</time>
           {% if s.months is not none %}<span class="pill tabular-nums" title="{{ _('regalia.progress.since_previous_hint') }}">{{ ngettext("regalia.progress.months", s.months) }}</span>{% endif %}
         </div>
         <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           {% if s.belt %}{{ belt(s.award.rank.color, s.award.stripes) }}{% endif %}
-          <span class="text-sm font-medium">{{ s.award.rank.name }}{% if s.belt and s.award.stripes %} <span class="font-normal text-ink-500 dark:text-ink-400">· {{ ngettext("regalia.stripes_n", s.award.stripes) }}</span>{% endif %}</span>
+          <span class="text-sm font-medium">{{ s.award.rank.name }}{% if s.belt and s.award.stripes %} <span class="font-normal text-muted">· {{ ngettext("regalia.stripes_n", s.award.stripes) }}</span>{% endif %}</span>
         </div>
         {% if s.award.discipline or s.award.awarded_by %}
-        <p class="mt-0.5 text-xs text-ink-500 dark:text-ink-400">{{ [s.award.discipline.name if s.award.discipline else "", s.award.awarded_by or ""]|select|join(" · ") }}</p>
+        <p class="mt-0.5 text-xs text-muted">{{ [s.award.discipline.name if s.award.discipline else "", s.award.awarded_by or ""]|select|join(" · ") }}</p>
         {% endif %}
       </li>
       {% endfor %}
@@ -27,13 +27,13 @@
   {% endfor %}
   {% if ctx.titles %}
   <div class="min-w-0">
-    <h4 class="mb-2 text-xs font-medium uppercase tracking-wide text-ink-500 dark:text-ink-400">{{ _("regalia.titles") }}</h4>
+    <h4 class="mb-2 text-xs font-medium uppercase tracking-wide text-muted">{{ _("regalia.titles") }}</h4>
     <ul class="divide-y divide-tint">
       {% for t in ctx.titles %}
       <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-        <span class="w-24 shrink-0 text-xs tabular-nums text-ink-500 dark:text-ink-400">{% if t.awarded_on %}{{ fmt_date(t.awarded_on) }}{% else %}—{% endif %}</span>
+        <span class="w-24 shrink-0 text-xs tabular-nums text-muted">{% if t.awarded_on %}{{ fmt_date(t.awarded_on) }}{% else %}—{% endif %}</span>
         <span class="text-amber-500">{{ icon("trophy", "size-4") }}</span>
-        <span class="min-w-0 flex-1 text-sm font-medium">{{ t.name }}{% if t.issuer %} <span class="font-normal text-ink-500 dark:text-ink-400">· {{ t.issuer }}</span>{% endif %}</span>
+        <span class="min-w-0 flex-1 text-sm font-medium">{{ t.name }}{% if t.issuer %} <span class="font-normal text-muted">· {{ t.issuer }}</span>{% endif %}</span>
         <span class="badge badge-muted">{{ _("regalia.kind." ~ t.kind) }}</span>
       </li>
       {% endfor %}
