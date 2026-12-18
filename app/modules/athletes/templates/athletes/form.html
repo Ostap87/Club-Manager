@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error, field_label, input, error_summary with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, input, invalid_attrs, error_summary with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
 {{ input(name, label, v.get(name), type=type, errors=errors, required=required, autocomplete=autocomplete, hint=hint, maxlength=maxlength, attrs=attrs) }}
@@ -113,7 +113,7 @@
         </div>
         <div>
           <label class="label" for="f-sex">{{ _("athletes.field.sex") }}</label>
-          <select class="input" id="f-sex" name="sex">
+          <select class="input{% if errors.get('sex') %} input-invalid{% endif %}" id="f-sex" name="sex"{{ invalid_attrs(errors, "sex") }}>
             <option value="">—</option>
             {% for s in sexes %}<option value="{{ s }}"{% if v.get("sex") == s %} selected{% endif %}>{{ _("athletes.sex." ~ s) }}</option>{% endfor %}
           </select>
@@ -121,7 +121,7 @@
         </div>
         <div>
           <label class="label" for="f-status">{{ _("athletes.field.status") }}</label>
-          <select class="input" id="f-status" name="status">
+          <select class="input{% if errors.get('status') %} input-invalid{% endif %}" id="f-status" name="status"{{ invalid_attrs(errors, "status") }}>
             {% for s in statuses %}<option value="{{ s }}"{% if v.get("status") == s %} selected{% endif %}>{{ _("athletes.status." ~ s) }}</option>{% endfor %}
           </select>
           {{ field_error(errors, "status") }}
@@ -131,7 +131,7 @@
         <div>
           <label class="label" for="f-member_club">{{ _("athletes.field.member_club") }}</label>
           {% set only = clubs[0].id if club_required and clubs|length == 1 else none %}
-          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}>
+          <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}{{ invalid_attrs(errors, "member_club") }}>
             <option value="">{{ _("athletes.clubs.choose") if club_required else _("athletes.clubs.none") }}</option>
             {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club") == c.id or (only == c.id and not v.get("member_club")) %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
           </select>
@@ -141,7 +141,8 @@
         {{ field("weight_class_target", _("athletes.field.weight_class_target"), maxlength=32, hint=_("athletes.form.weight_class_hint")) }}
       </div>
 
-      <fieldset class="mt-5">
+      {# The error summary links here: the fieldset takes the focus and names its error. #}
+      <fieldset class="mt-5" id="f-disciplines" tabindex="-1"{{ invalid_attrs(errors, "disciplines", "f-disciplines-hint") }}>
         <legend class="label">{{ _("athletes.field.disciplines") }}</legend>
         <div class="flex flex-wrap gap-2">
           {% for d in disciplines %}
@@ -151,7 +152,7 @@
           </label>
           {% endfor %}
         </div>
-        <p class="field-hint">{{ _("athletes.form.disciplines_hint") }}</p>
+        <p class="field-hint" id="f-disciplines-hint">{{ _("athletes.form.disciplines_hint") }}</p>
         {{ field_error(errors, "disciplines") }}
       </fieldset>
     </section>
@@ -234,7 +235,7 @@
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div>
           <label class="label" for="f-id_doc_type">{{ _("athletes.field.id_doc_type") }}</label>
-          <select class="input" id="f-id_doc_type" name="id_doc_type">
+          <select class="input{% if errors.get('id_doc_type') %} input-invalid{% endif %}" id="f-id_doc_type" name="id_doc_type"{{ invalid_attrs(errors, "id_doc_type") }}>
             <option value="">—</option>
             {% for t in id_doc_types %}<option value="{{ t }}"{% if v.get("id_doc_type") == t %} selected{% endif %}>{{ _("athletes.id_doc_type." ~ t) }}</option>{% endfor %}
           </select>

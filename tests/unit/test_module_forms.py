@@ -81,7 +81,9 @@ def _content(name: str, **context: object) -> _Elements:
     html = env.get_template(name).render(
         _=t.gettext, ngettext=t.ngettext, settings=settings, csrf_token="t", **context
     )
-    return _parse(html)
+    page = _parse(html)
+    page.html = html  # type: ignore[attr-defined]
+    return page
 
 
 def _summary_targets(page: _Elements) -> dict[str, dict[str, str]]:
@@ -106,3 +108,41 @@ def test_a_preset_athlete_is_the_target_of_its_error(client: TestClient) -> None
         page = _content(name, plans=[], **common)
         assert target in _summary_targets(page), name
         assert [tag for tag, a in page.tags if a.get("id") == target] == ["p"]
+
+
+def _athlete_form(errors: dict[str, str]) -> _Elements:
+    groups = dict.fromkeys(
+        ("athlete.core", "athlete.contacts", "athlete.notes", "athlete.documents", "athlete.weight", "athlete.identity"),
+        "allow",
+    )
+    return _content(
+        "athletes/form.html",
+        athlete=None,
+        groups=groups,
+        any_propose=False,
+        errors=errors,
+        v={},
+        today="2026-12-11",
+        adult_cutoff="2008-12-11",
+        photo_url=None,
+        clubs=[SimpleNamespace(id="C1", label="????")],
+        club_required=False,
+        sexes=["male", "female"],
+        statuses=["active"],
+        disciplines=[SimpleNamespace(id="D1", name="????????", color="sky")],
+        relations=["mother"],
+        max_parents=2,
+        id_doc_types=["passport"],
+    )
+
+
+def test_the_athlete_form_marks_every_invalid_field(client: TestClient) -> None:
+    names = ("sex", "status", "id_doc_type", "member_club", "disciplines")
+    page = _athlete_form(dict.fromkeys(names, "validation.required"))
+    targets = _summary_targets(page)
+    for name in names:
+        field = targets["f-" + name]
+        assert field["aria-invalid"] == "true", name
+        assert name + "-error" in field["aria-describedby"].split(), name
+    assert "f-disciplines-hint" in targets["f-disciplines"]["aria-describedby"].split()
+
