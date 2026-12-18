@@ -144,7 +144,9 @@ through the audit hook (value before / after), `user_club` (role) likewise, and 
 ### 2.5 Invitations and new accounts
 
 - The admin invitation dialog and «Новий користувач» offer `admin`, `head_coach`,
-  `coach`, `assistant`. The «Набір прав» select is removed. `invitation.role` stores the
+  `coach`, `assistant` (`admin` only to the super-administrator: only they create,
+  invite, promote, demote, deactivate, delete or restore an administrator; anyone else
+  gets 403 `admin.users.error.superadmin_only`). The «Набір прав» select is removed. `invitation.role` stores the
   club role (`String(16)` fits).
 - A pending invitation from before the change (`role = coach`, `preset` set) is accepted
   as: `head` → `head_coach`, `assistant` → `assistant`, `coach` → `coach`; `viewer` /
@@ -173,7 +175,7 @@ the child's 18th birthday does not rewrite anything (computed, as today).
 - The super-administrator is never shown (no label, not in role selects).
 - The cabinet never reads by permission; ownership (`portal_link`) only.
 
-## 4. Migration of existing data (`core_0011_roles`)
+## 4. Migration of existing data (`core_0012_roles`)
 
 Upgrade:
 
@@ -190,6 +192,9 @@ Upgrade:
 3. Tier `athlete`: `parent` when the account's live `portal_link` rows (if the portal
    table exists) are all `parent`; else `athlete`.
 4. Create `role_grant` (empty: every club starts from the built-in defaults).
+5. Pending coach invitations (not accepted, not revoked) with no preset get
+   `preset = none`, so they are still accepted with no rights rather than the full coach
+   defaults; the downgrade leaves every preset it did not write as it is.
 
 Downgrade: the deleted `permission_grant` rows are written back from the snapshot of the
 built-in defaults kept in the migration (resource keys of the table in 2.3), for the
@@ -218,7 +223,12 @@ it now gets the role's default (what the preset would have given).
   /admin/permissions/{user_id}/reset`.
 - `GET /admin/permissions/presets`, `POST /admin/permissions/preset`: deprecated (kept one
   release, documented as such): the preset is written as the person's own levels.
-- `POST /admin/invitations`: `role` takes the four staff roles; `preset` deprecated.
+- `PATCH /admin/users/{id}`: `role` equal to the person's current tier (what old clients
+  send) keeps the role; the optional `club_role` sets the exact role. `is_superadmin` is
+  returned to the super-administrator only, and the list leaves the super-administrator
+  out for everyone else (as do the audit entries about their club membership).
+- `POST /admin/invitations`: `role` takes the four staff roles; `preset` deprecated and
+  accepted with the plain `coach` role only.
 - `GET /auth/me`: adds `club_role`.
 
 ## 6. UI and locale
