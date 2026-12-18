@@ -371,7 +371,7 @@ def permissions_set(
         db.rollback()
         return _cell_error(page, e)
     cell = _cell(page, resource, lvl, user_id=user_id, marked=True)
-    return page.toast(cell, "admin.permissions.saved")  # type: ignore[no-any-return]
+    return page.toast(cell, "admin.permissions.saved")
 
 
 @web.post("/permissions/clear")
@@ -389,7 +389,7 @@ def permissions_clear(
         db.rollback()
         return _cell_error(page, e)
     cell = _cell(page, resource, lvl, user_id=user_id)
-    return page.toast(cell, "admin.permissions.cleared")  # type: ignore[no-any-return]
+    return page.toast(cell, "admin.permissions.cleared")
 
 
 @web.post("/permissions/reset")
@@ -422,7 +422,7 @@ def permissions_role_set(
         return _cell_error(page, e)
     changed = lvl != built_in_level(ClubRole(role), resources.get(resource))
     cell = _cell(page, resource, lvl, role=role, marked=changed)
-    return page.toast(cell, "admin.permissions.saved")  # type: ignore[no-any-return]
+    return page.toast(cell, "admin.permissions.saved")
 
 
 @web.post("/permissions/roles/reset")
@@ -440,7 +440,7 @@ def permissions_role_reset(
         db.rollback()
         return _cell_error(page, e)
     cell = _cell(page, resource, lvl, role=role)
-    return page.toast(cell, "admin.permissions.cleared")  # type: ignore[no-any-return]
+    return page.toast(cell, "admin.permissions.cleared")
 
 
 # ---- web: modules -----------------------------------------------------------------------
