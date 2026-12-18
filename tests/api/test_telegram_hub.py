@@ -439,6 +439,8 @@ def test_post_with_document_upload_and_template_fill(
         files={"file": ("big.bin", big, "application/octet-stream")},
     )
     assert r.status_code == 422
+    assert "data-error-summary" in r.text and 'href="#f-file"' in r.text
+    assert 'aria-invalid="true" aria-describedby="file-error"' in r.text
 
 
 # ---- conversations, link codes and files ----------------------------------------------
