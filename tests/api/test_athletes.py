@@ -380,7 +380,25 @@ def test_reordered_parents_keep_their_marks_in_the_new_order(admin_client: TestC
 def test_parent_marks_show_in_the_profile_history(admin_client: TestClient) -> None:
     minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
     admin_client.post(_verify_url(minor["id"], minor["parents"][0]["id"]))
+    pid = minor["parents"][0]["id"]
     page = admin_client.get(f"/athletes/{minor['id']}").text
-    assert "verified_at" in page
-    audit = admin_client.get("/admin/audit", params={"entity_type": "athlete_parent"}).text
+    entries = re.findall(r"<li class=\"relative\" data-history-parent>(.*?)</li>", page, re.S)
+    assert entries and all("Батьки/опікуни №1" in e for e in entries)
+    assert any("verified_at" in e for e in entries)
+    for hidden in ("athlete_id", "club_id", "position"):
+        assert not any(hidden in e for e in entries), hidden
+    link = f"/admin/audit?entity_type=athlete_parent&entity_id={pid}"
+    assert link in page
+    audit = admin_client.get(
+        "/admin/audit", params={"entity_type": "athlete_parent", "entity_id": pid}
+    ).text
     assert "Батьки / опікуни" in audit
+
+
+def test_parent_phone_badge_says_which_state(admin_client: TestClient, db: Session) -> None:
+    minor = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY}).json()
+    page = admin_client.get(f"/athletes/{minor['id']}").text
+    assert "Є телефон батьків" in page and "Потрібен телефон батьків" not in page
+    _drop_parents(db, minor["id"])
+    page = admin_client.get(f"/athletes/{minor['id']}").text
+    assert "Потрібен телефон батьків" in page and "Є телефон батьків" not in page

@@ -198,7 +198,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
     {% endcall %}
 
     {% call block("parents", _("athletes.section.parents"), "users", False) %}
-      {% if v.minor %}<p class="mb-3"><span class="badge {{ 'badge-danger' if v.parents_missing else 'badge-muted' }}">{{ _("athletes.parents.required") }}</span></p>{% endif %}
+      {% if v.minor %}<p class="mb-3">{% if v.parents_missing %}<span class="badge badge-danger" data-parents-phone-missing>{{ _("athletes.parents.phone_missing") }}</span>{% else %}<span class="badge badge-muted" data-parents-phone-present>{{ _("athletes.parents.phone_present") }}</span>{% endif %}</p>{% endif %}
       {% if v.parents %}
       <ul class="space-y-5" data-parents>
         {% for p in v.parents %}
@@ -366,17 +366,22 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
   {% call block("changes", _("athletes.section.history"), "history", True, False, changes_summary) %}
     {% if history %}
     <ol class="space-y-3 border-l border-line-soft pl-4 text-sm">
-      {% for h in history %}
-      <li class="relative">
+      {% for item in history %}{% set h = item.h %}
+      <li class="relative"{% if item.label %} data-history-parent{% endif %}>
         <span class="absolute -left-[1.3rem] top-1.5 size-2 rounded-full bg-accent-500"></span>
-        <p><span class="font-medium">{{ h.actor_name or "—" }}</span> · {{ _("audit.action." ~ h.action) }} <span class="text-ink-500">· {{ fmt_dt(h.created_at) }}</span></p>
-        {% if h.changes %}
-        <p class="mt-0.5 text-ink-500 dark:text-ink-400">{{ h.changes.keys()|join(", ") }}</p>
+        <p><span class="font-medium">{{ h.actor_name or "—" }}</span> · {{ _("audit.action." ~ h.action) }}{% if item.label %} · {{ item.label }}{% endif %} <span class="text-ink-500">· {{ fmt_dt(h.created_at) }}</span></p>
+        {% if item.fields %}
+        <p class="mt-0.5 text-ink-500 dark:text-ink-400">{{ item.fields|join(", ") }}</p>
         {% endif %}
       </li>
       {% endfor %}
     </ol>
-    <a class="mt-4 inline-block text-sm text-accent-700 hover:underline dark:text-accent-400" href="/admin/audit?entity_type=athlete&entity_id={{ a.id }}">{{ _("athletes.profile.full_history") }}</a>
+    <p class="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      <a class="text-accent-700 hover:underline dark:text-accent-400" href="/admin/audit?entity_type=athlete&entity_id={{ a.id }}">{{ _("athletes.profile.full_history") }}</a>
+      {% for p in a.parents %}
+      <a class="text-accent-700 hover:underline dark:text-accent-400" href="/admin/audit?entity_type=athlete_parent&entity_id={{ p.id }}" data-parent-history>{{ _("athletes.parents.full_history", n=p.position + 1) }}</a>
+      {% endfor %}
+    </p>
     {% else %}
     <p class="text-sm text-ink-500">{{ _("athletes.profile.no_history") }}</p>
     {% endif %}

@@ -20,7 +20,7 @@ from app.core.models import AuditLog, ChangeRequest, ChangeStatus
 from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, file_response
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents
 from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import LineChart, line_chart
@@ -260,6 +260,25 @@ def _pending_fields(pending: Sequence[ChangeRequest]) -> set[str]:
     return out
 
 
+# Technical columns of a parent entry that say nothing to the reader of the history.
+_PARENT_HIDDEN = frozenset({"id", "athlete_id", "club_id", "position"})
+
+
+def _history(rows: list[AuditLog], a: Athlete, t: Translator) -> list[dict[str, Any]]:
+    """The profile's history entries: the athlete's own and their parent entries' ones,
+    the latter labelled with the entry's number and without the technical columns."""
+    numbers = {p.id: p.position + 1 for p in a.parent_rows}
+    out = []
+    for h in rows:
+        fields = list((h.changes or {}).keys())
+        label = ""
+        if h.entity_type == "athlete_parent":
+            label = t.gettext("athletes.parents.history_entry", n=numbers.get(h.entity_id or "", 1))
+            fields = [f for f in fields if f not in _PARENT_HIDDEN]
+        out.append({"h": h, "label": label, "fields": fields})
+    return out
+
+
 @web.get("/athletes/{athlete_id}")
 def athlete_profile(
     athlete_id: str,
@@ -280,9 +299,9 @@ def athlete_profile(
     chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
     changes = ChangeRequestService(db, ctx)
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
-    history = []
+    history: list[dict[str, Any]] = []
     if ctx.actor.is_admin:
-        history = list(
+        rows = list(
             db.scalars(
                 select(AuditLog)
                 .where(
@@ -297,6 +316,7 @@ def athlete_profile(
                 .limit(15)
             )
         )
+        history = _history(rows, a, page.t)
     by_tab = _sections_by_tab(_sections(db, ctx, perms, a, page.t))
     progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
     has_progress = progress["weight"] is not None or progress["blocks"] or progress["timeline"]
@@ -330,7 +350,7 @@ def athlete_profile(
         pending_fields=_pending_fields(pending),
         doc_tiles=documents.tiles(a, view, pending, today),
         history=history,
-        changes_summary=_changes_summary(history, page),
+        changes_summary=_changes_summary([item["h"] for item in history], page),
         has_progress=bool(has_progress),
         verifiers=verifier_names(db, view),
         header_badges=_header_badges(db, ctx, perms, a),
@@ -427,7 +447,7 @@ def _parent_verify(
     athlete_id: str,
     parent_id: str,
     verified: bool,
-    page: Any,
+    page: Page,
     db: Any,
     ctx: ClubContext,
     perms: PermissionService,
