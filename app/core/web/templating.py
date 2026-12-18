@@ -28,6 +28,7 @@ from app.core import (
     timezones,
     usermenu,
 )
+from app.core.auth import club_switch
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
@@ -565,6 +566,8 @@ class Page:
             "theme_pref": "",
             "user_menu": [],
             "user_photo": None,
+            # The super-administrator's club menu (``app.core.auth.club_switch``).
+            "club_switch": [],
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
@@ -614,6 +617,7 @@ class Page:
                 ctx["topbar"] = build_topbar(self.db, actor, self.t, path)
                 ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
+                ctx["club_switch"] = club_switch.choices(self.db, actor)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
                 ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])
