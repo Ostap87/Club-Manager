@@ -341,5 +341,8 @@
   "telegram_hub.profile.code": "Код прив'язки",
   "telegram_hub.profile.hint": "Бот клубу може писати лише тим, хто сам його запустив: знайти людину за номером телефону Telegram ботам не дозволяє. Дайте людині код прив'язки, або напишіть зі свого Telegram кнопкою біля номера телефону, або зателефонуйте.",
   "telegram_hub.profile.off": "Telegram працює лише разом із модулем сповіщень. Зараз він вимкнений.",
-  "telegram_hub.profile.no_contacts": "Щоб бачити Telegram спортсмена, потрібен доступ до його контактів."
+  "telegram_hub.profile.no_contacts": "Щоб бачити Telegram спортсмена, потрібен доступ до його контактів.",
+  "telegram_hub.unread_sr": "непрочитаних",
+  "telegram_hub.reset_filters": "Скинути фільтри",
+  "telegram_hub.conversations.none_found": "Розмов за цими умовами немає."
 }

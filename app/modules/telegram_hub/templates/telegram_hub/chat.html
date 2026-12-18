@@ -48,7 +48,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.requests.empty") }}</p>
+    <div class="empty-state empty-state-inline">{{ icon("inbox") }}<p>{{ _("telegram_hub.requests.empty") }}</p></div>
     {% endif %}
   </section>
   {% endif %}
@@ -67,7 +67,9 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.posts.empty") }}</p>
+    <div class="empty-state empty-state-inline" data-tg-empty>{{ icon("send") }}<p>{{ _("telegram_hub.posts.empty") }}</p>
+      {% if can_post %}<a class="btn btn-primary mt-2" href="/telegram/posts/new?chat={{ chat.id }}" data-empty-actions>{{ icon("pencil", "size-4") }}{{ _("telegram_hub.compose") }}</a>{% endif %}
+    </div>
     {% endif %}
     {% if group_messages %}
     <h3 class="mt-6 mb-2 font-semibold">{{ _("telegram_hub.chat.messages") }}</h3>

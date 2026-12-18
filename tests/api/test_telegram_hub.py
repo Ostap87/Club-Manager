@@ -1002,3 +1002,14 @@ def test_person_known_in_two_clubs_writes_to_one_inbox(
     poll(db, tg)
     db.expire_all()
     assert {c.opted_out for c in db.scalars(select(TgConversation))} == {True}
+
+
+def test_empty_lists_offer_the_next_step(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, tg: FakeTelegram
+) -> None:
+    assert "data-empty-actions" in admin_client.get("/telegram/posts").text
+    found = admin_client.get("/telegram?q=nobody").text
+    assert "data-empty-reset" in found and "Розмов за цими умовами немає." in found
+    assert "data-empty-reset" not in admin_client.get("/telegram").text
+    assert set_level(admin_client, seed, "telegram", "read") == 204
+    assert "data-empty-actions" not in coach_client.get("/telegram/posts").text

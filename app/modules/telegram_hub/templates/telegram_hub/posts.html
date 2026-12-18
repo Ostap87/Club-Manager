@@ -11,22 +11,23 @@
     {% if hub_write %}<a class="btn btn-primary btn-sm" href="/telegram/posts/new">{{ icon("pencil", "size-4") }}{{ _("telegram_hub.compose") }}</a>{% endif %}
   </div>
   {% if posts %}
-  <div class="overflow-x-auto">
+  <div class="table-scroll">
     <table class="table">
       <thead><tr>
-        <th scope="col">{{ _("telegram_hub.post.when") }}</th>
-        <th scope="col">{{ _("telegram_hub.compose.chat") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("telegram_hub.post.when") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("telegram_hub.compose.chat") }}</th>
         <th scope="col">{{ _("telegram_hub.compose.text") }}</th>
-        <th scope="col">{{ _("telegram_hub.post.author") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("telegram_hub.post.author") }}</th>
         <th scope="col">{{ _("telegram_hub.post.status") }}</th>
       </tr></thead>
       <tbody>
         {% for p in posts %}
         <tr data-post="{{ p.id }}">
-          <td class="whitespace-nowrap">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }}</td>
-          <td>{{ chats[p.chat_ref_id].title if p.chat_ref_id in chats else "—" }}</td>
-          <td class="max-w-md"><a class="line-clamp-2 text-accent-700 hover:underline dark:text-accent-300" href="/telegram/posts/{{ p.id }}">{{ plain(p.text) or (_("telegram_hub.media." ~ p.media_kind) if p.media_kind else "—") }}</a></td>
-          <td>{{ authors.get(p.author_user_id, "—") }}</td>
+          <td class="hidden whitespace-nowrap sm:table-cell">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }}</td>
+          <td class="hidden sm:table-cell">{{ chats[p.chat_ref_id].title if p.chat_ref_id in chats else "—" }}</td>
+          <td class="max-w-md"><a class="line-clamp-2 text-accent-700 hover:underline dark:text-accent-300" href="/telegram/posts/{{ p.id }}">{{ plain(p.text) or (_("telegram_hub.media." ~ p.media_kind) if p.media_kind else "—") }}</a>
+            <span class="mt-1 block text-xs text-ink-500 sm:hidden dark:text-ink-400" data-phone-fold><span class="tabular-nums">{{ fmt_dt(p.sent_at or p.scheduled_at or p.created_at) }}</span> · {{ chats[p.chat_ref_id].title if p.chat_ref_id in chats else "—" }} · {{ authors.get(p.author_user_id, "—") }}</span></td>
+          <td class="hidden sm:table-cell">{{ authors.get(p.author_user_id, "—") }}</td>
           <td>{{ post_status(p) }}</td>
         </tr>
         {% endfor %}
@@ -34,7 +35,9 @@
     </table>
   </div>
   {% else %}
-  <p class="text-sm text-ink-500 dark:text-ink-400" data-tg-empty>{{ _("telegram_hub.posts.empty") }}</p>
+  <div class="empty-state empty-state-inline" data-tg-empty>{{ icon("send") }}<p>{{ _("telegram_hub.posts.empty") }}</p>
+    {% if hub_write %}<a class="btn btn-primary mt-2" href="/telegram/posts/new" data-empty-actions>{{ icon("pencil", "size-4") }}{{ _("telegram_hub.compose") }}</a>{% endif %}
+  </div>
   {% endif %}
 </section>
 {% endblock %}
