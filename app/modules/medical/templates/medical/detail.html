@@ -31,7 +31,10 @@
       {% elif c.file_key %}
       <a class="btn btn-secondary" href="/medical/{{ c.id }}/file">{{ icon("download", "size-4") }}{{ _("medical.file.pdf") }}</a>
       {% else %}
-      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("medical.file.none") }}</p>
+      <div class="empty-state empty-state-inline" data-empty="scan">
+        {{ icon("document") }}<p>{{ _("medical.file.none") }}</p>
+        {% if can_update and not c.deleted_at %}<a class="btn btn-secondary btn-sm mt-1" href="#edit-h" data-empty-actions>{{ icon("upload", "size-4") }}{{ _("medical.file.add") }}</a>{% endif %}
+      </div>
       {% endif %}
       {% if c.file_key %}<div class="mt-3">{% with file_key=c.file_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</div>{% endif %}
     </section>
@@ -39,14 +42,14 @@
     {% if history %}
     <section class="card p-0" aria-labelledby="hist-h">
       <h2 id="hist-h" class="card-title p-5 pb-3">{{ icon("history", "size-5") }}{{ _("medical.history") }}</h2>
-      <div class="overflow-x-auto">
+      <div class="table-scroll">
       <table class="table table-compact">
         <tbody>
           {% for h in history %}
           <tr>
-            <td class="tabular-nums">{{ fmt_date(h.issued_on) }} – {{ fmt_date(h.valid_until) }}</td>
-            <td class="text-ink-500">{{ h.issuer or "" }}</td>
-            <td class="text-right"><a class="btn btn-ghost btn-sm" href="/medical/{{ h.id }}">{{ icon("chevron-right", "size-4") }}<span class="sr-only">{{ _("medical.open") }}</span></a></td>
+            {# The period is the link: no separate chevron button per row (audit D20). #}
+            <td class="tabular-nums"><a class="font-medium hover:underline" href="/medical/{{ h.id }}" aria-label="{{ _('medical.open_cert', date=fmt_date(h.valid_until)) }}">{{ fmt_date(h.issued_on) }} – {{ fmt_date(h.valid_until) }}</a></td>
+            <td class="text-muted">{{ h.issuer or "" }}</td>
           </tr>
           {% endfor %}
         </tbody>

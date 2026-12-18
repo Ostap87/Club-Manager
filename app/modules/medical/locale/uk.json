@@ -77,5 +77,11 @@
   "medical.portal.until": "до {date}",
   "medical.portal.bring": "Принесіть тренеру нову довідку: без неї не допускають до змагань.",
   "medical.trash.certificate": "Медична довідка",
-  "medical.files.label": "медичні довідки: {count}"
+  "medical.files.label": "медичні довідки: {count}",
+
+  "medical.open_cert": "Відкрити довідку, дійсну до {date}",
+  "medical.scroll_hint": "Таблиця ширша за екран: гортайте її вбік.",
+  "medical.reset_filters": "Скинути фільтри",
+  "medical.show_all": "Показати всіх ({count})",
+  "medical.file.add": "Завантажити скан"
 }
