@@ -125,5 +125,11 @@
   "regalia.summary.achievements.one": "{n} досягнення",
   "regalia.summary.achievements.few": "{n} досягнення",
   "regalia.summary.achievements.many": "{n} досягнень",
-  "regalia.summary.last": "останнє: {name}"
+  "regalia.summary.last": "останнє: {name}",
+  "regalia.grading.met": "виконано",
+  "regalia.grading.show_all": "Показати всіх ({count})",
+  "regalia.grading.to_no_belt": "До спортсменів без пояса",
+  "regalia.grading.empty.no_athletes": "Ще немає активних спортсменів. Спочатку додайте спортсменів і запишіть їм пояси, тоді тут з'явиться, кому час до підвищення.",
+  "regalia.grading.phone_months": "{done}/{need} міс.",
+  "regalia.grading.phone_trainings": "{done}/{need} трен."
 }

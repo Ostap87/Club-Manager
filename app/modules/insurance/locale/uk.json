@@ -74,5 +74,8 @@
   "insurance.portal.until": "до {date}",
   "insurance.trash.policy": "Страховий поліс",
   "insurance.summary": "{provider} · {period}",
-  "insurance.files.label": "страхові поліси: {count}"
+  "insurance.files.label": "страхові поліси: {count}",
+  "insurance.page.empty_none": "Ще немає активних спортсменів",
+  "insurance.page.show_all": "Показати всіх ({count})",
+  "insurance.page.add_athlete": "Додати спортсмена"
 }

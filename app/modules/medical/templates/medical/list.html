@@ -24,45 +24,66 @@
 </div>
 
 {% if rows %}
-<div class="card overflow-x-auto p-0">
-  <table class="table table-sticky">
+<div class="card p-0">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('nav.medical') }}">
+  <table class="table">
     <thead>
       <tr>
-        <th>{{ _("medical.field.athlete_id") }}</th>
-        <th>{{ _("medical.field.valid_until") }}</th>
-        <th>{{ _("medical.field.status") }}</th>
-        <th>{{ _("medical.field.issuer") }}</th>
-        <th class="text-right">{{ _("common.actions") }}</th>
+        <th scope="col">{{ _("medical.field.athlete_id") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("medical.field.valid_until") }}</th>
+        <th scope="col">{{ _("medical.field.status") }}</th>
+        <th scope="col" class="hidden sm:table-cell">{{ _("medical.field.issuer") }}</th>
+        {% if can_create %}<th scope="col" class="hidden text-right sm:table-cell">{{ _("common.actions") }}</th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for r in rows %}
-      <tr>
+      {# The date opens the certificate; the only row button is «+ Довідка» (audit D20). #}
+      {% set add = can_create and r.status != "valid" %}
+      {% set cert_link %}{% if r.cert %}<a class="text-link underline decoration-dotted underline-offset-2 hover:decoration-solid" href="/medical/{{ r.cert.id }}" aria-label="{{ _('medical.open_cert', date=fmt_date(r.cert.valid_until)) }}" data-cert-link>{{ fmt_date(r.cert.valid_until) }}</a>{% endif %}{% endset %}
+      <tr data-medical-row="{{ r.status }}">
         <td>
           <a class="font-medium hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>
           {% if r.athlete.live_club %}<span class="chip chip-{{ r.athlete.live_club.color }} ml-1">{{ r.athlete.live_club.label }}</span>{% endif %}
         </td>
-        <td class="tabular-nums">{{ fmt_date(r.cert.valid_until) if r.cert else "—" }}</td>
-        <td><span class="badge {{ badge[r.status] }}">{{ _("medical.status." ~ r.status) }}</span></td>
-        <td class="text-ink-500 dark:text-ink-400">{{ r.cert.issuer if r.cert and r.cert.issuer else "" }}</td>
+        <td class="hidden tabular-nums sm:table-cell">{% if r.cert %}{{ cert_link }}{% else %}—{% endif %}</td>
         <td>
-          <div class="flex justify-end gap-2">
-            {% if can_create %}<a class="btn btn-ghost btn-sm" href="/medical/new?athlete={{ r.athlete.id }}">{{ icon("plus", "size-4") }}{{ _("medical.add_short") }}</a>{% endif %}
-            {% if r.cert %}<a class="btn btn-ghost btn-icon btn-sm" href="/medical/{{ r.cert.id }}" title="{{ _('medical.open') }}" aria-label="{{ _('medical.open') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
-          </div>
+          <span class="badge {{ badge[r.status] }}">{{ _("medical.status." ~ r.status) }}</span>
+          {# On a phone the date, issuer and action columns are hidden: they sit under the badge. #}
+          {% if r.cert %}<span class="mt-1 block text-xs tabular-nums text-muted sm:hidden" data-valid-phone>{{ cert_link }}{% if r.cert.issuer %} · {{ r.cert.issuer }}{% endif %}</span>{% endif %}
+          {% if add %}<a class="btn btn-secondary btn-sm mt-1.5 sm:hidden" href="/medical/new?athlete={{ r.athlete.id }}" data-row-action-phone="add">{{ icon("plus", "size-4") }}{{ _("medical.add_short") }}<span class="sr-only"> — {{ r.athlete.full_name }}</span></a>{% endif %}
         </td>
+        <td class="hidden text-muted sm:table-cell">{{ r.cert.issuer if r.cert and r.cert.issuer else "" }}</td>
+        {% if can_create %}
+        <td class="hidden text-right sm:table-cell">
+          {% if add %}<a class="btn btn-ghost btn-sm" href="/medical/new?athlete={{ r.athlete.id }}" data-row-action="add">{{ icon("plus", "size-4") }}{{ _("medical.add_short") }}<span class="sr-only"> — {{ r.athlete.full_name }}</span></a>{% endif %}
+        </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 {% else %}
 <div class="card empty-state">
-  {{ icon("heart") }}<p>{{ _("medical.empty") }}</p>
+  {{ icon("heart") }}
+  {% if club_id and not counts.all %}
+  {# Nobody in the chosen club: the way back is every club. #}
+  <p>{{ _("medical.empty") }}</p>
+  <a class="btn btn-secondary mt-2" href="/medical?tab={{ tab }}" data-empty-actions>{{ _("athletes.filter.reset") }}</a>
+  {% elif not counts.all %}
+  {# No athletes at all: certificates come after people. #}
+  <p>{{ _("medical.empty_none") }}</p>
+  {% if can_add_athlete %}<a class="btn btn-primary mt-2" href="/athletes/new" data-empty-actions>{{ icon("user-plus", "size-4") }}{{ _("athletes.home.new") }}</a>{% endif %}
+  {% elif counts.missing == counts.all %}
   {# Nobody has a certificate yet: say what the section is for. #}
-  {% if counts.missing == counts.all %}
+  <p>{{ _("medical.empty") }}</p>
   <p class="text-sm">{{ _("medical.empty_hint") }}</p>
   {% if can_create %}<a class="btn btn-primary mt-2" href="/medical/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("medical.new") }}</a>{% endif %}
+  {% else %}
+  <p>{{ _("medical.empty") }}</p>
+  <a class="btn btn-secondary mt-2" href="/medical?tab=all{% if club_id %}&amp;club={{ club_id }}{% endif %}" data-empty-actions>{{ _("medical.show_all", count=counts.all) }}</a>
   {% endif %}
 </div>
 {% endif %}

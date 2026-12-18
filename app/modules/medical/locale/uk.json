@@ -77,5 +77,10 @@
   "medical.portal.until": "до {date}",
   "medical.portal.bring": "Принесіть тренеру нову довідку: без неї не допускають до змагань.",
   "medical.trash.certificate": "Медична довідка",
-  "medical.files.label": "медичні довідки: {count}"
+  "medical.files.label": "медичні довідки: {count}",
+
+  "medical.open_cert": "Відкрити довідку, дійсну до {date}",
+  "medical.show_all": "Показати всіх ({count})",
+  "medical.file.add": "Завантажити скан",
+  "medical.empty_none": "Ще немає активних спортсменів."
 }

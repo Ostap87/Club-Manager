@@ -165,7 +165,8 @@ def test_empty_lists_say_what_to_do(
     assert 'href="#new-t"' in actions(admin_client, "/tournaments")
     assert 'href="/attendance"' in actions(admin_client, "/attendance/sessions")
     assert 'href="/membership/new"' in actions(admin_client, "/membership")
-    assert 'href="/medical/new"' in actions(admin_client, "/medical")
+    # No athletes at all: certificates come after people.
+    assert 'href="/athletes/new"' in actions(admin_client, "/medical")
     # A filter that found nothing is not "nothing yet": no first-record button there.
     assert actions(admin_client, "/membership?tab=debtors") == ""
     assert actions(admin_client, "/attendance/sessions?from=2020-01-01&to=2020-01-31") == ""
@@ -183,4 +184,6 @@ def test_empty_lists_say_what_to_do(
     a = athlete(admin_client, "Здоровий", home)
     assert 'href="/medical/new"' in actions(admin_client, "/medical")  # nobody has one yet
     _cert(admin_client, a, TODAY + timedelta(days=300))
-    assert actions(admin_client, "/medical") == ""
+    # The default tab shows only expiring ones: the way out is the full list.
+    rest = actions(admin_client, "/medical")
+    assert 'href="/medical?tab=all' in rest and 'href="/medical/new"' not in rest

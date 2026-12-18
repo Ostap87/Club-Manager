@@ -297,3 +297,56 @@ def test_module_disabled(admin_client: TestClient) -> None:
         for c in ds["columns"]
     }
     assert "medical_status" not in cols
+
+
+def test_list_and_detail_next_actions(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім", [seed.coach.id])
+    valid = _cert(admin_client, athlete(admin_client, "Дійсна", home), TODAY + timedelta(days=90))
+    _cert(admin_client, athlete(admin_client, "Скоро", home), TODAY + timedelta(days=10))
+    html = admin_client.get("/medical", params={"tab": "all"}).text
+    # The date is the way to the certificate; the only row button is «+ Довідка» (D20),
+    # repeated under the badge on a phone and named for screen readers.
+    assert html.count("data-cert-link") == 4  # the column and the phone line, per row
+    assert f'href="/medical/{valid["id"]}"' in html and 'data-row-action="open"' not in html
+    assert html.count('data-row-action="add"') == 1
+    assert html.count('data-row-action-phone="add"') == 1
+    assert '<span class="sr-only"> — Скоро' in html
+    # An empty tab leads back to everyone (audit ST-5).
+    html = admin_client.get("/medical", params={"tab": "expired"}).text
+    assert 'href="/medical?tab=all" data-empty-actions' in html and "Показати всіх (2)" in html
+    html = admin_client.get("/medical", params={"club": club(admin_client, "Порожній")}).text
+    assert "data-empty-actions" in html and "Скинути фільтри" in html
+    # A certificate without a scan: an in-card empty state that opens the file picker (ST-6).
+    html = admin_client.get(f"/medical/{valid['id']}").text
+    assert 'data-empty="scan"' in html and 'for="md-file" data-empty-actions' in html
+
+    set_level(admin_client, seed, "medical", "read")
+    html = coach_client.get("/medical", params={"tab": "all"}).text
+    assert "data-row-action" not in html and html.count("data-cert-link") == 4
+    assert 'data-empty="scan"' in (page := coach_client.get(f"/medical/{valid['id']}").text)
+    assert "data-empty-actions" not in page
+
+
+def test_empty_list_offers_create_only_with_the_right(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    athlete(admin_client, "Без", club(admin_client, "Дім", [seed.coach.id]))
+    html = admin_client.get("/medical").text
+    assert 'href="/medical/new" data-empty-actions' in html
+    set_level(admin_client, seed, "medical", "read")
+    html = coach_client.get("/medical").text
+    assert "empty-state" in html and "data-empty-actions" not in html
+
+
+def test_no_athletes_offers_adding_one_with_the_right(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    html = admin_client.get("/medical").text
+    assert "Ще немає активних спортсменів." in html
+    assert 'href="/athletes/new" data-empty-actions' in html
+    set_level(admin_client, seed, "medical", "read")
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    html = coach_client.get("/medical").text
+    assert "Ще немає активних спортсменів." in html and "data-empty-actions" not in html

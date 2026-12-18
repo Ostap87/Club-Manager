@@ -20,6 +20,7 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, StorageDep, file_response
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.service import CORE
 from app.modules.medical import domain
 from app.modules.medical.models import MedicalCertificate
 from app.modules.medical.schemas import AthleteMedicalOut, CertificateOut, ProposalOut
@@ -90,6 +91,7 @@ def list_page(
         clubs=svc.clubs(),
         badge=domain.STATUS_BADGE,
         today=today,
+        can_add_athlete=perms.decision(f"{CORE}.create") != Decision.DENY,
         **_caps(perms),
     )
 
