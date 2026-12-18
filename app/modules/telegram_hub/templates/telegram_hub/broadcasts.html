@@ -22,8 +22,8 @@
       <tbody>
         {% for b in broadcasts %}
         <tr data-broadcast="{{ b.id }}">
-          <td class="whitespace-nowrap"><a class="text-accent-700 hover:underline dark:text-accent-300" href="/telegram/broadcasts/{{ b.id }}">{{ fmt_dt(b.created_at) }}</a>
-            <span class="mt-1 block text-xs text-ink-500 sm:hidden dark:text-ink-400" data-phone-fold>{{ _("telegram_hub.selection." ~ b.selection.get("kind", "")) if b.selection.get("kind") else "" }}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}<span class="block">{{ authors.get(b.author_user_id, "?") }}</span><span class="block tabular-nums">{{ b.sent }} / {{ b.total }}{% if b.failed %} · {{ _("telegram_hub.broadcast.failed_n", count=b.failed) }}{% endif %}</span></span></td>
+          <td><a class="whitespace-nowrap text-accent-700 hover:underline dark:text-accent-300" href="/telegram/broadcasts/{{ b.id }}">{{ fmt_dt(b.created_at) }}</a>
+            <span class="mt-1 block text-xs text-ink-500 sm:hidden dark:text-ink-400" data-phone-fold>{{ _("telegram_hub.selection." ~ b.selection.get("kind", "")) if b.selection.get("kind") else "" }}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}<span class="block">{{ authors.get(b.author_user_id, "—") }}</span><span class="block tabular-nums">{{ _("telegram_hub.broadcast.progress") }}: {{ b.sent }} / {{ b.total }}{% if b.failed %} · {{ _("telegram_hub.broadcast.failed_n", count=b.failed) }}{% endif %}</span></span></td>
           <td class="hidden sm:table-cell">{{ _("telegram_hub.selection." ~ b.selection.get("kind", "")) if b.selection.get("kind") else "" }}{% if b.selection.get("label") %}: {{ b.selection.label }}{% endif %}</td>
           <td class="hidden sm:table-cell">{{ authors.get(b.author_user_id, "—") }}</td>
           <td class="hidden tabular-nums sm:table-cell">{{ b.sent }} / {{ b.total }}{% if b.failed %} · {{ _("telegram_hub.broadcast.failed_n", count=b.failed) }}{% endif %}</td>
