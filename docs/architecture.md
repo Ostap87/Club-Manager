@@ -609,8 +609,26 @@ flowchart TD
 * Permissions are explicit strings `<resource>.<action>`. The only place that interprets
   roles is `app/core/rbac/permissions.py::decide`; there are no `if role == ...` checks in
   modules.
-* The admin sets one level per coach and resource (none / read / propose / write) in the
-  permission matrix. Every change to the matrix is audited.
+* **Roles** (owner's decision Q2, design in `docs/development/design/roles.md`):
+  `user_club.club_role` is the role people see — `admin`, `head_coach`, `coach`,
+  `assistant`, `parent`, `athlete` — and `user_club.role` stays its access tier
+  (`admin`; `coach` for head coach, coach and assistant; `athlete` for parent and
+  athlete). `decide` and every existing check work on the tier; a check constraint keeps
+  the two consistent. The super-administrator is a hidden flag on the user, never a role
+  and never shown.
+* **Levels** (none / read / propose / write) per resource. A coach-tier person's level is
+  their own level (`permission_grant`), else the club's level for their role
+  (`role_grant`), else the role's built-in default (`app/core/rbac/defaults.py`, taken
+  from the former presets head / coach / assistant). People from before the roles whose
+  preset is not known have `inherit_defaults` off: only their own levels count. The admin
+  edits the roles' defaults and people's own levels in the permission matrix
+  (`/admin/permissions`, API `/api/v1/admin/roles` and `/api/v1/admin/permissions`).
+  Changing a person's staff role drops their own levels. Every change is audited
+  (`role_grant`, `permission_grant`, `permission_reset`). The presets API is deprecated.
+* The cabinet role follows the account's live `portal_link` rows: only children linked
+  as a parent — `parent`, otherwise `athlete` (`PortalService` keeps it in step).
+* Hooks for scoping administrators to member clubs (Q8) are not built yet: the admin
+  role has no `role_grant` rows and no matrix column.
 * **Propose** stores a change request with a before/after diff. An admin approves or
   rejects it in *Change requests* (a coach may decide the edits athletes send from the
   cabinet, see below); approval is applied through the module's `change.handler` and
