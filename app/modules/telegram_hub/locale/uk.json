@@ -288,6 +288,7 @@
   "telegram_hub.error.template": "Невідомий шаблон.",
   "telegram_hub.error.text_long": "Текст задовгий для Telegram.",
   "telegram_hub.error.text_required": "Введіть текст або додайте файл.",
+  "telegram_hub.error.broadcast_text_required": "Введіть текст повідомлення.",
   "telegram_hub.error.tournament": "Оберіть змагання.",
   "telegram_hub.error.when": "Перевірте дату й час; вони мають бути в майбутньому.",
 
