@@ -23,7 +23,6 @@
   "helpers.archive_confirm": "Перенести цей контакт в архів? Його можна буде відновити.",
   "helpers.new_title": "Новий контакт",
   "helpers.edit_title": "Редагування контакту",
-  "helpers.form.has_errors": "Перевірте поля, позначені червоним.",
   "helpers.section.person": "Особа",
   "helpers.section.contacts": "Зв'язок",
   "helpers.no_contacts": "Телефон, Telegram чи електронну пошту не вказано.",

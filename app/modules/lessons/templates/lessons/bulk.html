@@ -1,22 +1,25 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, error_summary with context %}
 {% from "lessons/_target.html" import target_select with context %}
 {% block title %}{{ _("lessons.bulk.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/lessons">{{ icon("chevron-left", "size-4") }}{{ _("nav.lessons") }}</a>{% endblock %}
 {% block heading %}{{ _("lessons.bulk.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("lessons.bulk.lead", n=bulk_max) }}</p>{% endblock %}
 {% block content %}
-<form method="post" action="/lessons/bulk" class="card grid max-w-4xl gap-4 p-6" data-bulk-form>
+<form method="post" action="/lessons/bulk" novalidate class="card max-w-3xl p-0" data-bulk-form>
   {{ csrf() }}
-  <div>
-    <label class="label" for="f-text">{{ _("lessons.bulk.text") }}</label>
-    <textarea class="input font-mono text-sm{% if errors.text %} input-invalid{% endif %}" id="f-text" name="text" rows="10" required placeholder="{{ _('lessons.bulk.placeholder') }}">{{ text }}</textarea>
-    <p class="field-hint">{{ _("lessons.bulk.hint") }}</p>
-    {{ field_error(errors, "text") }}
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {"text": _("lessons.bulk.text"), "target": _("lessons.field.target")}) }}
+    <div>
+      <label class="label" for="f-text">{{ _("lessons.bulk.text") }}</label>
+      <textarea class="input textarea-lg font-mono{% if errors.text %} input-invalid{% endif %}" id="f-text" name="text" rows="10" required placeholder="{{ _('lessons.bulk.placeholder') }}"{% if errors.text %} aria-invalid="true" aria-describedby="text-error"{% endif %}>{{ text }}</textarea>
+      <p class="field-hint">{{ _("lessons.bulk.hint") }}</p>
+      {{ field_error(errors, "text") }}
+    </div>
+    <div>{{ target_select(choices, target, errors) }}{{ field_error(errors, "target") }}</div>
   </div>
-  <div class="max-w-md">{{ target_select(choices, target, errors) }}{{ field_error(errors, "target") }}</div>
-  <div class="flex flex-wrap gap-2">
+  <div class="save-bar flex-wrap" data-save-bar>
     <button class="btn btn-secondary" type="submit" name="action" value="preview" data-bulk-preview>{{ icon("search", "size-4") }}{{ _("lessons.bulk.preview") }}</button>
     {% if result and result.good and not result.created %}
     <button class="btn btn-primary" type="submit" name="action" value="create" data-bulk-create>{{ icon("check", "size-4") }}{{ _("lessons.bulk.create", n=result.good|length) }}</button>
@@ -26,7 +29,7 @@
 </form>
 
 {% if result %}
-<section class="card mt-6 max-w-4xl overflow-x-auto p-0" aria-labelledby="bulk-h" data-bulk-result>
+<section class="card mt-6 max-w-3xl overflow-x-auto p-0" aria-labelledby="bulk-h" data-bulk-result>
   <h2 id="bulk-h" class="card-title p-5 pb-2">
     {% if result.created %}{{ _("lessons.bulk.created", n=result.created) }}{% else %}{{ _("lessons.bulk.summary", good=result.good|length, bad=result.refused|length) }}{% endif %}
   </h2>
