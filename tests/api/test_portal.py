@@ -445,9 +445,11 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
     aid = _athlete(admin_client, "Картковий", _born(20), south)
     other = _athlete(admin_client, "Сусід", _born(20), south)
     c = _join(app, _invite(admin_client, aid, "self")["url"], "cards")
-    # Nothing recorded yet: only the cards that always have something to say.
+    # Nothing recorded yet: only the cards that always have something to say (the QR code
+    # for the entrance is there whenever attendance is on).
     empty = c.get("/my").text
-    assert set(re.findall(r'data-portal-card="(\w+)"', empty)) == {"medical", "insurance"}
+    found = set(re.findall(r'data-portal-card="(\w+)"', empty))
+    assert found == {"attendance_code", "medical", "insurance"}
     assert "Немає довідки" in empty
 
     cid = seed.club.id
@@ -537,7 +539,15 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
 
     page = c.get("/my").text
     keys = re.findall(r'data-portal-card="(\w+)"', page)
-    assert keys == ["restrictions", "groups", "attendance", "membership", "medical", "insurance"]
+    assert keys == [
+        "restrictions",
+        "groups",
+        "attendance_code",
+        "attendance",
+        "membership",
+        "medical",
+        "insurance",
+    ]
     assert "Дорослі вечір" in page and "19:00–20:30" in page and "Зал 2" in page
     assert "Проходи в ноги" in page and "Відпрацювання" in page
     assert "Безліміт" in page and "700" in page  # what is left to pay
