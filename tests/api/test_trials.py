@@ -757,6 +757,21 @@ def test_the_program_converts_a_trial_once_and_names_no_user(
     assert db.get(Trial, again["id"]).status == "converted"  # type: ignore[union-attr]
 
 
+def test_a_membership_from_the_day_of_the_trial_is_a_conversion(
+    admin_client: TestClient, db: Session
+) -> None:
+    """The owner's rule: whoever buys a membership right after the trial, the same
+    day, is the trial's conversion; a membership from before the first contact is not."""
+    year = TODAY.year - 1
+    same_day = _trial_on(admin_client, "Одразу", date(year, 10, 1))
+    earlier = _trial_on(admin_client, "Раніше", date(year, 10, 1))
+    _membership(db, same_day["athlete_id"], date(year, 10, 1))
+    _membership(db, earlier["athlete_id"], date(year, 9, 30))
+    admin_client.get("/api/v1/trials", params={"date_from": f"{year}-10-01"})
+    assert admin_client.get(f"/api/v1/trials/{same_day['id']}").json()["status"] == "converted"
+    assert admin_client.get(f"/api/v1/trials/{earlier['id']}").json()["status"] == "scheduled"
+
+
 def test_conversion_is_not_claimed_without_memberships(
     admin_client: TestClient, db: Session
 ) -> None:
