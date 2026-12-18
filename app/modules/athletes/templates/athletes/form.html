@@ -1,18 +1,9 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, input, error_summary with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
-{% set invalid = errors.get(name) %}
-<div>
-  <label class="label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
-  <input class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ v.get(name) or '' }}"
-         {%- if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}
-         {%- if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}
-         {%- if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %} {{ attrs|safe }}>
-  {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
-  {{ field_error(errors, name) }}
-</div>
+{{ input(name, label, v.get(name), type=type, errors=errors, required=required, autocomplete=autocomplete, hint=hint, maxlength=maxlength, attrs=attrs) }}
 {%- endmacro %}
 {% macro group_badge(key) -%}
 {% if groups.get(key) == "propose" %}<span class="badge badge-warning ml-auto">{{ _("athletes.form.needs_approval") }}</span>{% endif %}
@@ -39,7 +30,10 @@
 <div class="alert alert-info mb-5">{{ icon("info") }}<p>{{ _("athletes.form.propose_notice") }}</p></div>
 {% endif %}
 {% if errors %}
-<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("athletes.form.has_errors") }}</p></div>
+{# A field is named by its label; a parent row by the message alone. #}
+{% set labels = {} %}
+{% for name in errors %}{% if name not in ("_", "form") and not name.startswith("parent_") %}{% set _x = labels.update({name: _("athletes.field." ~ name)}) %}{% endif %}{% endfor %}
+{{ error_summary(errors, labels, {"photo": "f-photo-area", "parents": "f-parent_0_name"}, classes="mb-5") }}
 {% endif %}
 
 <form method="post" enctype="multipart/form-data" novalidate
@@ -53,7 +47,7 @@
     {% if g_core != "deny" %}
     <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
       <p class="label">{{ _("athletes.field.photo") }}</p>
-      <div x-ref="viewport" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
+      <div x-ref="viewport" id="f-photo-area" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
            class="dropzone relative aspect-square cursor-pointer touch-none overflow-hidden p-0 select-none"
            :class="{ 'dropzone-active': dragging, 'cursor-move': isNew }"
            @click="if (!isNew) browse()" @keydown.enter.prevent="browse()" @keydown="key($event)"
@@ -111,7 +105,7 @@
         {{ field("patronymic", _("athletes.field.patronymic"), autocomplete="off", maxlength=100) }}
         {{ field("nickname", _("athletes.field.nickname"), autocomplete="off", maxlength=100) }}
         <div>
-          <label class="label" for="f-birth_date">{{ _("athletes.field.birth_date") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
+          {{ field_label("f-birth_date", _("athletes.field.birth_date"), required=True) }}
           <input class="input{% if errors.get('birth_date') %} input-invalid{% endif %}" id="f-birth_date" name="birth_date" type="date" required
                  max="{{ today }}" x-model="birth" value="{{ v.get('birth_date') or '' }}"{% if errors.get('birth_date') %} aria-invalid="true" aria-describedby="birth_date-error"{% endif %}>
           <p class="field-hint" x-show="minor" x-cloak><span class="badge badge-accent">{{ _("athletes.minor") }}</span></p>
@@ -223,7 +217,7 @@
         {{ field("consent_date", _("athletes.field.consent_date"), type="date", attrs='max="' ~ today ~ '"') }}
         <div>
           <label class="label" for="f-consent_doc">{{ _("athletes.field.consent_doc") }}</label>
-          <input class="input file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300" id="f-consent_doc" name="consent_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+          <input class="input py-1 file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300" id="f-consent_doc" name="consent_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
           {% if athlete and athlete.consent_doc_key %}<p class="field-hint">{{ _("athletes.document_attached") }}</p>{% endif %}
           {{ field_error(errors, "consent_doc") }}
         </div>
@@ -275,12 +269,12 @@
     <section class="card p-5" aria-labelledby="g-notes">
       <h2 id="g-notes" class="card-title mb-4">{{ icon("clipboard", "size-5") }}{{ _("athletes.field.notes") }}{{ group_badge("athlete.notes") }}</h2>
       <label class="sr-only" for="f-notes">{{ _("athletes.field.notes") }}</label>
-      <textarea class="input min-h-28" id="f-notes" name="notes" rows="4" maxlength="10000">{{ v.get("notes") or "" }}</textarea>
+      <textarea class="input" id="f-notes" name="notes" rows="4" maxlength="10000">{{ v.get("notes") or "" }}</textarea>
       {{ field_error(errors, "notes") }}
     </section>
     {% endif %}
 
-    <div class="glass sticky bottom-4 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl p-3">
+    <div class="save-bar save-bar-page flex-wrap justify-end gap-2" data-save-bar>
       <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
       <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
     </div>
