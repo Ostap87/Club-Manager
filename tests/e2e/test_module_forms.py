@@ -48,3 +48,28 @@ def test_the_payment_dialog_is_modal_and_gives_the_focus_back(page: Page) -> Non
     dialog.get_by_role("button", name=re.compile("Скасувати")).click()
     expect(dialog).to_be_hidden()
     expect(opener).to_be_focused()
+    # A press inside the dialog released on the backdrop (a text selection dragged out)
+    # keeps it open; a click on the backdrop itself closes it.
+    opener.click()
+    amount = page.locator("#pay-amount-" + page.url.rsplit("/", 1)[1])
+    box = amount.bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(5, 5)
+    page.mouse.up()
+    expect(dialog).to_be_visible()
+    page.mouse.click(5, 5)
+    expect(dialog).to_be_hidden()
+    expect(opener).to_be_focused()
+
+
+def test_the_athlete_save_bar_stays_above_the_phone_bar_with_errors(page: Page) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    login(page)
+    page.goto("/athletes/new")
+    page.locator("[data-save-bar] button[type=submit]").click()
+    expect(page.locator("[data-error-summary]")).to_be_visible()
+    page.evaluate("window.scrollTo(0, 0)")
+    save = page.locator("[data-save-bar] button[type=submit]").bounding_box()
+    nav = page.locator("[data-bottom-nav]").bounding_box()
+    assert save["y"] + save["height"] <= nav["y"]

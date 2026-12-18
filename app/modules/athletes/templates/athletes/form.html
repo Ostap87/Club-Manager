@@ -273,11 +273,13 @@
       {{ field_error(errors, "notes") }}
     </section>
     {% endif %}
+  </div>
 
-    <div class="save-bar save-bar-page flex-wrap justify-end gap-2" data-save-bar>
-      <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
-      <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
-    </div>
+  {# Outside the column so the bar sticks while any part of the form is in view (a phone shows the photo card first). #}
+  <div class="save-bar save-bar-page flex-wrap lg:col-start-2 justify-end gap-2" data-save-bar>
+    <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
+    <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
+
   </div>
 </form>
 {% endblock %}
