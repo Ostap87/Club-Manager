@@ -86,9 +86,6 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
         "toolbar above the printable sheet, kept the same as the athletes sheet and "
         "consent form toolbars (bg-chrome is 75 % in dark)"
     ),
-    ("app/modules/membership/templates/membership/_macros.html", "bg-black/40"): (
-        "payment dialog scrim (black @40 %, as the phone menu)"
-    ),
     # Medal colours are data: silver is slate in every style.
     ("app/modules/competitions/templates/competitions/_macros.html", "bg-slate-300"): (
         "silver medal (data colour)"
