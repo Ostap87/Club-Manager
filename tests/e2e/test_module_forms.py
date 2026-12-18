@@ -72,6 +72,7 @@ def test_the_payment_dialog_opens_without_show_modal(page: Page) -> None:
     expect(dialog).to_be_visible()
     expect(page.locator("#pay-amount-" + page.url.rsplit("/", 1)[1])).to_be_focused()
 
+
 def test_the_athlete_save_bar_stays_above_the_phone_bar_with_errors(page: Page) -> None:
     page.set_viewport_size({"width": 390, "height": 844})
     login(page)

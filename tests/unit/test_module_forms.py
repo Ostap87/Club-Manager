@@ -12,10 +12,9 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from jinja2 import ChoiceLoader, DictLoader
 
-from tests.unit.test_i18n import ROOT
 from app.core.i18n import Translator, load_catalog
 from app.core.web.templating import templates
-from tests.unit.test_i18n import LOCALE_DIRS
+from tests.unit.test_i18n import LOCALE_DIRS, ROOT
 from tests.unit.test_page_behaviour import _Elements, _parse, _render, _with
 
 FORM = '{% from "core/partials/_form.html" import input, field_label with context %}'
@@ -75,6 +74,7 @@ def _content(name: str, **context: object) -> _Elements:
     """The `content` block of a page template alone: the layout is swapped for a bare one."""
     t = Translator("uk", load_catalog("uk", LOCALE_DIRS))
     env = templates().env
+    assert env.loader is not None
     bare = DictLoader({"core/layout.html": "{% block content %}{% endblock %}"})
     env = env.overlay(loader=ChoiceLoader([bare, env.loader]))
     settings = SimpleNamespace(password_min_length=12, max_upload_mb=10)
@@ -103,8 +103,18 @@ def _summary_targets(page: _Elements) -> dict[str, dict[str, str]]:
 def test_a_preset_athlete_is_the_target_of_its_error(client: TestClient) -> None:
     athlete = SimpleNamespace(id="A1", full_name="????? ?????????")
     errors = {"athlete_id": "validation.required"}
-    common = {"errors": errors, "v": {}, "athlete": athlete, "athletes": [], "will_propose": False, "today": date(2026, 12, 11)}
-    for name, target in (("membership/form.html", "ms-athlete"), ("medical/form.html", "md-athlete")):
+    common = {
+        "errors": errors,
+        "v": {},
+        "athlete": athlete,
+        "athletes": [],
+        "will_propose": False,
+        "today": date(2026, 12, 11),
+    }
+    for name, target in (
+        ("membership/form.html", "ms-athlete"),
+        ("medical/form.html", "md-athlete"),
+    ):
         page = _content(name, plans=[], **common)
         assert target in _summary_targets(page), name
         assert [tag for tag, a in page.tags if a.get("id") == target] == ["p"]
@@ -112,7 +122,14 @@ def test_a_preset_athlete_is_the_target_of_its_error(client: TestClient) -> None
 
 def _athlete_form(errors: dict[str, str]) -> _Elements:
     groups = dict.fromkeys(
-        ("athlete.core", "athlete.contacts", "athlete.notes", "athlete.documents", "athlete.weight", "athlete.identity"),
+        (
+            "athlete.core",
+            "athlete.contacts",
+            "athlete.notes",
+            "athlete.documents",
+            "athlete.weight",
+            "athlete.identity",
+        ),
         "allow",
     )
     return _content(
@@ -152,5 +169,7 @@ def test_the_emergency_contacts_are_starred_only_for_a_minor(client: TestClient)
     for name in ("emergency_name", "emergency_phone"):
         field = next(a for _, a in page.tags if a.get("id") == "f-" + name)
         assert field[":required"] == "minor" and "required" not in field
-        label = re.search(rf'<label class="label" for="f-{name}">(.*?)</label>', page.html, re.S)  # type: ignore[attr-defined]
-        assert label and re.search(r'<span x-show="minor" x-cloak> <span[^>]*data-required-mark>', label[1]), name
+        html: str = page.html  # type: ignore[attr-defined]
+        label = re.search(rf'<label class="label" for="f-{name}">(.*?)</label>', html, re.S)
+        star = r'<span x-show="minor" x-cloak> <span[^>]*data-required-mark>'
+        assert label and re.search(star, label[1]), name
