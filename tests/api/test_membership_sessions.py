@@ -1360,8 +1360,9 @@ def test_more_than_five_hundred_athletes(admin_client: TestClient, db: Session, 
 
     usage = usage_of(db, cid, memberships)
     assert len(usage) == many and {(u.used, u.left, u.over) for u in usage.values()} == {(2, 1, 0)}
-    listed = _text(admin_client.get("/membership", params={"tab": "expiring"}).text)
-    assert listed.count("1 з 3") == many
+    listed = admin_client.get("/membership", params={"tab": "expiring"}).text
+    cells = re.findall(r"data-sessions-cell>(.*?)</td>", listed, re.S)
+    assert len(cells) == many and all("1 з 3" in _text(c) for c in cells)
     actor = Actor(seed.admin.id, "admin", cid, Role.ADMIN)
     flags = athlete_flags(
         db,
