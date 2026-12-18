@@ -68,7 +68,8 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
 # whatever channel it was queued for (the role is asked again right before sending).
 STORAGE_LOW = "storage_low"  # the storage_monitor module
 TRASH_PURGE_SOON = "trash_purge_soon"  # :mod:`.trash_notice`
-ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON})
+RETURN_QUEUED = "group_return_queued"  # :mod:`.return_notice`
+ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED})
 
 
 # The "day" of an occasion that has none of its own: it is told once, whenever it is found.

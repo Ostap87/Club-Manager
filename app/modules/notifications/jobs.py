@@ -12,7 +12,7 @@ from app.core.events.bus import bus
 from app.core.jobs import ScheduledJob
 from app.core.modules.registry import registry
 from app.core.trash import TrashPurgeSoon
-from app.modules.notifications import delivery, trash_notice
+from app.modules.notifications import delivery, return_notice, trash_notice
 from app.modules.notifications.settings import get_notify_settings
 
 log = logging.getLogger("scm.notifications")
@@ -138,6 +138,13 @@ def _on_trash_purge_soon(evt: TrashPurgeSoon) -> None:
         trash_notice.on_purge_soon(session, evt)
 
 
+def _on_return_queued(evt: object) -> None:
+    """An athlete came back to a full group and waits in its queue -> tell the club's
+    administrators in the application."""
+    with get_db().session() as session:
+        return_notice.on_return_queued(session, evt)  # type: ignore[arg-type]
+
+
 def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
     bus.subscribe(ChangeDecided, _on_change_decided)
@@ -147,6 +154,10 @@ def on_startup() -> None:
 
         bus.subscribe(MessageSent, _on_message_sent)
         bus.subscribe(AnnouncementPublished, _on_announcement)
+    if "groups" in registry:
+        from app.modules.groups.waitlist import ReturnQueued
+
+        bus.subscribe(ReturnQueued, _on_return_queued)
     if "competitions" in registry:
         from app.modules.competitions.service import ResultAdded
 
