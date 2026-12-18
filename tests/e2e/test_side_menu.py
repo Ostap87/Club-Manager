@@ -104,7 +104,8 @@ def test_wide_menu_is_reachable(browser: Browser, base_url: str) -> None:
 
 def test_open_drawer_holds_the_page(browser: Browser, base_url: str) -> None:
     """Open, the drawer is a labelled modal dialog: the skip link is out of reach, the page
-    behind does not scroll, and a resize keeps the focus on the screen."""
+    behind does not scroll, a toast above it cannot take the focus, and a resize keeps the
+    focus on the screen."""
     context = browser.new_context(base_url=base_url, viewport=PHONE, locale="uk-UA")
     page = context.new_page()
     login(page)
@@ -113,16 +114,25 @@ def test_open_drawer_holds_the_page(browser: Browser, base_url: str) -> None:
     opener = page.locator("[data-bottom-nav] button[aria-controls=sidebar]")
     expect(opener).to_have_attribute("aria-haspopup", "dialog")
     assert menu.get_attribute("aria-label") is None
+    page.evaluate(
+        "window.dispatchEvent(new CustomEvent('app:toast',"
+        " {detail: {level: 'error', message: 'Toast'}}))"
+    )
+    toast_close = page.locator("[data-toasts] .toast-close")
+    expect(toast_close).to_be_visible()
     opener.click()
     expect(menu).to_be_visible()
     expect(menu).to_have_attribute("aria-modal", "true")
     assert menu.get_attribute("aria-label")
     assert _inert(page.locator(".skip-link"))
+    assert _inert(page.locator("[data-toasts]"))
     for _ in range(40):
         page.keyboard.press("Tab")
         assert page.evaluate(
-            "!document.activeElement.closest('.skip-link, main, header, [data-bottom-nav]')"
+            "!document.activeElement.closest("
+            "'.skip-link, [data-toasts], main, header, [data-bottom-nav]')"
         )
+    expect(toast_close).to_be_visible()
     page.mouse.move(PHONE["width"] - 10, PHONE["height"] // 2)
     page.mouse.wheel(0, 2000)
     page.wait_for_timeout(200)
@@ -131,6 +141,7 @@ def test_open_drawer_holds_the_page(browser: Browser, base_url: str) -> None:
     page.set_viewport_size(DESKTOP)
     page.wait_for_function(IN_MENU)
     assert not _inert(page.locator(".skip-link"))
+    assert not _inert(page.locator("[data-toasts]"))
     page.set_viewport_size(PHONE)
     expect(opener).to_be_focused()
     context.close()
