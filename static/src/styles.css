@@ -944,9 +944,6 @@
 }
 
 @layer components {
-  /* The key hint in the search box of the dark top bar of «Контрастний». */
-  [data-style="contrast"] .topbar .quick-kbd { border-color: var(--color-chrome-line-soft); }
-
   /* ---- The band of «Діловий» behind the page header (ui-styles-spec.md, section 5) ----
      layout.html puts data-band on the header, except on the settings pages (with the admin
      tabs) and on the pages that set band = false. The band reaches from the top of <main>

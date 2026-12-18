@@ -58,7 +58,7 @@ Not in scope: the navigation tree of the sidebar, pages inside modules, the stru
 
 One `<header class="topbar" data-topbar-row data-no-print>` replaces both the `lg:hidden` header (lines 40–48) and the desktop row (lines 108–113).
 
-- `.topbar`: `sticky top-0 z-30 border-b border-white/60 bg-white/75 backdrop-blur-xl dark:border-white/8 dark:bg-surface-900/75 lg:ml-[17.5rem]`.
+- `.topbar`: `sticky top-0 z-30 border-b border-topbar-line bg-topbar backdrop-blur-xl lg:ml-[17.5rem]` (the tokens `--color-topbar` / `--color-topbar-line`: white @75 % / @60 % in light, surface-900 @75 % / white @8 % in dark; each interface style sets its own).
 - Inner wrapper: `mx-auto flex h-14 max-w-[96rem] items-center gap-2 px-4 sm:px-6 lg:px-8`.
 - `html { scroll-padding-top: 4.5rem; }` so anchors are not hidden under the bar.
 - It is sticky at every width (today the desktop row scrolls away), so the bell's count and the user menu stay reachable.
