@@ -35,7 +35,7 @@
         {% endif %}
         <div>
           {% set chat_error = "chat" if errors.get("chat") else "chat_id" %}
-          <label class="label" for="f-chat_id">{{ _("telegram_hub.compose.chat") }}</label>
+          <label class="label" for="f-chat_id">{{ _("telegram_hub.compose.chat") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
           <select class="input{% if errors.get(chat_error) %} input-invalid{% endif %}" id="f-chat_id" name="chat_id" required{% if errors.get(chat_error) %} aria-invalid="true" aria-describedby="{{ chat_error }}-error"{% endif %}>
             {% for c in chats %}<option value="{{ c.id }}"{% if (chat and c.id == chat.id) or values.get('chat_id') == c.id %} selected{% endif %}>{{ c.title }} · {{ _("telegram_hub.kind." ~ c.kind) }}</option>{% endfor %}
           </select>

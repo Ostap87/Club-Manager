@@ -25,7 +25,7 @@
       {{ input("title", _("athletes.sharing.title_field"), v.get("title"), errors=errors, required=True, maxlength=120, hint=_("athletes.sharing.title_placeholder")) }}
     </div>
     <div>
-      <label class="label" for="f-from_club">{{ _("athletes.sharing.from_club") }}</label>
+      <label class="label" for="f-from_club">{{ _("athletes.sharing.from_club") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
       <select class="input{% if errors.from_club %} input-invalid{% endif %}" id="f-from_club" name="from_club" x-model="club" required{% if errors.from_club %} aria-invalid="true" aria-describedby="from_club-error"{% endif %}>
         <option value="">{{ _("athletes.clubs.choose") }}</option>
         {% for c in sources %}<option value="{{ c.id }}"{% if v.get('from_club') == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}

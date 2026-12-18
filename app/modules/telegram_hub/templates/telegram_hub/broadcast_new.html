@@ -46,7 +46,7 @@
       {{ csrf() }}
       <input type="hidden" name="kind" value="{{ values.get('kind') }}">
       <input type="hidden" name="ref" value="{{ values.get('ref') }}">
-      <label class="label" for="f-text">{{ _("telegram_hub.compose.text") }}</label>
+      <label class="label" for="f-text">{{ _("telegram_hub.compose.text") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
       <textarea class="input textarea-lg{% if errors.text %} input-invalid{% endif %}" id="f-text" name="text" maxlength="4500" required{% if errors.text %} aria-invalid="true" aria-describedby="text-error"{% endif %}>{{ values.get('text', '') }}</textarea>
       <p class="field-hint">{{ _("telegram_hub.broadcast.text_hint") }}</p>
       {{ field_error(errors, "text") }}

@@ -40,7 +40,7 @@
     {{ input("name", _("teams.field.name"), val("name"), errors=errors, required=True, maxlength=200) }}
     <div class="grid gap-4 sm:grid-cols-2">
       <div>
-        <label class="label" for="f-member_club_id">{{ _("teams.field.member_club_id") }}</label>
+        <label class="label" for="f-member_club_id">{{ _("teams.field.member_club_id") }}{% if not is_admin %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
         <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="f-member_club_id" name="member_club_id"{% if not is_admin %} required{% endif %}{% if errors.member_club_id %} aria-invalid="true" aria-describedby="member_club_id-error"{% endif %}>
           {% if is_admin %}<option value="">{{ _("teams.field.none") }}</option>{% endif %}
           {% for c in member_clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}

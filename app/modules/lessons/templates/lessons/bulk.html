@@ -12,7 +12,7 @@
   <div class="grid gap-4 p-5">
     {{ error_summary(errors, {"text": _("lessons.bulk.text"), "target": _("lessons.field.target")}) }}
     <div>
-      <label class="label" for="f-text">{{ _("lessons.bulk.text") }}</label>
+      <label class="label" for="f-text">{{ _("lessons.bulk.text") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
       <textarea class="input textarea-lg font-mono{% if errors.text %} input-invalid{% endif %}" id="f-text" name="text" rows="10" required placeholder="{{ _('lessons.bulk.placeholder') }}"{% if errors.text %} aria-invalid="true" aria-describedby="text-error"{% endif %}>{{ text }}</textarea>
       <p class="field-hint">{{ _("lessons.bulk.hint") }}</p>
       {{ field_error(errors, "text") }}

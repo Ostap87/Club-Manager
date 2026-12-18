@@ -2,7 +2,7 @@
    "kept" is the lesson's own audience (value, words) when it is not offered any more, so
    the form can be saved without changing whom the lesson is for. #}
 {% macro target_select(choices, selected, errors, kept=none) -%}
-<label class="label" for="f-target">{{ _("lessons.field.target") }}</label>
+<label class="label" for="f-target">{{ _("lessons.field.target") }} <span class="text-rose-500" aria-hidden="true">*</span></label>
 <select class="input{% if errors.target %} input-invalid{% endif %}" id="f-target" name="target" required{% if errors.target %} aria-invalid="true" aria-describedby="target-error"{% endif %} data-lesson-target>
   <option value="">{{ _("lessons.field.target_pick") }}</option>
   {% if kept %}<option value="{{ kept[0] }}"{% if selected == kept[0] %} selected{% endif %} data-lesson-target-kept>{{ kept[1] }}</option>{% endif %}
