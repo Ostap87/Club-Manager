@@ -1,0 +1,97 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, select, error_summary with context %}
+{% block title %}{{ _("myteam.title") }}{% endblock %}
+{% block heading %}{{ _("myteam.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("myteam.lead") if can_manage else _("myteam.lead_readonly") }}</p>{% endblock %}
+{% block content %}
+{% if new_link %}
+<section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-invite-link>
+  <h2 id="new-link-h" class="card-title">{{ icon("send", "size-5") }}{{ _("myteam.link_title") }}</h2>
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="sr-only" for="invite-url">{{ _("invite.admin.link") }}</label>
+    <input class="input min-w-0 flex-1 font-mono text-xs" id="invite-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+  </div>
+  <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.link_hint", until=fmt_dt(new_link.invitation.expires_at)) }}</p>
+  {% if new_link.local %}<div class="alert alert-warning" role="alert">{{ _("invite.admin.link_local") }}</div>{% endif %}
+</section>
+{% endif %}
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <div class="grid content-start gap-6">
+    <section class="card p-0" aria-labelledby="people-h">
+      <h2 id="people-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("myteam.people") }}</h2>
+      {% if people %}
+      <ul class="divide-y divide-tint" data-team-people>
+        {% for p in people %}
+        <li class="flex flex-wrap items-center gap-3 px-5 py-3{% if not p.user.is_active %} opacity-60{% endif %}" data-team-person="{{ p.user.id }}">
+          <span class="avatar">{{ p.user.display_name[:1]|upper }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block font-medium">{{ p.user.display_name }}</span>
+            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("role." ~ p.role.value) }}{% if p.narrowed %} · {{ _("myteam.narrowed", count=p.narrowed|length) }}{% endif %}</span>
+          </span>
+          {% if not p.user.is_active %}<span class="badge badge-muted">{{ _("myteam.inactive") }}</span>{% endif %}
+          {% if not p.manageable %}<span class="badge badge-muted">{{ _("myteam.not_manageable") }}</span>
+          {% else %}
+          <a class="btn btn-ghost btn-sm" href="/my-team/{{ p.user.id }}">{{ icon("key", "size-4") }}{{ _("myteam.rights") }}</a>
+          {% if can_manage and p.user.is_active %}
+          <form method="post" action="/my-team/{{ p.user.id }}/remove" data-confirm="{{ _('myteam.remove_confirm', name=p.user.display_name) }}" data-confirm-title="{{ _('myteam.remove_title') }}" data-confirm-label="{{ _('myteam.remove') }}">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("myteam.remove") }}</button>
+          </form>
+          {% endif %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state">{{ icon("users") }}<p>{{ _("myteam.none") }}</p></div>
+      {% endif %}
+    </section>
+
+    {% if waiting %}
+    <section class="card p-0" aria-labelledby="waiting-h" data-team-waiting>
+      <h2 id="waiting-h" class="card-title p-5 pb-3">{{ icon("send", "size-5") }}{{ _("invite.admin.waiting") }}</h2>
+      <ul class="divide-y divide-tint">
+        {% for inv, state in waiting %}
+        <li class="flex flex-wrap items-center gap-3 px-5 py-3" data-invitation="{{ state }}">
+          <span class="min-w-0 flex-1">
+            <span class="block font-medium">{{ inv.display_name or _("role." ~ inv.invited_role.value) }}</span>
+            <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("role." ~ inv.invited_role.value) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% else %}{{ _("myteam.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
+          </span>
+          {% if can_manage %}
+          <form method="post" action="/my-team/invitations/{{ inv.id }}/renew">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
+          </form>
+          <form method="post" action="/my-team/invitations/{{ inv.id }}/revoke" data-confirm="{{ _('invite.admin.revoke_confirm') }}" data-confirm-title="{{ _('invite.admin.revoke') }}" data-confirm-label="{{ _('invite.admin.revoke') }}">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("invite.admin.revoke") }}</button>
+          </form>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+
+  {% if can_manage and roles %}
+  <section class="card content-start p-5" aria-labelledby="invite-h">
+    <h2 id="invite-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("myteam.invite") }}</h2>
+    <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("myteam.invite_lead") }}</p>
+    {{ error_summary(errors, {"role": _("myteam.role"), "display_name": _("myteam.name")}) }}
+    <form method="post" action="/my-team/invite" class="grid gap-4" data-team-invite>
+      {{ csrf() }}
+      {% set options = [] %}
+      {% for r in roles %}{% set _ = options.append((r, _("role." ~ r))) %}{% endfor %}
+      {{ select("role", _("myteam.role"), options, v.get("role"), errors, required=True) }}
+      {{ input("display_name", _("myteam.name"), v.get("display_name", ""), errors=errors, maxlength=200, hint=_("myteam.name_hint")) }}
+      <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("myteam.create_link") }}</button></div>
+      <p class="text-xs text-ink-500 dark:text-ink-400">{{ _("myteam.link_note", hours=invite_hours) }}</p>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
