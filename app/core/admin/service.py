@@ -37,7 +37,7 @@ from app.core.rbac.admin_rights import (
     SUPERADMIN_ONLY_MESSAGE,
     own_levels,
 )
-from app.core.rbac.defaults import Rights, drop_own_levels, load_rights, valid_level
+from app.core.rbac.defaults import Rights, drop_admin_levels, drop_own_levels, load_rights, valid_level
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
@@ -231,6 +231,8 @@ class UserAdminService:
             if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
                 drop_own_levels(self.db, self.club_id, membership)
             membership.set_club_role(role)
+        if demoting:
+            drop_admin_levels(self.db, self.club_id, row.user.id)
         if not is_active:
             AuthService(self.db, self.settings).revoke_all(row.user.id)
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
@@ -719,14 +721,19 @@ class AdminRightsService:
             return
         membership.admin_rights = enabled
         if not enabled:
-            for g in self.db.scalars(
-                select(PermissionGrant).where(
-                    PermissionGrant.club_id == self.club_id,
-                    PermissionGrant.user_id == user_id,
-                    PermissionGrant.resource.like(ADMIN_PREFIX + "%"),
+            drop_admin_levels(self.db, self.club_id, user_id)
+            # Their staff invitations stop working with the powers (athlete ones stay:
+            # a coach may invite athletes).
+            for inv in self.db.scalars(
+                select(Invitation).where(
+                    Invitation.club_id == self.club_id,
+                    Invitation.created_by == user_id,
+                    Invitation.role != Role.ATHLETE.value,
+                    Invitation.accepted_at.is_(None),
+                    Invitation.revoked_at.is_(None),
                 )
             ):
-                self.db.delete(g)
+                inv.revoked_at = utcnow()
         if self.settings is not None:
             AuthService(self.db, self.settings).revoke_all(user_id)
         self.db.commit()

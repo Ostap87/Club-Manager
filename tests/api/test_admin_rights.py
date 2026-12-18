@@ -14,7 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import migrate
-from app.core.models import AuditLog, Club, PermissionGrant, Role, User, UserClub
+from app.core.models import (
+    AuditLog,
+    Club,
+    Invitation,
+    PermissionGrant,
+    Role,
+    User,
+    UserClub,
+)
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, UnknownAdminPath, route_right
 from app.core.rbac.permissions import resources
 from app.modules.athletes.models import Athlete
@@ -337,6 +345,68 @@ def test_only_superadmin_gives_admin_powers(
     _refused(deputy.delete(f"/api/v1/admin/users/{coach.id}"))
     body = {"display_name": "Coach", "role": "assistant", "is_active": True}
     _refused(deputy.patch(f"/api/v1/admin/users/{coach.id}", json=body))
+
+
+def test_coach_with_powers_invites_staff_until_the_powers_go(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    coach = seed.coach
+    assert (
+        admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True}).status_code == 204
+    )
+    c = _signed_in(app, "coach", "Coach-Pass-2026!")
+    tokens = []
+    for _ in range(2):
+        r = c.post("/api/v1/admin/invitations", json={"role": "coach"})
+        assert r.status_code == 201, r.text
+        tokens.append(r.json()["token"])
+    with TestClient(app) as guest:
+        assert guest.get(f"/api/v1/invitations/{tokens[0]}").status_code == 200
+        body = {"token": tokens[0], "username": "newbie", "display_name": "N", "password": PASSWORD}
+        r = guest.post("/api/v1/invitations/accept", json=body)
+        assert r.status_code in (200, 201), r.text
+        # The powers taken away: the staff invitations they issued are cancelled.
+        r = admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": False})
+        assert r.status_code == 204
+        gone = guest.get(f"/invite/{tokens[1]}")
+        assert gone.status_code == 410 and 'data-invite-gone="revoked"' in gone.text
+    revoked = db.scalars(
+        select(Invitation).where(
+            Invitation.created_by == coach.id, Invitation.revoked_at.is_not(None)
+        )
+    ).all()
+    assert len(revoked) == 1
+
+
+def test_a_demoted_admin_loses_their_admin_rights(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy = _staff(admin_client, db, "deputy", "admin")
+    for key in ("admin.modules", "admin.purge"):
+        r = admin_client.put(RIGHTS, json={"user_id": deputy, "right": key, "level": "write"})
+        assert r.status_code == 200, r.text
+    body = {"display_name": "Deputy", "role": "coach", "is_active": True}
+    assert admin_client.patch(f"/api/v1/admin/users/{deputy}", json=body).status_code == 200
+    left = db.scalars(
+        select(PermissionGrant).where(
+            PermissionGrant.user_id == deputy, PermissionGrant.resource.like("admin.%")
+        )
+    ).all()
+    assert left == []
+    dropped = db.scalars(
+        select(AuditLog).where(
+            AuditLog.entity_type == "permission_grant", AuditLog.action == "purge"
+        )
+    ).all()
+    assert len(dropped) == 2  # one entry per removed right
+    # The powers given later start from the defaults.
+    assert admin_client.put(f"{RIGHTS}/people/{deputy}", json={"enabled": True}).status_code == 204
+    person = {p["id"]: p for p in admin_client.get(RIGHTS).json()["people"]}[deputy]
+    assert person["own"] == []
+    assert person["levels"]["admin.modules"] == "none"
+    assert person["levels"]["admin.purge"] == "none"
+    c = _signed_in(app, "deputy")
+    _refused(c.get("/api/v1/admin/modules"))
 
 
 # ---- the map of the admin area -----------------------------------------------------------

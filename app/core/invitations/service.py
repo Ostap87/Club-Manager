@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -301,12 +301,16 @@ class InvitationService:
 
     def inviter(self, inv: Invitation) -> User | None:
         """Who issued the invitation, while they still may: an administrator; for an
-        athlete invitation also a coach (the module that issued it checked the rest)."""
+        athlete invitation also a coach (the module that issued it checked the rest). A
+        coach with the administrator's powers counts as an administrator."""
         if not inv.created_by:
             return None
-        roles = [Role.ADMIN.value]
+        may_invite = or_(
+            UserClub.role == Role.ADMIN.value,
+            and_(UserClub.role == Role.COACH.value, UserClub.admin_rights.is_(True)),
+        )
         if inv.role == Role.ATHLETE.value:
-            roles.append(Role.COACH.value)
+            may_invite = or_(may_invite, UserClub.role == Role.COACH.value)
         return self.db.scalar(
             select(User)
             .join(UserClub, UserClub.user_id == User.id)
@@ -315,7 +319,7 @@ class InvitationService:
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
                 UserClub.club_id == inv.club_id,
-                UserClub.role.in_(roles),
+                may_invite,
             )
         )
 

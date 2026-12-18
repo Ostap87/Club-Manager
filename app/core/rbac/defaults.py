@@ -284,3 +284,17 @@ def drop_own_levels(db: Session, club_id: str, membership: UserClub) -> None:
     ):
         db.delete(g)
     membership.inherit_defaults = True
+
+
+def drop_admin_levels(db: Session, club_id: str, user_id: str) -> None:
+    """Remove a person's own ``admin.*`` levels when they lose the administrator's
+    powers, so getting them back later starts from the defaults. One by one, so that
+    the audit hook writes each removed level; the caller commits."""
+    for g in db.scalars(
+        select(PermissionGrant).where(
+            PermissionGrant.club_id == club_id,
+            PermissionGrant.user_id == user_id,
+            PermissionGrant.resource.like(ADMIN_PREFIX + "%"),
+        )
+    ):
+        db.delete(g)
