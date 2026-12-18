@@ -246,7 +246,9 @@ class ShareService:
             errors["note"] = "athletes.error.too_long"
 
         source = str(raw.get("from_club") or "")
-        if source not in {c.id for c in self.source_clubs()}:
+        if not source:
+            errors["from_club"] = "athletes.error.required"
+        elif source not in {c.id for c in self.source_clubs()}:
             errors["from_club"] = "athletes.error.club_scope"
 
         targets = sorted({str(x) for x in raw.get("targets") or [] if x})
