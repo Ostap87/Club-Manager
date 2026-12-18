@@ -1,38 +1,44 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% block title %}{{ _("athletes.sharing.edit") if share else _("athletes.sharing.new") }}{% endblock %}
 {% block breadcrumbs %}<a class="text-sm text-fg-faint hover:text-link" href="/sharing">{{ icon("arrow-left", "size-4") }} {{ _("nav.sharing") }}</a>{% endblock %}
 {% block heading %}{{ _("athletes.sharing.edit") if share else _("athletes.sharing.new") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("athletes.sharing.form_hint") }}</p>{% endblock %}
 {% block content %}
-<form method="post" action="{{ '/sharing/' ~ share.id if share else '/sharing' }}" class="grid gap-6"
+<form method="post" action="{{ '/sharing/' ~ share.id if share else '/sharing' }}" novalidate class="grid gap-6" data-sharing-form
       x-data='{ club: {{ (v.get("from_club") or "")|tojson }}, all: {{ (v.get("all_athletes") or false)|tojson }}, q: "" }'>
   {{ csrf() }}
+  {{ error_summary(errors, {
+    "title": _("athletes.sharing.title_field"),
+    "from_club": _("athletes.sharing.from_club"),
+    "expires_on": _("athletes.sharing.expires_on"),
+    "targets": _("athletes.sharing.targets"),
+    "note": _("athletes.sharing.note"),
+    "athletes": _("athletes.sharing.athletes"),
+    "fields": _("athletes.sharing.fields"),
+  }) }}
 
   <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="s-main">
     <h2 id="s-main" class="card-title sm:col-span-2">{{ icon("share", "size-5") }}{{ _("athletes.sharing.section.main") }}</h2>
     <div class="sm:col-span-2">
-      <label class="label" for="s-title">{{ _("athletes.sharing.title_field") }}</label>
-      <input class="input" id="s-title" name="title" value="{{ v.get('title') or '' }}" maxlength="120" required
-             placeholder="{{ _('athletes.sharing.title_placeholder') }}">
-      {{ field_error(errors, "title") }}
+      {{ input("title", _("athletes.sharing.title_field"), v.get("title"), errors=errors, required=True, maxlength=120, hint=_("athletes.sharing.title_placeholder")) }}
     </div>
     <div>
-      <label class="label" for="s-from">{{ _("athletes.sharing.from_club") }}</label>
-      <select class="input" id="s-from" name="from_club" x-model="club" required>
+      <label class="label" for="f-from_club">{{ _("athletes.sharing.from_club") }}</label>
+      <select class="input{% if errors.from_club %} input-invalid{% endif %}" id="f-from_club" name="from_club" x-model="club" required{% if errors.from_club %} aria-invalid="true" aria-describedby="from_club-error"{% endif %}>
         <option value="">{{ _("athletes.clubs.choose") }}</option>
         {% for c in sources %}<option value="{{ c.id }}"{% if v.get('from_club') == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
       </select>
       {{ field_error(errors, "from_club") }}
     </div>
     <div>
-      <label class="label" for="s-exp">{{ _("athletes.sharing.expires_on") }}</label>
-      <input class="input tabular-nums" id="s-exp" name="expires_on" type="date" value="{{ v.get('expires_on') or '' }}">
-      <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.expires_hint") }}</p>
+      <label class="label" for="f-expires_on">{{ _("athletes.sharing.expires_on") }}</label>
+      <input class="input tabular-nums{% if errors.expires_on %} input-invalid{% endif %}" id="f-expires_on" name="expires_on" type="date" value="{{ v.get('expires_on') or '' }}"{% if errors.expires_on %} aria-invalid="true" aria-describedby="expires_on-error"{% endif %}>
+      <p class="field-hint">{{ _("athletes.sharing.expires_hint") }}</p>
       {{ field_error(errors, "expires_on") }}
     </div>
-    <fieldset class="sm:col-span-2">
+    <fieldset class="sm:col-span-2" id="f-targets" tabindex="-1"{% if errors.targets %} aria-describedby="targets-error"{% endif %}>
       <legend class="label">{{ _("athletes.sharing.targets") }}</legend>
       <div class="flex flex-wrap gap-2">
         {% for c in targets %}
@@ -42,17 +48,17 @@
         </label>
         {% endfor %}
       </div>
-      <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.targets_hint") }}</p>
+      <p class="field-hint">{{ _("athletes.sharing.targets_hint") }}</p>
       {{ field_error(errors, "targets") }}
     </fieldset>
     <div class="sm:col-span-2">
-      <label class="label" for="s-note">{{ _("athletes.sharing.note") }}</label>
-      <textarea class="input" id="s-note" name="note" rows="2" maxlength="1000">{{ v.get('note') or '' }}</textarea>
+      <label class="label" for="f-note">{{ _("athletes.sharing.note") }}</label>
+      <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="2" maxlength="1000"{% if errors.note %} aria-invalid="true" aria-describedby="note-error"{% endif %}>{{ v.get('note') or '' }}</textarea>
       {{ field_error(errors, "note") }}
     </div>
   </section>
 
-  <section class="card grid gap-4 p-5" aria-labelledby="s-athletes">
+  <section class="card grid gap-4 p-5" id="f-athletes" tabindex="-1" aria-labelledby="s-athletes"{% if errors.athletes %} aria-describedby="athletes-error"{% endif %}>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 id="s-athletes" class="card-title">{{ icon("users", "size-5") }}{{ _("athletes.sharing.athletes") }}</h2>
       <label class="flex items-center gap-2 text-sm">
@@ -77,7 +83,7 @@
     {{ field_error(errors, "athletes") }}
   </section>
 
-  <section class="card grid gap-4 p-5" aria-labelledby="s-fields">
+  <section class="card grid gap-4 p-5" id="f-fields" tabindex="-1" aria-labelledby="s-fields"{% if errors.fields %} aria-describedby="fields-error"{% endif %}>
     <h2 id="s-fields" class="card-title">{{ icon("columns", "size-5") }}{{ _("athletes.sharing.fields") }}</h2>
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("athletes.sharing.fields_hint") }}</p>
     {% for group_label, cols in groups %}
@@ -96,8 +102,8 @@
     {{ field_error(errors, "fields") }}
   </section>
 
-  <div class="flex flex-wrap gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+  <div class="save-bar save-bar-page" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
     <a class="btn btn-ghost" href="/sharing">{{ _("common.cancel") }}</a>
   </div>
 </form>
