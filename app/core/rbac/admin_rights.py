@@ -207,6 +207,8 @@ MODULE_AREAS: tuple[tuple[str, str, bool], ...] = (
     ("/admin/notifications", "admin.options", False),
     ("/api/v1/notifications/destinations", "admin.options", False),
     ("/api/v1/notifications/deliveries", "admin.options", False),
+    # The delivery status (Telegram, mail, dry run): the API twin of /admin/notifications.
+    ("/api/v1/notifications/status", "admin.options", False),
     ("/admin/attendance-devices", "admin.options", False),
     ("/api/v1/attendance/devices", "admin.options", False),
     # The data exchange page: the installation's id and the club's import history.

@@ -307,7 +307,7 @@ the club's cloud storage (`/admin/cloud`, `/api/v1/cloud/{settings,connect,disco
 areas,retry}`, restoring a file from the cloud), the Telegram bot (`/admin/telegram`,
 `/api/v1/telegram/status`), club mail (`/admin/club-mail`,
 `/api/v1/notifications/club-mail`), where notifications are delivered
-(`/admin/notifications`, `/api/v1/notifications/{destinations,deliveries}`) the
+(`/admin/notifications`, `/api/v1/notifications/{destinations,deliveries,status}`) the
 attendance scanners (`/admin/attendance-devices`, `/api/v1/attendance/devices`) and the
 data exchange page (`/admin/exchange`, `/api/v1/exchange/imports`: installation id and
 import history). The core

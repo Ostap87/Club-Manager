@@ -591,6 +591,27 @@ def test_module_settings_need_the_options_right(
         assert deputy.get(path).status_code in (403, 404), path
 
 
+def test_notification_status_needs_the_options_right(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    status = "/api/v1/notifications/status"
+    assert admin_client.get(status).status_code == 200
+    _refused(deputy.get(status))
+    # The staff member's own inbox and preferences are no settings.
+    own = ("/api/v1/notifications", "/api/v1/notifications/unread-count")
+    for path in (*own, "/api/v1/notifications/preferences"):
+        assert deputy.get(path).status_code == 200, path
+        assert coach_client.get(path).status_code == 200, path
+    assert coach_client.post("/api/v1/notifications/read-all").status_code == 200
+    r = admin_client.put(
+        RIGHTS, json={"user_id": deputy_id, "right": "admin.options", "level": "read"}
+    )
+    assert r.status_code == 200
+    assert deputy.get(status).status_code == 200
+
+
 def test_module_area_map() -> None:
     assert module_area_right("GET", "/admin/cloud") == ("admin.options", Level.READ)
     assert module_area_right("POST", "/admin/cloud/settings") == ("admin.options", Level.WRITE)
@@ -599,6 +620,9 @@ def test_module_area_map() -> None:
     restore = module_area_right("POST", "/api/v1/cloud/objects/x/restore")
     assert restore == ("admin.options", Level.WRITE)
     assert module_area_right("GET", "/api/v1/notifications/rules") is None
+    status = module_area_right("GET", "/api/v1/notifications/status")
+    assert status == ("admin.options", Level.READ)
+    assert module_area_right("GET", "/api/v1/notifications/unread-count") is None
     assert module_area_right("GET", "/admin/disciplines") is None
     # The data exchange page: reading opens it, anything else writes.
     assert module_area_right("GET", "/admin/exchange") == ("admin.options", Level.READ)
