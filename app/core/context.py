@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from app.core.models import Role
+from app.core.models import ClubRole, Role
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ class Actor:
     is_superadmin: bool = False
     ip: str | None = None
     athlete_id: str | None = None  # Phase 2: athlete self-service scope
+    # The person's role in the club (head coach, assistant, parent...); ``role`` is its tier.
+    club_role: ClubRole | None = None
 
     @property
     def is_admin(self) -> bool:

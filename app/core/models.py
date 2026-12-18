@@ -10,12 +10,15 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -33,6 +36,67 @@ class Role(StrEnum):
 # The people who run the club. Lists of "users of the club" that mean colleagues
 # (recipients, coaches to pick) ask for these roles, so accounts of athletes stay out.
 STAFF_ROLES: tuple[str, ...] = (Role.ADMIN.value, Role.COACH.value)
+
+
+class ClubRole(StrEnum):
+    """The role people see and choose (``UserClub.club_role``). ``Role`` is its access
+    tier (``UserClub.role``): every access check asks the tier, the role decides the
+    default rights and the name shown (see ``docs/development/design/roles.md``)."""
+
+    ADMIN = "admin"
+    HEAD_COACH = "head_coach"
+    COACH = "coach"
+    ASSISTANT = "assistant"
+    PARENT = "parent"
+    ATHLETE = "athlete"
+
+    @property
+    def tier(self) -> Role:
+        return _TIERS[self]
+
+    @classmethod
+    def plain(cls, tier: Role | str) -> ClubRole:
+        """The role a membership of this tier has when nothing more is known."""
+        return cls(Role(tier).value)
+
+
+_TIERS: dict[ClubRole, Role] = {
+    ClubRole.ADMIN: Role.ADMIN,
+    ClubRole.HEAD_COACH: Role.COACH,
+    ClubRole.COACH: Role.COACH,
+    ClubRole.ASSISTANT: Role.COACH,
+    ClubRole.PARENT: Role.ATHLETE,
+    ClubRole.ATHLETE: Role.ATHLETE,
+}
+
+# Roles an administrator gives in the users list and the invitation dialog. The cabinet
+# roles follow the account's links to athletes (``app.modules.portal``).
+STAFF_CLUB_ROLES: tuple[ClubRole, ...] = (
+    ClubRole.ADMIN,
+    ClubRole.HEAD_COACH,
+    ClubRole.COACH,
+    ClubRole.ASSISTANT,
+)
+# Roles with a column of default rights in the permission matrix (tier ``coach``).
+COACH_CLUB_ROLES: tuple[ClubRole, ...] = (ClubRole.HEAD_COACH, ClubRole.COACH, ClubRole.ASSISTANT)
+CABINET_CLUB_ROLES: tuple[ClubRole, ...] = (ClubRole.PARENT, ClubRole.ATHLETE)
+# The role an old permission preset of a coach stands for (``app.core.rbac.presets``).
+PRESET_ROLES: dict[str, ClubRole] = {
+    "head": ClubRole.HEAD_COACH,
+    "coach": ClubRole.COACH,
+    "assistant": ClubRole.ASSISTANT,
+}
+
+
+def _tier_check() -> str:
+    parts = []
+    for tier in Role:
+        names = ", ".join(f"'{r.value}'" for r in ClubRole if r.tier == tier)
+        parts.append(f"(role = '{tier.value}' AND club_role IN ({names}))")
+    return " OR ".join(parts)
+
+
+CLUB_ROLE_TIER_CHECK = _tier_check()
 
 
 class Club(IdMixin, TimestampMixin, Base):
@@ -102,6 +166,7 @@ class UserClub(Base):
     """Membership of a user in a club with a role. A user may belong to several clubs."""
 
     __tablename__ = "user_club"
+    __table_args__ = (CheckConstraint(CLUB_ROLE_TIER_CHECK, name="club_role_tier"),)
     __audited__ = True
 
     user_id: Mapped[str] = mapped_column(
@@ -110,12 +175,44 @@ class UserClub(Base):
     club_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("club.id", ondelete="CASCADE"), primary_key=True
     )
+    # The access tier (``Role``): what every access check asks.
     role: Mapped[str] = mapped_column(String(16))
+    # The role shown and chosen (``ClubRole``), always of the tier above. Code that sets
+    # only ``role`` gets the tier's plain role here on flush (see ``_reconcile_role``).
+    club_role: Mapped[str] = mapped_column(String(16))
+    # Rights of a coach-tier person: true — a resource without the person's own level
+    # takes the role's default; false — it is "none" (accounts from before the roles
+    # whose preset is not known keep exactly the rights they had).
+    inherit_defaults: Mapped[bool] = mapped_column(Boolean, default=True)
     # Phase 2: link an athlete-role user to their athlete record (no FK: core must not
     # depend on module tables).
     athlete_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="memberships")
+
+    def set_club_role(self, club_role: ClubRole | str) -> None:
+        """Set the role and its tier together."""
+        found = ClubRole(club_role)
+        self.club_role = found.value
+        self.role = found.tier.value
+
+    @property
+    def club_role_enum(self) -> ClubRole:
+        if self.club_role and ClubRole(self.club_role).tier.value == self.role:
+            return ClubRole(self.club_role)
+        return ClubRole.plain(self.role)
+
+
+@event.listens_for(UserClub, "before_insert")
+@event.listens_for(UserClub, "before_update")
+def _reconcile_role(_mapper: Any, _connection: Any, target: UserClub) -> None:
+    """Keep the role and the tier one pair: a changed ``club_role`` sets the tier; a
+    changed tier that no longer fits the role resets the role to the tier's plain one."""
+    state = inspect(target)
+    if target.club_role and state.attrs.club_role.history.has_changes():
+        target.role = ClubRole(target.club_role).tier.value
+    elif not target.club_role or ClubRole(target.club_role).tier.value != target.role:
+        target.club_role = ClubRole.plain(target.role).value
 
 
 class UserSession(Base):
@@ -189,6 +286,24 @@ class PermissionGrant(IdMixin, Base):
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
+    resource: Mapped[str] = mapped_column(String(64))
+    level: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+
+
+class RoleGrant(IdMixin, Base):
+    """The club's level for one role and resource, where the administrator changed the
+    role's built-in default (``app.core.rbac.defaults``). No row: the built-in default."""
+
+    __tablename__ = "role_grant"
+    __table_args__ = (UniqueConstraint("club_id", "role", "resource"),)
+    __audited__ = True
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(16))
     resource: Mapped[str] = mapped_column(String(64))
     level: Mapped[str] = mapped_column(String(16))
     updated_at: Mapped[datetime] = mapped_column(
@@ -279,7 +394,10 @@ class Invitation(IdMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     role: Mapped[str] = mapped_column(String(16))
     display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    # Permission preset applied to a coach on acceptance (see ``app.core.rbac.presets``).
+    # The role given on acceptance (``ClubRole``) when it says more than ``role`` (its tier).
+    club_role: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Before the roles: the permission preset applied to a coach on acceptance (see
+    # ``app.core.rbac.presets``). Still honoured for invitations issued then.
     preset: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # What modules decided at invitation time ("invitation.option"), by option key.
     options: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -289,6 +407,16 @@ class Invitation(IdMixin, Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     accepted_user_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def invited_role(self) -> ClubRole:
+        """The role the invited person gets: the chosen one, else the one an old preset
+        stands for, else the tier's plain role."""
+        if self.club_role and ClubRole(self.club_role).tier.value == self.role:
+            return ClubRole(self.club_role)
+        if self.role == Role.COACH.value and self.preset in PRESET_ROLES:
+            return PRESET_ROLES[self.preset]
+        return ClubRole.plain(self.role)
 
 
 class ChangeStatus(StrEnum):

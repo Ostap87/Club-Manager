@@ -25,7 +25,7 @@ from app.core.db import savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import InvitationService, InviteOption, state_of
-from app.core.models import ChangeRequest, Invitation, Role, User, UserClub
+from app.core.models import ChangeRequest, ClubRole, Invitation, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -72,6 +72,29 @@ def role_label(session: Session, actor: Actor) -> str | None:
     if kinds == {"parent"}:
         return "portal.role.parent"
     return "portal.role.self" if kinds == {"self"} else None
+
+
+def sync_cabinet_role(session: Session, club_id: str, user_id: str) -> None:
+    """The cabinet role follows the account's live links (owner's decision Q2): only
+    children linked as a parent — ``parent``; an own link, or no link — ``athlete``.
+    Called whenever a link is made or ended; the caller commits."""
+    membership = session.get(UserClub, (user_id, club_id))
+    if membership is None or membership.role != Role.ATHLETE.value:
+        return
+    kinds = set(
+        session.scalars(
+            select(PortalLink.relation).where(
+                PortalLink.club_id == club_id,
+                PortalLink.user_id == user_id,
+                PortalLink.deleted_at.is_(None),
+                PortalLink.ended_at.is_(None),
+            )
+        )
+    )
+    wanted = ClubRole.PARENT if kinds == {"parent"} else ClubRole.ATHLETE
+    if membership.club_role != wanted.value:
+        membership.set_club_role(wanted)
+        session.flush()
 
 
 class _LinkRepo(TenantRepository[PortalLink]):
@@ -297,6 +320,7 @@ class PortalService:
                 self.session.flush()
         except IntegrityError as exc:  # the same form sent twice
             raise ValidationFailed({"user_id": "portal.error.account"}) from exc
+        sync_cabinet_role(self.session, self.ctx.club_id, user.id)
         return link
 
     def end_link(self, athlete: Athlete, link_id: str) -> None:
@@ -306,6 +330,7 @@ class PortalService:
         if link.athlete_id != athlete.id or link.ended_at is not None:
             raise NotFound(f"PortalLink {link_id}")
         self.links.update(link, {"ended_at": utcnow()})
+        sync_cabinet_role(self.session, self.ctx.club_id, link.user_id)
         # What the account asked to change and nobody decided yet goes with the access.
         note = get_translator("uk").gettext("portal.requests.access_ended")
         selfedit.void_requests(self.session, self.ctx, athlete, link.user_id, note)
@@ -398,6 +423,7 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
     )
     session.flush()
+    sync_cabinet_role(session, club_id, user.id)
 
 
 def _usable(session: Session, inv: Invitation) -> bool:
