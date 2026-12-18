@@ -23,6 +23,8 @@ _DELIBERATE: dict[str, Level] = {
     "cloud": N,
     "exchange": N,
     "athlete.share": N,
+    # Appointing one's own helpers (owner's decision Q2-6): the coach role gets it below.
+    "staff.appoint": N,
 }
 
 
@@ -74,6 +76,7 @@ PRESETS: tuple[Preset, ...] = (
             "athlete.results": W,
             "team": W,
             "helper": W,
+            "staff.appoint": W,
         },
     ),
     Preset("head", W, {"cloud": R, "exchange": R}),
