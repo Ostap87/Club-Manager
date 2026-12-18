@@ -757,6 +757,100 @@ def test_the_program_converts_a_trial_once_and_names_no_user(
     assert db.get(Trial, again["id"]).status == "converted"  # type: ignore[union-attr]
 
 
+def test_a_membership_from_the_trial_day_is_not_a_conversion(
+    admin_client: TestClient, db: Session
+) -> None:
+    """The owner's rule: the trial is not counted as a membership. Only a membership that
+    starts strictly after the day of the first trial converts it."""
+    from app.modules.trials import memberships
+
+    year = TODAY.year - 1
+    contact, held = date(year, 10, 1), date(year, 10, 10)
+
+    def trial(last: str, day: date | None) -> dict[str, Any]:
+        r = admin_client.post(
+            "/api/v1/trials",
+            json={
+                "person": {"first_name": "Межа", "last_name": last, "birth_date": _born(30)},
+                "first_contact_on": contact.isoformat(),
+                "trial_date": day.isoformat() if day else None,
+            },
+        )
+        assert r.status_code == 201, r.text
+        return dict(r.json())
+
+    same = trial("Той", held)  # bought on the trial day
+    next_day = trial("Наступний", held)  # bought the day after the trial
+    between = trial("Раніше", held)  # bought after the first contact, before the trial
+    undated = trial("Бездати", None)  # no trial day: the first contact is the trial day
+    undated_next = trial("Бездатинаступний", None)
+    _membership(db, same["athlete_id"], held)
+    _membership(db, next_day["athlete_id"], held + timedelta(days=1))
+    _membership(db, between["athlete_id"], date(year, 10, 5))
+    _membership(db, undated["athlete_id"], contact)
+    _membership(db, undated_next["athlete_id"], contact + timedelta(days=1))
+    period = {"date_from": f"{year}-09-01", "date_to": f"{year}-10-31"}
+    statuses = {
+        t["athlete_name"]: t["status"]
+        for t in admin_client.get("/api/v1/trials", params=period).json()
+    }
+    assert statuses == {
+        "Той Межа": "scheduled",
+        "Наступний Межа": "converted",
+        "Раніше Межа": "scheduled",
+        "Бездати Межа": "requested",
+        "Бездатинаступний Межа": "converted",
+    }
+    stats = admin_client.get("/api/v1/trials/stats", params=period).json()
+    assert stats["newcomers"] == 5 and stats["converted"] == 2
+    # Days from the first contact: 10 (the day after the trial) and 1.
+    assert stats["median_days_to_membership"] == pytest.approx(5.5)
+    assert memberships.bought_after([held], held) is None
+    assert memberships.bought_after([held, held + timedelta(days=1)], held) == held + timedelta(
+        days=1
+    )
+
+
+def test_the_trial_note_is_hidden_from_the_audit_log(admin_client: TestClient, db: Session) -> None:
+    from app.core.audit.privacy import HIDDEN
+    from app.core.i18n import get_translator
+    from app.core.models import AuditLog
+
+    created = admin_client.post(
+        "/api/v1/trials",
+        json={
+            "person": {"first_name": "Тиха", "last_name": "Нотатка", "birth_date": _born(30)},
+            "note": "SECRET-FIRST",
+        },
+    )
+    assert created.status_code == 201, created.text
+    trial_id = created.json()["id"]
+    r = admin_client.patch(
+        f"/api/v1/trials/{trial_id}", json={"note": "SECRET-SECOND", "status": "scheduled"}
+    )
+    assert r.status_code == 200, r.text
+    assert db.get(Trial, trial_id).note == "SECRET-SECOND"  # type: ignore[union-attr]
+    rows = list(
+        db.scalars(
+            select(AuditLog).where(AuditLog.entity_type == "trial", AuditLog.entity_id == trial_id)
+        )
+    )
+    stored = " ".join(str(a.changes) for a in rows)
+    assert "SECRET-FIRST" not in stored and "SECRET-SECOND" not in stored
+    [updated] = [a.changes or {} for a in rows if a.action == "update"]
+    assert updated["_private"] == ["note"]  # recorded as changed, without the value
+    assert updated["status"] == ["requested", "scheduled"]  # other fields keep values
+    [create] = [a.changes or {} for a in rows if a.action == "create"]
+    assert create["_private"] == ["note"]
+    shown = {
+        e["action"]: e["changes"]
+        for e in admin_client.get("/api/v1/admin/audit", params={"entity_type": "trial"}).json()
+        if e["entity_id"] == trial_id
+    }
+    hidden = get_translator("uk").gettext(HIDDEN)
+    assert shown["update"]["note"] == [hidden, hidden]
+
+
 def test_conversion_is_not_claimed_without_memberships(
     admin_client: TestClient, db: Session
 ) -> None:
