@@ -7,5 +7,13 @@
   {{ icon("user") }}
   <p class="font-medium">{{ _("portal.empty") }}</p>
   <p class="text-sm">{{ _("portal.empty_hint") }}</p>
+  {# The next step: the club's page with its contacts (when the module is on) and the
+     account's own settings. #}
+  {% set ns = namespace(club=false) %}
+  {% for item in nav or [] %}{% for i in [item] + (item.children or []) %}{% if i.href == "/club" %}{% set ns.club = true %}{% endif %}{% endfor %}{% endfor %}
+  <div class="mt-4 flex flex-wrap justify-center gap-2" data-portal-empty-next>
+    {% if ns.club %}<a class="btn btn-primary" href="/club">{{ icon("info", "size-4") }}{{ _("nav.club") }}</a>{% endif %}
+    <a class="btn btn-secondary" href="/account/password">{{ icon("key", "size-4") }}{{ _("nav.my_settings") }}</a>
+  </div>
 </div>
 {% endblock %}

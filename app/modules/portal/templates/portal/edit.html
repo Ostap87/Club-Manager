@@ -1,14 +1,24 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, input with context %}
+{% from "core/partials/_form.html" import csrf, input, error_summary with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% block title %}{{ _("portal.edit") }} · {{ athlete.full_name }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
 {% block heading %}{{ _("portal.edit") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("portal.edit.lead", name=athlete.full_name) }}</p>{% endblock %}
 {% block content %}
 <form method="post" action="/my/edit?a={{ athlete.id }}" class="grid max-w-3xl gap-6" data-portal-edit-form novalidate>
   {{ csrf() }}
+  {% set ns = namespace(fields={}) %}
+  {% for k, val in errors.items() if k != "limit" %}{% set ns.fields = dict(ns.fields, **{k: val}) %}{% endfor %}
+  {{ error_summary(ns.fields, {
+    "last_name": _("athletes.field.last_name"), "first_name": _("athletes.field.first_name"),
+    "patronymic": _("athletes.field.patronymic"), "phone": _("athletes.field.phone"),
+    "email": _("athletes.field.email"), "address": _("athletes.field.address"),
+    "emergency_name": _("athletes.field.emergency_name"),
+    "emergency_relationship": _("athletes.field.emergency_relationship"),
+    "emergency_phone": _("athletes.field.emergency_phone"),
+  }) }}
   {% if errors.limit %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors.limit) }}</p></div>{% endif %}
   <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-name">
     <h2 id="e-name" class="card-title sm:col-span-3">{{ icon("user", "size-5") }}{{ _("portal.edit.name") }}</h2>

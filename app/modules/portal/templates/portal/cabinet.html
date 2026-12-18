@@ -14,14 +14,21 @@
 </nav>
 {% endif %}
 
+{# Under 1024 px the photo is a 96 px tile beside the chips, so the data starts on the first
+   screen of a phone (audit M-8); from 1024 px it is a square column of its own. #}
 <section class="mb-6 grid gap-6 lg:grid-cols-3" aria-label="{{ _('portal.about') }}" data-portal-header>
-  <div class="card mx-auto grid aspect-square w-full max-w-sm place-items-center overflow-hidden p-0 text-ink-300 lg:max-w-none dark:text-ink-600{% if not photo %} max-lg:hidden{% endif %}" data-portal-photo>
+  <div class="card grid aspect-square w-full place-items-center overflow-hidden p-0 text-ink-300 max-lg:hidden dark:text-ink-600" data-portal-photo>
     {% if photo %}<img class="size-full object-cover" src="{{ photo }}" alt="{{ athlete.full_name }}">{% else %}<span class="text-7xl font-semibold" aria-hidden="true">{{ athlete.initials }}</span>{% endif %}
   </div>
-  <div class="card p-6 lg:col-span-2">
-    <div class="flex flex-wrap items-center gap-2">
-      {% if athlete.live_club %}<span class="chip chip-{{ athlete.live_club.color }}">{{ athlete.live_club.label }}</span>{% endif %}
-      {% for d in athlete.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
+  <div class="card p-5 sm:p-6 lg:col-span-2">
+    <div class="flex items-center gap-4">
+      <div class="grid size-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-tint text-ink-400 lg:hidden dark:text-ink-500" data-portal-photo-small>
+        {% if photo %}<img class="size-full object-cover" src="{{ photo }}" alt="{{ athlete.full_name }}">{% else %}<span class="text-3xl font-semibold" aria-hidden="true">{{ athlete.initials }}</span>{% endif %}
+      </div>
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        {% if athlete.live_club %}<span class="chip chip-{{ athlete.live_club.color }}">{{ athlete.live_club.label }}</span>{% endif %}
+        {% for d in athlete.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
+      </div>
     </div>
     <dl class="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
       <div><dt class="stat-label">{{ _("portal.field.birth_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.birth_date) }} · {{ ngettext("portal.age", age) }}</dd></div>

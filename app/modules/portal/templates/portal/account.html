@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("portal.account.title") }} · {{ athlete.full_name }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="/athletes/{{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ athlete.full_name }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/athletes/{{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ athlete.full_name }}</a>{% endblock %}
 {% block heading %}{{ _("portal.account.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("portal.account.lead", self_age=self_age, adult_age=adult_age) }}</p>{% endblock %}
 {% block content %}
@@ -95,7 +95,7 @@
       </fieldset>
       <div>
         <label class="label" for="i-name">{{ _("portal.account.name") }}</label>
-        <input class="input{% if errors.display_name %} input-invalid{% endif %}" id="i-name" name="display_name" maxlength="200" value="{{ v.get('display_name', '') }}" placeholder="{{ _('portal.account.name_hint') }}">
+        <input class="input{% if errors.display_name %} input-invalid{% endif %}" id="i-name" name="display_name" maxlength="200" value="{{ v.get('display_name', '') }}" placeholder="{{ _('portal.account.name_hint') }}"{% if errors.display_name %} aria-invalid="true" aria-describedby="display_name-error"{% endif %}>
         {{ field_error(errors, "display_name") }}
       </div>
       <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.account.create_link") }}</button></div>
@@ -110,7 +110,7 @@
       </div>
       <div>
         <label class="label" for="l-user">{{ _("portal.account.existing_account") }}</label>
-        <select class="input{% if errors.link_user_id %} input-invalid{% endif %}" id="l-user" name="user_id" required>
+        <select class="input{% if errors.link_user_id %} input-invalid{% endif %}" id="l-user" name="user_id" required{% if errors.link_user_id %} aria-invalid="true" aria-describedby="link_user_id-error"{% endif %}>
           <option value="">{{ _("portal.account.choose") }}</option>
           {% for u in candidates %}<option value="{{ u.id }}"{% if v.get("user_id") == u.id %} selected{% endif %}>{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
         </select>
