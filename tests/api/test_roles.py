@@ -1,0 +1,358 @@
+"""Separate roles (owner's decision Q2): head coach, coach, assistant, parent and athlete,
+each with default rights the administrator can change, and people's own levels on top."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from alembic import command
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import migrate
+from app.core.models import AuditLog, PermissionGrant, User, UserClub
+from tests.api.conftest_b import athlete, club
+from tests.api.test_portal import _athlete, _born, _invite, _join, _link
+from tests.conftest import Seed, make_settings, web_login
+
+PASSWORD = "Long-Enough-Pass-2026"
+
+
+def _user(admin: TestClient, username: str, role: str) -> dict[str, Any]:
+    body = {"username": username, "display_name": username.title(), "role": role}
+    r = admin.post("/api/v1/admin/users", json={**body, "password": PASSWORD})
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def _signed_in(app: FastAPI, username: str) -> TestClient:
+    c = TestClient(app)
+    web_login(c, username, PASSWORD)
+    return c
+
+
+def _me(c: TestClient) -> dict[str, Any]:
+    return dict(c.get("/api/v1/auth/me").json())
+
+
+def test_each_staff_role_gets_its_defaults(app: FastAPI, admin_client: TestClient) -> None:
+    roles = {r["role"]: r for r in admin_client.get("/api/v1/admin/roles").json()}
+    assert list(roles) == ["head_coach", "coach", "assistant"]
+    assert all(r["changed"] == [] for r in roles.values())
+    for role in roles:
+        made = _user(admin_client, f"u_{role}", role)
+        assert (made["role"], made["tier"]) == (role, "coach")
+        me = _me(_signed_in(app, f"u_{role}"))
+        assert (me["role"], me["club_role"]) == ("coach", role)
+        # The role's defaults are the person's rights (admin-only resources stay closed).
+        for key, level in roles[role]["levels"].items():
+            assert me["permissions"][key] == level, (role, key)
+    assert roles["head_coach"]["levels"]["athlete.identity"] == "write"
+    assert roles["assistant"]["levels"]["membership.payment"] == "none"
+    admin = _me(admin_client)
+    assert (admin["role"], admin["club_role"]) == ("admin", "admin")
+    users = {u["username"]: u for u in admin_client.get("/api/v1/admin/users").json()}
+    assert (users["admin"]["role"], users["coach"]["role"]) == ("admin", "coach")
+
+
+def test_role_defaults_and_own_levels_are_audited(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    helper = _user(admin_client, "helper", "assistant")
+    c = _signed_in(app, "helper")
+    assert _me(c)["permissions"]["attendance"] == "write"
+
+    url = "/api/v1/admin/roles/assistant/permissions"
+    r = admin_client.put(url, json={"resource": "attendance", "level": "read"})
+    assert r.status_code == 200 and r.json() == {"level": "read"}
+    assert _me(c)["permissions"]["attendance"] == "read"
+    roles = {x["role"]: x for x in admin_client.get("/api/v1/admin/roles").json()}
+    assert roles["assistant"]["changed"] == ["attendance"]
+    assert roles["coach"]["changed"] == []  # other roles keep theirs
+    bad = admin_client.put(url, json={"resource": "sport.reference", "level": "read"})
+    assert bad.status_code == 422  # admin-only resources are not in any role
+    assert (
+        admin_client.put(
+            "/api/v1/admin/roles/admin/permissions",
+            json={"resource": "attendance", "level": "read"},
+        ).status_code
+        == 404
+    )
+
+    # The person's own level wins over the role's default; clearing it brings the role back.
+    body = {"user_id": helper["id"], "resource": "attendance", "level": "write"}
+    assert admin_client.put("/api/v1/admin/permissions", json=body).status_code == 204
+    assert _me(c)["permissions"]["attendance"] == "write"
+    matrix = admin_client.get("/api/v1/admin/permissions").json()
+    row = next(x for x in matrix["coaches"] if x["id"] == helper["id"])
+    assert (row["role"], row["inherit"], row["own"]) == ("assistant", True, ["attendance"])
+    cleared = admin_client.delete(f"/api/v1/admin/permissions/{helper['id']}/attendance")
+    assert cleared.status_code == 200 and cleared.json() == {"level": "read"}
+    assert _me(c)["permissions"]["attendance"] == "read"
+
+    # Back to the built-in default: the club's row goes.
+    r = admin_client.delete(f"{url}/attendance")
+    assert r.status_code == 200 and r.json() == {"level": "write"}
+    assert _me(c)["permissions"]["attendance"] == "write"
+
+    assert admin_client.put("/api/v1/admin/permissions", json=body | {"level": "none"})
+    assert admin_client.post(f"/api/v1/admin/permissions/{helper['id']}/reset").status_code == 204
+    assert _me(c)["permissions"]["attendance"] == "write"
+
+    entries = db.scalars(select(AuditLog).order_by(AuditLog.created_at, AuditLog.id)).all()
+    role_changes = [(a.action, a.entity_type) for a in entries if a.entity_type == "role_grant"]
+    assert role_changes == [("create", "role_grant"), ("purge", "role_grant")]
+    own = [a.action for a in entries if a.entity_type == "permission_grant"]
+    assert own.count("purge") == 2 and own.count("create") == 2
+    reset = [a for a in entries if a.action == "permission_reset"]
+    assert [(a.entity_id, a.actor_id, a.summary) for a in reset] == [
+        (helper["id"], seed.admin.id, "assistant")
+    ]
+
+
+def test_only_the_administrator_edits_the_rights(coach_client: TestClient, seed: Seed) -> None:
+    assert coach_client.get("/api/v1/admin/roles").status_code == 403
+    url = "/api/v1/admin/roles/coach/permissions"
+    assert (
+        coach_client.put(url, json={"resource": "attendance", "level": "write"}).status_code == 403
+    )
+    assert coach_client.post(f"/api/v1/admin/permissions/{seed.coach.id}/reset").status_code == 403
+
+
+def test_no_staff_role_ever_deletes(app: FastAPI, admin_client: TestClient) -> None:
+    aid = athlete(admin_client, "Видалений", club(admin_client, "Клуб"))
+    for role in ("head_coach", "coach", "assistant"):
+        r = admin_client.put(
+            f"/api/v1/admin/roles/{role}/permissions",
+            json={"resource": "athlete.core", "level": "write"},
+        )
+        assert r.status_code == 200
+        _user(admin_client, f"del_{role}", role)
+        c = _signed_in(app, f"del_{role}")
+        assert _me(c)["permissions"]["athlete.core"] == "write"
+        assert c.delete(f"/api/v1/athletes/{aid}").status_code == 403, role
+    assert admin_client.get(f"/api/v1/athletes/{aid}").status_code == 200
+
+
+def test_changing_the_role_drops_own_levels(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    made = _user(admin_client, "lead", "head_coach")
+    body = {"user_id": made["id"], "resource": "mail", "level": "read"}
+    assert admin_client.put("/api/v1/admin/permissions", json=body).status_code == 204
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{made['id']}",
+        json={"display_name": "Lead", "role": "assistant", "is_active": True},
+    )
+    assert r.status_code == 200 and (r.json()["role"], r.json()["tier"]) == ("assistant", "coach")
+    db.expire_all()
+    assert (
+        db.scalars(select(PermissionGrant).where(PermissionGrant.user_id == made["id"])).all() == []
+    )
+    membership = db.get(UserClub, (made["id"], seed.club.id))
+    assert membership is not None and membership.club_role == "assistant"
+    # A cabinet role is not a staff role to pick.
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{made['id']}",
+        json={"display_name": "Lead", "role": "parent", "is_active": True},
+    )
+    assert r.status_code == 422
+
+
+def test_invitation_carries_the_role(admin_client: TestClient) -> None:
+    inv = admin_client.post(
+        "/api/v1/admin/invitations", json={"role": "head_coach", "display_name": "Іван"}
+    ).json()
+    assert (inv["role"], inv["tier"]) == ("head_coach", "coach")
+    # The deprecated preset of a coach invitation names the role it stands for.
+    old = admin_client.post(
+        "/api/v1/admin/invitations", json={"role": "coach", "preset": "assistant"}
+    ).json()
+    assert (old["role"], old["tier"]) == ("assistant", "coach")
+    listed = {i["id"]: i["role"] for i in admin_client.get("/api/v1/admin/invitations").json()}
+    assert listed == {inv["id"]: "head_coach", old["id"]: "assistant"}
+    bad = admin_client.post("/api/v1/admin/invitations", json={"role": "parent"})
+    assert bad.status_code == 422
+
+
+def test_parent_role_follows_the_links_and_sees_only_linked_children(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    child = _athlete(admin_client, "Дитина", _born(9))
+    stranger = _athlete(admin_client, "Чужий", _born(10))
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "tato", "Тато")
+    me = _me(parent)
+    assert (me["role"], me["club_role"]) == ("athlete", "parent")
+    assert [a["id"] for a in parent.get("/api/v1/my/athletes").json()] == [child]
+    assert "Чужий" not in parent.get(f"/my?a={stranger}").text
+    assert parent.get(f"/my/photo/{stranger}").status_code == 404
+    assert parent.get("/api/v1/athletes").status_code == 403
+
+    user = db.scalar(select(User).where(User.username == "tato"))
+    assert user is not None
+    # The parent is also an athlete of the club: the cabinet role is "athlete".
+    own = _athlete(admin_client, "Тато", _born(30))
+    link = _link(admin_client, own, user_id=user.id, relation="self")
+    assert _me(parent)["club_role"] == "athlete"
+    users = {u["username"]: u for u in admin_client.get("/api/v1/admin/users").json()}
+    assert (users["tato"]["role"], users["tato"]["tier"]) == ("athlete", "athlete")
+    # The own link ended: a parent again.
+    r = admin_client.delete(f"/api/v1/athletes/{own}/account/links/{link['id']}")
+    assert r.status_code == 204
+    assert _me(parent)["club_role"] == "parent"
+
+
+# ---- the migration -----------------------------------------------------------------------
+
+
+def _insert(c: sqlite3.Connection, table: str, **values: Any) -> None:
+    """A row with ``values``; other required columns get a filler of their type."""
+    for _cid, name, kind, notnull, default, pk in c.execute(f'PRAGMA table_info("{table}")'):
+        if name in values or not notnull or default is not None:
+            continue
+        kind = kind.upper()
+        if "INT" in kind or "BOOL" in kind or "NUMERIC" in kind:
+            values[name] = 0
+        elif "DATE" in kind:
+            values[name] = "2026-01-01 00:00:00"
+        else:
+            values[name] = f"{table}-{name}-{len(values)}"
+    cols = ", ".join(f'"{k}"' for k in values)
+    marks = ", ".join("?" for _ in values)
+    c.execute(f'INSERT INTO "{table}" ({cols}) VALUES ({marks})', list(values.values()))
+
+
+def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    settings.ensure_dirs()
+    cfg = migrate.alembic_config(settings)
+    cfg.attributes["no_logging"] = True
+    path = Path(str(cfg.get_main_option("sqlalchemy.url")).removeprefix("sqlite:///"))
+    command.upgrade(cfg, "heads")
+    command.downgrade(cfg, "core@core_0010")
+    with sqlite3.connect(path) as c:
+        assert "club_role" not in {r[1] for r in c.execute('PRAGMA table_info("user_club")')}
+        _insert(c, "club", id="C1", name="Club", slug="club")
+        for n in range(5):
+            _insert(c, "athlete", id=f"A{n}", club_id="C1", deleted_at=None)
+        people = {
+            "U_ADMIN": "admin",
+            "U_HEAD": "coach",  # preset "head", then one own change
+            "U_ASSIST": "coach",  # preset "coach", later "assistant"
+            "U_PLAIN": "coach",  # levels set one by one, no preset
+            "U_PARENT": "athlete",
+            "U_SELF": "athlete",
+            "U_BOTH": "athlete",
+        }
+        for uid, role in people.items():
+            _insert(c, "user", id=uid, username=uid.lower(), display_name=uid)
+            _insert(c, "user_club", user_id=uid, club_id="C1", role=role)
+        for n, (uid, preset) in enumerate(
+            [("U_HEAD", "head"), ("U_ASSIST", "coach"), ("U_ASSIST", "assistant")]
+        ):
+            _insert(
+                c,
+                "audit_log",
+                id=f"AUD{n}",
+                club_id="C1",
+                action="permission_preset",
+                entity_type="user",
+                entity_id=uid,
+                summary=preset,
+                created_at=f"2026-01-0{n + 1} 00:00:00",
+            )
+
+        def grant(uid: str, resource: str, level: str) -> None:
+            _insert(
+                c,
+                "permission_grant",
+                id=f"G-{uid}-{resource}",
+                club_id="C1",
+                user_id=uid,
+                resource=resource,
+                level=level,
+            )
+
+        grant("U_HEAD", "athlete.core", "write")  # = the head coach's default
+        grant("U_HEAD", "mail", "read")  # changed by hand (default: write)
+        # "athlete.identity" has no row: the head coach had none, the default is write.
+        grant("U_ASSIST", "attendance", "write")  # = default
+        grant("U_PLAIN", "attendance", "read")
+        for n, (uid, relation, ended) in enumerate(
+            [
+                ("U_PARENT", "parent", None),
+                ("U_SELF", "self", None),
+                ("U_BOTH", "parent", None),
+                ("U_BOTH", "self", None),
+                ("U_SELF", "parent", "2026-01-01 00:00:00"),
+            ]
+        ):
+            _insert(
+                c,
+                "portal_link",
+                id=f"L{n}",
+                club_id="C1",
+                user_id=uid,
+                athlete_id=f"A{n}",
+                relation=relation,
+                ended_at=ended,
+                deleted_at=None,
+            )
+
+    command.upgrade(cfg, "heads")
+    with sqlite3.connect(path) as c:
+        roles = {
+            uid: (role, inherit)
+            for uid, role, inherit in c.execute(
+                "SELECT user_id, club_role, inherit_defaults FROM user_club"
+            )
+        }
+        assert roles == {
+            "U_ADMIN": ("admin", 0),
+            "U_HEAD": ("head_coach", 1),
+            "U_ASSIST": ("assistant", 1),
+            "U_PLAIN": ("coach", 0),
+            "U_PARENT": ("parent", 0),
+            "U_SELF": ("athlete", 0),
+            "U_BOTH": ("athlete", 0),
+        }
+        grants = {
+            (u, r): lvl
+            for u, r, lvl in c.execute("SELECT user_id, resource, level FROM permission_grant")
+        }
+        # Only what differs from the role's default stays the person's own level; a missing
+        # one that the role would open is written down as "none".
+        head = {r: lvl for (u, r), lvl in grants.items() if u == "U_HEAD"}
+        assert head["mail"] == "read" and "athlete.core" not in head
+        assert all(lvl in ("none", "read") for lvl in head.values())
+        assert head["athlete.identity"] == "none"
+        assert ("U_ASSIST", "attendance") not in grants
+        assert grants[("U_PLAIN", "attendance")] == "read"
+        # The tier check holds.
+        try:
+            c.execute("UPDATE user_club SET club_role = 'parent' WHERE user_id = 'U_HEAD'")
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("the tier check is missing")
+
+    # Down again: the inherited levels become own ones, so nobody gains or loses access.
+    command.downgrade(cfg, "core@core_0010")
+    with sqlite3.connect(path) as c:
+        after = {
+            (u, r): lvl
+            for u, r, lvl in c.execute("SELECT user_id, resource, level FROM permission_grant")
+        }
+        assert after[("U_HEAD", "athlete.core")] == "write"
+        assert after[("U_HEAD", "mail")] == "read"
+        assert after[("U_HEAD", "athlete.identity")] == "none"
+        assert after[("U_ASSIST", "attendance")] == "write"
+        assert ("U_ASSIST", "membership.payment") not in after  # none stays no row
+        assert "role_grant" not in {
+            r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+    command.upgrade(cfg, "heads")
