@@ -258,6 +258,32 @@ def test_the_same_phone_does_not_make_a_second_athlete(
     assert "Можливий дублікат" in admin_client.get("/trials").text
 
 
+def test_what_the_form_typed_is_not_in_the_audit_log(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    from app.core.models import AuditLog
+
+    token = _link(admin_client)
+    typed = {"first_name": "Інший", "email": "other@example.com"}
+    with _anon(app) as c:
+        _send(c, token, _person())
+        _send(c, token, _person(**typed))
+    trial = db.scalars(select(Trial).order_by(Trial.created_at.desc())).first()
+    assert trial is not None and trial.request_data
+    (entry,) = db.scalars(
+        select(AuditLog).where(AuditLog.entity_id == trial.id, AuditLog.action == "create")
+    ).all()
+    changes = entry.changes or {}
+    assert "request_data" not in changes and "request_data" in changes.get("_private", [])
+    stored = str(changes)
+    for value in (*typed.values(), "+380501234567", "Хочу спробувати"):
+        assert value not in stored, value
+    # The readers say the field is there and hidden.
+    shown = admin_client.get("/api/v1/admin/audit", params={"entity_id": trial.id})
+    assert shown.status_code == 200 and shown.json()
+    assert "other@example.com" not in shown.text and "Інший" not in shown.text
+
+
 def test_an_e_mail_of_an_athlete_of_the_club_attaches_the_request(
     app: FastAPI, admin_client: TestClient, db: Session
 ) -> None:
