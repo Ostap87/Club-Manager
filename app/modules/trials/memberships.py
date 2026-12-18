@@ -60,8 +60,7 @@ def start_days(session: Session, club_id: str, athlete_ids: Iterable[str]) -> di
     return out
 
 
-def bought_after(starts: list[date], trial_day: date) -> date | None:
-    """The first membership that starts strictly after the day of the trial: the purchase
-    the trial led to. A membership that starts on the trial day itself is not one (the
-    owner's rule: the trial visit is not counted as a membership), nor one from before."""
-    return next((d for d in starts if d > trial_day), None)
+def bought_after(starts: list[date], first_contact: date) -> date | None:
+    """The first membership that starts on the day of the first contact or later: the
+    purchase the trial led to. A membership from before the first contact is not one."""
+    return next((d for d in starts if d >= first_contact), None)

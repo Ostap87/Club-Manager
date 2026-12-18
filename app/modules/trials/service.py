@@ -3,9 +3,8 @@ statistics of a period and the conversion into memberships.
 
 Conversion is never stored as a number: it is counted from the trials and the
 memberships every time. The status ``converted`` follows the data: whenever trials are
-read (and by an hourly job) a trial whose athlete bought a membership that starts
-strictly after the day of the athlete's first trial gets it. A membership that starts on
-the trial day itself is not counted: the trial is not a membership.
+read (and by an hourly job) a trial whose athlete bought a membership on the day of the
+first contact or later gets it.
 """
 
 from __future__ import annotations
@@ -191,34 +190,6 @@ def first_contacts(session: Session, club_id: str, athlete_ids: Iterable[str]) -
     return out
 
 
-def trial_day(t: Trial) -> date:
-    """The day a trial is held on: its day, or the first contact when no day is set (and
-    never before the first contact)."""
-    if t.trial_date is None:
-        return t.first_contact_on
-    return max(t.trial_date, t.first_contact_on)
-
-
-def first_trial_days(session: Session, club_id: str, athlete_ids: Iterable[str]) -> dict[str, date]:
-    """The day of each athlete's first trial (the one with the earliest first contact;
-    of several on that day, the earliest held): a conversion is counted after it."""
-    ids = list(dict.fromkeys(athlete_ids))
-    best: dict[str, tuple[date, date]] = {}
-    for i in range(0, len(ids), 500):
-        rows = session.scalars(
-            select(Trial).where(
-                Trial.club_id == club_id,
-                Trial.deleted_at.is_(None),
-                Trial.athlete_id.in_(ids[i : i + 500]),
-            )
-        )
-        for t in rows:
-            key = (t.first_contact_on, trial_day(t))
-            if t.athlete_id not in best or key < best[t.athlete_id]:
-                best[t.athlete_id] = key
-    return {a: day for a, (_first, day) in best.items()}
-
-
 def newcomers(session: Session, club_id: str, athlete_ids: Iterable[str], today: date) -> set[str]:
     """A newcomer: the first trial is within the last N days (club option) and the
     athlete has no membership yet."""
@@ -232,11 +203,10 @@ def newcomers(session: Session, club_id: str, athlete_ids: Iterable[str], today:
 
 
 def sync_conversions(session: Session, club_id: str) -> int:
-    """Give ``converted`` to the trials whose athlete bought a membership that starts
-    strictly after the day of the athlete's first trial (a membership from the trial day
-    itself is not a conversion; trials held on the day of that purchase or later are not
-    the reason for it and keep their status). Returns how many trials changed; the
-    caller commits.
+    """Give ``converted`` to the trials whose athlete bought a membership on the day of
+    the athlete's first contact or later (trials taken after that purchase are not the
+    reason for it and keep their status). Returns how many trials changed; the caller
+    commits.
 
     The program makes this change, not whoever opened the page: the audit log and
     ``TrialStatusChanged`` name no user. Each trial is claimed by a conditional update
@@ -256,13 +226,13 @@ def sync_conversions(session: Session, club_id: str) -> int:
     if not open_trials:
         return 0
     athlete_ids = {t.athlete_id for t in open_trials}
-    days = first_trial_days(session, club_id, athlete_ids)
+    firsts = first_contacts(session, club_id, athlete_ids)
     starts = memberships.start_days(session, club_id, athlete_ids)
     due: list[Trial] = []
     for t in open_trials:
-        first = days.get(t.athlete_id)
+        first = firsts.get(t.athlete_id)
         bought = memberships.bought_after(starts.get(t.athlete_id, []), first) if first else None
-        if bought is not None and trial_day(t) < bought:
+        if bought is not None and t.first_contact_on <= bought:
             due.append(t)
     if not due:
         return 0
@@ -451,9 +421,8 @@ class TrialService:
           who was already a member is not a newcomer);
         - held / no-shows: trials of the period (by their day) that took place / that
           the person missed;
-        - converted: of those newcomers, the ones who bought a membership that starts
-          strictly after the day of their first trial (not on the trial day itself), and
-          how many days that took from the first contact.
+        - converted: of those newcomers, the ones who bought a membership on the day of
+          the first contact or later, and how many days that took.
         """
         self.perms.require(f"{TRIAL}.read")
         base = self._query()
@@ -478,10 +447,9 @@ class TrialService:
         starts = memberships.start_days(self.session, self.ctx.club_id, in_range)
         fresh = [a for a in in_range if not any(d < firsts[a] for d in starts.get(a, []))]
         out.newcomers = len(fresh)
-        days = first_trial_days(self.session, self.ctx.club_id, fresh)
         for athlete_id in fresh:
             first = firsts[athlete_id]
-            bought = memberships.bought_after(starts.get(athlete_id, []), days[athlete_id])
+            bought = memberships.bought_after(starts.get(athlete_id, []), first)
             if bought is not None:
                 out.converted += 1
                 out.days.append((bought - first).days)

@@ -56,7 +56,7 @@
   "trials.field.trial_time": "Час",
   "trials.field.preferred_date": "Бажана дата",
   "trials.field.first_contact": "Дата першого звернення",
-  "trials.field.first_contact_hint": "Від неї рахується, скільки днів минуло до купівлі абонемента. Абонемент, що починається в день пробного, не рахується.",
+  "trials.field.first_contact_hint": "Від неї рахується, чи купила людина абонемент після пробного.",
   "trials.field.note": "Примітка",
   "trials.field.comment": "Коментар",
   "trials.field.status": "Статус",
