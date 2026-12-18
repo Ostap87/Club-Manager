@@ -9,8 +9,8 @@ contact with another birth date creates an athlete and is marked as well).
 
 ``first_contact_on`` is the day the person first got in touch for this trial. The
 conversion into a membership is counted from the athlete's earliest trial: a membership
-that starts strictly after the day of that trial (``trial_date``, or the first contact
-when no day is set). One that starts on the trial day itself is not a conversion.
+that starts on or after the day of that trial (``trial_date``, or the first contact
+when no day is set). One bought on the trial day itself counts as a conversion.
 
 ``note`` is free text, often about a minor, and ``request_data`` is what a person typed
 into the public form: the audit log records that they changed, never their values

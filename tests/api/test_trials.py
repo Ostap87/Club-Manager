@@ -762,6 +762,23 @@ def test_the_list_filtered_to_the_newcomers_of_a_period(
     assert not re.search(r'id="f-newcomers"[^>]*checked', plain.text)
 
 
+def test_two_trials_on_the_first_day_give_one_newcomer_row(admin_client: TestClient) -> None:
+    year = TODAY.year - 1
+    first = _trial_on(admin_client, "Двічі", date(year, 10, 2))
+    r = admin_client.post(
+        "/api/v1/trials",
+        json={
+            "athlete_id": first["athlete_id"],
+            "first_contact_on": f"{year}-10-02",
+            "trial_date": f"{year}-10-02",
+        },
+    )
+    assert r.status_code == 201, r.text
+    period = {"date_from": f"{year}-10-01", "date_to": f"{year}-10-31", "newcomers": "true"}
+    only = admin_client.get("/api/v1/trials", params=period).json()
+    assert [t["id"] for t in only] == [first["id"]]
+
+
 def test_the_program_converts_a_trial_once_and_names_no_user(
     admin_client: TestClient, db: Session, events: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

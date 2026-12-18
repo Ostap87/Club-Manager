@@ -376,7 +376,13 @@ class TrialService:
         pairs = [(t, a) for t, a in self.session.execute(stmt)]
         if f.newcomers:
             fresh, _starts = self._period_newcomers({a.id for _t, a in pairs}, f)
-            pairs = [(t, a) for t, a in pairs if fresh.get(a.id) == t.first_contact_on]
+            # One row a newcomer: the trial of the first contact; of two on that day, the
+            # one entered first (the list runs newest first).
+            kept: dict[str, str] = {}
+            for t, a in reversed(pairs):
+                if fresh.get(a.id) == t.first_contact_on and a.id not in kept:
+                    kept[a.id] = t.id
+            pairs = [(t, a) for t, a in pairs if kept.get(a.id) == t.id]
         return self._rows(pairs)
 
     def _period_newcomers(
