@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("notifications.me.title") }}{% endblock %}
 {% block heading %}{{ _("notifications.me.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ user.display_name }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ user.display_name }}</p>{% endblock %}
 {% block content %}
 {% if tabs and tabs|length > 1 %}
 <nav class="tabs mb-6" aria-label="{{ _('notifications.me.title') }}">

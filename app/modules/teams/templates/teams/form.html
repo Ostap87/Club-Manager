@@ -5,7 +5,7 @@
 {% for t in tournaments %}{% set _ = tmap.update({t.id: {"name": t.name, "starts_on": t.starts_on.isoformat(), "ends_on": t.ends_on.isoformat() if t.ends_on else "", "destination": t.location or ""}}) %}{% endfor %}
 {% macro val(k) %}{{ v.get(k) if v.get(k) is not none else "" }}{% endmacro %}
 {% block title %}{{ team.name if team else _("teams.new") }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:text-accent-700 dark:text-ink-400" href="{{ '/teams/' ~ team.id if team else '/teams' }}">{{ icon("arrow-left", "size-4") }} {{ team.name if team else _("teams.back") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="text-sm text-fg-faint hover:text-link" href="{{ '/teams/' ~ team.id if team else '/teams' }}">{{ icon("arrow-left", "size-4") }} {{ team.name if team else _("teams.back") }}</a>{% endblock %}
 {% block heading %}{{ _("teams.edit") if team else _("teams.new") }}{% endblock %}
 {% block content %}
 {% if not member_clubs and not is_admin %}

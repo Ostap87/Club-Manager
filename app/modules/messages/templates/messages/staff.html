@@ -4,7 +4,7 @@
 {% from "messages/_macros.html" import tabs, bubble, composer with context %}
 {% block title %}{{ _("nav.messages") }}{% endblock %}
 {% block heading %}{{ _("nav.messages") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("messages.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("messages.lead") }}</p>{% endblock %}
 {% block content %}
 {{ tabs() }}
 <div class="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">

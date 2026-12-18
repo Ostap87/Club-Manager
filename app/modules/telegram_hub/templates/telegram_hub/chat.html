@@ -5,7 +5,7 @@
 {% block title %}{{ chat.title or chat.chat_id }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/telegram/chats">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.section.chats") }}</a>{% endblock %}
 {% block heading %}{{ chat.title or chat.chat_id }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("telegram_hub.kind." ~ chat.kind) }}{% if chat.username %} · @{{ chat.username }}{% endif %} · {{ _("telegram_hub.chat_status." ~ chat.status) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("telegram_hub.kind." ~ chat.kind) }}{% if chat.username %} · @{{ chat.username }}{% endif %} · {{ _("telegram_hub.chat_status." ~ chat.status) }}</p>{% endblock %}
 {% block content %}
 <div class="mb-6 flex flex-wrap gap-2" data-chat-actions>
   {% if can_post %}<a class="btn btn-primary" href="/telegram/posts/new?chat={{ chat.id }}" data-compose>{{ icon("pencil", "size-4") }}{{ _("telegram_hub.compose") }}</a>{% endif %}

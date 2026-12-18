@@ -4,7 +4,7 @@
 {% block title %}{{ _("clubinfo.edit_title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/club">{{ icon("chevron-left", "size-4") }}{{ _("clubinfo.title") }}</a>{% endblock %}
 {% block heading %}{{ _("clubinfo.edit_title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("clubinfo.edit_hint") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("clubinfo.edit_hint") }}</p>{% endblock %}
 {% block content %}
 {% if errors %}
 <div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("clubinfo.form.has_errors") }}</p></div>

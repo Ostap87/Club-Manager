@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block title %}{{ _("exchange.title") }}{% endblock %}
 {% block heading %}{{ _("exchange.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("exchange.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("exchange.subtitle") }}</p>{% endblock %}
 {% block content %}
 {% include "exchange/_tabs.html" %}
 {% set errors = errors or {} %}

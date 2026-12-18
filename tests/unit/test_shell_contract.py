@@ -193,6 +193,7 @@ def test_new_plural_texts_have_every_form() -> None:
 PALETTE = {
     "indigo-600": (0.511, 0.262, 276.966),
     "fuchsia-600": (0.591, 0.293, 322.896),
+    "red-600": (0.577, 0.245, 27.325),
 }
 
 
@@ -256,3 +257,15 @@ def test_touch_targets_are_44_px() -> None:
     ):
         assert rule in touch, rule
     assert "html { scroll-padding-top: 4.5rem; }" in css
+
+
+def test_count_badges_are_white_on_red_in_every_style() -> None:
+    # --color-on-danger is red in «Контрастний» (its danger button is outlined), so the red
+    # count dots on the bars carry plain white, readable on red-600.
+    css = (SRC / "app.css").read_text(encoding="utf-8")
+    for name in ("topbar-count", "bottom-nav-count"):
+        rule = re.search(rf"^  \.{name} \{{(.*?)^  \}}", css, re.S | re.M)
+        assert rule and "bg-red-600" in rule.group(1) and "text-white" in rule.group(1), name
+    assert contrast_with_white(_oklab(PALETTE["red-600"])) >= 4.5
+    layout = (ROOT / "app/core/templates/core/layout.html").read_text(encoding="utf-8")
+    assert 'class="topbar-count"' in layout

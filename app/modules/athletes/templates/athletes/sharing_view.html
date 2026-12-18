@@ -1,10 +1,10 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ share.title }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-ink-500 hover:text-accent-700 dark:text-ink-400" href="/sharing">{{ icon("arrow-left", "size-4") }} {{ _("nav.sharing") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="text-sm text-fg-faint hover:text-link" href="/sharing">{{ icon("arrow-left", "size-4") }} {{ _("nav.sharing") }}</a>{% endblock %}
 {% block heading %}{{ share.title }}{% endblock %}
 {% block subheading %}
-<p class="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-ink-500 dark:text-ink-400">
+<p class="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-fg-faint">
   {% if share.from_club %}<span class="chip chip-{{ share.from_club.color }}">{{ share.from_club.label }}</span>{% endif %}
   {{ icon("chevron-right", "size-3.5") }}
   {% for c in share.targets %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}

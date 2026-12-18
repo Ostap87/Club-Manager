@@ -4,7 +4,7 @@
 {% block title %}{{ _("invite.title") }} · {{ _("app.name") }}{% endblock %}
 {% block heading %}{{ _("invite.title") }}{% endblock %}
 {% block subheading %}
-<p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("invite.lead." ~ invitation.role, club=club_name) }}</p>
+<p class="mt-2 text-sm text-fg-faint">{{ _("invite.lead." ~ invitation.role, club=club_name) }}</p>
 {% for line in details %}<p class="mt-1 text-sm font-medium" data-invite-detail>{{ line }}</p>{% endfor %}
 {% endblock %}
 {% block content %}

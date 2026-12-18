@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("shop.cabinet.my_orders") }}{% endblock %}
 {% block heading %}{{ _("nav.shop") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("shop.cabinet.orders_lead", n=open_max) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.cabinet.orders_lead", n=open_max) }}</p>{% endblock %}
 {% block content %}
 {% include "shop/_my_tabs.html" %}
 {% if orders %}

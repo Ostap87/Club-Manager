@@ -4,7 +4,7 @@
 {% block title %}{{ team.name }} · Telegram{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/teams/{{ team.id }}">{{ icon("chevron-left", "size-4") }}{{ team.name }}</a>{% endblock %}
 {% block heading %}{{ _("telegram_hub.team.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ team.name }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ team.name }}</p>{% endblock %}
 {% block content %}
 <section class="card max-w-3xl p-5" aria-labelledby="tg-team-h">
   <h2 id="tg-team-h" class="card-title mb-3">{{ icon("send", "size-5") }}{{ _("telegram_hub.team.groups") }}</h2>

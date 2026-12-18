@@ -36,7 +36,7 @@
   {% for s in sections %}
   <section class="card" data-ui-section="{{ s.module }}">
     <h2 class="mb-3 text-base font-semibold">{{ _(s.label_key) }}</h2>
-    <ul class="divide-y divide-ink-100 dark:divide-ink-800">
+    <ul class="divide-y divide-ink-100 dark:divide-line">
       {% for e in s.elements %}
       <li class="flex items-center justify-between gap-3 py-2{% if e.parent %} pl-5{% endif %}" data-ui-element="{{ e.key }}">
         <span class="min-w-0 flex-1 text-sm">

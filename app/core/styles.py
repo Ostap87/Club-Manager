@@ -32,9 +32,9 @@ PREF = "ui.style"
 DEFAULT = "classic"
 # Every style the program knows, in the order of the choosers.
 STYLES: tuple[str, ...] = ("classic", "minimal", "business", "contrast")
-# The styles that have their CSS and may be chosen. A style is added here when its block
-# of static/src/app.css lands (S2.STY2a-c).
-OFFERED: tuple[str, ...] = ("classic",)
+# The styles that have their CSS (static/src/app.css for classic, static/src/styles.css for
+# the others) and may be chosen. A style is added to STYLES and here when its block lands.
+OFFERED: tuple[str, ...] = STYLES
 # What the personal chooser sends for "as the club" (the preference is removed).
 AS_CLUB = "club"
 
@@ -113,8 +113,8 @@ def for_request(db: Session, actor: Actor | None, club_id: str | None, path: str
     """The style of one page. Signed in: the user's own (staff) or the club's. Signed out
     (sign-in, password reset, invitation): the style of the installation's only club,
     else ``DEFAULT``. The setup wizard (``/setup``) is always ``DEFAULT``."""
-    if path == "/setup" or len(offered()) <= 1:
-        return DEFAULT  # with one style offered there is nothing to read
+    if path == "/setup":
+        return DEFAULT
     if actor is None or club_id is None:
         club = branding.only_club(db)
         return club_style(db, club.id if club is not None else None)
@@ -130,10 +130,7 @@ def theme_colors(style: str) -> ThemeColors:
 
 def for_club(db: Session, club_id: str | None) -> dict[str, object]:
     """The style of a signed-out page that knows its club (an invitation): render keywords
-    that take the place of what ``for_request`` found without it (none while only one
-    style is offered: nothing to read)."""
-    if len(offered()) <= 1:
-        return {}
+    that take the place of what ``for_request`` found without it."""
     style = club_style(db, club_id)
     return {"ui_style": style, "theme_colors": theme_colors(style)}
 

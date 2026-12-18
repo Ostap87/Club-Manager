@@ -4,7 +4,7 @@
 {% from "lessons/_row.html" import lesson_row with context %}
 {% block title %}{{ _("nav.lessons") }}{% endblock %}
 {% block heading %}{{ _("nav.lessons") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("lessons.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("lessons.lead") }}</p>{% endblock %}
 {% block actions %}
 {% if can_write %}
 <a href="/lessons/bulk" class="btn btn-secondary" data-guide="lessons-bulk">{{ icon("clipboard", "size-4") }}{{ _("lessons.bulk.open") }}</a>

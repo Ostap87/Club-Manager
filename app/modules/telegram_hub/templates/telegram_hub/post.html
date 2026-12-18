@@ -5,7 +5,7 @@
 {% block title %}{{ _("telegram_hub.post.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/telegram/posts">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.section.posts") }}</a>{% endblock %}
 {% block heading %}{{ _("telegram_hub.post.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ chat.title if chat else "—" }} · {{ author or "—" }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ chat.title if chat else "—" }} · {{ author or "—" }}</p>{% endblock %}
 {% block content %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
   <section class="card p-5" aria-labelledby="text-h">

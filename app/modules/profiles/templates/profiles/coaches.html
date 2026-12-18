@@ -3,7 +3,7 @@
 {% from "profiles/_coach_macros.html" import coach_avatar, discipline_chips %}
 {% block title %}{{ _("profiles.coaches.title") }}{% endblock %}
 {% block heading %}{{ _("profiles.coaches.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("profiles.coaches.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("profiles.coaches.subtitle") }}</p>{% endblock %}
 {% block actions %}
 <a href="{{ '/coaches' if former else '/coaches?former=1' }}" class="flex items-center gap-2 text-sm" role="switch" aria-checked="{{ 'true' if former else 'false' }}">
   <span class="switch"><input type="checkbox" class="peer sr-only" tabindex="-1"{% if former %} checked{% endif %} disabled><span class="switch-track"></span></span>

@@ -3,7 +3,7 @@
 {% from "helpers/_card.html" import helper_card with context %}
 {% block title %}{{ _("helpers.title") }}{% endblock %}
 {% block heading %}{{ _("helpers.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.subtitle") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("helpers.subtitle") }}</p>{% endblock %}
 {% block actions %}
 <a class="btn btn-secondary" href="/helpers/access">{{ icon("key", "size-4") }}{{ _("helpers.access.button") }}{% if share_count %} <span class="badge badge-accent">{{ share_count }}</span>{% endif %}</a>
 <a class="btn btn-secondary" href="/helpers/export.csv">{{ icon("download", "size-4") }}{{ _("helpers.export") }}</a>

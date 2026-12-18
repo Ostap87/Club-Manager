@@ -34,12 +34,6 @@ def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     options.reset_cache()
 
 
-@pytest.fixture
-def every_style(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As after stage 2: every style has its CSS and may be chosen."""
-    monkeypatch.setattr(styles, "OFFERED", ALL)
-
-
 def _style(html: str) -> str:
     match = re.search(r'<html[^>]* data-style="([^"]*)"', html)
     assert match, "no data-style on <html>"
@@ -68,21 +62,29 @@ def _save_own(client: TestClient, value: str, **headers: str) -> httpx.Response:
     return r
 
 
-def test_only_classic_for_now(admin_client: TestClient, coach_client: TestClient) -> None:
-    """Stage 1: every page is classic, and no other style can be chosen yet."""
+def test_every_style_is_offered(admin_client: TestClient, coach_client: TestClient) -> None:
+    """Stage 3: classic until the club chooses, and every style can be chosen."""
     html = admin_client.get("/").text
     assert _style(html) == "classic" and _bar(html) == "#f5f5f7"
-    r = admin_client.put(API, json={"key": styles.OPTION, "value": "business"})
-    assert r.status_code == 422
     listed = {o["key"]: o for o in admin_client.get(API).json()}[styles.OPTION]
     assert listed["value"] == "classic" and listed["is_default"] is True
-    assert [c["value"] for c in listed["choices"]] == ["classic"]
-    assert _save_own(coach_client, "minimal").status_code == 422
+    assert [c["value"] for c in listed["choices"]] == list(ALL)
+    assert admin_client.put(API, json={"key": styles.OPTION, "value": "neon"}).status_code == 422
+    assert _save_own(coach_client, "neon").status_code == 422
     page = coach_client.get(SETTINGS).text
     assert "Стиль інтерфейсу" in page and "Як у клубі (Класичний)" in page
 
 
-@pytest.mark.usefixtures("every_style")
+def test_one_style_offered(
+    admin_client: TestClient, coach_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With one style offered (as in stage 1) no other can be chosen."""
+    monkeypatch.setattr(styles, "OFFERED", ("classic",))
+    r = admin_client.put(API, json={"key": styles.OPTION, "value": "business"})
+    assert r.status_code == 422
+    assert _save_own(coach_client, "minimal").status_code == 422
+
+
 def test_the_club_option(admin_client: TestClient, seed: Seed, db: Session) -> None:
     page = admin_client.get(OPTIONS).text
     assert 'data-option="core.ui_style"' in page and "Стиль інтерфейсу" in page
@@ -117,7 +119,6 @@ def test_the_club_option(admin_client: TestClient, seed: Seed, db: Session) -> N
     assert _style(admin_client.get("/").text) == "classic"
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_personal_choice_of_the_staff(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
@@ -163,7 +164,24 @@ def test_the_personal_choice_of_the_staff(
     assert _style(coach_client.get("/").text) == "business"
 
 
-@pytest.mark.usefixtures("every_style")
+def test_my_settings_go_without_the_band(admin_client: TestClient) -> None:
+    """«Мої налаштування» have no band of «Діловий»; an ordinary header has it."""
+    assert "data-band" in admin_client.get("/").text
+    for path in (SETTINGS, "/account/password"):
+        page = admin_client.get(path)
+        assert page.status_code == 200 and 'class="page-head' in page.text
+        assert "data-band" not in page.text, path
+
+
+def test_the_settings_pages_go_without_the_band(admin_client: TestClient) -> None:
+    """The pages with the admin tabs opt out in layout.html; /account/2fa sets band = false."""
+    for path in ("/admin/options", "/admin/modules", "/account/2fa"):
+        page = admin_client.get(path)
+        assert page.status_code == 200 and 'class="page-head' in page.text, path
+        assert "data-band" not in page.text, path
+    assert "data-admin-groups" in admin_client.get("/admin/options").text
+
+
 def test_a_stored_value_that_is_not_offered_never_breaks_a_page(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
@@ -173,7 +191,6 @@ def test_a_stored_value_that_is_not_offered_never_breaks_a_page(
     assert _style(coach_client.get("/").text) == "business"
 
 
-@pytest.mark.usefixtures("every_style")
 def test_the_cabinet_and_the_signed_out_pages_show_the_club_style(
     app: FastAPI, admin_client: TestClient, client: TestClient, seed: Seed, db: Session
 ) -> None:
@@ -196,7 +213,6 @@ def test_the_cabinet_and_the_signed_out_pages_show_the_club_style(
     assert _style(client.get("/login").text) == "contrast"
 
 
-@pytest.mark.usefixtures("every_style")
 def test_an_invitation_shows_its_club_style_among_several_clubs(
     admin_client: TestClient, client: TestClient, seed: Seed, db: Session
 ) -> None:

@@ -146,6 +146,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Generated mark shown without a logo | «стандартний значок» | «аватар» | The first letters of the club's name on a coloured square. |
 | Icon of the program | «значок програми» | «іконка», «значок застосунку» | What the browser's tab and the installed application carry: the program's own, not the club's. |
 | Theme | «Тема»: «Світла», «Темна», «Авто» (in full «Авто — як на пристрої») | «Як у системі» | «Система» for the device would trip the rule about the name of the application. |
+| Interface style | «Стиль інтерфейсу»: «Класичний», «Мінімал», «Діловий», «Контрастний»; the personal «Як у клубі» | «тема» for it, «скін», «оформлення» as its name | The club's choice in «Загальні налаштування», a staff member's own in «Мої налаштування»; every style has a light and a dark theme. The cabinets always use the club's style. |
 
 ## Pictures
 

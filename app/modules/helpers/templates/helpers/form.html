@@ -6,7 +6,7 @@
 {% block breadcrumbs %}<a class="breadcrumb" href="{{ '/helpers/' ~ helper.id if helper else '/helpers' }}">{{ icon("chevron-left", "size-4") }}{{ helper.full_name if helper else _("nav.helpers") }}</a>{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block subheading %}
-{% if not own_list %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("helpers.shared.owner", name=owner_name) }}</p>{% endif %}
+{% if not own_list %}<p class="mt-1 text-sm text-fg-faint">{{ _("helpers.shared.owner", name=owner_name) }}</p>{% endif %}
 {% endblock %}
 {% block content %}
 {% if errors %}

@@ -4,7 +4,7 @@
 {% block title %}{{ _("portal.account.title") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/athletes/{{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ athlete.full_name }}</a>{% endblock %}
 {% block heading %}{{ _("portal.account.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("portal.account.lead", self_age=self_age, adult_age=adult_age) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("portal.account.lead", self_age=self_age, adult_age=adult_age) }}</p>{% endblock %}
 {% block content %}
 {% if new_link %}
 <section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-invite-link>
