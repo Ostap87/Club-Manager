@@ -33,7 +33,7 @@
       {% else %}
       <div class="empty-state empty-state-inline" data-empty="scan">
         {{ icon("document") }}<p>{{ _("medical.file.none") }}</p>
-        {% if can_update and not c.deleted_at %}<a class="btn btn-secondary btn-sm mt-1" href="#edit-h" data-empty-actions>{{ icon("upload", "size-4") }}{{ _("medical.file.add") }}</a>{% endif %}
+        {% if can_update and not c.deleted_at %}<label class="btn btn-secondary btn-sm mt-1 cursor-pointer" for="md-file" data-empty-actions>{{ icon("upload", "size-4") }}{{ _("medical.file.add") }}</label>{% endif %}
       </div>
       {% endif %}
       {% if c.file_key %}<div class="mt-3">{% with file_key=c.file_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}</div>{% endif %}
@@ -48,7 +48,7 @@
           {% for h in history %}
           <tr>
             {# The period is the link: no separate chevron button per row (audit D20). #}
-            <td class="tabular-nums"><a class="font-medium hover:underline" href="/medical/{{ h.id }}" aria-label="{{ _('medical.open_cert', date=fmt_date(h.valid_until)) }}">{{ fmt_date(h.issued_on) }} – {{ fmt_date(h.valid_until) }}</a></td>
+            <td class="tabular-nums"><a class="text-link underline decoration-dotted underline-offset-2 hover:decoration-solid" href="/medical/{{ h.id }}">{{ fmt_date(h.issued_on) }} – {{ fmt_date(h.valid_until) }}</a></td>
             <td class="text-muted">{{ h.issuer or "" }}</td>
           </tr>
           {% endfor %}

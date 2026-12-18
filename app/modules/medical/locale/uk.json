@@ -80,8 +80,7 @@
   "medical.files.label": "медичні довідки: {count}",
 
   "medical.open_cert": "Відкрити довідку, дійсну до {date}",
-  "medical.scroll_hint": "Таблиця ширша за екран: гортайте її вбік.",
-  "medical.reset_filters": "Скинути фільтри",
   "medical.show_all": "Показати всіх ({count})",
-  "medical.file.add": "Завантажити скан"
+  "medical.file.add": "Завантажити скан",
+  "medical.empty_none": "Ще немає активних спортсменів."
 }
