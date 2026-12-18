@@ -210,15 +210,24 @@ class AuthService:
             return None
         membership = next((m for m in user.memberships if m.club_id == sess.club_id), None)
         if membership is None:
+            # The super-administrator may switch to a club where he has no row
+            # (``app.core.auth.club_switch``): there he is an administrator by his flag.
+            # No membership row is written; losing the flag ends such a session.
+            if user.is_superadmin:
+                self._slide(sess, now)
+                return ResolvedSession(sess, user, Role.ADMIN, None, ClubRole.ADMIN)
             return None
+        self._slide(sess, now)
+        return ResolvedSession(
+            sess, user, membership.tier, membership.athlete_id, membership.club_role_enum
+        )
+
+    def _slide(self, sess: UserSession, now: datetime) -> None:
         # Sliding expiration, throttled to one write per minute. Pending sessions never slide.
         if not sess.pending_2fa and (now - _aware(sess.last_seen_at)).total_seconds() > 60:
             sess.last_seen_at = now
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
-        return ResolvedSession(
-            sess, user, membership.tier, membership.athlete_id, membership.club_role_enum
-        )
 
     def record_failure(self, user: User, ip: str, action: str) -> None:
         """Count a failed second-factor attempt like a failed password (shared lockout)."""

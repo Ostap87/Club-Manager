@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core import i18n, options
 from app.core.admin import router as admin_router
 from app.core.audit.service import install_audit_hooks
+from app.core.auth import club_switch_router
 from app.core.auth import router as auth_router
 from app.core.auth.deps import (
     PRE_SESSION_COOKIE,
@@ -148,6 +149,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(auth_router.web)
     app.include_router(auth_router.api)
+    app.include_router(club_switch_router.web)
+    app.include_router(club_switch_router.api)
     app.include_router(admin_router.web)
     app.include_router(admin_router.api)
     install_log_mask()
