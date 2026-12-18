@@ -7,8 +7,8 @@
 {% block breadcrumbs %}<a class="breadcrumb" href="/trials">{{ icon("chevron-left", "size-4") }}{{ _("nav.trials") }}</a>{% endblock %}
 {% block heading %}{{ _("trials.edit") }}{% endblock %}
 {% block subheading %}
-<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-faint">
-  {% if r.athlete_visible %}<a class="font-medium text-link hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.last_name }} {{ r.athlete.first_name }}</a>{% else %}<span class="font-medium">{{ r.athlete.last_name }} {{ r.athlete.first_name }}</span>{% endif %}
+<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
+  {% if r.athlete_visible %}<a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.last_name }} {{ r.athlete.first_name }}</a>{% else %}<span class="font-medium">{{ r.athlete.last_name }} {{ r.athlete.first_name }}</span>{% endif %}
   {{ status_badge(tones.get(t.status, "muted"), _("trials.status." ~ t.status)) }}
   {% if r.newcomer %}<span class="badge badge-success">{{ _("trials.newcomer") }}</span>{% endif %}
   {% if t.possible_duplicate %}<span class="badge badge-warning">{{ _("trials.duplicate") }}</span>{% endif %}

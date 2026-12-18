@@ -1028,9 +1028,10 @@
   }
 }
 
-/* Header text still in raw ink shades (the athletes and mail pages, which other streams own;
-   tests/unit/test_band_headers.py lists them). Outside the layers, so that it wins over the
-   utility; it goes when those headers move to text-fg-faint. */
-[data-style="business"] [data-band] .page-head-text :is(.text-ink-500, .text-ink-600) {
+/* Header text still in raw shades (the athletes, mail, attendance, groups, trials and summary
+   pages, which other streams own; tests/unit/test_band_headers.py lists them). Outside the
+   layers, so that it wins over the utility; it goes when those headers move to text-fg-faint
+   and text-link. */
+[data-style="business"] [data-band] .page-head-text :is(.text-ink-500, .text-ink-600, .text-accent-700) {
   color: var(--color-on-band);
 }

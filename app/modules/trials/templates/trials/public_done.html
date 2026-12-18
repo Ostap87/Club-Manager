@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("trials.public.title") }} · {{ info.club_name }}{% endblock %}
 {% block heading %}{{ _("trials.public.title") }}{% endblock %}
-{% block subheading %}<p class="mt-2 text-sm text-fg-faint">{{ info.club_name }}{% if info.member_club_name %} · {{ info.member_club_name }}{% endif %}</p>{% endblock %}
+{% block subheading %}<p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ info.club_name }}{% if info.member_club_name %} · {{ info.member_club_name }}{% endif %}</p>{% endblock %}
 {% block content %}
 <div class="card animate-rise grid justify-items-center gap-3 p-7 text-center" role="status" data-trial-public-done>
   {{ icon("check", "size-8 text-emerald-600") }}

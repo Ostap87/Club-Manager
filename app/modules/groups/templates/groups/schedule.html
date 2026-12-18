@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("groups.schedule.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
 {% block actions %}
 {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary" data-guide="group-add">{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
 {% endblock %}

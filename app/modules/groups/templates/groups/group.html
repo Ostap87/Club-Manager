@@ -6,7 +6,7 @@
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
 {% block heading %}{{ group.name }}{% endblock %}
 {% block subheading %}
-<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-faint">
+<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
   {% if not group.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
   {% if member_club %}<span class="chip chip-{{ member_club.color }}">{{ member_club.label }}</span>{% endif %}
   {% if discipline %}<span class="chip chip-{{ discipline.color }}">{{ discipline.name }}</span>{% endif %}

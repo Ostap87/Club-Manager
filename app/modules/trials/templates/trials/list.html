@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% block title %}{{ _("nav.trials") }}{% endblock %}
 {% block heading %}{{ _("nav.trials") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("trials.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trials.lead") }}</p>{% endblock %}
 {% block actions %}
 {% if is_admin %}<a href="/trials/links" class="btn btn-secondary" data-trial-links>{{ icon("share", "size-4") }}{{ _("trials.links.open") }}</a>{% endif %}
 {% if can_create %}<a href="/trials/new" class="btn btn-primary" data-trial-add>{{ icon("plus", "size-4") }}{{ _("trials.new") }}</a>{% endif %}

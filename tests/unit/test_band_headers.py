@@ -28,6 +28,14 @@ LEFT = {
     "app/modules/athletes/templates/athletes/sharing.html",
     "app/modules/mail/templates/mail/access.html",
 }
+# Modules on unmerged branches of another stream: their header blocks keep the raw shades of
+# main and rely on the same rule outside the layers. Empty this once those branches merge and
+# move the headers to text-fg-faint and text-link.
+PENDING = ("attendance", "groups", "trials", "summary")
+
+
+def _pending(name: str) -> bool:
+    return any(name.startswith(f"app/modules/{m}/") for m in PENDING)
 
 
 def _band_pages() -> dict[str, str]:
@@ -55,7 +63,7 @@ def test_header_blocks_use_the_text_tokens() -> None:
     for name, blocks in PAGES.items():
         for classes in _CLASS.findall(blocks):
             raw = [c for c in classes.split() if _RAW.fullmatch(c)]
-            if raw and name not in LEFT:
+            if raw and name not in LEFT and not _pending(name):
                 found.append((name, raw))
     assert not found, found
 
@@ -63,7 +71,7 @@ def test_header_blocks_use_the_text_tokens() -> None:
 def test_the_pages_left_still_need_the_fallback() -> None:
     # Once a page in LEFT is on tokens, drop it from the list (and the rule with the list).
     css = (ROOT / "static" / "src" / "styles.css").read_text(encoding="utf-8")
-    assert ".page-head-text :is(.text-ink-500, .text-ink-600)" in css
+    assert ":is(.text-ink-500, .text-ink-600, .text-accent-700)" in css
     for name in LEFT:
         assert "text-ink-" in PAGES[name], name
 
