@@ -25,7 +25,7 @@ def test_team_roster_logistics_csv_and_print(page: Page, tmp_path: Path) -> None
 
     page.goto("/teams/new")
     page.fill("#f-name", "Виїзд E2E")
-    page.fill("#f-start", (today + timedelta(days=10)).isoformat())
+    page.fill("#f-starts_on", (today + timedelta(days=10)).isoformat())
     page.locator("form button[type=submit]").last.click()
     expect(page).to_have_url(re.compile(r"/teams/[0-9A-Z]{26}$"))
 

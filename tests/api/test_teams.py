@@ -18,7 +18,7 @@ from tests.api.conftest_b import enable_widgets
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_member_clubs import _athlete, _club
-from tests.conftest import Seed, add_user, club_day, web_login
+from tests.conftest import Seed, add_user, club_day, page_csrf, web_login
 
 SOON = (club_day() + timedelta(days=20)).isoformat()
 PASSWORD = "coach-two-password-123"
@@ -362,6 +362,16 @@ def test_web_pages_and_inline_edit(admin_client: TestClient, world: dict[str, st
     assert "Команд ще немає" in admin_client.get("/teams").text
     page = admin_client.get("/teams/new")
     assert page.status_code == 200
+    assert re.search(r'id="f-name" name="name" type="text" value="" required', page.text)
+    assert "data-save-bar" in page.text and "data-error-summary" not in page.text
+    # An invalid submit lists the mistakes above the form and marks the field itself.
+    token = page_csrf(admin_client, "/teams/new")
+    bad = admin_client.post(
+        "/teams/new", data={"csrf_token": token, "name": "", "member_club_id": world["north"]}
+    )
+    assert bad.status_code == 422 and "data-error-summary" in bad.text
+    assert 'href="#f-name"' in bad.text and 'id="name-error"' in bad.text
+    assert 'aria-invalid="true" aria-describedby="name-error"' in bad.text
     t = _team(admin_client, world["north"])
     detail = _add(admin_client, t["id"], world["a1"])
     mid = detail["roster"]["members"][0]["id"]
