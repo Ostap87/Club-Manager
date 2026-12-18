@@ -1,4 +1,5 @@
 {% extends "core/auth_shell.html" %}
+{% set auth_brand_name = true %}
 {% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% from "core/partials/_password.html" import password_rules with context %}
 {% block title %}{{ _("invite.title") }} · {{ _("app.name") }}{% endblock %}

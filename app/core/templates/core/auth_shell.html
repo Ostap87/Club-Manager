@@ -7,14 +7,17 @@
    the theme toggle.
    Blocks: width (max width of the column), frame (attributes of the column, e.g. x-data),
    brand_attrs (attributes of the brand head),
-   mark (the mark), brand_name (the name line under the mark; empty when the heading is
-   the name itself), heading, subheading, content, footer. #}
+   mark (the mark), brand_name (the club's name under the mark), heading, subheading,
+   content, footer.
+   The name line is opt-in: a page that wants it sets ``{% set auth_brand_name = true %}``
+   at its top level (the sign-in pages). Pages that name the club themselves (the
+   public trial forms) leave it out and show the name once. #}
 {% block body %}
 <main id="main" class="grid min-h-full place-items-center px-4 py-10 sm:py-12">
   <div class="w-full min-w-0 {% block width %}max-w-xl{% endblock %}"{% block frame %}{% endblock %}>
     <div class="mb-6 flex flex-col items-center text-center" data-auth-brand="{{ 'club' if brand else 'app' }}"{% block brand_attrs %}{% endblock %}>
       {% block mark %}{{ club_mark("lg") }}{% endblock %}
-      {% block brand_name %}<p class="mt-3 max-w-full break-words text-sm font-semibold text-ink-600 dark:text-ink-300" data-auth-club>{{ brand.name if brand else _("app.name") }}</p>{% endblock %}
+      {% block brand_name %}{% if auth_brand_name %}<p class="mt-3 max-w-full break-words text-sm font-semibold text-ink-600 dark:text-ink-300" data-auth-club>{{ brand.name if brand else _("app.name") }}</p>{% endif %}{% endblock %}
       <h1 class="text-gradient mt-4 max-w-full break-words text-2xl font-bold tracking-tight">{% block heading %}{% endblock %}</h1>
       {% block subheading %}{% endblock %}
     </div>
