@@ -13,13 +13,18 @@ The rules, in one place for the invitations (core) and the page of the coach (mo
 * the appointee's rights: the role's defaults of the club, never wider than the
   appointer's own level for each resource (``caps``, applied when the invitation is
   accepted and checked on every narrowing). Wider rights come only from the
-  administrator, in the matrix.
+  administrator, in the matrix;
+* when the administrator lowers the appointer's level (his own level, a preset, the
+  role's default), the appointees' levels above it come down to it (``clamp_appointees``,
+  in the administrator's name): a helper never has more than his coach.
 
 Only a person of the coach tier without the administrator's powers appoints this way: an
 administrator invites anybody from the users page.
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -121,3 +126,75 @@ def own_grant(db: Session, club_id: str, user_id: str, resource_key: str) -> Per
             PermissionGrant.resource == resource_key,
         )
     )
+
+
+def clamp_appointees(
+    db: Session,
+    club_id: str,
+    appointer_id: str,
+    actor_id: str | None,
+    keys: Iterable[str] | None = None,
+) -> None:
+    """Lower the levels of the people ``appointer_id`` appointed (and of theirs) to his
+    own where they are wider. The new levels are the administrator's (``actor_id``): the
+    coach lowers them further, never raises them. The caller commits; the audit hook
+    writes each level."""
+    seen: set[str] = set()
+    todo = [appointer_id]
+    wanted = list(keys) if keys is not None else [r.key for r in appointable_resources()]
+    while todo:
+        boss_id = todo.pop()
+        if boss_id in seen:
+            continue
+        seen.add(boss_id)
+        db.flush()
+        boss = load_rights(db, club_id, boss_id)
+        if boss is None:
+            continue
+        for member in db.scalars(
+            select(UserClub).where(
+                UserClub.club_id == club_id,
+                UserClub.appointed_by == boss_id,
+                UserClub.role == Role.COACH.value,
+                UserClub.admin_rights.is_(False),
+            )
+        ):
+            rights = load_rights(db, club_id, member.user_id)
+            if rights is None:
+                continue
+            lowered = False
+            for key in wanted:
+                top = boss.level(key)
+                if rights.level(key).rank <= top.rank:
+                    continue
+                grant = own_grant(db, club_id, member.user_id, key)
+                if grant is None:
+                    db.add(
+                        PermissionGrant(
+                            club_id=club_id,
+                            user_id=member.user_id,
+                            resource=key,
+                            level=top.value,
+                            updated_by=actor_id,
+                        )
+                    )
+                else:
+                    grant.level = top.value
+                    grant.updated_by = actor_id
+                lowered = True
+            if lowered:
+                todo.append(member.user_id)
+
+
+def clamp_club(
+    db: Session, club_id: str, actor_id: str | None, keys: Iterable[str] | None = None
+) -> None:
+    """``clamp_appointees`` for every appointer of the club (a role's default changed)."""
+    db.flush()
+    for boss_id in db.scalars(
+        select(UserClub.appointed_by)
+        .where(UserClub.club_id == club_id, UserClub.appointed_by.is_not(None))
+        .distinct()
+    ):
+        if boss_id:
+            clamp_appointees(db, club_id, boss_id, actor_id, keys)

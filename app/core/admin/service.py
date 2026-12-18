@@ -38,6 +38,7 @@ from app.core.rbac.admin_rights import (
     SUPERADMIN_ONLY_MESSAGE,
     own_levels,
 )
+from app.core.rbac.appoint import clamp_appointees
 from app.core.rbac.defaults import (
     Rights,
     drop_admin_levels,
@@ -274,6 +275,7 @@ class UserAdminService:
             if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
                 drop_own_levels(self.db, self.club_id, membership)
             membership.set_club_role(role)
+            clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
         if demoting:
             drop_admin_levels(self.db, self.club_id, row.user.id)
         if not is_active:
@@ -467,6 +469,7 @@ class PermissionMatrixService:
         elif grant.level != lvl.value:
             grant.level = lvl.value
         grant.updated_by = self.actor.user_id
+        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id, [resource_key])
         self.db.commit()
         return lvl
 
@@ -528,6 +531,7 @@ class PermissionMatrixService:
                 grant.updated_by = self.actor.user_id
         membership.inherit_defaults = False
         record(self.db, "permission_preset", "user", user_id, summary=preset.key)
+        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id)
         self.db.commit()
         return out
 
