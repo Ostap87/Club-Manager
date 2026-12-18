@@ -84,7 +84,9 @@
 
   <section class="card grid content-start gap-4 p-5">
     <h2 class="card-title">{{ icon("send", "size-5") }}{{ _("notifications.rules.recipients") }}</h2>
-    <fieldset id="f-destination_ids" tabindex="-1"{% if errors.destination_ids %} aria-describedby="destination_ids-error"{% endif %}>
+    {{ field_error(errors, "recipients") }}
+    {% set dest_described = ((["recipients-error"] if errors.recipients else []) + (["destination_ids-error"] if errors.destination_ids else []))|join(" ") %}
+    <fieldset id="f-destination_ids" tabindex="-1"{% if dest_described %} aria-describedby="{{ dest_described }}"{% endif %}>
       <legend class="label">{{ _("notifications.field.destinations") }}</legend>
       {% if destinations %}
       <div class="grid gap-2">
