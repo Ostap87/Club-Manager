@@ -20,8 +20,8 @@
 <div class="card empty-state" data-empty="{{ 'filtered' if active_filters else 'none' }}">
   {{ icon("search") }}
   <p class="font-medium text-fg">{{ _("reports.empty.title") }}</p>
-  <p>{{ _("reports.empty.hint") }}</p>
-  {% if active_filters %}<a href="/reports?ds={{ ds.key }}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("reports.reset_filters") }}</a>{% endif %}
+  {% if active_filters %}<p>{{ _("reports.empty.hint") }}</p>
+  <a href="/reports?ds={{ ds.key }}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("reports.reset_filters") }}</a>{% endif %}
 </div>
 {% else %}
 <div class="card table-scroll p-0" tabindex="0" role="region" aria-label="{{ _(ds.spec.label_key) }}" data-report-table>

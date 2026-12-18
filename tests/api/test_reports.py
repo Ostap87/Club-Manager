@@ -54,10 +54,12 @@ def test_empty_states_and_reset(admin_client: TestClient) -> None:
     html = admin_client.get("/reports", params={"ds": "athletes"}).text
     assert "data-templates-empty" in html
     assert 'data-empty="none"' in html and "data-empty-reset" not in html
+    assert "Змініть або скиньте фільтри." not in html
     assert "data-filters-reset" not in html
     html = admin_client.get("/reports", params={"ds": "athletes", "f.minor": "yes"}).text
     assert 'data-empty="filtered"' in html and "data-empty-reset" in html
     assert "Скинути фільтри" in html and "data-filters-reset" in html
+    assert "Змініть або скиньте фільтри." in html
     _add(admin_client, "Дитина", 10)
     html = admin_client.get("/reports", params={"ds": "athletes"}).text
     assert re.search(r'<div [^>]*role="region"[^>]*data-report-table', html)
