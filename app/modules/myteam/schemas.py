@@ -26,6 +26,7 @@ class WaitingOut(BaseModel):
     display_name: str | None
     state: str = Field(description="pending or expired")
     expires_at: datetime
+    can_manage: bool = Field(True, description="May renew or revoke it now")
 
 
 class TeamOut(BaseModel):

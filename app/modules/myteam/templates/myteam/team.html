@@ -54,13 +54,13 @@
     <section class="card p-0" aria-labelledby="waiting-h" data-team-waiting>
       <h2 id="waiting-h" class="card-title p-5 pb-3">{{ icon("send", "size-5") }}{{ _("invite.admin.waiting") }}</h2>
       <ul class="divide-y divide-tint">
-        {% for inv, state in waiting %}
+        {% for inv, state, handle in waiting %}
         <li class="flex flex-wrap items-center gap-3 px-5 py-3" data-invitation="{{ state }}">
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{{ inv.display_name or _("role." ~ inv.invited_role.value) }}</span>
             <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _("role." ~ inv.invited_role.value) }} · {% if state == "expired" %}{{ _("invite.admin.expired") }}{% else %}{{ _("myteam.until", date=fmt_dt(inv.expires_at)) }}{% endif %}</span>
           </span>
-          {% if can_manage %}
+          {% if handle %}
           <form method="post" action="/my-team/invitations/{{ inv.id }}/renew">
             {{ csrf() }}
             <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>

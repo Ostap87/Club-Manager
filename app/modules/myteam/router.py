@@ -67,7 +67,7 @@ def _team_page(
         "myteam/team.html",
         status_code=422 if errors else 200,
         people=svc.appointees(),
-        waiting=[(i, state_of(i)) for i in waiting],
+        waiting=[(i, state_of(i), svc.can_handle(i)) for i in waiting],
         roles=roles,
         can_manage=svc.can_write,
         new_link=link,
@@ -211,13 +211,14 @@ def _appointee_out(p: Appointee) -> AppointeeOut:
     )
 
 
-def _waiting_out(inv: Invitation) -> WaitingOut:
+def _waiting_out(inv: Invitation, can_manage: bool = True) -> WaitingOut:
     return WaitingOut(
         id=inv.id,
         role=inv.invited_role.value,
         display_name=inv.display_name,
         state=state_of(inv),
         expires_at=inv.expires_at,
+        can_manage=can_manage,
     )
 
 
@@ -238,7 +239,7 @@ def api_team(db: DbSession, actor: ActorDep, settings: SettingsDep) -> TeamOut:
         roles=[r.value for r in svc.scope],
         can_manage=svc.can_write,
         people=[_appointee_out(p) for p in svc.appointees()],
-        invitations=[_waiting_out(i) for i in svc.waiting()],
+        invitations=[_waiting_out(i, svc.can_handle(i)) for i in svc.waiting()],
     )
 
 
