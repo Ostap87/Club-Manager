@@ -22,7 +22,7 @@
         <tr>
           <th scope="col">{{ _("insurance.page.athlete") }}</th>
           <th scope="col" class="hidden sm:table-cell">{{ _("insurance.page.policy") }}</th>
-          <th scope="col">{{ _("insurance.page.valid") }}</th>
+          <th scope="col" class="hidden sm:table-cell">{{ _("insurance.page.valid") }}</th>
           <th scope="col">{{ _("insurance.report.status") }}</th>
         </tr>
       </thead>
@@ -32,26 +32,29 @@
           <td>
             <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 font-medium hover:text-accent-700 dark:hover:text-accent-300">
               {% if r.a.photo_key %}<img src="/athletes/{{ r.a.id }}/photo?size=thumb" alt="" loading="lazy" class="size-9 shrink-0 rounded-full object-cover">{% else %}<span class="avatar" aria-hidden="true">{{ r.a.initials }}</span>{% endif %}
-              <span class="truncate">{{ r.a.full_name }}</span>
+              <span class="min-w-0 break-words">{{ r.a.full_name }}</span>
             </a>
             {% if r.policy %}<span class="mt-0.5 block pl-12 text-xs text-muted sm:hidden">{{ r.policy.provider }}</span>{% endif %}
           </td>
           <td class="hidden text-sm sm:table-cell">{% if r.policy %}{{ r.policy.provider }}{% if r.policy.policy_number %} <span class="text-muted">№ {{ r.policy.policy_number }}</span>{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-          <td class="text-sm tabular-nums">
+          {% if r.policy %}{% set d = (r.policy.valid_until - today).days %}{% set left %}{% if d >= 0 %}{{ ngettext("insurance.days_left", d) }}{% else %}{{ ngettext("insurance.days_ago", -d) }}{% endif %}{% endset %}{% endif %}
+          <td class="hidden text-sm tabular-nums sm:table-cell">
             {% if r.policy %}
             {{ fmt_date(r.policy.valid_until) }}
-            {% set d = (r.policy.valid_until - today).days %}
-            <span class="block text-xs text-muted">{% if d >= 0 %}{{ ngettext("insurance.days_left", d) }}{% else %}{{ ngettext("insurance.days_ago", -d) }}{% endif %}</span>
+            <span class="block text-xs text-muted">{{ left }}</span>
             {% else %}<span class="text-muted">—</span>{% endif %}
           </td>
-          <td><span class="badge {{ badges.get(r.status, 'badge-muted') }}">{{ _("insurance.status." ~ r.status) }}</span></td>
+          <td>
+            <span class="badge {{ badges.get(r.status, 'badge-muted') }}">{{ _("insurance.status." ~ r.status) }}</span>
+            {# On a phone the date column is hidden: the date sits under the badge instead. #}
+            {% if r.policy %}<span class="mt-1 block text-xs tabular-nums text-muted sm:hidden" data-valid-phone>{{ fmt_date(r.policy.valid_until) }} · {{ left }}</span>{% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
-<p class="mt-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("insurance.page.scroll_hint") }}</p>
 {% else %}
 <div class="card empty-state">
   {{ icon("shield") }}
