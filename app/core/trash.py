@@ -74,6 +74,10 @@ from app.core.tenancy import NotFound, TenantRepository
 log = logging.getLogger(__name__)
 
 TRASH_EXTENSION_POINT = "trash.kind"
+# A module that tells the club's administrators about ``TrashPurgeSoon`` (notifications)
+# contributes ``callable(session, club_id) -> int``: how many of them its notice would
+# reach now. The notice counts only when it reaches somebody.
+TRASH_NOTICE_EXTENSION_POINT = "trash.notice"
 
 # Rows of one kind shown on the page; the newest deletions come first.
 PAGE_SIZE = 200
@@ -218,14 +222,18 @@ def job_scheduled() -> bool:
     return find_job(registry, JOB_ID) is not None
 
 
-def notice_subscribed() -> bool:
-    """Does a module receive ``TrashPurgeSoon`` (notifications)? Without a subscriber
-    the event tells nobody, and it does not count as a notice."""
-    # The bus has no public question for this (``app.core.events.bus`` is shared code).
-    handlers = bus._handlers
-    return any(
-        issubclass(TrashPurgeSoon, etype) and bool(found) for etype, found in handlers.items()
-    )
+def notice_reach(session: Session, club_id: str) -> int:
+    """How many of the club's administrators the ``TrashPurgeSoon`` notice reaches now:
+    the sum of what the modules of ``TRASH_NOTICE_EXTENSION_POINT`` answer. 0 (a module
+    switched off for the club, administrators who turned that channel off, no module at
+    all) means the event tells nobody, and it does not count as a notice."""
+    total = 0
+    for name, reach in registry.extensions(TRASH_NOTICE_EXTENSION_POINT):
+        try:
+            total += max(int(reach(session, club_id)), 0)
+        except Exception as e:
+            log.error("Trash: module %s did not say whom it tells: %s", name, type(e).__name__)
+    return total
 
 
 def auto_actor_name(settings: Settings | None = None) -> str:
@@ -291,9 +299,9 @@ class TrashService:
         return self._automatic
 
     def can_notify(self, settings: Settings | None = None) -> bool:
-        """Is there a way to tell the club's administrators: a module receives the event,
-        or the club has mail?"""
-        if notice_subscribed():
+        """Is there a way to tell the club's administrators: a module's notice reaches at
+        least one of them, or the club has mail?"""
+        if notice_reach(self.session, self.ctx.club_id):
             return True
         try:
             return (
@@ -568,11 +576,13 @@ class TrashService:
         """Tell the administrators, once a day at most, that records go for good within
         ``NOTICE_DAYS`` days. Returns how many records the notice is about (0: nothing
         was said). The audit entry of the day is the mark that it was said: a second run,
-        or a second worker, finds it. Nothing is published and nothing is marked while no
-        module receives the event: it would tell nobody. The caller commits; the event
+        or a second worker, finds it. Nothing is published and nothing is marked while the
+        notice would reach nobody (``notice_reach``). The caller commits; the event
         goes out then."""
         today = today or self.ctx.today()
-        if not notice_subscribed() or self._last_notice(NOTICE_EVENT) == today:
+        if self._last_notice(NOTICE_EVENT) == today or not notice_reach(
+            self.session, self.ctx.club_id
+        ):
             return 0
         count = self.expiring(today, NOTICE_EVENT)
         if not count:

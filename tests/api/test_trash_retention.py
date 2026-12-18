@@ -112,8 +112,10 @@ def receiver() -> Iterator[list[TrashPurgeSoon]]:
     handlers.update(before)
 
 
-def _nobody_receives() -> None:
-    bus._handlers[TrashPurgeSoon].clear()
+def _nobody_receives(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The notice reaches no administrator (no module tells them, or they switched it
+    off): core asks ``notice_reach``."""
+    monkeypatch.setattr(trash, "notice_reach", lambda *_a: 0)
 
 
 def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
@@ -1205,10 +1207,10 @@ def test_a_notice_that_reaches_nobody_does_not_count(
     seed: Seed,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No module receives the event and the club has no mail: nobody can be told, so
+    """The notice reaches nobody and the club has no mail: nobody can be told, so
     nothing goes and the page promises nothing. When a letter finally reaches the
     administrators, the record goes seven days later."""
-    _nobody_receives()
+    _nobody_receives(monkeypatch)
     monkeypatch.setattr(trash, "mailer_for", lambda *_a: None)
     due = _deleted_athlete(admin_client, db, "Непопереджений", 91)
 
@@ -1241,10 +1243,14 @@ def test_a_notice_that_reaches_nobody_does_not_count(
     assert not _exists(db, due)
 
 
-def test_the_event_is_marked_only_when_a_module_receives_it(
-    admin_client: TestClient, db: Session, settings: Settings, seed: Seed
+def test_the_event_is_marked_only_when_the_notice_reaches_somebody(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _nobody_receives()
+    _nobody_receives(monkeypatch)
     _deleted_athlete(admin_client, db, "Сьомий", 83)
     _job(db, settings)
     assert _audit(db, action=trash.AUDIT_NOTICE) == []

@@ -54,18 +54,31 @@ def admins(session: Session, club_id: str) -> list[str]:
     )
 
 
+def told(session: Session, club_id: str) -> list[str]:
+    """The administrators the in-app notice reaches: none while the module is switched
+    off for the club; not those who switched notifications in the application off."""
+    if not enabled_for(session, club_id, {}):
+        return []
+    channel = (Channel.IN_APP.value, "")
+    return [u for u in admins(session, club_id) if channel in user_channels(pref_of(session, u))]
+
+
+def reach(session: Session, club_id: str) -> int:
+    """``trash.notice``: how many administrators the notice reaches now. Core counts the
+    notice as given only when this is above 0."""
+    return len(told(session, club_id))
+
+
 def on_purge_soon(session: Session, evt: TrashPurgeSoon) -> int:
     """Queue the in-app notice of ``evt`` for every administrator of its club who
     receives notifications in the application. Nothing while the module is switched off
     for the club. Commits; returns the number of notices queued."""
-    if not evt.count or not enabled_for(session, evt.club_id, {}):
+    if not evt.count:
         return 0
     rendered = render(KIND, count=evt.count, days=evt.days, purge_on=evt.purge_on)
     channel = Channel.IN_APP.value
     n = 0
-    for user_id in admins(session, evt.club_id):
-        if (channel, "") not in user_channels(pref_of(session, user_id)):
-            continue  # the administrator switched notifications in the application off
+    for user_id in told(session, evt.club_id):
         recipient = Recipient(channel, user_id, user_id=user_id, role=Role.ADMIN)
         if queue(
             session,

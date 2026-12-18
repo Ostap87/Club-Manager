@@ -68,8 +68,36 @@ def _purge_soon(db: Session, seed: Seed, count: int = 3) -> TrashPurgeSoon:
 # ---- the notice before the automatic removal -----------------------------------------------
 
 
-def test_the_module_receives_the_notice_of_the_trash(admin_client: TestClient) -> None:
-    assert trash.notice_subscribed()
+def test_core_counts_the_notice_only_when_it_reaches_an_administrator(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """The owner's rule: records go for good only after the administrators were told.
+    A club without mail whose administrators get no in-app notice (the module is off,
+    or they switched the channel off) has no notice at all: nothing is removed
+    automatically and no notice is marked as given."""
+    from app.core.context import Actor, ClubContext
+
+    def service() -> trash.TrashService:
+        actor = Actor(seed.admin.id, None, seed.club.id, Role.ADMIN)
+        return trash.TrashService(db, ClubContext(seed.club.id, actor))
+
+    assert trash.notice_reach(db, seed.club.id) == 1
+    assert service().can_notify()
+
+    db.add(NotificationPref(user_id=seed.admin.id, club_id=seed.club.id, channels=["email"]))
+    db.commit()
+    assert trash.notice_reach(db, seed.club.id) == 0
+    assert service().notify_expiring() == 0  # nothing is said, nothing is marked
+
+    db.execute(
+        update(NotificationPref)
+        .where(NotificationPref.user_id == seed.admin.id)
+        .values(channels=["in_app"])
+    )
+    db.commit()
+    assert trash.notice_reach(db, seed.club.id) == 1
+    disable_module(admin_client, "notifications")
+    assert trash.notice_reach(db, seed.club.id) == 0
 
 
 def test_administrators_get_the_in_app_notice_once_per_event(
