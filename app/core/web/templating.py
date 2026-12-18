@@ -418,12 +418,12 @@ def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
     levels = admin_levels(db, actor)
-    tabs = [t for t in CORE_ADMIN_TABS if may_open(levels, t.href)]
+    tabs = [t for t in CORE_ADMIN_TABS if may_open(levels, t.href, actor.is_superadmin)]
     if actor.is_superadmin:
         tabs.extend(SUPERADMIN_TABS)
     for spec in registry.all():
         if access.is_enabled(spec.name, actor.role):
-            tabs.extend(spec.admin_tabs)
+            tabs.extend(t for t in spec.admin_tabs if may_open(levels, t.href, actor.is_superadmin))
     return sorted(tabs, key=lambda t: t.order)
 
 

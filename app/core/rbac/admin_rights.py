@@ -7,7 +7,7 @@ data of the club (athletes, attendance, payments, reports, export...) stays open
 before, and the admin area opens section by section:
 
 1. the person's own level (a ``permission_grant`` row whose resource is a key below), else
-2. the built-in default of the right (``ADMIN_RIGHTS``; proposed, the owner may adjust).
+2. the built-in default of the right (``ADMIN_RIGHTS``; the owner's decision of 18.12.2026).
 
 The super-administrator always has "write". Installation-wide actions (backups and where
 the files are kept, the rights of administrators, making or removing administrators) stay
@@ -70,7 +70,7 @@ ADMIN_RIGHTS: tuple[AdminRight, ...] = (
     # Delete records for good, one by one or all at once.
     AdminRight("admin.purge", Level.NONE, (Level.NONE, Level.WRITE)),
     # Who changed what (the audit log of the club).
-    AdminRight("admin.audit", Level.NONE, (Level.NONE, Level.READ)),
+    AdminRight("admin.audit", Level.READ, (Level.NONE, Level.READ)),
 )
 BY_KEY: dict[str, AdminRight] = {r.key: r for r in ADMIN_RIGHTS}
 
@@ -172,9 +172,11 @@ def route_right(method: str, path: str) -> tuple[str, Level] | None:
     raise UnknownAdminPath(path)
 
 
-def may_open(levels: dict[str, Level], href: str) -> bool:
+def may_open(levels: dict[str, Level], href: str, superadmin: bool = False) -> bool:
     """Whether a page of the admin area opens with these levels (``admin_levels``); a
     page outside the named areas checks the actor itself and stays listed."""
+    if module_superadmin_only(href):
+        return superadmin
     try:
         needed = route_right("GET", href)
     except UnknownAdminPath:
@@ -184,7 +186,8 @@ def may_open(levels: dict[str, Level], href: str) -> bool:
 
 # Settings pages of modules that reach outside the club's own data: the club's cloud
 # storage, Telegram bot, club mail, where notifications are delivered, the attendance
-# scanners. They need ``admin.options`` on top of the module's own "administrator" check
+# scanners, the data exchange page. They need ``admin.options`` on top of the module's
+# own "administrator" check
 # (applied from the core where the module routers are mounted: ``require_module_area``).
 # (prefix, right, only the methods that write). Reference data (disciplines, ranks,
 # federations, membership plans, coaches...) stays the club's business data.
@@ -206,7 +209,18 @@ MODULE_AREAS: tuple[tuple[str, str, bool], ...] = (
     ("/api/v1/notifications/deliveries", "admin.options", False),
     ("/admin/attendance-devices", "admin.options", False),
     ("/api/v1/attendance/devices", "admin.options", False),
+    # The data exchange page: the installation's id and the club's import history.
+    ("/admin/exchange", "admin.options", False),
+    ("/api/v1/exchange/imports", "admin.options", False),
 )
+
+# Module pages about the whole installation (the disk, the sizes of the backups): the
+# super-administrator's alone, whatever rights an administrator holds.
+MODULE_SUPERADMIN_AREAS: tuple[str, ...] = ("/admin/storage", "/api/v1/storage")
+
+
+def module_superadmin_only(path: str) -> bool:
+    return any(_under(path, prefix) for prefix in MODULE_SUPERADMIN_AREAS)
 
 
 def module_area_right(method: str, path: str) -> tuple[str, Level] | None:

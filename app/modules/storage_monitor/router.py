@@ -99,6 +99,9 @@ def storage_api(db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: Admin
 
 
 def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
+    # The disk is the whole installation's: the super-administrator's page.
+    if not ctx.actor.is_superadmin:
+        return {}
     status = space_status(storage_settings())
     # "warning": the home page then does not call the day quiet.
     return {"status": status, "size": format_size, "warning": status.level in ("warn", "critical")}
@@ -106,10 +109,11 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
 
 @pass_context
 def layout_banners(context: Any) -> Markup:
-    """Admin-only warning shown on every page while the disk or a cloud is low."""
+    """Super-administrator-only warning shown on every page while the disk or a cloud is
+    low (its details page is his alone)."""
     actor: Actor | None = context.get("actor")
     settings = context.get("settings")
-    if actor is None or not actor.is_admin or actor.club_id is None or settings is None:
+    if actor is None or not actor.is_superadmin or actor.club_id is None or settings is None:
         return Markup("")
     try:
         state = banner_state(get_db().session, settings, actor.club_id)

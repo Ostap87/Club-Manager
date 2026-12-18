@@ -17,7 +17,7 @@ from app.core import backup
 from app.core import db as core_db
 from app.core.backup import mirror
 from app.core.config import Settings
-from app.core.models import AuditLog, Club, PermissionGrant, Role
+from app.core.models import AuditLog, Club, Role
 from tests.conftest import Seed, add_user, page_csrf, web_login
 
 URL = "/api/v1/admin/storage-location"
@@ -27,14 +27,9 @@ DASH = "\u2014"
 
 @pytest.fixture
 def club_admin_client(app: FastAPI, db: Session, seed: Seed) -> Iterator[TestClient]:
-    """An admin of the club who is not the installation's owner, allowed to read the audit."""
-    admin = add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
-    db.add(
-        PermissionGrant(
-            club_id=seed.club.id, user_id=admin.id, resource="admin.audit", level="read"
-        )
-    )
-    db.commit()
+    """An admin of the club who is not the installation's owner (reads the audit by
+    default)."""
+    add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
     with TestClient(app) as c:
         web_login(c, "clubadmin", "Club-Admin-Pass-2026!")
         yield c

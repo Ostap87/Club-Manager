@@ -36,9 +36,9 @@ KEEP: dict[str, str] = {
     "admin.modules": "write",
     "admin.options": "write",
     "admin.purge": "write",
-    "admin.audit": "read",
 }
-ALL_RIGHTS = (*KEEP, "admin.users", "admin.trash")
+# Every right: those above, and those whose default is already the widest level (no row).
+ALL_RIGHTS = (*KEEP, "admin.users", "admin.trash", "admin.audit")
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 

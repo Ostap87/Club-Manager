@@ -26,8 +26,10 @@ from app.core.models import (
 from app.core.rbac.admin_rights import (
     ADMIN_RIGHTS,
     MODULE_AREAS,
+    MODULE_SUPERADMIN_AREAS,
     UnknownAdminPath,
     module_area_right,
+    module_superadmin_only,
     route_right,
 )
 from app.core.rbac.permissions import Level, resources
@@ -147,9 +149,11 @@ def test_admin_defaults_are_narrow(
         "/admin/modules",
         "/api/v1/admin/options",
         "/admin/options",
-        "/api/v1/admin/audit",
-        "/admin/audit",
         "/api/v1/admin/interface",
+        "/admin/storage",
+        "/api/v1/storage",
+        "/admin/exchange",
+        "/api/v1/exchange/imports",
     ):
         _refused(deputy.get(path))
     _refused(deputy.post("/api/v1/admin/backups"))
@@ -172,10 +176,25 @@ def test_admin_defaults_are_narrow(
     assert 'href="/admin/permissions"' in people and 'href="/admin/admin-rights"' not in people
     system = deputy.get("/admin/trash").text
     assert 'href="/admin/trash"' in system and 'href="/admin/modules"' not in system
-    assert 'href="/admin/backups"' not in system and 'href="/admin/audit"' not in system
+    assert 'href="/admin/backups"' not in system and 'href="/admin/audit"' in system
+    assert 'href="/admin/storage"' not in system and 'href="/admin/exchange"' not in system
+    assert 'href="/admin/cloud"' not in system
+    # The club's audit log: to read, nothing to change there.
+    for path in ("/admin/audit", "/api/v1/admin/audit"):
+        assert deputy.get(path).status_code == 200, path
+    assert route_right("POST", "/api/v1/admin/audit") == ("admin.audit", Level.WRITE)
+    assert deputy.post("/api/v1/admin/audit").status_code in (403, 405)
     # The super-administrator has every right.
-    for path in ("/api/v1/admin/backups", RIGHTS, "/api/v1/admin/modules", "/api/v1/admin/audit"):
+    for path in (
+        "/api/v1/admin/backups",
+        RIGHTS,
+        "/api/v1/admin/modules",
+        "/api/v1/admin/audit",
+        "/admin/storage",
+        "/api/v1/storage",
+    ):
         assert admin_client.get(path).status_code == 200, path
+    assert 'href="/admin/storage"' in admin_client.get("/admin/trash").text
     assert 'href="/admin/admin-rights"' in admin_client.get("/admin/users").text
 
 
@@ -444,21 +463,20 @@ def _routes(app: FastAPI) -> list[tuple[str, set[str], set[str]]]:
     return out
 
 
-# Admin pages of modules that check only "an administrator" (design §10.6, question 4)
+# Admin pages of modules that check only "an administrator" (the club's reference data)
 # or the super-administrator themselves. A new one has to be named here or get a right.
 # The settings pages of modules that reach outside the club's data need ``admin.options``
-# (``module_area_right``), checked where the module routers are mounted.
+# (``module_area_right``) and those about the whole installation the super-administrator
+# (``module_superadmin_only``), checked where the module routers are mounted.
 OUTSIDE_THE_RIGHTS = (
     "/admin/age-groups",
     "/admin/changes",
     "/admin/coaches",
     "/admin/disciplines",
-    "/admin/exchange",
     "/admin/federations",
     "/admin/member-clubs",
     "/admin/membership-plans",
     "/admin/ranks",
-    "/admin/storage",
     "/admin/weight-categories",
     "/api/v1/admin/storage-location",
 )
@@ -486,13 +504,16 @@ def test_every_admin_route_names_its_right(app: FastAPI) -> None:
         and "require_admin_area" not in deps
         and not (
             "require_module_area" in deps
-            and all(module_area_right(m, path) is not None for m in methods)
+            and (
+                module_superadmin_only(path)
+                or all(module_area_right(m, path) is not None for m in methods)
+            )
         )
         and not any(path == p or path.startswith(p + "/") for p in OUTSIDE_THE_RIGHTS)
     )
     assert ungated == []
     # Every module settings prefix still names a route that has the check.
-    for prefix, _, _ in MODULE_AREAS:
+    for prefix in (*(p for p, _, _ in MODULE_AREAS), *MODULE_SUPERADMIN_AREAS):
         assert any(
             (path == prefix or path.startswith(prefix + "/")) and "require_module_area" in deps
             for path, _, deps in routes
@@ -515,6 +536,8 @@ def test_module_settings_need_the_options_right(
         "/api/v1/notifications/destinations",
         "/admin/attendance-devices",
         "/api/v1/attendance/devices",
+        "/admin/exchange",
+        "/api/v1/exchange/imports",
     )
     for path in reads:
         assert admin_client.get(path).status_code != 403, path
@@ -534,6 +557,8 @@ def test_module_settings_need_the_options_right(
     assert r.status_code == 200
     for path in reads:
         assert deputy.get(path).status_code != 403, path
+    system = deputy.get("/admin/trash").text
+    assert 'href="/admin/exchange"' in system and 'href="/admin/cloud"' in system
     _refused(deputy.put("/api/v1/cloud/settings", json={}))  # reading is not changing
     admin_client.put(
         RIGHTS, json={"user_id": deputy_id, "right": "admin.options", "level": "write"}
@@ -550,6 +575,13 @@ def test_module_area_map() -> None:
     assert restore == ("admin.options", Level.WRITE)
     assert module_area_right("GET", "/api/v1/notifications/rules") is None
     assert module_area_right("GET", "/admin/disciplines") is None
+    # The data exchange page: reading opens it, anything else writes.
+    assert module_area_right("GET", "/admin/exchange") == ("admin.options", Level.READ)
+    assert module_area_right("POST", "/admin/exchange") == ("admin.options", Level.WRITE)
+    assert module_area_right("GET", "/api/v1/exchange/installation") is None  # staff's
+    # The disk and the backups' sizes are the whole installation's.
+    assert module_superadmin_only("/admin/storage") and module_superadmin_only("/api/v1/storage")
+    assert not module_superadmin_only("/api/v1/admin/storage-location")
 
 
 def test_purging_needs_its_own_right() -> None:
@@ -629,7 +661,6 @@ def test_migration_keeps_what_existing_admins_had(tmp_path: Path) -> None:
         ("U_ADMIN", "admin.modules"): "write",
         ("U_ADMIN", "admin.options"): "write",
         ("U_ADMIN", "admin.purge"): "none",  # a level already set stays
-        ("U_ADMIN", "admin.audit"): "read",
     }
     # Whatever is left out has a default that is already the widest level.
     widest = {r.key: r.levels[-1] for r in ADMIN_RIGHTS}
