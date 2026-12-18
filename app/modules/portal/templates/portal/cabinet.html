@@ -22,7 +22,7 @@
   </div>
   <div class="card p-5 sm:p-6 lg:col-span-2">
     <div class="flex items-center gap-4">
-      <div class="grid size-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-tint text-ink-400 lg:hidden dark:text-ink-500" data-portal-photo-small>
+      <div class="grid size-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-tint text-fg-on-tint lg:hidden" data-portal-photo-small>
         {% if photo %}<img class="size-full object-cover" src="{{ photo }}" alt="{{ athlete.full_name }}">{% else %}<span class="text-3xl font-semibold" aria-hidden="true">{{ athlete.initials }}</span>{% endif %}
       </div>
       <div class="flex min-w-0 flex-wrap items-center gap-2">
