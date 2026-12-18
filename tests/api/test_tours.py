@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -187,3 +188,29 @@ def test_empty_lists_say_what_to_do(
     # The default tab shows only expiring ones: the way out is the full list.
     rest = actions(admin_client, "/medical")
     assert 'href="/medical?tab=all' in rest and 'href="/medical/new"' not in rest
+
+
+@pytest.mark.parametrize(
+    ("url", "resource", "level", "create"),
+    [
+        ("/messages/announcements", "message", "read", 'href="#n-target"'),
+        ("/shop?category=x", "shop.item", "read", 'href="/shop/items/new"'),
+        ("/telegram/broadcasts", "telegram", "read", 'href="/telegram/broadcasts/new"'),
+        ("/telegram/chats", "telegram", "write", 'id="f-chat"'),  # adding a chat: admins only
+    ],
+)
+def test_empty_lists_offer_no_create_button_without_the_right(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    url: str,
+    resource: str,
+    level: str,
+    create: str,
+) -> None:
+    own = admin_client.get(url).text
+    assert "data-empty-actions" in own and create in own
+    set_level(admin_client, seed, resource, level)
+    page = coach_client.get(url)
+    assert page.status_code == 200
+    assert "data-empty-actions" not in page.text and create not in page.text

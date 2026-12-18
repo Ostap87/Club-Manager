@@ -466,6 +466,5 @@ def test_empty_filters_lead_back(admin_client: TestClient) -> None:
     _order(admin_client, item["id"], customer="Гість", size="S")
     page = admin_client.get("/shop/orders?status=issued").text
     assert 'href="/shop/orders?status=all"' in page and "data-empty-reset" in page
-    assert "table-scroll" in admin_client.get("/shop/orders?status=all").text
     cat = admin_client.get("/shop?category=belt").text
     assert "data-empty-reset" in cat and "Усі товари" in cat

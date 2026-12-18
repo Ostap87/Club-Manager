@@ -926,7 +926,7 @@ def test_inbox_unread_badge_and_empty_states(
     assert "data-unread-badge" in page and "Нове" in page  # not by colour alone
 
 
-def test_rules_page_scrolls_and_offers_first_rule(
+def test_rules_empty_state_offers_first_rule_to_writers_only(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     page = admin_client.get("/notifications/rules").text
