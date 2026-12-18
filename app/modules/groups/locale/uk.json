@@ -82,6 +82,7 @@
   "groups.field.weekday": "День тижня",
   "groups.field.starts_at": "Початок",
   "groups.field.ends_at": "Кінець",
+  "groups.field.ends_at_hint": "Типово через {minutes} хв після початку; змініть, якщо тренування довше чи коротше. QR-код на вході зараховує тренування до цього часу.",
   "groups.field.place": "Місце",
   "groups.field.place_hint": "Зал, килим",
   "groups.field.started_on": "Діє з",

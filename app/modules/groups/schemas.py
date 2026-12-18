@@ -31,7 +31,10 @@ class SlotIn(BaseModel):
 
     weekday: int = Field(description="1 (Monday) to 7 (Sunday)")
     starts_at: str = Field(description="HH:MM")
-    ends_at: str = Field(description="HH:MM, later than starts_at")
+    ends_at: str = Field(
+        default="",
+        description="HH:MM, later than starts_at; empty (the default): 90 minutes after it",
+    )
     place: str | None = None
     started_on: date | None = Field(
         default=None, description="First day on the schedule; default: today"

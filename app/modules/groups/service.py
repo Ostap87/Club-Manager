@@ -49,6 +49,9 @@ COLORS = DISCIPLINE_COLORS
 NAME_MAX, PLACE_MAX, NOTE_MAX = 120, 120, 2000
 FIRST_YEAR, LAST_YEAR = 2000, 2100
 OPTIONAL = ("discipline_id", "coach_user_id", "note", "capacity")  # "" clears them
+# A training lasts this long when its slot is given no end: the form puts the end this
+# far after the start (the coach changes it), and so does the server for an empty one.
+DEFAULT_LENGTH = 90  # minutes
 
 
 class _GroupRepo(TenantRepository[TrainingGroup]):
@@ -82,6 +85,14 @@ def parse_hhmm(raw: Any) -> str | None:
         return time.fromisoformat(text).strftime("%H:%M")
     except ValueError:
         return None
+
+
+def default_end(start: str) -> str:
+    """The end of a training that starts at ``start`` ("HH:MM") and lasts
+    ``DEFAULT_LENGTH``, no later than 23:59 of the same day."""
+    hour, minute = (int(part) for part in start.split(":"))
+    last = min(hour * 60 + minute + DEFAULT_LENGTH, 23 * 60 + 59)
+    return f"{last // 60:02d}:{last % 60:02d}"
 
 
 def monday_of(day: date) -> date:
@@ -654,6 +665,8 @@ class GroupService:
         if weekday not in WEEKDAYS:
             errors["weekday"] = "groups.error.weekday"
         start, end = parse_hhmm(raw.get("starts_at")), parse_hhmm(raw.get("ends_at"))
+        if start is not None and not str(raw.get("ends_at") or "").strip():
+            end = default_end(start)  # no end given: the training lasts the usual time
         if start is None:
             errors["starts_at"] = "groups.error.time"
         if end is None:
@@ -799,6 +812,8 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
             label=c.group.name,
             href=c.href or "",
             time=c.slot.starts_at,
+            # The end the coach set on the schedule: a QR scan counts until then.
+            end=c.slot.ends_at,
             note=" · ".join(
                 part for part in (clubs.get(c.group.member_club_id), c.slot.place) if part
             ),
