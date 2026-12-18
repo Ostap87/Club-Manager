@@ -44,7 +44,7 @@ from app.core.models import (
 )
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
-from app.core.rbac.service import PermissionDenied
+from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 INVITE_OPTION = "invitation.option"
 OPTION_FIELD = "opt_"  # form field prefix: opt_<key>
@@ -180,13 +180,19 @@ class InvitationService:
         through the module that owns the cabinet: it passes ``authorized=True`` after
         checking that the actor may give access to that athlete, and this is the only
         role such a caller can invite to. ``preset`` is the old way to say which kind of
-        coach (``role="coach"``, ``preset="head"``): it gives the role it stands for."""
+        coach (``role="coach"``, ``preset="head"``): it gives the role it stands for;
+        other roles take no preset. Only the super-administrator invites an
+        administrator."""
         athlete = role == Role.ATHLETE.value
         club_id = self._club(actor, authorized and athlete)
         errors: dict[str, str] = {}
         club_role: ClubRole | None = None
+        if preset and role != ClubRole.COACH.value:
+            errors["preset"] = "validation.invalid_choice"
         if role in {r.value for r in STAFF_CLUB_ROLES}:
             club_role = ClubRole(role)
+            if club_role == ClubRole.ADMIN and not actor.is_superadmin:
+                raise SuperadminRequired()
             if club_role == ClubRole.COACH and preset in PRESET_ROLES:
                 club_role = PRESET_ROLES[preset]
             role = club_role.tier.value
@@ -241,8 +247,11 @@ class InvitationService:
     def renew(
         self, actor: Actor, invitation_id: str, *, authorized: bool = False
     ) -> tuple[Invitation, str]:
-        """A fresh link for the same invitation; the old link stops working."""
+        """A fresh link for the same invitation; the old link stops working. A new link
+        to the administrator role is the super-administrator's, like the invitation."""
         inv = self._open(actor, invitation_id, authorized)
+        if inv.role == Role.ADMIN.value and not actor.is_superadmin:
+            raise SuperadminRequired()
         token = self._new_token(inv)
         self.db.commit()
         return inv, token

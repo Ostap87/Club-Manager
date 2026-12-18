@@ -17,9 +17,21 @@ from app.core.rbac.permissions import (
 
 
 class PermissionDenied(Exception):
-    def __init__(self, permission: str) -> None:
+    """403. ``message_key``: an i18n key saying why, when the generic one says too little."""
+
+    def __init__(self, permission: str, message_key: str | None = None) -> None:
         super().__init__(permission)
         self.permission = permission
+        self.message_key = message_key
+
+
+class SuperadminRequired(PermissionDenied):
+    """Only the super-administrator makes administrators, gives them their powers and
+    takes them away (owner's requirement): creating, inviting or promoting one, and
+    demoting, deactivating, deleting or restoring one."""
+
+    def __init__(self) -> None:
+        super().__init__("admin.superadmin", "admin.users.error.superadmin_only")
 
 
 class PermissionService:

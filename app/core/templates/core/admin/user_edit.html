@@ -9,6 +9,8 @@
 {% include "core/admin/_tabs.html" %}
 {% set protected = u.is_superadmin and not actor.is_superadmin %}
 {% set is_self = u.id == actor.user_id %}
+{# Only the super-administrator demotes, deactivates or deletes an administrator. #}
+{% set admin_locked = row.role.value == "admin" and not actor.is_superadmin %}
 
 {% if errors.get("_") %}<div class="alert alert-error mb-4" role="alert">{{ _(errors["_"]) }}</div>{% endif %}
 
@@ -41,9 +43,9 @@
     </div>
     {% endif %}
     <label class="flex items-center gap-3">
-      <input type="checkbox" class="checkbox" name="is_active" value="true"{% if u.is_active %} checked{% endif %}{% if protected or is_self %} disabled{% endif %}>
+      <input type="checkbox" class="checkbox" name="is_active" value="true"{% if u.is_active %} checked{% endif %}{% if protected or is_self or admin_locked %} disabled{% endif %}>
       <span class="text-sm">{{ _("admin.users.active") }}</span>
-      {% if protected or is_self %}<input type="hidden" name="is_active" value="{{ 'true' if u.is_active else 'false' }}">{% endif %}
+      {% if protected or is_self or admin_locked %}<input type="hidden" name="is_active" value="{{ 'true' if u.is_active else 'false' }}">{% endif %}
     </label>
     <div class="flex justify-end">
       <button type="submit" class="btn btn-primary">{{ _("common.save") }}</button>
@@ -72,6 +74,7 @@
       </div>
     </form>
 
+    {% if not admin_locked %}
     <form method="post" action="/admin/users/{{ u.id }}/delete" class="card space-y-3 border-rose-200 p-6 dark:border-rose-900/50"
           data-confirm="{{ _('admin.users.delete_confirm', name=u.display_name) }}" data-confirm-title="{{ _('admin.users.delete') }}" data-confirm-label="{{ _('ui.confirm.move_to_deleted') }}">
       {{ csrf() }}
@@ -81,6 +84,7 @@
         <button type="submit" class="btn btn-danger">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
       </div>
     </form>
+    {% endif %}
     {% elif is_self %}
     <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.users.self_hint") }}</div>
     {% endif %}

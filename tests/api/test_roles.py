@@ -177,6 +177,13 @@ def test_invitation_carries_the_role(admin_client: TestClient) -> None:
     assert listed == {inv["id"]: "head_coach", old["id"]: "assistant"}
     bad = admin_client.post("/api/v1/admin/invitations", json={"role": "parent"})
     assert bad.status_code == 422
+    # A preset belongs to the plain coach role only (the old way to name the others).
+    for role in ("head_coach", "assistant", "admin"):
+        body = {"role": role, "preset": "viewer"}
+        r = admin_client.post("/api/v1/admin/invitations", json=body)
+        assert r.status_code == 422 and r.json()["detail"]["errors"] == {
+            "preset": "validation.invalid_choice"
+        }
 
 
 def test_parent_role_follows_the_links_and_sees_only_linked_children(
@@ -232,6 +239,109 @@ def test_the_superadministrators_role_is_never_shown(
     assert 'id="f-role"' in deputy.get(f"/admin/users/{other['id']}").text
     found = deputy.get("/search", params={"scope": "users", "q": root.username}).text
     assert f"/admin/users/{root.id}" in found and f"{label} · {root.username}" not in found
+
+
+def _admin(app: FastAPI, admin_client: TestClient, db: Session, username: str) -> TestClient:
+    """An administrator who is not the super-administrator, signed in."""
+    body = {"username": username, "display_name": username.title(), "role": "admin"}
+    r = admin_client.post(
+        "/api/v1/admin/users",
+        json={**body, "email": f"{username}@example.com", "password": PASSWORD},
+    )
+    assert r.status_code == 201, r.text
+    made = db.get(User, r.json()["id"])
+    assert made is not None and not made.is_superadmin
+    made.must_change_password = False
+    db.commit()
+    return _signed_in(app, username)
+
+
+SUPERADMIN_ONLY = "admin.users.error.superadmin_only"
+
+
+def _refused(r: Any) -> None:
+    assert r.status_code == 403, r.text
+    if r.headers["content-type"].startswith("application/json"):
+        assert r.json()["message"] == SUPERADMIN_ONLY
+    else:
+        assert "може лише головний адміністратор" in r.text
+
+
+def test_only_the_superadministrator_makes_and_unmakes_administrators(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy = _admin(app, admin_client, db, "deputy")
+    other = _admin(app, admin_client, db, "other")
+    other_id = _me(other)["id"]
+    coach = _user(admin_client, "plain", "coach")
+    new_admin = {
+        "username": "boss",
+        "display_name": "Boss",
+        "role": "admin",
+        "email": "boss@example.com",
+        "password": PASSWORD,
+    }
+
+    # Creating, inviting or promoting an administrator.
+    _refused(deputy.post("/api/v1/admin/users", json=new_admin))
+    _refused(deputy.post("/admin/users", data=new_admin))
+    _refused(deputy.post("/api/v1/admin/invitations", json={"role": "admin"}))
+    _refused(deputy.post("/admin/invitations", data={"role": "admin"}))
+    promote = {"display_name": "Plain", "role": "admin", "is_active": True}
+    _refused(deputy.patch(f"/api/v1/admin/users/{coach['id']}", json=promote))
+    _refused(deputy.post(f"/admin/users/{coach['id']}", data=promote | {"is_active": "true"}))
+    # Demoting, deactivating, deleting or restoring one.
+    demote = {"display_name": "Other", "role": "coach", "is_active": True}
+    _refused(deputy.patch(f"/api/v1/admin/users/{other_id}", json=demote))
+    _refused(
+        deputy.patch(
+            f"/api/v1/admin/users/{other_id}", json=demote | {"role": "admin", "is_active": False}
+        )
+    )
+    _refused(
+        deputy.post(
+            f"/admin/users/{other_id}",
+            data={"display_name": "Other", "role": "coach", "is_active": "true"},
+        )
+    )
+    _refused(deputy.delete(f"/api/v1/admin/users/{other_id}"))
+    _refused(deputy.post(f"/admin/users/{other_id}/delete"))
+    # A link to an administrator's invitation is the super-administrator's too.
+    invited = admin_client.post("/api/v1/admin/invitations", json={"role": "admin"})
+    assert invited.status_code == 201
+    _refused(deputy.post(f"/api/v1/admin/invitations/{invited.json()['id']}/renew"))
+    _refused(deputy.post(f"/admin/invitations/{invited.json()['id']}/renew"))
+    db.expire_all()
+    for uid, role in ((coach["id"], "coach"), (other_id, "admin")):
+        user = db.get(User, uid)
+        assert user is not None and user.is_active and user.deleted_at is None
+        membership = db.get(UserClub, (uid, seed.club.id))
+        assert membership is not None and membership.club_role == role
+    assert db.scalar(select(User).where(User.username == "boss")) is None
+
+    # What stays the administrator's: other people, and an administrator's name.
+    assert deputy.post("/api/v1/admin/users", json=new_admin | {"role": "coach"}).status_code == 201
+    renamed = {"display_name": "Other Two", "role": "admin", "is_active": True}
+    assert deputy.patch(f"/api/v1/admin/users/{other_id}", json=renamed).status_code == 200
+
+    # The forms offer none of it.
+    page = deputy.get("/admin/users").text
+    assert '<option value="admin"' not in page
+    assert '<option value="admin"' in admin_client.get("/admin/users").text
+    assert f"/admin/invitations/{invited.json()['id']}/renew" not in page
+    edit = deputy.get(f"/admin/users/{other_id}").text
+    assert f"/admin/users/{other_id}/delete" not in edit
+    assert 'name="is_active" value="true" checked disabled' in edit
+
+    # The super-administrator does all of it.
+    with_email = promote | {"email": "plain@example.com"}
+    r = admin_client.patch(f"/api/v1/admin/users/{coach['id']}", json=with_email)
+    assert r.status_code == 200 and r.json()["role"] == "admin"
+    assert admin_client.delete(f"/api/v1/admin/users/{other_id}").status_code == 204
+    _refused(deputy.post(f"/api/v1/admin/users/{other_id}/restore"))
+    _refused(deputy.post(f"/admin/users/{other_id}/restore"))
+    assert f"/admin/users/{other_id}/restore" not in deputy.get("/admin/users?deleted=true").text
+    assert admin_client.post(f"/api/v1/admin/users/{other_id}/restore").status_code == 204
 
 
 # ---- the migration -----------------------------------------------------------------------

@@ -26,7 +26,7 @@ from app.core.config import Settings
 from app.core.context import Actor
 from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
-from app.core.models import COACH_CLUB_ROLES, STAFF_CLUB_ROLES, ClubRole
+from app.core.models import COACH_CLUB_ROLES, ClubRole
 from app.core.modules.registry import actor_role_label
 from app.core.rbac.defaults import RoleRightsService, built_in_level
 from app.core.rbac.permissions import Level, resources
@@ -36,7 +36,6 @@ from app.core.web.templating import PageDep, redirect
 web = APIRouter(prefix="/admin", include_in_schema=False)
 api = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
-ROLE_CHOICES = [r.value for r in STAFF_CLUB_ROLES]
 LEVELS = [lvl.value for lvl in Level]
 
 
@@ -62,10 +61,11 @@ def render_users(
     svc = UserAdminService(db, actor, settings)
     invites = InvitationService(db, settings)
     rows = svc.list(include_deleted=show_deleted)
+    roles = svc.roles()
     staff_options = [
         option
         for option in invites.options(actor.club_id)
-        if {ClubRole(r).tier.value for r in ROLE_CHOICES} & set(option.roles)
+        if {ClubRole(r).tier.value for r in roles} & set(option.roles)
     ]
     context: dict[str, Any] = {
         "rows": rows,
@@ -85,7 +85,7 @@ def render_users(
             for row in rows
         },
         "show_deleted": show_deleted,
-        "roles": ROLE_CHOICES,
+        "roles": roles,
         "errors": {},
         "form": {},
         "tab": "users",
@@ -95,7 +95,7 @@ def render_users(
         # The dialog invites staff; an option shows for the roles of its tiers.
         "invite_options": [(option, option.choices(db, actor.club_id)) for option in staff_options],
         "option_roles": {
-            option.key: [r for r in ROLE_CHOICES if ClubRole(r).tier.value in option.roles]
+            option.key: [r for r in roles if ClubRole(r).tier.value in option.roles]
             for option in staff_options
         },
         "invite_hours": settings.invite_hours,
@@ -171,7 +171,7 @@ def user_edit_page(
     return page.render(
         "core/admin/user_edit.html",
         row=row,
-        roles=ROLE_CHOICES,
+        roles=svc.roles(),
         errors={},
         tab="users",
         session_count=svc.session_count(user_id),
@@ -208,7 +208,7 @@ def user_update(
             "core/admin/user_edit.html",
             status_code=400,
             row=svc.get(user_id),
-            roles=ROLE_CHOICES,
+            roles=svc.roles(),
             errors=e.errors,
             tab="users",
             session_count=svc.session_count(user_id),
@@ -255,7 +255,7 @@ def user_reset_password(
             "core/admin/user_edit.html",
             status_code=400,
             row=svc.get(user_id),
-            roles=ROLE_CHOICES,
+            roles=svc.roles(),
             errors=e.errors,
             tab="users",
             session_count=svc.session_count(user_id),

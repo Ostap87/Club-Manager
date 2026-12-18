@@ -182,7 +182,7 @@ def test_admin_side_pages_and_an_invited_administrator(
     # The form: the link is on the answer page once, and never in an address.
     r = admin_client.post(
         "/admin/invitations",
-        data={"display_name": "Олена", "role": "admin", "preset": "coach"},
+        data={"display_name": "Олена", "role": "admin"},
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"] == "/admin/users"
@@ -315,7 +315,9 @@ def test_an_invitation_is_worth_its_administrator(
         )
         assert r.status_code == 204, r.text
         web_login(other, "second", PASSWORD + "-2")
-        tokens = [_invite(other, role=role)["token"] for role in ("admin", "coach", "coach")]
+        # An administrator who is not the super-administrator invites no administrators.
+        assert _invite(other, 403, role="admin")["message"] == "admin.users.error.superadmin_only"
+        tokens = [_invite(other, role=role)["token"] for role in ("head_coach", "coach", "coach")]
     with TestClient(app) as guest:
         # Demoted: the invitations of that person stop working and leave the list.
         r = admin_client.patch(

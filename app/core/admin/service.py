@@ -32,7 +32,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
 from app.core.rbac.defaults import Rights, drop_own_levels, load_rights
 from app.core.rbac.permissions import Level, Resource, resources
-from app.core.rbac.service import PermissionDenied
+from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 MANAGEABLE_ROLES = (Role.ADMIN, Role.COACH)
 USERNAME_ALLOWED = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
@@ -62,6 +62,17 @@ class UserAdminService:
         self.settings = settings
         # Accounts whose address set_email(commit=False) removed: update() decides.
         self._emails_removed: set[str] = set()
+
+    def roles(self) -> list[str]:
+        """The staff roles this administrator may give: an administrator is made only by
+        the super-administrator."""
+        return [
+            r.value for r in STAFF_CLUB_ROLES if r != ClubRole.ADMIN or self.actor.is_superadmin
+        ]
+
+    def _superadmin_only(self) -> None:
+        if not self.actor.is_superadmin:
+            raise SuperadminRequired()
 
     def list(self, *, include_deleted: bool = False) -> list[UserRow]:
         stmt = (
@@ -110,6 +121,8 @@ class UserAdminService:
         it is the minimum channel a password reset link goes to."""
         from app.core.auth.email import InvalidEmail, normalize_email
 
+        if role == ClubRole.ADMIN.value:
+            self._superadmin_only()
         uname = normalize_username(username)
         errors = self._validate(uname, display_name, role)
         for key in password_policy_errors(
@@ -177,6 +190,11 @@ class UserAdminService:
             errors = self._validate(None, display_name, ClubRole.COACH.value)
         else:
             errors = self._validate(None, display_name, role)
+        if row.role == Role.ADMIN:
+            if role != row.club_role.value or row.user.is_active != is_active:
+                self._superadmin_only()  # demoting, deactivating or reactivating
+        elif role == ClubRole.ADMIN.value:
+            self._superadmin_only()  # promoting
         stays_admin = role == Role.ADMIN.value or row.user.is_superadmin
         email_removed = row.user.id in self._emails_removed
         if stays_admin and not row.user.email and (row.role != Role.ADMIN or email_removed):
@@ -284,6 +302,8 @@ class UserAdminService:
 
     def soft_delete(self, user_id: str) -> None:
         row = self.get(user_id)
+        if row.role == Role.ADMIN:
+            self._superadmin_only()
         self._guard_admin_removal(row)
         row.user.deleted_at = utcnow()
         row.user.is_active = False
@@ -294,6 +314,8 @@ class UserAdminService:
 
     def restore(self, user_id: str) -> None:
         row = self.get(user_id)
+        if row.role == Role.ADMIN:
+            self._superadmin_only()
         row.user.deleted_at = None
         row.user.is_active = True
         self.db.commit()
