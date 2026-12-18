@@ -126,13 +126,15 @@ def password_page_response(
     email_errors: dict[str, str] | None = None,
     email_value: str | None = None,
 ) -> Response:
+    reset = PasswordResetService(db, settings)
     return page.render(
         "core/password.html",
         status_code=400 if errors or email_errors else 200,
         errors=errors,
         email_errors=email_errors or {},
         email_value=(auth.user.email or "") if email_value is None else email_value,
-        reset_available=PasswordResetService(db, settings).available(),
+        reset_available=reset.available(),
+        recovery_channels=[c.label_key for _, c in reset.other_channels(auth.user).values()],
         sessions=AuthService(db, settings).sessions(auth.user.id),
         current_session=auth.session.id,
         device=describe_user_agent,

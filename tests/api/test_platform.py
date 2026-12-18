@@ -41,18 +41,30 @@ def test_create_admin_cli(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO("Very-Secret-Pass-1\n"))
-    cmd_create_admin(settings, _admin_args())
+    cmd_create_admin(settings, _admin_args(email="Boss@Club.example"))
+    out = capsys.readouterr().out
+    assert "super-admin" in out and "Warning" not in out
+    # Scripted without an address: refused unless --no-email says so.
     monkeypatch.setattr("sys.stdin", io.StringIO("Second-Secret-Pass-2\n"))
-    cmd_create_admin(settings, _admin_args(username="deputy", display_name="Deputy"))
+    with pytest.raises(SystemExit, match="--email is required"):
+        cmd_create_admin(settings, _admin_args(username="deputy", display_name="Deputy"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("Second-Secret-Pass-2\n"))
+    cmd_create_admin(settings, _admin_args(username="deputy", display_name="Deputy", no_email=True))
+    assert "Warning: --no-email" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cmd_create_admin(settings, _admin_args(username="third", email="a@b.c, d@e.f"))
+    with pytest.raises(SystemExit, match="not both"):
+        cmd_create_admin(settings, _admin_args(username="fourth", email="x@y.z", no_email=True))
 
     engine = create_engine(settings.db_url)
     with engine.connect() as conn:
         clubs = list(conn.scalars(select(Club.name)))
         supers = dict(conn.execute(select(User.username, User.is_superadmin)).all())
+        emails = dict(conn.execute(select(User.username, User.email)).all())
     engine.dispose()
     assert clubs == ["Fresh Club"]
     assert supers == {"boss": True, "deputy": False}
-    assert "super-admin" in capsys.readouterr().out
+    assert emails == {"boss": "boss@club.example", "deputy": None}
 
 
 def test_create_admin_rejects_weak_password(
@@ -60,7 +72,7 @@ def test_create_admin_rejects_weak_password(
 ) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO("short\n"))
     with pytest.raises(SystemExit):
-        cmd_create_admin(settings, _admin_args())
+        cmd_create_admin(settings, _admin_args(email="boss@club.example"))
 
 
 def test_static_url_is_versioned() -> None:

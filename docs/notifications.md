@@ -16,8 +16,16 @@ Settings -> "Зв'язок" -> "Пошта клубу" (`/admin/club-mail`; the 
 encrypted with a key derived from the application secret and is never shown again) or
 with `SCM_NOTIFY_SMTP_*` in the environment, which then wins and makes the page
 read-only. The same mail sends the core's own letters (password reset, through the
-`core.mailer` extension point). Which chats and addresses receive what is club data, set
-up in the UI by an admin.
+`core.mailer` extension point). The module also registers the core's
+`core.reset_channel`: a person with a linked private Telegram chat gets the same
+single-use password reset link (and the "password changed" notice) there as well, next to
+the letter. A chat id that is not a private chat (groups and channels have negative ids)
+never receives it. A link code is given only for the account's current password (a
+borrowed session must not add a recovery channel). Linking a chat with `/start CODE`
+works in a private chat only (in a group the code stops working) and is reported by a
+letter to the account's address, if it has one. Unlinking, linking another chat or
+`/stop` from a cabinet's chat cancels the reset links already sent. Which chats
+and addresses receive what is club data, set up in the UI by an admin.
 
 ## How sending works
 

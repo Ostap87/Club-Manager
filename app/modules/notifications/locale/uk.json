@@ -118,6 +118,7 @@
   "notifications.me.telegram_not_linked": "Telegram не підключено.",
   "notifications.me.telegram_link": "Підключити Telegram",
   "notifications.me.telegram_new_code": "Отримати новий код",
+  "notifications.me.telegram_password_hint": "У цей чат приходитимуть і посилання для відновлення пароля, тому для коду потрібен ваш поточний пароль.",
   "notifications.me.telegram_unlink": "Відключити",
   "notifications.me.telegram_unlink_confirm": "Відключити Telegram? Сповіщення туди більше не надходитимуть.",
   "notifications.me.telegram_steps": "Відкрийте бота{bot} у Telegram і надішліть йому команду нижче. Код діє 15 хвилин; підключення з'явиться тут протягом хвилини.",
@@ -328,6 +329,8 @@
   "notifications.msg.test.body": "Адресат «{name}» налаштовано правильно. Надіслав: {sent_by}.",
 
   "notifications.telegram.linked": "Готово: сповіщення клубу надходитимуть у цей чат. Відключити можна в програмі: Мій профіль → Сповіщення.",
+  "notifications.reset.channel.telegram": "Telegram (чат, підключений у налаштуваннях сповіщень)",
   "notifications.telegram.bad_code": "Код недійсний або застарів. Отримайте новий у програмі: Мій профіль → Сповіщення.",
+  "notifications.telegram.private_only": "Підключити сповіщення можна лише в особистому чаті з ботом, не в групі. Цей код більше не діє: отримайте новий у програмі (Мій профіль → Сповіщення) і надішліть його боту особисто.",
   "notifications.telegram.chat_id": "Id цього чату: {id}"
 }

@@ -939,8 +939,8 @@ Plural keys follow `.one / .few / .many`. Keys keep the existing prefixes (`admi
 | `admin.audit.empty` | За цими умовами записів немає. | changed |
 | `admin.audit.empty_all` | У журналі ще немає записів. | |
 | `entity.audit_log` | Журнал змін | |
-| `audit.action.password_reset_requested` | Запит на відновлення пароля | missing today |
-| `audit.action.password_reset_by_email` | Пароль відновлено через пошту | missing today |
+| `audit.action.password_reset_requested` | Запит на відновлення пароля | added |
+| `audit.action.password_reset_by_link` | Пароль відновлено за посиланням | added (the action was `password_reset_by_email` before Telegram became a second channel; the old label stays for old entries) |
 | `audit.action.invitation_accepted` | Запрошення прийнято | missing today |
 | `field.common.is_active` | Активний | |
 | `field.common.sort_order` | Порядок у списку | |

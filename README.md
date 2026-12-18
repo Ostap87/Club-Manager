@@ -188,7 +188,7 @@ only when it is created: if it is lost, read `data/setup-code`, or delete that f
 open `/setup` again for a new one. A "Перші кроки" checklist on the dashboard then
 leads to adding coaches, disciplines and athletes. The CLI path still works for
 scripted installs: `python -m app.cli create-admin` (asks for the club name on first
-run). The wizard never appears on an installation whose data already has users (a
+run; `--email` is required with `--password-stdin`, `--no-email` only for tests and demos). The wizard never appears on an installation whose data already has users (a
 moved `data/` folder, a restored backup). Docker, NAS and VPS specifics:
 [docs/deployment.md](docs/deployment.md#first-run-the-setup-wizard).
 
@@ -684,8 +684,23 @@ stops working as soon as the password, the address or the account changes (also 
 temporary password set by an administrator, deactivation or deletion). A person in
 several clubs gets the letter from the oldest club whose mail is set up. A reset sets the new password
 (the usual rules), signs the account out on every device, clears the lockout after
-wrong passwords, is audited (`password_reset_by_email`) and is confirmed by a letter.
+wrong passwords, is audited (`password_reset_by_link`; older entries say
+`password_reset_by_email`) and is confirmed by a letter and in Telegram.
 Two-step sign-in stays on. The token is kept out of the access log and the `Referer`.
+
+**Telegram as a second channel.** When the notifications module is on for the club and
+the person linked a private Telegram chat in "Мої сповіщення", the same single-use link
+(one token, the same expiry and limits) is also sent to that chat, through the core's
+`core.reset_channel` extension point; the answer on the page is the same whether the
+account exists or not. A link code is given only for the account's current password
+(`POST /api/v1/notifications/telegram/link` and `/api/v1/my/notifications/telegram/link`
+take `current_password`; a wrong one gets the same 400 as `PUT /api/v1/auth/email`), so
+a borrowed session cannot add a recovery channel. Only a private chat can be linked (a
+code sent in a group stops working), and linking a chat is reported by a letter to the
+account's address. Unlinking the chat, linking another one or `/stop` cancels the links
+already sent. E-mail is the minimum: an administrator's address can
+be replaced but not removed (`create-admin` needs `--email`), and the password page
+tells a person without an address that the password cannot be recovered.
 
 The feature is on only while both are true: `SCM_PUBLIC_URL` is set (links are never
 built from the request's `Host` header) and the club's mail is set up. The mail is

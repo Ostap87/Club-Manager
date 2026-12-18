@@ -29,7 +29,7 @@ from app.core.auth.reset import (
 )
 from app.core.auth.service import AuthService
 from app.core.config import Settings
-from app.core.models import User
+from app.core.models import Role, User
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -103,11 +103,11 @@ def reset_submit(
     confirm_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     svc = _require_available(db, settings)
-    errors, letter = svc.complete(token, new_password, confirm_password, client_ip(request))
+    errors, messages = svc.complete(token, new_password, confirm_password, client_ip(request))
     if errors:
         return _reset_page(page, token, errors, valid=errors != ["auth.reset.invalid"])
-    if letter is not None:
-        tasks.add_task(send_letters, [letter], settings)
+    if messages:
+        tasks.add_task(send_letters, messages, settings)
     response = redirect("/login", flash=("success", "auth.reset.done"))
     response.headers.update(PRIVATE)
     return response
@@ -130,6 +130,10 @@ def change_email(
     old = user.email
     if email == old:
         return {}, None
+    if email is None and (
+        user.is_superadmin or any(m.role == Role.ADMIN.value for m in user.memberships)
+    ):
+        return {"email": "auth.email.required_admin"}, None
     user.email = email
     AuthService(db, settings).cancel_resets(user.id)
     db.commit()
@@ -203,13 +207,13 @@ def api_reset(
     tasks: BackgroundTasks,
 ) -> Response:
     svc = _require_available(db, settings)
-    errors, letter = svc.complete(
+    errors, messages = svc.complete(
         body.token, body.new_password, body.new_password, client_ip(request)
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
-    if letter is not None:
-        tasks.add_task(send_letters, [letter], settings)
+    if messages:
+        tasks.add_task(send_letters, messages, settings)
     return Response(status_code=204)
 
 

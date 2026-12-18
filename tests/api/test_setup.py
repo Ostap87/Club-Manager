@@ -26,6 +26,7 @@ def _form(client: TestClient, settings: Settings, **overrides: str) -> dict[str,
         "club_name": "Тестовий клуб",
         "display_name": "Олена Менеджер",
         "username": "manager",
+        "email": "Manager@Club.example",
         "password": PASSWORD,
         "password2": PASSWORD,
     }
@@ -56,6 +57,7 @@ def test_setup_creates_club_and_manager(
     user = db.scalar(select(User))
     assert club is not None and club.name == "Тестовий клуб" and club.slug
     assert user is not None and user.username == "manager" and user.is_superadmin
+    assert user.email == "manager@club.example"
     membership = db.scalar(select(UserClub))
     assert membership is not None
     assert (membership.club_id, membership.role) == (club.id, Role.ADMIN.value)
@@ -88,6 +90,8 @@ def test_wrong_code_and_bad_input_are_rejected(
         ({"password2": "something-else-123"}, "Паролі не збігаються"),
         ({"password": "short", "password2": "short"}, 'aria-invalid="true"'),
         ({"username": "x"}, 'aria-invalid="true"'),
+        ({"email": ""}, "Вкажіть електронну пошту"),
+        ({"email": "a@b.c, d@e.f"}, "Вкажіть одну адресу"),
     ]:
         r = client.post("/setup", data=_form(client, settings, **overrides))
         assert r.status_code == 400

@@ -83,6 +83,7 @@ def live_server(e2e_data: Path) -> Iterator[str]:
         "--club-name",
         "E2E Club",
         "--password-stdin",
+        "--no-email",
         stdin=f"{ADMIN_PASSWORD}\n".encode(),
     )
     port = _free_port()

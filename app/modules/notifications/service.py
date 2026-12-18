@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.auth.passwords import verify_password
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
@@ -25,6 +26,7 @@ from app.modules.athletes.service import MemberClubService
 from app.modules.notifications.cabinet import RULE_KINDS as CABINET_KINDS
 from app.modules.notifications.delivery import (
     Recipient,
+    cancel_resets,
     coach_clubs,
     dedup_key,
     queue,
@@ -429,8 +431,16 @@ class PrefService:
         self.session.flush()
         return pref
 
-    def start_link(self, now: datetime | None = None) -> NotificationPref:
-        """A one-time code for ``/start <code>`` in the bot (valid 15 minutes)."""
+    def start_link(self, current_password: str, now: datetime | None = None) -> NotificationPref:
+        """A one-time code for ``/start <code>`` in the bot (valid 15 minutes).
+
+        The linked chat receives password reset links, so making a code needs the
+        account's current password, like changing the address: a borrowed session must
+        not add a way to take the account over. An account without a password cannot
+        link."""
+        user = self.session.get(User, self.user_id)
+        if user is None or not verify_password(user.password_hash, current_password):
+            raise ValidationFailed({"current_password": "auth.password.current_wrong"})
         pref = self.get()
         pref.link_code = secrets.token_hex(4).upper()
         pref.link_code_expires_at = (now or utcnow()) + LINK_CODE_TTL
@@ -441,6 +451,8 @@ class PrefService:
 
     def unlink(self) -> NotificationPref:
         pref = self.get()
+        if pref.telegram_chat_id:
+            cancel_resets(self.session, self.user_id)
         pref.telegram_chat_id = None
         pref.telegram_linked_at = None
         pref.link_code = None

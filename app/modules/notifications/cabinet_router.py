@@ -8,10 +8,10 @@ Only the role ``athlete`` uses these routes; a staff account is sent to its own 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.core.models import Role, User
 from app.core.web.templating import PageDep, redirect
 from app.modules.notifications.cabinet import KINDS, cabinets_ready
 from app.modules.notifications.models import Channel, NotificationPref
+from app.modules.notifications.schemas import LinkIn
 from app.modules.notifications.service import InboxService, PrefService
 from app.modules.notifications.settings import get_notify_settings
 
@@ -181,10 +182,19 @@ async def my_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) 
 
 
 @web.post("/my/notifications/telegram", dependencies=CABINET)
-def my_link(db: DbSession, ctx: ClubCtx) -> Response:
+def my_link(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    current_password: Annotated[str, Form(max_length=1024)] = "",
+) -> Response:
     _athlete_only(ctx)
     CabinetPrefs(db, ctx).ensure()
-    PrefService(db, ctx).start_link()
+    try:
+        PrefService(db, ctx).start_link(current_password)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _page(page, db, ctx, exc.errors)
     db.commit()
     return redirect("/my/notifications#telegram")
 
@@ -288,11 +298,15 @@ def api_settings_save(body: MySettingsIn, db: DbSession, ctx: ClubCtx) -> MySett
     return _settings_out(prefs, pref)
 
 
-@api.post("/telegram/link", response_model=MyLinkOut, dependencies=CABINET)
-def api_link(db: DbSession, ctx: ClubCtx) -> MyLinkOut:
+@api.post("/telegram/link", response_model=MyLinkOut, dependencies=CABINET, responses={400: {}})
+def api_link(body: LinkIn, db: DbSession, ctx: ClubCtx) -> MyLinkOut | JSONResponse:
     _athlete_only(ctx)
     CabinetPrefs(db, ctx).ensure()
-    pref = PrefService(db, ctx).start_link()
+    try:
+        pref = PrefService(db, ctx).start_link(body.current_password)
+    except ValidationFailed as exc:
+        db.rollback()
+        return JSONResponse({"detail": "invalid", "errors": exc.errors}, status_code=400)
     db.commit()
     assert pref.link_code and pref.link_code_expires_at
     return MyLinkOut(

@@ -172,6 +172,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 | `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
+| `core.reset_channel` | core | `ResetChannel` (`key`, `label_key`, `configured`, `reaches`, `send`; `app/core/auth/reset_channels.py`) | notifications sends the same single-use password reset link to the user's linked Telegram chat, next to the letter |
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`; `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |

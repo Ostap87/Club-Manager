@@ -39,6 +39,11 @@ class PrefOut(BaseModel):
     telegram_linked_at: datetime | None
 
 
+class LinkIn(BaseModel):
+    # The chat will get password reset links: the account's password confirms it.
+    current_password: str = Field(max_length=1024)
+
+
 class LinkOut(BaseModel):
     code: str
     expires_at: datetime

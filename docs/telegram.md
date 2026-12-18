@@ -100,7 +100,10 @@ the person talked to last. `/stop` and `/start` apply in every club.
 A conversation is linked to a person in one of these ways:
 
 - **Automatically:** a user who linked Telegram in `/me/notifications` (their own
-  conversations are visible to administrators only).
+  conversations are visible to administrators only). That link must be made in a private
+  chat with the bot; the chat then also receives the user's password reset links
+  ([notifications.md](notifications.md#notifications-telegram-and-e-mail-setup)), and the
+  account's e-mail address gets a letter about the new link.
 - **By code:** on the conversation page, "Пов'язати", or `POST /api/v1/telegram/link-codes`
   gives a code `T…`. The person sends `/start T…` to the bot. A code works once, for 72 hours.
 - **By phone:** the person shares their own contact in the chat. It links only when the

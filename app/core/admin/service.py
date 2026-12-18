@@ -44,6 +44,8 @@ class UserAdminService:
         self.actor = actor
         self.club_id: str = actor.club_id
         self.settings = settings
+        # Accounts whose address set_email(commit=False) removed: update() decides.
+        self._emails_removed: set[str] = set()
 
     def list(self, *, include_deleted: bool = False) -> list[UserRow]:
         stmt = (
@@ -79,13 +81,33 @@ class UserAdminService:
             errors["role"] = "validation.invalid_choice"
         return errors
 
-    def create(self, *, username: str, display_name: str, role: str, password: str) -> User:
+    def create(
+        self,
+        *,
+        username: str,
+        display_name: str,
+        role: str,
+        password: str,
+        email: str | None = None,
+    ) -> User:
+        """Create an account in the club. A new administrator needs an e-mail address:
+        it is the minimum channel a password reset link goes to."""
+        from app.core.auth.email import InvalidEmail, normalize_email
+
         uname = normalize_username(username)
         errors = self._validate(uname, display_name, role)
         for key in password_policy_errors(
             password, min_length=self.settings.password_min_length, username=uname
         ):
             errors.setdefault("password", key)
+        clean_email: str | None = None
+        try:
+            clean_email = normalize_email(email)
+        except InvalidEmail:
+            errors["email"] = "auth.email.invalid"
+        else:
+            if clean_email is None and role == Role.ADMIN.value:
+                errors["email"] = "admin.users.error.email_required"
         if errors:
             raise ValidationFailed(errors)
         user = User(
@@ -93,6 +115,7 @@ class UserAdminService:
             display_name=display_name.strip(),
             password_hash=hash_password(password),
             must_change_password=True,
+            email=clean_email,
         )
         self.db.add(user)
         self.db.flush()
@@ -133,6 +156,12 @@ class UserAdminService:
             errors = self._validate(None, display_name, Role.COACH.value)
         else:
             errors = self._validate(None, display_name, role)
+        stays_admin = role == Role.ADMIN.value or row.user.is_superadmin
+        email_removed = row.user.id in self._emails_removed
+        if stays_admin and not row.user.email and (row.role != Role.ADMIN or email_removed):
+            # A new administrator needs an address, and an administrator's address is
+            # replaced, not removed (an older administrator without one keeps the hint).
+            errors["email"] = "admin.users.error.email_required"
         if errors:
             raise ValidationFailed(errors)
         demoting = row.role == Role.ADMIN and role != Role.ADMIN.value
@@ -183,7 +212,8 @@ class UserAdminService:
     def set_email(self, user_id: str, raw: str | None, *, commit: bool = True) -> str | None:
         """Set the account's e-mail address. Returns the previous address when it changed
         (the caller tells it), otherwise None. A super-admin's address is changed only by
-        a super-admin: the address is where a password reset link goes. With
+        a super-admin: the address is where a password reset link goes. An administrator's
+        or a super-admin's address can be replaced, not removed. With
         ``commit=False`` the change waits for the caller's commit (the user form checks
         the address before it saves anything else)."""
         from app.core.auth.email import InvalidEmail, normalize_email
@@ -197,8 +227,14 @@ class UserAdminService:
             return None
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        if email is None and commit and (row.role == Role.ADMIN or row.user.is_superadmin):
+            # The address is the minimum way an administrator gets a reset link back.
+            # With commit=False, update() checks it against the role after the change.
+            raise ValidationFailed({"email": "admin.users.error.email_required"})
         old = row.user.email
         row.user.email = email
+        if email is None:
+            self._emails_removed.add(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if commit:
             self.db.commit()

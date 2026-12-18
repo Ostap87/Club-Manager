@@ -147,9 +147,13 @@ class TelegramChannel:
         permanent = isinstance(status, int) and status in (400, 403)
         return DeliveryResult.failed(error or "Telegram error", retry=not permanent)
 
-    def send_plain(self, chat_id: str | int, text: str) -> bool:
-        """A short service reply (linking confirmation); best effort."""
-        ok, _, _ = self._call("sendMessage", {"chat_id": chat_id, "text": text})
+    def send_plain(self, chat_id: str | int, text: str, *, preview: bool = True) -> bool:
+        """A short service reply (linking confirmation); best effort. ``preview=False``
+        keeps Telegram from opening a link in the text to show its preview."""
+        payload: dict[str, Any] = {"chat_id": chat_id, "text": text}
+        if not preview:
+            payload["disable_web_page_preview"] = True
+        ok, _, _ = self._call("sendMessage", payload)
         return ok
 
     def get_updates(

@@ -36,7 +36,7 @@ from app.modules.telegram_hub.models import (
     TgPost,
 )
 from tests.api.conftest_b import athlete, club, disable_module, set_level
-from tests.conftest import Seed
+from tests.conftest import COACH_PASSWORD, Seed
 
 FAKE_TOKEN = "123:SECRET"  # not a real bot token; every call goes to the fake below
 CHANNEL_ID = "-1001234567890"
@@ -189,7 +189,9 @@ def private(update_id: int, chat_id: int, text: str = "", **extra: Any) -> dict[
 def test_one_poll_dispatches_to_notifications_and_hub(
     coach_client: TestClient, admin_client: TestClient, seed: Seed, db: Session, tg: FakeTelegram
 ) -> None:
-    code = coach_client.post("/api/v1/notifications/telegram/link").json()["code"]
+    code = coach_client.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    ).json()["code"]
     tg.updates = [
         private(1, 777, f"/start {code}"),  # notifications links the coach
         private(2, 4242, "Добрий день! Коли тренування?"),  # the hub stores the message

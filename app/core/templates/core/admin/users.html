@@ -182,6 +182,7 @@
         </select>
         {% if errors.role %}<p class="field-error">{{ _(errors.role) }}</p>{% endif %}
       </div>
+      {{ input("email", _("auth.email.address"), form.email, type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint_new"), maxlength=254) }}
       {{ input("password", _("admin.users.temp_password_label"), type="password", errors=errors, required=True, autocomplete="new-password", hint=_("admin.users.temp_password_hint"), maxlength=1024, rules=True) }}
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" class="btn btn-ghost" @click="open = false">{{ _("common.cancel") }}</button>

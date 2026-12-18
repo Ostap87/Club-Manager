@@ -329,7 +329,7 @@ def test_the_letter_comes_from_the_club_whose_mail_is_set_up(
     assert seed.club.name in TEST_OUTBOX[-1][1]
     done = db.scalar(
         select(AuditLog).where(
-            AuditLog.action == "password_reset_by_email", AuditLog.entity_id == both.id
+            AuditLog.action == "password_reset_by_link", AuditLog.entity_id == both.id
         )
     )
     assert done is not None and done.club_id == seed.club.id

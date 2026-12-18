@@ -64,8 +64,14 @@
     <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
     {% if bot_url %}<a class="btn btn-secondary" href="{{ bot_url }}" target="_blank" rel="noopener">{{ icon("external", "size-4") }}{{ _("notifications.me.telegram_open_bot") }}</a>{% endif %}
     {% endif %}
-    <form method="post" action="/me/notifications/telegram">{{ csrf() }}
-      <button class="btn {{ 'btn-ghost' if pref.link_code else 'btn-primary' }}" type="submit">{{ icon("send", "size-4") }}{{ _("notifications.me.telegram_new_code") if pref.link_code else _("notifications.me.telegram_link") }}</button>
+    <form method="post" action="/me/notifications/telegram" class="grid gap-3">{{ csrf() }}
+      <div>
+        <label class="label" for="tg-password">{{ _("auth.email.confirm_password") }}</label>
+        <input class="input{% if errors.current_password %} input-invalid{% endif %}" id="tg-password" name="current_password" type="password" autocomplete="current-password" required maxlength="1024">
+        <p class="field-hint">{{ _("notifications.me.telegram_password_hint") }}</p>
+        {{ field_error(errors, "current_password") }}
+      </div>
+      <div><button class="btn {{ 'btn-ghost' if pref.link_code else 'btn-primary' }}" type="submit">{{ icon("send", "size-4") }}{{ _("notifications.me.telegram_new_code") if pref.link_code else _("notifications.me.telegram_link") }}</button></div>
     </form>
     {% endif %}
   </section>

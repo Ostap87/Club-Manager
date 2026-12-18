@@ -214,6 +214,10 @@ def test_admin_side_pages_and_an_invited_administrator(
         r = guest.post("/api/v1/invitations/accept", json=body)
         assert r.status_code == 422 and "password" in r.json()["detail"]["errors"]
         r = guest.post("/api/v1/invitations/accept", json={**body, "password": PASSWORD})
+        # An administrator's account is not created without the e-mail to recover it.
+        assert r.status_code == 422 and "email" in r.json()["detail"]["errors"]
+        body["email"] = "olena@club.example"
+        r = guest.post("/api/v1/invitations/accept", json={**body, "password": PASSWORD})
         assert r.status_code == 201, r.text
         assert (r.json()["username"], r.json()["role"], r.json()["next"]) == (
             "olena",
@@ -294,6 +298,7 @@ def test_an_invitation_is_worth_its_administrator(
             "display_name": "Другий",
             "role": "admin",
             "password": PASSWORD,
+            "email": "second@club.example",
         },
     )
     assert second.status_code == 201, second.text

@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core import backup, clock, migrate
 from app.core.audit.service import bind_actor, install_audit_hooks, record
+from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import generate_password, hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings, get_settings
@@ -141,6 +142,22 @@ def cmd_create_admin(settings: Settings, args: argparse.Namespace) -> None:
         if db.scalar(select(User).where(User.username == username)):
             raise SystemExit(f"User {username!r} already exists")
         display_name = _prompt("Display name", args.display_name)
+        raw_email = getattr(args, "email", None)
+        no_email = bool(getattr(args, "no_email", False))
+        if raw_email and no_email:
+            raise SystemExit("Give either --email or --no-email, not both")
+        if not raw_email and not no_email:
+            if args.password_stdin:
+                # Scripted: stdin is the password, nobody can answer a question.
+                raise SystemExit(
+                    "--email is required: it is where a password reset link goes "
+                    "(--no-email only for test and demo installations)"
+                )
+            raw_email = _prompt("E-mail (for password recovery)", None)
+        try:
+            email = normalize_email(raw_email)
+        except InvalidEmail as e:
+            raise SystemExit(f"Not a single e-mail address: {raw_email!r}") from e
         password = _read_password(settings, username, args.password_stdin)
 
         first_admin = db.scalar(select(User.id).where(User.is_superadmin.is_(True))) is None
@@ -148,6 +165,7 @@ def cmd_create_admin(settings: Settings, args: argparse.Namespace) -> None:
             username=username,
             display_name=display_name,
             password_hash=hash_password(password),
+            email=email,
             is_superadmin=first_admin,
         )
         db.add(user)
@@ -156,6 +174,12 @@ def cmd_create_admin(settings: Settings, args: argparse.Namespace) -> None:
         db.commit()
         kind = "super-admin" if first_admin else "admin"
         print(f"Created {kind} {username!r} in club {club.name!r}")
+        if email is None:
+            print(
+                "Warning: --no-email. Without an e-mail address (or a linked Telegram) "
+                "this admin cannot recover a forgotten password; add one under "
+                "My account -> Password."
+            )
 
 
 def cmd_seed_demo(settings: Settings, args: argparse.Namespace) -> None:
@@ -372,6 +396,12 @@ def main(argv: list[str] | None = None) -> None:
     ca = sub.add_parser("create-admin")
     ca.add_argument("--username")
     ca.add_argument("--display-name")
+    ca.add_argument("--email", help="e-mail for password recovery (required)")
+    ca.add_argument(
+        "--no-email",
+        action="store_true",
+        help="no e-mail (test and demo installations only: no password recovery)",
+    )
     ca.add_argument("--club", help="club slug or id (default: first club)")
     ca.add_argument("--club-name", help="name of the club to create on first run")
     ca.add_argument("--password-stdin", action="store_true", help="read password from stdin")

@@ -34,12 +34,21 @@ def setup_submit(
     club_name: Annotated[str, Form(max_length=300)] = "",
     display_name: Annotated[str, Form(max_length=300)] = "",
     username: Annotated[str, Form(max_length=128)] = "",
+    email: Annotated[str, Form(max_length=300)] = "",
     password: Annotated[str, Form(max_length=1024)] = "",
     password2: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     if not service.needs_setup(db):
         raise HTTPException(status_code=404)
-    form = service.SetupForm(code, club_name, display_name, username, password, password2)
+    form = service.SetupForm(
+        code=code,
+        club_name=club_name,
+        display_name=display_name,
+        username=username,
+        email=email,
+        password=password,
+        password2=password2,
+    )
     errors = service.validate(settings, form)
     if errors:
         form.password = form.password2 = ""
