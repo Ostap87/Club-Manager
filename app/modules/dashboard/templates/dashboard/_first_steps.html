@@ -12,7 +12,7 @@
 <ol class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
   {% for s in ctx.steps %}
   <li class="flex items-start gap-3 rounded-xl border border-ink-200 p-3 dark:border-ink-700{% if s.done %} opacity-70{% endif %}">
-    <span class="grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold {% if s.done %}bg-emerald-600 text-white{% else %}bg-ink-100 text-ink-700 dark:bg-ink-800 dark:text-ink-200{% endif %}" aria-hidden="true">{% if s.done %}✓{% else %}{{ loop.index }}{% endif %}</span>
+    <span class="grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold {% if s.done %}bg-emerald-600 text-white{% else %}bg-ink-100 text-ink-700 dark:bg-tint dark:text-fg-soft{% endif %}" aria-hidden="true">{% if s.done %}✓{% else %}{{ loop.index }}{% endif %}</span>
     <div class="min-w-0">
       <p class="font-medium">{{ _("dashboard.first_steps." ~ s.key) }}{% if s.done %} <span class="sr-only">({{ _("dashboard.first_steps.done") }})</span>{% endif %}</p>
       <p class="mt-0.5 text-sm text-ink-500 dark:text-ink-400">{{ _("dashboard.first_steps." ~ s.key ~ ".hint") }}</p>

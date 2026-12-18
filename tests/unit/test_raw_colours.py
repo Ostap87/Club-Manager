@@ -277,3 +277,18 @@ def test_pending_names_and_allowed_pairs_still_exist() -> None:
     for (rel, colour), _why in HEX_ALLOW.items():
         text = (ROOT / rel).read_text(encoding="utf-8").lower()
         assert colour in {m.group(0) for m in HEX.finditer(text)}, (rel, colour)
+
+
+def test_no_class_names_an_ink_shade_that_does_not_exist() -> None:
+    """``--color-ink-*`` has 100…700 and 900 only: ``dark:bg-ink-800`` makes no rule, so the
+    light class stays on in dark (a light dot, a white hairline)."""
+    css = (ROOT / "static" / "src" / "app.css").read_text(encoding="utf-8")
+    shades = set(re.findall(r"--color-ink-(\d+):", css))
+    used = re.compile(r"(?<![\w-])[a-z-]+-ink-(\d+)(?![\w-])")
+    wrong = [
+        f"{path.relative_to(ROOT).as_posix()}: {m.group(0)}"
+        for path in sorted((ROOT / "app").rglob("*.html"))
+        for m in used.finditer(path.read_text(encoding="utf-8"))
+        if m.group(1) not in shades
+    ]
+    assert wrong == []
