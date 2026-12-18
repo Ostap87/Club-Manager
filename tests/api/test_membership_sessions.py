@@ -527,7 +527,9 @@ def test_tables_scroll_inside_their_card(admin_client: TestClient) -> None:
     for path in ("/membership", f"/membership/{m}", f"/athletes/{a1}"):
         html = admin_client.get(path).text
         tables = len(re.findall(r"<table\b", html))
-        wrapped = len(re.findall(r'<div class="[^"]*(?:overflow-x-auto|table-scroll)[^"]*">\s*<table\b', html))
+        wrapped = len(
+            re.findall(r'<div class="[^"]*(?:overflow-x-auto|table-scroll)[^"]*">\s*<table\b', html)
+        )
         assert tables == wrapped, path
         assert not re.search(r'<table[^>]*class="[^"]*(?:min-w-|\bw-\[)', html), path
     # The list of used trainings opens by keyboard: a native details/summary.

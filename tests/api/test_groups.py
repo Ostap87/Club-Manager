@@ -707,7 +707,6 @@ def test_home_fact_and_switching_modules_off(
     assert fact(admin_client) == ""
 
 
-
 def test_empty_schedule_and_plans_say_what_to_do(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
@@ -728,11 +727,12 @@ def test_empty_schedule_and_plans_say_what_to_do(
     past = (TODAY - timedelta(days=14)).isoformat()
     empty = admin_client.get(f"/schedule?week={past}").text
     assert 'href="/schedule/groups" data-empty-actions' in empty
-    assert 'href="/schedule/groups" data-empty-actions' not in coach_client.get(
-        f"/schedule?week={past}"
-    ).text
+    assert (
+        'href="/schedule/groups" data-empty-actions'
+        not in coach_client.get(f"/schedule?week={past}").text
+    )
     # A filter that found nothing offers to drop it.
     week = admin_client.get(f"/schedule?club={south}").text
-    assert 'data-filter-reset' in week and "data-empty-actions" not in week
+    assert "data-filter-reset" in week and "data-empty-actions" not in week
     plans = admin_client.get(f"/schedule/plans?club={south}").text
     assert "data-filter-reset" in plans and not create(plans)
