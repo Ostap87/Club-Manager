@@ -6,12 +6,11 @@ the database) ends on the return, and the athlete waits at the end of the queue.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.athletes.models import Athlete
 from app.modules.groups.models import TrainingGroupMember, WaitlistEntry
@@ -104,7 +103,7 @@ def test_back_from_left_to_a_full_group_waits_at_the_end(
 def test_restored_from_the_deleted_to_a_full_group_waits(
     admin_client: TestClient, db: Session
 ) -> None:
-    _home, gid, members = _lowered_full(admin_client, db, deleted_at=datetime.now(UTC))
+    _home, gid, members = _lowered_full(admin_client, db, deleted_at=utcnow())
     assert admin_client.post(f"/api/v1/athletes/{members[0]}/restore").status_code == 200
     _assert_queued(admin_client, db, gid, members[0], [])
 
@@ -112,7 +111,7 @@ def test_restored_from_the_deleted_to_a_full_group_waits(
 def test_restored_from_the_trash_to_a_full_group_waits(
     admin_client: TestClient, db: Session
 ) -> None:
-    _home, gid, members = _lowered_full(admin_client, db, deleted_at=datetime.now(UTC))
+    _home, gid, members = _lowered_full(admin_client, db, deleted_at=utcnow())
     r = admin_client.post(f"/api/v1/admin/trash/athlete/{members[0]}/restore")
     assert r.status_code == 204, r.text
     _assert_queued(admin_client, db, gid, members[0], [])
