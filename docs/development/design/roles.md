@@ -300,9 +300,18 @@ Module `myteam` (page «Моя команда», `/my-team`, API `/api/v1/my-tea
   below the default, audited under the coach's name). Afterwards the coach may narrow per
   resource (`PUT /my-team/{id}/permissions`, the form on `/my-team/{id}`); the cap is
   `min(role default, coach's own level)`, a wider level is 403 (`myteam.error.too_wide`),
-  a nonsense level 422. Back to the default, the own level is removed. The clamp is not a
-  cascade: if the administrator later narrows the coach, the appointees keep what they
-  have; only the administrator widens anybody (the matrix stays his, decision 5).
+  a nonsense level 422. Back to the default, the coach's own row is removed. A level the
+  administrator set (a row last changed by somebody else, or every level when the person's
+  defaults are off after a preset) is a ceiling too: the coach lowers it (audited under
+  his name, the row stays the administrator's), never removes or raises it.
+- **A helper never has more than his coach.** When the administrator lowers the
+  appointer (his own level, cleared level, reset, preset, role change, or a role's
+  default), the appointees' levels above the appointer's new level come down to it, down
+  the whole line (`rbac.appoint.clamp_appointees` / `clamp_club`); the new rows are the
+  administrator's (audited under his name), so raising the coach again does not raise the
+  helpers: only the administrator widens anybody (the matrix stays his, decision 5).
+  Pending invitations the coach no longer may make (a head coach made a coach) are listed
+  without renew/revoke (`can_manage: false` in the API).
 - **Whom he manages.** `user_club.appointed_by` (migration `core_0014_appointed_by`,
   filled from accepted staff invitations; downgrade drops it). A coach manages only the
   people he appointed, still of a role in his scope and without the administrator's
