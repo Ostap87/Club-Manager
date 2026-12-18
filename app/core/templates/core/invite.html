@@ -1,5 +1,5 @@
 {% extends "core/auth_shell.html" %}
-{% from "core/partials/_form.html" import csrf, input, field_error with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% from "core/partials/_password.html" import password_rules with context %}
 {% block title %}{{ _("invite.title") }} · {{ _("app.name") }}{% endblock %}
 {% block heading %}{{ _("invite.title") }}{% endblock %}
@@ -19,10 +19,17 @@
 {% else %}
 <form method="post" action="/invite/{{ token }}" class="card animate-rise space-y-4 p-7" novalidate data-invite-form>
   {{ csrf() }}
+  {% set admin_invite = invitation.role == "admin" %}
+  {{ error_summary(errors, {
+    "display_name": _("invite.display_name"),
+    "username": _("auth.login.username"),
+    "email": _("invite.email_required" if admin_invite else "invite.email"),
+    "password": _("auth.login.password"),
+    "password2": _("invite.password2"),
+  }) }}
   <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.form_hint") }}</p>
   {{ input("display_name", _("invite.display_name"), form.display_name, errors=errors, required=True, autocomplete="name", hint=_("invite.display_name_hint"), maxlength=200) }}
   {{ input("username", _("auth.login.username"), form.username, errors=errors, required=True, autocomplete="username", hint=_("admin.users.username_hint"), maxlength=64) }}
-  {% set admin_invite = invitation.role == "admin" %}
   {{ input("email", _("invite.email_required" if admin_invite else "invite.email"), form.email, type="email", errors=errors, required=admin_invite, autocomplete="email", hint=_("invite.email_hint"), maxlength=254) }}
   {{ input("password", _("auth.login.password"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024, rules=True) }}
   {{ input("password2", _("invite.password2"), type="password", errors=errors, required=True, autocomplete="new-password", maxlength=1024) }}
