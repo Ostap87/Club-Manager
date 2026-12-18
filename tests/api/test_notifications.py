@@ -913,3 +913,23 @@ def test_seed_creates_rules_for_admins(db: Session, seed: Seed) -> None:
     notifications_seed(db, ctx, 10)  # idempotent
     db.commit()
     assert len(db.scalars(select(ReminderRule)).all()) == 5
+
+
+def test_inbox_unread_badge_and_empty_states(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    empty = admin_client.get("/notifications?unread=1").text
+    assert "data-empty-reset" in empty and 'href="/notifications"' in empty
+    db.add(Notification(club_id=seed.club.id, user_id=seed.admin.id, kind="custom", title="Y"))
+    db.commit()
+    page = admin_client.get("/notifications").text
+    assert "data-unread-badge" in page and "Нове" in page  # not by colour alone
+
+
+def test_rules_page_scrolls_and_offers_first_rule(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    page = admin_client.get("/notifications/rules").text
+    assert "data-empty-actions" in page and 'href="/notifications/rules/new"' in page
+    set_level(admin_client, seed, "notification", "read")
+    assert "data-empty-actions" not in coach_client.get("/notifications/rules").text

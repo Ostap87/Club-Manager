@@ -332,5 +332,7 @@
   "notifications.reset.channel.telegram": "Telegram (чат, підключений у налаштуваннях сповіщень)",
   "notifications.telegram.bad_code": "Код недійсний або застарів. Отримайте новий у програмі: Мій профіль → Сповіщення.",
   "notifications.telegram.private_only": "Підключити сповіщення можна лише в особистому чаті з ботом, не в групі. Цей код більше не діє: отримайте новий у програмі (Мій профіль → Сповіщення) і надішліть його боту особисто.",
-  "notifications.telegram.chat_id": "Id цього чату: {id}"
+  "notifications.telegram.chat_id": "Id цього чату: {id}",
+  "notifications.status.unread": "Нове",
+  "notifications.show_all_items": "Показати всі"
 }
