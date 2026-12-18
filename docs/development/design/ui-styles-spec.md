@@ -367,6 +367,7 @@ Per-style extras:
 | Forms and detail pages with the standard header | **yes** | the same rule |
 | Athlete profile | **no** (`{% set band = false %}`) | photo, gradient name and status badges in the header |
 | Settings (`core/admin/layout.html`) | **no** (one opt-out in that layout) | breadcrumb, page select, lead and «Діє на» are dense small text, with form controls at the top |
+| «Мої налаштування» (`account_settings.html`, `password.html`, `account_2fa.html`) | **no** (`{% set band = false %}`) | tabs and form controls at the top, like the settings pages |
 | Sign-in shell (login, reset, invitation, 2FA) | **yes, decorative** | the opaque card overlaps the band; any text outside the card follows the text rule |
 | Cabinet (`portal/cabinet.html`) | **yes** if it uses the standard header; otherwise no | same rule |
 | Dialogs, print, `/setup`, `offline.html` | **no** | — |

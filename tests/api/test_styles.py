@@ -172,6 +172,15 @@ def test_the_personal_choice_of_the_staff(
     assert _style(coach_client.get("/").text) == "business"
 
 
+def test_my_settings_go_without_the_band(admin_client: TestClient) -> None:
+    """«Мої налаштування» have no band of «Діловий»; an ordinary header has it."""
+    assert "data-band" in admin_client.get("/").text
+    for path in (SETTINGS, "/account/password"):
+        page = admin_client.get(path)
+        assert page.status_code == 200 and 'class="page-head' in page.text
+        assert "data-band" not in page.text, path
+
+
 @pytest.mark.usefixtures("every_style")
 def test_a_stored_value_that_is_not_offered_never_breaks_a_page(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session

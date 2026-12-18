@@ -2,6 +2,8 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_user_menu.html" import account_tabs with context %}
+{# «Мої налаштування» go without the band of «Діловий» (ui-styles-spec.md §5). #}
+{% set band = false %}
 {# Within the tab «Пароль і безпека» of «Мої налаштування»; while the two-step sign-in must
    be set up, a page of its own. #}
 {% block title %}{{ _("auth.2fa.title") }}{% endblock %}

@@ -5,6 +5,8 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_user_menu.html" import account_tabs with context %}
+{# «Мої налаштування» go without the band of «Діловий» (ui-styles-spec.md §5). #}
+{% set band = false %}
 {% block title %}{{ _("nav.my_settings") }}{% endblock %}
 {% block heading %}{{ _("nav.my_settings") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("account.settings.lead") }}</p>{% endblock %}
