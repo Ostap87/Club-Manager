@@ -215,19 +215,14 @@ def test_preset_validation_and_rights(
     assert coach_client.get("/api/v1/admin/permissions/presets").status_code == 403
 
 
-def test_preset_form_on_the_matrix_page(admin_client: TestClient, seed: Seed) -> None:
+def test_matrix_page_shows_roles_not_presets(admin_client: TestClient, seed: Seed) -> None:
+    """The roles replaced the presets (owner's decision Q2): the page edits the roles'
+    defaults and the people's own levels; the preset form is gone."""
     page = admin_client.get("/admin/permissions").text
-    assert "data-presets" in page and 'value="assistant"' in page
-    token = page_csrf(admin_client, "/admin/permissions")
-    r = admin_client.post(
-        "/admin/permissions/preset",
-        data={"user_id": seed.coach.id, "preset": "viewer", "csrf_token": token},
-        follow_redirects=False,
-    )
-    assert r.status_code == 303 and r.headers["location"] == "/admin/permissions"
-    assert "write" not in set(_levels(admin_client, seed).values())
-    assert ADMIN_PASSWORD  # the admin stays signed in
-    assert admin_client.get("/api/v1/auth/me").status_code == 200
+    assert "data-presets" not in page
+    for role in ("head_coach", "coach", "assistant"):
+        assert f'"role": "{role}"' in page
+    assert f'"user_id": "{seed.coach.id}"' in page
 
 
 def test_preset_also_replaces_grants_that_are_not_in_the_matrix(

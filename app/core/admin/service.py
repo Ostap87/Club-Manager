@@ -18,9 +18,19 @@ from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.models import AuditLog, Invitation, PermissionGrant, Role, User, UserClub
+from app.core.models import (
+    STAFF_CLUB_ROLES,
+    AuditLog,
+    ClubRole,
+    Invitation,
+    PermissionGrant,
+    Role,
+    User,
+    UserClub,
+)
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
+from app.core.rbac.defaults import Rights, drop_own_levels, load_rights
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied
 
@@ -33,7 +43,12 @@ __all__ = ["ValidationFailed"]
 @dataclass
 class UserRow:
     user: User
-    role: Role
+    role: Role  # the access tier
+    club_role: ClubRole | None = None  # the role shown and chosen
+
+    def __post_init__(self) -> None:
+        if self.club_role is None or self.club_role.tier != self.role:
+            self.club_role = ClubRole.plain(self.role)
 
 
 class UserAdminService:
@@ -50,24 +65,24 @@ class UserAdminService:
 
     def list(self, *, include_deleted: bool = False) -> list[UserRow]:
         stmt = (
-            select(User, UserClub.role)
+            select(User, UserClub.role, UserClub.club_role)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id)
             .order_by(User.display_name)
         )
         if not include_deleted:
             stmt = stmt.where(User.deleted_at.is_(None))
-        return [UserRow(u, Role(r)) for u, r in self.db.execute(stmt).all()]
+        return [UserRow(u, Role(r), ClubRole(c)) for u, r, c in self.db.execute(stmt).all()]
 
     def get(self, user_id: str) -> UserRow:
         row = self.db.execute(
-            select(User, UserClub.role)
+            select(User, UserClub.role, UserClub.club_role)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id, User.id == user_id)
         ).first()
         if row is None:
             raise LookupError(user_id)
-        return UserRow(row[0], Role(row[1]))
+        return UserRow(row[0], Role(row[1]), ClubRole(row[2]))
 
     def _validate(self, username: str | None, display_name: str, role: str) -> dict[str, str]:
         errors: dict[str, str] = {}
@@ -78,7 +93,7 @@ class UserAdminService:
                 errors["username"] = "admin.users.error.username_taken"
         if not display_name.strip():
             errors["display_name"] = "validation.required"
-        if role not in {r.value for r in MANAGEABLE_ROLES}:
+        if role not in {r.value for r in STAFF_CLUB_ROLES}:
             errors["role"] = "validation.invalid_choice"
         return errors
 
@@ -120,7 +135,9 @@ class UserAdminService:
         )
         self.db.add(user)
         self.db.flush()
-        self.db.add(UserClub(user_id=user.id, club_id=self.club_id, role=role))
+        membership = UserClub(user_id=user.id, club_id=self.club_id)
+        membership.set_club_role(role)
+        self.db.add(membership)
         self.db.commit()
         return user
 
@@ -149,12 +166,15 @@ class UserAdminService:
             raise ValidationFailed({"_": "admin.users.error.last_admin"})
 
     def update(self, user_id: str, *, display_name: str, role: str, is_active: bool) -> User:
+        """``role``: one of ``STAFF_CLUB_ROLES``. A change between staff roles drops the
+        person's own levels: the new role's defaults apply (``rbac.defaults``)."""
         row = self.get(user_id)
+        assert row.club_role is not None
         if row.role not in MANAGEABLE_ROLES:
-            # An athlete's account stays what it is: it is given and taken away where the
-            # athlete is, not by a change of role here.
-            role = row.role.value
-            errors = self._validate(None, display_name, Role.COACH.value)
+            # A cabinet account stays what it is: it is given and taken away where the
+            # athlete is, and parent or athlete follows its links, not a choice here.
+            role = row.club_role.value
+            errors = self._validate(None, display_name, ClubRole.COACH.value)
         else:
             errors = self._validate(None, display_name, role)
         stays_admin = role == Role.ADMIN.value or row.user.is_superadmin
@@ -172,7 +192,10 @@ class UserAdminService:
         row.user.is_active = is_active
         membership = self.db.get(UserClub, (row.user.id, self.club_id))
         assert membership is not None
-        membership.role = role
+        if role != membership.club_role:
+            if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
+                drop_own_levels(self.db, self.club_id, membership)
+            membership.set_club_role(role)
         if not is_active:
             AuthService(self.db, self.settings).revoke_all(row.user.id)
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
@@ -301,6 +324,7 @@ class PermissionMatrixService:
         return out
 
     def coaches(self) -> list[User]:
+        """Everybody of the coach tier: head coaches, coaches and assistants."""
         return list(
             self.db.scalars(
                 select(User)
@@ -313,6 +337,15 @@ class PermissionMatrixService:
                 .order_by(User.display_name)
             )
         )
+
+    def rights(self, users: list[User]) -> dict[str, Rights]:
+        """Each person's levels as the matrix shows them: own, or the role's default."""
+        out: dict[str, Rights] = {}
+        for user in users:
+            found = load_rights(self.db, self.club_id, user.id)
+            if found is not None:
+                out[user.id] = found
+        return out
 
     def grants(self) -> dict[tuple[str, str], Level]:
         rows = self.db.scalars(
@@ -353,7 +386,11 @@ class PermissionMatrixService:
 
     def apply_preset(self, user_id: str, preset_key: str) -> dict[str, Level]:
         """Replace all levels of one coach with a ready-made set (see ``rbac.presets``).
-        Each changed grant is audited as usual, plus one entry naming the preset."""
+        Each changed grant is audited as usual, plus one entry naming the preset.
+
+        Deprecated by the roles (owner's decision Q2): the levels become the person's
+        own, and the role's defaults stop applying to them (no level means none, as the
+        preset says)."""
         preset = presets.get(preset_key)
         if preset is None:
             raise ValidationFailed({"preset": "validation.invalid_choice"})
@@ -400,6 +437,7 @@ class PermissionMatrixService:
             if grant.level != level.value:
                 grant.level = level.value
                 grant.updated_by = self.actor.user_id
+        membership.inherit_defaults = False
         record(self.db, "permission_preset", "user", user_id, summary=preset.key)
         self.db.commit()
         return out

@@ -1,5 +1,4 @@
 {% extends "core/layout.html" %}
-{% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("admin.permissions.title") }}{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
@@ -19,47 +18,37 @@
 </div>
 <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.never_delete") }}</p>
 
-{% if not coaches %}
-<div class="card empty-state">{{ _("admin.permissions.no_coaches") }}</div>
-{% elif not rows %}
+<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.roles_hint") }}</p>
+
+{% if not rows %}
 <div class="card empty-state">{{ _("admin.permissions.no_resources") }}</div>
 {% else %}
-<form method="post" action="/admin/permissions/preset" class="card mb-4 p-4" data-presets
-      data-confirm="{{ _('admin.presets.confirm') }}" data-confirm-title="{{ _('admin.presets.title') }}" data-confirm-label="{{ _('admin.presets.apply') }}">
-  {{ csrf() }}
-  <h2 class="card-title">{{ icon("sparkles", "size-5") }}{{ _("admin.presets.title") }}</h2>
-  <p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.presets.hint") }}</p>
-  <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div>
-      <label class="label" for="f-preset-user">{{ _("admin.presets.for_coach") }}</label>
-      <select class="input" id="f-preset-user" name="user_id" required>
-        {% for c in coaches %}<option value="{{ c.id }}">{{ c.display_name }}</option>{% endfor %}
-      </select>
-    </div>
-    <div>
-      <label class="label" for="f-preset">{{ _("admin.presets.preset") }}</label>
-      <select class="input" id="f-preset" name="preset" required>
-        {% for p in presets %}<option value="{{ p.key }}"{% if p.key == "coach" %} selected{% endif %}>{{ _(p.label_key) }}</option>{% endfor %}
-      </select>
-    </div>
-    <button type="submit" class="btn btn-secondary">{{ _("admin.presets.apply") }}</button>
-  </div>
-  <details class="mt-3 text-sm">
-    <summary class="cursor-pointer text-accent-600 dark:text-accent-300">{{ _("admin.presets.what") }}</summary>
-    <dl class="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-      {% for p in presets %}
-      <div><dt class="font-medium">{{ _(p.label_key) }}</dt><dd class="text-ink-500 dark:text-ink-400">{{ _(p.hint_key) }}</dd></div>
-      {% endfor %}
-    </dl>
-  </details>
-</form>
+{% if not coaches %}<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.permissions.no_coaches") }}</p>{% endif %}
 <div class="card overflow-x-auto">
   <table class="table matrix">
     <thead>
       <tr>
-        <th scope="col" class="sticky left-0 z-10 bg-inherit">{{ _("admin.permissions.resource") }}</th>
+        <th scope="col" rowspan="2" class="sticky left-0 z-10 bg-inherit">{{ _("admin.permissions.resource") }}</th>
+        <th scope="colgroup" colspan="{{ roles|length }}" class="text-center">{{ _("admin.permissions.role_defaults") }}</th>
+        {% if coaches %}<th scope="colgroup" colspan="{{ coaches|length }}" class="text-center">{{ _("admin.permissions.people") }}</th>{% endif %}
+      </tr>
+      <tr>
+        {% for role in roles %}
+        <th scope="col" class="text-center">{{ _("role." ~ role.value) }}</th>
+        {% endfor %}
         {% for c in coaches %}
-        <th scope="col" class="text-center">{{ c.display_name }}</th>
+        {% set rc = rights[c.id] %}
+        <th scope="col" class="text-center" data-person="{{ c.id }}">
+          {{ c.display_name }}
+          <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</span>
+          {% if rc.own or not rc.inherit %}
+          <form method="post" action="/admin/permissions/reset" class="inline"
+                data-confirm="{{ _('admin.permissions.reset_confirm') }}" data-confirm-title="{{ _('admin.permissions.reset') }}" data-confirm-label="{{ _('admin.permissions.reset') }}">
+            {{ csrf() }}<input type="hidden" name="user_id" value="{{ c.id }}">
+            <button type="submit" class="text-xs font-normal text-accent-600 dark:text-accent-300">{{ _("admin.permissions.reset") }}</button>
+          </form>
+          {% endif %}
+        </th>
         {% endfor %}
       </tr>
     </thead>
@@ -68,13 +57,21 @@
       {% for r in rows %}
       {% if r.module_label_key != ns.module %}
       {% set ns.module = r.module_label_key %}
-      <tr class="matrix-group"><th scope="rowgroup" colspan="{{ coaches|length + 1 }}">{{ _(r.module_label_key) }}</th></tr>
+      <tr class="matrix-group"><th scope="rowgroup" colspan="{{ roles|length + coaches|length + 1 }}">{{ _(r.module_label_key) }}</th></tr>
       {% endif %}
       <tr>
         <th scope="row" class="sticky left-0 z-10 font-normal">{{ _(r.resource.label_key) }}</th>
+        {% for role in roles %}
+        {% set cell = role_levels[role][r.resource.key] %}
+        <td class="text-center">
+          {% with user_id=None, role=role.value, resource=r.resource.key, level=cell[0], marked=cell[1], supports_propose=r.resource.supports_propose, level_labels=dict(r.resource.level_labels) %}
+          {% include "core/admin/_level_select.html" %}
+          {% endwith %}
+        </td>
+        {% endfor %}
         {% for c in coaches %}
         <td class="text-center">
-          {% with user_id=c.id, resource=r.resource.key, level=grants.get((c.id, r.resource.key), Level.NONE), supports_propose=r.resource.supports_propose, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=c.id, role=None, resource=r.resource.key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), supports_propose=r.resource.supports_propose, level_labels=dict(r.resource.level_labels) %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>

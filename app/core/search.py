@@ -138,7 +138,7 @@ def _users(
     t = translator()
     terms = words(query)
     stmt = (
-        select(User, UserClub.role)
+        select(User, UserClub.club_role)
         .join(UserClub, UserClub.user_id == User.id)
         .where(UserClub.club_id == ctx.club_id, User.deleted_at.is_(None))
         .order_by(User.display_name, User.id)
