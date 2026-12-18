@@ -71,6 +71,8 @@ DEFAULTS: dict[str, tuple[str, str, str]] = {
     "athlete.account": ("W", "R", "N"),
     "message": ("W", "R", "N"),
     "lesson": ("W", "R", "N"),
+    "summary": ("W", "R", "N"),
+    "trial": ("W", "R", "N"),
 }
 _LEVEL = {"N": "none", "R": "read", "P": "propose", "W": "write"}
 PRESET_ROLES = {"head": "head_coach", "coach": "coach", "assistant": "assistant"}

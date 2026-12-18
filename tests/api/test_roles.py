@@ -331,6 +331,8 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
         assert head["mail"] == "read" and "athlete.core" not in head
         assert all(lvl in ("none", "read") for lvl in head.values())
         assert head["athlete.identity"] == "none"
+        # Every resource of the time is covered, the club summary and trials included.
+        assert head["summary"] == head["trial"] == "none"
         assert ("U_ASSIST", "attendance") not in grants
         assert grants[("U_PLAIN", "attendance")] == "read"
         # The tier check holds.
@@ -351,6 +353,7 @@ def test_migration_turns_presets_and_links_into_roles(tmp_path: Path) -> None:
         assert after[("U_HEAD", "athlete.core")] == "write"
         assert after[("U_HEAD", "mail")] == "read"
         assert after[("U_HEAD", "athlete.identity")] == "none"
+        assert after[("U_HEAD", "trial")] == "none"
         assert after[("U_ASSIST", "attendance")] == "write"
         assert ("U_ASSIST", "membership.payment") not in after  # none stays no row
         assert "role_grant" not in {
