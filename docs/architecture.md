@@ -711,6 +711,19 @@ before/after values, plus explicit entries for login, approvals, permission chan
 exports, imports and backups. The table is append-only and has no edit UI. The athlete
 profile's *History* tab shows the entries for one athlete.
 
+Two class attributes of a model narrow what is recorded. `__audit_exclude__` fields
+(password hashes, tokens) do not exist for the log. `__audit_private__` fields (medical
+details, free text about a person) are recorded as changed without any value:
+`changes["_private"] = ["note", "title"]`, and for a file field (`*_key`)
+`changes["_files"] = {"file_key": "added" | "replaced" | "removed"}`, never the storage
+key. `record()` applies the same set to an explicit entry by its `entity_type` (the
+table name, looked up in the mapper registry), so proposals, approvals and rejections of
+change requests carry no private value either. Every reader (the audit page and API, the
+home block, the profile history) builds its entries with
+`app/core/audit/privacy.py::visible_entry`, which also masks the values an old row may
+still hold; never assign to an `AuditLog` row (a flush would try an UPDATE on the
+append-only table).
+
 The application log is not a second copy of the data: the engine is created with
 `hide_parameters=True` (`app/core/db.py`), so the text of an SQL error, in a log line or
 in the traceback of an unhandled failure, names the statement and never the values bound

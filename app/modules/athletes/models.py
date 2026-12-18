@@ -148,6 +148,7 @@ class Athlete(BusinessModel, Base):
     __tablename__ = "athlete"
     # Derived search helpers are not business data.
     __audit_exclude__ = frozenset({"search_text", "sort_name", "photo_thumb_key"})
+    __audit_private__ = frozenset({"notes"})
     __table_args__ = (
         Index("ix_athlete_club_sort", "club_id", "sort_name"),
         Index("ix_athlete_club_status", "club_id", "status"),
@@ -292,6 +293,7 @@ for _attr in (AthleteParent.phone, AthleteParent.name):
 
 class WeightEntry(BusinessModel, Base):
     __tablename__ = "athlete_weight"
+    __audit_private__ = frozenset({"note"})
     __table_args__ = (Index("ix_athlete_weight_athlete_date", "athlete_id", "measured_on"),)
 
     athlete_id: Mapped[str] = mapped_column(

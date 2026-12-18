@@ -2,7 +2,9 @@
 
 Any mapped class with ``__audited__ = True`` gets an ``audit_log`` row for every insert,
 update, soft delete/restore and hard delete (purge), written in the same transaction.
-Fields listed in ``__audit_exclude__`` are never recorded (e.g. password hashes).
+Fields listed in ``__audit_exclude__`` are never recorded (e.g. password hashes). Fields
+listed in ``__audit_private__`` (medical details, free text about a person) are recorded as
+changed without any value (see ``app/core/audit/privacy.py``).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from typing import Any
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
+from app.core.audit.privacy import private_fields, redact
 from app.core.context import Actor, current_actor
 from app.core.db import utcnow
 from app.core.ids import new_id
@@ -82,6 +85,9 @@ def bind_actor(session: Session, actor: Actor) -> None:
 
 
 def _make_row(action: str, obj: Any, changes: dict[str, Any] | None, actor: Actor) -> AuditLog:
+    private: frozenset[str] = getattr(obj, "__audit_private__", frozenset())
+    if private:
+        changes = redact(changes, private)
     return AuditLog(
         id=new_id(),
         club_id=getattr(obj, "club_id", None) or actor.club_id,
@@ -153,8 +159,13 @@ def record(
     changes: dict[str, Any] | None = None,
     club_id: str | None = None,
 ) -> None:
-    """Explicit audit entry for non-CRUD events: login, logout, export, approve, backup..."""
+    """Explicit audit entry for non-CRUD events: login, logout, export, approve, backup...
+    The private fields of the table named ``entity_type`` are kept to their names, as
+    the hook keeps them (proposals, approvals and rejections of change requests)."""
     actor = actor_for(session)
+    private = private_fields(entity_type)
+    if private:
+        changes = redact(changes, private)
     session.add(
         AuditLog(
             id=new_id(),
