@@ -4,6 +4,7 @@ membership row; everybody else is refused."""
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -232,6 +233,26 @@ def test_flag_revoked_in_his_own_club_keeps_the_session_but_not_the_menu(
     assert MENU not in admin_client.get("/").text
     assert _switch(admin_client, other.id) == 403
     assert admin_client.get("/api/v1/account/club").status_code == 403
+
+
+@pytest.mark.parametrize("role", [Role.COACH, Role.ATHLETE])
+def test_superadmin_keeps_full_rights_over_a_lower_row(
+    admin_client: TestClient, db: Session, seed: Seed, role: Role
+) -> None:
+    other = _club_b(db)
+    db.add(UserClub(user_id=seed.admin.id, club_id=other.id, role=role.value))
+    db.commit()
+    assert _switch(admin_client, other.id) == 303
+    me = admin_client.get("/api/v1/auth/me").json()
+    assert me["club"]["id"] == other.id and me["role"] == "admin"
+    assert admin_client.get("/admin/users").status_code == 200
+    assert admin_client.get("/api/v1/admin/users").status_code == 200
+    assert MENU in admin_client.get("/").text
+    r = admin_client.post("/api/v1/account/club", json={"club_id": seed.club.id})
+    assert r.status_code == 200, r.text
+    r = admin_client.post("/api/v1/account/club", json={"club_id": other.id})
+    assert r.status_code == 200, r.text
+    assert r.json()["current"] == other.id
 
 
 def test_club_scoped_cookies_match_their_owners() -> None:

@@ -208,14 +208,15 @@ class AuthService:
         user = self.db.get(User, sess.user_id)
         if user is None or not user.is_active or user.deleted_at is not None:
             return None
+        # The super-administrator has full rights in every club, by his flag: a lower row
+        # of his (coach, athlete, parent) never confines him, and in a club where he has
+        # no row (``app.core.auth.club_switch``) none is written. Losing the flag ends a
+        # session in a club without his row.
+        if user.is_superadmin:
+            self._slide(sess, now)
+            return ResolvedSession(sess, user, Role.ADMIN, None, ClubRole.ADMIN)
         membership = next((m for m in user.memberships if m.club_id == sess.club_id), None)
         if membership is None:
-            # The super-administrator may switch to a club where he has no row
-            # (``app.core.auth.club_switch``): there he is an administrator by his flag.
-            # No membership row is written; losing the flag ends such a session.
-            if user.is_superadmin:
-                self._slide(sess, now)
-                return ResolvedSession(sess, user, Role.ADMIN, None, ClubRole.ADMIN)
             return None
         self._slide(sess, now)
         return ResolvedSession(

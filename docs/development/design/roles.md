@@ -294,8 +294,9 @@ The super-administrator, too, works in the club of his session, one club at a ti
 he may move his session to any club of the installation with the club switcher
 (`app/core/auth/club_switch.py`, owner's decision Q8-5):
 
-- In a club where he has no `user_club` row he acts as an administrator by his flag
-  (`users.is_superadmin`, resolved in `AuthService.resolve`). No membership row is
+- In every club he acts as an administrator by his flag (`users.is_superadmin`, resolved
+  in `AuthService.resolve`), whatever row he has there: a coach, athlete or parent row
+  never confines him. In a club where he has no `user_club` row none is
   written; the session simply points at the club, and losing the flag ends such a
   session. He is therefore not listed among that club's users.
 - The web form `POST /account/club` (CSRF) and the API `GET`/`POST /api/v1/account/club`
