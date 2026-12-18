@@ -28,8 +28,10 @@ module = ModuleSpec(
             HELPER,
             "perm.helper",
             "helpers",
-            supports_propose=False,
-            level_labels=(("read", "helpers.level.read"), ("write", "helpers.level.write")),
+            # Only "none" and "read": who may change a shared list is decided by its
+            # owner when sharing it, never by this level.
+            read_only=True,
+            level_labels=(("read", "helpers.level.read"),),
         )
     ],
     nav=[
