@@ -847,6 +847,12 @@
     @apply absolute -top-1 -right-2.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold
       text-white tabular-nums;
   }
+  /* The count on a top bar button: white on the red dot in every style (--color-on-danger is
+     the text of the danger button, red on white in «Контрастний»). */
+  .topbar-count {
+    @apply absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4
+      font-semibold text-white tabular-nums;
+  }
   .install-card {
     @apply fixed inset-x-3 z-20 flex items-start gap-3 rounded-2xl border border-card-line bg-float p-4
       shadow-[var(--shadow-lift)] sm:right-6 sm:left-auto sm:w-96;

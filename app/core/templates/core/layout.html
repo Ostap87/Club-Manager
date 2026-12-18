@@ -7,7 +7,7 @@
 {% macro topbar_items() %}
 {% for item in topbar %}
 <a href="{{ item.href }}" class="btn-icon relative{% if item.active %} text-chrome-active-icon{% endif %}" aria-label="{{ item.label }}{% if item.count %} ({{ item.count }}){% endif %}" title="{{ item.label }}" data-topbar="{{ item.href }}">
-  {{ icon(item.icon) }}{% if item.count %}<span class="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-on-danger tabular-nums" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
+  {{ icon(item.icon) }}{% if item.count %}<span class="topbar-count" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}
 </a>
 {% endfor %}
 {% endmacro %}
