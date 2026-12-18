@@ -217,7 +217,7 @@ class AuthService:
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
         return ResolvedSession(
-            sess, user, Role(membership.role), membership.athlete_id, membership.club_role_enum
+            sess, user, membership.tier, membership.athlete_id, membership.club_role_enum
         )
 
     def record_failure(self, user: User, ip: str, action: str) -> None:
