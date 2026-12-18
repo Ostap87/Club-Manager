@@ -24,6 +24,7 @@ All notable changes to Sport Club Manager. The format follows
 - Password reset: the link also goes to Telegram when the account has linked a private chat (one link, valid once, to every channel). E-mail is now required for the first administrator, new administrators and invitations; an administrator's e-mail can be replaced but not removed. The account page says plainly when an account has neither an e-mail nor Telegram and so cannot reset its password by itself.
 - Linking Telegram asks for the current password, works only in a private chat with the bot and is announced by a letter; unlinking or changing the chat cancels reset links already sent. «Пароль змінено» also arrives in Telegram.
 - `python -m app.cli create-admin` needs `--email` (or an explicit `--no-email` for tests and demos).
+- Tournaments, results, teams, reports and data exchange work on a phone: the key column stays visible and wide tables scroll inside their own frame; empty lists lead to the next step; filters can be reset everywhere; the weigh-in difference wraps instead of being cut off; each registration status names its athlete for screen readers.
 
 ### Developers
 
