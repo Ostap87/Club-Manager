@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import (
     SESSION_COOKIE,
     AdminActor,
+    AdminArea,
     DbSession,
     NotAuthenticated,
     SettingsDep,
@@ -285,14 +286,14 @@ def _manageable_users(db: Session, settings: Settings, actor: Actor) -> list[tup
     return [(u, svc.can_reset(actor, u)) for u in db.scalars(stmt).unique().all()]
 
 
-@web.get("/admin/2fa")
+@web.get("/admin/2fa", dependencies=[AdminArea])
 def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
     return page.render(
         "core/admin_2fa.html", users=_manageable_users(db, settings, actor), tab="2fa"
     )
 
 
-@web.post("/admin/2fa/{user_id}/reset")
+@web.post("/admin/2fa/{user_id}/reset", dependencies=[AdminArea])
 def admin_2fa_reset(
     user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
@@ -431,7 +432,7 @@ def api_verify(
     return response
 
 
-@api.get("/users", response_model=list[UserStatusOut])
+@api.get("/users", response_model=list[UserStatusOut], dependencies=[AdminArea])
 def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[UserStatusOut]:
     return [
         UserStatusOut(
@@ -445,7 +446,12 @@ def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[U
     ]
 
 
-@api.post("/users/{user_id}/reset", status_code=204, responses={403: {}, 404: {}})
+@api.post(
+    "/users/{user_id}/reset",
+    status_code=204,
+    responses={403: {}, 404: {}},
+    dependencies=[AdminArea],
+)
 def api_reset(user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
     target = db.get(User, user_id)
     if target is None:

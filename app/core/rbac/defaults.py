@@ -10,6 +10,9 @@ Steps 2 and 3 apply only while the membership inherits the defaults
 (``UserClub.inherit_defaults``); otherwise a missing row is "none", as before the roles.
 ``decide()`` still has the last word: the coach tier never deletes, restores, purges or
 approves, whatever the level.
+
+Rows whose resource is an administrator's right (``admin.*``, ``rbac.admin_rights``) are
+the super-administrator's business: nothing here reads, changes or removes them.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from app.core.models import (
     UserClub,
 )
 from app.core.rbac import presets
+from app.core.rbac.admin_rights import ADMIN_PREFIX, is_admin_right
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied
 
@@ -109,7 +113,9 @@ def load_rights(session: Session, club_id: str, user_id: str) -> Rights | None:
         g.resource: Level(g.level)
         for g in session.scalars(
             select(PermissionGrant).where(
-                PermissionGrant.club_id == club_id, PermissionGrant.user_id == user_id
+                PermissionGrant.club_id == club_id,
+                PermissionGrant.user_id == user_id,
+                PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
             )
         )
     }
@@ -230,6 +236,8 @@ class RoleRightsService:
         """Drop the person's own level: the role's default applies again. Returns the
         level the person has now."""
         membership = self._coach_membership(user_id)
+        if is_admin_right(resource_key):
+            raise ValidationFailed({"resource": "validation.invalid_choice"})
         for g in self.db.scalars(
             select(PermissionGrant).where(
                 PermissionGrant.club_id == self.club_id,
@@ -269,7 +277,9 @@ def drop_own_levels(db: Session, club_id: str, membership: UserClub) -> None:
     # One by one, so that the audit hook writes each removed level.
     for g in db.scalars(
         select(PermissionGrant).where(
-            PermissionGrant.club_id == club_id, PermissionGrant.user_id == membership.user_id
+            PermissionGrant.club_id == club_id,
+            PermissionGrant.user_id == membership.user_id,
+            PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
         )
     ):
         db.delete(g)

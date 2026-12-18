@@ -18,6 +18,13 @@ from app.core.context import Actor, ClubContext
 from app.core.db import get_session
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.admin_rights import (
+    DENIED_MESSAGE,
+    SUPERADMIN_ONLY_MESSAGE,
+    UnknownAdminPath,
+    has_admin_right,
+    route_right,
+)
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.ui import blocked_request
 
@@ -172,6 +179,26 @@ def require_admin(actor: ActorDep) -> Actor:
 
 
 AdminActor = Annotated[Actor, Depends(require_admin)]
+
+
+def require_admin_area(request: Request, db: DbSession, actor: ActorDep) -> Actor:
+    """Router-level dependency of the admin area: the administrator needs the right the
+    path names (``app.core.rbac.admin_rights``); a path nobody named a right for is the
+    super-administrator's alone."""
+    if not actor.is_admin:
+        raise PermissionDenied("admin")
+    try:
+        needed = route_right(request.method, request.scope["path"])
+    except UnknownAdminPath:
+        if not actor.is_superadmin:
+            raise PermissionDenied("admin", SUPERADMIN_ONLY_MESSAGE) from None
+        return actor
+    if needed is not None and not has_admin_right(db, actor, *needed):
+        raise PermissionDenied(needed[0], DENIED_MESSAGE)
+    return actor
+
+
+AdminArea = Depends(require_admin_area)
 
 
 def module_guard(module: str) -> Callable[..., None]:

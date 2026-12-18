@@ -1,0 +1,21 @@
+{# One cell of the administrators' rights. Context: user_id, right (AdminRight), level,
+   marked (the person's own level, not the right's default). #}
+{% set lv = level.value if level.value is defined else level %}
+{% set ids = {"user_id": user_id, "resource": right.key} %}
+<span class="inline-flex items-center gap-1" data-cell{% if marked %} data-marked{% endif %}>
+<select name="level" class="level-select level-{{ lv }}"
+        aria-label="{{ _(right.label_key) }}"
+        hx-post="/admin/admin-rights" hx-trigger="change"
+        hx-target="closest [data-cell]" hx-swap="outerHTML"
+        hx-vals='{{ ids|tojson }}'>
+  {% for lvl in right.levels %}
+  <option value="{{ lvl.value }}"{% if lvl.value == lv %} selected{% endif %}>{{ _("level." ~ lvl.value) }}</option>
+  {% endfor %}
+</select>
+{% if marked %}
+<button type="button" class="text-xs text-accent-600 dark:text-accent-300" title="{{ _('admin.rights.own_clear') }}" aria-label="{{ _('admin.rights.own_clear') }}"
+        hx-post="/admin/admin-rights/clear"
+        hx-target="closest [data-cell]" hx-swap="outerHTML"
+        hx-vals='{{ ids|tojson }}'>&#8634;</button>
+{% endif %}
+</span>

@@ -14,6 +14,7 @@ from app.core import ui
 from app.core.admin import backups, options, trash
 from app.core.admin.audit_view import AuditView
 from app.core.admin.service import (
+    AdminRightsService,
     AuditFilter,
     AuditQueryService,
     ModuleToggleService,
@@ -21,20 +22,21 @@ from app.core.admin.service import (
     UserAdminService,
     ValidationFailed,
 )
-from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.auth.deps import AdminActor, AdminArea, DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
-from app.core.models import COACH_CLUB_ROLES, ClubRole
+from app.core.models import COACH_CLUB_ROLES, ClubRole, Role
 from app.core.modules.registry import actor_role_label
+from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.defaults import RoleRightsService, built_in_level
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import PageDep, build_admin_tabs, redirect
 
-web = APIRouter(prefix="/admin", include_in_schema=False)
-api = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+web = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[AdminArea])
+api = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[AdminArea])
 
 LEVELS = [lvl.value for lvl in Level]
 
@@ -43,8 +45,10 @@ LEVELS = [lvl.value for lvl in Level]
 
 
 @web.get("")
-def admin_home(actor: AdminActor) -> Response:
-    return redirect("/admin/users")
+def admin_home(db: DbSession, actor: AdminActor) -> Response:
+    """The first section of the admin area the administrator may open."""
+    tabs = build_admin_tabs(db, actor)
+    return redirect(tabs[0].href if tabs else "/")
 
 
 def render_users(
@@ -175,6 +179,18 @@ def user_edit_page(
         errors={},
         tab="users",
         session_count=svc.session_count(user_id),
+        powers_editable=_powers_editable(actor, row),
+    )
+
+
+def _powers_editable(actor: Actor, row: Any) -> bool:
+    """The super-administrator may give a coach-tier person the administrator's powers."""
+    return (
+        actor.is_superadmin
+        and row.role == Role.COACH
+        and not row.user.is_superadmin
+        and row.user.id != actor.user_id
+        and row.user.deleted_at is None
     )
 
 
@@ -929,6 +945,161 @@ def api_audit(
         AuditFilter(entity_type, entity_id, action, None, date_from, date_to), page
     )
     return [AuditOut.model_validate(r, from_attributes=True) for r in rows]
+
+
+# ---- administrators' rights (super-administrator only; owner's decision Q8) ---------------
+
+
+@web.get("/admin-rights")
+def admin_rights_page(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
+    return page.render(
+        "core/admin/admin_rights.html",
+        rights=ADMIN_RIGHTS,
+        people=AdminRightsService(db, actor).people(),
+        tab="admin_rights",
+    )
+
+
+def _right_cell(page: Any, user_id: str, key: str, level: Level, *, marked: bool) -> Response:
+    return page.render(  # type: ignore[no-any-return]
+        "core/admin/_admin_right_select.html",
+        user_id=user_id,
+        right=BY_KEY[key],
+        level=level,
+        marked=marked,
+    )
+
+
+@web.post("/admin-rights")
+def admin_rights_set(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    user_id: Annotated[str, Form()],
+    resource: Annotated[str, Form()],
+    level: Annotated[str, Form()],
+) -> Response:
+    try:
+        lvl = AdminRightsService(db, actor).set_level(user_id, resource, level)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return _cell_error(page, e)
+    return page.toast(_right_cell(page, user_id, resource, lvl, marked=True), "admin.rights.saved")
+
+
+@web.post("/admin-rights/clear")
+def admin_rights_clear(
+    page: PageDep,
+    db: DbSession,
+    actor: AdminActor,
+    user_id: Annotated[str, Form()],
+    resource: Annotated[str, Form()],
+) -> Response:
+    try:
+        lvl = AdminRightsService(db, actor).clear(user_id, resource)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return _cell_error(page, e)
+    cell = _right_cell(page, user_id, resource, lvl, marked=False)
+    return page.toast(cell, "admin.rights.cleared")
+
+
+@web.post("/admin-rights/people/{user_id}")
+def admin_rights_powers(
+    user_id: str,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    enabled: Annotated[bool, Form()] = False,
+) -> Response:
+    """Give a coach-tier person the administrator's powers in the club, or take them."""
+    try:
+        AdminRightsService(db, actor, settings).set_admin_powers(user_id, enabled)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        return redirect(
+            f"/admin/users/{user_id}", flash=("error", e.errors.get("_", "common.error"))
+        )
+    done = "admin.rights.powers.granted" if enabled else "admin.rights.powers.revoked"
+    return redirect(f"/admin/users/{user_id}", flash=("success", done))
+
+
+class AdminRightIn(BaseModel):
+    user_id: str
+    right: str
+    level: str
+
+
+class AdminPowersIn(BaseModel):
+    enabled: bool
+
+
+@api.get("/admin-rights")
+def api_admin_rights(db: DbSession, actor: AdminActor) -> dict[str, Any]:
+    """The administrators' rights in the club; the super-administrator's alone."""
+    people = AdminRightsService(db, actor).people()
+    return {
+        "rights": [
+            {"key": r.key, "default": r.default.value, "levels": [lv.value for lv in r.levels]}
+            for r in ADMIN_RIGHTS
+        ],
+        "people": [
+            {
+                "id": p.user.id,
+                "display_name": p.user.display_name,
+                "role": p.club_role.value,
+                "levels": {k: lv.value for k, lv in p.levels.items()},
+                "own": sorted(p.own),
+            }
+            for p in people
+        ],
+    }
+
+
+@api.put("/admin-rights")
+def api_admin_right_set(body: AdminRightIn, db: DbSession, actor: AdminActor) -> dict[str, str]:
+    try:
+        lvl = AdminRightsService(db, actor).set_level(body.user_id, body.right, body.level)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {"level": lvl.value}
+
+
+@api.delete("/admin-rights/{user_id}/{right}")
+def api_admin_right_clear(
+    user_id: str, right: str, db: DbSession, actor: AdminActor
+) -> dict[str, str]:
+    try:
+        lvl = AdminRightsService(db, actor).clear(user_id, right)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return {"level": lvl.value}
+
+
+@api.put("/admin-rights/people/{user_id}", status_code=204)
+def api_admin_powers(
+    user_id: str, body: AdminPowersIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    try:
+        AdminRightsService(db, actor, settings).set_admin_powers(user_id, body.enabled)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        db.rollback()
+        raise _unprocessable(e) from e
+    return Response(status_code=204)
 
 
 # ---- backups (routes live in app/core/admin/backups.py) ---------------------------------
