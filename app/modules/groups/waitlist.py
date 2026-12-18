@@ -16,8 +16,10 @@ A group with a limit never goes over it when somebody comes back (restored from 
 deleted, back from «Вибув», back in the member club): a membership that was not ended
 when the athlete left (the reaction failed, or the athlete's row was changed straight
 in the database) and would take the group over its limit now ends, and the athlete
-waits at the end of the queue (``return_over_limit``). Only an administrator puts
-somebody over the limit, by hand and with an entry in the audit log.
+waits at the end of the queue (``return_over_limit``). A pause or its end is no return:
+a member of a group over its limit by the administrator's will keeps the place.
+Only an administrator puts somebody over the limit, by hand and with an entry in the
+audit log.
 
 This file knows nothing about permissions: ``GroupService`` checks them and calls it. It
 needs only a session and the club, so the subscriber of the athletes' events (an athlete
@@ -31,8 +33,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, event, func, inspect, or_, select
+from sqlalchemy.orm import Session, object_session
 
 from app.core.audit.service import actor_for, record
 from app.core.clock import club_today
@@ -78,6 +80,16 @@ class ReturnQueued(DomainEvent):
     group_id: str
     athlete_id: str
     position: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class AthleteCameBack(DomainEvent):
+    """The athlete is back in the club of some groups: «Вибув» changed to another
+    status, or the athlete moved to another member club. Published by this module
+    itself (``_came_back``) while the change is made, because ``AthleteUpdated`` does
+    not tell what the status was before: a pause or the end of a pause is no return."""
+
+    athlete_id: str
 
 
 @dataclass(frozen=True)
@@ -277,11 +289,12 @@ def release_gone(
 def return_over_limit(
     session: Session, club_id: str, today: date, athlete_id: str
 ) -> list[TrainingGroup]:
-    """The athlete is back (restored, active again, in the member club of the group
-    again) and still has a membership in a group with a limit that the athlete would now
-    take over it: that membership ends today and the athlete waits at the end of the
-    queue of the group. Written to the audit log as automatic and told to the
-    subscribers of ``ReturnQueued`` after the commit. Answers with the groups touched."""
+    """The athlete is back (restored, back from «Вибув», in the member club of the group
+    again: never a pause or its end) and still has a membership in a group with a limit
+    that the athlete would now take over it: that membership ends today and the athlete
+    waits at the end of the queue of the group. Written to the audit log as automatic
+    and told to the subscribers of ``ReturnQueued`` after the commit. Answers with
+    the groups touched."""
     session.flush()
     rows = session.execute(
         select(TrainingGroupMember, TrainingGroup, Athlete)
@@ -477,23 +490,68 @@ def athlete_changed(session: Session, club_id: str, athlete_id: str, today: date
     """The athlete left the club, was deleted or moved to another member club: out of
     the queues and out of the groups with a limit, and the places the athlete held go
     to those who wait. Does nothing for an athlete who holds no such place (any more),
-    so saving the card again tells nobody that a place was freed. The athlete came
-    back: a membership left over from before does not take a group over its limit
-    (``return_over_limit``)."""
+    so saving the card again tells nobody that a place was freed. The return of the
+    athlete is ``return_over_limit``, on ``AthleteRestored`` and ``AthleteCameBack``
+    only: a member of a group that is over its limit by the administrator's will (the
+    limit lowered below the members, added over the limit by hand) keeps the place when
+    the status changes between active and paused."""
     athlete = session.get(Athlete, athlete_id)
     if athlete is None or athlete.club_id != club_id:
         return
     drop_gone(session, club_id, today, athlete_id=athlete_id)
     for group in release_gone(session, club_id, today, athlete_id=athlete_id):
         place_freed(session, club_id, group, today)
+
+
+def athlete_returned(session: Session, club_id: str, athlete_id: str, today: date) -> None:
+    """The athlete is back: a membership left over from before does not take a group
+    over its limit (``return_over_limit``)."""
+    athlete = session.get(Athlete, athlete_id)
+    if athlete is None or athlete.club_id != club_id:
+        return
     return_over_limit(session, club_id, today, athlete_id)
+
+
+def _came_back(target: Athlete, value: object, oldvalue: object, initiator: Any) -> None:
+    """A change of the status or of the member club of a stored athlete that brings the
+    athlete back into the groups of a club: tell ``AthleteCameBack`` after the commit."""
+    session = object_session(target)
+    if session is None or not inspect(target).persistent or value == oldvalue:
+        return
+    if initiator.key == "status":
+        back = oldvalue == AthleteStatus.LEFT.value and value != AthleteStatus.LEFT.value
+    else:  # member_club_id
+        back = value is not None
+    if back:
+        bus.publish(
+            session,
+            AthleteCameBack(
+                club_id=target.club_id,
+                actor_id=actor_for(session).user_id,
+                athlete_id=target.id,
+            ),
+        )
+
+
+for _attr in (Athlete.status, Athlete.member_club_id):
+    if not event.contains(_attr, "set", _came_back):
+        event.listen(_attr, "set", _came_back, active_history=True)
 
 
 def _on_athlete(evt: AthleteDeleted | AthleteUpdated | AthleteRestored) -> None:
     if isinstance(evt, AthleteUpdated) and not ATHLETE_FIELDS.intersection(evt.fields):
         return
     with get_db().session() as session:
-        athlete_changed(session, evt.club_id, evt.athlete_id, club_today(session, evt.club_id))
+        today = club_today(session, evt.club_id)
+        athlete_changed(session, evt.club_id, evt.athlete_id, today)
+        if isinstance(evt, AthleteRestored):
+            athlete_returned(session, evt.club_id, evt.athlete_id, today)
+        session.commit()
+
+
+def _on_came_back(evt: AthleteCameBack) -> None:
+    with get_db().session() as session:
+        athlete_returned(session, evt.club_id, evt.athlete_id, club_today(session, evt.club_id))
         session.commit()
 
 
@@ -501,3 +559,4 @@ def on_startup() -> None:
     bus.subscribe(AthleteDeleted, _on_athlete)
     bus.subscribe(AthleteUpdated, _on_athlete)
     bus.subscribe(AthleteRestored, _on_athlete)
+    bus.subscribe(AthleteCameBack, _on_came_back)

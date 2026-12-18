@@ -196,3 +196,60 @@ def test_the_journal_names_the_return(admin_client: TestClient, db: Session) -> 
     assert r.status_code == 200, r.text
     html = admin_client.get("/admin/audit").text
     assert "Повернувся до заповненої групи: у черзі (автоматично)" in html
+
+
+# ---- a pause is no return --------------------------------------------------------------
+
+
+def _no_return(admin: TestClient, db: Session, gid: str, members: list[str]) -> None:
+    assert set(_members(admin, gid)) == set(members) and _queue(admin, gid) == []
+    for who in members:
+        assert _member_row(db, gid, who).left_on is None
+    assert db.scalars(select(AuditLog).where(AuditLog.action == RETURN)).all() == []
+
+
+def test_a_pause_in_a_group_with_the_limit_lowered_keeps_the_place(
+    admin_client: TestClient, db: Session
+) -> None:
+    """The limit was lowered below the members on purpose: a member who goes on a pause
+    and comes off it never went anywhere and keeps the place."""
+    home = club(admin_client, "Північ")
+    gid = _group(admin_client, home, capacity=3)
+    members = [athlete(admin_client, f"Учасник{i}", home) for i in range(3)]
+    assert _add(admin_client, gid, *members).status_code == 200
+    assert admin_client.patch(f"{API}/{gid}", json={"capacity": 2}).status_code == 200
+    for status in ("paused", "active"):
+        r = admin_client.patch(f"/api/v1/athletes/{members[2]}", json={"status": status})
+        assert r.status_code == 200, r.text
+        _no_return(admin_client, db, gid, members)
+
+
+def test_a_pause_in_a_group_over_the_limit_by_hand_keeps_the_place(
+    admin_client: TestClient, db: Session
+) -> None:
+    """The administrator added B over the limit: A going on a pause (and back) stays
+    in the group, and so does B."""
+    home = club(admin_client, "Північ")
+    gid = _group(admin_client, home, capacity=1)
+    a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
+    assert _add(admin_client, gid, a).status_code == 200
+    assert _add(admin_client, gid, b, over_limit=True).status_code == 200
+    for status in ("paused", "active"):
+        r = admin_client.patch(f"/api/v1/athletes/{a}", json={"status": status})
+        assert r.status_code == 200, r.text
+        _no_return(admin_client, db, gid, [a, b])
+
+
+def test_saving_the_card_of_a_member_over_the_limit_keeps_the_place(
+    admin_client: TestClient, db: Session
+) -> None:
+    """The same status and member club sent again (the card saved as it is) is no
+    return either."""
+    home = club(admin_client, "Північ")
+    gid = _group(admin_client, home, capacity=1)
+    a, b = athlete(admin_client, "Анна", home), athlete(admin_client, "Борис", home)
+    assert _add(admin_client, gid, a).status_code == 200
+    assert _add(admin_client, gid, b, over_limit=True).status_code == 200
+    r = admin_client.patch(f"/api/v1/athletes/{b}", json={"status": "active", "member_club": home})
+    assert r.status_code == 200, r.text
+    _no_return(admin_client, db, gid, [a, b])
