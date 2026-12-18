@@ -160,6 +160,53 @@ def test_everybody_else_is_refused(
     assert not db.scalars(select(AuditLog).where(AuditLog.action == "club_switch")).all()
 
 
+def test_athlete_and_anonymous_are_refused(
+    app: FastAPI, client: TestClient, db: Session, seed: Seed
+) -> None:
+    other = _club_b(db)
+    add_user(db, seed.club, "pupil", PASSWORD, Role.ATHLETE)
+    c = _signed_in(app, "pupil")
+    assert MENU not in c.get("/").text
+    assert _switch(c, other.id) == 403
+    assert c.get("/api/v1/account/club").status_code == 403
+    assert c.post("/api/v1/account/club", json={"club_id": other.id}).status_code == 403
+    assert c.get("/api/v1/auth/me").json()["club"]["id"] == seed.club.id
+    # Nobody signed in: refused (the CSRF check comes first for the posts).
+    assert _switch(client, other.id) == 403
+    assert client.get("/api/v1/account/club").status_code == 401
+    assert client.post("/api/v1/account/club", json={"club_id": other.id}).status_code == 403
+    assert not db.scalars(select(AuditLog).where(AuditLog.action == "club_switch")).all()
+
+
+def test_superadmin_is_not_listed_in_the_club_entered(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    other = _club_b(db)
+    assert _switch(admin_client, other.id) == 303
+    admin_b = _signed_in(app, "admin_b", ADMIN_PASSWORD)
+    lists = (
+        "/admin/users",
+        "/admin/coaches",
+        "/notifications/rules/new",
+        "/api/v1/admin/users",
+    )
+    for c in (admin_client, admin_b):
+        for url in lists:
+            r = c.get(url)
+            assert r.status_code == 200, (url, r.status_code)
+            assert seed.admin.id not in r.text, url
+            assert "admin_b" in r.text or "Admin_B" in r.text, url
+
+
+def test_labels_are_ukrainian(admin_client: TestClient, db: Session) -> None:
+    other = _club_b(db)
+    assert "Клуб" in admin_client.get("/").text.split(MENU)[1]
+    r = admin_client.post("/account/club", data={"club_id": other.id})
+    assert r.status_code == 200
+    assert "Ви перейшли до іншого клубу" in r.text
+    assert "Перехід до іншого клубу" in admin_client.get("/admin/audit").text
+
+
 def test_superadmin_session_in_another_club_ends_with_the_flag(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
@@ -170,6 +217,21 @@ def test_superadmin_session_in_another_club_ends_with_the_flag(
     admin.is_superadmin = False
     db.commit()
     assert admin_client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_flag_revoked_in_his_own_club_keeps_the_session_but_not_the_menu(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    other = _club_b(db)
+    assert MENU in admin_client.get("/").text
+    admin = db.get(User, seed.admin.id)
+    assert admin is not None
+    admin.is_superadmin = False
+    db.commit()
+    assert admin_client.get("/api/v1/auth/me").status_code == 200
+    assert MENU not in admin_client.get("/").text
+    assert _switch(admin_client, other.id) == 403
+    assert admin_client.get("/api/v1/account/club").status_code == 403
 
 
 def test_club_scoped_cookies_match_their_owners() -> None:
