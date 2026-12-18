@@ -14,11 +14,13 @@ from starlette.datastructures import UploadFile as StarletteUpload
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
 from app.modules.athletes.records import Saved
+from app.modules.athletes.service import CORE
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.insurance.schemas import InsuranceIn, InsuranceOut
 from app.modules.insurance.service import (
@@ -124,6 +126,7 @@ def insurance_page(
         badges={s.value: b for s, b in STATUS_BADGE.items()},
         today=today,
         expiring_days=EXPIRING_DAYS,
+        can_add_athlete=svc.perms.decision(f"{CORE}.create") != Decision.DENY,
     )
 
 

@@ -216,3 +216,24 @@ def test_pages_render(admin_client: TestClient) -> None:
         assert "insurance." not in r.text, path  # no untranslated keys
     assert "ARX" in admin_client.get("/").text
     assert "Другий" in admin_client.get("/insurance?status=none").text
+
+
+def test_page_layout_and_empty_actions(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    html = admin_client.get("/insurance").text
+    assert 'href="/athletes/new" data-empty-actions' in html  # nobody yet: add someone
+    a = _athlete(admin_client)
+    _policy(admin_client, a["id"])
+    html = admin_client.get("/insurance").text
+    assert 'role="region"' in html and "data-scroll-hint" in html and 'class="avatar"' in html
+    html = admin_client.get("/insurance?status=expired").text
+    assert 'href="/insurance" data-empty-actions' in html and "Показати всіх (1)" in html
+    assert "/athletes/new" not in html
+
+    # The button follows the right to add athletes.
+    set_level(admin_client, seed, "athlete.insurance", "read")
+    assert set_level(admin_client, seed, "athlete.core", "write") == 204
+    assert 'href="/athletes/new" data-empty-actions' in coach_client.get("/insurance").text
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
+    assert "data-empty-actions" not in coach_client.get("/insurance").text

@@ -14,14 +14,14 @@
   {% endfor %}
 </nav>
 
-<section class="card overflow-hidden">
-  {% if rows %}
-  <div class="overflow-x-auto">
-    <table class="table w-full">
+{% if rows %}
+<section class="card p-0">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('insurance.page.title') }}">
+    <table class="table">
       <thead>
         <tr>
           <th scope="col">{{ _("insurance.page.athlete") }}</th>
-          <th scope="col">{{ _("insurance.page.policy") }}</th>
+          <th scope="col" class="hidden sm:table-cell">{{ _("insurance.page.policy") }}</th>
           <th scope="col">{{ _("insurance.page.valid") }}</th>
           <th scope="col">{{ _("insurance.report.status") }}</th>
         </tr>
@@ -31,17 +31,18 @@
         <tr>
           <td>
             <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 font-medium hover:text-accent-700 dark:hover:text-accent-300">
-              {% if r.a.photo_key %}<img src="/athletes/{{ r.a.id }}/photo?size=thumb" alt="" loading="lazy" class="size-8 shrink-0 rounded-full object-cover">{% else %}<span class="avatar size-8 text-xs" aria-hidden="true">{{ r.a.initials }}</span>{% endif %}
+              {% if r.a.photo_key %}<img src="/athletes/{{ r.a.id }}/photo?size=thumb" alt="" loading="lazy" class="size-9 shrink-0 rounded-full object-cover">{% else %}<span class="avatar" aria-hidden="true">{{ r.a.initials }}</span>{% endif %}
               <span class="truncate">{{ r.a.full_name }}</span>
             </a>
+            {% if r.policy %}<span class="mt-0.5 block pl-12 text-xs text-muted sm:hidden">{{ r.policy.provider }}</span>{% endif %}
           </td>
-          <td class="text-sm">{% if r.policy %}{{ r.policy.provider }}{% if r.policy.policy_number %} <span class="text-ink-500">№ {{ r.policy.policy_number }}</span>{% endif %}{% else %}<span class="text-ink-400">—</span>{% endif %}</td>
+          <td class="hidden text-sm sm:table-cell">{% if r.policy %}{{ r.policy.provider }}{% if r.policy.policy_number %} <span class="text-muted">№ {{ r.policy.policy_number }}</span>{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-sm tabular-nums">
             {% if r.policy %}
             {{ fmt_date(r.policy.valid_until) }}
             {% set d = (r.policy.valid_until - today).days %}
-            <span class="block text-xs text-ink-500 dark:text-ink-400">{% if d >= 0 %}{{ ngettext("insurance.days_left", d) }}{% else %}{{ ngettext("insurance.days_ago", -d) }}{% endif %}</span>
-            {% else %}<span class="text-ink-400">—</span>{% endif %}
+            <span class="block text-xs text-muted">{% if d >= 0 %}{{ ngettext("insurance.days_left", d) }}{% else %}{{ ngettext("insurance.days_ago", -d) }}{% endif %}</span>
+            {% else %}<span class="text-muted">—</span>{% endif %}
           </td>
           <td><span class="badge {{ badges.get(r.status, 'badge-muted') }}">{{ _("insurance.status." ~ r.status) }}</span></td>
         </tr>
@@ -49,8 +50,20 @@
       </tbody>
     </table>
   </div>
-  {% else %}
-  <div class="empty-state py-10">{{ icon("shield") }}<p>{{ _("insurance.page.empty") }}</p><p class="text-sm">{{ _("insurance.page.empty_hint") }}</p></div>
-  {% endif %}
 </section>
+<p class="mt-2 text-xs text-muted sm:hidden" data-scroll-hint>{{ _("insurance.page.scroll_hint") }}</p>
+{% else %}
+<div class="card empty-state">
+  {{ icon("shield") }}
+  {% if counts.all %}
+  {# Others are there under another tab: the way back is the whole list. #}
+  <p>{{ _("insurance.page.empty") }}</p>
+  <a class="btn btn-secondary mt-2" href="/insurance" data-empty-actions>{{ _("insurance.page.show_all", count=counts.all) }}</a>
+  {% else %}
+  <p>{{ _("insurance.page.empty_none") }}</p>
+  <p class="text-sm">{{ _("insurance.page.empty_hint") }}</p>
+  {% if can_add_athlete %}<a class="btn btn-primary mt-2" href="/athletes/new" data-empty-actions>{{ icon("user-plus", "size-4") }}{{ _("insurance.page.add_athlete") }}</a>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}
