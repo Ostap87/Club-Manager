@@ -5,6 +5,7 @@ and the role's default; he manages only the people he appointed; removal is soft
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import migrate
-from app.core.models import AuditLog, Club, PermissionGrant, User, UserClub
-from tests.conftest import Seed, make_settings, page_csrf, web_login
+from app.core.models import AuditLog, Club, Invitation, PermissionGrant, Role, User, UserClub
+from tests.conftest import Seed, add_user, make_settings, page_csrf, web_login
 
 PASSWORD = "Long-Enough-Pass-2026"
 TEAM = "/api/v1/my-team"
@@ -390,3 +391,245 @@ def test_migration_fills_who_appointed_from_the_invitations(tmp_path: Path) -> N
     command.downgrade(cfg, "core@core_0013")
     with sqlite3.connect(path) as c:
         assert "appointed_by" not in {r[1] for r in c.execute('PRAGMA table_info("user_club")')}
+
+
+def _try_accept(app: FastAPI, url: str, username: str) -> int:
+    with TestClient(app) as guest:
+        body = {
+            "token": url.rsplit("/", 1)[1],
+            "username": username,
+            "display_name": username.title(),
+            "password": PASSWORD,
+        }
+        return guest.post("/api/v1/invitations/accept", json=body).status_code
+
+
+def test_acceptance_rechecks_the_coach(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    head_id, head = _staff(app, admin_client, db, "head", "head_coach")
+    lost = _invite(head, "coach")
+    kept = _invite(head, "assistant")
+    # The right is taken away before the link is used: it no longer works.
+    _set(admin_client, head_id, "staff.appoint", "read")
+    assert _try_accept(app, lost["url"], "late") == 410
+    assert _try_accept(app, kept["url"], "late") == 410
+    _set(admin_client, head_id, "staff.appoint", "write")
+    # Demoted to a plain coach: the coach link no longer works, the assistant one does.
+    row = admin_client.get("/api/v1/admin/users").json()
+    me = next(u for u in row if u["id"] == head_id)
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{head_id}",
+        json={"display_name": me["display_name"], "club_role": "coach", "is_active": True},
+    )
+    assert r.status_code == 200, r.text
+    assert _try_accept(app, lost["url"], "late") == 410
+    # The levels are the coach's at the time of acceptance.
+    _set(admin_client, head_id, "athlete.core", "none")
+    helper_id, _h = _accept(app, kept["url"], "kept")
+    db.expire_all()
+    assert db.get(UserClub, (helper_id, seed.club.id)).appointed_by == head_id  # type: ignore[union-attr]
+    assert _levels(head, helper_id)["athlete.core"]["level"] == "none"
+    # Switched off: none of his links work.
+    pending = _invite(head, "assistant")
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{head_id}",
+        json={"display_name": me["display_name"], "is_active": False},
+    )
+    assert r.status_code == 200, r.text
+    assert _try_accept(app, pending["url"], "later") == 410
+    db.expire_all()
+    assert db.scalar(select(User).where(User.username.in_(("late", "later")))) is None
+
+
+def test_revoked_and_expired_links(app: FastAPI, admin_client: TestClient, db: Session) -> None:
+    _hid, head = _staff(app, admin_client, db, "head", "head_coach")
+    revoked = _invite(head, "assistant")
+    assert head.delete(f"{TEAM}/invitations/{revoked['id']}").status_code == 204
+    assert _try_accept(app, revoked["url"], "nope") == 410
+    assert head.get(TEAM).json()["invitations"] == []
+    expired = _invite(head, "assistant")
+    inv = db.get(Invitation, expired["id"])
+    assert inv is not None
+    inv.expires_at = datetime(2020, 1, 1)
+    db.commit()
+    assert _try_accept(app, expired["url"], "nope") == 410
+    assert [i["state"] for i in head.get(TEAM).json()["invitations"]] == ["expired"]
+    assert 'data-invitation="expired"' in head.get("/my-team").text
+    renewed = head.post(f"{TEAM}/invitations/{expired['id']}/renew")
+    assert renewed.status_code == 201 and renewed.json()["state"] == "pending"
+    assert _try_accept(app, expired["url"], "nope") == 404  # the old link is gone
+    _accept(app, renewed.json()["url"], "fresh")
+
+
+def test_no_preset_and_no_options_from_a_coach(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _hid, head = _staff(app, admin_client, db, "head", "head_coach")
+    r = head.post(
+        f"{TEAM}/invitations", json={"role": "coach", "preset": "head", "club_role": "head_coach"}
+    )
+    assert r.status_code == 201, r.text
+    inv = db.get(Invitation, r.json()["id"])
+    assert inv is not None and inv.club_role == "coach" and not inv.preset and not inv.options
+    r = head.post(
+        "/my-team/invite",
+        data={
+            "csrf_token": page_csrf(head, "/my-team"),
+            "role": "coach",
+            "preset": "head",
+            "club_role": "head_coach",
+            "admin_rights": "1",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db.expire_all()
+    made = db.scalars(select(Invitation).where(Invitation.role == "coach")).all()
+    assert {(i.club_role, i.preset or "") for i in made} == {("coach", "")}
+
+
+def test_a_forged_rights_form_is_all_or_nothing(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    coach_id, coach = _staff(app, admin_client, db, "plain", "coach")
+    helper_id, _h = _appoint(app, coach, "assistant", "helper")
+    before = _levels(coach, helper_id)
+    assert before["attendance"]["level"] != "none"
+    r = coach.post(
+        f"/my-team/{helper_id}/permissions",
+        data={
+            "csrf_token": page_csrf(coach, f"/my-team/{helper_id}"),
+            "level_attendance": "none",
+            "level_staff.appoint": "write",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 403
+    assert _levels(coach, helper_id) == before
+    # A read-only right lets him look, not change.
+    _set(admin_client, coach_id, "staff.appoint", "read")
+    page = coach.get(f"/my-team/{helper_id}")
+    assert page.status_code == 200 and "<select" not in page.text
+    r = coach.put(
+        f"{TEAM}/{helper_id}/permissions", json={"resource": "attendance", "level": "none"}
+    )
+    assert r.status_code == 403
+    assert coach.delete(f"{TEAM}/{helper_id}").status_code == 403
+    assert _levels(coach, helper_id) == before
+
+
+def test_powers_self_and_other_clubs(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    head_id, head = _staff(app, admin_client, db, "head", "head_coach")
+    coach_id, coach = _appoint(app, head, "coach", "second")
+    helper_id, _h = _appoint(app, head, "assistant", "third")
+    # Himself: never.
+    assert head.delete(f"{TEAM}/{head_id}").status_code == 403
+    r = head.put(f"{TEAM}/{head_id}/permissions", json={"resource": "team", "level": "none"})
+    assert r.status_code == 403
+    # A coach given the administrator's powers is the administrator's.
+    membership = db.get(UserClub, (coach_id, seed.club.id))
+    assert membership is not None
+    membership.admin_rights = True
+    db.commit()
+    assert head.delete(f"{TEAM}/{coach_id}").status_code == 403
+    assert coach.get(TEAM).status_code == 403  # nor does he use this page
+    people = {p["id"]: p["manageable"] for p in head.get(TEAM).json()["people"]}
+    assert people[coach_id] is False
+    assert "data-team-person" in head.get("/my-team").text
+    # Working in another club too: only the administrator takes him out.
+    far = Club(name="Far", slug="far")
+    db.add(far)
+    db.flush()
+    db.add(UserClub(user_id=helper_id, club_id=far.id, role="coach", club_role="assistant"))
+    db.commit()
+    r = head.delete(f"{TEAM}/{helper_id}")
+    assert r.status_code == 403 and r.json()["message"] == "myteam.error.other_clubs"
+    db.expire_all()
+    assert db.get(User, helper_id).is_active  # type: ignore[union-attr]
+
+
+def test_the_administrator_restores_a_removed_helper(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    _hid, head = _staff(app, admin_client, db, "head", "head_coach")
+    helper_id, _h = _appoint(app, head, "assistant", "helper")
+    assert head.delete(f"{TEAM}/{helper_id}").status_code == 200
+    assert head.delete(f"{TEAM}/{helper_id}").status_code == 200  # twice: nothing more
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{helper_id}", json={"display_name": "Helper", "is_active": True}
+    )
+    assert r.status_code == 200 and r.json()["is_active"] is True, r.text
+    back = _signed_in(app, "helper")
+    me = back.get("/api/v1/auth/me").json()
+    assert me["club_role"] == "assistant"
+    assert head.get(TEAM).json()["people"][0]["is_active"] is True
+
+
+def test_a_super_administrator_is_not_named(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    r = admin_client.post("/api/v1/admin/invitations", json={"role": "assistant"})
+    assert r.status_code == 201, r.text
+    helper_id, _h = _accept(app, r.json()["url"], "helper")
+    rows = {u["id"]: u for u in admin_client.get("/api/v1/admin/users").json()}
+    assert rows[helper_id]["appointed_by"] == seed.admin.id
+    add_user(db, seed.club, "plainadmin", PASSWORD, Role.ADMIN)
+    plain = _signed_in(app, "plainadmin")
+    rows = {u["id"]: u for u in plain.get("/api/v1/admin/users").json()}
+    assert "appointed_by" not in rows[helper_id]
+    page = plain.get("/admin/users")
+    assert page.status_code == 200 and "data-appointed-by" not in page.text
+    # Nor does a coach learn that the super-administrator is in the club.
+    _hid, head = _staff(app, admin_client, db, "head", "head_coach")
+    assert head.get(f"{TEAM}/{seed.admin.id}/permissions").status_code == 404
+    assert head.delete(f"{TEAM}/{seed.admin.id}").status_code == 404
+    assert head.get(f"/my-team/{seed.admin.id}").status_code == 404
+
+
+def test_the_pages_render_for_every_role(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    _hid, head = _staff(app, admin_client, db, "head", "head_coach")
+    coach_id, coach = _appoint(app, head, "coach", "second")
+    helper_id, helper = _appoint(app, coach, "assistant", "third")
+    _invite(head, "assistant")
+    for c, own in ((head, coach_id), (coach, helper_id)):
+        for path in ("/", "/my-team", f"/my-team/{own}"):
+            r = c.get(path)
+            assert r.status_code == 200, (path, r.status_code)
+        assert "Моя команда" in c.get("/my-team").text
+        assert "????" not in c.get("/my-team").text
+    assert helper.get("/").status_code == 200
+    assert helper.get("/my-team").status_code == 403
+    for path in ("/admin/users", "/admin/permissions"):
+        assert admin_client.get(path).status_code == 200, path
+    assert admin_client.get("/my-team").status_code == 403
+    assert head.get("/my-team/nope").status_code == 404
+
+
+def test_the_role_column_switches_it_off_for_the_whole_role(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    _cid, coach = _staff(app, admin_client, db, "plain", "coach")
+    pending = _invite(coach, "assistant")
+    r = admin_client.put(
+        "/api/v1/admin/roles/coach/permissions",
+        json={"resource": "staff.appoint", "level": "none"},
+    )
+    assert r.status_code == 200, r.text
+    assert coach.get(TEAM).status_code == 403
+    assert 'href="/my-team"' not in coach.get("/").text
+    assert _try_accept(app, pending["url"], "late") == 410
+    # The head coach's own column is untouched.
+    _hid, head = _staff(app, admin_client, db, "head", "head_coach")
+    assert head.get(TEAM).json()["can_manage"] is True
+    assert admin_client.delete(
+        "/api/v1/admin/roles/coach/permissions/staff.appoint"
+    ).status_code in (
+        200,
+        204,
+    )
+    _accept(app, pending["url"], "late")

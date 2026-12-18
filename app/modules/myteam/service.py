@@ -143,19 +143,20 @@ class AppointService:
         return out
 
     def appointee(self, user_id: str) -> Appointee:
-        """A person the coach may manage. Not in the club: 404; somebody else's helper,
+        """A person the coach may manage. Not in the club (or the super-administrator):
+        404; somebody else's helper,
         or no longer of a role he appoints: 403."""
         row = self.db.execute(
             select(User, UserClub)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id, User.id == user_id, User.deleted_at.is_(None))
         ).first()
-        if row is None:
+        # The super-administrator is never shown, not even as somebody else's.
+        if row is None or row[0].is_superadmin:
             raise LookupError(user_id)
         user, membership = row
         if (
-            user.is_superadmin
-            or membership.appointed_by != self.user_id
+            membership.appointed_by != self.user_id
             or user.id == self.user_id
             or not self._manageable(membership)
         ):
