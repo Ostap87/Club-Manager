@@ -9,16 +9,24 @@
 {% block content %}
 <form method="post" action="/my/edit?a={{ athlete.id }}" class="grid max-w-3xl gap-6" data-portal-edit-form novalidate>
   {{ csrf() }}
-  {% set ns = namespace(fields={}) %}
+  {% set ns = namespace(fields={}, labels={}) %}
   {% for k, val in errors.items() if k != "limit" %}{% set ns.fields = dict(ns.fields, **{k: val}) %}{% endfor %}
-  {{ error_summary(ns.fields, {
+  {% set ns.labels = {
     "last_name": _("athletes.field.last_name"), "first_name": _("athletes.field.first_name"),
     "patronymic": _("athletes.field.patronymic"), "phone": _("athletes.field.phone"),
     "email": _("athletes.field.email"), "address": _("athletes.field.address"),
     "emergency_name": _("athletes.field.emergency_name"),
     "emergency_relationship": _("athletes.field.emergency_relationship"),
     "emergency_phone": _("athletes.field.emergency_phone"),
-  }) }}
+    "parents": _("athletes.section.parents"),
+  } %}
+  {# Parent fields read «Батьки / опікун N · Field» so the two entries stay apart. #}
+  {% for n in range(max_parents) %}
+  {% for key in ("name", "relation", "phone", "email", "telegram") %}
+  {% set ns.labels = dict(ns.labels, **{"parent_" ~ n ~ "_" ~ key: _("athletes.parents.entry", n=n + 1) ~ " · " ~ _("athletes.parents." ~ key)}) %}
+  {% endfor %}
+  {% endfor %}
+  {{ error_summary(ns.fields, ns.labels, ids={"parents": "parents-error"}) }}
   {% if errors.limit %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors.limit) }}</p></div>{% endif %}
   <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-name">
     <h2 id="e-name" class="card-title sm:col-span-3">{{ icon("user", "size-5") }}{{ _("portal.edit.name") }}</h2>
