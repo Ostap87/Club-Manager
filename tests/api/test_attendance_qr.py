@@ -763,7 +763,7 @@ def test_cabinet_code_is_gone_for_one_who_left_and_stays_on_a_pause(
         r = admin_client.patch(f"/api/v1/athletes/{aid}", json={"status": value})
         assert r.status_code == 200, r.text
 
-    status("paused")  # «На паузі»: the code as before
+    status("paused")  # a pause: the code as before
     page = cabinet.get("/my")
     assert page.status_code == 200
     assert card in page.text and re.findall(r'data-attendance-code="(\d+)"', page.text)

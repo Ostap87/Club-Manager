@@ -94,9 +94,7 @@ class Resource:
     def clamp(self, level: Level) -> Level:
         """The highest supported level not above ``level`` (a stored or preset level the
         resource does not support reads as the next one down)."""
-        return max(
-            (lvl for lvl in self.levels if lvl.rank <= level.rank), key=lambda lvl: lvl.rank
-        )
+        return max((lvl for lvl in self.levels if lvl.rank <= level.rank), key=lambda lvl: lvl.rank)
 
 
 def parse_permission(perm: str) -> tuple[str, Action]:
