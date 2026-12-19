@@ -13,7 +13,7 @@ from tests.e2e.test_smoke import login
 pytestmark = pytest.mark.e2e
 
 
-def _member_club(page: Page, name: str) -> str:
+def _member_club(page: Page, name: str) -> None:
     token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
     made = page.request.post(
         "/admin/member-clubs",
@@ -21,17 +21,20 @@ def _member_club(page: Page, name: str) -> str:
         max_redirects=0,
     )
     assert made.status in (200, 303), made.status
-    clubs = page.request.get("/api/v1/member-clubs").json()
-    return str(next(c["id"] for c in clubs if c["name"] == name))
 
 
 def test_the_group_form_links_its_errors_to_the_fields(page: Page) -> None:
     login(page)
-    club_id = _member_club(page, "Груповий")
     page.goto("/schedule/groups/new")
     form = page.locator("[data-group-form]")
-    if form.locator("#f-member_club_id option[value='']").count():
-        page.select_option("#f-member_club_id", club_id)
+    if not form.count():
+        # No member club on the server yet. A club made by an earlier test is used
+        # otherwise: each club more lengthens the athletes' filter sheet of test_phone.
+        _member_club(page, "Груповий")
+        page.goto("/schedule/groups/new")
+    choose = form.locator("#f-member_club_id option[value='']")
+    if choose.count():
+        page.select_option("#f-member_club_id", index=1)
     page.fill("#f-name", "Помилкова група")
     page.fill("#f-capacity", "5000")  # more places than a group may have
     form.locator("[data-save-bar] button[type=submit]").click()
