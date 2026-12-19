@@ -1,0 +1,46 @@
+{# The club menu of the top bar (roles.md section 10.1, app/core/auth/club_switch.py).
+
+   Usage: {% from "core/partials/_club_menu.html" import club_menu with context %}
+
+   club_menu(): the trigger #club-menu-btn [data-club-menu-open] (a neutral «Клуб» from
+   1024 px, a chevron always) and the panel #club-menu [data-club-menu] with one form per
+   club of the context variable ``club_switch``: POST /account/club with the CSRF token
+   and the club's id, its button a [data-club-choice] menuitemradio with the club's mark
+   and name, the current club checked. Nothing at all when ``club_switch`` is empty (not
+   the super-administrator, or one club in the installation). static/js/menu.js opens and
+   closes it and handles the keyboard. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% macro _mark(b) -%}
+{%- if b.logo_url -%}
+<span class="club-mark club-mark-logo club-plate-{{ b.plate }} size-8 rounded-xl text-xs" aria-hidden="true"><img src="{{ b.logo_url }}" alt="" decoding="async"></span>
+{%- else -%}
+<span class="club-mark club-mark-{{ b.color }} size-8 rounded-xl text-xs" aria-hidden="true">{{ b.letters }}</span>
+{%- endif -%}
+{%- endmacro %}
+{% macro club_menu() -%}
+{% set clubs = club_switch if club_switch is defined and club_switch is iterable else [] %}
+{% if clubs %}
+{% set current = clubs|selectattr("current")|first %}
+<div class="relative shrink-0" data-club-switch>
+  <button type="button" id="club-menu-btn" class="user-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="club-menu"
+          aria-label="{{ _('club_switch.menu', name=current.name if current else '') }}" data-club-menu-open>
+    <span class="hidden text-sm font-medium lg:block">{{ _("club_switch.label") }}</span>
+    <span class="user-chevron inline-flex">{{ icon("chevron-down", "size-4") }}</span>
+  </button>
+  <div id="club-menu" role="menu" aria-labelledby="club-menu-btn" class="user-menu left-0 right-auto max-sm:left-3 max-sm:right-auto" data-club-menu hidden>
+    <p class="px-3 pb-1.5 pt-1 text-xs font-medium text-ink-500 dark:text-ink-400" role="presentation">{{ _("club_switch.label") }}</p>
+    {% for c in clubs %}
+    <form method="post" action="/account/club" role="none">
+      {{ csrf() }}
+      <input type="hidden" name="club_id" value="{{ c.id }}">
+      <button type="submit" role="menuitemradio" tabindex="-1" aria-checked="{{ 'true' if c.current else 'false' }}"
+              class="nav-link w-full text-left{% if c.current %} nav-link-active{% endif %}" data-club-choice="{{ c.id }}">
+        {{ _mark(c.brand) }}<span class="min-w-0 flex-1 truncate">{{ c.name }}</span>{% if c.current %}{{ icon("check", "size-4 shrink-0") }}{% endif %}
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}

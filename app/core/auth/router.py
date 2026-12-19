@@ -45,8 +45,8 @@ def _login(db: Session, settings: Settings, username: str, password: str, reques
     svc = AuthService(db, settings)
     ip = client_ip(request)
     user = svc.authenticate(username, password, ip)
-    # Phase 1: the first membership is the active club. A club switcher comes with
-    # multi-club onboarding (Phase 2); sessions are already club-scoped.
+    # The first membership is the active club. Only the super-administrator moves the
+    # session to another club afterwards (app/core/auth/club_switch.py).
     club_id = user.memberships[0].club_id
     return svc.create_session(user, club_id, ip, user_agent=request.headers.get("user-agent", ""))
 
