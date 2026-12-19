@@ -330,3 +330,56 @@ def test_payment_form_next_keeps_local_path(admin_client: TestClient) -> None:
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"] == f"/athletes/{a}"
+
+
+@pytest.mark.parametrize("back", ["detail", "list"])
+def test_a_refused_payment_opens_the_dialog_again_with_the_values(
+    admin_client: TestClient, back: str
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    other = _membership(
+        admin_client,
+        athlete(admin_client, "Other", club(admin_client, "C2")),
+        _plan(admin_client, "P2"),
+    )
+    nxt = f"/membership/{m['id']}" if back == "detail" else "/membership?tab=debtors"
+    r = admin_client.post(
+        f"/membership/{m['id']}/payments",
+        data={"amount": "12abc", "method": "card", "note": "<b>cash</b> note", "next": nxt},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == nxt
+    html = admin_client.get(nxt).text
+    dialog = html.split(f'aria-labelledby="pay-h-{m["id"]}"', 1)[1].split("</dialog>", 1)[0]
+    assert "data-pay-refused" in dialog and " open " in dialog
+    assert "data-error-summary" in dialog and f'href="#pay-amount-{m["id"]}"' in dialog
+    assert 'value="12abc"' in dialog and 'aria-invalid="true"' in dialog
+    assert f'id="pay-{m["id"]}-amount-error"' in dialog
+    assert 'value="&lt;b&gt;cash&lt;/b&gt; note"' in dialog
+    assert '<option value="card" selected>' in dialog
+    # Only that membership's dialog; and the state is used once.
+    if other["id"] in html:
+        rest = html.split(f'aria-labelledby="pay-h-{other["id"]}"', 1)[1].split("</dialog>", 1)[0]
+        assert "data-pay-refused" not in rest
+    assert "data-pay-refused" not in admin_client.get(nxt).text
+
+
+def test_a_forged_payment_state_is_read_as_data(admin_client: TestClient) -> None:
+    import base64
+    import json
+
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    state = {
+        "id": m["id"],
+        "v": {"amount": "<script>x</script>"},
+        "e": {"amount": "auth.x", "evil": "membership.error.amount"},
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(state).encode()).decode()
+    admin_client.cookies.set("scm_pay", raw, path="/membership")
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert "<script>x</script>" not in html and "&lt;script&gt;x&lt;/script&gt;" in html
+    assert 'role="alert"' not in html.split(f"pay-h-{m['id']}", 1)[1].split("</dialog>", 1)[0]
+    admin_client.cookies.set("scm_pay", "not base64 !", path="/membership")
+    assert admin_client.get(f"/membership/{m['id']}").status_code == 200

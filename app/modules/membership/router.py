@@ -3,6 +3,9 @@ and JSON API."""
 
 from __future__ import annotations
 
+import base64
+import json
+import re
 from datetime import date
 from typing import Any
 
@@ -73,6 +76,64 @@ def _caps(perms: PermissionService) -> dict[str, Any]:
     }
 
 
+# ---- a refused payment: the dialog opens again with what was typed ------------------------
+#
+# The payment dialog posts from the list or the detail page and the answer redirects back
+# there (``next``). A refused payment takes its values and errors along in a short-lived
+# cookie of the membership pages; the page that comes next opens that membership's dialog
+# again with them and drops the cookie. It only ever goes back to the browser that typed it,
+# and it is read as data: known fields, short strings, error keys of this module.
+
+PAY_COOKIE = "scm_pay"
+PAY_COOKIE_PATH = "/membership"
+_PAY_FIELDS = {"amount": 32, "paid_on": 10, "method": 32, "note": 300}
+_PAY_ERROR = re.compile(r"membership\.error\.[a-z_]+")
+
+
+def _pay_cookie(
+    response: Response, membership_id: str, values: dict[str, Any], errors: dict[str, str]
+) -> None:
+    state = {
+        "id": membership_id,
+        "v": {k: str(values.get(k) or "")[:n] for k, n in _PAY_FIELDS.items()},
+        "e": {k: v for k, v in errors.items() if k in _PAY_FIELDS or k == "_"},
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(state).encode()).decode()
+    response.set_cookie(
+        PAY_COOKIE, raw, max_age=60, path=PAY_COOKIE_PATH, httponly=True, samesite="lax"
+    )
+
+
+def _pay_state(request: Request) -> dict[str, Any] | None:
+    raw = request.cookies.get(PAY_COOKIE)
+    if not raw or len(raw) > 4096:
+        return None
+    try:
+        state = json.loads(base64.urlsafe_b64decode(raw.encode()))
+    except ValueError:
+        return None
+    if not isinstance(state, dict) or not isinstance(state.get("id"), str):
+        return None
+    values, errors = state.get("v"), state.get("e")
+    if not isinstance(values, dict) or not isinstance(errors, dict):
+        return None
+    return {
+        "id": state["id"],
+        "values": {k: str(values.get(k) or "")[:n] for k, n in _PAY_FIELDS.items()},
+        "errors": {
+            k: v
+            for k, v in errors.items()
+            if (k in _PAY_FIELDS or k == "_") and isinstance(v, str) and _PAY_ERROR.fullmatch(v)
+        },
+    }
+
+
+def _with_pay_state(request: Request, response: Response) -> Response:
+    if PAY_COOKIE in request.cookies:
+        response.delete_cookie(PAY_COOKIE, path=PAY_COOKIE_PATH)
+    return response
+
+
 # ---- interface elements the administrator can hide (Settings -> Interface) -----
 
 UI_TAB = "ui:membership.tab."  # + tab name; "active" always stays
@@ -120,7 +181,7 @@ def list_page(
     club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
     today = page.today()
     rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
-    return page.render(
+    response = page.render(
         "membership/list.html",
         rows=rows,
         has_sessions=has_sessions,
@@ -134,8 +195,10 @@ def list_page(
         money=domain.fmt_money,
         methods=METHODS,
         today=today,
+        pay_state=_pay_state(request),
         **_caps(perms),
     )
+    return _with_pay_state(request, response)
 
 
 # ---- web: create / renew ----------------------------------------------------------------
@@ -252,6 +315,7 @@ def _detail(
     status: int = 200,
     values: dict[str, Any] | None = None,
     freeze_form: dict[str, Any] | None = None,
+    pay_state: dict[str, Any] | None = None,
 ) -> Response:
     """``freeze_form``: a freeze form or action that was refused, to show again with
     what was typed (``_refused``)."""
@@ -278,6 +342,7 @@ def _detail(
         methods=METHODS,
         errors=errors or {},
         today=today,
+        pay_state=pay_state,
         **_caps(perms),
     )
 
@@ -351,6 +416,7 @@ def summary_csv(
 @web.get("/membership/{membership_id}")
 def detail_page(
     membership_id: str,
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
@@ -359,7 +425,8 @@ def detail_page(
 ) -> Response:
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
-    return _detail(page, svc, perms, svc.get(membership_id, include_deleted=ctx.actor.is_admin))
+    m = svc.get(membership_id, include_deleted=ctx.actor.is_admin)
+    return _with_pay_state(request, _detail(page, svc, perms, m, pay_state=_pay_state(request)))
 
 
 @web.post("/membership/{membership_id}")
@@ -533,7 +600,9 @@ async def payment_save(
         svc.record_payment(m, form, ctx.today())
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
+        response = redirect(back, flash=("error", next(iter(exc.errors.values()))))
+        _pay_cookie(response, m.id, form, exc.errors)
+        return response
     db.commit()
     return redirect(back, flash=("success", "membership.flash.payment"))
 
