@@ -44,7 +44,14 @@ from app.core.models import (
 )
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
-from app.core.rbac.appoint import APPOINT, apply_caps, appointer, may_appoint
+from app.core.rbac.appoint import (
+    APPOINT,
+    apply_caps,
+    appointer,
+    check_invite_limit,
+    may_appoint,
+    records_appointer,
+)
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 INVITE_OPTION = "invitation.option"
@@ -231,6 +238,9 @@ class InvitationService:
                 chosen = preset  # "viewer", "none": levels of the person's own
         if errors:
             raise ValidationFailed(errors)
+        if appointing and actor.user_id:
+            # A coach has a limited number of invitations waiting; an administrator not.
+            check_invite_limit(self.db, club_id, actor.user_id)
         values = option_values or {}
         # A coach decides nothing beyond the role: the options (the member clubs an
         # invited coach works with...) are the administrator's.
@@ -297,6 +307,9 @@ class InvitationService:
         inv = self._open(actor, invitation_id, authorized, appointing)
         if inv.role == Role.ADMIN.value and not actor.is_superadmin:
             raise SuperadminRequired()
+        if appointing and actor.user_id and state_of(inv) == "expired":
+            # An expired invitation renewed waits again: it counts against the limit.
+            check_invite_limit(self.db, inv.club_id, actor.user_id)
         token = self._new_token(inv)
         self.db.commit()
         return inv, token
@@ -508,7 +521,8 @@ class InvitationService:
         membership = UserClub(user_id=user.id, club_id=inv.club_id)
         membership.set_club_role(inv.invited_role)
         staff = inv.role in {r.value for r in MANAGEABLE_ROLES}
-        if staff:
+        # A coach acting with the administrator's powers is named as nobody's appointer.
+        if staff and records_appointer(self.db, inv.club_id, inv.created_by):
             membership.appointed_by = inv.created_by
         self.db.add(membership)
         self.db.refresh(inv)

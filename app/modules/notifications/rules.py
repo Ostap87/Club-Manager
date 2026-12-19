@@ -69,7 +69,8 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
 STORAGE_LOW = "storage_low"  # the storage_monitor module
 TRASH_PURGE_SOON = "trash_purge_soon"  # :mod:`.trash_notice`
 RETURN_QUEUED = "group_return_queued"  # :mod:`.return_notice`
-ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED})
+APPOINTER_LEFT = "appointer_left"  # :mod:`.appointees_notice`
+ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED, APPOINTER_LEFT})
 
 
 # The "day" of an occasion that has none of its own: it is told once, whenever it is found.

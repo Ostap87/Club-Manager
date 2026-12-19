@@ -112,7 +112,11 @@ def team_invitation_renew(
 ) -> Response:
     svc = _service(db, actor, settings)
     _own_invitation(svc, invitation_id)
-    inv, token = svc.renew(invitation_id)
+    try:
+        inv, token = svc.renew(invitation_id)
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(PATH, flash=("error", next(iter(exc.errors.values()))))
     response = redirect(PATH)
     stash_link(response, settings, inv, token, PATH)
     return response
