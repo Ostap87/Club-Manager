@@ -38,7 +38,14 @@ from app.core.rbac.admin_rights import (
     SUPERADMIN_ONLY_MESSAGE,
     own_levels,
 )
-from app.core.rbac.appoint import clamp_appointees
+from app.core.rbac.appoint import (
+    LEFT_DEACTIVATED,
+    LEFT_DELETED,
+    LEFT_DEMOTED,
+    appointer_left,
+    clamp_appointees,
+    is_demotion,
+)
 from app.core.rbac.defaults import (
     Rights,
     drop_admin_levels,
@@ -211,6 +218,8 @@ class UserAdminService:
         self.db.flush()
         membership = UserClub(user_id=user.id, club_id=self.club_id)
         membership.set_club_role(role)
+        # The administrator is the appointer, as of a person he invites (roles.md §9.1).
+        membership.appointed_by = self.actor.user_id
         self.db.add(membership)
         self.db.commit()
         return user
@@ -267,6 +276,11 @@ class UserAdminService:
         demoting = row.role == Role.ADMIN and role != Role.ADMIN.value
         if demoting or (row.user.is_active and not is_active):
             self._guard_admin_removal(row)
+        left: str | None = None
+        if row.role == Role.COACH and row.user.is_active and not is_active:
+            left = LEFT_DEACTIVATED
+        elif row.role == Role.COACH and is_demotion(row.club_role, ClubRole(role)):
+            left = LEFT_DEMOTED
         row.user.display_name = display_name.strip()
         row.user.is_active = is_active
         membership = self.db.get(UserClub, (row.user.id, self.club_id))
@@ -283,6 +297,9 @@ class UserAdminService:
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if demoting or not is_active:
             self._cancel_invitations(row.user.id)
+        if left is not None:
+            # His helpers stay active; the administrators review them (roles.md §9.1).
+            appointer_left(self.db, self.club_id, row.user.id, self.actor.user_id, left)
         self.db.commit()
         return row.user
 
@@ -380,6 +397,8 @@ class UserAdminService:
         AuthService(self.db, self.settings).revoke_all(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
         self._cancel_invitations(row.user.id)
+        if row.role == Role.COACH:
+            appointer_left(self.db, self.club_id, row.user.id, self.actor.user_id, LEFT_DELETED)
         self.db.commit()
 
     def restore(self, user_id: str) -> None:

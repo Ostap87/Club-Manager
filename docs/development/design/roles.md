@@ -323,7 +323,28 @@ Module `myteam` (page «Моя команда», `/my-team`, API `/api/v1/my-tea
   resets end, the invitations it issued are revoked; audit `staff_removed` plus the
   field-level change of the user. An account in other clubs too is the administrator's
   (403 `myteam.error.other_clubs`). The administrator switches the account on again.
-- **Tests:** `tests/api/test_coach_appoint.py`.
+- **Owner's follow-up decisions** (after PR #164):
+  1. Levels the clamp lowered stay lowered when the coach is raised again (as above).
+  2. A coach does not pass his member clubs to new helpers; that stays the
+     administrator's choice (as above).
+  3. Removal ends only this club's membership; an account in other clubs is the
+     administrator's (as above).
+  4. An account an administrator creates directly (`UserAdminService.create`) records him
+     as `appointed_by`, like an accepted administrator's invitation, so the appointer
+     column is consistent. The super-administrator is recorded too but never named to
+     other administrators (`_appointers`, the API omits the fields).
+  5. A coach has at most `rbac.appoint.MAX_ACTIVE_INVITES` (10) staff invitations waiting
+     (not accepted, revoked or expired) at once: the 11th, or renewing an expired one at
+     the limit, is 422 `{"_": "invite.error.too_many_active"}` (the page shows the
+     message). Renewing a waiting one does not count; administrators are not limited.
+  6. When a coach-tier person is switched off, deleted or demoted by an administrator (or
+     removed by his head coach), the people he appointed stay active as they are, and
+     core publishes `AppointerLeft` (`rbac.appoint.appointer_left`) if there are any. The
+     notifications module (`appointees_notice.py`, kind `appointer_left`, an
+     administrators' kind) puts an in-app notice to every administrator of the club
+     listing them, with a link to the users page. A super-administrator is never listed
+     to (nor is his leaving told to) another administrator.
+- **Tests:** `tests/api/test_coach_appoint.py`, `tests/api/test_myteam_followups.py`.
 
 ## 10. Administrators and the super-administrator (Q8)
 
