@@ -68,6 +68,9 @@ def test_read_coach_sees_the_marks_as_text_and_cannot_save(
     assert 'id="att-sheet"' in sheet.text and '<form id="att-sheet"' not in sheet.text
     assert "Перший" in sheet.text and "Поважна причина" in sheet.text
     assert "Тестова нотатка" in sheet.text
+    # The count is on the page without a script, and the reader is not told to mark.
+    assert 'x-text="present">1</span> / 2' in sheet.text
+    assert "переглянути відмітки" in sheet.text and "позначте присутніх" not in sheet.text
     # The sheet of the club and the day shows the same session the same way.
     by_day = coach_client.get("/attendance", params={"club": home})
     assert "data-sheet-read-only" in by_day.text and _editing_controls(by_day.text) == []

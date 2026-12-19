@@ -36,7 +36,7 @@
 
   <div class="flex flex-wrap items-center gap-3 border-b border-tint p-4">
     {# One count: the save bar at the bottom carries it while there is one (audit D18). #}
-    {% if not (can_save and athletes) and (existing or not read_only) %}<span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>{% endif %}
+    {% if not (can_save and athletes) and (existing or not read_only) %}<span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present">{{ marks.values()|select("equalto", "present")|list|length }}</span> / {{ athletes|length }}</span>{% endif %}
     {% if source_label %}<span class="chip chip-{{ source_color }} max-sm:hidden" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
     {% if existing %}
     <a class="chip chip-muted hover:opacity-80" href="/attendance/sessions/{{ existing.id }}">{{ icon("history", "size-3.5") }}{{ _("attendance.mark.recorded") if read_only else _("attendance.mark.reopened") }}</a>
@@ -103,7 +103,7 @@
   </div>
   {# Stays at the bottom of the window while the list is longer than the screen. #}
   <div class="save-bar" data-save-bar>
-    <span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>
+    <span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present">{{ marks.values()|select("equalto", "present")|list|length }}</span> / {{ athletes|length }}</span>
     <span class="text-xs text-amber-700 dark:text-amber-300" x-show="dirty" x-cloak data-unsaved>{{ _("attendance.mark.unsaved") }}</span>
     <button class="btn btn-primary ml-auto max-sm:flex-1" type="submit" data-guide="attendance-save">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
   </div>
