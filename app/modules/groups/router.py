@@ -221,6 +221,7 @@ def _group_page(
     in_queue = {w.athlete.id for w in waiting}
     plans = PlanService(svc.session, svc.ctx, svc.perms)
     today = svc.ctx.today()
+    responsible = svc.responsible_person(group)
     return page.render(  # type: ignore[no-any-return]
         "groups/group.html",
         show_plan=plans.can_read(),
@@ -234,7 +235,9 @@ def _group_page(
         ),
         coach=svc.hidden_coach(group)
         or next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
-        responsible=svc.coach_names([group]).get(group.responsible_user_id or ""),
+        responsible=responsible,
+        # The responsible person's contacts: for the staff, on this page only.
+        contacts=svc.contacts(responsible) if responsible and svc.sees_contacts() else None,
         today=today,
         members=svc.members(group),
         # Whoever waits already is not offered again.
@@ -675,7 +678,8 @@ def api_schedule(
     mine: bool = False,
 ) -> list[ScheduleCellOut]:
     """The trainings of one week (Monday to Sunday) in time order. ``week``: any date
-    of that week, default: today; ``mine``: only the groups the caller leads."""
+    of that week, default: today; ``mine``: only the caller's own groups (those he
+    coaches or is the responsible person of)."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = ctx.today()

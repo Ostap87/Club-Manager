@@ -15,7 +15,7 @@ from datetime import date, time, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -122,6 +122,14 @@ def week_or_today(day: date | None, today: date) -> date:
 def sheet_href(group_id: str, day: date, starts_at: str) -> str:
     query = urlencode({"source": source_of(group_id), "date": day.isoformat(), "time": starts_at})
     return f"/attendance?{query}"
+
+
+@dataclass(frozen=True)
+class Contacts:
+    """How to reach a person: shown to the club's staff on a group page only."""
+
+    email: str = ""
+    phone: str = ""
 
 
 @dataclass(frozen=True)
@@ -259,10 +267,61 @@ class GroupService:
             )
         return found
 
+    def responsible_person(self, group: TrainingGroup) -> User | None:
+        """The group's responsible person to name on the group page; ``None`` for a viewer
+        who may not see him (the super-administrator, ``kept_hidden``): neither his name
+        nor his contacts are shown to them."""
+        user_id = group.responsible_user_id
+        if not user_id or kept_hidden(self.session, self.ctx.actor, [user_id]):
+            return None
+        return self.session.scalars(self._members().where(User.id == user_id)).first()  # type: ignore[no-any-return]
+
+    def sees_contacts(self) -> bool:
+        """The responsible person's contacts are for the club's staff (administrators and
+        coaches), never for a personal cabinet (owner's decision of 19.12.2026)."""
+        return self.ctx.actor.role in (Role.ADMIN, Role.COACH)
+
+    def contacts(self, user: User) -> Contacts:
+        """How to reach this account, from the same sources as ``reachable``: the e-mail on
+        the account; the phone in the user's profile (while the profiles module is on),
+        else the phone of the athlete an athlete's own cabinet belongs to."""
+        phone = ""
+        if PROFILES in registry and ModuleAccess(self.session, self.ctx.club_id).is_enabled(
+            PROFILES
+        ):
+            from app.modules.profiles.models import UserProfile
+
+            phone = (
+                self.session.scalar(
+                    select(UserProfile.phone).where(
+                        UserProfile.user_id == user.id, UserProfile.deleted_at.is_(None)
+                    )
+                )
+                or ""
+            ).strip()
+        if not phone:
+            phone = (
+                self.session.scalar(
+                    select(Athlete.phone)
+                    .join(UserClub, UserClub.athlete_id == Athlete.id)
+                    .where(
+                        UserClub.club_id == self.ctx.club_id,
+                        UserClub.user_id == user.id,
+                        UserClub.club_role == ClubRole.ATHLETE.value,
+                        Athlete.club_id == self.ctx.club_id,
+                        Athlete.deleted_at.is_(None),
+                    )
+                )
+                or ""
+            ).strip()
+        return Contacts(email=(user.email or "").strip(), phone=phone)
+
     def coach_names(self, groups: Iterable[TrainingGroup]) -> dict[str, User]:
         """The coaches and the responsible persons of these groups by id, to name them on
-        a page: shown as a fact, not offered in a picker, whoever it is (the
-        super-administrator too)."""
+        a page: shown as a fact, not offered in a picker. A coach is named whoever he is
+        (the super-administrator too); a responsible person the viewer may not see (the
+        super-administrator, ``visible_users``) is not named (owner's decision of
+        19.12.2026)."""
         groups = list(groups)
         coach_ids = {g.coach_user_id for g in groups if g.coach_user_id}
         other_ids = {g.responsible_user_id for g in groups if g.responsible_user_id}
@@ -273,7 +332,10 @@ class GroupService:
             )
         if rest := other_ids - set(found):
             found.update(
-                (u.id, u) for u in self.session.scalars(self._members().where(User.id.in_(rest)))
+                (u.id, u)
+                for u in self.session.scalars(
+                    self._members().where(User.id.in_(rest), visible_users(self.ctx.actor))
+                )
             )
         return found
 
@@ -346,11 +408,26 @@ class GroupService:
         if not include_inactive:
             stmt = stmt.where(TrainingGroup.is_active.is_(True))
         if mine:
-            stmt = stmt.where(TrainingGroup.coach_user_id == self.ctx.actor.user_id)
+            stmt = stmt.where(self.is_mine())
         return list(self.repo.list(stmt.order_by(TrainingGroup.name)))
 
+    def is_mine(self) -> Any:
+        """The viewer's own groups (the "only my groups" filter): those he coaches and
+        those he is the responsible person of (owner's decision of 19.12.2026). Who leads
+        a group (``coach_user_id``) keeps its own meaning elsewhere."""
+        me = self.ctx.actor.user_id
+        if not me:
+            return false()
+        return or_(TrainingGroup.coach_user_id == me, TrainingGroup.responsible_user_id == me)
+
+    def owns(self, group: TrainingGroup) -> bool:
+        """``is_mine`` for one loaded group."""
+        me = self.ctx.actor.user_id
+        return bool(me) and me in (group.coach_user_id, group.responsible_user_id)
+
     def leads_any(self) -> bool:
-        """Does the viewer lead a group? Then "today" is about their own groups."""
+        """Does the viewer have own groups (coached or answered for)? Then "today" is
+        about them."""
         if not self.ctx.actor.user_id:
             return False
         return bool(self.groups(mine=True))
@@ -954,7 +1031,7 @@ class GroupService:
         return days
 
     def today(self, today: date) -> list[Cell]:
-        """Today's trainings: the viewer's own groups when they lead any."""
+        """Today's trainings: the viewer's own groups (``is_mine``) when there are any."""
         days = self.week(monday_of(today), today=today, mine=self.leads_any())
         return days[today.isoweekday() - 1].cells
 
@@ -1000,7 +1077,7 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
             color=c.group.color,
             total=c.members,
             present=c.present,
-            own=bool(ctx.actor.user_id) and c.group.coach_user_id == ctx.actor.user_id,
+            own=svc.owns(c.group),
         )
         for c in cells
     ]
