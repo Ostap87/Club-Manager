@@ -33,6 +33,7 @@ module = ModuleSpec(
             template="dashboard/_recent_changes.html",
             context=widgets.recent_changes,
             admin_only=True,
+            admin_right="admin.audit",
             order=900,
             width=2,
         ),

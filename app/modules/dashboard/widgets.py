@@ -11,9 +11,13 @@ from app.core.context import ClubContext
 from app.core.db import Base
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
+from app.core.rbac.admin_rights import has_admin_right
 
 
 def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
+    # Entries of the audit log: only with the right to read it (owner's decision Q8).
+    if not has_admin_right(db, ctx.actor, "admin.audit"):
+        return {}
     rows = db.scalars(
         select(AuditLog)
         .where(
