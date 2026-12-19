@@ -11,6 +11,9 @@
   {% if discipline %}<span class="chip chip-{{ discipline.color }}">{{ discipline.name }}</span>{% endif %}
   <span class="inline-flex items-center gap-1" data-coach>{{ icon("user", "size-4") }}{{ coach.display_name if coach else _("groups.no_coach") }}</span>
   {% if responsible %}<span class="inline-flex items-center gap-1" data-responsible>{{ _("groups.responsible.named", name=responsible.display_name) }}</span>{% endif %}
+  {# The responsible person's contacts: for the club's staff, on this page only. #}
+  {% if contacts and contacts.email %}<a class="inline-flex items-center gap-1 text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ contacts.email }}" title="{{ _('groups.responsible.email') }}" data-responsible-email>{{ icon("mail", "size-4") }}{{ contacts.email }}</a>{% endif %}
+  {% if contacts and contacts.phone %}<a class="inline-flex items-center gap-1 tabular-nums text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ contacts.phone }}" title="{{ _('groups.responsible.phone') }}" data-responsible-phone>{{ icon("phone", "size-4") }}{{ contacts.phone }}</a>{% endif %}
   {% if places.capacity is not none %}
   <span class="inline-flex items-center gap-1 tabular-nums" data-places>{{ icon("users", "size-4") }}{{ _("groups.places.of", taken=places.taken, capacity=places.capacity) }}</span>
   {% if places.full %}<span class="badge badge-muted" data-full>{{ _("groups.places.full") }}</span>{% endif %}
