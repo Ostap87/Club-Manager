@@ -310,14 +310,27 @@ def test_club_settings_are_an_item_of_the_user_menu(
     # 2FA is reached from "password and security", not from its own menu item.
     assert 'href="/account/2fa" class="nav-link' not in home
     assert 'href="/account/settings" role="menuitem"' in home
-    # No pending change requests: no menu entry; on the page itself it is there and active.
-    assert 'href="/admin/changes" class="nav-link' not in home
+    # The change requests keep their menu entry even when none wait (they are not a page
+    # of the settings any more); the counter shows only while some wait.
+    entry = home.split('href="/admin/changes" class="nav-link', 1)
+    assert len(entry) == 2 and "nav-count" not in entry[1].split("</a>", 1)[0]
     changes = admin_client.get("/admin/changes").text
     assert 'href="/admin/changes" class="nav-link nav-link-active"' in changes
     assert 'data-user-menu-item="club-settings" aria-current' not in changes
     users = admin_client.get("/admin/users").text
     assert 'data-user-menu-item="club-settings" aria-current="page"' in users
     assert 'href="/admin"' not in coach_client.get("/").text
+
+
+def test_waiting_change_requests_are_counted_on_their_menu_entry(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    from tests.api.test_notifications_send_checks import _change_request
+
+    _change_request(db, seed, decide_permission=None)
+    home = admin_client.get("/").text
+    entry = home.split('href="/admin/changes" class="nav-link', 1)[1].split("</a>", 1)[0]
+    assert '<span class="nav-count">1</span>' in entry
 
 
 def test_role_switch_of_a_module_that_is_off_for_the_club_is_disabled(

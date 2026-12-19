@@ -224,11 +224,11 @@ def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEn
         return None
     to_decide, mine = _pending_changes(db, actor)
     if actor.is_admin:
-        # The administration itself is in the user menu (``app.core.usermenu``); change
-        # requests waiting for a decision still get a menu entry with the counter.
+        # The administration itself is in the user menu (``app.core.usermenu``); the change
+        # requests are not a page of the settings, so they always keep their menu entry,
+        # with the counter while some wait for a decision.
         on_page = path.startswith(ADMIN_CHANGES) or nav_active(path, "/changes")
-        if to_decide or on_page:
-            return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, to_decide)
+        return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, to_decide)
     elif to_decide or mine or path.startswith("/changes"):
         on_page = path.startswith("/changes")
         # A coach with requests to decide sees them named as the administrator does.
