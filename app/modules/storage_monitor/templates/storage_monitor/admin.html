@@ -8,7 +8,7 @@
 {% block settings_content %}
 {% set s = o.status %}
 {% if show_backups %}
-<a href="/setup/storage" class="card mb-6 flex items-center gap-3 p-5 transition hover:-translate-y-0.5" data-storage-location-link>
+<a href="/setup/storage" class="card mb-4 flex items-center gap-3 transition hover:-translate-y-0.5" data-storage-location-link>
   <span class="text-accent-600 dark:text-accent-300">{{ icon("folder") }}</span>
   <span class="min-w-0 flex-1">
     <span class="block font-medium">{{ _("storage_monitor.location.title") }}</span>
@@ -17,7 +17,7 @@
   {{ icon("chevron-right", "size-4") }}
 </a>
 {% endif %}
-<section class="card mb-6 p-5" aria-labelledby="st-disk" data-storage-disk>
+<section class="card mb-4" aria-labelledby="st-disk" data-storage-disk>
   <h2 id="st-disk" class="card-title mb-3">{{ icon("server", "size-5") }}{{ _("storage_monitor.disk.title") }}</h2>
   {% if s.level == "unknown" %}
   <p class="text-sm text-muted">{{ _("storage_monitor.unknown") }}</p>
@@ -32,8 +32,8 @@
   <p class="field-hint mt-3">{{ _("storage_monitor.thresholds", percent=o.warn_percent, min=o.min_free_mb) }}</p>
 </section>
 
-<div class="grid gap-6 lg:grid-cols-2">
-<section class="card p-5" aria-labelledby="st-parts">
+<div class="grid gap-4 lg:grid-cols-2">
+<section class="card" aria-labelledby="st-parts">
   <h2 id="st-parts" class="card-title mb-3">{{ icon("grid", "size-5") }}{{ _("storage_monitor.parts.title") }}</h2>
   {% set b = o.breakdown %}
   {% set total = b.total or 1 %}
@@ -51,12 +51,12 @@
   <p class="field-hint mt-2">{{ _("storage_monitor.free_hint") }}</p>
 </section>
 
-<section class="card overflow-hidden" aria-labelledby="st-areas">
-  <h2 id="st-areas" class="card-title px-5 pt-5">{{ icon("folder", "size-5") }}{{ _("storage_monitor.areas.title") }}</h2>
+<section class="card p-0" aria-labelledby="st-areas">
+  <div class="card-header"><h2 id="st-areas" class="card-title">{{ icon("folder", "size-5") }}{{ _("storage_monitor.areas.title") }}</h2></div>
   {% if o.largest_areas %}
   <div class="overflow-x-auto">
-  <table class="table mt-3">
-    <thead><tr><th>{{ _("storage_monitor.areas.area") }}</th><th class="text-right">{{ _("storage_monitor.areas.files") }}</th><th class="text-right">{{ _("storage_monitor.areas.size") }}</th></tr></thead>
+  <table class="table">
+    <thead><tr><th scope="col">{{ _("storage_monitor.areas.area") }}</th><th scope="col" class="text-right">{{ _("storage_monitor.areas.files") }}</th><th scope="col" class="text-right">{{ _("storage_monitor.areas.size") }}</th></tr></thead>
     <tbody>
     {% for area, bytes, files in o.largest_areas %}
     <tr data-area="{{ area }}"><td>{{ _("storage.area." ~ area) if has_t("storage.area." ~ area) else area }}</td><td class="text-right tabular-nums">{{ files }}</td><td class="text-right tabular-nums">{{ size(bytes) }}</td></tr>
@@ -65,12 +65,14 @@
   </table>
   </div>
   {% else %}
-  <p class="px-5 pt-2 pb-5 text-sm text-muted">{{ _("storage_monitor.areas.empty") }}</p>
+  <div class="px-5 pb-5">
+    <div class="empty-state empty-state-inline" data-storage-areas-empty>{{ icon("folder") }}<p>{{ _("storage_monitor.areas.empty") }}</p></div>
+  </div>
   {% endif %}
 </section>
 </div>
 
-<section class="card mt-6 p-5" aria-labelledby="st-cloud" data-storage-cloud>
+<section class="card mt-4" aria-labelledby="st-cloud" data-storage-cloud>
   <h2 id="st-cloud" class="card-title mb-3">{{ icon("upload", "size-5") }}{{ _("storage_monitor.cloud.title") }}</h2>
   {% for q in o.quotas %}
   <div class="mb-3">

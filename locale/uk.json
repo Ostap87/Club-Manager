@@ -698,6 +698,7 @@
   "backup.create.title": "Створити копію",
   "backup.create.hint": "Копія містить базу даних і всі завантажені файли. Автоматично зберігаються {n} останніх копій.",
   "backup.create.button": "Створити копію зараз",
+  "backup.list.title": "Збережені копії",
   "backup.list.date": "Дата",
   "backup.list.file": "Файл",
   "backup.list.size": "Розмір",

@@ -1,18 +1,18 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% block settings_content %}
-<section class="card mb-6 p-5" aria-labelledby="x-inst">
+<section class="card mb-4" aria-labelledby="x-inst">
   <h2 id="x-inst" class="card-title mb-2">{{ icon("server", "size-5") }}{{ _("exchange.admin.installation") }}</h2>
   <p class="font-mono text-sm" data-installation>{{ installation.id }}</p>
   <p class="field-hint mt-1">{{ _("exchange.admin.installation_hint") }}</p>
 </section>
-<section class="card overflow-hidden" aria-labelledby="x-hist">
-  <h2 id="x-hist" class="card-title px-5 pt-5">{{ icon("history", "size-5") }}{{ _("exchange.admin.history") }}</h2>
+<section class="card p-0" aria-labelledby="x-hist">
+  <div class="card-header"><h2 id="x-hist" class="card-title">{{ icon("history", "size-5") }}{{ _("exchange.admin.history") }}</h2></div>
   {% if history %}
   <div class="overflow-x-auto">
-    <table class="table mt-3">
+    <table class="table">
       <thead><tr>
-        <th>{{ _("exchange.admin.when") }}</th><th>{{ _("exchange.admin.source") }}</th><th>{{ _("exchange.admin.file") }}</th><th>{{ _("exchange.admin.result") }}</th>
+        <th scope="col">{{ _("exchange.admin.when") }}</th><th scope="col">{{ _("exchange.admin.source") }}</th><th scope="col">{{ _("exchange.admin.file") }}</th><th scope="col">{{ _("exchange.admin.result") }}</th>
       </tr></thead>
       <tbody>
         {% for r in history %}
@@ -27,8 +27,10 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state empty-state-inline" data-history-empty>{{ icon("history") }}<p>{{ _("exchange.admin.history_empty") }}</p>
-    <a class="btn btn-secondary mt-3" href="/exchange/import">{{ icon("upload", "size-4") }}{{ _("exchange.tab.import") }}</a>
+  <div class="px-5 pb-5">
+    <div class="empty-state empty-state-inline" data-history-empty>{{ icon("package") }}<p>{{ _("exchange.admin.history_empty") }}</p>
+      <a class="btn btn-secondary mt-1" href="/exchange/import">{{ icon("upload", "size-4") }}{{ _("exchange.tab.import") }}</a>
+    </div>
   </div>
   {% endif %}
 </section>

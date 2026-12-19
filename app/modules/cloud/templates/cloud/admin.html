@@ -5,7 +5,7 @@
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set ow = admin_can("admin.options", "write") %}
 
-<section class="card mb-6 p-5" aria-labelledby="c-acc" data-cloud-account="{{ acc.status if acc else 'not_connected' }}">
+<section class="card mb-4" aria-labelledby="c-acc" data-cloud-account="{{ acc.status if acc else 'not_connected' }}">
   <h2 id="c-acc" class="card-title mb-3">{{ icon("cloud", "size-5") }}{{ _("cloud.provider.google_drive") }}</h2>
   {% if not env_ok and not (acc and acc.status == "connected") %}
   <div class="alert alert-info" role="note">{{ icon("info") }}<div class="text-sm"><p class="font-semibold">{{ _("cloud.not_configured.title") }}</p><p>{{ _("cloud.not_configured.text") }}</p></div></div>
@@ -45,16 +45,18 @@
   <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
 </section>
 
-{% if ow %}<form method="post" action="/admin/cloud/settings" class="card mb-6 overflow-hidden" aria-labelledby="c-areas">
+{% if ow %}<form method="post" action="/admin/cloud/settings" class="card mb-4 p-0" aria-labelledby="c-areas">
   {{ csrf() }}
-{% else %}<section class="card mb-6 overflow-hidden" aria-labelledby="c-areas" data-read-only>{% endif %}
-  <h2 id="c-areas" class="card-title px-5 pt-5">{{ icon("folder", "size-5") }}{{ _("cloud.areas.title") }}</h2>
-  <p class="field-hint px-5">{{ _("cloud.areas.hint") }}</p>
+{% else %}<section class="card mb-4 p-0" aria-labelledby="c-areas" data-read-only>{% endif %}
+  <div class="card-header block">
+    <h2 id="c-areas" class="card-title">{{ icon("folder", "size-5") }}{{ _("cloud.areas.title") }}</h2>
+    <p class="field-hint">{{ _("cloud.areas.hint") }}</p>
+  </div>
   <div class="overflow-x-auto">
-  <table class="table mt-3">
+  <table class="table">
     <thead><tr>
-      <th>{{ _("cloud.areas.area") }}</th><th>{{ _("cloud.areas.mode") }}</th><th>{{ _("cloud.areas.encrypt") }}</th>
-      <th class="text-right">{{ _("cloud.areas.uploaded") }}</th><th class="text-right">{{ _("cloud.areas.queued") }}</th><th class="text-right">{{ _("cloud.areas.errors") }}</th><th></th>
+      <th scope="col">{{ _("cloud.areas.area") }}</th><th scope="col">{{ _("cloud.areas.mode") }}</th><th scope="col">{{ _("cloud.areas.encrypt") }}</th>
+      <th scope="col" class="text-right">{{ _("cloud.areas.uploaded") }}</th><th scope="col" class="text-right">{{ _("cloud.areas.queued") }}</th><th scope="col" class="text-right">{{ _("cloud.areas.errors") }}</th><th scope="col"><span class="sr-only">{{ _("common.actions") }}</span></th>
     </tr></thead>
     <tbody>
     {% for a in areas %}
@@ -63,16 +65,16 @@
       <td>
         {% if not ow %}{{ _("cloud.mode." ~ a.mode) }}{% else %}
         <label class="sr-only" for="mode-{{ a.key }}">{{ _("cloud.areas.mode") }}</label>
-        <select class="input py-1" id="mode-{{ a.key }}" name="mode_{{ a.key }}">
+        <select class="input input-sm" id="mode-{{ a.key }}" name="mode_{{ a.key }}">
           {% for m in ("off", "manual", "auto") %}<option value="{{ m }}"{% if a.mode == m %} selected{% endif %}>{{ _("cloud.mode." ~ m) }}</option>{% endfor %}
         </select>
         {% endif %}
       </td>
       <td>
         {% if not ow %}{{ _("common.yes") if a.encrypt else _("common.no") }}{% else %}
-        <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="encrypt_{{ a.key }}" x-model="enc"{% if a.encrypt %} checked{% endif %}>{{ _("cloud.areas.encrypt_on") }}</label>
+        <label class="inline-flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="encrypt_{{ a.key }}" x-model="enc"{% if a.encrypt %} checked{% endif %}>{{ _("cloud.areas.encrypt_on") }}</label>
         {% if a.sensitive %}
-        <label class="mt-1 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300" x-show="!enc" x-cloak><input type="checkbox" name="confirm_plain_{{ a.key }}">{{ _("cloud.areas.confirm_plain") }}</label>
+        <label class="mt-1 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300" x-show="!enc" x-cloak><input class="checkbox" type="checkbox" name="confirm_plain_{{ a.key }}">{{ _("cloud.areas.confirm_plain") }}</label>
         {% endif %}
         {% endif %}
       </td>
@@ -87,7 +89,7 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="text-sm text-muted">{{ _("cloud.areas.empty") }}</td></tr>
+    <tr><td colspan="7"><div class="empty-state empty-state-inline" data-cloud-areas-empty>{{ icon("folder") }}<p>{{ _("cloud.areas.empty") }}</p></div></td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -96,7 +98,7 @@
     {% if not ow %}
     <p class="text-sm" data-cloud-mirror>{{ _("cloud.mirror_deletions") }}: {{ _("common.yes") if row.mirror_deletions else _("common.no") }}</p>
     {% else %}
-    <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="mirror_deletions"{% if row.mirror_deletions %} checked{% endif %}><span>{{ _("cloud.mirror_deletions") }}<span class="field-hint block">{{ _("cloud.mirror_deletions_hint") }}</span></span></label>
+    <label class="flex items-start gap-2 text-sm"><input class="checkbox" type="checkbox" name="mirror_deletions"{% if row.mirror_deletions %} checked{% endif %}><span>{{ _("cloud.mirror_deletions") }}<span class="field-hint block">{{ _("cloud.mirror_deletions_hint") }}</span></span></label>
     {% endif %}
     {% if is_superadmin %}
     <fieldset class="rounded-2xl border border-line-soft p-4" data-cloud-backups>
@@ -116,10 +118,12 @@
 {% if ow %}</form>{% else %}</section>{% endif %}
 
 {% if missing %}
-<section class="card mb-6 overflow-hidden" aria-labelledby="c-missing" data-cloud-missing>
-  <h2 id="c-missing" class="card-title px-5 pt-5">{{ icon("alert", "size-5") }}{{ _("cloud.missing.title") }}</h2>
-  <p class="field-hint px-5">{{ _("cloud.missing.hint") }}</p>
-  <div class="overflow-x-auto"><table class="table mt-3"><tbody>
+<section class="card mb-4 p-0" aria-labelledby="c-missing" data-cloud-missing>
+  <div class="card-header block">
+    <h2 id="c-missing" class="card-title">{{ icon("alert", "size-5") }}{{ _("cloud.missing.title") }}</h2>
+    <p class="field-hint">{{ _("cloud.missing.hint") }}</p>
+  </div>
+  <div class="overflow-x-auto"><table class="table"><tbody>
   {% for o in missing %}
   <tr><td>{{ _("storage.area." ~ o.area) if has_t("storage.area." ~ o.area) else o.area }}</td><td class="font-mono text-xs">{{ o.storage_key.rsplit("/", 1)[-1] }}</td><td class="tabular-nums">{{ fmt_dt(o.uploaded_at) }}</td>
   <td class="text-right">{% if o.restore_requested %}<span class="badge badge-warning">{{ _("cloud.missing.queued") }}</span>{% elif ow %}<form method="post" action="/admin/cloud/objects/{{ o.id }}/restore">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.missing.restore") }}</button></form>{% endif %}{% if o.last_error %}<p class="text-xs text-rose-700 dark:text-rose-300">{{ _("cloud.error_code." ~ o.last_error) if has_t("cloud.error_code." ~ o.last_error) else o.last_error }}</p>{% endif %}</td></tr>
@@ -128,19 +132,21 @@
 </section>
 {% endif %}
 
-<section class="card overflow-hidden" aria-labelledby="c-errors">
-  <div class="flex items-center justify-between px-5 pt-5">
+<section class="card p-0" aria-labelledby="c-errors">
+  <div class="card-header">
     <h2 id="c-errors" class="card-title">{{ icon("history", "size-5") }}{{ _("cloud.errors.title") }}</h2>
     {% if errors_list and ow %}<form method="post" action="/admin/cloud/retry">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.areas.retry_all") }}</button></form>{% endif %}
   </div>
   {% if errors_list %}
-  <div class="overflow-x-auto"><table class="table mt-3"><tbody>
+  <div class="overflow-x-auto"><table class="table"><tbody>
   {% for o in errors_list %}
   <tr><td>{{ _("storage.area." ~ o.area) if has_t("storage.area." ~ o.area) else o.area }}</td><td class="font-mono text-xs">{{ o.storage_key.rsplit("/", 1)[-1] }}</td><td>{{ _("cloud.error_code." ~ o.last_error) if o.last_error and has_t("cloud.error_code." ~ o.last_error) else (o.last_error or "") }}</td><td class="tabular-nums">{{ fmt_dt(o.updated_at) }}</td></tr>
   {% endfor %}
   </tbody></table></div>
   {% else %}
-  <p class="px-5 pt-2 pb-5 text-sm text-muted">{{ _("cloud.errors.none") }}</p>
+  <div class="px-5 pb-5">
+    <div class="empty-state empty-state-inline" data-cloud-errors-empty>{{ icon("check") }}<p>{{ _("cloud.errors.none") }}</p></div>
+  </div>
   {% endif %}
 </section>
 {% endblock %}
