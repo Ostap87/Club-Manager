@@ -260,7 +260,8 @@ def test_reset_rules(app: FastAPI, seed: Seed, db: Session) -> None:
             db.refresh(u)
             u.totp_enabled = True
         db.commit()
-        assert c.post(f"/api/v1/auth/2fa/users/{seed.admin.id}/reset").status_code == 403
+        # The super-administrator is not found by anyone else.
+        assert c.post(f"/api/v1/auth/2fa/users/{seed.admin.id}/reset").status_code == 404
         assert c.post(f"/api/v1/auth/2fa/users/{seed.coach.id}/reset").status_code == 204
         listing = {u["username"]: u for u in c.get("/api/v1/auth/2fa/users").json()}
         assert listing["coach"]["enabled"] is False

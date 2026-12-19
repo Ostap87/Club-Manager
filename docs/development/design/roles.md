@@ -430,7 +430,8 @@ removes the `admin.*` rows and the column.
 1. Done (follow-up branch): restoring a deleted record from a module's own page (a
    `.../restore` route outside `/admin/trash`, web and API) needs `admin.trash` "write"
    like the trash page (`module_restore_right`, checked in `require_module_area`; 403
-   otherwise), and the restore buttons are hidden without it (`may_restore()`). Not a
+   otherwise), and the restore buttons are hidden without it (`may_restore()`; on the
+   trash page too, at "read"). Not a
    record: restoring a cloud file stays under `admin.options`; restoring a user account
    stays under `admin.users`.
 2. Done (follow-up branch): an athlete's change history on the profile and the home
@@ -439,7 +440,7 @@ removes the `admin.*` rows and the column.
    Coaches never saw them, as before.
 3. Done (follow-up branch): other administrators do not see the super-administrator at
    all: not on the users page, its API list, the search or the two-step sign-in list;
-   his page answers 404. He still sees himself.
+   his page answers 404, and so does resetting his two-step sign-in. He still sees himself.
 4. Done (follow-up branch): with "read" the admin pages under the rights (users,
    permissions, interface, modules, options, two-step sign-in, and the module settings
    under `admin.options`: notifications, club mail, cloud, Telegram) render no forms;

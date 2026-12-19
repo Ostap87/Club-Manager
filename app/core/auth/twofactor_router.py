@@ -287,6 +287,15 @@ def _manageable_users(db: Session, settings: Settings, actor: Actor) -> list[tup
     return [(u, svc.can_reset(actor, u)) for u in db.scalars(stmt).unique().all()]
 
 
+def _reset_target(db: Session, actor: Actor, user_id: str) -> User:
+    """The account whose two-step sign-in is reset; the super-administrator's is not
+    found by anyone else, as on the users page."""
+    target = db.get(User, user_id)
+    if target is None or (target.is_superadmin and not actor.is_superadmin):
+        raise HTTPException(status_code=404)
+    return target
+
+
 @web.get("/admin/2fa", dependencies=[AdminArea])
 def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
     return page.render(
@@ -298,9 +307,7 @@ def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminA
 def admin_2fa_reset(
     user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
-    target = db.get(User, user_id)
-    if target is None:
-        raise HTTPException(status_code=404)
+    target = _reset_target(db, actor, user_id)
     try:
         TwoFactorService(db, settings).reset(actor, target)
     except TwoFactorError:
@@ -454,9 +461,7 @@ def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[U
     dependencies=[AdminArea],
 )
 def api_reset(user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
-    target = db.get(User, user_id)
-    if target is None:
-        raise HTTPException(status_code=404)
+    target = _reset_target(db, actor, user_id)
     try:
         TwoFactorService(db, settings).reset(actor, target)
     except TwoFactorError:
