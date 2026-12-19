@@ -54,6 +54,10 @@ class NavItem:
     section: bool = True
     # Roles the entry is for ("athlete" for the personal cabinet); empty: every role.
     roles: tuple[str, ...] = ()
+    # Roles in the club (``ClubRole`` values: "head_coach", "assistant"...) the entry is
+    # for, when the tier says too little: a coach with the administrator's powers has the
+    # tier "admin" and is still a coach. Empty: every role.
+    club_roles: tuple[str, ...] = ()
     # A number shown next to the entry (unread messages...); 0 shows nothing.
     count: Callable[[Session, ClubContext], int] | None = None
     # Where the entry is shown: "sidebar" (the menu) or "user" (the user menu of the top

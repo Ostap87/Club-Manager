@@ -189,6 +189,10 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
                 continue
             if item.roles and (actor.role is None or actor.role.value not in item.roles):
                 continue
+            if item.club_roles and (
+                actor.club_role is None or actor.club_role.value not in item.club_roles
+            ):
+                continue
             if item.ui_key in hidden:
                 continue
             if item.permission and not perms.can(item.permission):
