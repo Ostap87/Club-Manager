@@ -13,9 +13,11 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, insert, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.core.admin.service import AuditFilter, AuditQueryService
+from app.core.audit.visibility import visible_to
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.ids import new_id
@@ -215,3 +217,49 @@ def test_hidden_rows_do_not_break_the_count_or_the_paging(
         .where(AuditLog.entity_type == "user", AuditLog.entity_id == root.id)
     )
     assert full == total + about_root and about_root >= len(hidden)
+
+
+# ---- the condition on PostgreSQL, and odd details on SQLite --------------------------------
+
+
+def test_the_condition_compiles_for_postgresql(db: Session, seed: Seed) -> None:
+    """CI has no PostgreSQL server: the whole condition is compiled for its dialect and
+    the ``jsonb`` form of "only the flag changed" checked, with the SQLite JSON functions
+    nowhere in it."""
+    viewer = _actor(db, seed, seed.coach.id)
+    assert not viewer.is_superadmin
+    sql = str(
+        select(AuditLog.id)
+        .where(visible_to(db, viewer))
+        .compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
+    doc = "CAST(audit_log.changes AS JSONB)"
+    assert f"jsonb_typeof({doc}) = 'object'" in sql
+    assert f"({doc} ? 'is_superadmin')" in sql
+    assert f"({doc} - 'is_superadmin') = CAST('{{}}' AS JSONB)" in sql
+    assert "ELSE false END" in sql  # never NULL, so NOT (...) keeps the other rows
+    assert "json_type" not in sql and "json_remove" not in sql
+    # The super-administrator's account and place in the club are still left out.
+    root = seed.admin.id
+    assert f"coalesce(audit_log.entity_id, '') IN ('{root}')" in sql
+    assert (
+        f"audit_log.entity_type = 'user_club' AND (coalesce(audit_log.entity_id, '') LIKE '{root}:'"
+        in sql
+    )
+
+
+def test_details_that_are_not_an_object_stay_visible(db: Session, seed: Seed) -> None:
+    """Details that are a list, a scalar or an empty object are not "only the flag"."""
+    viewer = _actor(db, seed, seed.coach.id)
+    club = seed.club.id
+    other = seed.coach.id
+    kept = {
+        _plant(db, club, "user", other, [FLAG]),  # type: ignore[arg-type]
+        _plant(db, club, "user", other, FLAG),  # type: ignore[arg-type]
+        _plant(db, club, "user", other, {}),
+        _plant(db, club, "user", other, {"display_name": ["A", "B"]}),
+        _plant(db, club, "athlete", other, {FLAG: [False, True]}),  # not a ``user`` row
+    }
+    dropped = _plant(db, club, "user", other, {FLAG: [False, True]})
+    seen = set(db.scalars(select(AuditLog.id).where(visible_to(db, viewer))))
+    assert kept <= seen and dropped not in seen
