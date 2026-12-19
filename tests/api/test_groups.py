@@ -26,8 +26,13 @@ MONDAY = TODAY - timedelta(days=WEEKDAY - 1)
 LAST_WEEK = (MONDAY - timedelta(days=7)).isoformat()
 
 
+RESPONSIBLE = {"responsible_name": "Черговий Залу", "responsible_phone": "+380501112233"}
+
+
 def _group(client: TestClient, member_club: str, name: str = "Діти 7–10", **over: Any) -> dict:
-    r = client.post("/api/v1/groups", json={"name": name, "member_club_id": member_club, **over})
+    # A group needs a coach or a responsible person (K1): an outside one unless given.
+    body = {"name": name, "member_club_id": member_club, **RESPONSIBLE, **over}
+    r = client.post("/api/v1/groups", json=body)
     assert r.status_code == 201, r.text
     return dict(r.json())
 
@@ -185,7 +190,14 @@ def test_web_forms(admin_client: TestClient, db: Session) -> None:
     home = club(admin_client, "Північ")
     a = athlete(admin_client, "Перший", home)
     token = page_csrf(admin_client, "/schedule/groups/new")
-    form = {"csrf_token": token, "name": "Дорослі", "member_club_id": home, "color": "indigo"}
+    form = {
+        "csrf_token": token,
+        "name": "Дорослі",
+        "member_club_id": home,
+        "color": "indigo",
+        "responsible_kind": "outside",
+        **RESPONSIBLE,
+    }
     r = admin_client.post("/schedule/groups/new", data=form, follow_redirects=False)
     assert r.status_code == 303, r.text
     url = r.headers["location"]
@@ -646,7 +658,9 @@ def test_coach_sees_own_clubs_and_needs_write_to_change(
     _slot(coach_client, g["id"], 1 if WEEKDAY != 1 else 2)
     own = _group(coach_client, mine, "Нова")
     assert own["member_club_id"] == mine
-    r = coach_client.post("/api/v1/groups", json={"name": "Не моя", "member_club_id": foreign})
+    r = coach_client.post(
+        "/api/v1/groups", json={"name": "Не моя", "member_club_id": foreign, **RESPONSIBLE}
+    )
     assert r.status_code == 422 and "member_club_id" in r.json()["errors"]
     # "Only my groups" on the schedule.
     assert sorted(c["group_name"] for c in _week(coach_client)) == ["Мої діти", "Мої діти"]

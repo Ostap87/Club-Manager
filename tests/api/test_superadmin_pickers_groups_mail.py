@@ -27,6 +27,7 @@ from app.modules.mail.models import MailboxShare
 from app.modules.mail.service import MailService
 from tests.api.conftest_b import club
 from tests.api.test_admin_rights import RIGHTS, _club_b, _signed_in, _staff
+from tests.api.test_groups import RESPONSIBLE
 from tests.api.test_mail_sync import PASSWORD as MAIL_PASSWORD
 from tests.api.test_mail_sync import connect
 from tests.conftest import COACH_PASSWORD, Seed, add_user, page_csrf
@@ -68,7 +69,9 @@ def _options(html: str, name: str) -> set[str]:
 
 
 def _group(client: TestClient, member_club: str, name: str, **over: Any) -> dict:
-    r = client.post("/api/v1/groups", json={"name": name, "member_club_id": member_club, **over})
+    # A group needs a coach or a responsible person (K1): an outside one unless given.
+    body = {"name": name, "member_club_id": member_club, **RESPONSIBLE, **over}
+    r = client.post("/api/v1/groups", json=body)
     assert r.status_code == 201, r.text
     return dict(r.json())
 

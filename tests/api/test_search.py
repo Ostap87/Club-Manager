@@ -22,6 +22,7 @@ from app.modules.athletes.queries import phone_digits
 from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_competitions import PAST, SOON, _tournament
+from tests.api.test_groups import RESPONSIBLE
 from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.api.test_profiles import _assign
 from tests.conftest import Seed
@@ -107,7 +108,8 @@ def test_every_scope_needs_its_permission(
     home = club(admin_client, "Свій", [seed.coach.id])
     athlete(admin_client, "Таємний", home)
     _tournament(admin_client, name="Таємний кубок")
-    r = admin_client.post("/api/v1/groups", json={"name": "Таємна група", "member_club_id": home})
+    body = {"name": "Таємна група", "member_club_id": home, **RESPONSIBLE}
+    r = admin_client.post("/api/v1/groups", json=body)
     assert r.status_code == 201, r.text
     _assign(admin_client, seed.coach.id, home)
     _none(admin_client, seed)
@@ -247,7 +249,7 @@ def test_coach_finds_only_own_clubs(
     a1 = athlete(admin_client, "Сидоренко", mine)
     athlete(admin_client, "Сидорчук", other)
     for home, name in ((mine, "Сидорова група"), (other, "Сидорів гурт")):
-        body = {"name": name, "member_club_id": home}
+        body = {"name": name, "member_club_id": home, **RESPONSIBLE}
         assert admin_client.post("/api/v1/groups", json=body).status_code == 201
     for resource in ("athlete.core", "training.group"):
         assert set_level(admin_client, seed, resource, "read") == 204

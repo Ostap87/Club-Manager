@@ -93,7 +93,17 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
             "member_club": club_id,
         }
         ids.append(str(_api(page, "POST", "/api/v1/athletes", body)["id"]))
-    group = _api(page, "POST", "/api/v1/groups", {"name": "Телефонна", "member_club_id": club_id})
+    group = _api(
+        page,
+        "POST",
+        "/api/v1/groups",
+        {
+            "name": "Телефонна",
+            "member_club_id": club_id,
+            "responsible_name": "Черговий Залу",
+            "responsible_phone": "+380501112233",
+        },
+    )
     added = page.request.post(  # answers with a list, not an object
         f"/api/v1/groups/{group['id']}/members",
         data={"athlete_ids": ids},

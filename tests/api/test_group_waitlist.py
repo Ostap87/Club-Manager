@@ -29,10 +29,13 @@ from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, page_csrf, 
 
 TODAY = club_day()
 API = "/api/v1/groups"
+RESPONSIBLE = {"responsible_name": "Черговий Залу", "responsible_phone": "+380501112233"}
 
 
 def _group(client: TestClient, member_club: str, name: str = "Діти 7–10", **over: Any) -> str:
-    r = client.post(API, json={"name": name, "member_club_id": member_club, **over})
+    # A group needs a coach or a responsible person (K1): an outside one unless given.
+    body = {"name": name, "member_club_id": member_club, **RESPONSIBLE, **over}
+    r = client.post(API, json=body)
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
