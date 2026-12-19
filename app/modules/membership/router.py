@@ -95,9 +95,11 @@ _PAY_FIELDS = {"amount": 32, "paid_on": 10, "method": 32, "note": 300}
 _PAY_ERROR = re.compile(r"membership\.error\.[a-z_]+")
 
 
-def _on_membership_pages(url: str) -> bool:
+def _reads_pay_state(url: str, membership_id: str) -> bool:
+    """Only the list and that membership's page read the state; any other page would
+    leave it unread (the error lost, the dialog popping up later)."""
     path = url.split("?", 1)[0].split("#", 1)[0]
-    return path == PAY_COOKIE_PATH or path.startswith(PAY_COOKIE_PATH + "/")
+    return path in (PAY_COOKIE_PATH, f"{PAY_COOKIE_PATH}/{membership_id}")
 
 
 def _refused_payment(
@@ -117,7 +119,7 @@ def _refused_payment(
         "f": first,
     }
     raw = base64.urlsafe_b64encode(json.dumps(state, ensure_ascii=False).encode()).decode()
-    if not _on_membership_pages(back) or len(raw) > PAY_COOKIE_MAX:
+    if not _reads_pay_state(back, membership_id) or len(raw) > PAY_COOKIE_MAX:
         return redirect(back, flash=("error", first))
     response = redirect(back)
     response.set_cookie(

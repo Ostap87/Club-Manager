@@ -391,14 +391,22 @@ def test_a_refused_payment_the_page_cannot_show_comes_as_the_flash(
     assert 'data-level="error"' in html and "data-pay-refused" not in html
 
 
+@pytest.mark.parametrize("where", ["athlete", "plans", "summary", "other"])
 def test_a_refused_payment_outside_the_membership_pages_keeps_the_flash(
-    admin_client: TestClient,
+    admin_client: TestClient, where: str
 ) -> None:
     a = athlete(admin_client, "Payer", club(admin_client, "Club"))
     m = _membership(admin_client, a, _plan(admin_client))
-    r = _refuse(admin_client, m, f"/athletes/{a}")
-    assert r.headers["location"] == f"/athletes/{a}"
+    nxt = {
+        "athlete": f"/athletes/{a}",
+        "plans": "/membership/plans",
+        "summary": "/membership/summary?x=1",
+        "other": "/membership/someone-else",
+    }[where]
+    r = _refuse(admin_client, m, nxt)
+    assert r.headers["location"] == nxt
     cookies = r.headers["set-cookie"]
+    assert "scm_pay=" not in cookies and "scm_flash=" in cookies
     assert "scm_pay=" not in cookies and "scm_flash=" in cookies
 
 
