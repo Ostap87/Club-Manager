@@ -100,8 +100,8 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
         {
             "name": "Телефонна",
             "member_club_id": club_id,
-            "responsible_name": "Черговий Залу",
-            "responsible_phone": "+380501112233",
+            # A group needs a coach (K1): the signed-in administrator leads it.
+            "coach_user_id": page.request.get("/api/v1/auth/me").json()["id"],
         },
     )
     added = page.request.post(  # answers with a list, not an object

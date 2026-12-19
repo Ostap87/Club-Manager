@@ -62,11 +62,8 @@ def test_a_group_without_a_coach_or_a_responsible_person_is_refused(page: Page) 
         page.select_option("#f-member_club_id", index=1)
     page.fill("#f-name", "Група без тренера")
     page.select_option("#f-coach_user_id", "")
-    # Only the part of the chosen kind of responsible person shows.
-    expect(page.locator("#f-responsible_name")).to_be_hidden()
-    form.locator("[data-responsible-kind=outside]").check()
-    expect(page.locator("#f-responsible_name")).to_be_visible()
-    form.locator("[data-responsible-kind=none]").check()
+    # The responsible person is picked from the club's accounts; nobody is chosen here.
+    expect(page.locator("#f-responsible_user_id")).to_have_value("")
     form.locator("[data-save-bar] button[type=submit]").click()
     expect(page).to_have_url(re.compile(r"/schedule/groups/new$"))
     summary = page.locator("[data-error-summary]")

@@ -27,7 +27,6 @@ from app.modules.mail.models import MailboxShare
 from app.modules.mail.service import MailService
 from tests.api.conftest_b import club
 from tests.api.test_admin_rights import RIGHTS, _club_b, _signed_in, _staff
-from tests.api.test_groups import RESPONSIBLE
 from tests.api.test_mail_sync import PASSWORD as MAIL_PASSWORD
 from tests.api.test_mail_sync import connect
 from tests.conftest import COACH_PASSWORD, Seed, add_user, page_csrf
@@ -69,8 +68,7 @@ def _options(html: str, name: str) -> set[str]:
 
 
 def _group(client: TestClient, member_club: str, name: str, **over: Any) -> dict:
-    # A group needs a coach or a responsible person (K1): an outside one unless given.
-    body = {"name": name, "member_club_id": member_club, **RESPONSIBLE, **over}
+    body = {"name": name, "member_club_id": member_club, **over}
     r = client.post("/api/v1/groups", json=body)
     assert r.status_code == 201, r.text
     return dict(r.json())
@@ -167,12 +165,13 @@ def test_a_group_the_superadmin_leads_keeps_him(
     # Another coach the administrator may pick replaces him.
     r = others["deputy"].patch(f"/api/v1/groups/{led['id']}", json={"coach_user_id": seed.coach.id})
     assert r.status_code == 200 and r.json()["coach_user_id"] == seed.coach.id
-    # The super-administrator takes it back and may clear it.
+    # The super-administrator takes it back; clearing it is refused while the group has
+    # no responsible person (K1).
     r = admin_client.patch(f"/api/v1/groups/{led['id']}", json={"coach_user_id": root.id})
     assert r.status_code == 200 and r.json()["coach_user_id"] == root.id
     assert "data-kept-coach" not in admin_client.get(f"/schedule/groups/{led['id']}/edit").text
     r = admin_client.patch(f"/api/v1/groups/{led['id']}", json={"coach_user_id": ""})
-    assert r.status_code == 200 and r.json()["coach_user_id"] is None
+    assert r.status_code == 422 and "coach_user_id" in r.json()["errors"]
 
 
 def test_another_club_keeps_its_own_coaches(db: Session, seed: Seed) -> None:

@@ -53,7 +53,7 @@ from app.modules.teams.router import upcoming_widget as teams_widget
 from app.modules.telegram_hub import service as hub_service
 from app.modules.telegram_hub.service import HubService
 from tests.api.conftest_b import athlete, club
-from tests.api.test_groups import RESPONSIBLE
+from tests.api.test_groups import _me
 from tests.api.test_notifications import _rule, _set_birthday
 from tests.api.test_portal import _account, _invite, _join, _link
 from tests.api.test_telegram_hub import FakeTelegram, poll, tg  # noqa: F401
@@ -159,7 +159,7 @@ def _born(admin: TestClient, last: str, born: date, member_club: str | None = No
 
 
 def _group(admin: TestClient, home: str, name: str, weekday: int, start: str, since: date) -> str:
-    body = {"name": name, "member_club_id": home, **RESPONSIBLE}  # a group needs one (K1)
+    body = {"name": name, "member_club_id": home, "coach_user_id": _me(admin)}  # K1
     r = admin.post("/api/v1/groups", json=body)
     assert r.status_code == 201, r.text
     group_id = str(r.json()["id"])

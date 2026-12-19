@@ -57,8 +57,8 @@ def test_scanner_types_the_code_and_the_device_answers(
         {
             "name": "Вечірня",
             "member_club_id": club_id,
-            "responsible_name": "Черговий Залу",
-            "responsible_phone": "+380501112233",
+            # A group needs a coach (K1): the signed-in administrator leads it.
+            "coach_user_id": page.request.get("/api/v1/auth/me").json()["id"],
         },
     )
     slot = {

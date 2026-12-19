@@ -1,12 +1,13 @@
-"""A group has a coach or, without one, a responsible person (owner's decision of
-19.12.2026): one of the club's staff or someone from outside by name and phone. A coach
-who creates a group leads it. Groups made before the rule got their creator as the coach
-(groups_0004) where possible; the rest are marked and cannot be saved without one."""
+"""A group has a coach or, without one, a responsible person (owner's decisions of
+19.12.2026): an account registered in the club (staff or a personal cabinet) with contact
+details. A coach who creates a group leads it. Groups made before the rule got their
+creator as the coach (groups_0004) where possible; the rest are marked and cannot be
+saved without one. The schedule and the plans name the responsible person of a group
+without a coach."""
 
 from __future__ import annotations
 
 import importlib.util
-import json
 import sqlite3
 from pathlib import Path
 from types import ModuleType
@@ -24,19 +25,21 @@ from app.core import migrate
 from app.core.context import Actor, ClubContext
 from app.core.db import Base
 from app.core.errors import ValidationFailed
-from app.core.models import AuditLog, Role
+from app.core.models import Role, User, UserClub
 from app.core.rbac.service import PermissionService
+from app.modules.athletes.models import Athlete
 from app.modules.groups.models import TrainingGroup
 from app.modules.groups.service import GroupService
-from tests.api.conftest_b import club
+from app.modules.profiles.models import UserProfile
+from tests.api.conftest_b import athlete, club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_admin_rights import _club_b
+from tests.api.test_groups import _slot
 from tests.api.test_superadmin_pickers_groups_mail import _options, _others
 from tests.conftest import Seed, add_user, make_settings, page_csrf
 
 API = "/api/v1/groups"
-NAME, PHONE = "Орендар Тестовий", "+380501112233"
-OUTSIDE = {"responsible_name": NAME, "responsible_phone": PHONE}
+PASSWORD = "Responsible-Pass-2026!"
 
 
 def _post(client: TestClient, home: str, name: str, **body: Any) -> Any:
@@ -53,101 +56,172 @@ def _web(client: TestClient, url: str, **fields: str) -> Any:
     return client.post(url, data=data, follow_redirects=False)
 
 
+def _person(
+    db: Session, seed: Seed, username: str, role: Role = Role.COACH, email: str | None = None
+) -> User:
+    """An account of the test club; ``email`` gives it contact details."""
+    user = add_user(db, seed.club, username, PASSWORD, role)
+    user.email = email
+    db.commit()
+    return user
+
+
+def _disabled(html: str, name: str) -> set[str]:
+    """The values a <select name=...> of the page shows disabled (no contact details)."""
+    select_html = html.split(f'name="{name}"', 1)[1].split("</select>", 1)[0]
+    return {
+        part.split('"', 1)[0]
+        for part in select_html.split('<option value="')[1:]
+        if "data-no-contact" in part.split(">", 1)[0]
+    }
+
+
 # ---- the rule -----------------------------------------------------------------------------
 
 
-def test_a_group_needs_a_coach_or_a_responsible_person(
-    admin_client: TestClient, seed: Seed
+def test_a_group_needs_a_coach_or_a_registered_responsible_person(
+    admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     home = club(admin_client, "Правило", [seed.coach.id])
+    keeper = _person(db, seed, "keeper", email="keeper@example.test")
     # Neither: refused on the coach field (the form's summary links to it).
     assert _errors(_post(admin_client, home, "Нікого")) == {
         "coach_user_id": "groups.error.coach_or_responsible"
     }
-    # Each of the three options is enough.
     led = _post(admin_client, home, "З тренером", coach_user_id=seed.coach.id)
     assert led.status_code == 201 and led.json()["unattended"] is False
-    staff = _post(admin_client, home, "Працівник", responsible_user_id=seed.coach.id).json()
-    assert staff["coach_user_id"] is None and staff["responsible_user_id"] == seed.coach.id
-    outside = _post(
-        admin_client,
-        home,
-        "Оренда",
-        responsible_name="  Орендар   Тестовий ",
-        responsible_phone="050 111 2233",
-    ).json()
-    assert (outside["coach_user_id"], outside["responsible_user_id"]) == (None, None)
-    assert (outside["responsible_name"], outside["responsible_phone"]) == (NAME, PHONE)
-    # An outside person needs both a name and a valid phone, and is not also staff.
-    assert _errors(_post(admin_client, home, "Б", responsible_name=NAME)) == {
-        "responsible_phone": "groups.error.responsible_phone_missing"
-    }
-    assert _errors(_post(admin_client, home, "Б", responsible_phone=PHONE)) == {
-        "responsible_name": "groups.error.responsible_name"
-    }
-    bad = _errors(_post(admin_client, home, "Б", responsible_name=NAME, responsible_phone="12"))
-    assert bad == {"responsible_phone": "groups.error.responsible_phone"}
-    both = _post(admin_client, home, "Б", responsible_user_id=seed.coach.id, **OUTSIDE)
-    assert _errors(both) == {"responsible_user_id": "groups.error.responsible_both"}
-    assert "responsible_user_id" in _errors(
+    rented = _post(admin_client, home, "Оренда", responsible_user_id=keeper.id).json()
+    assert rented["coach_user_id"] is None and rented["responsible_user_id"] == keeper.id
+    # Nobody else than an account of the club: an unknown id is refused.
+    assert _errors(
         _post(admin_client, home, "Б", responsible_user_id="01NOBODY0000000000000000000")
-    )
+    ) == {"responsible_user_id": "groups.error.responsible"}
+    # An outside person by name and phone is no more: the API does not take the fields.
+    stray = {"responsible_name": "Хтось", "responsible_phone": "+380500000000"}
+    assert _post(admin_client, home, "Б", **stray).status_code == 422
+    assert "responsible_name" not in rented and "responsible_phone" not in rented
     # Update: the coach cannot be taken away without naming a responsible person.
     gid = led.json()["id"]
     r = admin_client.patch(f"{API}/{gid}", json={"coach_user_id": ""})
     assert _errors(r) == {"coach_user_id": "groups.error.coach_or_responsible"}
-    r = admin_client.patch(f"{API}/{gid}", json={"coach_user_id": None, **OUTSIDE})
+    r = admin_client.patch(
+        f"{API}/{gid}", json={"coach_user_id": None, "responsible_user_id": keeper.id}
+    )
     assert r.status_code == 200 and r.json()["coach_user_id"] is None
-    r = admin_client.patch(f"{API}/{gid}", json={"responsible_name": ""})
-    assert _errors(r) == {"responsible_name": "groups.error.responsible_name"}
-    r = admin_client.patch(f"{API}/{gid}", json={"responsible_name": "", "responsible_phone": ""})
+    r = admin_client.patch(f"{API}/{gid}", json={"responsible_user_id": ""})
     assert _errors(r) == {"coach_user_id": "groups.error.coach_or_responsible"}
 
 
-def test_the_web_form_takes_the_chosen_kind_of_responsible_person(
-    admin_client: TestClient, seed: Seed
+def test_a_person_without_contact_details_is_refused(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Контакти")
+    silent = _person(db, seed, "silent")
+    form = admin_client.get("/schedule/groups/new").text
+    # Offered disabled, with the reason; the server refuses him all the same.
+    assert silent.id in _disabled(form, "responsible_user_id")
+    assert "(немає e-mail чи телефону)" in form
+    r = _post(admin_client, home, "Тиха", responsible_user_id=silent.id)
+    assert _errors(r) == {"responsible_user_id": "groups.error.responsible_contact"}
+    r = _web(
+        admin_client,
+        "/schedule/groups/new",
+        name="Тиха",
+        member_club_id=home,
+        responsible_user_id=silent.id,
+    )
+    assert r.status_code == 422 and "Спершу вона має додати e-mail або телефон" in r.text
+    # A phone in his profile is enough (while the profiles module is on).
+    profile = UserProfile(club_id=seed.club.id, user_id=silent.id, phone="+380501112233")
+    db.add(profile)
+    db.commit()
+    assert silent.id not in _disabled(
+        admin_client.get("/schedule/groups/new").text, "responsible_user_id"
+    )
+    r = _post(admin_client, home, "Тиха", responsible_user_id=silent.id)
+    assert r.status_code == 201, r.text
+    gid = r.json()["id"]
+    disable_module(admin_client, "profiles")
+    r = _post(admin_client, home, "Ще тиха", responsible_user_id=silent.id)
+    assert _errors(r) == {"responsible_user_id": "groups.error.responsible_contact"}
+    # The group he answers for already keeps him: saving it is not refused.
+    form = admin_client.get(f"/schedule/groups/{gid}/edit").text
+    assert silent.id in _options(form, "responsible_user_id")
+    assert silent.id not in _disabled(form, "responsible_user_id")
+    r = admin_client.patch(f"{API}/{gid}", json={"note": "далі"})
+    assert r.status_code == 200 and r.json()["responsible_user_id"] == silent.id
+
+
+def test_a_personal_cabinet_may_answer_for_a_group(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Кабінети")
+    parent = _person(db, seed, "parent_acc", Role.ATHLETE, email="parent@example.test")
+    r = _post(admin_client, home, "Батьківська", responsible_user_id=parent.id)
+    assert r.status_code == 201 and r.json()["responsible_user_id"] == parent.id
+    # A cabinet is never a coach.
+    assert "coach_user_id" in _errors(_post(admin_client, home, "Б", coach_user_id=parent.id))
+    # An athlete's own cabinet without an e-mail: the athlete's phone is enough.
+    own = _person(db, seed, "athlete_acc", Role.ATHLETE)
+    aid = athlete(admin_client, "Кабінетний", home)
+    record = db.get(Athlete, aid)
+    assert record is not None
+    membership = db.scalars(select(UserClub).where(UserClub.user_id == own.id)).one()
+    membership.athlete_id = aid
+    db.commit()
+    assert _errors(_post(admin_client, home, "Своя", responsible_user_id=own.id)) == {
+        "responsible_user_id": "groups.error.responsible_contact"
+    }
+    record.phone = "+380671112233"
+    db.commit()
+    r = _post(admin_client, home, "Своя", responsible_user_id=own.id)
+    assert r.status_code == 201, r.text
+
+
+def test_schedule_and_plans_name_the_responsible_person(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Сторінки")
+    keeper = _person(db, seed, "hall_keeper", email="hall@example.test")
+    keeper.display_name = "Черговий Залу"
+    db.commit()
+    rented = _post(admin_client, home, "Оренда", responsible_user_id=keeper.id).json()
+    _slot(admin_client, rented["id"])
+    named = "Відповідальна особа: Черговий Залу"
+    for url in (
+        f"/schedule/groups/{rented['id']}",
+        "/schedule/groups",
+        "/schedule",
+        "/schedule/plans",
+    ):
+        assert named in admin_client.get(url).text, url
+    # With a coach, the coach is named on the schedule and the plans instead.
+    r = admin_client.patch(f"{API}/{rented['id']}", json={"coach_user_id": seed.coach.id})
+    assert r.status_code == 200, r.text
+    for url in ("/schedule", "/schedule/plans", "/schedule/groups"):
+        page = admin_client.get(url).text
+        assert named not in page and seed.coach.display_name in page, url
+
+
+def test_the_web_form_names_the_responsible_person(
+    admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     home = club(admin_client, "Форма", [seed.coach.id])
+    keeper = _person(db, seed, "form_keeper", email="form@example.test")
     new = "/schedule/groups/new"
-    r = _web(admin_client, new, name="Порожня", member_club_id=home, responsible_kind="")
+    r = _web(admin_client, new, name="Порожня", member_club_id=home)
     assert r.status_code == 422 and 'href="#f-coach_user_id"' in r.text
-    # "Staff" chosen: the outside fields typed before are not taken.
-    r = _web(
-        admin_client,
-        new,
-        name="Своя",
-        member_club_id=home,
-        responsible_kind="staff",
-        responsible_user_id=seed.coach.id,
-        **OUTSIDE,
-    )
-    assert r.status_code == 303, r.text
-    group = admin_client.get(f"{API}/{r.headers['location'].rsplit('/', 1)[1]}").json()
-    assert group["responsible_user_id"] == seed.coach.id and group["responsible_name"] is None
-    # "Outside" chosen: the staff choice is not taken.
-    r = _web(
-        admin_client,
-        new,
-        name="Чужа",
-        member_club_id=home,
-        responsible_kind="outside",
-        responsible_user_id=seed.coach.id,
-        **OUTSIDE,
-    )
+    r = _web(admin_client, new, name="Своя", member_club_id=home, responsible_user_id=keeper.id)
     assert r.status_code == 303, r.text
     gid = r.headers["location"].rsplit("/", 1)[1]
-    group = admin_client.get(f"{API}/{gid}").json()
-    assert group["responsible_user_id"] is None and group["responsible_phone"] == PHONE
-    # The page names the responsible person; the list too.
-    assert NAME in admin_client.get(f"/schedule/groups/{gid}").text
-    assert NAME in admin_client.get("/schedule/groups").text
-    # "Nobody" chosen on the edit form of a group without a coach: refused.
+    assert admin_client.get(f"{API}/{gid}").json()["responsible_user_id"] == keeper.id
+    # Clearing him on the edit form of a group without a coach: refused.
     r = _web(
         admin_client,
         f"/schedule/groups/{gid}/edit",
-        name="Чужа",
+        name="Своя",
         member_club_id=home,
-        responsible_kind="",
+        responsible_user_id="",
         is_active="1",
     )
     assert r.status_code == 422 and 'href="#f-coach_user_id"' in r.text
@@ -157,6 +231,7 @@ def test_a_coach_who_creates_a_group_leads_it(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
     home = club(admin_client, "Мій", [seed.coach.id])
+    keeper = _person(db, seed, "coach_keeper", email="ck@example.test")
     assert set_level(admin_client, seed, "training.group", "write") == 204
     r = _post(coach_client, home, "Мої діти")
     assert r.status_code == 201 and r.json()["coach_user_id"] == seed.coach.id
@@ -170,7 +245,7 @@ def test_a_coach_who_creates_a_group_leads_it(
     gid = r.headers["location"].rsplit("/", 1)[1]
     assert coach_client.get(f"{API}/{gid}").json()["coach_user_id"] == seed.coach.id
     # A coach who names a responsible person instead makes a group without a coach.
-    r = _post(coach_client, home, "Оренда", **OUTSIDE)
+    r = _post(coach_client, home, "Оренда", responsible_user_id=keeper.id)
     assert r.status_code == 201 and r.json()["coach_user_id"] is None
     # An update is no creation: clearing the coach is refused, not turned into him.
     r = coach_client.patch(f"{API}/{gid}", json={"coach_user_id": ""})
@@ -182,39 +257,21 @@ def test_a_coach_who_creates_a_group_leads_it(
     }
 
 
-def test_the_outside_person_stays_out_of_the_change_log(
-    admin_client: TestClient, db: Session, seed: Seed
-) -> None:
-    home = club(admin_client, "Журнал")
-    gid = _post(admin_client, home, "Оренда", **OUTSIDE).json()["id"]
-    r = admin_client.patch(
-        f"{API}/{gid}",
-        json={"responsible_name": "Інший Орендар", "responsible_phone": "0671112233"},
-    )
-    assert r.status_code == 200, r.text
-    rows = db.scalars(
-        select(AuditLog).where(AuditLog.entity_type == "training_group", AuditLog.entity_id == gid)
-    ).all()
-    assert [row.action for row in rows] == ["create", "update"]
-    stored = json.dumps([row.changes for row in rows], ensure_ascii=False)
-    for value in (NAME, PHONE, "Інший Орендар", "+380671112233", "Орендар"):
-        assert value not in stored
-    for row in rows:
-        assert {"responsible_name", "responsible_phone"} <= set(row.changes["_private"])
-    assert "Орендар" not in admin_client.get("/admin/audit").text
-
-
 def test_a_responsible_person_nobody_else_may_see_is_kept(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     root = seed.admin  # the super-administrator
+    root.email = "root@example.test"
+    db.commit()
     home = club(admin_client, "Прихований")
     hidden = _post(admin_client, home, "Його", responsible_user_id=root.id).json()
+    assert hidden["responsible_user_id"] == root.id
     led = _post(admin_client, home, "Веде він", coach_user_id=root.id).json()
     for who, c in _others(app, admin_client, db, seed).items():
-        form = c.get(f"/schedule/groups/{hidden['id']}/edit").text
-        assert root.id not in _options(form, "responsible_user_id"), who
-        assert root.id not in _options(form, "coach_user_id"), who
+        for url in ("/schedule/groups/new", f"/schedule/groups/{hidden['id']}/edit"):
+            form = c.get(url).text
+            assert root.id not in _options(form, "responsible_user_id"), (who, url)
+            assert root.id not in _options(form, "coach_user_id"), (who, url)
         # A crafted choice of him is refused.
         r = _post(c, home, f"Х {who}", responsible_user_id=root.id)
         assert _errors(r) == {"responsible_user_id": "groups.error.responsible"}, who
@@ -224,7 +281,6 @@ def test_a_responsible_person_nobody_else_may_see_is_kept(
             f"/schedule/groups/{hidden['id']}/edit",
             name="Його",
             member_club_id=home,
-            responsible_kind="staff",
             responsible_user_id="",
             is_active="1",
         )
@@ -238,7 +294,6 @@ def test_a_responsible_person_nobody_else_may_see_is_kept(
             name="Веде він",
             member_club_id=home,
             coach_user_id="",
-            responsible_kind="",
             is_active="1",
         )
         assert r.status_code == 303, (who, r.text)
@@ -265,6 +320,8 @@ def test_a_group_with_neither_is_marked_and_must_get_one(
 def test_another_club_has_its_own_people(db: Session, seed: Seed) -> None:
     other, admin_b = _club_b(db)
     coach_b = add_user(db, other, "coach_b", "Coach-B-Pass-2026!", Role.COACH)
+    seed.coach.email = "coach@example.test"
+    db.commit()
     actor = Actor(admin_b.id, None, other.id, Role.ADMIN)
     svc = GroupService(db, ClubContext(other.id, actor), PermissionService(db, actor))
     mc = svc.clubs()
@@ -275,7 +332,8 @@ def test_another_club_has_its_own_people(db: Session, seed: Seed) -> None:
         assert exc.errors.get("responsible_user_id") == "groups.error.responsible"
     else:  # pragma: no cover - the coach of club A is nobody club B may name
         raise AssertionError("club B named a coach of club A")
-    assert coach_b.id in {u.id for u in svc.coach_choices(None, "responsible_user_id")}
+    assert coach_b.id in {u.id for u in svc.responsible_choices(None)}
+    assert seed.coach.id not in {u.id for u in svc.responsible_choices(None)}
 
 
 # ---- the migration ----------------------------------------------------------------------

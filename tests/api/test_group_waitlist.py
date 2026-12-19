@@ -23,18 +23,17 @@ from app.modules.groups.models import TrainingGroup, TrainingGroupMember, Waitli
 from app.modules.groups.waitlist import GroupPlaceFreed, WaitlistPromoted
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin import set_level
+from tests.api.test_groups import _led, _me
 from tests.api.test_portal import _athlete as cabinet_athlete
 from tests.api.test_portal import _born, _invite, _join
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, page_csrf, web_login
 
 TODAY = club_day()
 API = "/api/v1/groups"
-RESPONSIBLE = {"responsible_name": "Черговий Залу", "responsible_phone": "+380501112233"}
 
 
 def _group(client: TestClient, member_club: str, name: str = "Діти 7–10", **over: Any) -> str:
-    # A group needs a coach or a responsible person (K1): an outside one unless given.
-    body = {"name": name, "member_club_id": member_club, **RESPONSIBLE, **over}
+    body = {"name": name, "member_club_id": member_club, **_led(client, over)}
     r = client.post(API, json=body)
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
@@ -143,7 +142,13 @@ def test_the_limit_is_validated_shown_and_cleared(admin_client: TestClient) -> N
     assert "12 / 15" in page and "data-full" not in page
     # The web form: a wrong number comes back, an empty field takes the limit off.
     token = page_csrf(admin_client, f"/schedule/groups/{gid}/edit")
-    form = {"csrf_token": token, "name": "Діти 7–10", "member_club_id": home, "color": "sky"}
+    form = {
+        "csrf_token": token,
+        "name": "Діти 7–10",
+        "member_club_id": home,
+        "color": "sky",
+        "coach_user_id": _me(admin_client),
+    }
     wrong = admin_client.post(
         f"/schedule/groups/{gid}/edit", data={**form, "capacity": "0", "is_active": "1"}
     )
@@ -1074,6 +1079,7 @@ def test_the_limit_is_not_taken_off_from_the_page_while_people_wait(
             "csrf_token": token,
             "name": "Діти 7–10",
             "member_club_id": home,
+            "coach_user_id": _me(admin_client),
             "capacity": "",
             "is_active": "1",
         },

@@ -11,14 +11,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.models import AuditLog
+from app.core.models import AuditLog, Role
 from app.modules.athletes.models import Discipline
 from app.modules.groups.models import TrainingGroupMember, TrainingSlot
 from app.modules.groups.service import parse_hhmm, slot_summary
 from tests.api.conftest_b import athlete, club, disable_module, discipline
 from tests.api.test_admin import set_level
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed, club_day, page_csrf
+from tests.conftest import Seed, add_user, club_day, page_csrf
 
 TODAY = club_day()
 WEEKDAY = TODAY.isoweekday()
@@ -26,12 +26,21 @@ MONDAY = TODAY - timedelta(days=WEEKDAY - 1)
 LAST_WEEK = (MONDAY - timedelta(days=7)).isoformat()
 
 
-RESPONSIBLE = {"responsible_name": "Черговий Залу", "responsible_phone": "+380501112233"}
+def _me(client: TestClient) -> str:
+    """The id of the account the client is signed in with."""
+    return str(client.get("/api/v1/auth/me").json()["id"])
+
+
+def _led(client: TestClient, over: dict[str, Any]) -> dict[str, Any]:
+    """A group needs a coach or a responsible person (K1): whoever creates it leads it,
+    unless the test names one."""
+    if "coach_user_id" in over or "responsible_user_id" in over:
+        return over
+    return {"coach_user_id": _me(client), **over}
 
 
 def _group(client: TestClient, member_club: str, name: str = "Діти 7–10", **over: Any) -> dict:
-    # A group needs a coach or a responsible person (K1): an outside one unless given.
-    body = {"name": name, "member_club_id": member_club, **RESPONSIBLE, **over}
+    body = {"name": name, "member_club_id": member_club, **_led(client, over)}
     r = client.post("/api/v1/groups", json=body)
     assert r.status_code == 201, r.text
     return dict(r.json())
@@ -166,9 +175,12 @@ def test_edit_switch_off_and_keep_what_is_not_sent(admin_client: TestClient, see
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "Початківці" and r.json()["discipline_id"] == bjj
     assert r.json()["coach_user_id"] == seed.coach.id and r.json()["note"] == "вечір"
-    r = admin_client.patch(url, json={"discipline_id": "", "coach_user_id": None, "note": ""})
+    r = admin_client.patch(url, json={"discipline_id": "", "note": ""})
     assert r.status_code == 200, r.text
-    assert (r.json()["discipline_id"], r.json()["coach_user_id"], r.json()["note"]) == (None,) * 3
+    assert (r.json()["discipline_id"], r.json()["note"]) == (None,) * 2
+    # The coach is not cleared while the group has no responsible person (K1).
+    r = admin_client.patch(url, json={"coach_user_id": None})
+    assert r.status_code == 422 and "coach_user_id" in r.json()["errors"]
 
     # A group with people in it does not move to another club.
     _members(admin_client, g["id"], athlete(admin_client, "Свій", home))
@@ -195,8 +207,7 @@ def test_web_forms(admin_client: TestClient, db: Session) -> None:
         "name": "Дорослі",
         "member_club_id": home,
         "color": "indigo",
-        "responsible_kind": "outside",
-        **RESPONSIBLE,
+        "coach_user_id": _me(admin_client),
     }
     r = admin_client.post("/schedule/groups/new", data=form, follow_redirects=False)
     assert r.status_code == 303, r.text
@@ -239,7 +250,13 @@ def test_web_forms(admin_client: TestClient, db: Session) -> None:
     # Edit: the unticked box switches the group off.
     r = admin_client.post(
         f"{url}/edit",
-        data={"csrf_token": token, "name": "Дорослі", "member_club_id": home, "color": "sky"},
+        data={
+            "csrf_token": token,
+            "name": "Дорослі",
+            "member_club_id": home,
+            "color": "sky",
+            "coach_user_id": _me(admin_client),
+        },
         follow_redirects=False,
     )
     assert r.status_code == 303
@@ -658,14 +675,13 @@ def test_coach_sees_own_clubs_and_needs_write_to_change(
     _slot(coach_client, g["id"], 1 if WEEKDAY != 1 else 2)
     own = _group(coach_client, mine, "Нова")
     assert own["member_club_id"] == mine
-    r = coach_client.post(
-        "/api/v1/groups", json={"name": "Не моя", "member_club_id": foreign, **RESPONSIBLE}
-    )
+    r = coach_client.post("/api/v1/groups", json={"name": "Не моя", "member_club_id": foreign})
     assert r.status_code == 422 and "member_club_id" in r.json()["errors"]
     # "Only my groups" on the schedule.
     assert sorted(c["group_name"] for c in _week(coach_client)) == ["Мої діти", "Мої діти"]
     _slot(coach_client, own["id"])
-    assert len(_week(coach_client)) == 3 and len(_week(coach_client, mine=True)) == 2
+    # The coach who made "Нова" leads it (K1).
+    assert len(_week(coach_client)) == 3 and len(_week(coach_client, mine=True)) == 3
     assert "Лише мої групи" in coach_client.get("/schedule").text
 
     # With attendance the cell opens the group's sheet; the group roster needs group access.
@@ -681,10 +697,14 @@ def test_coach_sees_own_clubs_and_needs_write_to_change(
 
 
 def test_home_fact_and_switching_modules_off(
-    admin_client: TestClient, coach_client: TestClient, seed: Seed
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
     home = club(admin_client, "Північ", [seed.coach.id])
-    g = _group(admin_client, home, "Діти")
+    # Led by nobody the viewers are (K1: a responsible person instead of a coach).
+    keeper = add_user(db, seed.club, "keeper", "Keeper-Pass-2026!", Role.COACH)
+    keeper.email = "keeper@example.test"
+    db.commit()
+    g = _group(admin_client, home, "Діти", responsible_user_id=keeper.id)
     _slot(admin_client, g["id"], WEEKDAY, "17:00", "18:00")
     other = _group(admin_client, home, "Дорослі", coach_user_id=seed.coach.id)
     _slot(admin_client, other["id"], WEEKDAY, "19:00", "20:30")
