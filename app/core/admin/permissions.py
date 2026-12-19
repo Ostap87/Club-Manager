@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Annotated, Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException
 from fastapi.responses import Response
@@ -20,7 +21,7 @@ from app.core.errors import ValidationFailed
 from app.core.models import COACH_CLUB_ROLES, ClubRole, PermissionGrant, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
-from app.core.rbac.admin_rights import ADMIN_PREFIX
+from app.core.rbac.admin_rights import ADMIN_PREFIX, visible_users
 from app.core.rbac.appoint import clamp_appointees
 from app.core.rbac.defaults import (
     Rights,
@@ -41,6 +42,10 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["admin"])
 
 LEVELS = [lvl.value for lvl in Level]
+# ``?coach=role:<role>``: the one-coach list shows a role's defaults instead of a person.
+ROLE_PREFIX = "role:"
+# Where a level select sits (the ids of the two views must differ): the table, the list.
+PLACES = ("t", "l")
 
 
 # ---- service ------------------------------------------------------------------------------
@@ -50,6 +55,17 @@ LEVELS = [lvl.value for lvl in Level]
 class MatrixRow:
     resource: Resource
     module_label_key: str
+
+
+@dataclass
+class Subject:
+    """Whose levels the one-coach list shows: a coach-tier person, or a role's defaults
+    for the club. ``levels``: (level, own or changed by the club) per resource key."""
+
+    key: str
+    user: User | None
+    role: ClubRole
+    levels: dict[str, tuple[Level, bool]]
 
 
 class PermissionMatrixService:
@@ -80,6 +96,7 @@ class PermissionMatrixService:
                     UserClub.club_id == self.club_id,
                     UserClub.role == Role.COACH.value,
                     User.deleted_at.is_(None),
+                    visible_users(self.actor),
                 )
                 .order_by(User.display_name)
             )
@@ -194,20 +211,69 @@ class PermissionMatrixService:
 # ---- web ----------------------------------------------------------------------------------
 
 
+def _groups(rows: list[MatrixRow]) -> list[tuple[str, list[MatrixRow]]]:
+    """The rows by function, in the order of the matrix."""
+    out: list[tuple[str, list[MatrixRow]]] = []
+    for row in rows:
+        if not out or out[-1][0] != row.module_label_key:
+            out.append((row.module_label_key, []))
+        out[-1][1].append(row)
+    return out
+
+
+def _subject(
+    key: str,
+    coaches: list[User],
+    rights: dict[str, Rights],
+    role_levels: dict[ClubRole, dict[str, tuple[Level, bool]]],
+    keys: list[str],
+) -> Subject | None:
+    """``?coach=``: a coach of this club the actor may see, or ``role:<role>``."""
+    if key.startswith(ROLE_PREFIX):
+        role = next((r for r in COACH_CLUB_ROLES if ROLE_PREFIX + r.value == key), None)
+        return None if role is None else Subject(key, None, role, role_levels[role])
+    user = next((c for c in coaches if c.id == key), None)
+    if user is None or user.id not in rights:
+        return None
+    found = rights[user.id]
+    levels = {k: (found.level(k), found.is_own(k)) for k in keys}
+    return Subject(key, user, found.role, levels)
+
+
 @web.get("/permissions")
-def permissions_page(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
+def permissions_page(
+    page: PageDep, db: DbSession, actor: AdminActor, view: str = "", coach: str = ""
+) -> Response:
+    """Two views of the same levels (settings.md 4.4): the table of every coach, and the
+    list of one coach (``?coach=``). Without a parameter both are rendered and the width
+    decides which is seen; ``?view=all`` shows the table from 768 px."""
     svc = PermissionMatrixService(db, actor)
     rows = svc.rows()
     keys = [r.resource.key for r in rows]
     roles = RoleRightsService(db, actor)
     coaches = svc.coaches()
+    rights = svc.rights(coaches)
+    role_levels = {role: roles.role_levels(role, keys) for role in COACH_CLUB_ROLES}
+    if coach:
+        subject = _subject(coach, coaches, rights, role_levels, keys)
+        if subject is None:
+            raise HTTPException(404)
+        mode = "one"
+    else:
+        first = coaches[0].id if coaches else ROLE_PREFIX + COACH_CLUB_ROLES[0].value
+        subject = _subject(first, coaches, rights, role_levels, keys)
+        mode = "all" if view == "all" else "both"
     return page.render(
         "core/admin/permissions.html",
         rows=rows,
+        groups=_groups(rows),
         roles=list(COACH_CLUB_ROLES),
-        role_levels={role: roles.role_levels(role, keys) for role in COACH_CLUB_ROLES},
+        role_levels=role_levels,
         coaches=coaches,
-        rights=svc.rights(coaches),
+        rights=rights,
+        subject=subject,
+        mode=mode,
+        role_prefix=ROLE_PREFIX,
         levels=LEVELS,
         tab="permissions",
     )
@@ -221,15 +287,22 @@ def _cell(
     user_id: str | None = None,
     role: str | None = None,
     marked: bool = False,
+    at: str = "",
+    db: Session | None = None,
 ) -> Response:
     """One cell of the matrix, after a change. ``marked``: the person's own level, or the
-    club's change of the role's default."""
+    club's change of the role's default. ``at``: the view the cell is in (``PLACES``),
+    so that the new select keeps the id, and with it the focus, of the old one."""
     res = resources.get(resource)
+    person = db.get(User, user_id) if db is not None and user_id else None
     return page.render(  # type: ignore[no-any-return]
         "core/admin/_level_select.html",
         user_id=user_id,
         role=role,
         resource=resource,
+        resource_label_key=res.label_key if res else resource,
+        coach_name=person.display_name if person else "",
+        at=at if at in PLACES else PLACES[0],
         level=level,
         marked=marked,
         levels=res.level_values if res else [],
@@ -245,6 +318,7 @@ def permissions_set(
     user_id: Annotated[str, Form()],
     resource: Annotated[str, Form()],
     level: Annotated[str, Form()],
+    at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """A person's own level for one resource."""
     try:
@@ -252,7 +326,7 @@ def permissions_set(
     except ValidationFailed as e:
         db.rollback()
         return _cell_error(page, e)
-    cell = _cell(page, resource, lvl, user_id=user_id, marked=True)
+    cell = _cell(page, resource, lvl, user_id=user_id, marked=True, at=at, db=db)
     return page.toast(cell, "admin.permissions.saved")
 
 
@@ -263,6 +337,7 @@ def permissions_clear(
     actor: AdminActor,
     user_id: Annotated[str, Form()],
     resource: Annotated[str, Form()],
+    at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """Drop a person's own level: the role's default applies again."""
     try:
@@ -270,21 +345,26 @@ def permissions_clear(
     except ValidationFailed as e:
         db.rollback()
         return _cell_error(page, e)
-    cell = _cell(page, resource, lvl, user_id=user_id)
+    cell = _cell(page, resource, lvl, user_id=user_id, at=at, db=db)
     return page.toast(cell, "admin.permissions.cleared")
 
 
 @web.post("/permissions/reset")
 def permissions_reset(
-    db: DbSession, actor: AdminActor, user_id: Annotated[str, Form()] = ""
+    db: DbSession,
+    actor: AdminActor,
+    user_id: Annotated[str, Form()] = "",
+    at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
-    """All of a person's own levels go: the role's defaults apply."""
+    """All of a person's own levels go: the role's defaults apply. From the list of one
+    coach (``at=l``) the page comes back to that coach."""
+    back = f"/admin/permissions?coach={quote(user_id)}" if at == "l" else "/admin/permissions"
     try:
         RoleRightsService(db, actor).reset_person(user_id)
     except ValidationFailed as e:
         db.rollback()
-        return redirect("/admin/permissions", flash=("error", next(iter(e.errors.values()))))
-    return redirect("/admin/permissions", flash=("success", "admin.permissions.reset_done"))
+        return redirect(back, flash=("error", next(iter(e.errors.values()))))
+    return redirect(back, flash=("success", "admin.permissions.reset_done"))
 
 
 @web.post("/permissions/roles")
@@ -295,6 +375,7 @@ def permissions_role_set(
     role: Annotated[str, Form()],
     resource: Annotated[str, Form()],
     level: Annotated[str, Form()],
+    at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """The role's default for one resource, for the whole club."""
     try:
@@ -303,7 +384,7 @@ def permissions_role_set(
         db.rollback()
         return _cell_error(page, e)
     changed = lvl != built_in_level(ClubRole(role), resources.get(resource))
-    cell = _cell(page, resource, lvl, role=role, marked=changed)
+    cell = _cell(page, resource, lvl, role=role, marked=changed, at=at)
     return page.toast(cell, "admin.permissions.saved")
 
 
@@ -314,6 +395,7 @@ def permissions_role_reset(
     actor: AdminActor,
     role: Annotated[str, Form()],
     resource: Annotated[str, Form()],
+    at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """The role's built-in default again."""
     try:
@@ -321,7 +403,7 @@ def permissions_role_reset(
     except ValidationFailed as e:
         db.rollback()
         return _cell_error(page, e)
-    cell = _cell(page, resource, lvl, role=role)
+    cell = _cell(page, resource, lvl, role=role, at=at)
     return page.toast(cell, "admin.permissions.cleared")
 
 
