@@ -20,6 +20,7 @@
   {% endif %}
   <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
 </form>
+{% if not can_write %}<div class="alert alert-info mb-4" role="status" data-read-only>{{ icon("info") }}<p>{{ _("groups.read_only") }}</p></div>{% endif %}
 
 {% if groups %}
 <ul class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-groups>

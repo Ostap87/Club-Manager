@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, input, field_error, field_label, invalid_attrs, error_summary with context %}
 {% macro val(k) %}{{ v.get(k) if v.get(k) is not none else "" }}{% endmacro %}
 {% block title %}{{ group.name if group else _("groups.new") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="{{ '/schedule/groups/' ~ group.id if group else '/schedule/groups' }}">{{ icon("chevron-left", "size-4") }}{{ group.name if group else _("groups.title") }}</a>{% endblock %}
@@ -9,66 +9,72 @@
 {% if not clubs %}
 <div class="card empty-state">{{ icon("alert") }}<p>{{ _("groups.no_clubs") }}</p></div>
 {% else %}
-<form method="post" action="{{ '/schedule/groups/' ~ group.id ~ '/edit' if group else '/schedule/groups/new' }}" class="card grid max-w-3xl gap-4 p-6">
+<form method="post" action="{{ '/schedule/groups/' ~ group.id ~ '/edit' if group else '/schedule/groups/new' }}" novalidate class="card max-w-3xl p-0" data-group-form>
   {{ csrf() }}
-  <div>
-    <label class="label" for="f-name">{{ _("groups.field.name") }}</label>
-    <input class="input{% if errors.name %} input-invalid{% endif %}" id="f-name" name="name" value="{{ val('name') }}" maxlength="120" required placeholder="{{ _('groups.field.name_hint') }}">
-    {{ field_error(errors, "name") }}
-  </div>
-  <div class="grid gap-4 sm:grid-cols-2">
-    <div>
-      <label class="label" for="f-club">{{ _("groups.field.member_club_id") }}</label>
-      <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="f-club" name="member_club_id" required>
-        {% if clubs|length > 1 %}<option value="">{{ _("groups.field.choose") }}</option>{% endif %}
-        {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "member_club_id") }}
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "name": _("groups.field.name"),
+      "member_club_id": _("groups.field.member_club_id"),
+      "discipline_id": _("groups.field.discipline_id"),
+      "coach_user_id": _("groups.field.coach_user_id"),
+      "color": _("groups.field.color"),
+      "capacity": _("groups.field.capacity"),
+      "note": _("groups.field.note"),
+    }) }}
+    {{ input("name", _("groups.field.name"), val("name"), errors=errors, required=True, maxlength=120, attrs={"placeholder": _("groups.field.name_hint")}) }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        {{ field_label("f-member_club_id", _("groups.field.member_club_id"), required=True) }}
+        <select class="input{% if errors.member_club_id %} input-invalid{% endif %}" id="f-member_club_id" name="member_club_id" required{{ invalid_attrs(errors, "member_club_id") }}>
+          {% if clubs|length > 1 %}<option value="">{{ _("groups.field.choose") }}</option>{% endif %}
+          {% for c in clubs %}<option value="{{ c.id }}"{% if v.get("member_club_id") == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "member_club_id") }}
+      </div>
+      <div>
+        {{ field_label("f-discipline_id", _("groups.field.discipline_id")) }}
+        <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-discipline_id" name="discipline_id"{{ invalid_attrs(errors, "discipline_id", "discipline_id-hint") }}>
+          <option value="">{{ _("groups.field.any_discipline") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        <p class="field-hint" id="discipline_id-hint">{{ _("groups.field.discipline_hint") }}</p>
+        {{ field_error(errors, "discipline_id") }}
+      </div>
+      <div>
+        {{ field_label("f-coach_user_id", _("groups.field.coach_user_id")) }}
+        <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach_user_id" name="coach_user_id"{{ invalid_attrs(errors, "coach_user_id") }}>
+          {# A coach the viewer may not pick (the super-administrator) is named, not offered:
+             the empty choice keeps him (GroupService.hidden_coach). #}
+          <option value=""{% if hidden_coach %} data-kept-coach{% endif %}>{{ hidden_coach.display_name if hidden_coach else _("groups.no_coach") }}</option>
+          {% for u in coaches %}<option value="{{ u.id }}"{% if v.get("coach_user_id") == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "coach_user_id") }}
+      </div>
+      <div>
+        {{ field_label("f-color", _("groups.field.color")) }}
+        <select class="input{% if errors.color %} input-invalid{% endif %}" id="f-color" name="color"{{ invalid_attrs(errors, "color") }}>
+          {% for c in colors %}<option value="{{ c }}"{% if v.get("color") == c %} selected{% endif %}>{{ _("color." ~ c) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "color") }}
+      </div>
+    </div>
+    <div class="max-w-xs">
+      {{ input("capacity", _("groups.field.capacity"), val("capacity"), type="number", errors=errors, hint=_("groups.field.capacity_hint"), attrs={"min": 1, "max": 1000, "step": 1, "inputmode": "numeric"}, classes="tabular-nums") }}
     </div>
     <div>
-      <label class="label" for="f-disc">{{ _("groups.field.discipline_id") }}</label>
-      <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-disc" name="discipline_id">
-        <option value="">{{ _("groups.field.any_discipline") }}</option>
-        {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
-      </select>
-      <p class="field-hint">{{ _("groups.field.discipline_hint") }}</p>
-      {{ field_error(errors, "discipline_id") }}
+      {{ field_label("f-note", _("groups.field.note")) }}
+      <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="2000"{{ invalid_attrs(errors, "note") }}>{{ val('note') }}</textarea>
+      {{ field_error(errors, "note") }}
     </div>
-    <div>
-      <label class="label" for="f-coach">{{ _("groups.field.coach_user_id") }}</label>
-      <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach" name="coach_user_id">
-        <option value="">{{ _("groups.no_coach") }}</option>
-        {% for u in coaches %}<option value="{{ u.id }}"{% if v.get("coach_user_id") == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "coach_user_id") }}
-    </div>
-    <div>
-      <label class="label" for="f-color">{{ _("groups.field.color") }}</label>
-      <select class="input" id="f-color" name="color">
-        {% for c in colors %}<option value="{{ c }}"{% if v.get("color") == c %} selected{% endif %}>{{ _("color." ~ c) }}</option>{% endfor %}
-      </select>
-      {{ field_error(errors, "color") }}
-    </div>
+    {% if group %}
+    <label class="flex items-start gap-3 text-sm">
+      <input class="checkbox mt-0.5" type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
+      <span><span class="font-medium">{{ _("groups.field.is_active") }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("groups.field.is_active_hint") }}</span></span>
+    </label>
+    {% endif %}
   </div>
-  <div class="max-w-xs">
-    <label class="label" for="f-capacity">{{ _("groups.field.capacity") }}</label>
-    <input class="input tabular-nums{% if errors.capacity %} input-invalid{% endif %}" id="f-capacity" type="number" name="capacity" min="1" max="1000" step="1" inputmode="numeric" value="{{ val('capacity') }}">
-    <p class="field-hint">{{ _("groups.field.capacity_hint") }}</p>
-    {{ field_error(errors, "capacity") }}
-  </div>
-  <div>
-    <label class="label" for="f-note">{{ _("groups.field.note") }}</label>
-    <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="2000">{{ val('note') }}</textarea>
-    {{ field_error(errors, "note") }}
-  </div>
-  {% if group %}
-  <label class="flex items-start gap-3 text-sm">
-    <input class="checkbox mt-0.5" type="checkbox" name="is_active" value="1"{% if v.get("is_active") %} checked{% endif %}>
-    <span><span class="font-medium">{{ _("groups.field.is_active") }}</span><span class="block text-ink-500 dark:text-ink-400">{{ _("groups.field.is_active_hint") }}</span></span>
-  </label>
-  {% endif %}
-  <div class="flex gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
     <a class="btn btn-ghost" href="{{ '/schedule/groups/' ~ group.id if group else '/schedule/groups' }}">{{ _("common.cancel") }}</a>
   </div>
 </form>
