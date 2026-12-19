@@ -120,7 +120,7 @@ def test_a_preset_athlete_is_the_target_of_its_error(client: TestClient) -> None
         assert [tag for tag, a in page.tags if a.get("id") == target] == ["p"]
 
 
-def _athlete_form(errors: dict[str, str]) -> _Elements:
+def _athlete_form(errors: dict[str, str], club_required: bool = False) -> _Elements:
     groups = dict.fromkeys(
         (
             "athlete.core",
@@ -143,7 +143,7 @@ def _athlete_form(errors: dict[str, str]) -> _Elements:
         adult_cutoff="2008-12-11",
         photo_url=None,
         clubs=[SimpleNamespace(id="C1", label="????")],
-        club_required=False,
+        club_required=club_required,
         sexes=["male", "female"],
         statuses=["active"],
         disciplines=[SimpleNamespace(id="D1", name="????????", color="sky")],
@@ -173,3 +173,17 @@ def test_the_emergency_contacts_are_starred_only_for_a_minor(client: TestClient)
         label = re.search(rf'<label class="label" for="f-{name}">(.*?)</label>', html, re.S)
         star = r'<span x-show="minor" x-cloak> <span[^>]*data-required-mark>'
         assert label and re.search(star, label[1]), name
+
+
+def test_every_required_athlete_field_has_its_star(client: TestClient) -> None:
+    page = _athlete_form({}, club_required=True)
+    html: str = page.html  # type: ignore[attr-defined]
+    required = [
+        a["id"]
+        for tag, a in page.tags
+        if tag in {"input", "select", "textarea"} and "required" in a and a.get("type") != "hidden"
+    ]
+    assert "f-member_club" in required
+    for fid in required:
+        label = re.search(rf'<label[^>]*for="{fid}"[^>]*>(.*?)</label>', html, re.S)
+        assert label and "data-required-mark" in label[1], fid

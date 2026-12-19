@@ -147,7 +147,7 @@
         {{ field("joined_date", _("athletes.field.joined_date"), type="date", attrs='max="' ~ today ~ '"') }}
         {% if clubs or v.get("member_club") %}
         <div>
-          <label class="label" for="f-member_club">{{ _("athletes.field.member_club") }}</label>
+          {{ field_label("f-member_club", _("athletes.field.member_club"), required=club_required) }}
           {% set only = clubs[0].id if club_required and clubs|length == 1 else none %}
           <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}{{ invalid_attrs(errors, "member_club") }}>
             <option value="">{{ _("athletes.clubs.choose") if club_required else _("athletes.clubs.none") }}</option>
