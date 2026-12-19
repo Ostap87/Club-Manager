@@ -148,6 +148,7 @@
   "attendance.devices.name_hint": "Наприклад: «Рецепція Оболонь».",
   "attendance.devices.create": "Створити пристрій",
   "attendance.devices.empty": "Пристроїв ще немає. Створіть перший, щоб спортсмени відмічалися QR-кодом.",
+  "attendance.devices.empty_read": "Пристроїв ще немає.",
   "attendance.devices.state.on": "Увімкнено",
   "attendance.devices.state.off": "Вимкнено",
   "attendance.devices.last_used": "Останнє сканування",

@@ -76,6 +76,17 @@ def test_read_shows_the_devices_without_any_form(
     assert db.scalars(select(AttendanceDevice)).all() == [row]
 
 
+def test_read_is_not_asked_to_create_the_first_device(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy = _deputy(app, admin_client, db, "read")
+    page = deputy.get(DEVICES)
+    assert page.status_code == 200, page.text
+    assert "Пристроїв ще немає." in page.text
+    assert "Створіть перший" not in page.text
+    assert "Створіть перший" in admin_client.get(DEVICES).text
+
+
 def test_write_and_the_superadmin_see_the_page_as_before(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

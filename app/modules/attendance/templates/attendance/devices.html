@@ -60,7 +60,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <div class="card empty-state">{{ icon("id-badge") }}<p>{{ _("attendance.devices.empty") }}</p></div>
+    <div class="card empty-state">{{ icon("id-badge") }}<p>{{ _("attendance.devices.empty" if may_change else "attendance.devices.empty_read") }}</p></div>
     {% endif %}
   </section>
 
