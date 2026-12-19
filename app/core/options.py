@@ -124,6 +124,7 @@ class ClubOption:
     affects: tuple[str, ...] = ()
     # ``choice``: the long list behind "Other..." (all the time zones), shown on demand.
     more_choices: Callable[[], Sequence[OptionChoice]] | None = None
+
     def __post_init__(self) -> None:
         if len(self.key) > 64 or not _KEY_RE.match(self.key):
             raise ValueError(f"Invalid club option key {self.key!r}")

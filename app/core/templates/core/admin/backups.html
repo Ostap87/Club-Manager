@@ -1,10 +1,7 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% block title %}{{ _("backup.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 {% set st = health.status or {} %}
 {% set badge = {"ok": "badge-success", "warn": "badge-warning", "error": "badge-danger", "never": "badge-danger"}[health.level] %}
 

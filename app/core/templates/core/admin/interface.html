@@ -1,13 +1,8 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% block title %}{{ _("admin.interface.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 {% with right="admin.interface" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set writable = admin_can("admin.interface", "write") %}
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.interface.hint") }}</p>
-
 <form method="get" action="/admin/interface" class="mb-4 flex flex-wrap items-end gap-3" data-ui-target>
   <div>
     <label for="f-user" class="label">{{ _("admin.interface.for") }}</label>

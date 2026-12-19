@@ -1,10 +1,7 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
-{% block title %}{{ _("notifications.admin.tab") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set opts_write = admin_can("admin.options", "write") %}
 

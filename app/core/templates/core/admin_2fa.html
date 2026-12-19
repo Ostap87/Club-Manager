@@ -1,12 +1,8 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
-{% block title %}{{ _("auth.2fa.admin_title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 {% with right="admin.users" %}{% include "core/admin/_read_only.html" %}{% endwith %}
-<p class="mb-4 text-sm text-muted">{{ _("auth.2fa.admin_hint") }}</p>
 <div class="card overflow-x-auto">
   {% if users %}
   <table class="table w-full">

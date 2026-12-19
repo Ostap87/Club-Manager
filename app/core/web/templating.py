@@ -84,6 +84,9 @@ def build_environment() -> Environment:
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
     env.filters["num"] = fmt_number
     env.globals["static"] = static_url
+    # The phrase after "Affects:" of a settings page (``core/admin/_parts.html``).
+    env.globals["affects_key"] = settings_nav.affects_key
+    env.globals["settings_current"] = settings_nav.current
     return env
 
 

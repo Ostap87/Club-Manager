@@ -1,13 +1,7 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
-{% block title %}{{ _("sport.weights.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("sport.weights.hint") }}</p>
-
+{% block settings_content %}
 {% if report %}
 <div class="card mb-4 p-4" role="status">
   <p class="flex items-center gap-2 text-sm font-medium">{{ icon("check", "size-4 text-emerald-600") }}{{ _("sport.weights.imported", created=report.created, updated=report.updated) }}</p>

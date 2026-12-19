@@ -1,7 +1,5 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% block title %}{{ _("admin.audit.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
 {% macro show(v, entity_type=none, field=none) -%}
 {%- set when = view.when(v, entity_type, field) -%}
 {%- if v is none -%}<span class="text-ink-400">—</span>
@@ -11,8 +9,7 @@
 {%- elif v is mapping or (v is iterable and v is not string) -%}<code class="text-xs">{{ v|tojson }}</code>
 {%- else -%}{{ v }}{%- endif -%}
 {%- endmacro %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 
 <form method="get" action="/admin/audit" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
   <div class="lg:col-span-1">

@@ -1,4 +1,4 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "athletes/_belt.html" import belt %}
@@ -35,12 +35,7 @@
   <input class="input tabular-nums" id="{{ prefix }}-order" name="sort_order" type="number" min="0" max="9999" value="{{ (r.sort_order if r else v.get('sort_order')) or 100 }}" title="{{ _('athletes.disciplines.order') }}">
 </div>
 {%- endmacro %}
-{% block title %}{{ _("sport.ranks.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("sport.ranks.hint") }}</p>
+{% block settings_content %}
 <datalist id="scales">{% for s in scales %}<option value="{{ s }}">{% endfor %}</datalist>
 
 <div class="grid gap-6">

@@ -635,7 +635,7 @@ def test_the_page_lists_and_saves_through_the_form(
 ) -> None:
     club = seed.club.id
     html = admin_client.get(PAGE).text
-    assert "Загальні налаштування" in html and "які діють на весь клуб" in html
+    assert "Загальні налаштування" in html and "спільні для всього клубу" in html
     assert _headings(html) == [
         "Вигляд",
         "Загальні",

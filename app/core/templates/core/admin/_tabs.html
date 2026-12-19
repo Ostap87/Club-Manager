@@ -3,12 +3,8 @@
    current tab is the one the page names (``tab``); a page that names none is found by
    its address. #}
 {% set groups = admin_tab_groups or [] %}
-{% set ns = namespace(group=none, key=none) %}
-{% for g in groups %}{% for t in g.tabs %}{% if t.key == tab %}{% set ns.group = g %}{% set ns.key = t.key %}{% endif %}{% endfor %}{% endfor %}
-{% if ns.key is none %}
-{% for g in groups %}{% for t in g.tabs %}{% if path == t.href or path.startswith(t.href ~ "/") %}{% set ns.group = g %}{% set ns.key = t.key %}{% endif %}{% endfor %}{% endfor %}
-{% endif %}
-{% if ns.group is none and groups %}{% set ns.group = groups[0] %}{% endif %}
+{% set current = settings_current(groups, tab if tab is defined else none, path) %}
+{% set ns = namespace(group=current[0], key=current[1].key if current[1] else none) %}
 <nav class="tabs mb-3" aria-label="{{ _('nav.admin') }}" data-admin-groups>
   {% for g in groups %}
   <a href="{{ g.href }}" class="tab{% if g.key == ns.group.key %} tab-active{% endif %}" data-admin-group="{{ g.key }}">{{ icon(g.icon, "size-4") }}{{ _(g.label_key) }}</a>

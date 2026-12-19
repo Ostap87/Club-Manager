@@ -229,6 +229,7 @@ def check(tabs: Sequence[AdminTab] | None = None) -> None:
         if not set(spec.audiences) <= set(MODULE_AUDIENCES):
             raise RuntimeError(f"Module {spec.name}: audiences {spec.audiences} not allowed")
 
+
 @dataclass(frozen=True)
 class AdminTabGroup:
     key: str
@@ -250,6 +251,25 @@ def group(tabs: Sequence[AdminTab]) -> list[AdminTabGroup]:
         if members:
             out.append(AdminTabGroup(key, label_key, icon, members))
     return out
+
+
+def current(
+    groups: Sequence[AdminTabGroup], key: str | None, path: str
+) -> tuple[AdminTabGroup | None, AdminTab | None]:
+    """The section and the page being shown: the page the template names (``key``), else
+    the one whose address the path is or lies under; the first section if none matches."""
+    for g in groups:
+        for t in g.tabs:
+            if key is not None and t.key == key:
+                return g, t
+    found: tuple[AdminTabGroup | None, AdminTab | None] = (None, None)
+    for g in groups:
+        for t in g.tabs:
+            if path == t.href or path.startswith(t.href + "/"):
+                found = (g, t)
+    if found[0] is None and groups:
+        return groups[0], None
+    return found
 
 
 def build(db: Session, actor: Actor) -> list[AdminTab]:
