@@ -80,7 +80,7 @@
 {% block subheading %}<span class="inline-flex flex-wrap items-center gap-2">{{ status_badge(team.status) }}{{ [period(team), team.destination, team.member_club.name if team.member_club else none]|select|join(" · ") }}{% if team.deleted_at %}<span class="badge badge-danger">{{ _("teams.deleted") }}</span>{% endif %}</span>{% endblock %}
 {% block actions %}
 {% if team.deleted_at %}
-  {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/restore">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("restore", "size-4") }}{{ _("teams.restore") }}</button></form>{% endif %}
+  {% if is_admin and may_restore() %}<form method="post" action="/teams/{{ team.id }}/restore">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("restore", "size-4") }}{{ _("teams.restore") }}</button></form>{% endif %}
 {% else %}
   {% if can_edit %}<a class="btn btn-secondary" href="/teams/{{ team.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("teams.edit") }}</a>{% endif %}
   <a class="btn btn-secondary" href="/teams/{{ team.id }}/print" data-print-link>{{ icon("printer", "size-4") }}{{ _("teams.docs.print") }}</a>

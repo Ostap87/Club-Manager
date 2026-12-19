@@ -46,7 +46,7 @@
           </td>
           <td class="whitespace-nowrap text-right">
             {% if deleted %}
-            <button class="btn btn-ghost btn-sm" type="submit" form="restore-{{ a.id }}">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+            {% if may_restore() %}<button class="btn btn-ghost btn-sm" type="submit" form="restore-{{ a.id }}">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>{% endif %}
             {% else %}
             <a class="btn-icon" href="/admin/coaches/{{ a.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
             {% if a.until is none or a.until > today %}

@@ -116,7 +116,7 @@
         {{ csrf() }}
         <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
       </form>
-      {% else %}
+      {% elif may_restore() %}
       <form method="post" action="/membership/{{ m.id }}/restore">
         {{ csrf() }}
         <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>

@@ -233,3 +233,17 @@ def module_area_right(method: str, path: str) -> tuple[str, Level] | None:
         if _under(path, prefix) and not (writes_only and reading):
             return key, Level.READ if reading else Level.WRITE
     return None
+
+
+# Bringing back a file kept in the cloud (``admin.options`` above), not a deleted record.
+_NOT_RECORD_RESTORE: tuple[str, ...] = ("/admin/cloud", "/api/v1/cloud")
+
+
+def module_restore_right(method: str, path: str) -> tuple[str, Level] | None:
+    """A deleted record restored from a module's own page (``.../restore``) needs what
+    the trash needs to restore it: ``admin.trash`` "write" (owner's decision Q8, §10.7)."""
+    if method.upper() in _READING or not path.endswith("/restore"):
+        return None
+    if any(_under(path, prefix) for prefix in _NOT_RECORD_RESTORE):
+        return None
+    return "admin.trash", Level.WRITE

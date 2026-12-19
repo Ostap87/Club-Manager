@@ -48,6 +48,7 @@ from app.core.modules.registry import (
 )
 from app.core.numbers import fmt_number
 from app.core.rbac.admin_rights import admin_levels, may_open
+from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
@@ -439,6 +440,26 @@ class Page:
         self.settings = settings
         self.auth = auth
         self.t = get_translator(settings.default_locale)
+        self._admin_levels: dict[str, Level] | None = None
+
+    def admin_can(self, key: str, level: str = "read") -> bool:
+        """Whether the signed-in administrator holds the admin right ``key`` at ``level``
+        (``app.core.rbac.admin_rights``); False for anybody else. Templates call it as
+        ``admin_can("admin.trash", "write")``."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        if self.auth is None or actor is None or not (actor.is_admin or actor.is_superadmin):
+            return False
+        if self._admin_levels is None:
+            self._admin_levels = admin_levels(self.db, actor)
+        return self._admin_levels[key].rank >= Level(level).rank
+
+    def may_restore(self) -> bool:
+        """A deleted record's "restore" button on a module's page: an administrator needs
+        ``admin.trash`` "write" for it, like the trash; others are left to the page."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        if actor is None or not actor.is_admin:
+            return True
+        return self.admin_can("admin.trash", "write")
 
     @property
     def is_htmx(self) -> bool:
@@ -549,6 +570,9 @@ class Page:
             "fmt_date": self.fmt_date,
             "role_label": self.role_label,
             "option": self.option,
+            # The administrator's rights: ``admin_can("admin.users", "write")``.
+            "admin_can": self.admin_can,
+            "may_restore": self.may_restore,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
             "ui_hidden": frozenset(),
