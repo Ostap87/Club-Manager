@@ -852,7 +852,14 @@ support it ask before the page is left with unsaved marks (iOS Safari often does
 wide screen, with the keyboard as before.
 
 "Групи" (`/schedule/groups`) is where a group is made: a name, the member club, an optional
-discipline, the coach who leads it and a colour. On the group's page athletes of that
+discipline, the coach who leads it and a colour. A group always has a coach (a coach who
+creates a group leads it) or, when it trains on its own (it rents the hall), a
+responsible person ("Відповідальна особа"): one of the club's staff, picked like the
+coach, or someone from outside by name and phone (both kept out of the change log, like
+other personal data). Groups made before this rule got their creator as the coach when
+the creator is still the club's coach or administrator (migration `groups_0004`); the
+rest are marked "Немає тренера і відповідальної особи" and cannot be saved until one is
+set. On the group's page athletes of that
 club are added (with a search over the list) or taken out, and weekly hours are added
 (day, start, end, place, and "Діє з": the first day on the schedule, today unless an
 earlier date is given to mark trainings that already took place). Nothing is deleted:
