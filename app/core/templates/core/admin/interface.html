@@ -1,11 +1,15 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_hint.html" import hint with context %}
 {% block settings_content %}
 {% with right="admin.interface" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set writable = admin_can("admin.interface", "write") %}
 <form method="get" action="/admin/interface" class="mb-4 flex flex-wrap items-end gap-3" data-ui-target>
   <div>
-    <label for="f-user" class="label">{{ _("admin.interface.for") }}</label>
+    <div class="flex items-center gap-1">
+      <label for="f-user" class="label">{{ _("admin.interface.for") }}</label>
+      {{ hint("admin.interface.hints.hidden", about=_("admin.interface.for")) }}
+    </div>
     <select id="f-user" name="user" class="input" hx-get="/admin/interface" hx-trigger="change" hx-target="body" hx-push-url="true">
       <option value="*"{% if target == "*" %} selected{% endif %}>{{ _("admin.interface.everyone") }}</option>
       {% for c in coaches %}

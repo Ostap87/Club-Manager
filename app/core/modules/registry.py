@@ -262,6 +262,9 @@ class AdminTab:
     affects: tuple[str, ...] = ()
     # An optional sentence after the audience.
     affects_note_key: str | None = None
+    # The sentence the super-administrator reads instead of ``affects_note_key`` (it may
+    # speak about the super-administrator, whom nobody else is shown).
+    head_affects_note_key: str | None = None
     # Listed for the super-administrator only (the route keeps its own check).
     head_only: bool = False
     # The heading when it must differ from the tab's label.

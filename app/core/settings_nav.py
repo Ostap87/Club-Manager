@@ -95,6 +95,7 @@ CORE_ADMIN_TABS: list[AdminTab] = [
         lead_key="admin.2fa.lead",
         affects=("all",),
         affects_note_key="admin.2fa.affects_note",
+        head_affects_note_key="admin.2fa.head_affects_note",
     ),
     AdminTab(
         "permissions",

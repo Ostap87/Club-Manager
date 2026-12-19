@@ -1,12 +1,13 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_hint.html" import hint with context %}
 {% block settings_content %}
 {% with right="admin.users" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 <div class="card overflow-x-auto">
   {% if users %}
   <table class="table w-full">
-    <thead><tr><th>{{ _("auth.2fa.col_user") }}</th><th>{{ _("auth.login.username") }}</th><th>{{ _("auth.2fa.col_status") }}</th><th></th></tr></thead>
+    <thead><tr><th>{{ _("auth.2fa.col_user") }}</th><th>{{ _("auth.login.username") }}</th><th><span class="inline-flex items-center gap-1">{{ _("auth.2fa.col_status") }}{{ hint("admin.2fa.hints.reset", about=_("auth.2fa.col_status")) }}</span></th><th></th></tr></thead>
     <tbody>
     {% for u, can_reset in users %}
       <tr>

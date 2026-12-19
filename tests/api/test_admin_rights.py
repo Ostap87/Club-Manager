@@ -200,6 +200,32 @@ def test_admin_defaults_are_narrow(
     assert 'href="/admin/admin-rights"' in admin_client.get("/admin/users").text
 
 
+def test_the_owner_is_never_named_in_the_settings_head_of_an_admin(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.core.settings_nav import all_tabs
+
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    two_fa = deputy.get("/admin/2fa")
+    assert two_fa.status_code == 200
+    assert "власник програми" not in two_fa.text
+    assert "лише тим, хто не є адміністратором" in two_fa.text
+    opened = 0
+    for tab in all_tabs():
+        r = deputy.get(tab.href)
+        if r.status_code != 200 or "data-settings-head" not in r.text:
+            continue
+        opened += 1
+        head = r.text.split("data-settings-head", 1)[1].split('id="settings-content"', 1)[0]
+        assert "власник програми" not in head, tab.href
+        assert "головн" not in head.lower(), tab.href
+    assert opened >= 3
+    # The super-administrator alone reads who may reset an administrator's two-step sign-in.
+    assert "можете лише ви" in admin_client.get("/admin/2fa").text
+    assert "можете лише ви" not in two_fa.text
+
+
 def test_superadmin_widens_and_narrows_an_admin(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

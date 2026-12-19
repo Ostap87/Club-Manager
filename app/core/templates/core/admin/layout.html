@@ -25,7 +25,8 @@
   </div>
   {% if s_tab and not subpage %}
   <p class="mt-2 max-w-3xl text-sm text-ink-600 dark:text-ink-400" data-settings-lead>{{ _(s_tab.lead_key) }}</p>
-  {{ affects(s_tab.affects, s_tab.affects_note_key) }}
+  {% set note = s_tab.head_affects_note_key if (s_tab.head_affects_note_key and actor and actor.is_superadmin) else s_tab.affects_note_key %}
+  {{ affects(s_tab.affects, note) }}
   {% endif %}
 </div>
 {% endblock %}
