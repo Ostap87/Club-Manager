@@ -1,7 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error, input with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, input, error_summary with context %}
 {% set title = _("mail.mailbox.edit_title") if mb else _("mail.mailbox.new_title") %}
+{% set provider = v.get("provider") or "other" %}
 {% block title %}{{ title }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/mail{{ qs(mb=mb.id) if mb else '' }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.title") }}</a>{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
@@ -9,9 +10,6 @@
 {% if mb %}<a class="btn btn-secondary" href="/mail/mailboxes/{{ mb.id }}/access">{{ icon("share", "size-4") }}{{ _("mail.access.button") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
-{% if errors %}
-<div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("mail.form.has_errors") }}</p></div>
-{% endif %}
 {% if mb and mb.status in ("auth", "password") and mb.test_status not in ("requested", "running", "error") %}
 <div class="alert alert-error mb-5" role="alert" data-password-needed>{{ icon("key") }}<p>{{ _("mail.status." ~ mb.status ~ ".hint") }}</p></div>
 {% endif %}
@@ -23,20 +21,57 @@
   <div id="mail-test" aria-live="polite">{% include "mail/_test.html" %}</div>
 </section>
 {% endif %}
+{% if mb and not can_write %}
+{# "Read" on mail: the owner sees the settings of his mailbox, changes nothing. #}
+<div class="alert alert-info" role="status" data-read-only>{{ icon("info") }}<p>{{ _("mail.read_only") }}</p></div>
+<section class="card p-5" aria-labelledby="acc-h" data-mailbox-values>
+  <h2 id="acc-h" class="card-title mb-4">{{ icon("mail", "size-5") }}{{ _("mail.mailbox.account") }}</h2>
+  <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+    <div><dt class="text-muted">{{ _("mail.mailbox.provider") }}</dt><dd class="font-medium">{% for p in presets if p.key == provider %}{{ _(p.label_key) }}{% endfor %}</dd></div>
+    <div><dt class="text-muted">{{ _("mail.field.address") }}</dt><dd class="font-medium break-all">{{ v.get("address") or "—" }}</dd></div>
+    <div><dt class="text-muted">{{ _("mail.field.display_name") }}</dt><dd class="font-medium">{{ v.get("display_name") or "—" }}</dd></div>
+    {% if provider == "other" %}
+    <div><dt class="text-muted">{{ _("mail.field.username") }}</dt><dd class="font-medium break-all">{{ v.get("username") or "—" }}</dd></div>
+    {% endif %}
+    {% if provider != "gmail" %}
+    {% for kind in ("imap", "smtp") %}
+    <div><dt class="text-muted">{{ _("mail.field." ~ kind ~ "_host") }}</dt><dd class="font-medium break-all tabular-nums">{{ v.get(kind ~ "_host") or "—" }}{% if v.get(kind ~ "_port") %}:{{ v.get(kind ~ "_port") }}{% endif %} · {{ _("mail.security." ~ (v.get(kind ~ "_security") or "auto")) }}</dd></div>
+    {% endfor %}
+    <div><dt class="text-muted">{{ _("mail.field.append_sent") }}</dt><dd class="font-medium">{{ _("common.yes") if v.get("append_sent") else _("common.no") }}</dd></div>
+    {% endif %}
+    <div class="sm:col-span-2"><dt class="text-muted">{{ _("mail.field.signature") }}</dt><dd class="whitespace-pre-line">{{ v.get("signature") or "—" }}</dd></div>
+  </dl>
+</section>
+{% else %}
 <form method="post" action="{{ '/mail/mailboxes/' ~ mb.id if mb else '/mail/mailboxes' }}" novalidate class="space-y-6" data-mailbox-form
-      x-data='{ p: {{ (v.get("provider") or "other") | tojson }}, append: {{ (v.get("append_sent") | default(false)) | tojson }}, saves: {{ saves | tojson }} }'>
+      x-data='{ p: {{ provider | tojson }}, append: {{ (v.get("append_sent") | default(false)) | tojson }}, saves: {{ saves | tojson }} }'>
   {{ csrf() }}
+  {{ error_summary(errors, {
+    "provider": _("mail.mailbox.provider"),
+    "address": _("mail.field.address"),
+    "password": _("mail.field.password"),
+    "display_name": _("mail.field.display_name"),
+    "username": _("mail.field.username"),
+    "imap_host": _("mail.field.imap_host"),
+    "imap_port": _("mail.field.imap_host") ~ " · " ~ _("mail.field.port"),
+    "imap_security": _("mail.field.imap_host") ~ " · " ~ _("mail.field.security"),
+    "smtp_host": _("mail.field.smtp_host"),
+    "smtp_port": _("mail.field.smtp_host") ~ " · " ~ _("mail.field.port"),
+    "smtp_security": _("mail.field.smtp_host") ~ " · " ~ _("mail.field.security"),
+    "signature": _("mail.field.signature"),
+  }) }}
   <section class="card space-y-4 p-5" aria-labelledby="prov-h">
     <h2 id="prov-h" class="card-title">{{ icon("mail", "size-5") }}{{ _("mail.mailbox.provider") }}</h2>
-    <div class="grid gap-2 sm:grid-cols-5" role="radiogroup" aria-labelledby="prov-h">
+    <div class="grid gap-2 sm:grid-cols-5" role="radiogroup" aria-labelledby="prov-h" id="f-provider" tabindex="-1"{{ invalid_attrs(errors, "provider") }}>
       {% for p in presets %}
       <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-ink-200 px-3 py-2 text-sm dark:border-white/10">
-        <input type="radio" name="provider" value="{{ p.key }}" x-model="p" @change="append = !saves[p]"{% if (v.get("provider") or "other") == p.key %} checked{% endif %}> {{ _(p.label_key) }}
+        <input type="radio" name="provider" value="{{ p.key }}" x-model="p" @change="append = !saves[p]"{% if provider == p.key %} checked{% endif %}> {{ _(p.label_key) }}
       </label>
       {% endfor %}
     </div>
+    {{ field_error(errors, "provider") }}
     {% for p in presets %}{% if p.note_key %}
-    <p class="rounded-lg bg-black/4 px-3 py-2 text-sm text-ink-700 dark:bg-white/5 dark:text-ink-200" x-show="p === '{{ p.key }}'"{% if (v.get("provider") or "other") != p.key %} x-cloak{% endif %}>{{ icon("info", "size-4 inline") }} {{ _(p.note_key) }}</p>
+    <p class="rounded-lg bg-black/4 px-3 py-2 text-sm text-ink-700 dark:bg-white/5 dark:text-ink-200" x-show="p === '{{ p.key }}'"{% if provider != p.key %} x-cloak{% endif %}>{{ icon("info", "size-4 inline") }} {{ _(p.note_key) }}</p>
     {% endif %}{% endfor %}
     <p class="field-hint"><a class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" href="/help/mail">{{ _("mail.mailbox.docs_hint") }}</a></p>
   </section>
@@ -48,21 +83,21 @@
     <div class="grid gap-4">
       {{ input("address", _("mail.field.address"), v.get("address"), type="email", errors=errors, required=True, maxlength=254, autocomplete="off", hint=_("mail.hint.address")) }}
       <div>
-        <label class="label" for="f-password">{{ _("mail.field.password") }}{% if not mb %} <span class="text-rose-500" aria-hidden="true">*</span>{% endif %}</label>
-        <input class="input{% if errors.get('password') %} input-invalid{% endif %}" id="f-password" name="password" type="password" maxlength="512" autocomplete="new-password" spellcheck="false"{% if not mb %} required{% endif %}{% if errors.get('password') %} aria-invalid="true" aria-describedby="password-error"{% endif %}>
-        <p class="field-hint" x-show="p === 'gmail'"{% if (v.get("provider") or "other") != "gmail" %} x-cloak{% endif %} data-gmail-password-hint>{{ _("mail.hint.password_gmail") }} <a class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" href="/help/mail#s2">{{ _("mail.test.how_to") }}</a></p>
-        <p class="field-hint" x-show="p !== 'gmail'"{% if (v.get("provider") or "other") == "gmail" %} x-cloak{% endif %}>{{ _("mail.hint.password") }}</p>
+        {{ field_label("f-password", _("mail.field.password"), required=not mb) }}
+        <input class="input{% if errors.get('password') %} input-invalid{% endif %}" id="f-password" name="password" type="password" maxlength="512" autocomplete="new-password" spellcheck="false"{% if not mb %} required{% endif %}{{ invalid_attrs(errors, "password") }}>
+        <p class="field-hint" x-show="p === 'gmail'"{% if provider != "gmail" %} x-cloak{% endif %} data-gmail-password-hint>{{ _("mail.hint.password_gmail") }} <a class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" href="/help/mail#s2">{{ _("mail.test.how_to") }}</a></p>
+        <p class="field-hint" x-show="p !== 'gmail'"{% if provider == "gmail" %} x-cloak{% endif %}>{{ _("mail.hint.password") }}</p>
         {% if mb %}<p class="field-hint">{{ _("mail.hint.password_keep") }}</p>{% endif %}
         {{ field_error(errors, "password") }}
       </div>
       {{ input("display_name", _("mail.field.display_name"), v.get("display_name"), errors=errors, maxlength=120, autocomplete="off", hint=_("mail.hint.display_name")) }}
-      <div x-show="p === 'other'"{% if (v.get("provider") or "other") != "other" %} x-cloak{% endif %} data-username-field>
+      <div x-show="p === 'other'"{% if provider != "other" %} x-cloak{% endif %} data-username-field>
         {{ input("username", _("mail.field.username"), v.get("username"), errors=errors, maxlength=254, autocomplete="off", hint=_("mail.hint.username")) }}
       </div>
     </div>
   </section>
 
-  <details class="card p-5" x-show="p !== 'gmail'"{% if (v.get("provider") or "other") == "gmail" %} x-cloak{% endif %} data-servers {% if errors and (errors.get("imap_host") or errors.get("smtp_host") or errors.get("imap_port") or errors.get("smtp_port")) %}open{% endif %} x-bind:open="p === 'other' || undefined">
+  <details class="card p-5" x-show="p !== 'gmail'"{% if provider == "gmail" %} x-cloak{% endif %} data-servers {% if errors and (errors.get("imap_host") or errors.get("smtp_host") or errors.get("imap_port") or errors.get("smtp_port") or errors.get("imap_security") or errors.get("smtp_security")) %}open{% endif %} x-bind:open="p === 'other' || undefined">
     <summary class="card-title cursor-pointer">{{ icon("server", "size-5") }}{{ _("mail.mailbox.servers") }}</summary>
     <p class="field-hint mt-2">{{ _("mail.hint.servers") }}</p>
     {# Hidden for Gmail: then nothing typed here earlier may replace the Gmail servers. #}
@@ -70,10 +105,10 @@
     {% for kind in ("imap", "smtp") %}
     <div class="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]">
       {{ input(kind ~ "_host", _("mail.field." ~ kind ~ "_host"), v.get(kind ~ "_host"), errors=errors, maxlength=253, autocomplete="off") }}
-      {{ input(kind ~ "_port", _("mail.field.port"), v.get(kind ~ "_port"), type="number", errors=errors, autocomplete="off") }}
+      {{ input(kind ~ "_port", _("mail.field.port"), v.get(kind ~ "_port"), type="number", errors=errors, autocomplete="off", attrs={"min": 1, "max": 65535, "inputmode": "numeric"}, classes="tabular-nums") }}
       <div>
-        <label class="label" for="f-{{ kind }}_security">{{ _("mail.field.security") }}</label>
-        <select class="input" id="f-{{ kind }}_security" name="{{ kind }}_security">
+        {{ field_label("f-" ~ kind ~ "_security", _("mail.field.security")) }}
+        <select class="input{% if errors.get(kind ~ '_security') %} input-invalid{% endif %}" id="f-{{ kind }}_security" name="{{ kind }}_security"{{ invalid_attrs(errors, kind ~ "_security") }}>
           <option value="">{{ _("mail.security.auto") }}</option>
           {% for s in security %}<option value="{{ s }}"{% if v.get(kind ~ "_security") == s %} selected{% endif %}>{{ _("mail.security." ~ s) }}</option>{% endfor %}
         </select>
@@ -83,7 +118,7 @@
     {% endfor %}
     <input type="hidden" name="append_sent_present" value="1">
     <label class="mt-4 flex items-center gap-2 text-sm">
-      <input type="checkbox" name="append_sent" value="1" x-model="append"{% if v.get("append_sent") %} checked{% endif %}>
+      <input class="checkbox" type="checkbox" name="append_sent" value="1" x-model="append"{% if v.get("append_sent") %} checked{% endif %}>
       {{ _("mail.field.append_sent") }}
     </label>
     <p class="field-hint">{{ _("mail.hint.append_sent") }}</p>
@@ -93,12 +128,13 @@
   <section class="card space-y-4 p-5" aria-labelledby="sig-h">
     <h2 id="sig-h" class="card-title">{{ icon("pencil", "size-5") }}{{ _("mail.field.signature") }}</h2>
     <label class="sr-only" for="f-signature">{{ _("mail.field.signature") }}</label>
-    <textarea class="input text-sm" id="f-signature" name="signature" rows="4" maxlength="2000" aria-describedby="signature-hint">{{ v.get("signature") or "" }}</textarea>
+    <textarea class="input text-sm{% if errors.get('signature') %} input-invalid{% endif %}" id="f-signature" name="signature" rows="4" maxlength="2000"{{ invalid_attrs(errors, "signature", "signature-hint") }}>{{ v.get("signature") or "" }}</textarea>
     <p class="field-hint" id="signature-hint">{{ _("mail.hint.signature") }}</p>
+    {{ field_error(errors, "signature") }}
   </section>
 
-  <div class="flex flex-wrap gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("mail.mailbox.save") if mb else _("mail.connect") }}</button>
+  <div class="save-bar save-bar-page" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("mail.mailbox.save") if mb else _("mail.connect") }}</button>
     <a class="btn btn-ghost" href="/mail">{{ _("common.cancel") }}</a>
   </div>
 </form>
@@ -112,6 +148,7 @@
     <button class="btn btn-secondary text-rose-600 dark:text-rose-400" type="submit" data-disconnect>{{ _("mail.disconnect.submit") }}</button>
   </form>
 </section>
+{% endif %}
 {% endif %}
 </div>
 {% endblock %}

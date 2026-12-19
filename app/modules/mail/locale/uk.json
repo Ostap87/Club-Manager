@@ -97,7 +97,7 @@
   "mail.compose_mode.reply_all": "Відповідь усім",
   "mail.compose_mode.forward": "Пересилання",
   "mail.send": "Надіслати",
-  "mail.form.has_errors": "Перевірте поля, позначені червоним.",
+  "mail.read_only": "Ви маєте право лише читати пошту: змінювати налаштування скриньки й доступ до неї не можна.",
   "mail.field.from": "Від",
   "mail.field.to": "Кому",
   "mail.field.cc": "Копія",
