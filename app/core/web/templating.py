@@ -187,6 +187,8 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
         for item in spec.nav:
             if item.admin_only and not actor.is_admin:
                 continue
+            if item.superadmin_only and not actor.is_superadmin:
+                continue
             if item.roles and (actor.role is None or actor.role.value not in item.roles):
                 continue
             if item.club_roles and (

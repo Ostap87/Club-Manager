@@ -58,6 +58,9 @@ class NavItem:
     # for, when the tier says too little: a coach with the administrator's powers has the
     # tier "admin" and is still a coach. Empty: every role.
     club_roles: tuple[str, ...] = ()
+    # True: only the super-administrator sees the entry (pages of the whole installation).
+    # The label never names that role.
+    superadmin_only: bool = False
     # A number shown next to the entry (unread messages...); 0 shows nothing.
     count: Callable[[Session, ClubContext], int] | None = None
     # Where the entry is shown: "sidebar" (the menu) or "user" (the user menu of the top
