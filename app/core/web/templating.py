@@ -24,6 +24,7 @@ from app.core import (
     options,
     personal,
     search,
+    settings_nav,
     styles,
     timezones,
     usermenu,
@@ -39,7 +40,6 @@ from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
 from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
-    AdminTab,
     ModuleAccess,
     NavItem,
     TopbarItem,
@@ -47,7 +47,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.numbers import fmt_number
-from app.core.rbac.admin_rights import admin_levels, may_open
+from app.core.rbac.admin_rights import admin_levels
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
@@ -365,70 +365,6 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
     return entries
 
 
-CORE_ADMIN_TABS = [
-    AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10, "people"),
-    AdminTab("2fa", "admin.tabs.2fa", "/admin/2fa", "lock", 15, "people"),
-    AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20, "people"),
-    AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30, "people"),
-    AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40, "system"),
-    AdminTab("options", "admin.tabs.options", "/admin/options", "settings", 42, "system"),
-    AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45, "people"),
-    AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
-    AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
-]
-# Backups contain every club's data: shown to the super-admin only. So are the rights
-# of the administrators (owner's decision Q8).
-SUPERADMIN_TABS = [
-    AdminTab("admin_rights", "admin.tabs.admin_rights", "/admin/admin-rights", "key", 22, "people"),
-    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80, "system"),
-]
-
-# Sections of the admin area, in display order: (key, label key, icon).
-ADMIN_GROUPS = (
-    ("people", "admin.group.people", "users"),
-    ("reference", "admin.group.reference", "tag"),
-    ("comms", "admin.group.comms", "send"),
-    ("system", "admin.group.system", "server"),
-)
-
-
-@dataclass(frozen=True)
-class AdminTabGroup:
-    key: str
-    label_key: str
-    icon: str
-    tabs: tuple[AdminTab, ...]
-
-    @property
-    def href(self) -> str:
-        return self.tabs[0].href
-
-
-def group_admin_tabs(tabs: list[AdminTab]) -> list[AdminTabGroup]:
-    """Tabs by section; a tab with an unknown group goes to "reference"; empty sections
-    are left out."""
-    known = {key for key, _label, _icon in ADMIN_GROUPS}
-    out = []
-    for key, label_key, icon in ADMIN_GROUPS:
-        members = tuple(t for t in tabs if (t.group if t.group in known else "reference") == key)
-        if members:
-            out.append(AdminTabGroup(key, label_key, icon, members))
-    return out
-
-
-def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
-    assert actor.club_id is not None
-    access = ModuleAccess(db, actor.club_id)
-    levels = admin_levels(db, actor)
-    tabs = [t for t in CORE_ADMIN_TABS if may_open(levels, t.href, actor.is_superadmin)]
-    if actor.is_superadmin:
-        tabs.extend(SUPERADMIN_TABS)
-    for spec in registry.all():
-        if access.is_enabled(spec.name, actor.role):
-            tabs.extend(t for t in spec.admin_tabs if may_open(levels, t.href, actor.is_superadmin))
-    return sorted(tabs, key=lambda t: t.order)
-
-
 class Page:
     """Per-request rendering helper (inject with ``PageDep``)."""
 
@@ -452,6 +388,11 @@ class Page:
         if self._admin_levels is None:
             self._admin_levels = admin_levels(self.db, actor)
         return self._admin_levels[key].rank >= Level(level).rank
+
+    def can_open_audit(self) -> bool:
+        """The change log («Хто що змінив») opens for an administrator holding
+        ``admin.audit`` (the super-administrator always)."""
+        return self.admin_can("admin.audit")
 
     def may_restore(self) -> bool:
         """A deleted record's "restore" button on a module's page: an administrator needs
@@ -572,6 +513,8 @@ class Page:
             "option": self.option,
             # The administrator's rights: ``admin_can("admin.users", "write")``.
             "admin_can": self.admin_can,
+            # Whether the change log opens for this user (its own right ``admin.audit``).
+            "can_open_audit": self.can_open_audit,
             "may_restore": self.may_restore,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
@@ -643,8 +586,8 @@ class Page:
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
                 ctx["club_switch"] = club_switch.choices(self.db, actor)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
-                ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
-                ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])
+                ctx["admin_tabs"] = settings_nav.build(self.db, actor)
+                ctx["admin_tab_groups"] = settings_nav.group(ctx["admin_tabs"])
         else:
             # Nobody is signed in (the sign-in page): the installation's only club, if any.
             ctx["brand"] = branding.brand_for(self.db, None)

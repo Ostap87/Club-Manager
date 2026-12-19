@@ -33,7 +33,8 @@ from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.defaults import RoleRightsService, built_in_level
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
-from app.core.web.templating import PageDep, build_admin_tabs, redirect
+from app.core import settings_nav
+from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[AdminArea])
 api = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[AdminArea])
@@ -47,7 +48,7 @@ LEVELS = [lvl.value for lvl in Level]
 @web.get("")
 def admin_home(db: DbSession, actor: AdminActor) -> Response:
     """The first section of the admin area the administrator may open."""
-    tabs = build_admin_tabs(db, actor)
+    tabs = settings_nav.build(db, actor)
     return redirect(tabs[0].href if tabs else "/")
 
 

@@ -242,16 +242,30 @@ class TopbarItem:
 
 @dataclass(frozen=True)
 class AdminTab:
-    """Extra tab in the admin area contributed by a module (e.g. discipline settings)."""
+    """A page of the settings ("Налаштування"): core's own (``app.core.settings_nav``)
+    or contributed by a module (e.g. discipline settings). ``lead_key`` and ``affects``
+    are required: a tab without them stops the application at start-up
+    (``settings_nav.check``)."""
 
     key: str
     label_key: str
     href: str
     icon: str
     order: int = 100
-    # Section of the admin area the tab is shown in: "people" (users and rights),
-    # "reference" (reference data), "comms" (communication) or "system".
+    # Section of the settings the page is shown in: "people" (users and rights),
+    # "reference" (reference data), "comms" (communication), "system" or "data"
+    # (backups and data). An unknown section is refused at start-up.
     group: str = "reference"
+    # One or two sentences under the heading of the page.
+    lead_key: str = ""
+    # Whom the page's settings touch: audience keys of ``settings_nav.AUDIENCES``.
+    affects: tuple[str, ...] = ()
+    # An optional sentence after the audience.
+    affects_note_key: str | None = None
+    # Listed for the super-administrator only (the route keeps its own check).
+    head_only: bool = False
+    # The heading when it must differ from the tab's label.
+    title_key: str | None = None
 
 
 @dataclass
@@ -281,6 +295,27 @@ class ModuleSpec:
     # Path prefixes an account of an athlete (or a parent) may open: "/my". Everything
     # else is refused for that role, whatever the route itself checks.
     athlete_paths: tuple[str, ...] = ()
+    # The page "Розділи програми" (settings specification 4.2). Which audience switches
+    # the function has: a subset of ("coach", "athlete").
+    audiences: tuple[str, ...] = ()
+    # Functions that must be on for this one to work (not ``depends_on``, which is an
+    # installation dependency).
+    requires: tuple[str, ...] = ()
+    # Group on that page: athletes, competitions, comms, data, club, service. Empty: the
+    # group of the first menu entry, else "service" (``function_area``).
+    area: str = ""
+    # One sentence about what the function is for. Empty: ``module.<name>.about``.
+    about_key: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.about_key:
+            self.about_key = f"module.{self.name}.about"
+
+    @property
+    def function_area(self) -> str:
+        if self.area:
+            return self.area
+        return next((n.group for n in self.nav if n.group), "service")
 
     def all_ui_elements(self) -> list[UiElement]:
         """Hideable nav entries and widgets, then the module's own elements."""

@@ -34,7 +34,7 @@ from app.core.rbac.admin_rights import (
     route_right,
 )
 from app.core.rbac.permissions import Level, resources
-from app.core.web.templating import build_admin_tabs
+from app.core.settings_nav import build as build_admin_tabs
 from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete
 from tests.api.test_roles import _insert

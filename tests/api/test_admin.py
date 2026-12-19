@@ -258,20 +258,13 @@ def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestC
     """Every admin tab opens, shows its own section and marks itself as the current tab."""
     import re
 
-    from app.core.modules.registry import registry
-    from app.core.web.templating import (
-        ADMIN_GROUPS,
-        CORE_ADMIN_TABS,
-        SUPERADMIN_TABS,
-        group_admin_tabs,
-    )
+    from app.core.settings_nav import ADMIN_GROUPS, all_tabs, check, group
 
-    tabs = [*CORE_ADMIN_TABS, *SUPERADMIN_TABS]
-    for spec in registry.all():
-        tabs.extend(spec.admin_tabs)
+    tabs = all_tabs()
+    check(tabs)
     known = {key for key, _label, _icon in ADMIN_GROUPS}
     assert all(t.group in known for t in tabs), [t.key for t in tabs if t.group not in known]
-    groups = group_admin_tabs(tabs)
+    groups = group(tabs)
     assert [g.key for g in groups] == [key for key, _l, _i in ADMIN_GROUPS]
     assert max(len(g.tabs) for g in groups) <= 9  # a section fits in one or two rows
     for g in groups:
