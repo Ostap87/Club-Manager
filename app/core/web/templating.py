@@ -247,9 +247,9 @@ def build_nav(
     open_groups: frozenset[str] = frozenset(),
     pins: tuple[str, ...] = (),
 ) -> list[NavEntry]:
-    """The sidebar: top-level entries, change requests, the user's pinned entries, then
-    the groups in the order of the user's role. A group with a single visible entry is
-    shown as that entry."""
+    """The sidebar: top-level entries, change requests (last when none wait), the user's
+    pinned entries, then the groups in the order of the user's role. A group with a single
+    visible entry is shown as that entry."""
     role = actor.role or Role.COACH
     # The entries with place == "user" are in the user menu of the top bar instead.
     items = sorted(
@@ -284,7 +284,9 @@ def build_nav(
     top, grouped = _grouped(items)
     entries = [entry(i) for i in top]
     changes = _changes_entry(db, actor, t, path)
-    if changes is not None:
+    # With nothing waiting the entry goes last, so it takes no place in the phone's bar.
+    quiet = changes is not None and not (changes.count or changes.active)
+    if changes is not None and not quiet:
         entries.append(changes)
 
     in_groups = {i.href: i for members in grouped.values() if len(members) > 1 for i in members}
@@ -322,6 +324,8 @@ def build_nav(
                     forced=active and key not in open_groups,
                 )
             )
+    if quiet and changes is not None:
+        entries.append(changes)
     return entries
 
 
