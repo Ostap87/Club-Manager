@@ -516,16 +516,24 @@ class GroupService:
 
     # ---- places and the waiting list ----------------------------------------------------
 
-    def _settle(self, group: TrainingGroup, today: date) -> None:
+    def settle(self, group: TrainingGroup, today: date) -> bool:
         """A group with free places and people in its queue: the queue moves in now.
         Normally the change that freed the place did it; this catches a place freed
         without it (the reaction to an athlete who left the club failed, or the
-        application stopped right after that change)."""
+        application stopped right after that change). Answers whether anybody moved
+        in. The routes that add to a group or to its queue call it and commit before
+        the change itself, so a refusal of that change never undoes the move-in and
+        the counter of places agrees with the refusal."""
+        self.perms.require(f"{GROUP}.update")
+        return bool(self._settle(group, today))
+
+    def _settle(self, group: TrainingGroup, today: date) -> list[str]:
         if group.capacity is None or not group.is_active:
-            return
+            return []
         here = self.places([group])[group.id]
         if here.free and here.waiting:
-            waitlist.place_freed(self.session, self.ctx.club_id, group, today)
+            return waitlist.place_freed(self.session, self.ctx.club_id, group, today)
+        return []
 
     def places(self, groups: Sequence[TrainingGroup]) -> dict[str, Places]:
         """The limit, the taken places and the length of the queue of each group."""

@@ -274,6 +274,13 @@ async def group_update(
     return redirect(f"/schedule/groups/{group.id}", flash=("success", "groups.flash.saved"))
 
 
+def _settle(db: Session, svc: GroupService, group: TrainingGroup, today: date) -> None:
+    """A place freed up unnoticed goes to the queue, committed on its own: a refusal of
+    the change that follows (rolled back) must not undo it."""
+    if svc.settle(group, today):
+        db.commit()
+
+
 @web.post("/schedule/groups/{group_id}/members")
 async def members_add(
     group_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
@@ -284,6 +291,7 @@ async def members_add(
     form = await request.form()
     back = f"/schedule/groups/{group.id}#members"
     ids = [str(v) for v in form.getlist("athlete_id")]
+    _settle(db, svc, group, ctx.today())
     try:
         svc.add_members(group, ids, ctx.today(), over_limit=bool(form.get("over_limit")))
     except ValidationFailed as exc:
@@ -321,6 +329,7 @@ async def waitlist_add(
     form = await request.form()
     back = f"/schedule/groups/{group.id}#waitlist"
     ids = [str(v) for v in form.getlist("athlete_id")]
+    _settle(db, svc, group, ctx.today())
     try:
         svc.add_waiting(group, ids, str(form.get("waitlist_note") or ""), ctx.today())
     except ValidationFailed as exc:
@@ -532,6 +541,7 @@ def api_members_add(
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
+    _settle(db, svc, group, ctx.today())
     svc.add_members(group, body.athlete_ids, ctx.today(), over_limit=body.over_limit)
     db.commit()
     return _members_out(svc, group)
@@ -585,6 +595,7 @@ def api_waitlist_add(
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
+    _settle(db, svc, group, ctx.today())
     svc.add_waiting(group, body.athlete_ids, body.note, ctx.today())
     db.commit()
     return _waitlist_out(svc, group)
