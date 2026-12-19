@@ -141,7 +141,8 @@ per club, and per role, in *Settings → Modules* (`module_setting` table).
 A menu entry (`NavItem`) is limited by the tier (`roles`) or, when the tier says too
 little, by the role in the club (`club_roles`): the entry of `admin_contact` is for
 coach-tier roles only, also for a coach with the administrator's powers, whose tier is
-"admin".
+"admin". `superadmin_only` keeps an entry for the super-administrator alone (the inbox
+of `admin_contact`); its label names the page, never that role.
 Parts of the interface (menu entries, widgets, filters, list tabs) can be hidden from
 non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/core/ui.py`,
 `ModuleSpec.ui_elements`); see [interface.md](interface.md). Settings of the whole club

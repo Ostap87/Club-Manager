@@ -1339,9 +1339,9 @@ the club's mail, without the super-administrator's address or when the server re
 the coach is told that the letter could not be sent now, never that it went. Five
 messages an hour per person (429 above that). The messages are not in the club's change
 log (a coach may write about the club's administrators). The super-administrator reads
-every club's messages at `/contact-admin/inbox` (404 for anybody else; the letter links
-there when `SCM_PUBLIC_URL` is set). The module is always on and its menu entry cannot
-be hidden. Module `admin_contact`; API: `POST /api/v1/contact-admin`
+every club's messages at `/contact-admin/inbox`, menu "Клуб → Листи від тренерів" shown
+to nobody else (404 for anybody else; the letter links there when `SCM_PUBLIC_URL` is
+set). The module is always on and its menu entries cannot be hidden. Module `admin_contact`; API: `POST /api/v1/contact-admin`
 (`{"subject", "text"}` → `{"status": "sent" | "failed"}`).
 
 ## Mail
