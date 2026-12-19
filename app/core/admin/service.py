@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.core import clock, timezones
@@ -631,6 +631,19 @@ class AuditQueryService:
     def query(self, f: AuditFilter, page: int = 1) -> tuple[list[AuditEntry], int]:
         """One page of entries, newest first, with the private fields masked (also in
         old rows that still hold their values; see ``app/core/audit/privacy.py``)."""
+        stmt = self.statement(f)
+        total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+        rows = self.db.scalars(
+            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+            .limit(self.PAGE_SIZE)
+            .offset((max(page, 1) - 1) * self.PAGE_SIZE)
+        ).all()
+        superadmin = self.actor.is_superadmin
+        return [visible_entry(r, self.gettext, superadmin=superadmin) for r in rows], total
+
+    def statement(self, f: AuditFilter) -> Select[AuditLog]:
+        """The entries of the club the viewer may see that match ``f``, unordered: the
+        page and the CSV export (``app/core/audit/export.py``) read the same rows."""
         stmt = select(AuditLog).where(
             (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None),
             # Nothing about the super-administrator for anyone else (visibility.py).
@@ -648,14 +661,7 @@ class AuditQueryService:
             stmt = stmt.where(AuditLog.created_at >= self._day_start(f.date_from))
         if f.date_to:
             stmt = stmt.where(AuditLog.created_at < self._day_start(f.date_to + timedelta(days=1)))
-        total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-        rows = self.db.scalars(
-            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
-            .limit(self.PAGE_SIZE)
-            .offset((max(page, 1) - 1) * self.PAGE_SIZE)
-        ).all()
-        superadmin = self.actor.is_superadmin
-        return [visible_entry(r, self.gettext, superadmin=superadmin) for r in rows], total
+        return stmt
 
     def _day_start(self, day: date) -> datetime:
         """The moment the day begins in the club. The dates of the filter are the club's
