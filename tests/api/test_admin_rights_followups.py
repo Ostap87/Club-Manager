@@ -5,6 +5,8 @@ values, never forms."""
 
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -23,6 +25,17 @@ def _give(admin: TestClient, user_id: str, right: str, level: str) -> None:
 
 def _posts(html: str) -> int:
     return html.count('method="post"') + html.count("hx-post=")
+
+
+def _post_targets(html: str) -> set[str]:
+    """Where the page's forms and HTMX controls send a change to."""
+    forms = re.findall(r'<form\b[^>]*\bmethod="post"[^>]*\baction="([^"]*)"', html)
+    forms += re.findall(r'<form\b[^>]*\baction="([^"]*)"[^>]*\bmethod="post"', html)
+    return set(forms) | set(re.findall(r'\bhx-(?:post|put|patch|delete)="([^"]*)"', html))
+
+
+# What the layout around every page posts to (signing out, pinning a menu entry).
+_LAYOUT_POSTS = {"/logout", "/nav/pin"}
 
 
 # ---- 1. the super-administrator is not listed for other administrators ------------------
@@ -49,6 +62,35 @@ def test_other_admins_never_see_the_superadmin(
     assert root.id not in deputy.get("/api/v1/auth/2fa/users").text
     assert f"/admin/2fa/{root.id}/reset" not in deputy.get("/admin/2fa").text
     assert root.id in admin_client.get("/api/v1/auth/2fa/users").text
+
+
+def test_the_superadmin_is_not_found_by_id_either(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    root = seed.admin
+    listed = deputy.get("/api/v1/admin/users", params={"include_deleted": True}).json()
+    assert root.id not in {u["id"] for u in listed}
+    users = f"/api/v1/admin/users/{root.id}"
+    assert deputy.post(f"{users}/password", json={"password": "Xx-123456789"}).status_code == 404
+    assert deputy.post(f"{users}/revoke-sessions").status_code == 404
+    assert deputy.delete(users).status_code == 404
+    assert deputy.post(f"{users}/restore").status_code == 404
+    # Resetting his two-step sign-in answers as for an account that does not exist.
+    assert deputy.post(f"/api/v1/auth/2fa/users/{root.id}/reset").status_code == 404
+    assert deputy.post(f"/admin/2fa/{root.id}/reset").status_code == 404
+    assert deputy.post("/api/v1/auth/2fa/users/nobody/reset").status_code == 404
+
+
+def test_the_superadmin_still_sees_himself(admin_client: TestClient, seed: Seed) -> None:
+    root = seed.admin
+    own = admin_client.get(f"/admin/users/{root.id}")
+    assert own.status_code == 200 and root.username in own.text
+    assert any(u["id"] == root.id for u in admin_client.get("/api/v1/admin/users").json())
+    found = admin_client.get("/search", params={"scope": "users", "q": root.username}).text
+    assert f"/admin/users/{root.id}" in found
+    assert root.username in admin_client.get("/admin/2fa").text
 
 
 # ---- 2. restoring from a module's page needs the trash right ---------------------------
@@ -87,6 +129,22 @@ def test_restoring_an_athlete_needs_the_trash_right(
     _give(admin_client, deputy_id, "admin.trash", "write")
     assert f'action="/athletes/{gone}/restore"' in deputy.get(f"/athletes/{gone}").text
     assert deputy.post(f"/api/v1/athletes/{gone}/restore").status_code == 200
+
+
+def test_the_trash_at_read_offers_no_restore(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    gone = athlete(admin_client, "Binned", None)
+    assert admin_client.delete(f"/api/v1/athletes/{gone}").status_code == 204
+    restore = f'action="/admin/trash/athlete/{gone}/restore"'
+    _give(admin_client, deputy_id, "admin.trash", "read")
+    page = deputy.get("/admin/trash")
+    assert page.status_code == 200 and "Binned" in page.text and restore not in page.text
+    _refused(deputy.post(f"/admin/trash/athlete/{gone}/restore"))
+    _give(admin_client, deputy_id, "admin.trash", "write")
+    assert restore in deputy.get("/admin/trash").text
 
 
 # ---- 3. the history needs the audit right ----------------------------------------------
@@ -143,6 +201,7 @@ def test_read_level_renders_no_forms(
         r = deputy.get(path)
         assert r.status_code == 200, path
         assert "data-read-only" in r.text, path
+        assert _post_targets(r.text) <= _LAYOUT_POSTS, path
         read[path] = _posts(r.text)
     perms = deputy.get("/admin/permissions").text
     assert "data-level" in perms and 'hx-post="/admin/permissions' not in perms

@@ -314,7 +314,7 @@ def test_the_superadministrators_role_is_never_shown(
     db.commit()
     deputy = _signed_in(app, "deputy")
     users = deputy.get("/admin/users").text
-    # Other administrators do not see the super-administrator at all (roles.md ?10.7).
+    # Other administrators do not see the super-administrator at all (roles.md §10.7).
     assert f'data-user-card="{root.username}"' not in users
     deputy_card = users.split('data-user-card="deputy"')[1].split("</details>")[0]
     assert label in deputy_card
