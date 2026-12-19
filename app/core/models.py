@@ -19,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     inspect,
+    text,
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
@@ -113,6 +114,17 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
     __audited__ = True
     __audit_exclude__ = frozenset(
         {"password_hash", "totp_secret", "totp_last_step", "last_login_at"}
+    )
+    # Exactly one super-administrator, the installation's owner (owner's decision,
+    # 19.12.2026): a partial unique index holds at most one flagged row (core_0015).
+    __table_args__ = (
+        Index(
+            "uq_user_single_superadmin",
+            "is_superadmin",
+            unique=True,
+            sqlite_where=text("is_superadmin"),
+            postgresql_where=text("is_superadmin"),
+        ),
     )
 
     username: Mapped[str] = mapped_column(String(64), unique=True)
