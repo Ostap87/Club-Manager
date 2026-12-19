@@ -19,7 +19,10 @@
 </section>
 {% endif %}
 
-<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+{# admin.options at "read": the devices as text, none of the forms (owner's decision Q8-8). #}
+{% set may_change = admin_can("admin.options", "write") %}
+{% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
+<div class="grid items-start gap-6{% if may_change %} xl:grid-cols-[minmax(0,1fr)_22rem]{% endif %}">
   <section aria-labelledby="devices-h">
     <h2 id="devices-h" class="sr-only">{{ _("attendance.devices.list") }}</h2>
     {% if devices %}
@@ -35,6 +38,7 @@
           <div><dt class="stat-label">{{ _("attendance.field.member_club_id") }}</dt><dd class="mt-1">{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}—{% endif %}</dd></div>
           <div><dt class="stat-label">{{ _("attendance.devices.last_used") }}</dt><dd class="mt-1 tabular-nums" data-device-last-used>{{ fmt_dt(d.last_used_at) if d.last_used_at else _("attendance.devices.never_used") }}</dd></div>
         </dl>
+        {% if may_change %}
         <div class="flex flex-wrap gap-2 border-t border-tint pt-3">
           <form method="post" action="/admin/attendance-devices/{{ d.id }}/toggle">
             {{ csrf() }}
@@ -51,6 +55,7 @@
             <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
           </form>
         </div>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -59,19 +64,21 @@
     {% endif %}
   </section>
 
+  {% if may_change %}
+  {% from "core/partials/_form.html" import field_label, invalid_attrs with context %}
   <form method="post" action="/admin/attendance-devices" class="card grid gap-4 p-5" aria-labelledby="device-new-h" data-device-new>
     {{ csrf() }}
     <h2 id="device-new-h" class="card-title">{{ icon("plus", "size-5") }}{{ _("attendance.devices.new") }}</h2>
     {{ error_summary(errors, {"name": _("attendance.devices.name"), "member_club_id": _("attendance.field.member_club_id")}) }}
     <div>
-      <label class="label" for="f-name">{{ _("attendance.devices.name") }}</label>
-      <input class="input{% if errors.get('name') %} input-invalid{% endif %}" id="f-name" name="name" maxlength="80" required value="{{ v.get('name') or '' }}" aria-describedby="f-name-hint{% if errors.get('name') %} name-error{% endif %}"{% if errors.get("name") %} aria-invalid="true"{% endif %}>
+      {{ field_label("f-name", _("attendance.devices.name"), required=True) }}
+      <input class="input{% if errors.get('name') %} input-invalid{% endif %}" id="f-name" name="name" maxlength="80" required value="{{ v.get('name') or '' }}"{{ invalid_attrs(errors, "name", "f-name-hint") }}>
       <p class="field-hint" id="f-name-hint">{{ _("attendance.devices.name_hint") }}</p>
       {{ field_error(errors, "name") }}
     </div>
     <div>
-      <label class="label" for="f-member_club_id">{{ _("attendance.field.member_club_id") }}</label>
-      <select class="input{% if errors.get('member_club_id') %} input-invalid{% endif %}" id="f-member_club_id" name="member_club_id" required{% if errors.get("member_club_id") %} aria-invalid="true" aria-describedby="member_club_id-error"{% endif %}>
+      {{ field_label("f-member_club_id", _("attendance.field.member_club_id"), required=True) }}
+      <select class="input{% if errors.get('member_club_id') %} input-invalid{% endif %}" id="f-member_club_id" name="member_club_id" required{{ invalid_attrs(errors, "member_club_id") }}>
         {% if clubs|length != 1 %}<option value="">{{ _("attendance.mark.choose") }}</option>{% endif %}
         {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == v.get("member_club_id") %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
       </select>
@@ -79,5 +86,6 @@
     </div>
     <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("attendance.devices.create") }}</button></div>
   </form>
+  {% endif %}
 </div>
 {% endblock %}
