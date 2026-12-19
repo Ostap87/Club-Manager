@@ -766,6 +766,11 @@ outside `app/core/audit/` must call `visible_to` in the same function, or be lis
 its reason in `ALLOWED` of `tests/unit/test_audit_superadmin_guard.py`, which fails
 otherwise.
 
+The CSV export (`GET /api/v1/admin/audit/export`, `app/core/audit/export.py`) reads the
+page's own query (`AuditQueryService.statement`) and `visible_entry`, so it holds exactly
+the rows and values the page shows; UTF-8 with BOM, `;`, cells guarded by `csv_safe`, at
+most 50 000 rows, the export itself recorded as an `export` entry.
+
 The application log is not a second copy of the data: the engine is created with
 `hide_parameters=True` (`app/core/db.py`), so the text of an SQL error, in a log line or
 in the traceback of an unhandled failure, names the statement and never the values bound
