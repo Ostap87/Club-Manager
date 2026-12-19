@@ -20,12 +20,13 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
-from app.modules.notifications import trash_notice
+from app.modules.notifications import appointees_notice, trash_notice
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
 from app.modules.notifications.cabinet_router import web as cabinet_web
 from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER
-from app.modules.notifications.jobs import JOBS, on_startup
+from app.modules.notifications.jobs import JOBS
+from app.modules.notifications.jobs import on_startup as _jobs_startup
 from app.modules.notifications.outgoing import MAILER
 from app.modules.notifications.reset_channel import RESET_CHANNEL
 from app.modules.notifications.router import ME_TAB, PROFILE_TAB, api, web
@@ -33,6 +34,13 @@ from app.modules.notifications.seed import seed
 from app.modules.notifications.service import NOTIFICATION, unread_for
 from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
 from app.modules.notifications.widgets import upcoming
+
+
+def on_startup() -> None:
+    _jobs_startup()
+    # Core's notice of a coach's helpers left without him (``AppointerLeft``).
+    appointees_notice.subscribe()
+
 
 web_router = APIRouter()
 web_router.include_router(cabinet_web)  # "/my/notifications" before the staff's routes

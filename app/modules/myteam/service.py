@@ -33,7 +33,15 @@ from app.core.models import (
     UserClub,
 )
 from app.core.modules.registry import ModuleAccess, registry
-from app.core.rbac.appoint import APPOINT, appointer, caps, own_grant, scope_of
+from app.core.rbac.appoint import (
+    APPOINT,
+    LEFT_REMOVED,
+    appointer,
+    appointer_left,
+    caps,
+    own_grant,
+    scope_of,
+)
 from app.core.rbac.defaults import Rights, club_levels, load_rights, role_level, valid_level
 from app.core.rbac.permissions import Level, Resource
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -346,6 +354,7 @@ class AppointService:
             )
         ):
             inv.revoked_at = utcnow()
+        appointer_left(self.db, self.club_id, user.id, self.user_id, LEFT_REMOVED)
         record(
             self.db,
             "staff_removed",

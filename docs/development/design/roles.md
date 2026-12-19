@@ -323,7 +323,40 @@ Module `myteam` (page «Моя команда», `/my-team`, API `/api/v1/my-tea
   resets end, the invitations it issued are revoked; audit `staff_removed` plus the
   field-level change of the user. An account in other clubs too is the administrator's
   (403 `myteam.error.other_clubs`). The administrator switches the account on again.
-- **Tests:** `tests/api/test_coach_appoint.py`.
+- **Owner's follow-up decisions** (after PR #164):
+  1. Levels the clamp lowered stay lowered when the coach is raised again (as above).
+  2. A coach does not pass his member clubs to new helpers; that stays the
+     administrator's choice (as above).
+  3. Removal ends only this club's membership; an account in other clubs is the
+     administrator's (as above).
+  4. An account an administrator creates directly (`UserAdminService.create`) records him
+     as `appointed_by`, like an accepted administrator's invitation, so the appointer
+     column is consistent. The super-administrator is recorded too but never named to
+     other administrators (`_appointers`, the API omits the fields). A coach-tier person
+     acting with the administrator's powers is recorded as nobody's appointer on that
+     path (`rbac.appoint.records_appointer`, both the users page and an accepted
+     invitation), so taking the powers away leaves his own «Моя команда» (the helpers he
+     appointed as a coach) and its capping as they are. An administrator (role
+     `admin`) brought down to the coach tier takes nobody along into «Моя команда»:
+     `rbac.appoint.release_appointees` clears `appointed_by` of the people he appointed
+     in that club (audit `appointees_released`) before any clamp, so their levels stay
+     as they are.
+  5. A coach has at most `rbac.appoint.MAX_ACTIVE_INVITES` (10) staff invitations waiting
+     (not accepted, revoked or expired, to a role he still appoints) at once: the 11th,
+     or renewing an expired one at
+     the limit, is 422 `{"_": "invite.error.too_many_active"}` (the page shows the
+     message). Renewing a waiting one does not count; administrators are not limited.
+  6. When a coach-tier person is switched off, deleted or demoted by an administrator (or
+     removed by his head coach), the people he appointed stay active as they are, and
+     core publishes `AppointerLeft` (`rbac.appoint.appointer_left`) if there are any. The
+     notifications module (`appointees_notice.py`, kind `appointer_left`, an
+     administrators' kind) puts an in-app notice to every administrator of the club
+     listing them, with a link to the users page. A super-administrator is never listed
+     to (nor is his leaving told to) another administrator. An account switched off or
+     deleted is so in all its clubs: each club where he is of the coach tier is told of
+     its own helpers (`appointer_gone`); an account already switched off is not told of
+     again.
+- **Tests:** `tests/api/test_coach_appoint.py`, `tests/api/test_myteam_followups.py`.
 
 ## 10. Administrators and the super-administrator (Q8)
 

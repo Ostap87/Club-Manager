@@ -38,7 +38,17 @@ from app.core.rbac.admin_rights import (
     SUPERADMIN_ONLY_MESSAGE,
     own_levels,
 )
-from app.core.rbac.appoint import clamp_appointees
+from app.core.rbac.appoint import (
+    LEFT_DEACTIVATED,
+    LEFT_DELETED,
+    LEFT_DEMOTED,
+    appointer_gone,
+    appointer_left,
+    clamp_appointees,
+    is_demotion,
+    records_appointer,
+    release_appointees,
+)
 from app.core.rbac.defaults import (
     Rights,
     drop_admin_levels,
@@ -211,6 +221,10 @@ class UserAdminService:
         self.db.flush()
         membership = UserClub(user_id=user.id, club_id=self.club_id)
         membership.set_club_role(role)
+        # The administrator is the appointer, as of a person he invites; a coach acting
+        # with the administrator's powers is not (roles.md §9.1).
+        if records_appointer(self.db, self.club_id, self.actor.user_id):
+            membership.appointed_by = self.actor.user_id
         self.db.add(membership)
         self.db.commit()
         return user
@@ -267,6 +281,15 @@ class UserAdminService:
         demoting = row.role == Role.ADMIN and role != Role.ADMIN.value
         if demoting or (row.user.is_active and not is_active):
             self._guard_admin_removal(row)
+        left: str | None = None
+        if row.user.is_active and not is_active:
+            left = LEFT_DEACTIVATED
+        elif (
+            row.role == Role.COACH
+            and row.user.is_active
+            and is_demotion(row.club_role, ClubRole(role))
+        ):
+            left = LEFT_DEMOTED
         row.user.display_name = display_name.strip()
         row.user.is_active = is_active
         membership = self.db.get(UserClub, (row.user.id, self.club_id))
@@ -275,6 +298,9 @@ class UserAdminService:
             if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
                 drop_own_levels(self.db, self.club_id, membership)
             membership.set_club_role(role)
+            if demoting:
+                # What he appointed as an administrator is not his «Моя команда».
+                release_appointees(self.db, self.club_id, row.user.id)
             clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
         if demoting:
             drop_admin_levels(self.db, self.club_id, row.user.id)
@@ -283,6 +309,13 @@ class UserAdminService:
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if demoting or not is_active:
             self._cancel_invitations(row.user.id)
+        if left == LEFT_DEACTIVATED:
+            # Switched off in all his clubs: each club's administrators review his
+            # helpers there (roles.md §9.1). An account already off was told of before.
+            appointer_gone(self.db, row.user.id, self.actor.user_id, left)
+        elif left is not None:
+            # His helpers stay active; the administrators review them (roles.md §9.1).
+            appointer_left(self.db, self.club_id, row.user.id, self.actor.user_id, left)
         self.db.commit()
         return row.user
 
@@ -375,11 +408,15 @@ class UserAdminService:
         if row.is_admin_level:
             self._superadmin_only()
         self._guard_admin_removal(row)
+        was_active = row.user.is_active
         row.user.deleted_at = utcnow()
         row.user.is_active = False
         AuthService(self.db, self.settings).revoke_all(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
         self._cancel_invitations(row.user.id)
+        if was_active:
+            # An account already switched off (or deleted) was told of then.
+            appointer_gone(self.db, row.user.id, self.actor.user_id, LEFT_DELETED)
         self.db.commit()
 
     def restore(self, user_id: str) -> None:
@@ -771,6 +808,8 @@ class AdminRightsService:
         membership.admin_rights = enabled
         if not enabled:
             drop_admin_levels(self.db, self.club_id, user_id)
+            # Nothing to release: with the powers he is named as nobody's appointer
+            # (``records_appointer``), so his own «Моя команда» stays (roles.md §9.1).
             # Their staff invitations stop working with the powers (athlete ones stay:
             # a coach may invite athletes).
             for inv in self.db.scalars(

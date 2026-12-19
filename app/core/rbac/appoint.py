@@ -16,25 +16,66 @@ The rules, in one place for the invitations (core) and the page of the coach (mo
   administrator, in the matrix;
 * when the administrator lowers the appointer's level (his own level, a preset, the
   role's default), the appointees' levels above it come down to it (``clamp_appointees``,
-  in the administrator's name): a helper never has more than his coach.
+  in the administrator's name): a helper never has more than his coach;
+* a coach has at most ``MAX_ACTIVE_INVITES`` invitations waiting at once (not accepted,
+  not revoked, not expired); the administrator is not limited;
+* when the appointer is switched off, deleted, taken out of the club or given a lower
+  role, his appointees stay as they are and the club's administrators are told
+  (``AppointerLeft``) to review them.
 
 Only a person of the coach tier without the administrator's powers appoints this way: an
-administrator invites anybody from the users page.
+administrator invites anybody from the users page (and is recorded as the appointer too).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.models import ClubRole, PermissionGrant, Role, User, UserClub
+from app.core.audit.service import record
+from app.core.db import utcnow
+from app.core.errors import ValidationFailed
+from app.core.events.bus import DomainEvent, bus
+from app.core.models import ClubRole, Invitation, PermissionGrant, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.defaults import club_levels, load_rights, role_level
 from app.core.rbac.permissions import Level, Resource, resources
 
 APPOINT = "staff.appoint"
+
+# The invitations a coach may have waiting at once (owner's decision). A module-level
+# constant on purpose: the settings are not the place for a rule of the appointing.
+MAX_ACTIVE_INVITES = 10
+TOO_MANY_INVITES = "invite.error.too_many_active"
+
+# The reasons ``AppointerLeft`` gives.
+LEFT_DEACTIVATED = "deactivated"
+LEFT_DELETED = "deleted"
+LEFT_DEMOTED = "demoted"
+LEFT_REMOVED = "removed"
+
+# The staff roles by rank: a change to a lower one is a demotion.
+_RANK: dict[ClubRole, int] = {
+    ClubRole.ADMIN: 3,
+    ClubRole.HEAD_COACH: 2,
+    ClubRole.COACH: 1,
+    ClubRole.ASSISTANT: 0,
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class AppointerLeft(DomainEvent):
+    """An appointer was switched off, deleted, taken out of the club or demoted; the
+    people he appointed (``helper_ids``) stay active and the administrators review
+    them."""
+
+    user_id: str
+    reason: str
+    helper_ids: tuple[str, ...]
+
 
 SCOPE: dict[ClubRole, tuple[ClubRole, ...]] = {
     ClubRole.HEAD_COACH: (ClubRole.COACH, ClubRole.ASSISTANT),
@@ -66,6 +107,22 @@ def appointer(db: Session, club_id: str, user_id: str | None) -> UserClub | None
     if rights is None or rights.level(APPOINT) != Level.WRITE:
         return None
     return membership
+
+
+def records_appointer(db: Session, club_id: str, user_id: str | None) -> bool:
+    """Is ``user_id`` named as the appointer of somebody he brings in on the
+    administrator's path (the users page, an administrator's invitation)? Not a
+    coach-tier person acting with the administrator's powers: what he brings in that way
+    is no «Моя команда» of his, so losing the powers leaves his own team as it is."""
+    if not user_id:
+        return False
+    user = db.get(User, user_id)
+    if user is not None and user.is_superadmin:
+        return True
+    membership = db.get(UserClub, (user_id, club_id))
+    return not (
+        membership is not None and membership.role == Role.COACH.value and membership.admin_rights
+    )
 
 
 def may_appoint(db: Session, club_id: str, user_id: str | None, role: ClubRole | str) -> bool:
@@ -198,3 +255,124 @@ def clamp_club(
     ):
         if boss_id:
             clamp_appointees(db, club_id, boss_id, actor_id, keys)
+
+
+def active_invites(db: Session, club_id: str, user_id: str) -> int:
+    """The staff invitations ``user_id`` issued in the club that still wait: not
+    accepted, not revoked, not expired (a cabinet's invitations are not counted), to a
+    role he still appoints: one he no longer may (a head coach made a coach) does not
+    work, nor can he revoke it, so it takes no place."""
+    membership = db.get(UserClub, (user_id, club_id))
+    scope = [r.value for r in scope_of(membership.club_role_enum if membership else None)]
+    if not scope:
+        return 0
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(Invitation)
+            .where(
+                Invitation.club_id == club_id,
+                Invitation.created_by == user_id,
+                Invitation.role == Role.COACH.value,
+                Invitation.club_role.in_(scope),
+                Invitation.accepted_at.is_(None),
+                Invitation.revoked_at.is_(None),
+                Invitation.expires_at > utcnow(),
+            )
+        )
+        or 0
+    )
+
+
+def check_invite_limit(db: Session, club_id: str, user_id: str) -> None:
+    """Refuse one more waiting invitation of a coach at ``MAX_ACTIVE_INVITES``."""
+    if active_invites(db, club_id, user_id) >= MAX_ACTIVE_INVITES:
+        raise ValidationFailed({"_": TOO_MANY_INVITES})
+
+
+def is_demotion(old: ClubRole | None, new: ClubRole | None) -> bool:
+    """Is ``new`` a lower staff role than ``old``? (Out of the staff: a demotion too.)"""
+    if old is None or old not in _RANK:
+        return False
+    return new is None or new not in _RANK or _RANK[new] < _RANK[old]
+
+
+def active_appointees(db: Session, club_id: str, user_id: str) -> list[str]:
+    """The active staff accounts of the club ``user_id`` appointed, by name."""
+    return list(
+        db.scalars(
+            select(User.id)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == club_id,
+                UserClub.appointed_by == user_id,
+                UserClub.role.in_([Role.ADMIN.value, Role.COACH.value]),
+                User.id != user_id,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+            .order_by(User.display_name, User.id)
+        )
+    )
+
+
+def release_appointees(db: Session, club_id: str, user_id: str) -> list[str]:
+    """An administrator brought down to the coach tier does not take the people he
+    appointed as an administrator into «Моя команда»: their ``appointed_by`` is cleared
+    (in this club), their levels stay as they are. Audited as ``appointees_released``;
+    the caller commits. Returns the members released."""
+    released = list(
+        db.scalars(
+            select(UserClub).where(
+                UserClub.club_id == club_id,
+                UserClub.appointed_by == user_id,
+                UserClub.user_id != user_id,
+            )
+        )
+    )
+    for member in released:
+        member.appointed_by = None
+    ids = sorted(m.user_id for m in released)
+    if ids:
+        record(
+            db,
+            "appointees_released",
+            "user",
+            user_id,
+            changes={"appointees": ids},
+            club_id=club_id,
+        )
+    return ids
+
+
+def appointer_left(
+    db: Session, club_id: str, user_id: str, actor_id: str | None, reason: str
+) -> None:
+    """Tell the club's administrators (``AppointerLeft``, after the commit) that the
+    people ``user_id`` appointed stay active without him. Nothing without appointees."""
+    helpers = active_appointees(db, club_id, user_id)
+    if helpers:
+        bus.publish(
+            db,
+            AppointerLeft(
+                club_id=club_id,
+                actor_id=actor_id,
+                user_id=user_id,
+                reason=reason,
+                helper_ids=tuple(helpers),
+            ),
+        )
+
+
+def appointer_gone(db: Session, user_id: str, actor_id: str | None, reason: str) -> None:
+    """``appointer_left`` in every club where ``user_id`` is of the coach tier: the
+    account is switched off or deleted, which is so in all his clubs, and each club's
+    administrators review their own helpers of his."""
+    for club_id in list(
+        db.scalars(
+            select(UserClub.club_id)
+            .where(UserClub.user_id == user_id, UserClub.role == Role.COACH.value)
+            .order_by(UserClub.club_id)
+        )
+    ):
+        appointer_left(db, club_id, user_id, actor_id, reason)

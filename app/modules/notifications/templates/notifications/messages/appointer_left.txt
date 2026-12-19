@@ -1,0 +1,3 @@
+{{ _("notifications.msg.appointer_left.title") }}
+{{ _("notifications.msg.appointer_left.body", coach=coach, reason=_("notifications.msg.appointer_left.reason." ~ reason), names=names) }}
+{{ _("notifications.msg.appointer_left.where") }}
