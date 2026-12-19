@@ -760,6 +760,11 @@ super-administrator's account (`user`) and club membership (`user_club`), and a 
 entry whose only change is `is_superadmin` (so the count and paging stay right);
 `visible_entry(..., superadmin=...)` takes the field out of the other `user` entries.
 The flag is still recorded: its change is a security event the super-administrator sees.
+The "only the flag changed" test is `only_key_changed`, compiled per dialect (SQLite's
+`json_type`/`json_remove`, PostgreSQL's `jsonb` `?` and `-`). A new reader of `AuditLog`
+outside `app/core/audit/` must call `visible_to` in the same function, or be listed with
+its reason in `ALLOWED` of `tests/unit/test_audit_superadmin_guard.py`, which fails
+otherwise.
 
 The application log is not a second copy of the data: the engine is created with
 `hide_parameters=True` (`app/core/db.py`), so the text of an SQL error, in a log line or
