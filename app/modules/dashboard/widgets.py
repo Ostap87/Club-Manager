@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.privacy import default_gettext, visible_entry
+from app.core.audit.visibility import visible_to
 from app.core.backup import current_health, mirror
 from app.core.context import ClubContext
 from app.core.db import Base
@@ -25,13 +26,16 @@ def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
             AuditLog.action.in_(
                 ["create", "update", "delete", "restore", "purge", "approve", "reject"]
             ),
+            visible_to(db, ctx.actor),
         )
         .order_by(AuditLog.created_at.desc())
         .limit(8)
     ).all()
-    # Plain views: the private fields of medical details and notes are never shown.
+    # Plain views: the private fields of medical details and notes are never shown, nor
+    # anything about the super-administrator to anyone else.
     gettext = default_gettext()
-    return {"rows": [visible_entry(r, gettext) for r in rows]}
+    superadmin = ctx.actor.is_superadmin
+    return {"rows": [visible_entry(r, gettext, superadmin=superadmin) for r in rows]}
 
 
 def team(db: Session, ctx: ClubContext) -> dict[str, Any]:
