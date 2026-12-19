@@ -279,8 +279,9 @@ def _disable(
 def _manageable_users(db: Session, settings: Settings, actor: Actor) -> list[tuple[User, bool]]:
     stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.display_name)
     if not actor.is_superadmin:
+        # The super-administrator is never shown to anyone else (owner's decision Q8).
         stmt = stmt.join(UserClub, UserClub.user_id == User.id).where(
-            UserClub.club_id == actor.club_id
+            UserClub.club_id == actor.club_id, User.is_superadmin.is_(False)
         )
     svc = TwoFactorService(db, settings)
     return [(u, svc.can_reset(actor, u)) for u in db.scalars(stmt).unique().all()]

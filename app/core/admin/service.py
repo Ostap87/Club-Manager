@@ -105,16 +105,23 @@ class UserAdminService:
         )
         if not include_deleted:
             stmt = stmt.where(User.deleted_at.is_(None))
+        if not self.actor.is_superadmin:
+            # The super-administrator is never shown to anyone else (owner's decision Q8).
+            stmt = stmt.where(User.is_superadmin.is_(False))
         return [
             UserRow(u, Role(r), ClubRole(c), bool(a)) for u, r, c, a in self.db.execute(stmt).all()
         ]
 
     def get(self, user_id: str) -> UserRow:
-        row = self.db.execute(
+        """One account of the club; the super-administrator's is not found by anyone else."""
+        stmt = (
             select(User, UserClub.role, UserClub.club_role, UserClub.admin_rights)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id, User.id == user_id)
-        ).first()
+        )
+        if not self.actor.is_superadmin:
+            stmt = stmt.where(User.is_superadmin.is_(False))
+        row = self.db.execute(stmt).first()
         if row is None:
             raise LookupError(user_id)
         return UserRow(row[0], Role(row[1]), ClubRole(row[2]), bool(row[3]))
