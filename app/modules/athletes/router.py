@@ -85,6 +85,8 @@ def _form_context(
     values: Mapping[str, Any],
     errors: Mapping[str, str] | None = None,
     kept: Mapping[str, Mapping[str, str]] | None = None,
+    *,
+    photo_removed: bool = False,
 ) -> dict[str, Any]:
     create = athlete is None
     decisions = svc.decisions(create=create)
@@ -97,6 +99,7 @@ def _form_context(
         "max_parents": MAX_PARENTS,
         "errors": dict(errors or {}),
         "kept": dict(kept or {}),
+        "photo_removed": photo_removed,
         "groups": groups,
         "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
         "disciplines": _discipline_choices(db, ctx),
@@ -192,7 +195,11 @@ async def _uploads(form: FormData, ctx: ClubContext, settings: Settings) -> _Upl
         out.consent_doc = doc
     for name in _KEPT_FIELDS:
         token = form.get(f"{name}_held")
-        if getattr(out, name) is not None or not isinstance(token, str) or not token:
+        if not isinstance(token, str) or not token:
+            continue
+        if getattr(out, name) is not None:
+            # A new file replaces the kept one: that one is not needed any more.
+            release(settings.data_dir, ctx.club_id, user, token)
             continue
         got = held(settings.data_dir, ctx.club_id, user, token)
         if got is None:
@@ -346,12 +353,13 @@ async def athlete_update(
     form = await request.form()
     raw = _form_values(form, svc.editable_fields(create=False))
     uploads = await _uploads(form, ctx, settings)
+    remove_photo = form.get("photo_remove") == "1"
     try:
         result = svc.save(
             a,
             raw,
             photo=uploads.photo,
-            remove_photo=form.get("photo_remove") == "1",
+            remove_photo=remove_photo,
             consent_doc=uploads.consent_doc,
         )
     except ValidationFailed as exc:
@@ -362,7 +370,16 @@ async def athlete_update(
         return page.render(
             "athletes/form.html",
             status_code=422,
-            **_form_context(db, ctx, svc, a, {**snapshot(a), **raw}, errors, kept),
+            **_form_context(
+                db,
+                ctx,
+                svc,
+                a,
+                {**snapshot(a), **raw},
+                errors,
+                kept,
+                photo_removed=remove_photo and "photo" not in kept,
+            ),
         )
     db.commit()
     _release(ctx, settings, uploads)

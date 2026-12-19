@@ -55,7 +55,7 @@
   {# ---------------- Photo ---------------- #}
   <aside class="space-y-3">
     {% if g_core != "deny" %}
-    <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }}, {{ kept.photo.preview|tojson if kept.photo else "null" }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
+    <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }}, {{ kept.photo.preview|tojson if kept.photo else "null" }}, {{ photo_removed|default(false)|tojson }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
       <p class="label">{{ _("athletes.field.photo") }}</p>
       <div x-ref="viewport" id="f-photo-area" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
            class="dropzone relative aspect-square cursor-pointer touch-none overflow-hidden p-0 select-none"
@@ -82,7 +82,7 @@
       <input type="hidden" name="crop_x" :value="cropX">
       <input type="hidden" name="crop_y" :value="cropY">
       <input type="hidden" name="crop_size" :value="cropSize">
-      {% if not create %}<input type="hidden" name="photo_remove" :value="removed ? '1' : ''">{% endif %}
+      {% if not create %}<input type="hidden" name="photo_remove" value="{{ '1' if photo_removed|default(false) }}" :value="removed ? '1' : ''">{% endif %}
       {% if kept.photo %}
       {# The photo chosen before the form came back with errors: sent again by its token. #}
       <input type="hidden" name="photo_held" value="{{ kept.photo.token }}" :disabled="!kept">

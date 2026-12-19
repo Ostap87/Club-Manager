@@ -185,3 +185,51 @@ def test_unknown_or_expired_token_is_ignored(
     assert r.status_code == 303, r.text
     a = db.scalars(select(Athlete).where(Athlete.first_name == ADULT["first_name"])).one()
     assert a.photo_key is None and a.consent_doc_key is None
+
+
+def test_a_new_photo_replaces_the_kept_one_and_frees_it(
+    admin_client: TestClient, db: Session, settings: Settings
+) -> None:
+    token = HELD.search(_refused_create(admin_client))
+    assert token and len(_held_files(settings)) == 2
+    r = admin_client.post(
+        "/athletes/new",
+        data={**ADULT, "photo_held": token.group(1)},
+        files={"photo": ("new.png", _png(), "image/png")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    a = db.scalars(select(Athlete).where(Athlete.first_name == ADULT["first_name"])).one()
+    assert a.photo_key
+    # The kept photo is gone; only the scan, not sent again, waits for its expiry.
+    (left,) = _held_files(settings)
+    assert token.group(1) not in left.name
+
+
+def test_the_remove_photo_choice_survives_an_error(admin_client: TestClient, db: Session) -> None:
+    r = admin_client.post(
+        "/athletes/new",
+        data=ADULT,
+        files={"photo": ("me.png", _png(), "image/png")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    a = db.scalars(select(Athlete).where(Athlete.first_name == ADULT["first_name"])).one()
+    assert a.photo_key
+    r = admin_client.post(
+        f"/athletes/{a.id}/edit", data={**ADULT, "last_name": "", "photo_remove": "1"}
+    )
+    assert r.status_code == 422
+    assert 'name="photo_remove" value="1"' in r.text
+    assert re.search(r"photoCrop\([^)]*, true\)", r.text)
+    r = admin_client.post(
+        f"/athletes/{a.id}/edit",
+        data={**ADULT, "photo_remove": "1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    db.expire_all()
+    assert db.get(Athlete, a.id).photo_key is None  # type: ignore[union-attr]
+    # Without the choice the page comes back as it was.
+    r = admin_client.post(f"/athletes/{a.id}/edit", data={**ADULT, "last_name": ""})
+    assert 'name="photo_remove" value=""' in r.text

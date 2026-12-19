@@ -3,12 +3,13 @@
 document.addEventListener("alpine:init", function () {
   // keptUrl: a preview of the photo kept from a submit that came back with errors (the
   // form sends its token again until it is dropped or another photo is chosen).
-  window.Alpine.data("photoCrop", function (initialUrl, keptUrl) {
+  // removed: the current photo was marked for removal before the form came back.
+  window.Alpine.data("photoCrop", function (initialUrl, keptUrl, removed) {
     return {
-      url: keptUrl || initialUrl || null,
-      kept: !!keptUrl,
+      url: removed ? null : keptUrl || initialUrl || null,
+      kept: !!keptUrl && !removed,
       isNew: false,
-      removed: false,
+      removed: !!removed,
       dragging: false,
       natW: 0,
       natH: 0,
