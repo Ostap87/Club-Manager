@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import field_label with context %}
 {% block title %}{{ _("attendance.sessions.title") }}{% endblock %}
 {% block heading %}{{ _("attendance.sessions.title") }}{% endblock %}
 {% block actions %}
@@ -10,25 +11,25 @@
 {% block content %}
 <form method="get" action="/attendance/sessions" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
   <div>
-    <label class="label" for="f-club">{{ _("attendance.field.member_club_id") }}</label>
+    {{ field_label("f-club", _("attendance.field.member_club_id")) }}
     <select class="input" id="f-club" name="club">
       <option value="">{{ _("attendance.sessions.all_clubs") }}</option>
       {% for c in clubs.values() %}<option value="{{ c.id }}"{% if c.id == f.member_club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
     </select>
   </div>
   <div>
-    <label class="label" for="f-disc">{{ _("attendance.field.discipline_id") }}</label>
+    {{ field_label("f-disc", _("attendance.field.discipline_id")) }}
     <select class="input" id="f-disc" name="discipline">
       <option value="">{{ _("attendance.mark.any_discipline") }}</option>
       {% for d in disciplines.values() %}<option value="{{ d.id }}"{% if d.id == f.discipline_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
     </select>
   </div>
   <div>
-    <label class="label" for="f-from">{{ _("attendance.sessions.from") }}</label>
+    {{ field_label("f-from", _("attendance.sessions.from")) }}
     <input class="input tabular-nums" id="f-from" type="date" name="from" value="{{ f.date_from.isoformat() if f.date_from else '' }}">
   </div>
   <div>
-    <label class="label" for="f-to">{{ _("attendance.sessions.to") }}</label>
+    {{ field_label("f-to", _("attendance.sessions.to")) }}
     <input class="input tabular-nums" id="f-to" type="date" name="to" value="{{ f.date_to.isoformat() if f.date_to else '' }}">
   </div>
   <div class="flex flex-wrap items-end gap-2">
