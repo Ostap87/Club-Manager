@@ -41,6 +41,7 @@ DEFAULT_MODULES = [
     "app.modules.trials",
     "app.modules.summary",
     "app.modules.myteam",
+    "app.modules.admin_contact",
 ]
 
 
