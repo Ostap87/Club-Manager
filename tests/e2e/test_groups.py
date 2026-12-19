@@ -17,7 +17,7 @@ def _member_club(page: Page, name: str) -> str:
     token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
     made = page.request.post(
         "/admin/member-clubs",
-        form={"name": name, "color": "green", "sort_order": "1", "csrf_token": token},
+        form={"name": name, "color": "blue", "sort_order": "1", "csrf_token": token},
         max_redirects=0,
     )
     assert made.status in (200, 303), made.status
