@@ -1,0 +1,48 @@
+{% extends "core/layout.html" %}
+{% block title %}{{ _("admin.rights.title") }}{% endblock %}
+{% block heading %}{{ self.title() }}{% endblock %}
+{% block content %}
+{% include "core/admin/_tabs.html" %}
+
+<p class="mb-2 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.hint") }}</p>
+<p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.superadmin_only_hint") }}</p>
+
+{% if not people %}
+<div class="card empty-state">{{ _("admin.rights.no_admins") }}</div>
+{% else %}
+<div class="card overflow-x-auto">
+  <table class="table matrix">
+    <thead>
+      <tr>
+        <th scope="col" class="sticky left-0 z-10 bg-inherit">{{ _("admin.rights.right") }}</th>
+        <th scope="col" class="text-center">{{ _("admin.rights.default") }}</th>
+        {% for p in people %}
+        <th scope="col" class="text-center" data-person="{{ p.user.id }}">
+          <a href="/admin/users/{{ p.user.id }}">{{ p.user.display_name }}</a>
+          <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("role." ~ p.club_role.value) }}</span>
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rights %}
+      <tr data-right="{{ r.key }}">
+        <th scope="row" class="sticky left-0 z-10 bg-inherit">
+          {{ _(r.label_key) }}
+          <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _(r.hint_key) }}</span>
+        </th>
+        <td class="text-center text-sm">{{ _("level." ~ r.default.value) }}</td>
+        {% for p in people %}
+        <td class="text-center">
+          {% with user_id=p.user.id, right=r, level=p.levels[r.key], marked=r.key in p.own %}
+          {% include "core/admin/_admin_right_select.html" %}
+          {% endwith %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

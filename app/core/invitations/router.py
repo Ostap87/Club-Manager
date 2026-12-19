@@ -15,6 +15,7 @@ from app.core import styles
 from app.core.admin.router import render_users
 from app.core.auth.deps import (
     AdminActor,
+    AdminArea,
     DbSession,
     OptionalAuth,
     SettingsDep,
@@ -53,7 +54,7 @@ def _show_link(settings: Settings, inv: Invitation, token: str) -> Response:
     return response
 
 
-@web.post("/admin/invitations")
+@web.post("/admin/invitations", dependencies=[AdminArea])
 async def invitation_create(
     request: Request, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
@@ -87,7 +88,7 @@ async def invitation_create(
     return _show_link(settings, inv, token)
 
 
-@web.post("/admin/invitations/{invitation_id}/renew")
+@web.post("/admin/invitations/{invitation_id}/renew", dependencies=[AdminArea])
 def invitation_renew(
     invitation_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
@@ -98,7 +99,7 @@ def invitation_renew(
     return _show_link(settings, inv, token)
 
 
-@web.post("/admin/invitations/{invitation_id}/revoke")
+@web.post("/admin/invitations/{invitation_id}/revoke", dependencies=[AdminArea])
 def invitation_revoke(
     invitation_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
@@ -293,13 +294,18 @@ def _created(request: Request, settings: Settings, inv: Invitation, token: str) 
     return JSONResponse(body.model_dump(mode="json"), status_code=201, headers=PRIVATE)
 
 
-@api.get("/admin/invitations", response_model=list[InvitationOut])
+@api.get("/admin/invitations", response_model=list[InvitationOut], dependencies=[AdminArea])
 def api_invitations(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[InvitationOut]:
     """Invitations nobody has used yet (expired ones included)."""
     return [InvitationOut(**_out(i)) for i in InvitationService(db, settings).waiting(actor)]
 
 
-@api.post("/admin/invitations", response_model=InvitationCreatedOut, status_code=201)
+@api.post(
+    "/admin/invitations",
+    response_model=InvitationCreatedOut,
+    status_code=201,
+    dependencies=[AdminArea],
+)
 def api_invitation_create(
     body: InvitationIn, request: Request, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
@@ -322,6 +328,7 @@ def api_invitation_create(
     response_model=InvitationCreatedOut,
     status_code=201,
     responses={404: {}},
+    dependencies=[AdminArea],
 )
 def api_invitation_renew(
     invitation_id: str, request: Request, db: DbSession, settings: SettingsDep, actor: AdminActor
@@ -334,7 +341,12 @@ def api_invitation_renew(
     return _created(request, settings, inv, token)
 
 
-@api.delete("/admin/invitations/{invitation_id}", status_code=204, responses={404: {}})
+@api.delete(
+    "/admin/invitations/{invitation_id}",
+    status_code=204,
+    responses={404: {}},
+    dependencies=[AdminArea],
+)
 def api_invitation_revoke(
     invitation_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:

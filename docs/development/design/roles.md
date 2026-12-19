@@ -245,14 +245,12 @@ it now gets the role's default (what the preset would have given).
 - Glossary (`docs/manual.md`): the row "The first administrator" — the roles are decided
   now; add the six role names.
 
-## 7. Q8 hooks (not in this task)
+## 7. Q8 hooks
 
-- `ClubRole.ADMIN` already maps to a tier and can get rows in `role_grant` later; `decide()`
-  gets its "admin" branch replaced by levels when the admin's defaults are narrowed.
-- "A coach may also hold administrator rights": a per-person flag or the tier `admin` with a
-  coach's `club_role` label; decided with Q8, the CHECK constraint is the one place to
-  relax.
-- Admin scoping to clubs stays `user_club` per club; nothing here assumes one club.
+Built in Q8, see §10: administrators' rights are per person (`permission_grant` rows with
+`admin.*` keys), not `role_grant` rows, and `decide()` keeps its "admin" branch for the
+club's business data. "A coach may also hold administrator rights" is the per-membership
+flag `user_club.admin_rights`; the CHECK constraint is unchanged.
 
 ## 8. Tests
 
@@ -263,15 +261,161 @@ API: role defaults edited and audited; override drop and reset audited; users cr
 invited with each staff role; parent sees only the linked children; migration of a
 legacy database (presets → roles, parent links → parent, downgrade fail-safe).
 
-## 9. Open questions for the owner
+## 9. Owner's decisions (18.12.2026)
 
-1. «Батьки» or «Батьки спортсмена» (today's cabinet label) or «Батьки або представник»
-   (requirements 4.1) for the parent role?
-2. Should parents and athletes get separate module toggles (e.g. a page open to parents
-   but not to athletes), or is one «Кабінети» switch enough?
-3. When an administrator changes a person's role (e.g. coach → assistant), drop the
-   person's own levels (proposed, safer) or keep them?
-4. Head coach default includes documents, payments, identity documents, mail and
-   «Поділитися» (as the old preset «Старший тренер»): keep, or start narrower?
-5. Requirement 4.1 says the head coach manages coaches: should a head coach see and
-   change the assistants' and coaches' rights, or does that stay with the administrator?
+1. The parent role is labelled «Батьки або представник» (`role.parent`); the cabinet
+   keeps its own labels.
+2. One «Кабінети» switch for parents and athletes; no separate module toggles.
+3. Changing a person's role drops their own levels (as built).
+4. The head coach defaults stay as they are (documents, payments, identity documents,
+   mail, «Поділитися»).
+5. The coaches' rights matrix stays with the administrator.
+6. A coach with the administrator's powers works as built (§10.3). New: a coach may
+   appoint his own helpers (head coach → coach or assistant, coach → assistant) with
+   rights no wider than his own; wider powers come only from the super-administrator.
+   This is a separate task, not in this branch.
+
+## 10. Administrators and the super-administrator (Q8)
+
+Owner's decision Q8: the owner is the only super-administrator and has every right. Only
+he makes administrators, assigns them to clubs and gives them their rights; an
+administrator's default rights are much narrower. He can give the administrator's powers
+to a coach or an assistant too.
+
+### 10.1 Scope: the clubs of the administrator
+
+An administrator acts only in the clubs where he has a `user_club` row; the session is
+bound to one of them and every tenant query filters by its club. There is no "all clubs"
+shortcut and no club switcher, so nothing reaches another club's data. The
+super-administrator, too, works in the club of his session (he is added to the clubs he
+looks after).
+
+### 10.2 Rights in the admin area
+
+The business data of the club (athletes, coaches of the club, attendance, payments,
+reports, export) stays open to an administrator as before (`decide()`: admin allows). The
+admin area (`/admin/*`, `/api/v1/admin/*`, invitations, staff two-step reset, the logo)
+opens section by section. A router-level dependency (`require_admin_area`) maps the path
+to a right (`app/core/rbac/admin_rights.py::route_right`): reading needs "read", any other
+method "write". An unmapped path under this check is super-administrator only; a test
+walks every admin route, so a new page has to name its right (or be super-administrator
+only). Deleting an athlete for good from the profile needs `admin.purge` as well. The
+tabs, the modules' tabs too, show only what opens.
+
+Settings pages of modules that reach outside the club's own data need `admin.options`:
+the club's cloud storage (`/admin/cloud`, `/api/v1/cloud/{settings,connect,disconnect,
+areas,retry}`, restoring a file from the cloud), the Telegram bot (`/admin/telegram`,
+`/api/v1/telegram/status`), club mail (`/admin/club-mail`,
+`/api/v1/notifications/club-mail`), where notifications are delivered
+(`/admin/notifications`, `/api/v1/notifications/{destinations,deliveries,status}`) the
+attendance scanners (`/admin/attendance-devices`, `/api/v1/attendance/devices`) and the
+data exchange page (`/admin/exchange`, `/api/v1/exchange/imports`: installation id and
+import history). The core
+mounts every module router with `require_module_area`, which checks these prefixes
+(`module_area_right`) for administrators and lets everything else through to the route's
+own check. The storage monitor (`/admin/storage`, `/api/v1/storage`) is the
+super-administrator's alone (`MODULE_SUPERADMIN_AREAS`, `module_superadmin_only`): the
+disk and the backups belong to the whole installation; its banner, home widget and daily
+notice go to him only. Reference data (disciplines, age groups, ranks,
+weight categories, federations, member clubs, membership plans, coaches) is the club's
+business data and stays open.
+
+A person's level of a right: super-administrator, "write"; else their own
+`permission_grant` row (resource `admin.*`); else the built-in default below. The coaches'
+rights code (matrix, role defaults, resets) ignores `admin.*` rows.
+
+**Defaults for administrators (accepted by the owner, 18.12.2026).**
+
+| Right | What it covers | Default | Levels |
+|---|---|---|---|
+| `admin.users` | Staff accounts of the club, invitations, resetting staff two-step sign-in. Never an administrator's account. | write | none / read / write |
+| `admin.permissions` | The coaches' rights: role defaults and people's own levels. | read | none / read / write |
+| `admin.interface` | Pages and blocks hidden from coaches. | none | none / read / write |
+| `admin.modules` | Sections of the program switched on or off for the club. | none | none / read / write |
+| `admin.options` | The club's settings, including the logo; the cloud storage, Telegram bot, club mail, notification destinations, attendance scanners and the data exchange page. | none | none / read / write |
+| `admin.trash` | Deleted records: see and restore. | write | none / read / write |
+| `admin.purge` | Delete records for good, one or all. | none | none / write |
+| `admin.audit` | The club's audit log. | read | none / read |
+
+Super-administrator only, never a right: backups and their downloads, where the files
+are kept, the storage monitor, the administrators' rights page, making, promoting, demoting, deactivating,
+deleting or restoring an administrator, and changing an administrator's password, e-mail
+or sessions (Q8 adds the last three; before, any administrator could). These either reach
+every club of the installation or would let one administrator take over another.
+
+### 10.3 A coach with the administrator's powers
+
+`user_club.admin_rights` on a coach-tier membership (head coach, coach, assistant) makes
+the person's tier `admin` in that club only (`UserClub.tier`); the shown role stays
+theirs. They get the administrators' defaults and their own `admin.*` levels like any
+administrator. Only the super-administrator sets the flag (the user page, or
+`PUT /api/v1/admin/admin-rights/people/{user_id}`); setting or clearing it ends the
+person's sessions, and clearing it removes their `admin.*` rows and cancels the staff
+invitations they issued and nobody used yet (their athlete invitations stay). While they
+hold the flag, their staff invitations are honoured like an administrator's. Demoting an
+administrator to a non-administrator role removes their `admin.*` rows too, one audit
+entry each, so powers given later start from the defaults; so does any change of a
+powered coach's role out of the coach tier (`app/core/models.py`,
+`_drop_lost_admin_levels`, next to `_reconcile_role` that clears the flag). Their coach levels are
+kept and apply again once the flag is cleared. For every other administrator they count
+as an administrator: only the super-administrator changes their role, activity,
+password, e-mail, sessions or deletes them.
+
+Nobody but the super-administrator changes their own coach levels or those of a coach
+with the powers (the matrix, presets, clearing, resetting a person); and such a coach does
+not change the defaults of the role he holds (`rbac.defaults.guard_person`,
+`guard_role`; 403 on the page and the API). Fixed after the Q8 review: a powered coach
+with `admin.permissions` could raise his own levels, which outlived his powers.
+
+### 10.4 API and UI
+
+`GET /api/v1/admin/admin-rights` (rights with defaults, people with levels and own keys),
+`PUT /api/v1/admin/admin-rights` `{user_id, right, level}`,
+`DELETE /api/v1/admin/admin-rights/{user_id}/{right}` (back to the default),
+`PUT /api/v1/admin/admin-rights/people/{user_id}` `{enabled}`. Page
+`/admin/admin-rights` (tab "Administrators' rights", super-administrator only). A right
+denied gives 403 with `message` `admin.rights.error.denied`. Every change is a
+`permission_grant` or `user_club` row and so is audited.
+
+### 10.5 Migration (`core_0013_admin_rights`)
+
+Adds `user_club.admin_rights` (false). Existing administrators lose nothing: each gets,
+as their own level, the widest level of every right whose new default is narrower
+(`admin.permissions`, `interface`, `modules`, `options`, `purge`: write). `users`,
+`trash` and `audit` already default to their widest level, so they get no row.
+Only administrators made after the upgrade start from the narrow defaults. The downgrade
+removes the `admin.*` rows and the column.
+
+### 10.6 Owner's decisions (18.12.2026)
+
+1. The defaults in the table above are accepted, with `admin.audit` read.
+2. Existing administrators keep their full rights (the migration, §10.5).
+3. Scoping an administrator to member clubs (gyms) inside one tenant club: backlog.
+4. The storage monitor (`/admin/storage`, `/api/v1/storage`) is super-administrator
+   only; the data exchange page (`/admin/exchange`) is governed by `admin.options`.
+   Built in this branch.
+5. A club switcher for the super-administrator: to build, a separate task.
+6. A coach with the administrator's powers is not counted as an administrator in the
+   "last active administrator" check: kept.
+7. Defaults per person only; no per-club defaults editor.
+8. The follow-ups 1–4 of §10.7 are fixed in a follow-up pull request.
+9. Hiding `is_superadmin` in audit details (§10.7 item 8): delegated task E3.
+
+### 10.7 Follow-up (from the Q8 review)
+
+1. Restoring a deleted record from a module's own page (a "restore" route outside
+   `/admin/trash`) does not check `admin.trash`.
+2. An athlete's change history on the profile shows audit entries to an administrator
+   without `admin.audit`.
+3. The web users page shows the super-administrator as a person (name only, no role) to
+   other administrators; the API already leaves him out.
+4. A "read" level shows the forms that write; saving is refused (403), but the forms
+   should be hidden or disabled.
+5. Resolved in this branch: `/api/v1/storage` showed backup sizes, which are
+   installation-wide, to any administrator; it is super-administrator only now.
+6. The last-active-administrator check counts `role == "admin"` only and ignores coaches
+   with the administrator's powers (kept, §10.6 item 6).
+7. The grants `core_0013` inserts for existing administrators are not in the audit log
+   (a migration has no audit context).
+8. Audit details of a `user_club` change expose `is_superadmin`; the audit team owns
+   `app/core/audit/**` and should filter it in `visible_changes` (task E3).

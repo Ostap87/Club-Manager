@@ -138,7 +138,7 @@ def member_role(session: Session, club_id: str, user_id: str) -> Role | None:
             User.is_active.is_(True),
         )
     )
-    return Role(row.role) if row is not None else None
+    return row.tier if row is not None else None
 
 
 def pref_of(session: Session, user_id: str) -> NotificationPref | None:

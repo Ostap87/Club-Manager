@@ -46,6 +46,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.numbers import fmt_number
+from app.core.rbac.admin_rights import admin_levels, may_open
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
@@ -373,8 +374,10 @@ CORE_ADMIN_TABS = [
     AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
 ]
-# Backups contain every club's data: shown to the super-admin only.
+# Backups contain every club's data: shown to the super-admin only. So are the rights
+# of the administrators (owner's decision Q8).
 SUPERADMIN_TABS = [
+    AdminTab("admin_rights", "admin.tabs.admin_rights", "/admin/admin-rights", "key", 22, "people"),
     AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80, "system"),
 ]
 
@@ -414,12 +417,13 @@ def group_admin_tabs(tabs: list[AdminTab]) -> list[AdminTabGroup]:
 def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
-    tabs = list(CORE_ADMIN_TABS)
+    levels = admin_levels(db, actor)
+    tabs = [t for t in CORE_ADMIN_TABS if may_open(levels, t.href, actor.is_superadmin)]
     if actor.is_superadmin:
         tabs.extend(SUPERADMIN_TABS)
     for spec in registry.all():
         if access.is_enabled(spec.name, actor.role):
-            tabs.extend(spec.admin_tabs)
+            tabs.extend(t for t in spec.admin_tabs if may_open(levels, t.href, actor.is_superadmin))
     return sorted(tabs, key=lambda t: t.order)
 
 

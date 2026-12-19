@@ -27,7 +27,8 @@ DASH = "\u2014"
 
 @pytest.fixture
 def club_admin_client(app: FastAPI, db: Session, seed: Seed) -> Iterator[TestClient]:
-    """An admin of the club who is not the installation's owner."""
+    """An admin of the club who is not the installation's owner (reads the audit by
+    default)."""
     add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
     with TestClient(app) as c:
         web_login(c, "clubadmin", "Club-Admin-Pass-2026!")

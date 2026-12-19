@@ -9,7 +9,8 @@ Typical use: a federation coach sends the national-team candidates to the team d
 installation, or a club that is merging into another hands over its athletes.
 
 Menu: **Обмін даними** (`/exchange`, nav order 90). Admin tab: **Налаштування →
-Обмін даними** (`/admin/exchange`: installation id and import history).
+Обмін даними** (`/admin/exchange`: installation id and import history; an administrator
+needs the right `admin.options`, as does `GET /api/v1/exchange/imports`).
 
 ## Permissions
 

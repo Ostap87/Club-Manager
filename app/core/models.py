@@ -20,7 +20,7 @@ from sqlalchemy import (
     event,
     inspect,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, SoftDeleteMixin, TimestampMixin, utcnow
 
@@ -143,9 +143,10 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
     )
 
     def role_in(self, club_id: str) -> Role | None:
+        """The access tier in the club (a coach with the administrator's powers: admin)."""
         for m in self.memberships:
             if m.club_id == club_id:
-                return Role(m.role)
+                return m.tier
         return None
 
 
@@ -184,6 +185,10 @@ class UserClub(Base):
     # takes the role's default; false — it is "none" (accounts from before the roles
     # whose preset is not known keep exactly the rights they had).
     inherit_defaults: Mapped[bool] = mapped_column(Boolean, default=True)
+    # A coach-tier person the super-administrator gave the administrator's powers in this
+    # club (owner's decision Q8): their sessions here have the "admin" tier, the role shown
+    # stays theirs. Always false for any other tier (``_reconcile_role``).
+    admin_rights: Mapped[bool] = mapped_column(Boolean, default=False)
     # Phase 2: link an athlete-role user to their athlete record (no FK: core must not
     # depend on module tables).
     athlete_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
@@ -195,6 +200,14 @@ class UserClub(Base):
         found = ClubRole(club_role)
         self.club_role = found.value
         self.role = found.tier.value
+
+    @property
+    def tier(self) -> Role:
+        """The tier a session in this club has: ``role``, or "admin" for a coach-tier
+        person with the administrator's powers."""
+        if self.role == Role.COACH.value and self.admin_rights:
+            return Role.ADMIN
+        return Role(self.role)
 
     @property
     def club_role_enum(self) -> ClubRole:
@@ -213,6 +226,32 @@ def _reconcile_role(_mapper: Any, _connection: Any, target: UserClub) -> None:
         target.role = ClubRole(target.club_role).tier.value
     elif not target.club_role or ClubRole(target.club_role).tier.value != target.role:
         target.club_role = ClubRole.plain(target.role).value
+    if target.role != Role.COACH.value:
+        # An administrator has the powers anyway; a cabinet account never gets them.
+        target.admin_rights = False
+
+
+def _drop_lost_admin_levels(session: Session, _ctx: Any, _instances: Any) -> None:
+    """A coach-tier person with the administrator's powers whose role leaves the coach
+    tier loses the powers (``_reconcile_role``) and their own ``admin.*`` levels with
+    them, so powers given later start from the defaults. Runs before the audit hook
+    (``insert=True``), so each removed level is audited."""
+    from app.core.rbac.defaults import drop_admin_levels  # it imports this module
+
+    for target in list(session.dirty):
+        if not isinstance(target, UserClub) or not target.admin_rights:
+            continue
+        state = inspect(target)
+        if target.club_role and state.attrs.club_role.history.has_changes():
+            tier = ClubRole(target.club_role).tier.value
+        else:
+            tier = target.role
+        if tier != Role.COACH.value:
+            target.admin_rights = False
+            drop_admin_levels(session, target.club_id, target.user_id)
+
+
+event.listen(Session, "before_flush", _drop_lost_admin_levels, insert=True)
 
 
 class UserSession(Base):

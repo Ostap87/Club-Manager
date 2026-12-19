@@ -19,7 +19,9 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import AuditLog, ChangeRequest, ChangeStatus
 from app.core.numbers import fmt_number
-from app.core.rbac.service import PermissionService
+from app.core.rbac.admin_rights import DENIED_MESSAGE, has_admin_right
+from app.core.rbac.permissions import Level
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents
@@ -359,6 +361,7 @@ def athlete_profile(
         progress=progress,
         today=today.isoformat(),
         purge_documents=_purge_documents(svc, a, page.t) if a.deleted_at else "",
+        can_purge=has_admin_right(db, ctx.actor, "admin.purge", Level.WRITE),
         **basket_state(db, ctx, perms, a.id),
     )
 
@@ -546,6 +549,8 @@ async def athlete_purge(
     perms: Perms,
     storage: StorageDep,
 ) -> Response:
+    if not has_admin_right(db, _admin, "admin.purge", Level.WRITE):
+        raise PermissionDenied("admin.purge", DENIED_MESSAGE)
     svc = _service(db, ctx, perms, storage, 0)
     a = svc.repo.get(athlete_id, include_deleted=True)
     form = await request.form()

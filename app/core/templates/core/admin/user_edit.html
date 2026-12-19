@@ -9,8 +9,9 @@
 {% include "core/admin/_tabs.html" %}
 {% set protected = u.is_superadmin and not actor.is_superadmin %}
 {% set is_self = u.id == actor.user_id %}
-{# Only the super-administrator demotes, deactivates or deletes an administrator. #}
-{% set admin_locked = row.role.value == "admin" and not actor.is_superadmin %}
+{# Only the super-administrator changes an administrator's account, or that of a coach
+   with the administrator's powers: role, activity, password, address, sessions, deletion. #}
+{% set admin_locked = row.is_admin_level and not actor.is_superadmin and not is_self %}
 
 {% if errors.get("_") %}<div class="alert alert-error mb-4" role="alert">{{ _(errors["_"]) }}</div>{% endif %}
 
@@ -35,10 +36,10 @@
       <p class="input bg-tint/55" id="f-role" data-fixed-role>{{ _("role." ~ row.club_role.value) }}</p>
       <input type="hidden" name="role" value="{{ row.club_role.value }}">
       {% else %}
-      <select class="input" id="f-role" name="role"{% if protected or is_self %} disabled{% endif %}>
+      <select class="input" id="f-role" name="role"{% if protected or is_self or admin_locked %} disabled{% endif %}>
         {% for r in roles %}<option value="{{ r }}"{% if row.club_role.value == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
       </select>
-      {% if protected or is_self %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
+      {% if protected or is_self or admin_locked %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
       {% endif %}
     </div>
     {% endif %}
@@ -53,7 +54,23 @@
   </form>
 
   <div class="space-y-6">
-    {% if not protected and not is_self %}
+    {% if powers_editable|default(false) %}
+    <form method="post" action="/admin/admin-rights/people/{{ u.id }}" class="card space-y-3 p-6" data-admin-powers>
+      {{ csrf() }}
+      <h2 class="card-title">{{ _("admin.rights.powers.title") }}</h2>
+      <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.powers.hint") }}</p>
+      <label class="flex items-center gap-3">
+        <input type="checkbox" class="checkbox" name="enabled" value="true"{% if row.admin_powers %} checked{% endif %}>
+        <span class="text-sm">{{ _("admin.rights.powers.label") }}</span>
+      </label>
+      <div class="flex justify-end">
+        <button type="submit" class="btn btn-secondary">{{ _("common.save") }}</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if admin_locked and not protected %}
+    <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.locked_hint") }}</div>
+    {% elif not protected and not is_self %}
     <form method="post" action="/admin/users/{{ u.id }}/password" class="card space-y-4 p-6">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.reset_password") }}</h2>
@@ -74,7 +91,6 @@
       </div>
     </form>
 
-    {% if not admin_locked %}
     <form method="post" action="/admin/users/{{ u.id }}/delete" class="card space-y-3 border-rose-200 p-6 dark:border-rose-900/50"
           data-confirm="{{ _('admin.users.delete_confirm', name=u.display_name) }}" data-confirm-title="{{ _('admin.users.delete') }}" data-confirm-label="{{ _('ui.confirm.move_to_deleted') }}">
       {{ csrf() }}
@@ -84,7 +100,6 @@
         <button type="submit" class="btn btn-danger">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
       </div>
     </form>
-    {% endif %}
     {% elif is_self %}
     <div class="card p-6 text-sm text-muted">{{ _("admin.users.self_hint") }}</div>
     {% endif %}

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core import branding
 from app.core.config import Settings
-from app.core.models import AuditLog, Club, Role
+from app.core.models import AuditLog, Club, PermissionGrant, Role
 from app.core.web.templating import templates
 from tests.api.test_files_follow_transaction import _commit_refused, _refused
 from tests.api.test_portal import _athlete, _born, _invite, _join
@@ -413,7 +413,12 @@ def second(app: FastAPI, db: Session, seed: Seed) -> tuple[Club, TestClient]:
     club = Club(name="Друга Академія", slug="second")
     db.add(club)
     db.flush()
-    add_user(db, club, "admin2", ADMIN_PASSWORD, Role.ADMIN)
+    admin2 = add_user(db, club, "admin2", ADMIN_PASSWORD, Role.ADMIN)
+    # The logo is among the club's settings: not an administrator's default right (Q8).
+    db.add(
+        PermissionGrant(club_id=club.id, user_id=admin2.id, resource="admin.options", level="write")
+    )
+    db.commit()
     c = TestClient(app)
     web_login(c, "admin2", ADMIN_PASSWORD)
     return club, c

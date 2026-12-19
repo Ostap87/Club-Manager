@@ -1,4 +1,5 @@
-"""Storage monitor: thresholds (fake disk), admin page and API, banner (admins only,
+"""Storage monitor: thresholds (fake disk), admin page and API, banner (the
+super-administrator only,
 cached), dashboard widget, hard upload guard, "storage low" notification de-duplicated,
 cloud quota warning, module toggle."""
 
@@ -8,16 +9,18 @@ from collections.abc import Iterator
 from datetime import date
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.models import Role
 from app.core.storage import space
 from app.core.storage.space import MB, DiskUsage, evaluate
 from app.modules.notifications.models import Delivery
 from app.modules.storage_monitor import service as monitor
 from tests.api.conftest_b import athlete, club, disable_module
-from tests.conftest import Seed, make_settings
+from tests.conftest import Seed, add_user, make_settings, web_login
 
 GB = 1024 * MB
 
@@ -77,8 +80,13 @@ def test_admin_page_and_api_show_numbers(
     assert coach_client.get("/api/v1/storage").status_code == 403
 
 
-def test_banner_for_admins_only_and_cached(
-    admin_client: TestClient, coach_client: TestClient, disk: FakeDisk
+def test_banner_for_the_superadmin_only_and_cached(
+    app: FastAPI,
+    db: Session,
+    seed: Seed,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    disk: FakeDisk,
 ) -> None:
     assert "data-storage-banner" not in admin_client.get("/").text
     _low(disk, 10 * GB)
@@ -86,6 +94,15 @@ def test_banner_for_admins_only_and_cached(
     assert "data-storage-banner" in page and "Закінчується місце на диску" in page
     assert 'data-storage-level="warn"' in page  # dashboard widget
     assert "data-storage-banner" not in coach_client.get("/").text
+    # The disk is the whole installation's: an administrator of the club sees nothing.
+    add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
+    with TestClient(app) as deputy:
+        web_login(deputy, "clubadmin", "Club-Admin-Pass-2026!")
+        home = deputy.get("/").text
+        assert "data-storage-banner" not in home and "data-storage-level" not in home
+        assert 'href="/admin/storage"' not in home
+        assert deputy.get("/admin/storage").status_code == 403
+        assert deputy.get("/api/v1/storage").status_code == 403
     # cached: a recovered disk is not re-checked on every request
     disk.free = 80 * GB
     assert "data-storage-banner" in admin_client.get("/athletes").text
@@ -122,6 +139,8 @@ def test_storage_low_notification_deduplicated(
 ) -> None:
     from app.core.storage import storage_settings
 
+    # An administrator of the club who is not the super-administrator gets no notice.
+    add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
     assert monitor.daily_check(db, storage_settings()) == 0
     _low(disk, 5 * GB)
     today = date(2026, 12, 12)

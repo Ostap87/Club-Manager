@@ -228,6 +228,11 @@ def test_the_superadministrator_is_hidden_from_the_api_and_the_audit(
     seen = {u["id"]: u for u in admin_client.get("/api/v1/admin/users").json()}
     assert seen[root.id]["is_superadmin"] is True
 
+    # An administrator reads the audit log once given the right (owner's decision Q8).
+    deputy_id = db.scalar(select(User.id).where(User.username == "deputy"))
+    right = {"user_id": deputy_id, "right": "admin.audit", "level": "read"}
+    assert admin_client.put("/api/v1/admin/admin-rights", json=right).status_code == 200
+
     def about_root(c: TestClient) -> list[Any]:
         rows = c.get("/api/v1/admin/audit", params={"entity_type": "user_club"}).json()
         return [e for e in rows if (e["entity_id"] or "").startswith(f"{root.id}:")]
@@ -277,6 +282,8 @@ def test_parent_role_follows_the_links_and_sees_only_linked_children(
 
     user = db.scalar(select(User).where(User.username == "tato"))
     assert user is not None
+    page = admin_client.get(f"/admin/users/{user.id}").text
+    assert "data-fixed-role>Батьки або представник<" in page
     # The parent is also an athlete of the club: the cabinet role is "athlete".
     own = _athlete(admin_client, "Тато", _born(30))
     link = _link(admin_client, own, user_id=user.id, relation="self")

@@ -10,6 +10,9 @@ Steps 2 and 3 apply only while the membership inherits the defaults
 (``UserClub.inherit_defaults``); otherwise a missing row is "none", as before the roles.
 ``decide()`` still has the last word: the coach tier never deletes, restores, purges or
 approves, whatever the level.
+
+Rows whose resource is an administrator's right (``admin.*``, ``rbac.admin_rights``) are
+the super-administrator's business: nothing here reads, changes or removes them.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from app.core.models import (
     UserClub,
 )
 from app.core.rbac import presets
+from app.core.rbac.admin_rights import ADMIN_PREFIX, SUPERADMIN_ONLY_MESSAGE, is_admin_right
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied
 
@@ -109,7 +113,9 @@ def load_rights(session: Session, club_id: str, user_id: str) -> Rights | None:
         g.resource: Level(g.level)
         for g in session.scalars(
             select(PermissionGrant).where(
-                PermissionGrant.club_id == club_id, PermissionGrant.user_id == user_id
+                PermissionGrant.club_id == club_id,
+                PermissionGrant.user_id == user_id,
+                PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
             )
         )
     }
@@ -144,6 +150,25 @@ def _coach_role(role: str) -> ClubRole:
     return found
 
 
+def guard_person(actor: Actor, membership: UserClub) -> None:
+    """Nobody but the super-administrator changes their own coach levels, nor those of a
+    coach with the administrator's powers: such a coach would raise his own (Q8)."""
+    if actor.is_superadmin:
+        return
+    if membership.user_id == actor.user_id or membership.admin_rights:
+        raise PermissionDenied("admin.permissions", SUPERADMIN_ONLY_MESSAGE)
+
+
+def guard_role(db: Session, actor: Actor, role: ClubRole) -> None:
+    """A coach with the administrator's powers does not change the defaults of the role
+    he holds himself: they apply to him too (Q8). The super-administrator may."""
+    if actor.is_superadmin or actor.user_id is None or actor.club_id is None:
+        return
+    own = db.get(UserClub, (actor.user_id, actor.club_id))
+    if own is not None and own.admin_rights and own.club_role_enum == role:
+        raise PermissionDenied("admin.permissions", SUPERADMIN_ONLY_MESSAGE)
+
+
 class RoleRightsService:
     """The administrator's side: the roles' defaults and the people's own levels. Every
     change is in the audit log (``role_grant`` and ``permission_grant`` are audited; a
@@ -169,6 +194,7 @@ class RoleRightsService:
         row goes away, so the matrix marks only real changes."""
         club_role = _coach_role(role)
         res, lvl = valid_level(resource_key, level)
+        guard_role(self.db, self.actor, club_role)
         row = self.db.scalar(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,
@@ -201,6 +227,7 @@ class RoleRightsService:
         res = resources.get(resource_key)
         if res is None or res.admin_only:
             raise ValidationFailed({"resource": "validation.invalid_choice"})
+        guard_role(self.db, self.actor, club_role)
         for row in self.db.scalars(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,
@@ -230,6 +257,9 @@ class RoleRightsService:
         """Drop the person's own level: the role's default applies again. Returns the
         level the person has now."""
         membership = self._coach_membership(user_id)
+        guard_person(self.actor, membership)
+        if is_admin_right(resource_key):
+            raise ValidationFailed({"resource": "validation.invalid_choice"})
         for g in self.db.scalars(
             select(PermissionGrant).where(
                 PermissionGrant.club_id == self.club_id,
@@ -250,6 +280,7 @@ class RoleRightsService:
     def reset_person(self, user_id: str, *, commit: bool = True) -> None:
         """All of the person's own levels go; the role's defaults apply from now on."""
         membership = self._coach_membership(user_id)
+        guard_person(self.actor, membership)
         drop_own_levels(self.db, self.club_id, membership)
         record(
             self.db,
@@ -269,8 +300,24 @@ def drop_own_levels(db: Session, club_id: str, membership: UserClub) -> None:
     # One by one, so that the audit hook writes each removed level.
     for g in db.scalars(
         select(PermissionGrant).where(
-            PermissionGrant.club_id == club_id, PermissionGrant.user_id == membership.user_id
+            PermissionGrant.club_id == club_id,
+            PermissionGrant.user_id == membership.user_id,
+            PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
         )
     ):
         db.delete(g)
     membership.inherit_defaults = True
+
+
+def drop_admin_levels(db: Session, club_id: str, user_id: str) -> None:
+    """Remove a person's own ``admin.*`` levels when they lose the administrator's
+    powers, so getting them back later starts from the defaults. One by one, so that
+    the audit hook writes each removed level; the caller commits."""
+    for g in db.scalars(
+        select(PermissionGrant).where(
+            PermissionGrant.club_id == club_id,
+            PermissionGrant.user_id == user_id,
+            PermissionGrant.resource.like(ADMIN_PREFIX + "%"),
+        )
+    ):
+        db.delete(g)

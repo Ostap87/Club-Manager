@@ -1,0 +1,235 @@
+"""What an administrator may do in the admin area (owner's decision Q8).
+
+The super-administrator has every right and is the only one who gives them: he makes
+administrators, assigns them to clubs (their ``user_club`` rows) and sets their rights
+here. An administrator acts only in the clubs he is a member of; in those, the business
+data of the club (athletes, attendance, payments, reports, export...) stays open to him as
+before, and the admin area opens section by section:
+
+1. the person's own level (a ``permission_grant`` row whose resource is a key below), else
+2. the built-in default of the right (``ADMIN_RIGHTS``; the owner's decision of 18.12.2026).
+
+The super-administrator always has "write". Installation-wide actions (backups and where
+the files are kept, the rights of administrators, making or removing administrators) stay
+his alone and are not rights here. A coach-tier person the super-administrator gave the
+administrator's powers in a club (``UserClub.admin_rights``) has the same rights there, and
+only there.
+
+The keys start with ``admin.``: no module resource does (see the test), and the coaches'
+rights code leaves these rows alone (``rbac.defaults``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.context import Actor
+from app.core.models import PermissionGrant
+from app.core.rbac.permissions import Level
+
+ADMIN_PREFIX = "admin."
+SUPERADMIN_ONLY_MESSAGE = "admin.rights.error.superadmin_only"
+DENIED_MESSAGE = "admin.rights.error.denied"
+
+_NRW = (Level.NONE, Level.READ, Level.WRITE)
+
+
+@dataclass(frozen=True)
+class AdminRight:
+    key: str
+    default: Level
+    levels: tuple[Level, ...] = _NRW
+
+    @property
+    def label_key(self) -> str:
+        return f"{self.key}.right"
+
+    @property
+    def hint_key(self) -> str:
+        return f"{self.key}.right_hint"
+
+
+# "read" opens the page, "write" changes what is on it.
+ADMIN_RIGHTS: tuple[AdminRight, ...] = (
+    # Staff accounts of the club, invitations, resetting their two-step sign-in. Never
+    # administrators: only the super-administrator touches those.
+    AdminRight("admin.users", Level.WRITE),
+    # The coaches' rights: the roles' defaults and people's own levels.
+    AdminRight("admin.permissions", Level.READ),
+    # Pages and blocks hidden from coaches ("what coaches see").
+    AdminRight("admin.interface", Level.NONE),
+    # Sections of the program switched on or off for the club.
+    AdminRight("admin.modules", Level.NONE),
+    # The club's settings (time zone, look, logo, how long deleted records are kept).
+    AdminRight("admin.options", Level.NONE),
+    # Deleted records: see them and bring them back.
+    AdminRight("admin.trash", Level.WRITE),
+    # Delete records for good, one by one or all at once.
+    AdminRight("admin.purge", Level.NONE, (Level.NONE, Level.WRITE)),
+    # Who changed what (the audit log of the club).
+    AdminRight("admin.audit", Level.READ, (Level.NONE, Level.READ)),
+)
+BY_KEY: dict[str, AdminRight] = {r.key: r for r in ADMIN_RIGHTS}
+
+
+def is_admin_right(resource_key: str) -> bool:
+    return resource_key.startswith(ADMIN_PREFIX)
+
+
+def own_levels(db: Session, club_id: str, user_id: str) -> dict[str, Level]:
+    """The person's own levels of the admin rights in the club."""
+    rows = db.scalars(
+        select(PermissionGrant).where(
+            PermissionGrant.club_id == club_id,
+            PermissionGrant.user_id == user_id,
+            PermissionGrant.resource.in_(BY_KEY),
+        )
+    )
+    return {g.resource: Level(g.level) for g in rows}
+
+
+def admin_levels(db: Session, actor: Actor) -> dict[str, Level]:
+    """Every admin right of the actor in the current club."""
+    if actor.is_superadmin:
+        return {r.key: Level.WRITE for r in ADMIN_RIGHTS}
+    if not actor.is_admin or actor.user_id is None or actor.club_id is None:
+        return {r.key: Level.NONE for r in ADMIN_RIGHTS}
+    own = own_levels(db, actor.club_id, actor.user_id)
+    return {r.key: own.get(r.key, r.default) for r in ADMIN_RIGHTS}
+
+
+def has_admin_right(db: Session, actor: Actor, key: str, level: Level = Level.READ) -> bool:
+    if actor.is_superadmin:
+        return True
+    return admin_levels(db, actor)[key].rank >= level.rank
+
+
+# The admin area, by path: which right a request needs. GET and HEAD read, anything
+# else writes. Paths with ``None`` check the actor themselves (super-administrator only,
+# or no right at all for the redirect of ``/admin``).
+_AREAS: tuple[tuple[str, str | None], ...] = (
+    ("/admin/users", "admin.users"),
+    ("/api/v1/admin/users", "admin.users"),
+    ("/admin/invitations", "admin.users"),
+    ("/api/v1/admin/invitations", "admin.users"),
+    ("/admin/2fa", "admin.users"),
+    ("/api/v1/auth/2fa/users", "admin.users"),
+    ("/admin/permissions", "admin.permissions"),
+    ("/api/v1/admin/permissions", "admin.permissions"),
+    ("/api/v1/admin/roles", "admin.permissions"),
+    ("/admin/interface", "admin.interface"),
+    ("/api/v1/admin/interface", "admin.interface"),
+    ("/admin/modules", "admin.modules"),
+    ("/api/v1/admin/modules", "admin.modules"),
+    ("/admin/options", "admin.options"),
+    ("/api/v1/admin/options", "admin.options"),
+    ("/admin/branding", "admin.options"),
+    ("/admin/trash", "admin.trash"),
+    ("/api/v1/admin/trash", "admin.trash"),
+    ("/admin/audit", "admin.audit"),
+    ("/api/v1/admin/audit", "admin.audit"),
+    ("/admin/backups", None),
+    ("/api/v1/admin/backups", None),
+    ("/admin/admin-rights", None),
+    ("/api/v1/admin/admin-rights", None),
+)
+_READING = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def _is_purge(method: str, path: str) -> bool:
+    for prefix in ("/admin/trash", "/api/v1/admin/trash"):
+        if not _under(path, prefix):
+            continue
+        rest = path[len(prefix) :]
+        if rest == "/purge-all" or rest.endswith("/purge"):
+            return True
+        # DELETE /api/v1/admin/trash/{kind}/{id} purges one record.
+        return method == "DELETE" and prefix.startswith("/api/")
+    return False
+
+
+class UnknownAdminPath(LookupError):
+    """A path of the admin area nobody named a right for: super-administrator only."""
+
+
+def route_right(method: str, path: str) -> tuple[str, Level] | None:
+    """(right, level) the request needs; None when the route checks the actor itself."""
+    if path in ("/admin", "/admin/"):
+        return None
+    if _is_purge(method, path):
+        return "admin.purge", Level.WRITE
+    level = Level.READ if method.upper() in _READING else Level.WRITE
+    for prefix, key in sorted(_AREAS, key=lambda a: -len(a[0])):
+        if _under(path, prefix):
+            return (key, level) if key else None
+    raise UnknownAdminPath(path)
+
+
+def may_open(levels: dict[str, Level], href: str, superadmin: bool = False) -> bool:
+    """Whether a page of the admin area opens with these levels (``admin_levels``); a
+    page outside the named areas checks the actor itself and stays listed."""
+    if module_superadmin_only(href):
+        return superadmin
+    try:
+        needed = route_right("GET", href)
+    except UnknownAdminPath:
+        needed = module_area_right("GET", href)
+    return needed is None or levels[needed[0]].rank >= needed[1].rank
+
+
+# Settings pages of modules that reach outside the club's own data: the club's cloud
+# storage, Telegram bot, club mail, where notifications are delivered, the attendance
+# scanners, the data exchange page. They need ``admin.options`` on top of the module's
+# own "administrator" check
+# (applied from the core where the module routers are mounted: ``require_module_area``).
+# (prefix, right, only the methods that write). Reference data (disciplines, ranks,
+# federations, membership plans, coaches...) stays the club's business data.
+MODULE_AREAS: tuple[tuple[str, str, bool], ...] = (
+    ("/admin/cloud", "admin.options", False),
+    ("/api/v1/cloud/settings", "admin.options", False),
+    ("/api/v1/cloud/connect", "admin.options", False),
+    ("/api/v1/cloud/disconnect", "admin.options", False),
+    ("/api/v1/cloud/areas", "admin.options", False),
+    ("/api/v1/cloud/retry", "admin.options", False),
+    # GET is any staff member's status of a file; POST .../restore is the administrator's.
+    ("/api/v1/cloud/objects", "admin.options", True),
+    ("/admin/telegram", "admin.options", False),
+    ("/api/v1/telegram/status", "admin.options", False),
+    ("/admin/club-mail", "admin.options", False),
+    ("/api/v1/notifications/club-mail", "admin.options", False),
+    ("/admin/notifications", "admin.options", False),
+    ("/api/v1/notifications/destinations", "admin.options", False),
+    ("/api/v1/notifications/deliveries", "admin.options", False),
+    # The delivery status (Telegram, mail, dry run): the API twin of /admin/notifications.
+    ("/api/v1/notifications/status", "admin.options", False),
+    ("/admin/attendance-devices", "admin.options", False),
+    ("/api/v1/attendance/devices", "admin.options", False),
+    # The data exchange page: the installation's id and the club's import history.
+    ("/admin/exchange", "admin.options", False),
+    ("/api/v1/exchange/imports", "admin.options", False),
+)
+
+# Module pages about the whole installation (the disk, the sizes of the backups): the
+# super-administrator's alone, whatever rights an administrator holds.
+MODULE_SUPERADMIN_AREAS: tuple[str, ...] = ("/admin/storage", "/api/v1/storage")
+
+
+def module_superadmin_only(path: str) -> bool:
+    return any(_under(path, prefix) for prefix in MODULE_SUPERADMIN_AREAS)
+
+
+def module_area_right(method: str, path: str) -> tuple[str, Level] | None:
+    """(right, level) a module's settings request needs from an administrator; None for
+    every other path of a module."""
+    reading = method.upper() in _READING
+    for prefix, key, writes_only in MODULE_AREAS:
+        if _under(path, prefix) and not (writes_only and reading):
+            return key, Level.READ if reading else Level.WRITE
+    return None

@@ -11,7 +11,8 @@ SCM never deletes or replaces a local file because it is in the cloud.
 
 ## Storage space
 
-*Settings → Сховище* (`/admin/storage`, admins only) shows:
+*Settings → Сховище* (`/admin/storage`, the super-administrator only: the disk and the
+backups are the whole installation's) shows:
 
 - the disk that holds `data/`: total, used, free and the free percentage;
 - what uses the space: the database (with `-wal`/`-shm`), uploaded files, backups and
@@ -20,7 +21,7 @@ SCM never deletes or replaces a local file because it is in the cloud.
   largest first;
 - the connected cloud's quota.
 
-API: `GET /api/v1/storage` (admins).
+API: `GET /api/v1/storage` (the super-administrator).
 
 ### Thresholds
 

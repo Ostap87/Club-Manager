@@ -22,7 +22,7 @@ from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import get_db, utcnow
 from app.core.ids import new_id
-from app.core.models import AuditLog, Club, ClubOptionValue, Role, User
+from app.core.models import AuditLog, Club, ClubOptionValue, PermissionGrant, Role, User
 from app.core.options import ClubOption, ClubOptions, OptionKind
 from app.core.rbac.service import PermissionDenied
 from app.core.web.templating import PageDep, templates
@@ -83,7 +83,15 @@ def _other_club(db: Session) -> tuple[Club, User]:
     other = Club(name="Other Club", slug="other-club")
     db.add(other)
     db.flush()
-    return other, add_user(db, other, "admin2", ADMIN_PASSWORD, Role.ADMIN)
+    admin2 = add_user(db, other, "admin2", ADMIN_PASSWORD, Role.ADMIN)
+    # The club's settings are not an administrator's default right (owner's decision Q8).
+    db.add(
+        PermissionGrant(
+            club_id=other.id, user_id=admin2.id, resource="admin.options", level="write"
+        )
+    )
+    db.commit()
+    return other, admin2
 
 
 def _row(html: str, key: str) -> str:
