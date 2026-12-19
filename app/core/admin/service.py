@@ -42,6 +42,7 @@ from app.core.rbac.appoint import (
     LEFT_DEACTIVATED,
     LEFT_DELETED,
     LEFT_DEMOTED,
+    appointer_gone,
     appointer_left,
     clamp_appointees,
     is_demotion,
@@ -278,9 +279,13 @@ class UserAdminService:
         if demoting or (row.user.is_active and not is_active):
             self._guard_admin_removal(row)
         left: str | None = None
-        if row.role == Role.COACH and row.user.is_active and not is_active:
+        if row.user.is_active and not is_active:
             left = LEFT_DEACTIVATED
-        elif row.role == Role.COACH and is_demotion(row.club_role, ClubRole(role)):
+        elif (
+            row.role == Role.COACH
+            and row.user.is_active
+            and is_demotion(row.club_role, ClubRole(role))
+        ):
             left = LEFT_DEMOTED
         row.user.display_name = display_name.strip()
         row.user.is_active = is_active
@@ -301,7 +306,11 @@ class UserAdminService:
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if demoting or not is_active:
             self._cancel_invitations(row.user.id)
-        if left is not None:
+        if left == LEFT_DEACTIVATED:
+            # Switched off in all his clubs: each club's administrators review his
+            # helpers there (roles.md §9.1). An account already off was told of before.
+            appointer_gone(self.db, row.user.id, self.actor.user_id, left)
+        elif left is not None:
             # His helpers stay active; the administrators review them (roles.md §9.1).
             appointer_left(self.db, self.club_id, row.user.id, self.actor.user_id, left)
         self.db.commit()
@@ -396,13 +405,15 @@ class UserAdminService:
         if row.is_admin_level:
             self._superadmin_only()
         self._guard_admin_removal(row)
+        was_active = row.user.is_active
         row.user.deleted_at = utcnow()
         row.user.is_active = False
         AuthService(self.db, self.settings).revoke_all(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
         self._cancel_invitations(row.user.id)
-        if row.role == Role.COACH:
-            appointer_left(self.db, self.club_id, row.user.id, self.actor.user_id, LEFT_DELETED)
+        if was_active:
+            # An account already switched off (or deleted) was told of then.
+            appointer_gone(self.db, row.user.id, self.actor.user_id, LEFT_DELETED)
         self.db.commit()
 
     def restore(self, user_id: str) -> None:

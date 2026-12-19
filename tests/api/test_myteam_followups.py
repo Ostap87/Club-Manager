@@ -12,10 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
-from app.core.models import AuditLog, Invitation, Role, UserClub
+from app.core.models import AuditLog, Club, Invitation, Role, UserClub
 from app.core.rbac.appoint import MAX_ACTIVE_INVITES, TOO_MANY_INVITES, appointable_resources
 from app.core.rbac.defaults import load_rights
 from app.modules.notifications.appointees_notice import KIND
+from app.modules.notifications.models import NotificationPref
+from tests.api.conftest_b import disable_module
 from tests.api.test_coach_appoint import PASSWORD, TEAM, _appoint, _invite, _signed_in, _staff
 from tests.api.test_notifications import _deliveries
 from tests.api.test_notifications_send_checks import _dispatch, _inbox
@@ -261,3 +263,116 @@ def test_the_super_administrator_is_never_listed_to_another_administrator(
     (to_super,) = _inbox(db, seed.admin.id, KIND)
     assert "Third" in to_plain.body and "Admin" not in to_plain.body
     assert "Third" in to_super.body and "Admin" in to_super.body
+
+
+# ---- edge cases (QA) ------------------------------------------------------------------
+
+
+def test_only_the_invitations_that_still_work_take_a_place(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    head_id, head = _staff(app, admin_client, db, "head", "head_coach")
+    made = [_invite(head, "coach") for _ in range(MAX_ACTIVE_INVITES)]
+    _invite(head, "assistant", expect=422)
+    # An accepted one frees a place.
+    accepted = db.get(Invitation, made[0]["id"])
+    assert accepted is not None
+    accepted.accepted_at = utcnow()
+    db.commit()
+    _invite(head, "assistant")
+    _invite(head, "assistant", expect=422)
+    # Made a coach, he can neither use nor revoke his coach invitations: they take no
+    # place, and he invites his assistants again.
+    _patch(admin_client, head_id, club_role="coach")
+    head = _signed_in(app, "head")
+    _invite(head, "assistant")
+
+
+def test_another_club_is_its_own(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    plain = _plain_admin(app, db, seed)
+    plain_id = plain.get("/api/v1/auth/me").json()["id"]
+    _head_id, _head, coach_id, helper_id = _team(app, admin_client, db)
+    other = Club(name="Club B", slug="club-b")
+    db.add(other)
+    db.flush()
+    admin_b = add_user(db, other, "admin_b", PASSWORD, Role.ADMIN)
+    helper_b = add_user(db, other, "helper_b", PASSWORD, Role.COACH)
+    kept = add_user(db, other, "kept_b", PASSWORD, Role.COACH)
+    db.add(UserClub(user_id=coach_id, club_id=other.id, role=Role.COACH.value))
+    db.add(UserClub(user_id=plain_id, club_id=other.id, role=Role.COACH.value))
+    for uid, by in ((helper_b.id, coach_id), (kept.id, plain_id)):
+        m = db.get(UserClub, (uid, other.id))
+        assert m is not None
+        m.appointed_by = by
+    db.commit()
+
+    # An administrator brought down in this club keeps what he appointed in the other.
+    made = plain.post(
+        "/api/v1/admin/users",
+        json={
+            "username": "made",
+            "display_name": "Made",
+            "role": "assistant",
+            "password": PASSWORD,
+        },
+    ).json()["id"]
+    _patch(admin_client, plain_id, club_role="coach")
+    db.expire_all()
+    assert db.get(UserClub, (made, seed.club.id)).appointed_by is None  # type: ignore[union-attr]
+    assert db.get(UserClub, (kept.id, other.id)).appointed_by == plain_id  # type: ignore[union-attr]
+
+    # Switched off here, he is off there too: each club is told of its own helpers.
+    _patch(admin_client, coach_id, is_active=False)
+    here = _deliveries(db, kind=KIND, club_id=seed.club.id)
+    there = _deliveries(db, kind=KIND, club_id=other.id)
+    assert {d.recipient_user_id for d in here} == {seed.admin.id}
+    assert all("Third" in d.body and "Helper_B" not in d.body for d in here)
+    assert [d.recipient_user_id for d in there] == [admin_b.id]
+    assert "Helper_B" in there[0].body and "Third" not in there[0].body
+    assert helper_id
+
+
+def test_told_once_and_not_of_helpers_gone(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    head_id, _head, coach_id, helper_id = _team(app, admin_client, db)
+    _patch(admin_client, coach_id, is_active=False)
+    assert len(_deliveries(db, kind=KIND)) == 1
+    # Already off: deleted or demoted later, nobody is told again.
+    _patch(admin_client, coach_id, is_active=False, club_role="assistant")
+    assert admin_client.delete(f"/api/v1/admin/users/{coach_id}").status_code == 204
+    assert len(_deliveries(db, kind=KIND)) == 1
+
+    # A helper deleted is not one to review: the head coach's only one is gone.
+    assert admin_client.delete(f"/api/v1/admin/users/{helper_id}").status_code == 204
+    _patch(admin_client, head_id, is_active=False)
+    assert len(_deliveries(db, kind=KIND)) == 1
+
+
+def test_nobody_told_with_the_module_off_or_the_in_app_channel_off(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    plain = _plain_admin(app, db, seed)
+    plain_id = plain.get("/api/v1/auth/me").json()["id"]
+    head_id, _head, coach_id, _helper_id = _team(app, admin_client, db)
+    db.add(NotificationPref(user_id=plain_id, club_id=seed.club.id, channels=["email"]))
+    db.commit()
+    _patch(admin_client, coach_id, is_active=False)
+    assert [d.recipient_user_id for d in _deliveries(db, kind=KIND)] == [seed.admin.id]
+
+    disable_module(admin_client, "notifications")
+    _patch(admin_client, head_id, is_active=False)
+    assert len(_deliveries(db, kind=KIND)) == 1
+
+
+def test_a_coach_cannot_create_accounts_nor_use_the_team_of_another(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    _head_id, head, coach_id, helper_id = _team(app, admin_client, db)
+    body = {"username": "x1", "display_name": "X", "role": "assistant", "password": PASSWORD}
+    assert head.post("/api/v1/admin/users", json=body).status_code == 403
+    # The head coach does not manage his coach's assistant.
+    assert head.delete(f"{TEAM}/{helper_id}").status_code == 403
+    assert coach_id

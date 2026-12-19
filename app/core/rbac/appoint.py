@@ -243,7 +243,13 @@ def clamp_club(
 
 def active_invites(db: Session, club_id: str, user_id: str) -> int:
     """The staff invitations ``user_id`` issued in the club that still wait: not
-    accepted, not revoked, not expired (a cabinet's invitations are not counted)."""
+    accepted, not revoked, not expired (a cabinet's invitations are not counted), to a
+    role he still appoints: one he no longer may (a head coach made a coach) does not
+    work, nor can he revoke it, so it takes no place."""
+    membership = db.get(UserClub, (user_id, club_id))
+    scope = [r.value for r in scope_of(membership.club_role_enum if membership else None)]
+    if not scope:
+        return 0
     return int(
         db.scalar(
             select(func.count())
@@ -252,6 +258,7 @@ def active_invites(db: Session, club_id: str, user_id: str) -> int:
                 Invitation.club_id == club_id,
                 Invitation.created_by == user_id,
                 Invitation.role == Role.COACH.value,
+                Invitation.club_role.in_(scope),
                 Invitation.accepted_at.is_(None),
                 Invitation.revoked_at.is_(None),
                 Invitation.expires_at > utcnow(),
@@ -339,3 +346,17 @@ def appointer_left(
                 helper_ids=tuple(helpers),
             ),
         )
+
+
+def appointer_gone(db: Session, user_id: str, actor_id: str | None, reason: str) -> None:
+    """``appointer_left`` in every club where ``user_id`` is of the coach tier: the
+    account is switched off or deleted, which is so in all his clubs, and each club's
+    administrators review their own helpers of his."""
+    for club_id in list(
+        db.scalars(
+            select(UserClub.club_id)
+            .where(UserClub.user_id == user_id, UserClub.role == Role.COACH.value)
+            .order_by(UserClub.club_id)
+        )
+    ):
+        appointer_left(db, club_id, user_id, actor_id, reason)
