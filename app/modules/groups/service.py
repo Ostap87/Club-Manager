@@ -21,14 +21,13 @@ from sqlalchemy.orm import Session
 from app.core.audit.service import record
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.models import User, UserClub
-from app.core.modules.registry import ModuleAccess
+from app.core.models import ClubRole, User, UserClub
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Decision, Role
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_path
-from app.modules.athletes.domain import normalize_phone
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
@@ -48,6 +47,7 @@ GROUP = "training.group"
 SOURCE_KEY = "group"  # "group:<id>" names a group's roster on the attendance sheet
 WEEKDAYS = (1, 2, 3, 4, 5, 6, 7)
 COLORS = DISCIPLINE_COLORS
+PROFILES = "profiles"  # optional: a phone in the user's profile makes him reachable
 NAME_MAX, PLACE_MAX, NOTE_MAX = 120, 120, 2000
 FIRST_YEAR, LAST_YEAR = 2000, 2100
 # "" clears them
@@ -57,8 +57,6 @@ OPTIONAL = (
     "note",
     "capacity",
     "responsible_user_id",
-    "responsible_name",
-    "responsible_phone",
 )
 # A training lasts this long when its slot is given no end: the form puts the end this
 # far after the start (the coach changes it), and so does the server for an empty one.
@@ -187,33 +185,97 @@ class GroupService:
     def disciplines(self) -> Sequence[Discipline]:
         return DisciplineService(self.session, self.ctx).list(active_only=True)
 
-    def _staff(self) -> Any:
-        """Coaches and administrators of the club: whoever may lead a group."""
+    def _members(self) -> Any:
+        """Accounts of the club, of any role (staff and personal cabinets), switched on."""
         return (
             select(User)
             .join(UserClub, UserClub.user_id == User.id)
             .where(
                 UserClub.club_id == self.ctx.club_id,
-                UserClub.role.in_((Role.COACH.value, Role.ADMIN.value)),
                 User.is_active.is_(True),
                 User.deleted_at.is_(None),
             )
             .order_by(User.display_name)
         )
 
+    def _staff(self) -> Any:
+        """Coaches and administrators of the club: whoever may lead a group."""
+        return self._members().where(UserClub.role.in_((Role.COACH.value, Role.ADMIN.value)))
+
     def coaches(self) -> list[User]:
         """Whom the viewer may pick as the coach of a group: the super-administrator is
         nobody else's to pick (``visible_users``); he picks everyone, himself included."""
         return list(self.session.scalars(self._staff().where(visible_users(self.ctx.actor))))
 
+    def responsibles(self) -> list[User]:
+        """Whom the viewer may name as the responsible person of a group without a coach:
+        any account registered in the club (staff, an athlete's or a parent's cabinet),
+        under the same rule of the super-administrator as the coaches. Only those in
+        ``reachable`` may be chosen."""
+        return list(self.session.scalars(self._members().where(visible_users(self.ctx.actor))))
+
+    def reachable(self, users: Iterable[User]) -> set[str]:
+        """The ids of these accounts that have contact details: an e-mail on the account,
+        a phone in the user's profile ("Мій профіль", while the profiles module is on), or
+        the phone of the athlete an athlete's own cabinet belongs to."""
+        users = list(users)
+        found = {u.id for u in users if (u.email or "").strip()}
+        rest = {u.id for u in users} - found
+        if rest:
+            # The athlete's own cabinet: the phone of that athlete record.
+            found |= set(
+                self.session.scalars(
+                    select(UserClub.user_id)
+                    .join(Athlete, Athlete.id == UserClub.athlete_id)
+                    .where(
+                        UserClub.club_id == self.ctx.club_id,
+                        UserClub.user_id.in_(rest),
+                        UserClub.club_role == ClubRole.ATHLETE.value,
+                        Athlete.club_id == self.ctx.club_id,
+                        Athlete.deleted_at.is_(None),
+                        Athlete.phone.is_not(None),
+                        Athlete.phone != "",
+                    )
+                )
+            )
+            rest -= found
+        if (
+            rest
+            and PROFILES in registry
+            and ModuleAccess(self.session, self.ctx.club_id).is_enabled(PROFILES)
+        ):
+            # A guarded import: groups does not depend on profiles (as notifications).
+            from app.modules.profiles.models import UserProfile
+
+            found |= set(
+                self.session.scalars(
+                    select(UserProfile.user_id).where(
+                        UserProfile.user_id.in_(rest),
+                        UserProfile.deleted_at.is_(None),
+                        UserProfile.phone.is_not(None),
+                        UserProfile.phone != "",
+                    )
+                )
+            )
+        return found
+
     def coach_names(self, groups: Iterable[TrainingGroup]) -> dict[str, User]:
-        """The coaches and the responsible staff of these groups by id, to name them on a
-        page: shown as a fact, not offered in a picker, whoever it is (the
+        """The coaches and the responsible persons of these groups by id, to name them on
+        a page: shown as a fact, not offered in a picker, whoever it is (the
         super-administrator too)."""
-        ids = {i for g in groups for i in (g.coach_user_id, g.responsible_user_id) if i}
-        if not ids:
-            return {}
-        return {u.id: u for u in self.session.scalars(self._staff().where(User.id.in_(ids)))}
+        groups = list(groups)
+        coach_ids = {g.coach_user_id for g in groups if g.coach_user_id}
+        other_ids = {g.responsible_user_id for g in groups if g.responsible_user_id}
+        found: dict[str, User] = {}
+        if coach_ids:
+            found.update(
+                (u.id, u) for u in self.session.scalars(self._staff().where(User.id.in_(coach_ids)))
+            )
+        if rest := other_ids - set(found):
+            found.update(
+                (u.id, u) for u in self.session.scalars(self._members().where(User.id.in_(rest)))
+            )
+        return found
 
     def discipline_choices(self, group: TrainingGroup | None) -> list[Discipline]:
         """Active disciplines plus the group's own one when it was switched off."""
@@ -227,7 +289,7 @@ class GroupService:
     def hidden_coach(
         self, group: TrainingGroup | None, field: str = "coach_user_id"
     ) -> User | None:
-        """The group's coach (or responsible staff, ``field="responsible_user_id"``) when
+        """The group's coach (or responsible person, ``field="responsible_user_id"``) when
         the viewer may not see him (the super-administrator): the form does not offer
         him, and saving it keeps him (``kept_hidden``)."""
         user_id = getattr(group, field) if group is not None else None
@@ -237,23 +299,23 @@ class GroupService:
             return None
         return self.session.get(User, user_id)
 
-    def coach_choices(
-        self, group: TrainingGroup | None, field: str = "coach_user_id"
-    ) -> list[User]:
-        """Who may lead a group (or answer for it, ``field="responsible_user_id"``) plus
-        the group's own one when that account is switched off (unless the viewer may not
-        see him: see ``hidden_coach``)."""
-        items = self.coaches()
+    def _with_own(self, items: list[User], group: TrainingGroup | None, field: str) -> list[User]:
+        """The choices plus the group's own one when that account is switched off (unless
+        the viewer may not see him: see ``hidden_coach``)."""
         own_id = getattr(group, field) if group is not None else None
-        if (
-            own_id
-            and own_id not in {u.id for u in items}
-            and self.hidden_coach(group, field) is None
-        ):
+        if own_id and own_id not in {u.id for u in items} and not self.hidden_coach(group, field):
             own = self.session.get(User, own_id)
             if own is not None:
                 items.append(own)
         return items
+
+    def coach_choices(self, group: TrainingGroup | None) -> list[User]:
+        """Who may lead a group, plus its own coach (see ``_with_own``)."""
+        return self._with_own(self.coaches(), group, "coach_user_id")
+
+    def responsible_choices(self, group: TrainingGroup | None) -> list[User]:
+        """Who may answer for a group, plus its own responsible person (``_with_own``)."""
+        return self._with_own(self.responsibles(), group, "responsible_user_id")
 
     def can_write(self) -> bool:
         return self.perms.can(f"{GROUP}.update")
@@ -332,7 +394,7 @@ class GroupService:
             known.add(existing.discipline_id)
         if discipline_id and discipline_id not in known:
             errors["discipline_id"] = "groups.error.discipline"
-        coach_id, responsible = self._people(value, existing, errors)
+        coach_id, responsible_id = self._people(value, existing, errors)
         color = str(value("color", "sky") or "sky")
         if color not in COLORS:
             errors["color"] = "groups.error.color"
@@ -359,7 +421,7 @@ class GroupService:
             "member_club_id": club_id,
             "discipline_id": discipline_id or None,
             "coach_user_id": coach_id or None,
-            **responsible,
+            "responsible_user_id": responsible_id or None,
             "color": color,
             "note": note or None,
             "is_active": bool(active),
@@ -370,18 +432,24 @@ class GroupService:
         value: Callable[[str], Any],
         existing: TrainingGroup | None,
         field: str,
+        choices: Callable[[], list[User]],
         errors: dict[str, str],
         error: str,
     ) -> str:
-        """The coach or the responsible staff chosen in ``field``: someone the viewer may
+        """The coach or the responsible person chosen in ``field``: someone the viewer may
         pick, or the group's own one. An empty choice keeps one the viewer cannot see:
         his form never offered him (``hidden_coach``)."""
         user_id = str(value(field) or "")
         if not user_id and existing is not None and self.hidden_coach(existing, field):
             user_id = getattr(existing, field) or ""
-        keeps = existing is not None and getattr(existing, field) == user_id
-        if user_id and not keeps and user_id not in {u.id for u in self.coaches()}:
+        if not user_id or (existing is not None and getattr(existing, field) == user_id):
+            return user_id
+        picked = next((u for u in choices() if u.id == user_id), None)
+        if picked is None:
             errors[field] = error
+        elif field == "responsible_user_id" and not self.reachable([picked]):
+            # A person nobody can reach answers for nothing: contacts first.
+            errors[field] = "groups.error.responsible_contact"
         return user_id
 
     def _people(
@@ -389,35 +457,23 @@ class GroupService:
         value: Callable[[str], Any],
         existing: TrainingGroup | None,
         errors: dict[str, str],
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> tuple[str, str]:
         """The coach and the responsible person. A group needs a coach or, without one,
-        a responsible person: the club's staff or someone from outside with a name and a
-        phone. A coach who makes a group and names nobody leads it."""
+        a responsible person: an account of the club with contact details. A coach who
+        makes a group and names nobody leads it."""
         responsible_id = self._picked(
-            value, existing, "responsible_user_id", errors, "groups.error.responsible"
+            value,
+            existing,
+            "responsible_user_id",
+            self.responsibles,
+            errors,
+            "groups.error.responsible",
         )
-        name = " ".join(str(value("responsible_name") or "").split())
-        raw_phone = str(value("responsible_phone") or "").strip()
-        phone: str | None = None
-        if len(name) > NAME_MAX:
-            errors["responsible_name"] = "groups.error.responsible_name_long"
-        if raw_phone:
-            try:
-                phone = normalize_phone(raw_phone)
-            except ValueError:
-                errors["responsible_phone"] = "groups.error.responsible_phone"
-        outside = bool(name or raw_phone)
-        if responsible_id and outside:
-            errors.setdefault("responsible_user_id", "groups.error.responsible_both")
-        elif outside and not name:
-            errors["responsible_name"] = "groups.error.responsible_name"
-        elif outside and not raw_phone:
-            errors["responsible_phone"] = "groups.error.responsible_phone_missing"
         actor = self.ctx.actor
         if (
             existing is None
             and not value("coach_user_id")
-            and not (responsible_id or outside)
+            and not responsible_id
             and not actor.is_admin
             and actor.user_id
         ):
@@ -426,14 +482,12 @@ class GroupService:
             if coach_id not in {u.id for u in self.coaches()}:
                 errors["coach_user_id"] = "groups.error.coach"
         else:
-            coach_id = self._picked(value, existing, "coach_user_id", errors, "groups.error.coach")
-        if not (coach_id or responsible_id or outside):
+            coach_id = self._picked(
+                value, existing, "coach_user_id", self.coaches, errors, "groups.error.coach"
+            )
+        if not (coach_id or responsible_id):
             errors["coach_user_id"] = "groups.error.coach_or_responsible"
-        return coach_id, {
-            "responsible_user_id": responsible_id or None,
-            "responsible_name": name or None,
-            "responsible_phone": phone,
-        }
+        return coach_id, responsible_id
 
     def create(self, raw: Mapping[str, Any]) -> TrainingGroup:
         self.perms.require(f"{GROUP}.create")

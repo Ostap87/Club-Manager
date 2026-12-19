@@ -22,14 +22,11 @@ class GroupIn(BaseModel):
         ),
     )
     responsible_user_id: str | None = Field(
-        default=None, description="For a group without a coach: one of the club's staff"
-    )
-    responsible_name: str | None = Field(
         default=None,
-        description="For a group without a coach: a person from outside the club (with a phone)",
-    )
-    responsible_phone: str | None = Field(
-        default=None, description="The outside responsible person's phone"
+        description=(
+            "For a group without a coach: an account of the club (staff or a personal "
+            "cabinet) with an e-mail or a phone"
+        ),
     )
     color: str | None = None
     note: str | None = None
@@ -73,8 +70,6 @@ class GroupOut(BaseModel):
     discipline_id: str | None
     coach_user_id: str | None
     responsible_user_id: str | None
-    responsible_name: str | None
-    responsible_phone: str | None = Field(description="E.164")
     unattended: bool = Field(
         description="Neither a coach nor a responsible person (a group made before the rule)"
     )

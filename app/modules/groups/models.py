@@ -26,12 +26,11 @@ from app.core.db import Base, BusinessModel
 
 class TrainingGroup(BusinessModel, Base):
     """A group has a coach or, when it trains on its own (it rents the hall), at least a
-    responsible person: one of the club's staff or someone from outside, by name and
-    phone. Groups made before the rule may have neither (``unattended``) until saved."""
+    responsible person: an account registered in the club (staff or a personal cabinet)
+    that can be reached. Groups made before the rule may have neither (``unattended``)
+    until saved."""
 
     __tablename__ = "training_group"
-    # The outside responsible person's name and phone are a person's contact data.
-    __audit_private__ = frozenset({"responsible_name", "responsible_phone"})
 
     # Not indexed: a club has a handful of groups, and the generated index name would
     # be the one of training_group_member.club_id.
@@ -46,13 +45,11 @@ class TrainingGroup(BusinessModel, Base):
     coach_user_id: Mapped[str | None] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
-    # Who answers for a group without a coach: one of the club's staff ...
+    # Who answers for a group without a coach: an account of the club (any role) with an
+    # e-mail or a phone (``GroupService.reachable``).
     responsible_user_id: Mapped[str | None] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
-    # ... or a person from outside the club, by name and phone (E.164).
-    responsible_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    responsible_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     color: Mapped[str] = mapped_column(String(16), default="sky")
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -62,8 +59,7 @@ class TrainingGroup(BusinessModel, Base):
     @property
     def unattended(self) -> bool:
         """Neither a coach nor a responsible person: a group made before the rule."""
-        outside = bool(self.responsible_name and self.responsible_phone)
-        return not (self.coach_user_id or self.responsible_user_id or outside)
+        return not (self.coach_user_id or self.responsible_user_id)
 
 
 class TrainingGroupMember(BusinessModel, Base):

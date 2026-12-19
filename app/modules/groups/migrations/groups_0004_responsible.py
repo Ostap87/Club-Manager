@@ -1,9 +1,9 @@
 """groups: a coach or a responsible person for every group
 
 A group without a coach (one that rents the hall and trains on its own) names a
-responsible person: one of the club's staff (``responsible_user_id``) or someone from
-outside, by name and phone. From now on the forms and the API refuse a group with
-neither.
+responsible person (``responsible_user_id``): an account registered in the club, staff
+or a personal cabinet, with an e-mail or a phone. From now on the forms and the API
+refuse a group with neither.
 
 Existing groups without a coach get one, once: whoever created the group (the
 ``create`` entry of the change log), if that user is still an active coach or
@@ -35,8 +35,6 @@ GROUP = sa.table(
     sa.column("club_id", sa.String),
     sa.column("coach_user_id", sa.String),
     sa.column("responsible_user_id", sa.String),
-    sa.column("responsible_name", sa.String),
-    sa.column("responsible_phone", sa.String),
 )
 AUDIT = sa.table(
     "audit_log",
@@ -102,7 +100,6 @@ def assign_creators(bind: sa.Connection) -> tuple[int, int]:
         sa.select(GROUP.c.id, GROUP.c.club_id).where(
             GROUP.c.coach_user_id.is_(None),
             GROUP.c.responsible_user_id.is_(None),
-            sa.or_(GROUP.c.responsible_name.is_(None), GROUP.c.responsible_phone.is_(None)),
         )
     ).all()
     assigned = 0
@@ -119,8 +116,6 @@ def assign_creators(bind: sa.Connection) -> tuple[int, int]:
 def upgrade() -> None:
     with op.batch_alter_table("training_group", schema=None) as batch_op:
         batch_op.add_column(sa.Column("responsible_user_id", sa.String(length=26), nullable=True))
-        batch_op.add_column(sa.Column("responsible_name", sa.String(length=120), nullable=True))
-        batch_op.add_column(sa.Column("responsible_phone", sa.String(length=32), nullable=True))
         batch_op.create_foreign_key(
             batch_op.f("fk_training_group_responsible_user_id_user"),
             "user",
@@ -137,6 +132,4 @@ def downgrade() -> None:
         batch_op.drop_constraint(
             batch_op.f("fk_training_group_responsible_user_id_user"), type_="foreignkey"
         )
-        batch_op.drop_column("responsible_phone")
-        batch_op.drop_column("responsible_name")
         batch_op.drop_column("responsible_user_id")
