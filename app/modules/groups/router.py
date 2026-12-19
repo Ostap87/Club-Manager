@@ -14,6 +14,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.domain import format_phone
 from app.modules.athletes.models import Athlete
 from app.modules.groups.models import TrainingGroup, TrainingSlot
 from app.modules.groups.plans import PlanService
@@ -50,10 +51,17 @@ FIELDS = (
     "member_club_id",
     "discipline_id",
     "coach_user_id",
+    "responsible_user_id",
+    "responsible_name",
+    "responsible_phone",
     "color",
     "note",
     "capacity",
 )
+# The form's choice of the responsible person: nobody, one of the staff or an outside
+# person; only the fields of the chosen kind are sent on (they all show without JS).
+RESPONSIBLE_KINDS = ("", "staff", "outside")
+RESPONSIBLE_FIELDS = ("responsible_user_id", "responsible_name", "responsible_phone")
 # Refusals of "add to the group" that the page answers with the offer of the queue.
 PLACE_ERRORS = ("groups.error.full", "groups.error.not_enough_places")
 
@@ -162,12 +170,45 @@ def _form(
         disciplines=svc.discipline_choices(group),
         coaches=svc.coach_choices(group),
         hidden_coach=svc.hidden_coach(group),
+        responsibles=svc.coach_choices(group, "responsible_user_id"),
+        hidden_responsible=svc.hidden_coach(group, "responsible_user_id"),
         colors=COLORS,
     )
 
 
+def _kind(values: dict[str, Any]) -> str:
+    """Which kind of responsible person the values name ("" for nobody)."""
+    if values.get("responsible_user_id"):
+        return "staff"
+    if values.get("responsible_name") or values.get("responsible_phone"):
+        return "outside"
+    return ""
+
+
 def _values(group: TrainingGroup) -> dict[str, Any]:
-    return {**{k: getattr(group, k) or "" for k in FIELDS}, "is_active": group.is_active}
+    values = {**{k: getattr(group, k) or "" for k in FIELDS}, "is_active": group.is_active}
+    values["responsible_phone"] = format_phone(group.responsible_phone)
+    values["responsible_kind"] = _kind(values)
+    return values
+
+
+def _posted(form: Any) -> dict[str, Any]:
+    """The group fields of a posted form; of the responsible person only the chosen kind
+    (a form without that part leaves the responsible person as it is)."""
+    raw: dict[str, Any] = {k: str(form.get(k) or "") for k in FIELDS}
+    if not any(k in form for k in (*RESPONSIBLE_FIELDS, "responsible_kind")):
+        for k in RESPONSIBLE_FIELDS:
+            del raw[k]
+        return raw
+    kind = form.get("responsible_kind")
+    if kind not in RESPONSIBLE_KINDS:  # not sent (or not one of them): as the fields say
+        kind = _kind(raw)
+    if kind != "staff":
+        raw["responsible_user_id"] = ""
+    if kind != "outside":
+        raw["responsible_name"] = raw["responsible_phone"] = ""
+    raw["responsible_kind"] = kind
+    return raw
 
 
 @web.get("/schedule/groups/new")
@@ -176,8 +217,9 @@ def group_new(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
     svc = GroupService(db, ctx, perms)
     clubs = svc.clubs()
     start = {"color": "sky", "member_club_id": clubs[0].id if len(clubs) == 1 else ""}
-    if not ctx.actor.is_admin:  # a coach usually makes a group for themselves
+    if not ctx.actor.is_admin:  # the coach who makes a group leads it
         start["coach_user_id"] = ctx.actor.user_id or ""
+    start["responsible_kind"] = ""
     return _form(page, svc, None, start, {})
 
 
@@ -187,8 +229,7 @@ async def group_create(
 ) -> Response:
     perms.require(f"{GROUP}.create")
     svc = GroupService(db, ctx, perms)
-    form = await request.form()
-    raw = {k: str(form.get(k) or "") for k in FIELDS}
+    raw = _posted(await request.form())
     try:
         group = svc.create(raw)
     except ValidationFailed as exc:
@@ -224,6 +265,8 @@ def _group_page(
         ),
         coach=svc.hidden_coach(group)
         or next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
+        responsible=svc.coach_names([group]).get(group.responsible_user_id or ""),
+        responsible_phone=format_phone(group.responsible_phone),
         today=today,
         members=svc.members(group),
         # Whoever waits already is not offered again.
@@ -265,7 +308,7 @@ async def group_update(
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
     form = await request.form()
-    raw: dict[str, Any] = {k: str(form.get(k) or "") for k in FIELDS}
+    raw = _posted(form)
     raw["is_active"] = bool(form.get("is_active"))
     try:
         svc.update(group, raw, ctx.today())
@@ -461,6 +504,10 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
             member_club_id=g.member_club_id,
             discipline_id=g.discipline_id,
             coach_user_id=g.coach_user_id,
+            responsible_user_id=g.responsible_user_id,
+            responsible_name=g.responsible_name,
+            responsible_phone=g.responsible_phone,
+            unattended=g.unattended,
             color=g.color,
             note=g.note,
             is_active=g.is_active,
@@ -515,7 +562,8 @@ def api_group_update(
     group_id: str, body: GroupIn, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> GroupOut:
     """Change the fields that are sent. An empty string (or null) clears the discipline,
-    the coach or the note; ``is_active: false`` takes the group off the schedule."""
+    the coach, the responsible person or the note; ``is_active: false`` takes the group
+    off the schedule. A group keeps a coach or a responsible person."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.update(svc.get(group_id), body.model_dump(exclude_unset=True), ctx.today())

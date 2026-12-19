@@ -14,7 +14,23 @@ class GroupIn(BaseModel):
     name: str | None = Field(default=None, description="Required when creating")
     member_club_id: str | None = Field(default=None, description="Required when creating")
     discipline_id: str | None = None
-    coach_user_id: str | None = Field(default=None, description="The coach who leads it")
+    coach_user_id: str | None = Field(
+        default=None,
+        description=(
+            "The coach who leads it. Required unless a responsible person is given; "
+            "a coach who creates a group and names nobody is its coach"
+        ),
+    )
+    responsible_user_id: str | None = Field(
+        default=None, description="For a group without a coach: one of the club's staff"
+    )
+    responsible_name: str | None = Field(
+        default=None,
+        description="For a group without a coach: a person from outside the club (with a phone)",
+    )
+    responsible_phone: str | None = Field(
+        default=None, description="The outside responsible person's phone"
+    )
     color: str | None = None
     note: str | None = None
     is_active: bool | None = None
@@ -56,6 +72,12 @@ class GroupOut(BaseModel):
     member_club_id: str
     discipline_id: str | None
     coach_user_id: str | None
+    responsible_user_id: str | None
+    responsible_name: str | None
+    responsible_phone: str | None = Field(description="E.164")
+    unattended: bool = Field(
+        description="Neither a coach nor a responsible person (a group made before the rule)"
+    )
     color: str
     note: str | None
     is_active: bool

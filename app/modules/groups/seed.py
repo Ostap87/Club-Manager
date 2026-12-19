@@ -97,7 +97,8 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                 name=name,
                 color=color,
                 discipline_id=discipline.id if with_discipline and discipline else None,
-                coach_user_id=coach,
+                # A group needs a coach: the member club's, else whoever seeds (an admin).
+                coach_user_id=coach or ctx.actor.user_id,
             )
             db.add(group)
             db.flush()
