@@ -1,9 +1,12 @@
 // Square photo picker: drag & drop / browse, pan (drag) and zoom, crop box in natural pixels.
 // The server re-encodes and crops (see app/core/images.py); this only computes the box.
 document.addEventListener("alpine:init", function () {
-  window.Alpine.data("photoCrop", function (initialUrl) {
+  // keptUrl: a preview of the photo kept from a submit that came back with errors (the
+  // form sends its token again until it is dropped or another photo is chosen).
+  window.Alpine.data("photoCrop", function (initialUrl, keptUrl) {
     return {
-      url: initialUrl || null,
+      url: keptUrl || initialUrl || null,
+      kept: !!keptUrl,
       isNew: false,
       removed: false,
       dragging: false,
@@ -150,12 +153,18 @@ document.addEventListener("alpine:init", function () {
         if (this.isNew && this.url) URL.revokeObjectURL(this.url);
         this.$refs.file.value = "";
         this.isNew = false;
-        this.url = initialUrl || null;
+        this.url = (this.kept && keptUrl) || initialUrl || null;
         this.removed = false;
         this.update();
       },
 
+      dropKept: function () {
+        this.kept = false;
+        this.clear();
+      },
+
       remove: function () {
+        this.kept = false;
         this.clear();
         this.url = null;
         this.removed = true;
