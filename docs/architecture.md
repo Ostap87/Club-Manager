@@ -617,7 +617,9 @@ flowchart TD
   (`admin`; `coach` for head coach, coach and assistant; `athlete` for parent and
   athlete). `decide` and every existing check work on the tier; a check constraint keeps
   the two consistent. The super-administrator is a hidden flag on the user, never a role
-  and never shown.
+  and never shown; there is exactly one, the owner (partial unique index
+  `uq_user_single_superadmin`, core_0015), and a coach gets only an ordinary
+  administrator's powers (`user_club.admin_rights`), given and taken back by the owner.
 * **Levels** (none / read / propose / write) per resource. A coach-tier person's level is
   their own level (`permission_grant`), else the club's level for their role
   (`role_grant`), else the role's built-in default (`app/core/rbac/defaults.py`, taken
