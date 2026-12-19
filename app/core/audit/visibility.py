@@ -20,8 +20,26 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import ColumnElement, String, false, func, or_, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy import (
+    Boolean,
+    ColumnElement,
+    String,
+    and_,
+    case,
+    cast,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.sql.compiler import SQLCompiler
+from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.sql.visitors import InternalTraversal
 
 from app.core.context import Actor
 from app.core.models import AuditLog, User
@@ -52,15 +70,61 @@ def visible_to(db: Session, actor: Actor) -> ColumnElement[bool]:
             (AuditLog.entity_type == MEMBERSHIP) & entity_id.startswith(f"{uid}:", autoescape=True)
             for uid in ids
         )
-    # A row that changed nothing but the flag (SQLite's JSON functions; a row without
-    # the key or without details never matches).
-    path = f"$.{FLAG}"
-    hidden.append(
-        (AuditLog.entity_type == USER)
-        & func.json_type(AuditLog.changes, path).is_not(None)
-        & (func.coalesce(func.json_remove(AuditLog.changes, path, type_=String), "") == "{}")
-    )
+    # A row that changed nothing but the flag (a row without the key or without details
+    # never matches).
+    hidden.append((AuditLog.entity_type == USER) & only_key_changed(AuditLog.changes, FLAG))
     return ~or_(false(), *hidden)
+
+
+class only_key_changed(FunctionElement[bool]):
+    """True when the JSON details hold ``key`` and nothing else; false (never NULL) for
+    any other details, no details or details that are not an object. Written per
+    dialect: SQLite (the default) with its JSON functions, PostgreSQL with ``jsonb``."""
+
+    name = "only_key_changed"
+    type = Boolean()
+    inherit_cache = True
+    # The key is part of the SQL, so it is part of the statement cache's key too.
+    _traverse_internals = [
+        *FunctionElement._traverse_internals,
+        ("key", InternalTraversal.dp_string),
+    ]
+
+    def __init__(self, column: ColumnElement[Any] | InstrumentedAttribute[Any], key: str) -> None:
+        self.key = key
+        super().__init__(column)
+
+    @property
+    def column(self) -> ColumnElement[Any]:
+        return next(iter(self.clauses))
+
+
+@compiles(only_key_changed)
+def _only_key_changed_sqlite(element: only_key_changed, compiler: SQLCompiler, **kw: Any) -> str:
+    path = f"$.{element.key}"
+    column = element.column
+    expr = func.json_type(column, path).is_not(None) & (
+        func.coalesce(func.json_remove(column, path, type_=String), "") == "{}"
+    )
+    return f"({compiler.process(expr, **kw)})"
+
+
+@compiles(only_key_changed, "postgresql")
+def _only_key_changed_postgresql(
+    element: only_key_changed, compiler: SQLCompiler, **kw: Any
+) -> str:
+    # The column is ``json``: cast to ``jsonb`` for its operators. ``CASE`` keeps ``-``
+    # away from a scalar (it raises on one) and turns a NULL into false.
+    doc = cast(element.column, JSONB)
+    expr = case(
+        (
+            and_(func.jsonb_typeof(doc) == "object", doc.has_key(element.key)),
+            doc.op("-", return_type=JSONB)(literal(element.key, String))
+            == cast(literal("{}", String), JSONB),
+        ),
+        else_=false(),
+    )
+    return f"({compiler.process(expr, **kw)})"
 
 
 def without_flag(
