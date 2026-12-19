@@ -1,5 +1,6 @@
 {
   "module.restrictions": "Травми та обмеження",
+  "module.restrictions.about": "Обмеження на тренування й змагання та строки їх дії.",
   "perm.athlete.restriction": "Травми та обмеження спортсменів",
   "entity.restriction": "Травма / обмеження",
   "restrictions.entity.restriction": "Травма / обмеження",

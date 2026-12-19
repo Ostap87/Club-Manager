@@ -1,5 +1,6 @@
 {
   "module.regalia": "Пояси та розряди",
+  "module.regalia.about": "Пояси, розряди та звання спортсменів, готовність до атестації.",
   "perm.athlete.regalia": "Пояси та розряди спортсменів",
   "regalia.section": "Пояси та розряди",
   "regalia.entity.rank_award": "Пояс / розряд",

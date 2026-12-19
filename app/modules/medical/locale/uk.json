@@ -1,5 +1,6 @@
 {
   "module.medical": "Медичні довідки",
+  "module.medical.about": "Строки дії медичних довідок і нагадування про їх закінчення.",
   "nav.medical": "Медицина",
   "perm.medical": "Медичні довідки",
   "entity.medical_certificate": "Медична довідка",

@@ -1,5 +1,6 @@
 {
   "module.competitions": "Змагання та результати",
+  "module.competitions.about": "Турніри, заявки та результати спортсменів.",
   "nav.tournaments": "Турніри",
   "nav.results": "Результати",
   "perm.tournament": "Турніри (календар змагань)",

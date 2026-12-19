@@ -1,5 +1,6 @@
 {
   "module.groups": "Групи та розклад",
+  "module.groups.about": "Групи, розклад тренувань і плани тижня.",
   "perm.training.group": "Групи та розклад тренувань",
   "perm.training.plan": "Плани тренувань",
   "nav.schedule": "Розклад",

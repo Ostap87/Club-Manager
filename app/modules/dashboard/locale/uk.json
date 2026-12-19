@@ -1,5 +1,6 @@
 {
   "module.dashboard": "Головна панель",
+  "module.dashboard.about": "Головна сторінка з блоками та швидкими діями.",
   "nav.dashboard": "Головна",
   "dashboard.greeting": "Вітаємо, {name}",
   "dashboard.facts": "Що важливо сьогодні",

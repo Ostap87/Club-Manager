@@ -1,5 +1,6 @@
 {
   "module.sport": "Федерації та довідники",
+  "module.sport.about": "Федерації, шкали поясів і розрядів, вагові категорії.",
   "perm.athlete.federation": "Членство у федераціях і внески",
   "perm.sport.reference": "Довідники: федерації, пояси, розряди, вагові категорії",
   "sport.section": "Федерації",
@@ -58,6 +59,7 @@
   "sport.ranks.max_stripes": "Смужок",
   "sport.ranks.add": "Додати ранг",
   "sport.ranks.scale_hint": "Шкала — латинський ключ (наприклад, judo). Пояси зі шкал bjj та bjj_kids показуються як пояс зі смужками.",
+  "sport.ranks.affects_note": "Спортсмени й батьки бачать свої пояси та розряди в кабінеті.",
   "sport.scale.bjj": "Пояси BJJ (дорослі)",
   "sport.scale.bjj_kids": "Пояси BJJ (діти)",
   "sport.scale.sport": "Спортивні звання та розряди",

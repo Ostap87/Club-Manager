@@ -1,5 +1,6 @@
 {
   "module.insurance": "Страхування",
+  "module.insurance.about": "Страхові поліси спортсменів та їхні строки.",
   "nav.insurance": "Страхування",
   "perm.athlete.insurance": "Страхові поліси спортсменів",
   "insurance.section": "Страхування",

@@ -1,5 +1,6 @@
 {
   "module.membership": "Абонементи",
+  "module.membership.about": "Абонементи, тарифи, оплати й нагадування про закінчення.",
   "nav.membership": "Абонементи",
   "perm.membership": "Абонементи",
   "perm.membership.payment": "Абонементи: оплати",
@@ -123,7 +124,7 @@
   "membership.method.card": "Картка",
   "membership.method.transfer": "Переказ",
   "membership.method.other": "Інше",
-  "membership.plans.title": "Тарифи",
+  "membership.plans.title": "Тарифи абонементів",
   "membership.plans.hint": "Тарифи абонементів: ціна й тривалість у місяцях або кількість тренувань. Зміна кількості тренувань у тарифі діє лише на нові абонементи.",
   "membership.plans.name": "Назва",
   "membership.plans.currency": "Валюта",
@@ -135,6 +136,7 @@
   "membership.plans.empty": "Тарифів ще немає.",
   "membership.plans.none": "Немає жодного тарифу. Адміністратор може додати їх у розділі «Тарифи».",
   "membership.plans.delete_confirm": "Видалити тариф «{name}»? Відновити: Налаштування → Система → Видалені записи.",
+  "membership.plans.affects_note": "Зміна тарифу діє лише на нові абонементи.",
   "membership.profile.title": "Абонемент",
   "membership.profile.none": "Абонемента немає.",
   "membership.summary.link": "Оплати за місяць",

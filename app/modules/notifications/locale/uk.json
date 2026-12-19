@@ -1,5 +1,6 @@
 {
   "module.notifications": "Сповіщення та нагадування",
+  "module.notifications.about": "Сповіщення у дзвіночку, нагадування за правилами, надсилання в Telegram і поштою.",
   "perm.notification": "Правила нагадувань",
   "nav.notifications": "Сповіщення",
   "entity.reminder_rule": "Правило нагадування",
@@ -196,6 +197,8 @@
   "notifications.mail.error.gmail_app_password": "Пароль додатка Google має рівно 16 символів (Google показує їх чотирма групами по 4). Звичайний пароль від Gmail тут не підійде.",
   "notifications.mail.error.password_again": "Сервер, порт, шифрування або логін змінилися: введіть пароль ще раз. Збережений пароль не надсилається на іншу адресу.",
   "notifications.mail.error.from_env": "Пошту задано в налаштуваннях сервера, тут її змінити не можна.",
+  "notifications.mail.lead": "Адреса, з якої програма надсилає листи: посилання для відновлення пароля і нагадування поштою.",
+  "notifications.mail.affects_note": "З цієї адреси програма надсилає листи кожному користувачеві.",
   "notifications.admin.status": "Стан каналів",
   "notifications.admin.telegram_ok": "Telegram-бот налаштовано",
   "notifications.admin.telegram_off": "Telegram-бот не налаштовано (SCM_NOTIFY_TELEGRAM_BOT_TOKEN)",
@@ -219,6 +222,8 @@
   "notifications.admin.retry": "Повторити",
   "notifications.admin.next_attempt": "Наступна спроба {time}",
   "notifications.admin.gave_up": "Спроби вичерпано",
+  "notifications.admin.lead": "Куди програма надсилає сповіщення клубу: групи, канали та адреси. Тут видно, чи налаштовано канали зв'язку.",
+  "notifications.admin.affects_note": "Сповіщення отримують ті, кого вони стосуються.",
 
   "notifications.widget.title": "Нагадування на 7 днів",
   "notifications.widget.empty": "Найближчим тижнем подій немає.",
