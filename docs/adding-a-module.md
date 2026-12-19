@@ -329,7 +329,9 @@ module = ModuleSpec(
   into a section of the settings: `people`, `reference` (default), `comms`, `system` or
   `data`; `lead_key` (the sentence under the heading) and `affects` (whom the page's
   settings touch: `all`, `admins`, `coaches`, `cabinet`, `self`) are required, and
-  `create_app` refuses a tab without them, see `app/core/settings_nav.py`), `seed` (demo
+  `create_app` refuses a tab without them, see `app/core/settings_nav.py`; the page's
+  template extends `core/admin/layout.html`, which draws the header, and fills
+  `{% block settings_content %}`, not `content`), `seed` (demo
   data for `seed-demo`),
   `on_startup` (e.g. `bus.subscribe(InjuryRecorded, notify)`).
 

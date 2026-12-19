@@ -1,5 +1,5 @@
 /* The matrix of rights (coaches' and administrators' rights) and its permission
-   levels. Owner: settings, task D (settings.md). */
+   levels. Owner: settings, task C (settings.md). */
 @layer components {
   .matrix td, .matrix th { @apply whitespace-nowrap; }
   .matrix tbody th[scope="row"] { @apply px-4 py-2.5 font-normal normal-case tracking-normal text-fg; }
