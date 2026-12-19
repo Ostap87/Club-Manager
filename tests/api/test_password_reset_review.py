@@ -405,7 +405,8 @@ def test_the_superadmin_guard_through_the_web_form(app: FastAPI, db: Session, se
                 "email_field": "1",
             },
         )
-        assert r.status_code == 400
+        # Other administrators do not see the super-administrator at all.
+        assert r.status_code == 404
     db.expire_all()
     assert db.get(User, seed.admin.id).email == "boss@example.com"  # type: ignore[union-attr]
 

@@ -563,7 +563,8 @@ def test_only_a_superadmin_changes_a_superadmins_address(
                 "email": "attacker@example.com",
             },
         )
-        assert r.status_code == 422
+        # Other administrators do not see the super-administrator at all.
+        assert r.status_code == 404
     db.expire_all()
     assert db.get(User, seed.admin.id).email is None  # type: ignore[union-attr]
 
