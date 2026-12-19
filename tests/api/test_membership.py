@@ -383,3 +383,15 @@ def test_a_forged_payment_state_is_read_as_data(admin_client: TestClient) -> Non
     assert 'role="alert"' not in html.split(f"pay-h-{m['id']}", 1)[1].split("</dialog>", 1)[0]
     admin_client.cookies.set("scm_pay", "not base64 !", path="/membership")
     assert admin_client.get(f"/membership/{m['id']}").status_code == 200
+
+
+def test_the_edit_form_on_the_detail_page_has_an_error_summary(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Detail", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = admin_client.post(
+        f"/membership/{m['id']}",
+        data={"plan_id": m["plan_id"], "start_date": "", "price": "-5"},
+    )
+    assert r.status_code == 422
+    assert "data-error-summary" in r.text
+    assert 'href="#ms-price"' in r.text and 'id="price-error"' in r.text

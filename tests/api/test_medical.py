@@ -350,3 +350,16 @@ def test_no_athletes_offers_adding_one_with_the_right(
     assert set_level(admin_client, seed, "athlete.core", "read") == 204
     html = coach_client.get("/medical").text
     assert "Ще немає активних спортсменів." in html and "data-empty-actions" not in html
+
+
+def test_the_edit_form_on_the_detail_page_has_an_error_summary(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Detail", club(admin_client, "Club"))
+    c = _cert(admin_client, a, TODAY + timedelta(days=90))
+    r = admin_client.post(
+        f"/medical/{c['id']}",
+        data={"issued_on": TODAY.isoformat(), "valid_until": "", "issuer": "X"},
+        files={"file": ("scan.txt", b"not a scan", "text/plain")},
+    )
+    assert r.status_code == 422
+    assert "data-error-summary" in r.text
+    assert 'href="#md-valid"' in r.text and 'id="valid_until-error"' in r.text
