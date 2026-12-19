@@ -9,10 +9,12 @@ from fastapi import APIRouter, Form, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core import styles
+from app.core import styles, timezones
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.i18n import Translator, get_translator
 from app.core.options import (
+    OTHER_CHOICE,
+    TIMEZONE,
     ClubOptions,
     OptionInvalid,
     OptionKind,
@@ -33,6 +35,37 @@ def _service(db: DbSession, actor: AdminActor) -> ClubOptions:
     return ClubOptions(db, actor.club_id)
 
 
+def _zone_label(name: str, t: Translator) -> str:
+    """«Київ (UTC+2)» for a nearby zone, «New York (UTC-5)» for another; the offset is
+    today's, so it follows summer time."""
+    key = timezones.city_key(name)
+    if name == timezones.UTC_NAME:
+        return t.gettext(key)
+    city = t.gettext(key) if t.has(key) else timezones.place(name)
+    return t.gettext("admin.options.timezone.choice", city=city, offset=timezones.offset(name))
+
+
+def _area_cities(area: str, t: Translator) -> list[dict[str, str]]:
+    """The zones of a part of the world as choices, by their label."""
+    cities = [{"value": n, "label": _zone_label(n, t)} for n in timezones.area_zones(area)]
+    return sorted(cities, key=lambda c: c["label"].casefold())
+
+
+def _zone_controls(
+    state: OptionState, t: Translator, shown: object
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The short list of zones (with the stored zone first when it is not in it, and
+    «Інший…» last) and the two lists behind «Інший…»."""
+    short = [{"value": c.value, "label": _zone_label(c.value, t)} for c in state.choices]
+    if all(c["value"] != state.value for c in short):
+        short.insert(0, {"value": state.value, "label": _zone_label(str(state.value), t)})
+    short.append({"value": OTHER_CHOICE, "label": t.gettext("admin.options.timezone.other")})
+    areas = [{"value": a, "label": t.gettext(f"timezone.area.{a}")} for a in timezones.AREA_KEYS]
+    cities = [{"label": a["label"], "choices": _area_cities(a["value"], t)} for a in areas]
+    zone = {"other": shown == OTHER_CHOICE, "areas": areas, "cities": cities}
+    return [{"label": "", "choices": short}], zone
+
+
 def describe(
     state: OptionState,
     t: Translator,
@@ -45,8 +78,12 @@ def describe(
     After a refused value, ``error`` is the reason and ``shown`` what was typed.
     ``focus``: the option was just saved or reset, its control takes the focus."""
     option = state.option
+    shown = state.value if raw is None else raw
     choice_groups: list[dict[str, Any]] = []
-    for c in state.choices:
+    zone: dict[str, Any] | None = None
+    if option.key == TIMEZONE:
+        choice_groups, zone = _zone_controls(state, t, shown)
+    for c in state.choices if zone is None else ():
         heading = t.gettext(c.group_key) if c.group_key else ""
         if not choice_groups or choice_groups[-1]["label"] != heading:
             choice_groups.append({"label": heading, "choices": []})
@@ -59,16 +96,20 @@ def describe(
         "label": t.gettext(option.label_key),
         "hint": t.gettext(option.hint_key),
         "group": t.gettext(option.group),
+        "affects": list(option.affects),
         "value": state.value,
         "default": state.default,
         "is_default": not state.chosen,
         "choice_groups": choice_groups,
+        "zone": zone,
         "min": option.min if option.kind is OptionKind.INT else None,
         "max": option.max if option.kind is OptionKind.INT else None,
         "max_length": option.max_length if option.kind is OptionKind.TEXT else None,
         "error": t.gettext(error.key, **error.params) if error is not None else "",
-        "shown": state.value if raw is None else raw,
+        "shown": shown,
         "focus": focus,
+        # The first «типово» badge of the page gets the hint «i» (set by _render_page).
+        "first_default": False,
         # The interface style is chosen on radio cards with a picture of each style.
         "style_entries": styles.chooser(t.gettext) if option.key == styles.OPTION else [],
     }
@@ -102,10 +143,14 @@ def _render_page(
         else describe(s, page.t)
         for s in svc.states()
     ]
+    groups = _grouped(rows)
+    first = next((r for g in groups for r in g["rows"] if r["is_default"]), None)
+    if first is not None:
+        first["first_default"] = True
     return page.render(
         "core/admin/options.html",
         status_code=422 if error is not None else 200,
-        option_groups=_grouped(rows),
+        option_groups=groups,
         tab="options",
     )
 
@@ -147,6 +192,14 @@ def options_page(page: PageDep, db: DbSession, actor: AdminActor, focus: str = "
     return _render_page(page, _service(db, actor), focus=focus)
 
 
+@web.get("/zones")
+def options_zones(page: PageDep, actor: AdminActor, area: str = "") -> Response:
+    """The cities of a part of the world, as the options of the «Місто» list."""
+    if area not in timezones.AREA_KEYS:
+        raise HTTPException(404)
+    return page.render("core/admin/_zone_cities.html", cities=_area_cities(area, page.t))
+
+
 @web.post("")
 def options_set(
     page: PageDep,
@@ -155,10 +208,18 @@ def options_set(
     key: Annotated[str, Form(max_length=64)],
     # An unticked box sends nothing: an empty value is "off" for a switch.
     value: Annotated[str, Form(max_length=4000)] = "",
+    # The time zone: the city chosen behind «Інший…» (``value`` is then OTHER_CHOICE).
+    value_city: Annotated[str, Form(max_length=64)] = "",
 ) -> Response:
     svc = _service(db, actor)
     try:
-        svc.set(key, value, actor)
+        if key == TIMEZONE and value == OTHER_CHOICE:
+            if not value_city.strip():
+                svc.state(key)  # an unknown or switched-off option is still a 404
+                raise OptionInvalid("admin.options.error.city")
+            svc.set(key, value_city, actor)
+        else:
+            svc.set(key, value, actor)
     except UnknownOption as e:
         raise HTTPException(404) from e
     except OptionInvalid as e:
@@ -201,6 +262,8 @@ class OptionOut(BaseModel):
     label: str
     hint: str
     group: str
+    # Whom the option touches: keys of ``settings_nav.AUDIENCES`` ("all", "admins", ...).
+    affects: list[str]
     choices: list[ChoiceOut]
     min: int | None = None
     max: int | None = None
@@ -216,11 +279,17 @@ class OptionIn(BaseModel):
 
 def _out(state: OptionState, t: Translator) -> OptionOut:
     row = describe(state, t)
-    choices = [
-        ChoiceOut(value=c["value"], label=c["label"], group=g["label"] or None)
-        for g in row.pop("choice_groups")
-        for c in g["choices"]
-    ]
+    groups = row.pop("choice_groups")
+    if state.option.key == TIMEZONE:
+        # Every zone that can be set, the short list first; «Інший…» is the page's own.
+        names = [c.value for c in (*state.choices, *state.option.more_choice_list())]
+        choices = [ChoiceOut(value=n, label=_zone_label(n, t)) for n in names]
+    else:
+        choices = [
+            ChoiceOut(value=c["value"], label=c["label"], group=g["label"] or None)
+            for g in groups
+            for c in g["choices"]
+        ]
     return OptionOut(choices=choices, **{k: row[k] for k in OptionOut.model_fields if k in row})
 
 

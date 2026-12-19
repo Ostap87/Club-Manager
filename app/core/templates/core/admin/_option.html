@@ -5,7 +5,10 @@
    this row, and the control (opt.focus) takes the focus back. Without scripts the same
    forms are sent as they are. #}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_hint.html" import hint with context %}
+{% from "core/admin/_parts.html" import affects with context %}
 {% set cid = opt.dom_id %}
+{% set described = cid ~ "-hint " ~ cid ~ "-affects" %}
 {% if opt.style_entries %}
 {% include "core/admin/_option_style.html" %}
 {% else %}
@@ -13,6 +16,7 @@
   <div class="min-w-0 sm:flex-1">
     <label class="block text-sm font-medium text-ink-900 dark:text-ink-100" for="{{ cid }}">{{ opt.label }}</label>
     <p class="field-hint" id="{{ cid }}-hint">{{ opt.hint }}</p>
+    <div id="{{ cid }}-affects">{{ affects(opt.affects) }}</div>
   </div>
   <div class="flex min-w-0 flex-col items-start gap-2 sm:w-80 sm:shrink-0 sm:items-end">
     {% if not admin_can("admin.options", "write") %}
@@ -21,12 +25,14 @@
       {%- elif opt.kind == "choice" %}{% for cg in opt.choice_groups %}{% for c in cg.choices if c.value == opt.value %}{{ c.label }}{% endfor %}{% endfor %}
       {%- else %}{{ opt.shown if opt.shown not in (none, "") else "—" }}{% endif -%}
     </p>
+    {% elif opt.zone %}
+    {% include "core/admin/_option_zone.html" %}
     {% elif opt.kind == "bool" %}
     <form method="post" action="/admin/options" hx-post="/admin/options" hx-trigger="change" hx-target="closest [data-option]" hx-swap="outerHTML" class="flex w-full items-center gap-2 sm:justify-end">
       {{ csrf() }}
       <input type="hidden" name="key" value="{{ opt.key }}">
       <label class="switch">
-        <input type="checkbox" id="{{ cid }}" name="value" value="true" class="peer sr-only"{% if opt.value %} checked{% endif %}{% if opt.focus %} autofocus{% endif %} aria-describedby="{{ cid }}-hint">
+        <input type="checkbox" id="{{ cid }}" name="value" value="true" class="peer sr-only"{% if opt.value %} checked{% endif %}{% if opt.focus %} autofocus{% endif %} aria-describedby="{{ described }}">
         <span class="switch-track"></span>
       </label>
       <noscript><button type="submit" class="btn btn-ghost btn-sm">{{ _("common.save") }}</button></noscript>
@@ -36,9 +42,9 @@
       {{ csrf() }}
       <input type="hidden" name="key" value="{{ opt.key }}">
       {% if opt.kind == "int" %}
-      <input type="number" id="{{ cid }}" name="value" class="input w-32 tabular-nums{% if opt.error %} input-invalid{% endif %}" inputmode="numeric" step="1" min="{{ opt.min }}" max="{{ opt.max }}" required value="{{ opt.shown }}"{% if opt.focus %} autofocus{% endif %}{% if opt.error %} aria-invalid="true"{% endif %} aria-describedby="{{ cid }}-hint{% if opt.error %} {{ cid }}-error{% endif %}">
+      <input type="number" id="{{ cid }}" name="value" class="input w-32 tabular-nums{% if opt.error %} input-invalid{% endif %}" inputmode="numeric" step="1" min="{{ opt.min }}" max="{{ opt.max }}" required value="{{ opt.shown }}"{% if opt.focus %} autofocus{% endif %}{% if opt.error %} aria-invalid="true"{% endif %} aria-describedby="{{ described }}{% if opt.error %} {{ cid }}-error{% endif %}">
       {% elif opt.kind == "choice" %}
-      <select id="{{ cid }}" name="value" class="input min-w-0 flex-1{% if opt.error %} input-invalid{% endif %}"{% if opt.focus %} autofocus{% endif %}{% if opt.error %} aria-invalid="true"{% endif %} aria-describedby="{{ cid }}-hint{% if opt.error %} {{ cid }}-error{% endif %}">
+      <select id="{{ cid }}" name="value" class="input min-w-0 flex-1{% if opt.error %} input-invalid{% endif %}"{% if opt.focus %} autofocus{% endif %}{% if opt.error %} aria-invalid="true"{% endif %} aria-describedby="{{ described }}{% if opt.error %} {{ cid }}-error{% endif %}">
         {% for cg in opt.choice_groups %}
         {% if cg.label %}<optgroup label="{{ cg.label }}">{% endif %}
         {% for c in cg.choices %}
@@ -48,7 +54,7 @@
         {% endfor %}
       </select>
       {% else %}
-      <input type="text" id="{{ cid }}" name="value" class="input min-w-0 flex-1{% if opt.error %} input-invalid{% endif %}" maxlength="{{ opt.max_length }}" value="{{ opt.shown }}"{% if opt.focus %} autofocus{% endif %}{% if opt.error %} aria-invalid="true"{% endif %} aria-describedby="{{ cid }}-hint{% if opt.error %} {{ cid }}-error{% endif %}">
+      <input type="text" id="{{ cid }}" name="value" class="input min-w-0 flex-1{% if opt.error %} input-invalid{% endif %}" maxlength="{{ opt.max_length }}" value="{{ opt.shown }}"{% if opt.focus %} autofocus{% endif %}{% if opt.error %} aria-invalid="true"{% endif %} aria-describedby="{{ described }}{% if opt.error %} {{ cid }}-error{% endif %}">
       {% endif %}
       <button type="submit" class="btn btn-secondary btn-sm shrink-0" data-option-save>{{ _("common.save") }}</button>
     </form>
@@ -57,7 +63,7 @@
     <p class="field-error" id="{{ cid }}-error" role="alert">{{ opt.error }}</p>
     {% endif %}
     {% if opt.is_default %}
-    <span class="badge badge-muted" data-option-default>{{ _("admin.options.default") }}</span>
+    <span class="flex items-center gap-1"><span class="badge badge-muted" data-option-default>{{ _("admin.options.default") }}</span>{% if opt.first_default %}{{ hint("admin.options.hints.default", about=_("admin.options.default")) }}{% endif %}</span>
     {% elif admin_can("admin.options", "write") %}
     <form method="post" action="/admin/options/reset" hx-post="/admin/options/reset" hx-target="closest [data-option]" hx-swap="outerHTML">
       {{ csrf() }}
