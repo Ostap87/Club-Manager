@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.core.admin.service import (
     UserAdminService,
     ValidationFailed,
 )
+from app.core.audit import export as audit_export
 from app.core.auth.deps import AdminActor, AdminArea, DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.context import Actor
@@ -952,6 +953,30 @@ def api_audit(
         AuditFilter(entity_type, entity_id, action, None, date_from, date_to), page
     )
     return [AuditOut.model_validate(r, from_attributes=True) for r in rows]
+
+
+@api.get(
+    "/audit/export",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"text/csv": {}}, "description": "CSV, UTF-8 with BOM, ';' between cells"}
+    },
+)
+def api_audit_export(
+    db: DbSession,
+    actor: AdminActor,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    action: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> StreamingResponse:
+    """The change log as CSV (UTF-8 with BOM, ``;``): every entry the page shows for the
+    same filters, newest first, at most 50 000 (header ``X-Audit-Export-Truncated``)."""
+    f = AuditFilter(
+        entity_type or None, entity_id or None, action or None, None, date_from, date_to
+    )
+    return audit_export.csv_response(db, actor, f)
 
 
 # ---- administrators' rights (super-administrator only; owner's decision Q8) ---------------
