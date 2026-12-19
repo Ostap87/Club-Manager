@@ -8,12 +8,13 @@ runs in it, and it is the zone of a club that did not choose one (the club optio
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import lru_cache
 from importlib import resources
 from zoneinfo import ZoneInfo, available_timezones
 
 from app.core.config import get_settings
+from app.core.db import utcnow
 
 log = logging.getLogger(__name__)
 
@@ -160,7 +161,7 @@ def area_zones(area: str) -> tuple[str, ...]:
 def offset(name: str, at: datetime | None = None) -> str:
     """The zone's offset from UTC now (or at ``at``): "+2", "+5:30", "-3:30", "+0"."""
     found = zone(name)
-    delta = (at or datetime.now(UTC)).astimezone(found).utcoffset() if found else None
+    delta = (at or utcnow()).astimezone(found).utcoffset() if found else None
     minutes = int(delta.total_seconds() // 60) if delta is not None else 0
     sign = "-" if minutes < 0 else "+"
     hours, rest = divmod(abs(minutes), 60)

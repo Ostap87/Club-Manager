@@ -58,7 +58,7 @@ def _zone_controls(
     «Інший…» last) and the two lists behind «Інший…»."""
     short = [{"value": c.value, "label": _zone_label(c.value, t)} for c in state.choices]
     if all(c["value"] != state.value for c in short):
-        short.insert(0, {"value": state.value, "label": _zone_label(str(state.value), t)})
+        short.insert(0, {"value": str(state.value), "label": _zone_label(str(state.value), t)})
     short.append({"value": OTHER_CHOICE, "label": t.gettext("admin.options.timezone.other")})
     areas = [{"value": a, "label": t.gettext(f"timezone.area.{a}")} for a in timezones.AREA_KEYS]
     cities = [{"label": a["label"], "choices": _area_cities(a["value"], t)} for a in areas]
