@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -144,11 +145,23 @@ def test_an_application_with_a_clashing_option_does_not_start(
         create_app(settings)
 
     foreign = ClubOption(
-        key="core.secret", kind=OptionKind.BOOL, default=False, label_key="l", hint_key="h"
+        key="core.secret",
+        kind=OptionKind.BOOL,
+        default=False,
+        label_key="l",
+        hint_key="h",
+        affects=("all",),
     )
     monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, [foreign])
     with pytest.raises(RuntimeError, match=r"must start with 'sample\.'"):
         create_app(settings)
+
+    # Whom an option touches is required and must be a phrase the page knows.
+    for affects, message in (((), "affects is required"), (("all", "admins"), "not allowed")):
+        unsaid = replace(sample_module.OPTIONS[0], affects=affects)
+        monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, [unsaid])
+        with pytest.raises(RuntimeError, match=message):
+            create_app(settings)
 
     monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, sample_module.OPTIONS)
     try:

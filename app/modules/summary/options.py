@@ -19,6 +19,7 @@ OPTIONS = [
         default=False,
         label_key="summary.options.send",
         hint_key="summary.options.send_hint",
+        affects=("admins", "coaches"),
         group="module.summary",
         order=70,
     ),
@@ -28,6 +29,7 @@ OPTIONS = [
         default=ADMINS,
         label_key="summary.options.recipients",
         hint_key="summary.options.recipients_hint",
+        affects=("admins", "coaches"),
         group="module.summary",
         order=71,
         choices=(
