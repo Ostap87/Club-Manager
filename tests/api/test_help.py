@@ -35,8 +35,10 @@ def test_contents_follow_the_role(
 ) -> None:
     _preset(admin_client, seed, "head")
     admin, coach = _toc(admin_client), _toc(coach_client)
-    # Everybody: what the program is, the password, the phone.
-    assert {"about", "account", "phone"} <= coach < admin
+    # Everybody: what the program is, the password, the phone. Writing to the
+    # administrator is the coaches' alone: an administrator cannot open that page.
+    assert {"about", "account", "phone"} <= coach - {"contact-admin"} < admin
+    assert "contact-admin" in coach and "contact-admin" not in admin
     # The staff: their sections, and what the cabinets see (to help the parents).
     assert {"first-steps", "attendance", "athletes", "my-cabinet", "change-requests"} <= coach
     # Only an administrator: access and settings.
