@@ -31,6 +31,7 @@ from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import Role, User, UserClub
+from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import csv_safe
 from app.core.tenancy import NotFound
@@ -395,6 +396,7 @@ class HelperService:
                     User.id != self.me,
                     User.deleted_at.is_(None),
                     User.is_active.is_(True),
+                    visible_users(self.ctx.actor),
                 )
                 .order_by(User.display_name)
             )

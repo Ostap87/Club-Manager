@@ -9,10 +9,21 @@ import re
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.rbac.admin_rights import module_area_right, module_restore_right
+from app.core.context import Actor, ClubContext
+from app.core.i18n import get_translator
+from app.core.models import Role
+from app.core.rbac.admin_rights import kept_hidden, module_area_right, module_restore_right
 from app.core.rbac.permissions import Level
+from app.core.rbac.service import PermissionService
+from app.modules.dashboard.widgets import team
+from app.modules.helpers.service import HelperService
+from app.modules.notifications.service import RuleService
+from app.modules.profiles.service import CoachService
+from app.modules.teams.service import TeamService
+from app.modules.telegram_hub.models import TgClubSettings
 from tests.api.conftest_b import athlete
 from tests.api.test_admin_rights import RIGHTS, _refused, _routes, _signed_in, _staff
 from tests.conftest import Seed
@@ -217,3 +228,49 @@ def test_read_level_renders_no_forms(
         assert _posts(r.text) >= read[path], path
         if path != "/admin/2fa":  # nobody there has the two-step sign-in to reset
             assert _posts(r.text) > read[path], path
+
+
+# ---- the super-administrator in the modules' counts and pickers ---------------------
+
+
+def test_modules_never_show_the_superadmin_to_others(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    root = seed.admin
+    owner = Actor(root.id, None, seed.club.id, Role.ADMIN, is_superadmin=True)
+    other = Actor(deputy_id, None, seed.club.id, Role.ADMIN)
+    # The home page's team widget counts the administrators the users page lists.
+    assert team(db, ClubContext(seed.club.id, owner))["admins"] == 2
+    assert team(db, ClubContext(seed.club.id, other))["admins"] == 1
+    # The pickers of people: helpers' sharing, team staff, coaches, notification recipients.
+    for actor, seen in ((owner, True), (other, False)):
+        ctx = ClubContext(seed.club.id, actor)
+        perms = PermissionService(db, actor)
+        picked = {
+            "helpers": {u.id for u in HelperService(db, ctx).share_candidates()},
+            "teams": {
+                u.id for u in TeamService(db, ctx, perms, get_translator("uk")).staff_users()
+            },
+            "coaches": {u.id for u in CoachService(db, ctx).club_users()},
+            "rules": {u.id for u in RuleService(db, ctx, perms).users()},
+        }
+        for where, ids in picked.items():
+            if where != "helpers" or actor is other:  # nobody shares with himself
+                assert (root.id in ids) is seen, (where, actor.user_id)
+            assert deputy_id in ids or where == "helpers", where
+    # Telegram: the page of who sees unknown senders, and its saving keeps him.
+    assert root.id in admin_client.get("/admin/telegram").text
+    r = admin_client.post("/admin/telegram/settings", data={"unlinked_user_ids": [root.id]})
+    assert r.status_code in (200, 303), r.text
+    _give(admin_client, deputy_id, "admin.options", "write")
+    deputy = _signed_in(app, "deputy")
+    assert root.id not in deputy.get("/admin/telegram").text
+    r = deputy.post("/admin/telegram/settings", data={"unlinked_user_ids": [deputy_id]})
+    assert r.status_code in (200, 303), r.text
+    db.expire_all()
+    row = db.scalar(select(TgClubSettings).where(TgClubSettings.club_id == seed.club.id))
+    assert row is not None and set(row.unlinked_user_ids) == {root.id, deputy_id}
+    # Only what the actor cannot see is kept.
+    assert kept_hidden(db, other, [root.id, deputy_id, None]) == [root.id]
+    assert kept_hidden(db, owner, [root.id]) == []

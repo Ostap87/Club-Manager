@@ -441,6 +441,11 @@ removes the `admin.*` rows and the column.
 3. Done (follow-up branch): other administrators do not see the super-administrator at
    all: not on the users page, its API list, the search or the two-step sign-in list;
    his page answers 404, and so does resetting his two-step sign-in. He still sees himself.
+   Nor in the modules (`visible_users`): the home page's team count, the people pickers
+   of Telegram, helpers' sharing, team staff, coaches and notification recipients, and
+   staff birthdays; saving such a form keeps him where he was (`kept_hidden`). The
+   last-administrator check still counts him: only the super-administrator removes
+   administrators, so it never answers anyone else.
 4. Done (follow-up branch): with "read" the admin pages under the rights (users,
    permissions, interface, modules, options, two-step sign-in, and the module settings
    under `admin.options`: notifications, club mail, cloud, Telegram) render no forms;
