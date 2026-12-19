@@ -120,7 +120,7 @@ def test_a_person_without_contact_details_is_refused(
     form = admin_client.get("/schedule/groups/new").text
     # Offered disabled, with the reason; the server refuses him all the same.
     assert silent.id in _disabled(form, "responsible_user_id")
-    assert "(немає e-mail чи телефону)" in form
+    assert "(немає пошти чи телефону)" in form
     r = _post(admin_client, home, "Тиха", responsible_user_id=silent.id)
     assert _errors(r) == {"responsible_user_id": "groups.error.responsible_contact"}
     r = _web(
@@ -130,7 +130,7 @@ def test_a_person_without_contact_details_is_refused(
         member_club_id=home,
         responsible_user_id=silent.id,
     )
-    assert r.status_code == 422 and "Спершу вона має додати e-mail або телефон" in r.text
+    assert r.status_code == 422 and "Спершу вона має додати електронну пошту або телефон" in r.text
     # A phone in his profile is enough (while the profiles module is on).
     profile = UserProfile(club_id=seed.club.id, user_id=silent.id, phone="+380501112233")
     db.add(profile)
