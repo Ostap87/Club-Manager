@@ -20,6 +20,7 @@ CLUBS = 25
 OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 PAGE_HELD = "getComputedStyle(document.documentElement).overflowY === 'hidden'"
 OPEN = re.compile(r"\bis-open\b")
+SHEET = "Sheet club"
 
 
 @pytest.fixture
@@ -43,7 +44,7 @@ def many_clubs(phone: BrowserContext) -> Iterator[Page]:
     login(page)
     token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
     tag = uuid.uuid4().hex[:6]
-    names = {f"Sheet {tag} {n:02d}" for n in range(CLUBS)}
+    names = {f"{SHEET} {tag} {n:02d}" for n in range(CLUBS)}
     for name in sorted(names):
         made = page.request.post(
             "/admin/member-clubs",
@@ -84,9 +85,9 @@ def test_sheet_stays_usable_with_many_clubs(many_clubs: Page) -> None:
     close = panel.locator(".filter-sheet-head [data-filter-close]")
     done = panel.locator(".filter-sheet-foot [data-filter-close]")
 
-    # Every club is in the row, which scrolls by itself: the page keeps the phone's width
-    # and the bottom bar stays on the screen.
-    expect(page.locator("[data-club-switch] label")).to_have_count(CLUBS + 2)
+    # Every club is in the row (with the clubs other tests made), which scrolls by
+    # itself: the page keeps the phone's width and the bottom bar stays on the screen.
+    expect(page.locator("[data-club-switch] label", has_text=SHEET)).to_have_count(CLUBS)
     assert page.evaluate(OVERFLOW) <= 1
     _in_view(page, "[data-bottom-nav]")
 
