@@ -1,7 +1,9 @@
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf with context %}
-{# Marking sheet. Swapped in place after an HTMX save. #}
-<form id="att-sheet" data-guide="attendance-sheet" method="post" action="/attendance" hx-post="/attendance" hx-target="#att-sheet" hx-swap="outerHTML"
+{% from "core/partials/_form.html" import csrf, field_label with context %}
+{# Marking sheet. Swapped in place after an HTMX save. A coach who only reads attendance
+   (read_only) gets the same list without the form: the marks as text, nothing to send. #}
+{% set sheet_tag = "div" if read_only else "form" %}
+<{{ sheet_tag }} id="att-sheet" data-guide="attendance-sheet"{% if read_only %} data-sheet-read-only{% else %} method="post" action="/attendance" hx-post="/attendance" hx-target="#att-sheet" hx-swap="outerHTML"{% endif %}
       class="card p-0"
       x-data='{
         marks: {{ marks|tojson }},
@@ -19,7 +21,10 @@
       {# The marks count as saved only when the server said so: a swapped-in sheet starts
          clean, and a toast that is not an error means a proposal was filed. A refused or
          lost save leaves them unsaved. #}
-      @toast="if ($event.detail.level !== 'error') dirty = false" @beforeunload.window="if (dirty) { $event.preventDefault(); $event.returnValue = true }">
+      {% if not read_only %}@toast="if ($event.detail.level !== 'error') dirty = false" @beforeunload.window="if (dirty) { $event.preventDefault(); $event.returnValue = true }"{% endif %}>
+  {% if read_only %}
+  <p class="alert alert-info m-4 mb-0" role="status" data-read-only>{{ _("attendance.mark.read_only") }}</p>
+  {% else %}
   {{ csrf() }}
   <input type="hidden" name="member_club_id" value="{{ club_id }}">
   <input type="hidden" name="held_on" value="{{ day.isoformat() }}">
@@ -27,13 +32,14 @@
   <input type="hidden" name="start_time" value="{{ start_time }}">
   <input type="hidden" name="source" value="{{ source }}">
   {% if existing %}<input type="hidden" name="session_id" value="{{ existing.id }}">{% endif %}
+  {% endif %}
 
   <div class="flex flex-wrap items-center gap-3 border-b border-tint p-4">
     {# One count: the save bar at the bottom carries it while there is one (audit D18). #}
-    {% if not (can_save and athletes) %}<span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>{% endif %}
+    {% if not (can_save and athletes) and (existing or not read_only) %}<span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present"></span> / {{ athletes|length }}</span>{% endif %}
     {% if source_label %}<span class="chip chip-{{ source_color }} max-sm:hidden" data-sheet-source>{{ source_label }}{% if start_time %} · {{ start_time }}{% endif %}</span>{% endif %}
     {% if existing %}
-    <a class="chip chip-muted hover:opacity-80" href="/attendance/sessions/{{ existing.id }}">{{ icon("history", "size-3.5") }}{{ _("attendance.mark.reopened") }}</a>
+    <a class="chip chip-muted hover:opacity-80" href="/attendance/sessions/{{ existing.id }}">{{ icon("history", "size-3.5") }}{{ _("attendance.mark.recorded") if read_only else _("attendance.mark.reopened") }}</a>
     {% endif %}
     {% if will_propose %}<span class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("attendance.mark.will_propose") }}</span>{% endif %}
     {% if can_save and athletes %}
@@ -50,7 +56,10 @@
     <input class="input" id="att-q" type="search" x-model="q" autocomplete="off" placeholder="{{ _('attendance.mark.filter') }}" @keydown.enter.prevent>
   </div>
   {% endif %}
-  {% if athletes %}
+  {% if read_only and athletes and not existing %}
+  {# Nothing recorded yet: a list of "present" that nobody marked would mislead. #}
+  <div class="empty-state empty-state-inline m-4" data-sheet-unmarked>{{ icon("calendar") }}<p>{{ _("attendance.mark.not_marked") }}</p></div>
+  {% elif athletes %}
   <ul class="divide-y divide-tint" role="list" aria-label="{{ _('attendance.mark.list') }}">
     {% for a in athletes %}
     <li data-row tabindex="0" data-name="{{ names[a.id] }}" x-show="shown($el)"
@@ -58,14 +67,16 @@
         :class="marks['{{ a.id }}'] === 'present' ? '' : 'opacity-80'"
         {% if can_save %}@keydown.space.prevent="toggle('{{ a.id }}')" @keydown.e.prevent="excuse('{{ a.id }}')"{% endif %}
         @keydown.arrow-down.prevent="move($el, 1)" @keydown.arrow-up.prevent="move($el, -1)">
+      {% if not read_only %}
       <input type="hidden" name="mark.{{ a.id }}" :value="marks['{{ a.id }}']" value="{{ marks[a.id] }}">
       <input type="checkbox" class="size-7 shrink-0 cursor-pointer rounded-md accent-emerald-600 sm:size-6" tabindex="-1"
              id="m-{{ a.id }}" aria-label="{{ _('attendance.status.present') }}: {{ a.full_name }}"
              :checked="marks['{{ a.id }}'] === 'present'"{% if marks[a.id] == "present" %} checked{% endif %}{% if can_save %} @change="set('{{ a.id }}', $event.target.checked ? 'present' : 'absent')"{% else %} disabled{% endif %}>
-      <label for="m-{{ a.id }}" class="min-w-0 flex-1 cursor-pointer py-1.5">
+      {% endif %}
+      <{{ "div" if read_only else "label" }}{% if not read_only %} for="m-{{ a.id }}"{% endif %} class="min-w-0 flex-1{% if not read_only %} cursor-pointer{% endif %} py-1.5">
         <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"><span class="min-w-0 break-words sm:truncate font-medium">{{ a.full_name }}</span>{% if a.id in scanned %}<span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif %}{% for f in flags.get(a.id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>
         <span class="hidden flex-wrap gap-1 pt-0.5 sm:flex">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</span>
-      </label>
+      </{{ "div" if read_only else "label" }}>
       {# On a phone the box and the pressed button say it; a reader without the button
          needs the words. #}
       <span class="badge{% if can_save %} max-sm:hidden{% endif %}" :class="{ 'badge-success': marks['{{ a.id }}'] === 'present', 'badge-danger': marks['{{ a.id }}'] === 'absent', 'badge-warning': marks['{{ a.id }}'] === 'excused' }">
@@ -81,9 +92,12 @@
   <div class="empty-state empty-state-inline m-4">{{ icon("calendar") }}<p>{{ _("attendance.mark.no_athletes") if club_id else _("attendance.mark.pick_club") }}</p></div>
   {% endif %}
 
+  {% if read_only and existing and existing.note %}
+  <dl class="border-t border-tint p-4 text-sm"><dt class="stat-label">{{ _("attendance.field.note") }}</dt><dd class="mt-1 whitespace-pre-line">{{ existing.note }}</dd></dl>
+  {% endif %}
   {% if can_save and athletes %}
   <div class="border-t border-tint p-4">
-    <label class="label" for="att-note">{{ _("attendance.field.note") }}</label>
+    {{ field_label("att-note", _("attendance.field.note")) }}
     <input class="input" id="att-note" name="note" maxlength="500" value="{{ existing.note if existing and existing.note else '' }}" @input="dirty = true">
     <p class="mt-2 hidden text-xs text-ink-500 sm:block dark:text-ink-400">{{ _("attendance.mark.keys") }}</p>
   </div>
@@ -94,4 +108,4 @@
     <button class="btn btn-primary ml-auto max-sm:flex-1" type="submit" data-guide="attendance-save">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
   </div>
   {% endif %}
-</form>
+</{{ sheet_tag }}>
