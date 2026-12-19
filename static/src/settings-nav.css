@@ -1,1 +1,40 @@
 /* The navigation and the header of the settings pages. Owner: settings, task A (settings.md). */
+@layer components {
+  /* ---- Rows of sections and pages (2.5): one line each from 768 px; what does not fit
+     scrolls sideways, the cut edge fades out over 24 px ---- */
+  .settings-nav { @apply mt-2 mb-4; }
+  .settings-nav .tabs { @apply mb-2; }
+  .settings-row {
+    @apply flex-nowrap overflow-x-auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+  }
+  .settings-row::-webkit-scrollbar { display: none; }
+  .settings-row > a { @apply shrink-0 whitespace-nowrap; scroll-snap-align: start; }
+  .settings-row[data-overflow="end"] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+  }
+  .settings-row[data-overflow="start"] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent);
+  }
+  .settings-row[data-overflow="both"] {
+    mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+  }
+
+  /* ---- The page select under 768 px: 44 px tall, 16 px text (no zoom on iOS) ---- */
+  .settings-select [data-settings-select] { min-height: 2.75rem; font-size: 1rem; }
+
+  /* ---- The home page (2.7): whole rows are links ---- */
+  .settings-home-row {
+    @apply flex min-h-14 items-center gap-3 px-5 py-3 transition-colors md:min-h-11
+      hover:bg-black/[0.03] active:bg-black/[0.05] dark:hover:bg-white/[0.04] dark:active:bg-white/[0.06];
+  }
+  .settings-home-row:focus-visible { outline-offset: -2px; }
+  li:last-child > .settings-home-row { @apply rounded-b-[var(--radius-card)]; }
+  .settings-home-icon { @apply shrink-0 text-icon; }
+  [data-settings-personal] a {
+    @apply font-medium text-link underline decoration-accent-300 underline-offset-2 hover:decoration-accent-600
+      dark:decoration-accent-700;
+  }
+}
