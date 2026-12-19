@@ -350,7 +350,9 @@ def test_a_refused_payment_opens_the_dialog_again_with_the_values(
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"] == nxt
+    assert "scm_flash=" not in r.headers["set-cookie"]
     html = admin_client.get(nxt).text
+    assert 'data-level="error"' not in html  # the dialog says it: no second message
     dialog = html.split(f'aria-labelledby="pay-h-{m["id"]}"', 1)[1].split("</dialog>", 1)[0]
     assert "data-pay-refused" in dialog and " open " in dialog
     assert "data-error-summary" in dialog and f'href="#pay-amount-{m["id"]}"' in dialog
@@ -363,6 +365,71 @@ def test_a_refused_payment_opens_the_dialog_again_with_the_values(
         rest = html.split(f'aria-labelledby="pay-h-{other["id"]}"', 1)[1].split("</dialog>", 1)[0]
         assert "data-pay-refused" not in rest
     assert "data-pay-refused" not in admin_client.get(nxt).text
+
+
+def _refuse(client: TestClient, m: dict[str, Any], nxt: str, note: str = "") -> Any:
+    return client.post(
+        f"/membership/{m['id']}/payments",
+        data={"amount": "abc", "note": note, "next": nxt},
+        follow_redirects=False,
+    )
+
+
+def test_a_refused_payment_the_page_cannot_show_comes_as_the_flash(
+    admin_client: TestClient,
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    # The row is not on that tab of the list.
+    _refuse(admin_client, m, "/membership?tab=expired")
+    html = admin_client.get("/membership?tab=expired").text
+    assert 'data-level="error"' in html and "data-pay-refused" not in html
+    # The membership was deleted before the page came back.
+    _refuse(admin_client, m, f"/membership/{m['id']}")
+    assert admin_client.delete(f"/api/v1/membership/{m['id']}").status_code == 204
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert 'data-level="error"' in html and "data-pay-refused" not in html
+
+
+def test_a_refused_payment_outside_the_membership_pages_keeps_the_flash(
+    admin_client: TestClient,
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = _refuse(admin_client, m, f"/athletes/{a}")
+    assert r.headers["location"] == f"/athletes/{a}"
+    cookies = r.headers["set-cookie"]
+    assert "scm_pay=" not in cookies and "scm_flash=" in cookies
+
+
+def test_a_long_note_in_emoji_goes_along(
+    admin_client: TestClient, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    note = "\U0001f4b8" * 300
+    monkeypatch.setattr(settings, "cookie_secure", True)
+    r = _refuse(admin_client, m, f"/membership/{m['id']}", note)
+    cookie = r.headers["set-cookie"]
+    assert "scm_pay=" in cookie and "secure" in cookie.lower() and "scm_flash=" not in cookie
+    # The test client is plain http and keeps no Secure cookie: hand it over.
+    raw = cookie.split("scm_pay=", 1)[1].split(";", 1)[0].strip('"')
+    admin_client.cookies.set("scm_pay", raw, path="/membership")
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert f'value="{note}"' in html
+
+
+def test_a_state_too_big_for_a_cookie_falls_back_to_the_flash(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.membership import router
+
+    monkeypatch.setattr(router, "PAY_COOKIE_MAX", 100)
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = _refuse(admin_client, m, f"/membership/{m['id']}", "x" * 300)
+    cookies = r.headers["set-cookie"]
+    assert "scm_pay=" not in cookies and "scm_flash=" in cookies
 
 
 def test_a_forged_payment_state_is_read_as_data(admin_client: TestClient) -> None:
