@@ -44,6 +44,7 @@
   <div class="flex flex-wrap items-end gap-2">
     <button class="btn btn-secondary flex-1" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
     <a class="btn btn-ghost" href="/admin/audit">{{ _("common.reset") }}</a>
+    <a class="btn btn-ghost" href="/api/v1/admin/audit/export?{{ {'action': f.action, 'entity_type': f.entity_type, 'entity_id': f.entity_id, 'date_from': f.date_from, 'date_to': f.date_to}|dictsort|selectattr('1')|list|urlencode }}" download>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>
   </div>
 </form>
 
