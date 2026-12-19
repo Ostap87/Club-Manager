@@ -427,14 +427,32 @@ removes the `admin.*` rows and the column.
 
 ### 10.7 Follow-up (from the Q8 review)
 
-1. Restoring a deleted record from a module's own page (a "restore" route outside
-   `/admin/trash`) does not check `admin.trash`.
-2. An athlete's change history on the profile shows audit entries to an administrator
-   without `admin.audit`.
-3. The web users page shows the super-administrator as a person (name only, no role) to
-   other administrators; the API already leaves him out.
-4. A "read" level shows the forms that write; saving is refused (403), but the forms
-   should be hidden or disabled.
+1. Done (follow-up branch): restoring a deleted record from a module's own page (a
+   `.../restore` route outside `/admin/trash`, web and API) needs `admin.trash` "write"
+   like the trash page (`module_restore_right`, checked in `require_module_area`; 403
+   otherwise), and the restore buttons are hidden without it (`may_restore()`; on the
+   trash page too, at "read"). Not a
+   record: restoring a cloud file stays under `admin.options`; restoring a user account
+   stays under `admin.users`.
+2. Done (follow-up branch): an athlete's change history on the profile and the home
+   page's "recent changes" widget need `admin.audit`; without it the block and the
+   widget are not shown (the widget is not offered in the customisation either).
+   Coaches never saw them, as before.
+3. Done (follow-up branch): other administrators do not see the super-administrator at
+   all: not on the users page, its API list, the search or the two-step sign-in list;
+   his page answers 404, and so does resetting his two-step sign-in. He still sees himself.
+   Nor in the modules (`visible_users`): the home page's team count, the people pickers
+   of Telegram, helpers' sharing, team staff, coaches and notification recipients, and
+   staff birthdays; saving such a form keeps him where he was (`kept_hidden`). The
+   last-administrator check still counts him: only the super-administrator removes
+   administrators, so it never answers anyone else.
+4. Done (follow-up branch): with "read" the admin pages under the rights (users,
+   permissions, interface, modules, options, two-step sign-in, and the module settings
+   under `admin.options`: notifications, club mail, cloud, Telegram) render no forms;
+   the values are shown as text with a "read only" notice (`admin_can()` in templates).
+   Coaches' pages already hide forms below "write". Left to the module's owner: the
+   attendance pages (the devices page under "read", the session's restore button, whose
+   route is already refused).
 5. Resolved in this branch: `/api/v1/storage` showed backup sizes, which are
    installation-wide, to any administrator; it is super-administrator only now.
 6. The last-active-administrator check counts `role == "admin"` only and ignores coaches

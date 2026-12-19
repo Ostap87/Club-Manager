@@ -24,6 +24,7 @@ from app.core.rbac.admin_rights import (
     UnknownAdminPath,
     has_admin_right,
     module_area_right,
+    module_restore_right,
     module_superadmin_only,
     route_right,
 )
@@ -205,7 +206,8 @@ AdminArea = Depends(require_admin_area)
 
 def require_module_area(request: Request, db: DbSession, actor: ActorDep) -> None:
     """Mounted with every module router: a module's settings page that reaches outside
-    the club's data needs the administrator's right too (``module_area_right``). Others
+    the club's data needs the administrator's right too (``module_area_right``), and so
+    does restoring a deleted record from a module's page (``module_restore_right``). Others
     pass; the route still checks who may use it, so this only narrows. A module page about
     the whole installation (``module_superadmin_only``) is the super-administrator's."""
     if not actor.is_admin:
@@ -216,10 +218,11 @@ def require_module_area(request: Request, db: DbSession, actor: ActorDep) -> Non
             raise PermissionDenied("admin", SUPERADMIN_ONLY_MESSAGE)
         return
     needed = module_area_right(request.method, path)
-    if needed is None:
-        return
-    if not has_admin_right(db, actor, *needed):
+    if needed is not None and not has_admin_right(db, actor, *needed):
         raise PermissionDenied(needed[0], DENIED_MESSAGE)
+    restoring = module_restore_right(request.method, path)
+    if restoring is not None and not has_admin_right(db, actor, *restoring):
+        raise PermissionDenied(restoring[0], DENIED_MESSAGE)
 
 
 def module_guard(module: str) -> Callable[..., None]:

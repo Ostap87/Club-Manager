@@ -5,6 +5,8 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+{% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
+{% set opts_write = admin_can("admin.options", "write") %}
 
 <section class="card mb-6 p-5" aria-labelledby="status-h">
   <h2 id="status-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("notifications.admin.status") }}</h2>
@@ -17,7 +19,7 @@
   <p class="field-hint mt-1">{{ _("notifications.admin.secrets_hint") }}</p>
 </section>
 
-<div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
+<div class="grid gap-6{% if opts_write %} xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]{% endif %}">
   <section class="card overflow-hidden" aria-labelledby="dest-h">
     <h2 id="dest-h" class="card-title px-5 pt-5">{{ icon("send", "size-5") }}{{ _("notifications.admin.destinations") }}</h2>
     {% if destinations %}
@@ -42,8 +44,9 @@
           </td>
           <td class="font-mono text-xs">{{ d.address }}</td>
           <td class="whitespace-nowrap text-right">
-            {% if deleted %}
-            <form method="post" action="/admin/notifications/destinations/{{ d.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>
+            {% if not opts_write %}
+            {% elif deleted %}
+            {% if may_restore() %}<form method="post" action="/admin/notifications/destinations/{{ d.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>{% endif %}
             {% else %}
             <form method="post" action="/admin/notifications/destinations/{{ d.id }}/test" class="inline">{{ csrf() }}<button class="btn-icon" type="submit" title="{{ _('notifications.admin.send_test') }}" aria-label="{{ _('notifications.admin.send_test') }}: {{ d.name }}">{{ icon("send", "size-4") }}</button></form>
             <a class="btn-icon" href="/admin/notifications?edit={{ d.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
@@ -60,6 +63,7 @@
     {% endif %}
   </section>
 
+  {% if opts_write %}
   <section class="card p-5" aria-labelledby="dform-h">
     <h2 id="dform-h" class="card-title mb-4">{{ icon("pencil" if edit else "plus", "size-5") }}{{ _("notifications.admin.edit_dest") if edit else _("notifications.admin.add_dest") }}</h2>
     {% if errors %}<div class="alert alert-error mb-4" role="alert">{{ icon("alert") }}<p>{{ _("notifications.form.has_errors") }}</p></div>{% endif %}
@@ -100,6 +104,7 @@
       </div>
     </form>
   </section>
+  {% endif %}
 </div>
 
 <section class="card mt-6 overflow-hidden" aria-labelledby="log-h">
@@ -136,7 +141,7 @@
           {% if d.status == "failed" %}<p class="mt-1 text-muted">{{ _("notifications.admin.next_attempt", time=fmt_dt(d.next_attempt_at)) if d.next_attempt_at else _("notifications.admin.gave_up") }}</p>{% endif %}
         </td>
         <td class="text-right">
-          {% if d.status == "failed" %}
+          {% if d.status == "failed" and opts_write %}
           <form method="post" action="/admin/notifications/deliveries/{{ d.id }}/retry">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("notifications.admin.retry") }}</button></form>
           {% endif %}
         </td>

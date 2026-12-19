@@ -21,13 +21,14 @@ rights code leaves these rows alone (``rbac.defaults``).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select, true
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor
-from app.core.models import PermissionGrant
+from app.core.models import PermissionGrant, User
 from app.core.rbac.permissions import Level
 
 ADMIN_PREFIX = "admin."
@@ -233,3 +234,33 @@ def module_area_right(method: str, path: str) -> tuple[str, Level] | None:
         if _under(path, prefix) and not (writes_only and reading):
             return key, Level.READ if reading else Level.WRITE
     return None
+
+
+# Bringing back a file kept in the cloud (``admin.options`` above), not a deleted record.
+_NOT_RECORD_RESTORE: tuple[str, ...] = ("/admin/cloud", "/api/v1/cloud")
+
+
+def module_restore_right(method: str, path: str) -> tuple[str, Level] | None:
+    """A deleted record restored from a module's own page (``.../restore``) needs what
+    the trash needs to restore it: ``admin.trash`` "write" (owner's decision Q8, §10.7)."""
+    if method.upper() in _READING or not path.endswith("/restore"):
+        return None
+    if any(_under(path, prefix) for prefix in _NOT_RECORD_RESTORE):
+        return None
+    return "admin.trash", Level.WRITE
+
+
+def visible_users(actor: Actor) -> ColumnElement[bool]:
+    """A filter on ``User`` for lists and pickers of people: the super-administrator is
+    nobody else's to see (roles.md §10.7.3); he sees himself."""
+    return true() if actor.is_superadmin else User.is_superadmin.is_(False)
+
+
+def kept_hidden(db: Session, actor: Actor, before: Iterable[str | None]) -> list[str]:
+    """The ids in ``before`` the actor cannot see (``visible_users``): his form never
+    offered them, so saving it keeps them rather than dropping them."""
+    ids = [i for i in before if i]
+    if actor.is_superadmin or not ids:
+        return []
+    hidden = set(db.scalars(select(User.id).where(User.id.in_(ids), User.is_superadmin)))
+    return [i for i in ids if i in hidden]

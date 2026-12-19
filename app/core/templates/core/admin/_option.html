@@ -15,7 +15,13 @@
     <p class="field-hint" id="{{ cid }}-hint">{{ opt.hint }}</p>
   </div>
   <div class="flex min-w-0 flex-col items-start gap-2 sm:w-80 sm:shrink-0 sm:items-end">
-    {% if opt.kind == "bool" %}
+    {% if not admin_can("admin.options", "write") %}
+    <p class="text-sm sm:text-right" data-option-value>
+      {%- if opt.kind == "bool" %}{{ _("common.yes") if opt.value else _("common.no") }}
+      {%- elif opt.kind == "choice" %}{% for cg in opt.choice_groups %}{% for c in cg.choices if c.value == opt.value %}{{ c.label }}{% endfor %}{% endfor %}
+      {%- else %}{{ opt.shown if opt.shown not in (none, "") else "—" }}{% endif -%}
+    </p>
+    {% elif opt.kind == "bool" %}
     <form method="post" action="/admin/options" hx-post="/admin/options" hx-trigger="change" hx-target="closest [data-option]" hx-swap="outerHTML" class="flex w-full items-center gap-2 sm:justify-end">
       {{ csrf() }}
       <input type="hidden" name="key" value="{{ opt.key }}">
@@ -52,7 +58,7 @@
     {% endif %}
     {% if opt.is_default %}
     <span class="badge badge-muted" data-option-default>{{ _("admin.options.default") }}</span>
-    {% else %}
+    {% elif admin_can("admin.options", "write") %}
     <form method="post" action="/admin/options/reset" hx-post="/admin/options/reset" hx-target="closest [data-option]" hx-swap="outerHTML">
       {{ csrf() }}
       <input type="hidden" name="key" value="{{ opt.key }}">

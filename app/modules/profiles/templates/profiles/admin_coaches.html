@@ -10,7 +10,7 @@
 {% for a in rows %}
 <form id="close-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/close" class="hidden" data-confirm="{{ _('profiles.admin.close_confirm', name=user_names.get(a.user_id, '')) }}">{{ csrf() }}</form>
 <form id="del-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/delete" class="hidden" data-confirm="{{ _('profiles.admin.delete_confirm') }}">{{ csrf() }}</form>
-<form id="restore-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/restore" class="hidden">{{ csrf() }}</form>
+{% if a.deleted_at and may_restore() %}<form id="restore-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/restore" class="hidden">{{ csrf() }}</form>{% endif %}
 {% endfor %}
 
 <div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
@@ -46,7 +46,7 @@
           </td>
           <td class="whitespace-nowrap text-right">
             {% if deleted %}
-            <button class="btn btn-ghost btn-sm" type="submit" form="restore-{{ a.id }}">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+            {% if may_restore() %}<button class="btn btn-ghost btn-sm" type="submit" form="restore-{{ a.id }}">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>{% endif %}
             {% else %}
             <a class="btn-icon" href="/admin/coaches/{{ a.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
             {% if a.until is none or a.until > today %}

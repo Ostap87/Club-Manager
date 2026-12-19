@@ -314,14 +314,18 @@ def test_the_superadministrators_role_is_never_shown(
     db.commit()
     deputy = _signed_in(app, "deputy")
     users = deputy.get("/admin/users").text
-    root_card = users.split(f'data-user-card="{root.username}"')[1].split("</details>")[0]
+    # Other administrators do not see the super-administrator at all (roles.md §10.7).
+    assert f'data-user-card="{root.username}"' not in users
     deputy_card = users.split('data-user-card="deputy"')[1].split("</details>")[0]
-    assert label not in root_card and label in deputy_card
-    edit = deputy.get(f"/admin/users/{root.id}").text
-    assert 'id="f-role"' not in edit
+    assert label in deputy_card
+    assert deputy.get(f"/admin/users/{root.id}").status_code == 404
     assert 'id="f-role"' in deputy.get(f"/admin/users/{other['id']}").text
     found = deputy.get("/search", params={"scope": "users", "q": root.username}).text
-    assert f"/admin/users/{root.id}" in found and f"{label} · {root.username}" not in found
+    assert f"/admin/users/{root.id}" not in found
+    # He still sees himself, without the role's name.
+    own = admin_client.get("/admin/users").text
+    root_card = own.split(f'data-user-card="{root.username}"')[1].split("</details>")[0]
+    assert label not in root_card
 
 
 def _admin(app: FastAPI, admin_client: TestClient, db: Session, username: str) -> TestClient:

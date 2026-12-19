@@ -303,7 +303,9 @@ def athlete_profile(
     changes = ChangeRequestService(db, ctx)
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
     history: list[dict[str, Any]] = []
-    if ctx.actor.is_admin:
+    # The audit entries about the athlete: the administrator's right to read the log.
+    can_audit = has_admin_right(db, ctx.actor, "admin.audit")
+    if can_audit:
         rows = [
             visible_entry(row, page.t.gettext)
             for row in db.scalars(
@@ -331,7 +333,7 @@ def athlete_profile(
         "sport": view.can_weight or bool(by_tab.get("sport")),
         "competitions": bool(by_tab.get("competitions")),
         "contact": bool(by_tab.get("contact")),
-        "history": bool(has_progress) or ctx.actor.is_admin,
+        "history": bool(has_progress) or can_audit,
     }
     tabs = [t for t in PROFILE_TABS if shown[t[0]]]
     tab_keys = [t[0] for t in tabs]
@@ -354,6 +356,7 @@ def athlete_profile(
         pending_fields=_pending_fields(pending),
         doc_tiles=documents.tiles(a, view, pending, today),
         history=history,
+        can_audit=can_audit,
         changes_summary=_changes_summary([item["h"] for item in history], page),
         has_progress=bool(has_progress),
         verifiers=verifier_names(db, view),
