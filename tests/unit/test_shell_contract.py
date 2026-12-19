@@ -147,6 +147,10 @@ def test_style_sheets_are_merged_in_the_agreed_order() -> None:
         "athletes-list",
         "profile",
         "behaviour",
+        "settings-nav",
+        "functions",
+        "matrix",
+        "audit",
         "styles",
     ]
     # After everything else in app.css, so that a file of the shell can refine a component.
@@ -158,7 +162,7 @@ def test_style_sheets_are_merged_in_the_agreed_order() -> None:
 def test_scripts_are_loaded_in_the_agreed_order() -> None:
     base = BASE.read_text(encoding="utf-8")
     loaded = re.findall(r"static\('js/([\w-]+)\.js'\)", base)
-    assert loaded == ["theme-init", "app", "theme", "menu", "search", "hints", "tours", "pwa"]
+    assert loaded == ["theme-init", "app", "theme", "menu", "search", "hints", "tours", "pwa", "settings"]
     for name in loaded:
         assert (JS / f"{name}.js").is_file(), name
     # Moved out of app.js, not copied: a second handler would undo the first.
