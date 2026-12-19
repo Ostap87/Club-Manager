@@ -8,11 +8,13 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
+from app.modules.telegram_hub.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.telegram_hub.jobs import JOBS
 from app.modules.telegram_hub.router import api, profile_section, web, widget_context
 from app.modules.telegram_hub.seed import seed
@@ -52,7 +54,16 @@ module = ModuleSpec(
         )
     ],
     admin_tabs=[
-        AdminTab("telegram", "telegram_hub.admin.tab", "/admin/telegram", "send", 66, "comms")
+        AdminTab(
+            "telegram",
+            "telegram_hub.admin.tab",
+            "/admin/telegram",
+            "send",
+            67,
+            "comms",
+            lead_key="telegram_hub.admin.lead",
+            affects=("all",),
+        )
     ],
     api_router=api_router,
     web_router=web,
@@ -60,6 +71,7 @@ module = ModuleSpec(
     seed=seed,
     on_startup=on_startup,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
         TELEGRAM_UPDATE_HANDLER: [HANDLER],
         PROFILE_SECTION: [
@@ -75,4 +87,6 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach",),
+    requires=("notifications",),
 )

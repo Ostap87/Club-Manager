@@ -2,9 +2,11 @@
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.modules.dashboard import widgets
+from app.modules.dashboard.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.dashboard.router import api, web
 from app.modules.dashboard.tours import TOURS
 
@@ -56,4 +58,7 @@ module = ModuleSpec(
             order=920,
         ),
     ],
+    audiences=(),
+    area="service",
+    extensions={AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES},
 )

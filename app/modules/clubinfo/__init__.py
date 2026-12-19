@@ -4,7 +4,9 @@ Every signed-in user of the club reads it; administrators edit it."""
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
+from app.modules.clubinfo.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.clubinfo.router import api, web
 from app.modules.clubinfo.seed import seed
 
@@ -19,4 +21,6 @@ module = ModuleSpec(
     web_router=web,
     models="app.modules.clubinfo.models",
     seed=seed,
+    audiences=("coach", "athlete"),
+    extensions={AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES},
 )

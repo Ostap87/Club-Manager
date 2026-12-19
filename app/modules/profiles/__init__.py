@@ -3,6 +3,7 @@ history of coach assignments."""
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import AdminTab, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
@@ -10,6 +11,7 @@ from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.core.usermenu import USER_AVATAR_EXTENSION_POINT
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.profiles.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.profiles.avatar import AVATAR
 from app.modules.profiles.extensions import PROFILE_TAB, ProfileTab
 from app.modules.profiles.router import api, web
@@ -56,13 +58,24 @@ module = ModuleSpec(
         ),
     ],
     admin_tabs=[
-        AdminTab("coaches", "profiles.admin.tab", "/admin/coaches", "id-badge", 60, "people")
+        AdminTab(
+            "coaches",
+            "profiles.admin.tab",
+            "/admin/coaches",
+            "id-badge",
+            25,
+            "people",
+            lead_key="profiles.admin.hint",
+            affects=("all",),
+            affects_note_key="profiles.admin.affects_note",
+        )
     ],
     api_router=api,
     web_router=web,
     models="app.modules.profiles.models",
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PROFILE_TAB: [ProfileTab("profile", "profiles.me.tab", "/me", "user", 10)],
         SEARCH_EXTENSION_POINT: SEARCH,
@@ -81,4 +94,5 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach",),
 )

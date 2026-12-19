@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
@@ -19,6 +20,7 @@ from app.modules.athletes.extensions import (
     ProfileSection,
 )
 from app.modules.athletes.records import RecordChangeHandler
+from app.modules.restrictions.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.restrictions.portal import CARD as PORTAL
 from app.modules.restrictions.router import (
     api,
@@ -74,6 +76,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         "change.handler": [
@@ -102,4 +105,6 @@ module = ModuleSpec(
         HEADER_BADGES: [HeaderBadgeProvider(RESTRICTION, header_badges)],
         FLAGS: [FlagProvider(RESTRICTION, list_flags)],
     },
+    audiences=("coach", "athlete"),
+    area="athletes",
 )

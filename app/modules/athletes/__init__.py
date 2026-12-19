@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.invitations.service import INVITE_OPTION
 from app.core.modules.registry import (
     AdminTab,
@@ -18,6 +19,7 @@ from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes import widgets
+from app.modules.athletes.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.athletes.basket import api as api_basket
 from app.modules.athletes.basket import web as web_basket
 from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
@@ -135,9 +137,36 @@ module = ModuleSpec(
         )
     ],
     admin_tabs=[
-        AdminTab("member_clubs", "athletes.clubs.title", "/admin/member-clubs", "shield", 45),
-        AdminTab("disciplines", "athletes.disciplines.title", "/admin/disciplines", "tag", 50),
-        AdminTab("age_groups", "athletes.age_groups.title", "/admin/age-groups", "cake", 51),
+        AdminTab(
+            "member_clubs",
+            "athletes.clubs.title",
+            "/admin/member-clubs",
+            "shield",
+            45,
+            lead_key="athletes.clubs.hint",
+            affects=("coaches",),
+            affects_note_key="athletes.clubs.affects_note",
+        ),
+        AdminTab(
+            "disciplines",
+            "athletes.disciplines.title",
+            "/admin/disciplines",
+            "tag",
+            50,
+            lead_key="athletes.disciplines.hint",
+            affects=("all",),
+            affects_note_key="athletes.disciplines.affects_note",
+        ),
+        AdminTab(
+            "age_groups",
+            "athletes.age_groups.title",
+            "/admin/age-groups",
+            "cake",
+            51,
+            lead_key="athletes.age_groups.hint",
+            affects=("admins", "coaches"),
+            affects_note_key="athletes.age_groups.affects_note",
+        ),
     ],
     ui_elements=[
         UiElement(UI_CLUB_TABS, "athletes.ui.club_tabs"),
@@ -160,6 +189,7 @@ module = ModuleSpec(
     models="app.modules.athletes.models",
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         "change.handler": [AthleteChangeHandler(), WeightChangeHandler()],
         "report.dataset": [DATASET],
@@ -167,4 +197,5 @@ module = ModuleSpec(
         INVITE_OPTION: [MEMBER_CLUBS],
         SEARCH_EXTENSION_POINT: SEARCH,
     },
+    audiences=(),
 )
