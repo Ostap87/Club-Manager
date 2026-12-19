@@ -1,6 +1,7 @@
 {
   "module.admin_contact": "Лист адміністратору",
   "nav.admin_contact": "Написати адміністратору",
+  "nav.admin_contact_inbox": "Листи від тренерів",
   "admin_contact.title": "Написати адміністратору",
   "admin_contact.intro": "Повідомлення надійде адміністратору програми електронною поштою. Пишіть про помилку, потрібний доступ чи пропозицію.",
   "admin_contact.field.subject": "Тема",
