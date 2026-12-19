@@ -61,7 +61,7 @@
         <td class="whitespace-nowrap">{{ item.deleted_by or _("trash.nobody") }}</td>
         <td class="text-right">
           <div class="flex flex-wrap justify-end gap-1">
-            {% if not item.blocked_by %}
+            {% if not item.blocked_by and admin_can("admin.trash", "write") %}
             <form method="post" action="/admin/trash/{{ item.kind.key }}/{{ item.id }}/restore" class="inline">
               {{ csrf() }}
               <button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>

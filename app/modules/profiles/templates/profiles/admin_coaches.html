@@ -10,7 +10,7 @@
 {% for a in rows %}
 <form id="close-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/close" class="hidden" data-confirm="{{ _('profiles.admin.close_confirm', name=user_names.get(a.user_id, '')) }}">{{ csrf() }}</form>
 <form id="del-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/delete" class="hidden" data-confirm="{{ _('profiles.admin.delete_confirm') }}">{{ csrf() }}</form>
-<form id="restore-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/restore" class="hidden">{{ csrf() }}</form>
+{% if a.deleted_at and may_restore() %}<form id="restore-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/restore" class="hidden">{{ csrf() }}</form>{% endif %}
 {% endfor %}
 
 <div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
