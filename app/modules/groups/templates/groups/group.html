@@ -9,7 +9,10 @@
   {% if not group.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
   {% if member_club %}<span class="chip chip-{{ member_club.color }}">{{ member_club.label }}</span>{% endif %}
   {% if discipline %}<span class="chip chip-{{ discipline.color }}">{{ discipline.name }}</span>{% endif %}
-  <span class="inline-flex items-center gap-1">{{ icon("user", "size-4") }}{{ coach.display_name if coach else _("groups.no_coach") }}</span>
+  <span class="inline-flex items-center gap-1" data-coach>{{ icon("user", "size-4") }}{{ coach.display_name if coach else _("groups.no_coach") }}</span>
+  {% if responsible or group.responsible_name %}
+  <span class="inline-flex items-center gap-1" data-responsible>{{ _("groups.responsible.named", name=responsible.display_name if responsible else group.responsible_name) }}{% if not responsible and responsible_phone %}, <a class="tabular-nums hover:underline" href="tel:{{ group.responsible_phone }}">{{ responsible_phone }}</a>{% endif %}</span>
+  {% endif %}
   {% if places.capacity is not none %}
   <span class="inline-flex items-center gap-1 tabular-nums" data-places>{{ icon("users", "size-4") }}{{ _("groups.places.of", taken=places.taken, capacity=places.capacity) }}</span>
   {% if places.full %}<span class="badge badge-muted" data-full>{{ _("groups.places.full") }}</span>{% endif %}
@@ -21,6 +24,7 @@
 {% endblock %}
 {% block content %}
 {% if errors.athlete_ids %}{{ error_summary([errors.athlete_ids], target="add-members", classes="mb-6") }}{% endif %}
+{% if group.unattended %}<div class="alert alert-warning mb-6" role="status" data-unattended>{{ icon("alert") }}<p><span class="font-medium">{{ _("groups.unattended") }}.</span> {{ _("groups.unattended_hint") }}</p></div>{% endif %}
 {% if not can_write %}<div class="alert alert-info mb-6" role="status" data-read-only>{{ icon("info") }}<p>{{ _("groups.read_only") }}</p></div>{% endif %}
 {% if group.note %}<p class="card mb-6 whitespace-pre-line p-4 text-sm">{{ group.note }}</p>{% endif %}
 {% if show_plan %}

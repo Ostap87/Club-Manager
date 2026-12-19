@@ -17,6 +17,9 @@
       "member_club_id": _("groups.field.member_club_id"),
       "discipline_id": _("groups.field.discipline_id"),
       "coach_user_id": _("groups.field.coach_user_id"),
+      "responsible_user_id": _("groups.field.responsible_user_id"),
+      "responsible_name": _("groups.field.responsible_name"),
+      "responsible_phone": _("groups.field.responsible_phone"),
       "color": _("groups.field.color"),
       "capacity": _("groups.field.capacity"),
       "note": _("groups.field.note"),
@@ -41,13 +44,15 @@
         {{ field_error(errors, "discipline_id") }}
       </div>
       <div>
-        {{ field_label("f-coach_user_id", _("groups.field.coach_user_id")) }}
-        <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach_user_id" name="coach_user_id"{{ invalid_attrs(errors, "coach_user_id") }}>
+        {# Required unless a responsible person is given: marked, checked on the server. #}
+        {{ field_label("f-coach_user_id", _("groups.field.coach_user_id"), required=True) }}
+        <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach_user_id" name="coach_user_id"{{ invalid_attrs(errors, "coach_user_id", "coach_user_id-hint") }}>
           {# A coach the viewer may not pick (the super-administrator) is named, not offered:
              the empty choice keeps him (GroupService.hidden_coach). #}
           <option value=""{% if hidden_coach %} data-kept-coach{% endif %}>{{ hidden_coach.display_name if hidden_coach else _("groups.no_coach") }}</option>
           {% for u in coaches %}<option value="{{ u.id }}"{% if v.get("coach_user_id") == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
         </select>
+        <p class="field-hint" id="coach_user_id-hint">{{ _("groups.field.coach_hint") }}</p>
         {{ field_error(errors, "coach_user_id") }}
       </div>
       <div>
@@ -58,6 +63,31 @@
         {{ field_error(errors, "color") }}
       </div>
     </div>
+    {# Who answers for a group without a coach. Without JS every part shows; the server
+       takes the fields of the chosen kind only. #}
+    {% set kind = v.get("responsible_kind") or "" %}
+    <fieldset class="grid gap-3" x-data="{ kind: '{{ kind }}' }" aria-describedby="responsible-hint" data-responsible>
+      <legend class="label">{{ _("groups.field.responsible") }}</legend>
+      <p class="field-hint -mt-2" id="responsible-hint">{{ _("groups.field.responsible_hint") }}</p>
+      <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {% for k in ("", "staff", "outside") %}
+        <label class="flex items-center gap-2"><input type="radio" name="responsible_kind" value="{{ k }}" x-model="kind"{% if kind == k %} checked{% endif %} data-responsible-kind="{{ k or 'none' }}">{{ _("groups.field.responsible_kind." ~ (k or "none")) }}</label>
+        {% endfor %}
+      </div>
+      <div class="max-w-sm" x-show="kind === 'staff'" data-responsible-staff>
+        {{ field_label("f-responsible_user_id", _("groups.field.responsible_user_id")) }}
+        <select class="input{% if errors.responsible_user_id %} input-invalid{% endif %}" id="f-responsible_user_id" name="responsible_user_id"{{ invalid_attrs(errors, "responsible_user_id") }}>
+          {# As the coach: one the viewer may not pick is named, and the empty choice keeps him. #}
+          <option value="">{{ hidden_responsible.display_name if hidden_responsible else _("groups.field.choose_person") }}</option>
+          {% for u in responsibles %}<option value="{{ u.id }}"{% if v.get("responsible_user_id") == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "responsible_user_id") }}
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2" x-show="kind === 'outside'" data-responsible-outside>
+        {{ input("responsible_name", _("groups.field.responsible_name"), val("responsible_name"), errors=errors, maxlength=120, autocomplete="off") }}
+        {{ input("responsible_phone", _("groups.field.responsible_phone"), val("responsible_phone"), type="tel", errors=errors, maxlength=32, autocomplete="off", attrs={"inputmode": "tel"}) }}
+      </div>
+    </fieldset>
     <div class="max-w-xs">
       {{ input("capacity", _("groups.field.capacity"), val("capacity"), type="number", errors=errors, hint=_("groups.field.capacity_hint"), attrs={"min": 1, "max": 1000, "step": 1, "inputmode": "numeric"}, classes="tabular-nums") }}
     </div>

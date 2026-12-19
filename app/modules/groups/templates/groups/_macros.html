@@ -2,3 +2,8 @@
 {% macro times(rows) -%}
 {% for days, start, end in rows %}<span class="whitespace-nowrap tabular-nums">{% for d in days %}{{ _("groups.weekday.short." ~ d) }}{% if not loop.last %}, {% endif %}{% endfor %} {{ start }}–{{ end }}</span>{% if not loop.last %}; {% endif %}{% endfor %}
 {%- endmacro %}
+
+{# Who leads a group: its coach; without one, the responsible person (staff or outside). #}
+{% macro who(group, coach, responsible) -%}
+{% if coach %}{{ coach.display_name }}{% elif responsible %}{{ _("groups.responsible.named", name=responsible.display_name) }}{% elif group.responsible_name %}{{ _("groups.responsible.named", name=group.responsible_name) }}{% else %}{{ _("groups.no_coach") }}{% endif %}
+{%- endmacro %}
