@@ -189,6 +189,9 @@ class UserClub(Base):
     # club (owner's decision Q8): their sessions here have the "admin" tier, the role shown
     # stays theirs. Always false for any other tier (``_reconcile_role``).
     admin_rights: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Who invited the person to the club (owner's decision Q2-6): a coach manages only
+    # the helpers he appointed himself. No FK: the appointer's account may be purged.
+    appointed_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
     # Phase 2: link an athlete-role user to their athlete record (no FK: core must not
     # depend on module tables).
     athlete_id: Mapped[str | None] = mapped_column(String(26), nullable=True)

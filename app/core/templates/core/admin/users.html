@@ -64,6 +64,10 @@
           </dd>
           <dt class="text-muted">{{ _("admin.users.last_login") }}</dt>
           <dd>{{ fmt_dt(u.last_login_at) or "—" }}</dd>
+          {% if row.appointed_by %}
+          <dt class="text-ink-500 dark:text-ink-400">{{ _("admin.users.appointed_by") }}</dt>
+          <dd data-appointed-by>{{ row.appointed_by.display_name }}</dd>
+          {% endif %}
         </dl>
         <div class="mt-3 flex justify-end">
           {% if u.deleted_at and (row.role.value != "admin" or actor.is_superadmin) %}

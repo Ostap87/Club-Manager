@@ -218,8 +218,18 @@ class RoleRightsService:
         elif row.level != lvl.value:
             row.level = lvl.value
             row.updated_by = self.actor.user_id
+        self._clamp([resource_key])
         self.db.commit()
         return lvl
+
+    def _clamp(self, keys: list[str], user_id: str | None = None) -> None:
+        """A helper never has more than his coach (``rbac.appoint``)."""
+        from app.core.rbac.appoint import clamp_appointees, clamp_club
+
+        if user_id is None:
+            clamp_club(self.db, self.club_id, self.actor.user_id, keys)
+        else:
+            clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id, keys or None)
 
     def reset_role_level(self, role: str, resource_key: str) -> Level:
         """Back to the built-in default."""
@@ -236,6 +246,7 @@ class RoleRightsService:
             )
         ):
             self.db.delete(row)
+        self._clamp([resource_key])
         self.db.commit()
         return built_in_level(club_role, res)
 
@@ -268,6 +279,7 @@ class RoleRightsService:
             )
         ):
             self.db.delete(g)
+        self._clamp([resource_key], user_id)
         self.db.commit()
         if not membership.inherit_defaults:
             return Level.NONE
@@ -289,6 +301,7 @@ class RoleRightsService:
             user_id,
             summary=membership.club_role_enum.value,
         )
+        self._clamp([], user_id)
         if commit:
             self.db.commit()
 

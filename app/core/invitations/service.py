@@ -44,6 +44,7 @@ from app.core.models import (
 )
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
+from app.core.rbac.appoint import APPOINT, apply_caps, appointer, may_appoint
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 INVITE_OPTION = "invitation.option"
@@ -152,9 +153,22 @@ class InvitationService:
     def _club(actor: Actor, authorized: bool = False) -> str:
         """The club the actor issues invitations for. An administrator may; so may a
         caller a module vouches for (``authorized``: it checked its own permission), but
-        only for athlete invitations, see ``create``."""
+        only for athlete invitations, see ``create``; and a coach appointing his own
+        helpers (``appointing``, see ``create``)."""
         if actor.club_id is None or not (actor.is_admin or authorized):
             raise PermissionDenied("admin.users")
+        return actor.club_id
+
+    def _appointing_club(self, actor: Actor, role: str) -> str:
+        """The club of a coach who invites a helper of ``role`` (owner's decision Q2-6):
+        he must be of the coach tier, hold ``staff.appoint`` and the role must be one he
+        appoints (``app.core.rbac.appoint``)."""
+        if (
+            actor.club_id is None
+            or actor.role != Role.COACH
+            or not may_appoint(self.db, actor.club_id, actor.user_id, role)
+        ):
+            raise PermissionDenied(APPOINT)
         return actor.club_id
 
     def _new_token(self, inv: Invitation) -> str:
@@ -172,6 +186,7 @@ class InvitationService:
         preset: str = "",
         option_values: Mapping[str, Sequence[str]] | None = None,
         authorized: bool = False,
+        appointing: bool = False,
     ) -> tuple[Invitation, str]:
         """A new invitation and its token (the only time the token is known).
 
@@ -182,9 +197,15 @@ class InvitationService:
         role such a caller can invite to. ``preset`` is the old way to say which kind of
         coach (``role="coach"``, ``preset="head"``): it gives the role it stands for;
         other roles take no preset. Only the super-administrator invites an
-        administrator."""
+        administrator. ``appointing``: a coach invites a helper of a role he appoints
+        (``app.core.rbac.appoint``), with the role's defaults and no preset."""
         athlete = role == Role.ATHLETE.value
-        club_id = self._club(actor, authorized and athlete)
+        if appointing:
+            club_id = self._appointing_club(actor, role)
+            if preset:
+                raise ValidationFailed({"preset": "validation.invalid_choice"})
+        else:
+            club_id = self._club(actor, authorized and athlete)
         errors: dict[str, str] = {}
         club_role: ClubRole | None = None
         if preset and role != ClubRole.COACH.value:
@@ -211,9 +232,12 @@ class InvitationService:
         if errors:
             raise ValidationFailed(errors)
         values = option_values or {}
+        # A coach decides nothing beyond the role: the options (the member clubs an
+        # invited coach works with...) are the administrator's.
         options = {
             option.key: option.clean(self.db, club_id, list(values.get(option.key, ())))
             for option in self.options(club_id, role)
+            if not appointing
         }
         inv = Invitation(
             club_id=club_id,
@@ -231,35 +255,63 @@ class InvitationService:
         self.db.commit()
         return inv, token
 
-    def _open(self, actor: Actor, invitation_id: str, authorized: bool = False) -> Invitation:
+    def _open(
+        self,
+        actor: Actor,
+        invitation_id: str,
+        authorized: bool = False,
+        appointing: bool = False,
+    ) -> Invitation:
         """An invitation of the actor's club that is still waiting (maybe expired).
-        ``authorized``: see ``create``; it opens athlete invitations only."""
+        ``authorized``: see ``create``; it opens athlete invitations only.
+        ``appointing``: a coach opens only the invitations he issued himself, to a role
+        he still appoints."""
         inv = self.db.get(Invitation, invitation_id)
         if inv is None:
             raise LookupError(invitation_id)
-        vouched = authorized and inv.role == Role.ATHLETE.value
-        if inv.club_id != self._club(actor, vouched):
-            raise LookupError(invitation_id)
+        if appointing:
+            if (
+                inv.created_by != actor.user_id
+                or inv.club_role is None
+                or inv.club_id != self._appointing_club(actor, inv.club_role)
+            ):
+                raise LookupError(invitation_id)
+        else:
+            vouched = authorized and inv.role == Role.ATHLETE.value
+            if inv.club_id != self._club(actor, vouched):
+                raise LookupError(invitation_id)
         if state_of(inv) not in ("pending", "expired"):
             raise LookupError(invitation_id)
         return inv
 
     def renew(
-        self, actor: Actor, invitation_id: str, *, authorized: bool = False
+        self,
+        actor: Actor,
+        invitation_id: str,
+        *,
+        authorized: bool = False,
+        appointing: bool = False,
     ) -> tuple[Invitation, str]:
         """A fresh link for the same invitation; the old link stops working. A new link
         to the administrator role is the super-administrator's, like the invitation."""
-        inv = self._open(actor, invitation_id, authorized)
+        inv = self._open(actor, invitation_id, authorized, appointing)
         if inv.role == Role.ADMIN.value and not actor.is_superadmin:
             raise SuperadminRequired()
         token = self._new_token(inv)
         self.db.commit()
         return inv, token
 
-    def revoke(self, actor: Actor, invitation_id: str, *, authorized: bool = False) -> None:
+    def revoke(
+        self,
+        actor: Actor,
+        invitation_id: str,
+        *,
+        authorized: bool = False,
+        appointing: bool = False,
+    ) -> None:
         """Cancel the link. One to the administrator role is the super-administrator's,
         like the invitation."""
-        inv = self._open(actor, invitation_id, authorized)
+        inv = self._open(actor, invitation_id, authorized, appointing)
         if inv.role == Role.ADMIN.value and not actor.is_superadmin:
             raise SuperadminRequired()
         inv.revoked_at = utcnow()
@@ -311,7 +363,7 @@ class InvitationService:
         )
         if inv.role == Role.ATHLETE.value:
             may_invite = or_(may_invite, UserClub.role == Role.COACH.value)
-        return self.db.scalar(
+        found = self.db.scalar(
             select(User)
             .join(UserClub, UserClub.user_id == User.id)
             .where(
@@ -320,6 +372,34 @@ class InvitationService:
                 User.is_active.is_(True),
                 UserClub.club_id == inv.club_id,
                 may_invite,
+            )
+        )
+        if (
+            found is None
+            and inv.role == Role.COACH.value
+            and inv.club_role is not None
+            and may_appoint(self.db, inv.club_id, inv.created_by, inv.club_role)
+        ):
+            # A coach's helper (owner's decision Q2-6), while he may still appoint one.
+            found = self.db.get(User, inv.created_by)
+        return found
+
+    def waiting_appointed(self, actor: Actor) -> list[Invitation]:
+        """The invitations a coach issued to his helpers that nobody used yet, newest
+        first (expired ones included)."""
+        if actor.club_id is None or not actor.user_id:
+            return []
+        return list(
+            self.db.scalars(
+                select(Invitation)
+                .where(
+                    Invitation.club_id == actor.club_id,
+                    Invitation.created_by == actor.user_id,
+                    Invitation.role == Role.COACH.value,
+                    Invitation.accepted_at.is_(None),
+                    Invitation.revoked_at.is_(None),
+                )
+                .order_by(Invitation.created_at.desc(), Invitation.id.desc())
             )
         )
 
@@ -427,10 +507,26 @@ class InvitationService:
             raise ValidationFailed({"username": "admin.users.error.username_taken"}) from exc
         membership = UserClub(user_id=user.id, club_id=inv.club_id)
         membership.set_club_role(inv.invited_role)
+        staff = inv.role in {r.value for r in MANAGEABLE_ROLES}
+        if staff:
+            membership.appointed_by = inv.created_by
         self.db.add(membership)
         self.db.refresh(inv)
         inv.accepted_user_id = user.id
         self.db.flush()
+        appointing = (
+            staff
+            and inviter.id == inv.created_by
+            and appointer(self.db, inv.club_id, inviter.id) is not None
+        )
+        if appointing:
+            # A coach's helper: never more than the coach has himself (Q2-6). The levels
+            # are the coach's decision, and the audit says so.
+            granting = Actor(inviter.id, inviter.display_name, inv.club_id, Role.COACH, ip=ip)
+            bind_actor(self.db, granting)
+            apply_caps(self.db, inv.club_id, inviter.id, membership)
+            self.db.flush()
+            bind_actor(self.db, joined)
         for option in self.options(inv.club_id, inv.role):
             if option.key in (inv.options or {}):
                 option.apply(self.db, inv.club_id, user, inv.options[option.key])

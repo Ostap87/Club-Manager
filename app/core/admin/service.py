@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -37,6 +38,7 @@ from app.core.rbac.admin_rights import (
     SUPERADMIN_ONLY_MESSAGE,
     own_levels,
 )
+from app.core.rbac.appoint import clamp_appointees
 from app.core.rbac.defaults import (
     Rights,
     drop_admin_levels,
@@ -61,6 +63,9 @@ class UserRow:
     club_role: ClubRole | None = None  # the role shown and chosen
     # A coach-tier person with the administrator's powers in the club (owner's decision Q8).
     admin_powers: bool = False
+    # Who appointed the person (an administrator, or a coach: owner's decision Q2-6);
+    # a super-administrator is not named to the others.
+    appointed_by: User | None = None
 
     def __post_init__(self) -> None:
         if self.club_role is None or self.club_role.tier != self.role:
@@ -108,9 +113,32 @@ class UserAdminService:
         if not self.actor.is_superadmin:
             # The super-administrator is never shown to anyone else (owner's decision Q8).
             stmt = stmt.where(User.is_superadmin.is_(False))
-        return [
+        rows = [
             UserRow(u, Role(r), ClubRole(c), bool(a)) for u, r, c, a in self.db.execute(stmt).all()
         ]
+        self._appointers(rows)
+        return rows
+
+    def _appointers(self, rows: Sequence[UserRow]) -> None:
+        ids = {
+            m.user_id: m.appointed_by
+            for m in self.db.scalars(
+                select(UserClub).where(
+                    UserClub.club_id == self.club_id,
+                    UserClub.user_id.in_([r.user.id for r in rows]),
+                    UserClub.appointed_by.is_not(None),
+                )
+            )
+        }
+        if not ids:
+            return
+        users = {
+            u.id: u for u in self.db.scalars(select(User).where(User.id.in_(set(ids.values()))))
+        }
+        for row in rows:
+            by = users.get(ids.get(row.user.id) or "")
+            if by is not None and (not by.is_superadmin or self.actor.is_superadmin):
+                row.appointed_by = by
 
     def get(self, user_id: str) -> UserRow:
         """One account of the club; the super-administrator's is not found by anyone else."""
@@ -124,7 +152,9 @@ class UserAdminService:
         row = self.db.execute(stmt).first()
         if row is None:
             raise LookupError(user_id)
-        return UserRow(row[0], Role(row[1]), ClubRole(row[2]), bool(row[3]))
+        out = UserRow(row[0], Role(row[1]), ClubRole(row[2]), bool(row[3]))
+        self._appointers([out])
+        return out
 
     def _validate(self, username: str | None, display_name: str, role: str) -> dict[str, str]:
         errors: dict[str, str] = {}
@@ -245,6 +275,7 @@ class UserAdminService:
             if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
                 drop_own_levels(self.db, self.club_id, membership)
             membership.set_club_role(role)
+            clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
         if demoting:
             drop_admin_levels(self.db, self.club_id, row.user.id)
         if not is_active:
@@ -438,6 +469,7 @@ class PermissionMatrixService:
         elif grant.level != lvl.value:
             grant.level = lvl.value
         grant.updated_by = self.actor.user_id
+        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id, [resource_key])
         self.db.commit()
         return lvl
 
@@ -499,6 +531,7 @@ class PermissionMatrixService:
                 grant.updated_by = self.actor.user_id
         membership.inherit_defaults = False
         record(self.db, "permission_preset", "user", user_id, summary=preset.key)
+        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id)
         self.db.commit()
         return out
 

@@ -1,0 +1,52 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error, error_summary with context %}
+{% block title %}{{ _("myteam.rights_title", name=person.user.display_name) }}{% endblock %}
+{% block heading %}{{ _("myteam.rights_title", name=person.user.display_name) }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("role." ~ person.role.value) }} · {{ _("myteam.rights_lead") if can_manage else _("myteam.rights_readonly") }}</p>{% endblock %}
+{% block content %}
+<p class="mb-4"><a class="btn btn-ghost btn-sm" href="/my-team">{{ icon("users", "size-4") }}{{ _("myteam.back") }}</a></p>
+{% set labels = {} %}
+{% for row in rows %}{% set _x = labels.update({"level_" ~ row.resource.key: _(row.resource.label_key)}) %}{% endfor %}
+{{ error_summary(errors, labels) }}
+<form method="post" action="/my-team/{{ person.user.id }}/permissions" class="card p-0" data-team-rights>
+  {{ csrf() }}
+  <table class="table w-full">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("myteam.resource") }}</th>
+        <th scope="col">{{ _("myteam.level") }}</th>
+        <th scope="col">{{ _("myteam.cap") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set name = "level_" ~ row.resource.key %}
+      {% set lbls = dict(row.resource.level_labels) %}
+      <tr data-resource="{{ row.resource.key }}">
+        <th scope="row" class="font-normal">
+          <label for="f-{{ name }}">{{ _(row.resource.label_key) }}</label>
+          <span class="block text-xs text-ink-500 dark:text-ink-400">{{ _(row.module_label) }}{% if row.own %} · {{ _("myteam.own") }}{% endif %}</span>
+        </th>
+        <td>
+          {% if can_manage %}
+          <select class="input{% if errors.get(name) %} input-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}"{% if errors.get(name) %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+            {% for lvl in row.choices %}
+            <option value="{{ lvl.value }}"{% if lvl == row.level %} selected{% endif %}>{{ _(lbls.get(lvl.value, "level." ~ lvl.value)) }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(errors, name) }}
+          {% else %}
+          {{ _(lbls.get(row.level.value, "level." ~ row.level.value)) }}
+          {% endif %}
+        </td>
+        <td class="text-sm text-ink-500 dark:text-ink-400">{{ _(lbls.get(row.cap.value, "level." ~ row.cap.value)) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if can_manage %}
+  <div class="p-5"><button class="btn btn-primary" type="submit">{{ _("myteam.save") }}</button></div>
+  {% endif %}
+</form>
+{% endblock %}
