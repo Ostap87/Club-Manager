@@ -753,6 +753,14 @@ home block, the profile history) builds its entries with
 still hold; never assign to an `AuditLog` row (a flush would try an UPDATE on the
 append-only table).
 
+The super-administrator's role is never shown to anyone else (owner's decision Q8-9):
+every query of the change log adds `app/core/audit/visibility.py::visible_to`, which,
+for any viewer who is not the super-administrator, leaves out in SQL the entries about a
+super-administrator's account (`user`) and club membership (`user_club`), and a `user`
+entry whose only change is `is_superadmin` (so the count and paging stay right);
+`visible_entry(..., superadmin=...)` takes the field out of the other `user` entries.
+The flag is still recorded: its change is a security event the super-administrator sees.
+
 The application log is not a second copy of the data: the engine is created with
 `hide_parameters=True` (`app/core/db.py`), so the text of an SQL error, in a log line or
 in the traceback of an unhandled failure, names the statement and never the values bound
