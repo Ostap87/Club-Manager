@@ -351,7 +351,7 @@ def _refused(r: Any) -> None:
     if r.headers["content-type"].startswith("application/json"):
         assert r.json()["message"] == SUPERADMIN_ONLY
     else:
-        assert "може лише головний адміністратор" in r.text
+        assert "вам недоступно" in r.text
 
 
 def test_only_the_superadministrator_makes_and_unmakes_administrators(

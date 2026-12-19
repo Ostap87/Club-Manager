@@ -226,6 +226,45 @@ def test_the_owner_is_never_named_in_the_settings_head_of_an_admin(
     assert "можете лише ви" not in two_fa.text
 
 
+# Texts a club administrator may read: refusals, notes and hints of shared pages.
+SHOWN_TO_ADMINS = {
+    "locale/uk.json": (
+        "admin.rights.locked_hint",
+        "admin.rights.error.superadmin_only",
+        "admin.rights.error.denied",
+        "admin.users.error.superadmin_only",
+        "admin.2fa.affects_note",
+    ),
+    "app/modules/dashboard/locale/uk.json": ("dashboard.first_steps.club.hint",),
+    "app/modules/telegram_hub/locale/uk.json": ("telegram_hub.no_bot",),
+}
+
+
+def test_texts_admins_read_never_name_the_owner() -> None:
+    import json
+
+    root = Path(__file__).resolve().parents[2]
+    for rel, keys in SHOWN_TO_ADMINS.items():
+        texts = json.loads((root / rel).read_text(encoding="utf-8"))
+        for key in keys:
+            text = texts[key].lower()
+            assert "власник" not in text and "головн" not in text, key
+    help_page = (root / "app/core/help/content/uk/60-backups.md").read_text(encoding="utf-8")
+    assert "головний адміністратор" not in help_page
+
+
+def test_refusals_of_an_admin_name_no_one(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    pages = [deputy.get(p).text for p in ("/", "/admin/modules", "/admin/backups")]
+    pages.append(deputy.get("/api/v1/admin/modules").text)
+    for text in pages:
+        assert "власник програми" not in text
+        assert "головний адміністратор" not in text
+
+
 def test_superadmin_widens_and_narrows_an_admin(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
