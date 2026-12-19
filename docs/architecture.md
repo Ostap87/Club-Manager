@@ -138,6 +138,10 @@ which modules are installed. Each package exposes `module: ModuleSpec`:
 The core never imports a module. An uninstalled module contributes nothing: no tables,
 routes, menu items, permissions or widgets. Installed modules can still be switched off
 per club, and per role, in *Settings → Modules* (`module_setting` table).
+A menu entry (`NavItem`) is limited by the tier (`roles`) or, when the tier says too
+little, by the role in the club (`club_roles`): the entry of `admin_contact` is for
+coach-tier roles only, also for a coach with the administrator's powers, whose tier is
+"admin".
 Parts of the interface (menu entries, widgets, filters, list tabs) can be hidden from
 non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/core/ui.py`,
 `ModuleSpec.ui_elements`); see [interface.md](interface.md). Settings of the whole club
