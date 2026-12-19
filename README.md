@@ -854,9 +854,13 @@ wide screen, with the keyboard as before.
 "Групи" (`/schedule/groups`) is where a group is made: a name, the member club, an optional
 discipline, the coach who leads it and a colour. A group always has a coach (a coach who
 creates a group leads it) or, when it trains on its own (it rents the hall), a
-responsible person ("Відповідальна особа"): one of the club's staff, picked like the
-coach, or someone from outside by name and phone (both kept out of the change log, like
-other personal data). Groups made before this rule got their creator as the coach when
+responsible person ("Відповідальна особа"): an account registered in the club (staff or
+an athlete's or a parent's personal cabinet) with contact details, an e-mail on the
+account, a phone in "Мій профіль" or, for an athlete's own cabinet, the athlete's phone.
+Accounts without them are listed disabled with the reason and refused by the server; the
+super-administrator is offered to nobody else, as for the coach. Where a group has no
+coach, the list, the schedule and the training plans name its responsible person instead.
+Groups made before this rule got their creator as the coach when
 the creator is still the club's coach or administrator (migration `groups_0004`); the
 rest are marked "Немає тренера і відповідальної особи" and cannot be saved until one is
 set. On the group's page athletes of that
