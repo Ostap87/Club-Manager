@@ -13,7 +13,10 @@ class SectionOut(BaseModel):
     data: dict[str, Any] = Field(
         description=(
             "The figures of the card. A figure compared with the month before is "
-            '{"value", "previous", "change"}. athletes: active, new, left, links; '
+            '{"value", "previous", "change"}. athletes: active, new (every athlete '
+            "added in the month), trial_new (of them, the newcomers the trials list "
+            "shows with newcomers=1; null without the right to read trials or with that "
+            "module off), left, links; "
             "attendance: trainings, present, average, average_previous, top (the five "
             "athletes who came most: athlete_id, name, count); money: received, previous, "
             "change, debt (decimal strings in the club's currency), currency, payments, "

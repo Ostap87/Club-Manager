@@ -32,6 +32,8 @@
   "summary.athletes.title": "Спортсмени",
   "summary.athletes.active": "Активні на кінець місяця",
   "summary.athletes.new": "Нові за місяць",
+  "summary.athletes.from_trials": "з них із пробних: {value}",
+  "summary.athletes.from_trials_line": "з них із пробних: {value}",
   "summary.athletes.left": "Вибули за місяць",
   "summary.athletes.hint": "Враховано спортсменів, яких ви бачите, без тих, що у «Видалених».",
   "summary.attendance.title": "Відвідуваність",

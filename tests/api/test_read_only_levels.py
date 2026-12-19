@@ -65,7 +65,7 @@ def test_resource_levels_and_clamp() -> None:
 
 
 def test_summary_and_the_profile_pages_are_read_only(app: FastAPI) -> None:
-    for key in ("summary", "profile", "coach"):
+    for key in ("summary", "profile", "coach", "helper"):
         found = resources.get(key)
         assert found is not None and found.read_only, key
     # Resources that can be changed keep their levels.
@@ -131,3 +131,31 @@ def test_a_stored_write_level_reads_as_read(
     assert roles["head_coach"]["levels"]["attendance"] == "write"
     for options in _cells(admin_client.get("/admin/permissions").text, "summary"):
         assert [v for v, _label in options] == ["none", "read"]
+
+
+def test_contact_lists_offer_no_write_level(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    html = admin_client.get("/admin/permissions").text
+    cells = _cells(html, "helper")
+    assert cells
+    for options in cells:
+        assert [v for v, _label in options] == ["none", "read"]
+    assert set_level(admin_client, seed, "helper", "write") == 422
+    page = admin_client.get("/api/v1/admin/permissions").json()
+    assert page["resource_levels"]["helper"] == ["none", "read"]
+    # A write level stored earlier (the demo data wrote one) reads as read.
+    db.query(PermissionGrant).filter_by(
+        club_id=seed.club.id, user_id=seed.coach.id, resource="helper"
+    ).delete()
+    db.add(
+        PermissionGrant(
+            club_id=seed.club.id, user_id=seed.coach.id, resource="helper", level="write"
+        )
+    )
+    db.commit()
+    assert _levels(admin_client, seed)["helper"] == "read"
+    me = coach_client.get("/api/v1/auth/me").json()
+    assert me["permissions"]["helper"] == "read"
+    # The coach still opens his own contacts: the module needs read only.
+    assert coach_client.get("/helpers").status_code == 200
