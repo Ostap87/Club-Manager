@@ -282,6 +282,27 @@ def test_an_ordinary_administrator_does_not_find_the_inbox(
         assert r.status_code == 404 and "Для власника" not in r.text
 
 
+def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    link = f'href="{INBOX}"'
+    home = admin_client.get("/").text
+    assert link in home and "Листи від тренерів" in home
+    assert "суперадмін" not in home.lower()
+    deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
+    powered = _person(app, db, seed.club, "powered", Role.COACH, admin_rights=True)
+    athlete = _person(app, db, seed.club, "sportsman", Role.ATHLETE, ClubRole.ATHLETE)
+    for c in (coach_client, deputy, powered, athlete):
+        assert link not in c.get("/").text
+    for c in (coach_client, deputy, powered):
+        assert c.get(INBOX).status_code == 404
+    # The help chapter: the one who reads the letters has it, an ordinary administrator not.
+    assert "Листи від тренерів" in admin_client.get("/help/contact-admin").text
+    assert deputy.get("/help/contact-admin").status_code == 404
+    # The staff pages are closed to an athlete's account before any route answers.
+    assert athlete.get(INBOX).status_code == 403
+
+
 def test_the_text_is_not_in_the_change_log(
     coach_client: TestClient, admin_client: TestClient, mailer: _Mailer, db: Session
 ) -> None:
