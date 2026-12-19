@@ -3,7 +3,9 @@
 {% for days, start, end in rows %}<span class="whitespace-nowrap tabular-nums">{% for d in days %}{{ _("groups.weekday.short." ~ d) }}{% if not loop.last %}, {% endif %}{% endfor %} {{ start }}–{{ end }}</span>{% if not loop.last %}; {% endif %}{% endfor %}
 {%- endmacro %}
 
-{# Who leads a group: its coach; without one, the responsible person (staff or outside). #}
-{% macro who(group, coach, responsible) -%}
-{% if coach %}{{ coach.display_name }}{% elif responsible %}{{ _("groups.responsible.named", name=responsible.display_name) }}{% elif group.responsible_name %}{{ _("groups.responsible.named", name=group.responsible_name) }}{% else %}{{ _("groups.no_coach") }}{% endif %}
+{# Who leads a group: its coach; without one, the responsible person. ``people`` names
+   both by id (GroupService.coach_names); empty when there is neither. #}
+{% macro leader(group, people) -%}
+{% set coach = people.get(group.coach_user_id) %}{% set responsible = people.get(group.responsible_user_id) %}
+{%- if coach %}{{ coach.display_name }}{% elif responsible %}{{ _("groups.responsible.named", name=responsible.display_name) }}{% endif %}
 {%- endmacro %}

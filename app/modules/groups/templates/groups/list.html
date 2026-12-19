@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "groups/_macros.html" import times, who with context %}
+{% from "groups/_macros.html" import times, leader with context %}
 {% block title %}{{ _("groups.title") }}{% endblock %}
 {% block heading %}{{ _("groups.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.list.lead") }}</p>{% endblock %}
@@ -27,13 +27,12 @@
   {% for g in groups %}
   {% set mc = clubs.get(g.member_club_id) %}
   {% set d = disciplines.get(g.discipline_id) %}
-  {% set coach = coaches.get(g.coach_user_id) %}
   <li>
     <a href="/schedule/groups/{{ g.id }}" class="card card-hover flex h-full flex-col gap-3 p-5{% if not g.is_active %} opacity-60{% endif %}" data-group="{{ g.id }}">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
           <p class="truncate font-semibold">{{ g.name }}</p>
-          <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ who(g, coach, coaches.get(g.responsible_user_id)) }}</p>
+          <p class="truncate text-sm text-ink-500 dark:text-ink-400">{{ leader(g, coaches) or _("groups.no_coach") }}</p>
         </div>
         {% if not g.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
       </div>

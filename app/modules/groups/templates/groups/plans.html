@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
-{% from "groups/_macros.html" import times with context %}
+{% from "groups/_macros.html" import times, leader with context %}
 {% block title %}{{ _("groups.plan.title") }}{% endblock %}
 {% block heading %}{{ _("groups.plan.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.plan.lead") }}</p>{% endblock %}
@@ -16,12 +16,11 @@
 <ul class="grid gap-4 xl:grid-cols-2" data-plans>
   {% for g in groups %}
   {% set plan = plans.get(g.id) %}
-  {% set coach = coaches.get(g.coach_user_id) %}
   {% set again = failed and failed[0] == g.id %}
   <li class="card p-5" id="plan-{{ g.id }}" data-plan="{{ g.id }}">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <a class="chip chip-{{ g.color }} hover:opacity-80" href="/schedule/groups/{{ g.id }}">{{ g.name }}</a>
-      <span class="text-xs text-ink-500 dark:text-ink-400">{{ [coach.display_name if coach else none, club_labels.get(g.member_club_id) if club_labels|length > 1 else none]|select|join(" · ") }}</span>
+      <span class="text-xs text-ink-500 dark:text-ink-400">{{ [leader(g, coaches), club_labels.get(g.member_club_id) if club_labels|length > 1 else none]|select|join(" · ") }}</span>
       {% if summary[g.id] %}<span class="ml-auto text-xs text-ink-500 dark:text-ink-400">{{ times(summary[g.id]) }}</span>{% endif %}
     </div>
     {% if plan %}

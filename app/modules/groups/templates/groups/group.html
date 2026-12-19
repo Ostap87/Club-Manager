@@ -10,9 +10,7 @@
   {% if member_club %}<span class="chip chip-{{ member_club.color }}">{{ member_club.label }}</span>{% endif %}
   {% if discipline %}<span class="chip chip-{{ discipline.color }}">{{ discipline.name }}</span>{% endif %}
   <span class="inline-flex items-center gap-1" data-coach>{{ icon("user", "size-4") }}{{ coach.display_name if coach else _("groups.no_coach") }}</span>
-  {% if responsible or group.responsible_name %}
-  <span class="inline-flex items-center gap-1" data-responsible>{{ _("groups.responsible.named", name=responsible.display_name if responsible else group.responsible_name) }}{% if not responsible and responsible_phone %}, <a class="tabular-nums hover:underline" href="tel:{{ group.responsible_phone }}">{{ responsible_phone }}</a>{% endif %}</span>
-  {% endif %}
+  {% if responsible %}<span class="inline-flex items-center gap-1" data-responsible>{{ _("groups.responsible.named", name=responsible.display_name) }}</span>{% endif %}
   {% if places.capacity is not none %}
   <span class="inline-flex items-center gap-1 tabular-nums" data-places>{{ icon("users", "size-4") }}{{ _("groups.places.of", taken=places.taken, capacity=places.capacity) }}</span>
   {% if places.full %}<span class="badge badge-muted" data-full>{{ _("groups.places.full") }}</span>{% endif %}
