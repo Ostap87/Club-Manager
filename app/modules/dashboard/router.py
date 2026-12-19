@@ -21,6 +21,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.prefs import get_pref, set_pref
+from app.core.rbac.admin_rights import has_admin_right
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.ui import blocked_path, hidden_ui
@@ -172,7 +173,9 @@ def permitted_widgets(
         if spec.nav and spec.nav[0].hideable and spec.nav[0].ui_key in hidden:
             continue
         for w in spec.widgets:
-            if w.admin_only and not ctx.actor.is_admin:
+            if (w.admin_only or w.admin_right) and not ctx.actor.is_admin:
+                continue
+            if w.admin_right and not has_admin_right(db, ctx.actor, w.admin_right):
                 continue
             if w.permission and not perms.can(w.permission):
                 continue

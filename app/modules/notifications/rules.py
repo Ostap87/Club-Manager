@@ -176,6 +176,8 @@ def _birthday(session: Session, rule: ReminderRule, today: date, target: date) -
             .where(
                 UserClub.club_id == rule.club_id,
                 UserClub.role.in_(STAFF_ROLES),
+                # The super-administrator is nobody else's to see (roles.md §10.7.3).
+                User.is_superadmin.is_(False),
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
                 UserProfile.deleted_at.is_(None),

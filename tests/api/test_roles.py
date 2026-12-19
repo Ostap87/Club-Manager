@@ -228,6 +228,11 @@ def test_the_superadministrator_is_hidden_from_the_api_and_the_audit(
     seen = {u["id"]: u for u in admin_client.get("/api/v1/admin/users").json()}
     assert seen[root.id]["is_superadmin"] is True
 
+    # An administrator reads the audit log once given the right (owner's decision Q8).
+    deputy_id = db.scalar(select(User.id).where(User.username == "deputy"))
+    right = {"user_id": deputy_id, "right": "admin.audit", "level": "read"}
+    assert admin_client.put("/api/v1/admin/admin-rights", json=right).status_code == 200
+
     def about_root(c: TestClient) -> list[Any]:
         rows = c.get("/api/v1/admin/audit", params={"entity_type": "user_club"}).json()
         return [e for e in rows if (e["entity_id"] or "").startswith(f"{root.id}:")]
@@ -277,6 +282,8 @@ def test_parent_role_follows_the_links_and_sees_only_linked_children(
 
     user = db.scalar(select(User).where(User.username == "tato"))
     assert user is not None
+    page = admin_client.get(f"/admin/users/{user.id}").text
+    assert "data-fixed-role>Батьки або представник<" in page
     # The parent is also an athlete of the club: the cabinet role is "athlete".
     own = _athlete(admin_client, "Тато", _born(30))
     link = _link(admin_client, own, user_id=user.id, relation="self")
@@ -307,14 +314,18 @@ def test_the_superadministrators_role_is_never_shown(
     db.commit()
     deputy = _signed_in(app, "deputy")
     users = deputy.get("/admin/users").text
-    root_card = users.split(f'data-user-card="{root.username}"')[1].split("</details>")[0]
+    # Other administrators do not see the super-administrator at all (roles.md §10.7).
+    assert f'data-user-card="{root.username}"' not in users
     deputy_card = users.split('data-user-card="deputy"')[1].split("</details>")[0]
-    assert label not in root_card and label in deputy_card
-    edit = deputy.get(f"/admin/users/{root.id}").text
-    assert 'id="f-role"' not in edit
+    assert label in deputy_card
+    assert deputy.get(f"/admin/users/{root.id}").status_code == 404
     assert 'id="f-role"' in deputy.get(f"/admin/users/{other['id']}").text
     found = deputy.get("/search", params={"scope": "users", "q": root.username}).text
-    assert f"/admin/users/{root.id}" in found and f"{label} · {root.username}" not in found
+    assert f"/admin/users/{root.id}" not in found
+    # He still sees himself, without the role's name.
+    own = admin_client.get("/admin/users").text
+    root_card = own.split(f'data-user-card="{root.username}"')[1].split("</details>")[0]
+    assert label not in root_card
 
 
 def _admin(app: FastAPI, admin_client: TestClient, db: Session, username: str) -> TestClient:

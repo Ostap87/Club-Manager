@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import (
     SESSION_COOKIE,
     AdminActor,
+    AdminArea,
     DbSession,
     NotAuthenticated,
     SettingsDep,
@@ -278,27 +279,35 @@ def _disable(
 def _manageable_users(db: Session, settings: Settings, actor: Actor) -> list[tuple[User, bool]]:
     stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.display_name)
     if not actor.is_superadmin:
+        # The super-administrator is never shown to anyone else (owner's decision Q8).
         stmt = stmt.join(UserClub, UserClub.user_id == User.id).where(
-            UserClub.club_id == actor.club_id
+            UserClub.club_id == actor.club_id, User.is_superadmin.is_(False)
         )
     svc = TwoFactorService(db, settings)
     return [(u, svc.can_reset(actor, u)) for u in db.scalars(stmt).unique().all()]
 
 
-@web.get("/admin/2fa")
+def _reset_target(db: Session, actor: Actor, user_id: str) -> User:
+    """The account whose two-step sign-in is reset; the super-administrator's is not
+    found by anyone else, as on the users page."""
+    target = db.get(User, user_id)
+    if target is None or (target.is_superadmin and not actor.is_superadmin):
+        raise HTTPException(status_code=404)
+    return target
+
+
+@web.get("/admin/2fa", dependencies=[AdminArea])
 def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
     return page.render(
         "core/admin_2fa.html", users=_manageable_users(db, settings, actor), tab="2fa"
     )
 
 
-@web.post("/admin/2fa/{user_id}/reset")
+@web.post("/admin/2fa/{user_id}/reset", dependencies=[AdminArea])
 def admin_2fa_reset(
     user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
-    target = db.get(User, user_id)
-    if target is None:
-        raise HTTPException(status_code=404)
+    target = _reset_target(db, actor, user_id)
     try:
         TwoFactorService(db, settings).reset(actor, target)
     except TwoFactorError:
@@ -431,7 +440,7 @@ def api_verify(
     return response
 
 
-@api.get("/users", response_model=list[UserStatusOut])
+@api.get("/users", response_model=list[UserStatusOut], dependencies=[AdminArea])
 def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[UserStatusOut]:
     return [
         UserStatusOut(
@@ -445,11 +454,14 @@ def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[U
     ]
 
 
-@api.post("/users/{user_id}/reset", status_code=204, responses={403: {}, 404: {}})
+@api.post(
+    "/users/{user_id}/reset",
+    status_code=204,
+    responses={403: {}, 404: {}},
+    dependencies=[AdminArea],
+)
 def api_reset(user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
-    target = db.get(User, user_id)
-    if target is None:
-        raise HTTPException(status_code=404)
+    target = _reset_target(db, actor, user_id)
     try:
         TwoFactorService(db, settings).reset(actor, target)
     except TwoFactorError:

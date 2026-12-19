@@ -17,6 +17,7 @@ from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import STAFF_ROLES, User, UserClub
+from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -143,6 +144,7 @@ class RuleService:
                 UserClub.role.in_(STAFF_ROLES),
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
+                visible_users(self.ctx.actor),
             )
             .order_by(User.display_name)
         ).all()
@@ -231,6 +233,8 @@ class RuleService:
         allowed_users = {u.id for u in self.users()}
         if any(u not in allowed_users for u in user_ids):
             errors["user_ids"] = "notifications.error.choice"
+        if existing is not None:
+            user_ids += kept_hidden(self.session, self.ctx.actor, existing.user_ids or [])
         v["user_ids"] = list(dict.fromkeys(user_ids))
         emails = []
         for e in _list(get("emails")):

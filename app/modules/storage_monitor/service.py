@@ -129,12 +129,14 @@ def clear_banner_cache() -> None:
 
 
 def _admins(session: Session, club_id: str) -> list[str]:
+    """The super-administrators in the club: the details page is theirs alone."""
     rows = session.scalars(
         select(UserClub.user_id)
         .join(User, User.id == UserClub.user_id)
         .where(
             UserClub.club_id == club_id,
             UserClub.role == Role.ADMIN.value,
+            User.is_superadmin.is_(True),
             User.is_active.is_(True),
         )
     )
@@ -142,9 +144,9 @@ def _admins(session: Session, club_id: str) -> list[str]:
 
 
 def daily_check(session: Session, settings: Settings, today: date | None = None) -> int:
-    """Queue one "storage low" notification per admin, channel and day while the disk (or a
-    connected cloud) is low. De-duplicated by the notifications delivery log. Returns the
-    number of queued deliveries; commits."""
+    """Queue one "storage low" notification per super-administrator, channel and day while
+    the disk (or a connected cloud) is low. De-duplicated by the notifications delivery
+    log. Returns the number of queued deliveries; commits."""
     if "notifications" not in registry:
         return 0
     from app.core.i18n import get_translator

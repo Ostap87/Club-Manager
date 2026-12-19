@@ -14,6 +14,7 @@ from app.core.audit.service import record
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import STAFF_ROLES, User, UserClub
+from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.service import PermissionDenied
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import CropBox, square_photo
@@ -240,6 +241,7 @@ class CoachService:
                     UserClub.role.in_(STAFF_ROLES),
                     User.deleted_at.is_(None),
                     User.is_active.is_(True),
+                    visible_users(self.ctx.actor),
                 )
                 .order_by(User.display_name)
             )

@@ -629,8 +629,17 @@ flowchart TD
   (`role_grant`, `permission_grant`, `permission_reset`). The presets API is deprecated.
 * The cabinet role follows the account's live `portal_link` rows: only children linked
   as a parent — `parent`, otherwise `athlete` (`PortalService` keeps it in step).
-* Hooks for scoping administrators to member clubs (Q8) are not built yet: the admin
-  role has no `role_grant` rows and no matrix column.
+* **Administrators** (owner's decision Q8, `roles.md` §10): an administrator acts only in
+  the clubs of his `user_club` rows. The admin area opens by rights
+  (`app/core/rbac/admin_rights.py`): the router dependency `require_admin_area` maps the
+  path to an `admin.*` right; the level is the person's own `permission_grant` row, else a
+  narrow built-in default; the super-administrator has every right, and unmapped admin
+  paths, backups, the administrators' rights and making administrators are his alone.
+  Module routers are mounted with `require_module_area` too: a module's settings page
+  that reaches outside the club (cloud, Telegram bot, club mail, notification
+  destinations, attendance scanners) needs `admin.options`.
+  `user_club.admin_rights` gives a coach-tier person the `admin` tier in that club only
+  (`UserClub.tier`).
 * **Propose** stores a change request with a before/after diff. An admin approves or
   rejects it in *Change requests* (a coach may decide the edits athletes send from the
   cabinet, see below); approval is applied through the module's `change.handler` and

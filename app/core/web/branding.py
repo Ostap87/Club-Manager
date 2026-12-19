@@ -28,7 +28,7 @@ from fastapi.responses import Response
 from app.core import branding
 from app.core.admin.options import describe
 from app.core.audit.service import record
-from app.core.auth.deps import AdminActor, DbSession, OptionalAuth
+from app.core.auth.deps import AdminActor, AdminArea, DbSession, OptionalAuth
 from app.core.errors import ValidationFailed
 from app.core.models import Club
 from app.core.options import ClubOptions
@@ -101,7 +101,7 @@ def _save(db: DbSession, club: Club, value: dict[str, Any] | None, action: str) 
     record(db, action, "club.logo", club.id, changes=changes, club_id=club.id)
 
 
-@web.post("/admin/branding/logo")
+@web.post("/admin/branding/logo", dependencies=[AdminArea])
 def logo_upload(
     page: PageDep,
     db: DbSession,
@@ -133,7 +133,7 @@ def logo_upload(
     return redirect(CARD, flash=("success", "branding.logo.saved"))
 
 
-@web.post("/admin/branding/logo/delete")
+@web.post("/admin/branding/logo/delete", dependencies=[AdminArea])
 def logo_delete(db: DbSession, actor: AdminActor, storage: StorageDep) -> Response:
     club = _club(db, actor)
     before = branding.stored_logo(club)

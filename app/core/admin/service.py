@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -30,7 +31,22 @@ from app.core.models import (
 )
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac import presets
-from app.core.rbac.defaults import Rights, drop_own_levels, load_rights, valid_level
+from app.core.rbac.admin_rights import (
+    ADMIN_PREFIX,
+    ADMIN_RIGHTS,
+    BY_KEY,
+    SUPERADMIN_ONLY_MESSAGE,
+    own_levels,
+)
+from app.core.rbac.appoint import clamp_appointees
+from app.core.rbac.defaults import (
+    Rights,
+    drop_admin_levels,
+    drop_own_levels,
+    guard_person,
+    load_rights,
+    valid_level,
+)
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
@@ -45,10 +61,21 @@ class UserRow:
     user: User
     role: Role  # the access tier
     club_role: ClubRole | None = None  # the role shown and chosen
+    # A coach-tier person with the administrator's powers in the club (owner's decision Q8).
+    admin_powers: bool = False
+    # Who appointed the person (an administrator, or a coach: owner's decision Q2-6);
+    # a super-administrator is not named to the others.
+    appointed_by: User | None = None
 
     def __post_init__(self) -> None:
         if self.club_role is None or self.club_role.tier != self.role:
             self.club_role = ClubRole.plain(self.role)
+
+    @property
+    def is_admin_level(self) -> bool:
+        """An administrator, or a coach with the administrator's powers: only the
+        super-administrator changes the account (owner's decision Q8)."""
+        return self.role == Role.ADMIN or self.admin_powers
 
 
 class UserAdminService:
@@ -76,24 +103,58 @@ class UserAdminService:
 
     def list(self, *, include_deleted: bool = False) -> list[UserRow]:
         stmt = (
-            select(User, UserClub.role, UserClub.club_role)
+            select(User, UserClub.role, UserClub.club_role, UserClub.admin_rights)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id)
             .order_by(User.display_name)
         )
         if not include_deleted:
             stmt = stmt.where(User.deleted_at.is_(None))
-        return [UserRow(u, Role(r), ClubRole(c)) for u, r, c in self.db.execute(stmt).all()]
+        if not self.actor.is_superadmin:
+            # The super-administrator is never shown to anyone else (owner's decision Q8).
+            stmt = stmt.where(User.is_superadmin.is_(False))
+        rows = [
+            UserRow(u, Role(r), ClubRole(c), bool(a)) for u, r, c, a in self.db.execute(stmt).all()
+        ]
+        self._appointers(rows)
+        return rows
+
+    def _appointers(self, rows: Sequence[UserRow]) -> None:
+        ids = {
+            m.user_id: m.appointed_by
+            for m in self.db.scalars(
+                select(UserClub).where(
+                    UserClub.club_id == self.club_id,
+                    UserClub.user_id.in_([r.user.id for r in rows]),
+                    UserClub.appointed_by.is_not(None),
+                )
+            )
+        }
+        if not ids:
+            return
+        users = {
+            u.id: u for u in self.db.scalars(select(User).where(User.id.in_(set(ids.values()))))
+        }
+        for row in rows:
+            by = users.get(ids.get(row.user.id) or "")
+            if by is not None and (not by.is_superadmin or self.actor.is_superadmin):
+                row.appointed_by = by
 
     def get(self, user_id: str) -> UserRow:
-        row = self.db.execute(
-            select(User, UserClub.role, UserClub.club_role)
+        """One account of the club; the super-administrator's is not found by anyone else."""
+        stmt = (
+            select(User, UserClub.role, UserClub.club_role, UserClub.admin_rights)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id, User.id == user_id)
-        ).first()
+        )
+        if not self.actor.is_superadmin:
+            stmt = stmt.where(User.is_superadmin.is_(False))
+        row = self.db.execute(stmt).first()
         if row is None:
             raise LookupError(user_id)
-        return UserRow(row[0], Role(row[1]), ClubRole(row[2]))
+        out = UserRow(row[0], Role(row[1]), ClubRole(row[2]), bool(row[3]))
+        self._appointers([out])
+        return out
 
     def _validate(self, username: str | None, display_name: str, role: str) -> dict[str, str]:
         errors: dict[str, str] = {}
@@ -190,7 +251,7 @@ class UserAdminService:
             errors = self._validate(None, display_name, ClubRole.COACH.value)
         else:
             errors = self._validate(None, display_name, role)
-        if row.role == Role.ADMIN:
+        if row.is_admin_level:
             if role != row.club_role.value or row.user.is_active != is_active:
                 self._superadmin_only()  # demoting, deactivating or reactivating
         elif role == ClubRole.ADMIN.value:
@@ -214,6 +275,9 @@ class UserAdminService:
             if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
                 drop_own_levels(self.db, self.club_id, membership)
             membership.set_club_role(role)
+            clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
+        if demoting:
+            drop_admin_levels(self.db, self.club_id, row.user.id)
         if not is_active:
             AuthService(self.db, self.settings).revoke_all(row.user.id)
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
@@ -239,6 +303,8 @@ class UserAdminService:
         row = self.get(user_id)
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        if row.is_admin_level:
+            self._superadmin_only()  # a password of an administrator opens their powers
         errs = password_policy_errors(
             password, min_length=self.settings.password_min_length, username=row.user.username
         )
@@ -269,6 +335,8 @@ class UserAdminService:
             return None
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        if row.is_admin_level and row.user.id != self.actor.user_id:
+            self._superadmin_only()  # the reset link of an administrator goes there
         if email is None and commit and (row.role == Role.ADMIN or row.user.is_superadmin):
             # The address is the minimum way an administrator gets a reset link back.
             # With commit=False, update() checks it against the role after the change.
@@ -293,6 +361,8 @@ class UserAdminService:
             raise ValidationFailed({"_": "admin.users.error.self"})
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
+        if row.is_admin_level:
+            self._superadmin_only()
         auth = AuthService(self.db, self.settings)
         count = len(auth.sessions(row.user.id))
         auth.revoke_all(row.user.id)
@@ -302,7 +372,7 @@ class UserAdminService:
 
     def soft_delete(self, user_id: str) -> None:
         row = self.get(user_id)
-        if row.role == Role.ADMIN:
+        if row.is_admin_level:
             self._superadmin_only()
         self._guard_admin_removal(row)
         row.user.deleted_at = utcnow()
@@ -314,7 +384,7 @@ class UserAdminService:
 
     def restore(self, user_id: str) -> None:
         row = self.get(user_id)
-        if row.role == Role.ADMIN:
+        if row.is_admin_level:
             self._superadmin_only()
         row.user.deleted_at = None
         row.user.is_active = True
@@ -371,7 +441,10 @@ class PermissionMatrixService:
 
     def grants(self) -> dict[tuple[str, str], Level]:
         rows = self.db.scalars(
-            select(PermissionGrant).where(PermissionGrant.club_id == self.club_id)
+            select(PermissionGrant).where(
+                PermissionGrant.club_id == self.club_id,
+                PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
+            )
         )
         return {(g.user_id, g.resource): Level(g.level) for g in rows}
 
@@ -380,6 +453,7 @@ class PermissionMatrixService:
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        guard_person(self.actor, membership)
         grant = self.db.scalar(
             select(PermissionGrant).where(
                 PermissionGrant.club_id == self.club_id,
@@ -395,6 +469,7 @@ class PermissionMatrixService:
         elif grant.level != lvl.value:
             grant.level = lvl.value
         grant.updated_by = self.actor.user_id
+        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id, [resource_key])
         self.db.commit()
         return lvl
 
@@ -411,11 +486,14 @@ class PermissionMatrixService:
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+        guard_person(self.actor, membership)
         existing = {
             g.resource: g
             for g in self.db.scalars(
                 select(PermissionGrant).where(
-                    PermissionGrant.club_id == self.club_id, PermissionGrant.user_id == user_id
+                    PermissionGrant.club_id == self.club_id,
+                    PermissionGrant.user_id == user_id,
+                    PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
                 )
             )
         }
@@ -453,6 +531,7 @@ class PermissionMatrixService:
                 grant.updated_by = self.actor.user_id
         membership.inherit_defaults = False
         record(self.db, "permission_preset", "user", user_id, summary=preset.key)
+        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id)
         self.db.commit()
         return out
 
@@ -560,3 +639,150 @@ class AuditQueryService:
         return list(
             self.db.scalars(select(AuditLog.entity_type).distinct().order_by(AuditLog.entity_type))
         )
+
+
+@dataclass
+class AdminPerson:
+    """A person with the administrator's powers in the club, and their admin rights."""
+
+    user: User
+    club_role: ClubRole
+    levels: dict[str, Level]
+    own: set[str]
+
+
+class AdminRightsService:
+    """The administrators' rights in the admin area, and which coach-tier people of the
+    club have the administrator's powers: the super-administrator's alone (owner's
+    decision Q8). Every change is a ``permission_grant`` or ``user_club`` row, both
+    audited."""
+
+    def __init__(self, db: Session, actor: Actor, settings: Settings | None = None) -> None:
+        if not actor.is_superadmin:
+            raise PermissionDenied("admin.rights", SUPERADMIN_ONLY_MESSAGE)
+        assert actor.club_id is not None
+        self.db = db
+        self.actor = actor
+        self.club_id: str = actor.club_id
+        self.settings = settings
+
+    def _membership(self, user_id: str) -> tuple[User, UserClub]:
+        row = self.db.execute(
+            select(User, UserClub)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.club_id,
+                User.id == user_id,
+                User.deleted_at.is_(None),
+            )
+        ).first()
+        if row is None:
+            raise LookupError(user_id)
+        return row[0], row[1]
+
+    def _admin(self, user_id: str) -> UserClub:
+        """The membership of a person whose admin rights may be set."""
+        user, membership = self._membership(user_id)
+        if user.is_superadmin or membership.tier != Role.ADMIN:
+            raise ValidationFailed({"user_id": "admin.rights.error.not_admin"})
+        return membership
+
+    def people(self) -> list[AdminPerson]:
+        rows = self.db.execute(
+            select(User, UserClub)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.club_id,
+                User.deleted_at.is_(None),
+                User.is_superadmin.is_(False),
+            )
+            .order_by(User.display_name)
+        ).all()
+        out = []
+        for user, membership in rows:
+            if membership.tier != Role.ADMIN:
+                continue
+            own = own_levels(self.db, self.club_id, user.id)
+            levels = {r.key: own.get(r.key, r.default) for r in ADMIN_RIGHTS}
+            out.append(AdminPerson(user, ClubRole(membership.club_role), levels, set(own)))
+        return out
+
+    def levels(self, user_id: str) -> tuple[dict[str, Level], set[str]]:
+        """The person's level of every right, and which of them are their own."""
+        self._admin(user_id)
+        own = own_levels(self.db, self.club_id, user_id)
+        return {r.key: own.get(r.key, r.default) for r in ADMIN_RIGHTS}, set(own)
+
+    def _grant(self, user_id: str, key: str) -> PermissionGrant | None:
+        return self.db.scalar(
+            select(PermissionGrant).where(
+                PermissionGrant.club_id == self.club_id,
+                PermissionGrant.user_id == user_id,
+                PermissionGrant.resource == key,
+            )
+        )
+
+    def set_level(self, user_id: str, key: str, level: str) -> Level:
+        """The person's own level of one right. The default level is kept as a row too:
+        it stays when the default changes."""
+        self._admin(user_id)
+        right = BY_KEY.get(key)
+        if right is None:
+            raise ValidationFailed({"resource": "validation.invalid_choice"})
+        try:
+            lvl = Level(level)
+        except ValueError:
+            raise ValidationFailed({"level": "validation.invalid_choice"}) from None
+        if lvl not in right.levels:
+            raise ValidationFailed({"level": "validation.invalid_choice"})
+        grant = self._grant(user_id, key)
+        if grant is None:
+            grant = PermissionGrant(club_id=self.club_id, user_id=user_id, resource=key)
+            self.db.add(grant)
+        grant.level = lvl.value
+        grant.updated_by = self.actor.user_id
+        self.db.commit()
+        return lvl
+
+    def clear(self, user_id: str, key: str) -> Level:
+        """Drop the person's own level: the right's default applies again."""
+        self._admin(user_id)
+        right = BY_KEY.get(key)
+        if right is None:
+            raise ValidationFailed({"resource": "validation.invalid_choice"})
+        grant = self._grant(user_id, key)
+        if grant is not None:
+            self.db.delete(grant)
+            self.db.commit()
+        return right.default
+
+    def set_admin_powers(self, user_id: str, enabled: bool) -> None:
+        """Give a coach-tier person (head coach, coach, assistant) the administrator's
+        powers in this club, or take them away; the powers come with the default admin
+        rights. Their sessions end, so the new tier (and two-step sign-in, when it is
+        required of administrators) applies at the next sign-in."""
+        user, membership = self._membership(user_id)
+        if user.is_superadmin or user.id == self.actor.user_id:
+            raise ValidationFailed({"_": "admin.rights.error.not_coach"})
+        if Role(membership.role) != Role.COACH:
+            raise ValidationFailed({"_": "admin.rights.error.not_coach"})
+        if bool(membership.admin_rights) == enabled:
+            return
+        membership.admin_rights = enabled
+        if not enabled:
+            drop_admin_levels(self.db, self.club_id, user_id)
+            # Their staff invitations stop working with the powers (athlete ones stay:
+            # a coach may invite athletes).
+            for inv in self.db.scalars(
+                select(Invitation).where(
+                    Invitation.club_id == self.club_id,
+                    Invitation.created_by == user_id,
+                    Invitation.role != Role.ATHLETE.value,
+                    Invitation.accepted_at.is_(None),
+                    Invitation.revoked_at.is_(None),
+                )
+            ):
+                inv.revoked_at = utcnow()
+        if self.settings is not None:
+            AuthService(self.db, self.settings).revoke_all(user_id)
+        self.db.commit()

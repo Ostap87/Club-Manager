@@ -3,6 +3,7 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+{% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 <p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.options.hint") }}</p>
 
 <div class="grid max-w-3xl gap-4">

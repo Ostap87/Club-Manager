@@ -143,6 +143,9 @@ def _users(
         .where(UserClub.club_id == ctx.club_id, User.deleted_at.is_(None))
         .order_by(User.display_name, User.id)
     )
+    if not ctx.actor.is_superadmin:
+        # The super-administrator is never shown to anyone else (owner's decision Q8).
+        stmt = stmt.where(User.is_superadmin.is_(False))
     hits = [
         (u, role)
         for u, role in db.execute(stmt).all()

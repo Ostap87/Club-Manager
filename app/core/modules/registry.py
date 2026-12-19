@@ -95,6 +95,9 @@ class DashboardWidget:
     permission: str | None = None
     order: int = 100
     admin_only: bool = False
+    # The administrator's right (``app.core.rbac.admin_rights``) the widget needs to be
+    # offered at all, at "read"; implies ``admin_only``.
+    admin_right: str | None = None
     width: int = 1  # grid columns spanned (1-3)
     label_key: str | None = None  # name in Settings -> Interface (None: not hideable)
     # Shown on a new user's dashboard; False: the user switches it on in "customise".

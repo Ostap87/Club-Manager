@@ -20,9 +20,11 @@
 {% if h.email and not h.deleted_at and mail_compose_link is defined %}{{ mail_compose_link(h.email, h.id) }}{% endif %}
 {% if can_edit %}
 {% if h.deleted_at %}
+{% if may_restore() %}
 <form method="post" action="/helpers/{{ h.id }}/restore">{{ csrf() }}
   <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
 </form>
+{% endif %}
 {% else %}
 <a class="btn btn-primary" href="/helpers/{{ h.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
 <form method="post" action="/helpers/{{ h.id }}/archive" data-confirm="{{ _('helpers.archive_confirm') }}">{{ csrf() }}

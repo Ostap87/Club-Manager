@@ -28,6 +28,7 @@ from app.core import (
     timezones,
     usermenu,
 )
+from app.core.auth import club_switch
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
@@ -46,6 +47,8 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.numbers import fmt_number
+from app.core.rbac.admin_rights import admin_levels, may_open
+from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
@@ -373,8 +376,10 @@ CORE_ADMIN_TABS = [
     AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
     AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
 ]
-# Backups contain every club's data: shown to the super-admin only.
+# Backups contain every club's data: shown to the super-admin only. So are the rights
+# of the administrators (owner's decision Q8).
 SUPERADMIN_TABS = [
+    AdminTab("admin_rights", "admin.tabs.admin_rights", "/admin/admin-rights", "key", 22, "people"),
     AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80, "system"),
 ]
 
@@ -414,12 +419,13 @@ def group_admin_tabs(tabs: list[AdminTab]) -> list[AdminTabGroup]:
 def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
-    tabs = list(CORE_ADMIN_TABS)
+    levels = admin_levels(db, actor)
+    tabs = [t for t in CORE_ADMIN_TABS if may_open(levels, t.href, actor.is_superadmin)]
     if actor.is_superadmin:
         tabs.extend(SUPERADMIN_TABS)
     for spec in registry.all():
         if access.is_enabled(spec.name, actor.role):
-            tabs.extend(spec.admin_tabs)
+            tabs.extend(t for t in spec.admin_tabs if may_open(levels, t.href, actor.is_superadmin))
     return sorted(tabs, key=lambda t: t.order)
 
 
@@ -434,6 +440,26 @@ class Page:
         self.settings = settings
         self.auth = auth
         self.t = get_translator(settings.default_locale)
+        self._admin_levels: dict[str, Level] | None = None
+
+    def admin_can(self, key: str, level: str = "read") -> bool:
+        """Whether the signed-in administrator holds the admin right ``key`` at ``level``
+        (``app.core.rbac.admin_rights``); False for anybody else. Templates call it as
+        ``admin_can("admin.trash", "write")``."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        if self.auth is None or actor is None or not (actor.is_admin or actor.is_superadmin):
+            return False
+        if self._admin_levels is None:
+            self._admin_levels = admin_levels(self.db, actor)
+        return self._admin_levels[key].rank >= Level(level).rank
+
+    def may_restore(self) -> bool:
+        """A deleted record's "restore" button on a module's page: an administrator needs
+        ``admin.trash`` "write" for it, like the trash; others are left to the page."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        if actor is None or not actor.is_admin:
+            return True
+        return self.admin_can("admin.trash", "write")
 
     @property
     def is_htmx(self) -> bool:
@@ -544,6 +570,9 @@ class Page:
             "fmt_date": self.fmt_date,
             "role_label": self.role_label,
             "option": self.option,
+            # The administrator's rights: ``admin_can("admin.users", "write")``.
+            "admin_can": self.admin_can,
+            "may_restore": self.may_restore,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
             "ui_hidden": frozenset(),
@@ -561,6 +590,8 @@ class Page:
             "theme_pref": "",
             "user_menu": [],
             "user_photo": None,
+            # The super-administrator's club menu (``app.core.auth.club_switch``).
+            "club_switch": [],
         }
         if self.auth is not None and actor is not None:
             perms = PermissionService(self.db, actor)
@@ -610,6 +641,7 @@ class Page:
                 ctx["topbar"] = build_topbar(self.db, actor, self.t, path)
                 ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
+                ctx["club_switch"] = club_switch.choices(self.db, actor)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
                 ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])

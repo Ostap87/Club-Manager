@@ -59,7 +59,7 @@
         <td class="hidden text-sm sm:table-cell">{{ recipients_cell(r) }}</td>
         <td class="whitespace-nowrap text-right">
           {% if deleted %}
-          {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>{% endif %}
+          {% if actor.is_admin and may_restore() %}<form method="post" action="/notifications/rules/{{ r.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>{% endif %}
           {% else %}
           {% if can_write %}<a class="btn-icon btn-icon-sm" href="/notifications/rules/{{ r.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil") }}</a>{% endif %}
           {% if actor.is_admin %}<form method="post" action="/notifications/rules/{{ r.id }}/delete" class="inline" data-confirm="{{ _('notifications.rules.delete_confirm') }}">{{ csrf() }}<button class="btn-icon btn-icon-sm text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash") }}</button></form>{% endif %}

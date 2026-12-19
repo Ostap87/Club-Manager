@@ -289,7 +289,7 @@ def test_plain_admin_cannot_sign_the_super_admin_out(
     with TestClient(app) as second:
         web_login(second, "admin2", "Second-Admin-2026")
         r = second.post(f"/api/v1/admin/users/{seed.admin.id}/revoke-sessions")
-        assert r.status_code == 422
+        assert r.status_code == 404  # the super-administrator is hidden from others
         assert admin_client.get("/api/v1/auth/me").status_code == 200
         # The other way round is allowed.
         admin2 = second.get("/api/v1/auth/me").json()["id"]

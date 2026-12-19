@@ -30,6 +30,7 @@ from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, ChangeRequest, User, UserClub
+from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import ReportColumn, RunContext
@@ -340,6 +341,7 @@ class TeamService:
                     UserClub.role.in_(STAFF_ROLES),
                     User.is_active.is_(True),
                     User.deleted_at.is_(None),
+                    visible_users(self.ctx.actor),
                 )
                 .order_by(User.display_name)
             )

@@ -41,6 +41,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, new_key, put_for_row
 from app.core.tenancy import NotFound
@@ -371,7 +372,8 @@ class HubService:
             raise ValidationFailed({"team_id": "telegram_hub.error.team"})
         users = {u.id for u in self.club_users()}
         chat.team_id = team_id
-        chat.post_user_ids = [u for u in _ids(raw.get("post_user_ids")) if u in users]
+        hidden = kept_hidden(self.session, self.ctx.actor, chat.post_user_ids or [])
+        chat.post_user_ids = [u for u in _ids(raw.get("post_user_ids")) if u in users] + hidden
         chat.post_roles = [r for r in _ids(raw.get("post_roles")) if r in POST_ROLES]
         group = chat.kind != ChatKind.CHANNEL.value
         chat.store_messages = _bool(raw.get("store_messages")) and group
@@ -457,6 +459,7 @@ class HubService:
                 UserClub.club_id == self.club_id,
                 UserClub.role.in_(STAFF_ROLES),
                 User.is_active.is_(True),
+                visible_users(self.ctx.actor),
             )
             .order_by(User.display_name)
         )
@@ -1350,7 +1353,9 @@ class HubService:
     def set_unlinked_viewers(self, user_ids: Iterable[str]) -> None:
         self.require_admin()
         users = {u.id for u in self.club_users()}
-        self.club_settings().unlinked_user_ids = [u for u in user_ids if u in users]
+        row = self.club_settings()
+        hidden = kept_hidden(self.session, self.ctx.actor, row.unlinked_user_ids or [])
+        row.unlinked_user_ids = [u for u in user_ids if u in users] + hidden
 
 
 def _period(start: date | None, end: date | None) -> str:

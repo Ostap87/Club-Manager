@@ -1,48 +1,70 @@
-// The user menu of the top bar (core/partials/_user_menu.html), and below it the side menu
-// of a narrow screen (Alpine component "sideNav", core/layout.html).
+// The menus of the top bar: the user menu (core/partials/_user_menu.html) and the
+// club menu (core/partials/_club_menu.html); below them the side menu of a narrow
+// screen (Alpine component "sideNav", core/layout.html).
 //
-// The user menu:
+// The menus of the top bar:
 //
-// [data-user-menu-open] opens and closes the panel [data-user-menu] and keeps
-// aria-expanded in step. Enter, Space or ArrowDown on the trigger open it on the first
-// item, ArrowUp on the last; inside, ArrowDown and ArrowUp move and wrap, Home and End
-// jump, ArrowLeft and ArrowRight move between the segments of the theme, Escape closes
-// and returns the focus to the trigger, Tab closes and moves on. A click outside closes
-// it, and so does opening the search (Ctrl+K), the install card or the help dialog.
+// A trigger ([data-user-menu-open], [data-club-menu-open]) opens and closes its panel
+// and keeps aria-expanded in step. Enter, Space or ArrowDown on the trigger open it on
+// the first item (the checked one in the club menu), ArrowUp on the last; inside,
+// ArrowDown and ArrowUp move and wrap, Home and End jump, ArrowLeft and ArrowRight move
+// between the segments of the theme, Escape closes and returns the focus to the
+// trigger, Tab closes and moves on. A click outside closes it, and so does opening the
+// other menu, the search (Ctrl+K), the install card or the help dialog.
 (function () {
   "use strict";
 
-  function trigger() { return document.getElementById("user-menu-btn"); }
-  function panel() { return document.getElementById("user-menu"); }
-  function isOpen() { var p = panel(); return !!p && !p.hidden; }
+  var MENUS = [
+    { button: "user-menu-btn", panel: "user-menu", opener: "[data-user-menu-open]" },
+    { button: "club-menu-btn", panel: "club-menu", opener: "[data-club-menu-open]", startChecked: true }
+  ];
+
+  function trigger(m) { return document.getElementById(m.button); }
+  function panel(m) { return document.getElementById(m.panel); }
+  function isOpen(m) { var p = panel(m); return !!p && !p.hidden; }
+  function openMenu() { return MENUS.filter(isOpen)[0] || null; }
 
   function shown(el) { return el.getClientRects().length > 0; }
 
-  // The items the arrows go through: one segment of the theme stands for the group
-  // (the focused one, else the chosen one).
-  function items() {
-    var p = panel();
+  // The items the arrows go through: the radios of one group (the segments of the theme)
+  // stand as one item (the focused one, else the chosen one).
+  function items(m) {
+    var p = panel(m);
     if (!p) return [];
     var all = Array.prototype.slice.call(p.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter(shown);
     var active = document.activeElement;
-    var inGroup = active && active.getAttribute("role") === "menuitemradio" && p.contains(active);
-    var radios = all.filter(function (el) { return el.getAttribute("role") === "menuitemradio"; });
-    var stand = inGroup ? active : (radios.filter(function (el) { return el.getAttribute("aria-checked") === "true"; })[0] || radios[0]);
-    return all.filter(function (el) { return el.getAttribute("role") !== "menuitemradio" || el === stand; });
+    var groups = [];
+    all.forEach(function (el) {
+      var g = el.getAttribute("role") === "menuitemradio" && el.closest('[role="group"]');
+      if (g && groups.indexOf(g) < 0) groups.push(g);
+    });
+    var stands = groups.map(function (g) {
+      var radios = all.filter(function (el) { return el.getAttribute("role") === "menuitemradio" && g.contains(el); });
+      if (radios.indexOf(active) >= 0) return active;
+      return radios.filter(function (el) { return el.getAttribute("aria-checked") === "true"; })[0] || radios[0];
+    });
+    return all.filter(function (el) {
+      var g = el.getAttribute("role") === "menuitemradio" && el.closest('[role="group"]');
+      return !g || stands.indexOf(el) >= 0;
+    });
   }
 
-  function open(where) {
-    var p = panel(), b = trigger();
+  function open(m, where) {
+    var p = panel(m), b = trigger(m);
     if (!p || !b) return;
+    MENUS.forEach(function (other) { if (other !== m) close(other, false); });
     p.hidden = false;
     b.setAttribute("aria-expanded", "true");
-    var list = items();
+    var list = items(m);
     if (!list.length) return;
-    (where === "last" ? list[list.length - 1] : list[0]).focus();
+    var checked = m.startChecked && where === "first"
+      ? list.filter(function (el) { return el.getAttribute("aria-checked") === "true"; })[0]
+      : null;
+    (checked || (where === "last" ? list[list.length - 1] : list[0])).focus();
   }
 
-  function close(focusTrigger) {
-    var p = panel(), b = trigger();
+  function close(m, focusTrigger) {
+    var p = panel(m), b = trigger(m);
     if (!p || p.hidden) return;
     p.hidden = true;
     if (b) {
@@ -51,8 +73,8 @@
     }
   }
 
-  function move(step) {
-    var list = items();
+  function move(m, step) {
+    var list = items(m);
     if (!list.length) return;
     var at = list.indexOf(document.activeElement);
     var next = at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
@@ -69,50 +91,58 @@
   }
 
   document.addEventListener("click", function (e) {
-    var b = trigger();
-    if (b && e.target.closest("[data-user-menu-open]")) {
-      if (isOpen()) close(false);
-      else open("first");
-      return;
+    for (var i = 0; i < MENUS.length; i++) {
+      var m = MENUS[i];
+      if (trigger(m) && e.target.closest(m.opener)) {
+        if (isOpen(m)) close(m, false);
+        else open(m, "first");
+        return;
+      }
     }
-    if (!isOpen()) return;
-    var p = panel();
-    if (!p.contains(e.target)) { close(false); return; }
+    var current = openMenu();
+    if (!current) return;
+    if (!panel(current).contains(e.target)) { close(current, false); return; }
     // These open something else over the page: the menu gets out of the way.
-    if (e.target.closest("[data-install-open], [data-help-open]")) close(false);
+    if (e.target.closest("[data-install-open], [data-help-open]")) close(current, false);
   });
 
   document.addEventListener("keydown", function (e) {
     // The search shortcut (e.code: also in a Cyrillic layout) closes the menu.
-    if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") { close(false); return; }
-    var b = trigger();
-    if (!b) return;
-    // Enter and Space on the trigger are its click (see above).
-    if (e.target === b) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        open("first");
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        open("last");
-      } else if (e.key === "Escape" && isOpen()) {
-        e.preventDefault();
-        close(true);
-      }
+    if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
+      MENUS.forEach(function (m) { close(m, false); });
       return;
     }
-    if (!isOpen() || !panel().contains(e.target)) return;
-    var radio = e.target.getAttribute("role") === "menuitemradio";
+    for (var i = 0; i < MENUS.length; i++) {
+      var m = MENUS[i];
+      var b = trigger(m);
+      // Enter and Space on the trigger are its click (see above).
+      if (b && e.target === b) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          open(m, "first");
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          open(m, "last");
+        } else if (e.key === "Escape" && isOpen(m)) {
+          e.preventDefault();
+          close(m, true);
+        }
+        return;
+      }
+    }
+    var cur = openMenu();
+    if (!cur || !panel(cur).contains(e.target)) return;
+    var grouped = e.target.getAttribute("role") === "menuitemradio" && !!e.target.closest('[role="group"]');
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); move(1); break;
-      case "ArrowUp": e.preventDefault(); move(-1); break;
-      case "Home": e.preventDefault(); var first = items()[0]; if (first) first.focus(); break;
-      case "End": e.preventDefault(); var list = items(); if (list.length) list[list.length - 1].focus(); break;
-      case "ArrowRight": if (radio) { e.preventDefault(); moveInGroup(1); } break;
-      case "ArrowLeft": if (radio) { e.preventDefault(); moveInGroup(-1); } break;
-      case "Escape": e.preventDefault(); e.stopPropagation(); close(true); break;
+      case "ArrowDown": e.preventDefault(); move(cur, 1); break;
+      case "ArrowUp": e.preventDefault(); move(cur, -1); break;
+      case "Home": e.preventDefault(); var first = items(cur)[0]; if (first) first.focus(); break;
+      case "End": e.preventDefault(); var list = items(cur); if (list.length) list[list.length - 1].focus(); break;
+      case "ArrowRight": if (grouped) { e.preventDefault(); moveInGroup(1); } break;
+      case "ArrowLeft": if (grouped) { e.preventDefault(); moveInGroup(-1); } break;
+      case "Escape": e.preventDefault(); e.stopPropagation(); close(cur, true); break;
       // The focus goes back to the trigger first, so that Tab moves on from there.
-      case "Tab": close(true); break;
+      case "Tab": close(cur, true); break;
     }
   });
 })();

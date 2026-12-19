@@ -5,6 +5,8 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+{% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
+{% set opts_write = admin_can("admin.options", "write") %}
 
 <div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
   <section class="card p-6" aria-labelledby="club-mail-h" data-club-mail>
@@ -16,6 +18,27 @@
     <div class="alert alert-info mt-4" role="status" data-club-mail-env>
       {{ icon("info") }}<p>{{ _("notifications.mail.from_env", host=state.env_host) }}</p>
     </div>
+    {% elif not opts_write %}
+    <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm" data-club-mail-values>
+      <dt class="text-muted">{{ _("notifications.mail.preset") }}</dt>
+      <dd>{{ _("notifications.mail.preset." ~ v.preset) if v.preset in presets else "—" }}</dd>
+      {% if v.preset == "custom" %}
+      <dt class="text-muted">{{ _("notifications.mail.host") }}</dt>
+      <dd class="break-all">{{ v.host or "—" }}</dd>
+      <dt class="text-muted">{{ _("notifications.mail.port") }}</dt>
+      <dd class="tabular-nums">{{ v.port or "—" }}</dd>
+      <dt class="text-muted">{{ _("notifications.mail.security") }}</dt>
+      <dd>{{ _("notifications.mail.security." ~ v.security) if v.security in securities else "—" }}</dd>
+      <dt class="text-muted">{{ _("notifications.mail.username") }}</dt>
+      <dd class="break-all">{{ v.username or "—" }}</dd>
+      {% endif %}
+      <dt class="text-muted">{{ _("notifications.mail.address") }}</dt>
+      <dd class="break-all">{{ v.address or "—" }}</dd>
+      <dt class="text-muted">{{ _("notifications.mail.password") }}</dt>
+      <dd>{{ _("notifications.mail.password_kept", n=state.password_length or 0) if state.has_password else "—" }}</dd>
+      <dt class="text-muted">{{ _("notifications.mail.sender_name") }}</dt>
+      <dd>{{ v.sender_name or "—" }}</dd>
+    </dl>
     {% else %}
     <form method="post" action="/admin/club-mail" class="mt-4 space-y-4" x-data="{ preset: '{{ v.preset if v.preset in presets else 'gmail' }}' }" novalidate>
       {{ csrf() }}
@@ -85,6 +108,7 @@
       </ul>
       {% if state.dry_run %}<div class="alert mt-3">{{ icon("info") }}<p>{{ _("notifications.mail.dry_run") }}</p></div>{% endif %}
     </section>
+    {% if opts_write %}
     <section class="card p-5" aria-labelledby="club-mail-test-h">
       <h2 id="club-mail-test-h" class="card-title">{{ icon("send", "size-5") }}{{ _("notifications.mail.test") }}</h2>
       {% if my_email %}
@@ -97,6 +121,7 @@
       <p class="mt-1 text-sm text-muted">{{ _("notifications.mail.test.no_address") }} <a href="/account/password#email" class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300">{{ _("notifications.mail.set_my_address") }}</a></p>
       {% endif %}
     </section>
+    {% endif %}
   </aside>
 </div>
 {% endblock %}

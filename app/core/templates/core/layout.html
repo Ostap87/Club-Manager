@@ -4,6 +4,7 @@
 {% from "core/partials/_brand.html" import club_mark, app_mark with context %}
 {% from "core/partials/_search.html" import search_trigger, search_dialog with context %}
 {% from "core/partials/_user_menu.html" import user_menu with context %}
+{% from "core/partials/_club_menu.html" import club_menu with context %}
 {% macro topbar_items() %}
 {% for item in topbar %}
 <a href="{{ item.href }}" class="btn-icon relative{% if item.active %} text-chrome-active-icon{% endif %}" aria-label="{{ item.label }}{% if item.count %} ({{ item.count }}){% endif %}" title="{{ item.label }}" data-topbar="{{ item.href }}">
@@ -44,6 +45,9 @@
       <a href="/" class="topbar-brand lg:hidden" data-home-link title="{{ club_name }}">
         {{ club_mark("sm") }}<span class="topbar-name">{{ club_name }}</span>
       </a>
+      {# The super-administrator's club menu (core/partials/_club_menu.html); nothing for
+         anybody else and for an installation with one club. #}
+      {% if not (user and user.must_change_password) %}{{ club_menu() }}{% endif %}
       <div class="ml-auto flex shrink-0 items-center gap-1">
         {% if not (user and user.must_change_password) %}
         {# The search box of the top bar and its dialog (core/partials/_search.html); empty
