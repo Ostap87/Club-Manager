@@ -195,6 +195,7 @@ def test_mail_at_read_shows_the_settings_as_text_and_refuses_every_change(
     page = coach_client.get(access_page)
     assert page.status_code == 200 and "data-read-only" in page.text
     assert other.display_name in page.text and 'data-share-level="read"' in page.text
+    assert "Тут можна надати доступ" not in page.text  # a reader is not told to share
     assert _post_targets(page.text) <= _LAYOUT_POSTS, _post_targets(page.text)
     mail = coach_client.get(f"/mail?mb={mb}").text
     assert "data-mail-compose" not in mail

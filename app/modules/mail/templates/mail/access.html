@@ -4,7 +4,7 @@
 {% block title %}{{ _("mail.access.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/mail/mailboxes/{{ mb.id }}">{{ icon("chevron-left", "size-4") }}{{ mb.display_name }}</a>{% endblock %}
 {% block heading %}{{ _("mail.access.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("mail.access.intro", address=mb.address) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("mail.access.intro" if can_write else "mail.access.intro_read", address=mb.address) }}</p>{% endblock %}
 {% block content %}
 <div class="grid max-w-4xl gap-6">
   {% if not can_write %}

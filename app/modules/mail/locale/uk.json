@@ -173,6 +173,7 @@
   "mail.access.button": "Доступ",
   "mail.access.title": "Доступ до скриньки",
   "mail.access.intro": "Скриньку {address} бачите лише ви. Тут можна надати доступ окремим користувачам клубу; вони не зможуть передати його далі.",
+  "mail.access.intro_read": "Хто має доступ до скриньки {address}.",
   "mail.access.grant": "Надати доступ",
   "mail.access.user": "Користувач",
   "mail.access.level": "Рівень",
