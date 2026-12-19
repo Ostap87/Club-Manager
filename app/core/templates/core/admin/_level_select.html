@@ -4,6 +4,9 @@
 {% set lv = level.value if level.value is defined else level %}
 {% set ids = {"role": role, "resource": resource} if role else {"user_id": user_id, "resource": resource} %}
 <span class="inline-flex items-center gap-1" data-cell{% if marked %} data-marked{% endif %}>
+{% if not admin_can("admin.permissions", "write") %}
+<span class="level-dot level-{{ lv }}" aria-hidden="true"></span><span class="text-sm" data-level="{{ lv }}">{{ _((level_labels or {}).get(lv, "level." ~ lv)) }}</span>
+{% else %}
 <select name="level" class="level-select level-{{ lv }}"
         aria-label="{{ _('admin.permissions.level') }}"
         hx-post="{{ '/admin/permissions/roles' if role else '/admin/permissions' }}" hx-trigger="change"
@@ -19,5 +22,6 @@
         hx-post="{{ '/admin/permissions/roles/reset' if role else '/admin/permissions/clear' }}"
         hx-target="closest [data-cell]" hx-swap="outerHTML"
         hx-vals='{{ ids|tojson }}'>&#8634;</button>
+{% endif %}
 {% endif %}
 </span>

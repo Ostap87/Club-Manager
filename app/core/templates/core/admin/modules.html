@@ -4,6 +4,7 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+{% with right="admin.modules" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 <p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.modules.hint") }}</p>
 
 {% if not modules %}
@@ -27,6 +28,9 @@
         {% for r in roles %}
         {% set on = m.roles[r] %}
         <td class="text-center">
+          {% if not admin_can("admin.modules", "write") %}
+          <span class="text-sm{% if r != '*' and not club_on %} opacity-40{% endif %}" data-module-state>{{ _("common.yes") if on else _("common.no") }}</span>
+          {% else %}
           <form method="post" action="/admin/modules" hx-post="/admin/modules" hx-trigger="change" class="inline-flex">
             {{ csrf() }}
             <input type="hidden" name="module" value="{{ m.name }}">
@@ -38,6 +42,7 @@
             </label>
             <noscript><button type="submit" class="btn btn-ghost btn-sm">{{ _("common.save") }}</button></noscript>
           </form>
+          {% endif %}
         </td>
         {% endfor %}
       </tr>

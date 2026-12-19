@@ -4,11 +4,14 @@
 {% block title %}{{ _("admin.users.title") }}{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block actions %}
+{% if admin_can("admin.users", "write") %}
 <button type="button" class="btn btn-secondary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
 <button type="button" class="btn btn-primary" @click="$dispatch('open-invite')" data-invite-open data-guide="users-invite">{{ icon("user-plus", "size-4") }}{{ _("invite.admin.button") }}</button>
+{% endif %}
 {% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+{% with right="admin.users" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 
 {% if new_link %}
 <section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-invite-link>
@@ -64,10 +67,12 @@
         </dl>
         <div class="mt-3 flex justify-end">
           {% if u.deleted_at and (row.role.value != "admin" or actor.is_superadmin) %}
+          {% if admin_can("admin.users", "write") %}
           <form method="post" action="/admin/users/{{ u.id }}/restore">
             {{ csrf() }}
             <button class="btn btn-secondary btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
           </form>
+          {% endif %}
           {% elif not u.deleted_at %}
           <a class="btn btn-secondary btn-sm" href="/admin/users/{{ u.id }}">{{ icon("pencil", "size-4") }}{{ _("admin.users.open") }}</a>
           {% endif %}
@@ -108,13 +113,13 @@
             {% if state == "expired" %}<span class="badge badge-danger">{{ _("invite.admin.expired") }}</span>{% else %}{{ fmt_dt(inv.expires_at) }}{% endif %}
           </td>
           <td class="text-right">
-            {% if inv.role != "admin" or actor.is_superadmin %}
+            {% if (inv.role != "admin" or actor.is_superadmin) and admin_can("admin.users", "write") %}
             <form method="post" action="/admin/invitations/{{ inv.id }}/renew" class="inline">
               {{ csrf() }}
               <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
             </form>
             {% endif %}
-            {% if inv.role != "admin" or actor.is_superadmin %}
+            {% if (inv.role != "admin" or actor.is_superadmin) and admin_can("admin.users", "write") %}
             <form method="post" action="/admin/invitations/{{ inv.id }}/revoke" class="inline" data-confirm="{{ _('invite.admin.revoke_confirm') }}" data-confirm-label="{{ _('ui.confirm.revoke_invitation') }}">
               {{ csrf() }}
               <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("invite.admin.revoke") }}</button>
@@ -129,6 +134,7 @@
 </section>
 {% endif %}
 
+{% if admin_can("admin.users", "write") %}
 {# Invite modal #}
 <div x-data="{ open: {{ 'true' if open_invite else 'false' }}, role: '{{ invite_form.role if invite_form.role in roles else 'coach' }}' }" @open-invite.window="open = true" @keydown.escape.window="open = false">
   <div class="modal-backdrop" x-show="open" x-transition.opacity x-cloak @click="open = false"></div>
@@ -188,4 +194,5 @@
     </form>
   </div>
 </div>
+{% endif %}
 {% endblock %}

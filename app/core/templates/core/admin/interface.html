@@ -4,6 +4,8 @@
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% include "core/admin/_tabs.html" %}
+{% with right="admin.interface" %}{% include "core/admin/_read_only.html" %}{% endwith %}
+{% set writable = admin_can("admin.interface", "write") %}
 <p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.interface.hint") }}</p>
 
 <form method="get" action="/admin/interface" class="mb-4 flex flex-wrap items-end gap-3" data-ui-target>
@@ -21,7 +23,7 @@
   <p class="text-sm text-muted">{{ _("admin.interface.user_hint") }}</p>
   {% endif %}
 </form>
-{% if target != "*" %}
+{% if target != "*" and writable %}
 <form method="post" action="/admin/interface/reset" class="mb-4">
   {{ csrf() }}
   <input type="hidden" name="user" value="{{ target }}">
@@ -43,6 +45,13 @@
           <span{% if not e.visible %} class="text-ink-400 line-through dark:text-ink-500"{% endif %}>{{ _(e.label_key) }}</span>
           <span class="ml-1 text-xs text-muted">{{ _("admin.interface.kind." ~ e.kind) }}</span>
         </span>
+        {% if not writable %}
+        <span class="shrink-0 text-sm" data-ui-state>
+          {% if target == "*" %}{{ _("admin.interface.shown" if e.default_visible else "admin.interface.hidden") }}
+          {% elif e.override is none %}{{ _("admin.interface.as_default." ~ ("shown" if e.default_visible else "hidden")) }}
+          {% else %}{{ _("admin.interface.shown" if e.override else "admin.interface.hidden") }}{% endif %}
+        </span>
+        {% else %}
         <form method="post" action="/admin/interface" hx-post="/admin/interface" hx-trigger="change" class="inline-flex shrink-0 items-center gap-2">
           {{ csrf() }}
           <input type="hidden" name="element" value="{{ e.key }}">
@@ -62,6 +71,7 @@
           {% endif %}
           <noscript><button type="submit" class="btn btn-ghost btn-sm">{{ _("common.save") }}</button></noscript>
         </form>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>

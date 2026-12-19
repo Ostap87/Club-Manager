@@ -12,10 +12,33 @@
 {# Only the super-administrator changes an administrator's account, or that of a coach
    with the administrator's powers: role, activity, password, address, sessions, deletion. #}
 {% set admin_locked = row.is_admin_level and not actor.is_superadmin and not is_self %}
+{# Level "read" of "Users": the account is shown, not edited. #}
+{% set writable = admin_can("admin.users", "write") %}
 
 {% if errors.get("_") %}<div class="alert alert-error mb-4" role="alert">{{ _(errors["_"]) }}</div>{% endif %}
 
 <div class="grid gap-6 lg:grid-cols-2">
+  {% if not writable %}
+  <section class="card space-y-4 p-6" data-read-only>
+    <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
+    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+      <dt class="text-muted">{{ _("admin.users.username") }}</dt>
+      <dd class="break-all font-mono text-xs leading-5">{{ u.username }}</dd>
+      <dt class="text-muted">{{ _("admin.users.name") }}</dt>
+      <dd>{{ u.display_name }}</dd>
+      <dt class="text-muted">{{ _("auth.email.address") }}</dt>
+      <dd class="break-all">{{ u.email or "—" }}</dd>
+      {% if not u.is_superadmin %}
+      <dt class="text-muted">{{ _("admin.users.role") }}</dt>
+      <dd>{{ _("role." ~ row.club_role.value) }}</dd>
+      {% endif %}
+      <dt class="text-muted">{{ _("admin.users.status") }}</dt>
+      <dd>{% if u.is_active %}<span class="badge badge-success">{{ _("admin.users.active") }}</span>{% else %}<span class="badge badge-muted">{{ _("admin.users.inactive") }}</span>{% endif %}</dd>
+      <dt class="text-muted">{{ _("admin.users.last_login") }}</dt>
+      <dd>{{ fmt_dt(u.last_login_at) or "—" }}</dd>
+    </dl>
+  </section>
+  {% else %}
   <form method="post" action="/admin/users/{{ u.id }}" class="card space-y-4 p-6">
     {{ csrf() }}
     <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
@@ -52,6 +75,7 @@
       <button type="submit" class="btn btn-primary">{{ _("common.save") }}</button>
     </div>
   </form>
+  {% endif %}
 
   <div class="space-y-6">
     {% if powers_editable|default(false) %}
@@ -70,7 +94,7 @@
     {% endif %}
     {% if admin_locked and not protected %}
     <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.locked_hint") }}</div>
-    {% elif not protected and not is_self %}
+    {% elif not protected and not is_self and writable %}
     <form method="post" action="/admin/users/{{ u.id }}/password" class="card space-y-4 p-6">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.reset_password") }}</h2>

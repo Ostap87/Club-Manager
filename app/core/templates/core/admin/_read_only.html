@@ -1,0 +1,5 @@
+{# The notice of a section the administrator only reads (their admin right at "read"):
+   its forms are not shown. Needs: right (the key of the admin right). #}
+{% if not admin_can(right, "write") %}
+<div class="alert alert-info mb-4" role="status" data-read-only>{{ _("admin.rights.read_only") }}</div>
+{% endif %}
