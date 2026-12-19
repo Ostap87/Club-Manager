@@ -46,6 +46,7 @@ from app.core.rbac.appoint import (
     appointer_left,
     clamp_appointees,
     is_demotion,
+    records_appointer,
     release_appointees,
 )
 from app.core.rbac.defaults import (
@@ -220,8 +221,10 @@ class UserAdminService:
         self.db.flush()
         membership = UserClub(user_id=user.id, club_id=self.club_id)
         membership.set_club_role(role)
-        # The administrator is the appointer, as of a person he invites (roles.md §9.1).
-        membership.appointed_by = self.actor.user_id
+        # The administrator is the appointer, as of a person he invites; a coach acting
+        # with the administrator's powers is not (roles.md §9.1).
+        if records_appointer(self.db, self.club_id, self.actor.user_id):
+            membership.appointed_by = self.actor.user_id
         self.db.add(membership)
         self.db.commit()
         return user
@@ -805,8 +808,8 @@ class AdminRightsService:
         membership.admin_rights = enabled
         if not enabled:
             drop_admin_levels(self.db, self.club_id, user_id)
-            # What he appointed with the powers is not his «Моя команда» (roles.md §9.1).
-            release_appointees(self.db, self.club_id, user_id)
+            # Nothing to release: with the powers he is named as nobody's appointer
+            # (``records_appointer``), so his own «Моя команда» stays (roles.md §9.1).
             # Their staff invitations stop working with the powers (athlete ones stay:
             # a coach may invite athletes).
             for inv in self.db.scalars(

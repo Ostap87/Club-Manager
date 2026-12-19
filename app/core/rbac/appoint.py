@@ -109,6 +109,22 @@ def appointer(db: Session, club_id: str, user_id: str | None) -> UserClub | None
     return membership
 
 
+def records_appointer(db: Session, club_id: str, user_id: str | None) -> bool:
+    """Is ``user_id`` named as the appointer of somebody he brings in on the
+    administrator's path (the users page, an administrator's invitation)? Not a
+    coach-tier person acting with the administrator's powers: what he brings in that way
+    is no «Моя команда» of his, so losing the powers leaves his own team as it is."""
+    if not user_id:
+        return False
+    user = db.get(User, user_id)
+    if user is not None and user.is_superadmin:
+        return True
+    membership = db.get(UserClub, (user_id, club_id))
+    return not (
+        membership is not None and membership.role == Role.COACH.value and membership.admin_rights
+    )
+
+
 def may_appoint(db: Session, club_id: str, user_id: str | None, role: ClubRole | str) -> bool:
     """May the person appoint (invite, narrow, remove) somebody of ``role`` now?"""
     membership = appointer(db, club_id, user_id)

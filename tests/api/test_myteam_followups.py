@@ -18,7 +18,15 @@ from app.core.rbac.defaults import load_rights
 from app.modules.notifications.appointees_notice import KIND
 from app.modules.notifications.models import NotificationPref
 from tests.api.conftest_b import disable_module
-from tests.api.test_coach_appoint import PASSWORD, TEAM, _appoint, _invite, _signed_in, _staff
+from tests.api.test_coach_appoint import (
+    PASSWORD,
+    TEAM,
+    _accept,
+    _appoint,
+    _invite,
+    _signed_in,
+    _staff,
+)
 from tests.api.test_notifications import _deliveries
 from tests.api.test_notifications_send_checks import _dispatch, _inbox
 from tests.conftest import Seed, add_user, page_csrf
@@ -103,24 +111,38 @@ def test_an_administrator_brought_down_takes_no_team_along(
     assert entry.entity_id == plain_id and entry.changes == {"appointees": [made_id]}
 
 
-def test_a_coach_losing_the_administrators_powers_takes_no_team_along(
+def test_a_coach_with_the_administrators_powers_keeps_his_own_team(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    deputy_id, _deputy = _staff(app, admin_client, db, "deputy", "head_coach")
+    deputy_id, deputy = _staff(app, admin_client, db, "deputy", "head_coach")
+    helper_id, _helper = _appoint(app, deputy, "assistant", "helper")
     r = admin_client.put(f"/api/v1/admin/admin-rights/people/{deputy_id}", json={"enabled": True})
     assert r.status_code == 204, r.text
+    # On the administrator's path he is named as nobody's appointer.
     deputy = _signed_in(app, "deputy")
     body = {"username": "made", "display_name": "Made", "role": "assistant"}
     r = deputy.post("/api/v1/admin/users", json={**body, "password": PASSWORD})
     assert r.status_code == 201, r.text
     made_id = r.json()["id"]
+    assert "appointed_by" not in r.json()
+    r = deputy.post("/api/v1/admin/invitations", json={"role": "assistant"})
+    assert r.status_code == 201, r.text
+    invited_id, _invited = _accept(app, r.json()["url"], "invited")
+    db.expire_all()
+    for user_id in (made_id, invited_id):
+        membership = db.get(UserClub, (user_id, seed.club.id))
+        assert membership is not None and membership.appointed_by is None
+
     r = admin_client.put(f"/api/v1/admin/admin-rights/people/{deputy_id}", json={"enabled": False})
     assert r.status_code == 204, r.text
     db.expire_all()
-    membership = db.get(UserClub, (made_id, seed.club.id))
-    assert membership is not None and membership.appointed_by is None
+    membership = db.get(UserClub, (helper_id, seed.club.id))
+    assert membership is not None and membership.appointed_by == deputy_id
+    assert db.scalars(select(AuditLog).where(AuditLog.action == "appointees_released")).all() == []
     deputy = _signed_in(app, "deputy")
-    assert made_id not in {p["id"] for p in deputy.get(TEAM).json()["people"]}
+    team = {p["id"] for p in deputy.get(TEAM).json()["people"]}
+    assert helper_id in team and made_id not in team and invited_id not in team
+    assert deputy.get(f"{TEAM}/{helper_id}/permissions").status_code == 200
 
 
 # ---- 5: the limit of the invitations waiting ------------------------------------------

@@ -50,6 +50,7 @@ from app.core.rbac.appoint import (
     appointer,
     check_invite_limit,
     may_appoint,
+    records_appointer,
 )
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
@@ -520,7 +521,8 @@ class InvitationService:
         membership = UserClub(user_id=user.id, club_id=inv.club_id)
         membership.set_club_role(inv.invited_role)
         staff = inv.role in {r.value for r in MANAGEABLE_ROLES}
-        if staff:
+        # A coach acting with the administrator's powers is named as nobody's appointer.
+        if staff and records_appointer(self.db, inv.club_id, inv.created_by):
             membership.appointed_by = inv.created_by
         self.db.add(membership)
         self.db.refresh(inv)
