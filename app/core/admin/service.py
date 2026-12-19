@@ -45,6 +45,7 @@ from app.core.rbac.appoint import (
     appointer_left,
     clamp_appointees,
     is_demotion,
+    release_appointees,
 )
 from app.core.rbac.defaults import (
     Rights,
@@ -289,6 +290,9 @@ class UserAdminService:
             if ClubRole(role).tier == Role.COACH or row.role == Role.COACH:
                 drop_own_levels(self.db, self.club_id, membership)
             membership.set_club_role(role)
+            if demoting:
+                # What he appointed as an administrator is not his «Моя команда».
+                release_appointees(self.db, self.club_id, row.user.id)
             clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
         if demoting:
             drop_admin_levels(self.db, self.club_id, row.user.id)
@@ -790,6 +794,8 @@ class AdminRightsService:
         membership.admin_rights = enabled
         if not enabled:
             drop_admin_levels(self.db, self.club_id, user_id)
+            # What he appointed with the powers is not his «Моя команда» (roles.md §9.1).
+            release_appointees(self.db, self.club_id, user_id)
             # Their staff invitations stop working with the powers (athlete ones stay:
             # a coach may invite athletes).
             for inv in self.db.scalars(

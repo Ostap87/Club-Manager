@@ -332,7 +332,11 @@ Module `myteam` (page «Моя команда», `/my-team`, API `/api/v1/my-tea
   4. An account an administrator creates directly (`UserAdminService.create`) records him
      as `appointed_by`, like an accepted administrator's invitation, so the appointer
      column is consistent. The super-administrator is recorded too but never named to
-     other administrators (`_appointers`, the API omits the fields).
+     other administrators (`_appointers`, the API omits the fields). An administrator
+     brought down to the coach tier (a role change, or a coach losing the administrator's
+     powers) takes nobody along into «Моя команда»: `rbac.appoint.release_appointees`
+     clears `appointed_by` of the people he appointed in that club (audit
+     `appointees_released`) before any clamp, so their levels stay as they are.
   5. A coach has at most `rbac.appoint.MAX_ACTIVE_INVITES` (10) staff invitations waiting
      (not accepted, revoked or expired) at once: the 11th, or renewing an expired one at
      the limit, is 422 `{"_": "invite.error.too_many_active"}` (the page shows the

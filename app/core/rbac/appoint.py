@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.audit.service import record
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
@@ -290,6 +291,35 @@ def active_appointees(db: Session, club_id: str, user_id: str) -> list[str]:
             .order_by(User.display_name, User.id)
         )
     )
+
+
+def release_appointees(db: Session, club_id: str, user_id: str) -> list[str]:
+    """An administrator brought down to the coach tier does not take the people he
+    appointed as an administrator into «Моя команда»: their ``appointed_by`` is cleared
+    (in this club), their levels stay as they are. Audited as ``appointees_released``;
+    the caller commits. Returns the members released."""
+    released = list(
+        db.scalars(
+            select(UserClub).where(
+                UserClub.club_id == club_id,
+                UserClub.appointed_by == user_id,
+                UserClub.user_id != user_id,
+            )
+        )
+    )
+    for member in released:
+        member.appointed_by = None
+    ids = sorted(m.user_id for m in released)
+    if ids:
+        record(
+            db,
+            "appointees_released",
+            "user",
+            user_id,
+            changes={"appointees": ids},
+            club_id=club_id,
+        )
+    return ids
 
 
 def appointer_left(

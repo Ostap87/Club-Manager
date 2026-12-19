@@ -12,15 +12,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
-from app.core.models import Invitation, Role, UserClub
-from app.core.rbac.appoint import MAX_ACTIVE_INVITES, TOO_MANY_INVITES
+from app.core.models import AuditLog, Invitation, Role, UserClub
+from app.core.rbac.appoint import MAX_ACTIVE_INVITES, TOO_MANY_INVITES, appointable_resources
+from app.core.rbac.defaults import load_rights
 from app.modules.notifications.appointees_notice import KIND
 from tests.api.test_coach_appoint import PASSWORD, TEAM, _appoint, _invite, _signed_in, _staff
 from tests.api.test_notifications import _deliveries
 from tests.api.test_notifications_send_checks import _dispatch, _inbox
 from tests.conftest import Seed, add_user, page_csrf
 
-TOO_MANY_TEXT = "найбільша дозволена кількість запрошень"
+TOO_MANY_TEXT = "Досягнуто ліміту активних запрошень"
 
 
 def _plain_admin(app: FastAPI, db: Session, seed: Seed, username: str = "plainadmin") -> TestClient:
@@ -56,6 +57,68 @@ def test_an_account_the_administrator_creates_names_him_as_the_appointer(
     rows = {u["id"]: u for u in other.get("/api/v1/admin/users").json()}
     assert rows[made_id]["appointed_by"] == plain_id
     assert "appointed_by" not in rows[by_super] and "appointed_by_name" not in rows[by_super]
+
+
+def _levels(db: Session, seed: Seed, user_id: str) -> dict[str, int]:
+    db.expire_all()
+    rights = load_rights(db, seed.club.id, user_id)
+    assert rights is not None
+    return {r.key: rights.level(r.key).rank for r in appointable_resources()}
+
+
+def test_an_administrator_brought_down_takes_no_team_along(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    plain = _plain_admin(app, db, seed)
+    plain_id = plain.get("/api/v1/auth/me").json()["id"]
+    body = {"display_name": "Made", "role": "assistant", "password": PASSWORD}
+    r = plain.post("/api/v1/admin/users", json={**body, "username": "made"})
+    assert r.status_code == 201, r.text
+    made_id = r.json()["id"]
+    for key, rank in _levels(db, seed, made_id).items():
+        if rank < 3:
+            data = {"user_id": made_id, "resource": key, "level": "write"}
+            admin_client.put("/api/v1/admin/permissions", json=data)  # where supported
+    before = _levels(db, seed, made_id)
+
+    r = admin_client.patch(
+        f"/api/v1/admin/users/{plain_id}",
+        json={"display_name": "Plainadmin", "club_role": "assistant", "is_active": True},
+    )
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    membership = db.get(UserClub, (made_id, seed.club.id))
+    assert membership is not None and membership.appointed_by is None
+    # His own levels are below the helper's, yet nothing was lowered.
+    assert any(v < before[k] for k, v in _levels(db, seed, plain_id).items())
+    assert _levels(db, seed, made_id) == before
+    rows = {u["id"]: u for u in admin_client.get("/api/v1/admin/users").json()}
+    assert "appointed_by" not in rows[made_id]
+    head = _signed_in(app, "plainadmin")
+    assert head.get(f"{TEAM}/{made_id}/permissions").status_code in (403, 404)
+    assert head.delete(f"{TEAM}/{made_id}").status_code in (403, 404)
+    (entry,) = db.scalars(select(AuditLog).where(AuditLog.action == "appointees_released"))
+    assert entry.entity_id == plain_id and entry.changes == {"appointees": [made_id]}
+
+
+def test_a_coach_losing_the_administrators_powers_takes_no_team_along(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy_id, _deputy = _staff(app, admin_client, db, "deputy", "head_coach")
+    r = admin_client.put(f"/api/v1/admin/admin-rights/people/{deputy_id}", json={"enabled": True})
+    assert r.status_code == 204, r.text
+    deputy = _signed_in(app, "deputy")
+    body = {"username": "made", "display_name": "Made", "role": "assistant"}
+    r = deputy.post("/api/v1/admin/users", json={**body, "password": PASSWORD})
+    assert r.status_code == 201, r.text
+    made_id = r.json()["id"]
+    r = admin_client.put(f"/api/v1/admin/admin-rights/people/{deputy_id}", json={"enabled": False})
+    assert r.status_code == 204, r.text
+    db.expire_all()
+    membership = db.get(UserClub, (made_id, seed.club.id))
+    assert membership is not None and membership.appointed_by is None
+    deputy = _signed_in(app, "deputy")
+    assert made_id not in {p["id"] for p in deputy.get(TEAM).json()["people"]}
 
 
 # ---- 5: the limit of the invitations waiting ------------------------------------------
