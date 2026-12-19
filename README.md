@@ -836,8 +836,10 @@ group, the place, the coach and how many athletes train in it. Today's and past
 trainings have "Відмітити": it opens the attendance sheet with the athletes of that
 group only (whatever disciplines they are tagged with) and records the session with the
 group's discipline and start time, so two groups at the same hour keep separate sheets.
-A marked training shows the number of those present. A coach who leads groups can limit
-the week to "Лише мої групи"; the home page lists today's trainings.
+A marked training shows the number of those present. A user with own groups (those he
+coaches and those he is the responsible person of) can limit the week and the training
+plans to "Лише мої групи" (`mine=1`, also in the API); the home page lists today's
+trainings, only of those groups when the user has any.
 
 **Marking from a phone.** "Відвідуваність" (`/attendance`) starts with "Сьогодні за
 розкладом": the trainings of the chosen day of every group the user may see (the user's
@@ -860,6 +862,10 @@ account, a phone in "Мій профіль" or, for an athlete's own cabinet, th
 Accounts without them are listed disabled with the reason and refused by the server; the
 super-administrator is offered to nobody else, as for the coach. Where a group has no
 coach, the list, the schedule and the training plans name its responsible person instead.
+The group's page also shows the responsible person's e-mail and phone (`mailto:`/`tel:`)
+to the club's staff (administrators and coaches) only, nowhere else: not in the lists,
+the schedule, the plans or the API, which gives `responsible_user_id` only. A responsible
+person the viewer may not see (the super-administrator) is named nowhere to that viewer.
 Groups made before this rule got their creator as the coach when
 the creator is still the club's coach or administrator (migration `groups_0004`); the
 rest are marked "Немає тренера і відповідальної особи" and cannot be saved until one is
