@@ -13,7 +13,6 @@
         <th scope="col">{{ _("admin_contact.inbox.from") }}</th>
         <th scope="col">{{ _("admin_contact.inbox.club") }}</th>
         <th scope="col">{{ _("admin_contact.inbox.message") }}</th>
-        <th scope="col">{{ _("admin_contact.inbox.status") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -25,13 +24,6 @@
         <td>
           <p class="font-medium">{{ r.subject or _("admin_contact.no_subject") }}</p>
           <p class="mt-1 whitespace-pre-line text-sm">{{ r.text }}</p>
-        </td>
-        <td>
-          {% if r.status == "sent" %}
-          <span class="badge badge-success">{{ _("admin_contact.status.sent") }}</span>
-          {% else %}
-          <span class="badge badge-warning">{{ _("admin_contact.status.failed") }}</span>
-          {% endif %}
         </td>
       </tr>
       {% endfor %}

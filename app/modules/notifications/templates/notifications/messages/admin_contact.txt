@@ -1,0 +1,6 @@
+{{ _("notifications.msg.admin_contact.title") }}
+{{ _("notifications.msg.admin_contact.body", author=author, club=club) }}
+{% if subject %}
+{{ _("notifications.msg.admin_contact.subject", subject=subject) }}
+{% endif %}
+{{ _("notifications.msg.admin_contact.where") }}

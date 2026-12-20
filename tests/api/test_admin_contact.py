@@ -1,6 +1,7 @@
 """Coaches write to the administrator from the program (owner's decision of 19.12.2026):
-only coach-tier people write, the letter goes to the super-administrator, whose address
-the page never shows; every message is kept, sent or not."""
+only coach-tier people write, the message is stored for the super-administrator, whose
+name and address the pages never show. Nothing is mailed (decision of 20.12.2026): the
+super-administrator reads the messages in the program and gets an in-app notice."""
 
 from __future__ import annotations
 
@@ -12,47 +13,37 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core import mailer as core_mailer
 from app.core.models import AuditLog, Club, ClubRole, Role, User, UserClub
 from app.modules.admin_contact import service
 from app.modules.admin_contact.models import AdminContactMessage
+from app.modules.notifications import outgoing
+from app.modules.notifications.admin_contact_notice import KIND
+from app.modules.notifications.models import Delivery, Notification, NotificationPref
+from tests.api.conftest_b import disable_module
 from tests.conftest import Seed, add_user, page_csrf, web_login
 
 PASSWORD = "Long-Enough-Pass-2026"
 OWNER_MAIL = "owner-of-install@example.org"
-COACH_MAIL = "coach-one@example.org"
 PAGE = "/contact-admin"
 API = "/api/v1/contact-admin"
 INBOX = "/contact-admin/inbox"
-SENT = "Лист адміністратору успішно надіслано."
-FAILED = "Лист адміністратору зараз не вдалося надіслати."
-
-
-class _Mailer:
-    def __init__(self, works: bool = True) -> None:
-        self.works = works
-        self.sent: list[tuple[str, str, str]] = []
-
-    def configured(self, session: Session, settings: Settings, club_id: str) -> bool:
-        return True
-
-    def send(
-        self, session: Session, settings: Settings, club_id: str, to: str, subject: str, text: str
-    ) -> bool:
-        if not self.works:
-            return False
-        self.sent.append((to, subject, text))
-        return True
+SENT = "Повідомлення адміністратору надіслано."
 
 
 @pytest.fixture
-def mailer(monkeypatch: pytest.MonkeyPatch, db: Session, seed: Seed) -> _Mailer:
-    found = _Mailer()
-    monkeypatch.setattr(service, "mailer_for", lambda *_a: found)
+def mail_calls(monkeypatch: pytest.MonkeyPatch, db: Session, seed: Seed) -> list[Any]:
+    """Every attempt to find a mailer or to send a letter, from anywhere."""
+    calls: list[Any] = []
+
+    def spy(*args: Any, **kwargs: Any) -> None:
+        calls.append(args)
+
+    monkeypatch.setattr(core_mailer, "mailer_for", spy)
+    monkeypatch.setattr(outgoing, "send_mail", spy)
     seed.admin.email = OWNER_MAIL  # the super-administrator of the tests
-    seed.coach.email = COACH_MAIL
     db.commit()
-    return found
+    return calls
 
 
 def _person(
@@ -85,26 +76,93 @@ def _messages(db: Session) -> list[AdminContactMessage]:
     return list(db.scalars(select(AdminContactMessage).order_by(AdminContactMessage.created_at)))
 
 
+def _notices(db: Session, user_id: str | None = None) -> list[Notification]:
+    db.expire_all()
+    stmt = select(Notification).where(Notification.kind == KIND)
+    if user_id is not None:
+        stmt = stmt.where(Notification.user_id == user_id)
+    return list(db.scalars(stmt))
+
+
+def _user_id(db: Session, username: str) -> str:
+    return db.scalars(select(User.id).where(User.username == username)).one()
+
+
 # ---- who writes -----------------------------------------------------------------------------
 
 
-def test_a_coach_sends_and_the_owner_gets_the_letter(
-    coach_client: TestClient, mailer: _Mailer, db: Session, seed: Seed
+def test_a_coach_sends_it_is_stored_and_nothing_is_mailed(
+    coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
 ) -> None:
     page = coach_client.get(PAGE)
     assert page.status_code == 200
-    assert OWNER_MAIL not in page.text
+    assert OWNER_MAIL not in page.text and "електронною поштою" not in page.text
     r = _post(coach_client, subject="Доступ до звітів", text="Прошу відкрити звіти.")
     assert r.status_code == 303 and r.headers["location"] == PAGE
     after = coach_client.get(PAGE).text
-    assert SENT in after and FAILED not in after and OWNER_MAIL not in after
-    ((to, subject, text),) = mailer.sent
-    assert to == OWNER_MAIL
-    assert "Доступ до звітів" in subject
-    assert "Прошу відкрити звіти." in text and "Test Club" in text
-    assert seed.coach.display_name in text and COACH_MAIL in text
+    assert SENT in after and OWNER_MAIL not in after
+    assert mail_calls == []
     (m,) = _messages(db)
     assert (m.status, m.author_user_id, m.club_id) == ("sent", seed.coach.id, seed.club.id)
+    assert (m.subject, m.text) == ("Доступ до звітів", "Прошу відкрити звіти.")
+
+
+def test_the_super_administrator_alone_is_told_in_the_app(
+    app: FastAPI, coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
+) -> None:
+    deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
+    assert deputy.get("/").status_code == 200
+    r = coach_client.post(API, json={"subject": "Звіти", "text": "Прошу відкрити звіти."})
+    assert r.status_code == 200 and r.json() == {"status": "sent"}
+    (notice,) = _notices(db)
+    assert notice.user_id == seed.admin.id and notice.club_id == seed.club.id
+    assert notice.title == "Нове повідомлення від тренера"
+    assert seed.coach.display_name in notice.body and "Test Club" in notice.body
+    assert "Звіти" in notice.body
+    assert notice.link == INBOX
+    # Never through the club's delivery log, which the club's administrators read.
+    assert db.scalars(select(Delivery).where(Delivery.kind == KIND)).all() == []
+    assert _notices(db, _user_id(db, "deputy")) == [] and _notices(db, seed.coach.id) == []
+    assert mail_calls == []
+
+
+def test_the_notice_in_the_clubs_of_the_super_administrator(
+    app: FastAPI, client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
+) -> None:
+    # ``client`` starts the application, which subscribes the notice to the event.
+    other = Club(name="Club B", slug="club-b")
+    db.add(other)
+    db.flush()
+    coach_b = _person(app, db, other, "coach_b", Role.COACH)
+    assert coach_b.post(API, json={"text": "З клубу Б"}).status_code == 200
+    # The coach's club and the club the super-administrator is a member of.
+    assert {n.club_id for n in _notices(db, seed.admin.id)} == {other.id, seed.club.id}
+    assert all("Club B" in n.body for n in _notices(db))
+
+
+def test_without_notifications_the_message_is_still_kept(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    mail_calls: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    db.add(NotificationPref(user_id=seed.admin.id, club_id=seed.club.id, channels=["email"]))
+    db.commit()
+    assert coach_client.post(API, json={"text": "Без дзвіночка"}).status_code == 200
+    assert _notices(db) == []  # in-app switched off by the super-administrator
+    db.execute(NotificationPref.__table__.delete())
+    db.commit()
+    disable_module(admin_client, "notifications")
+    assert coach_client.post(API, json={"text": "Модуль вимкнено"}).status_code == 200
+    assert _notices(db) == []
+    assert [(m.text, m.status) for m in _messages(db)] == [
+        ("Без дзвіночка", "sent"),
+        ("Модуль вимкнено", "sent"),
+    ]
+    page = admin_client.get(INBOX).text
+    assert "Без дзвіночка" in page and "Модуль вимкнено" in page
+    assert mail_calls == []
 
 
 def test_the_coach_is_offered_the_page_in_the_menu(
@@ -119,7 +177,7 @@ def test_the_coach_is_offered_the_page_in_the_menu(
 
 
 def test_an_assistant_and_a_coach_with_the_admin_powers_send_too(
-    app: FastAPI, mailer: _Mailer, db: Session, seed: Seed
+    app: FastAPI, client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
 ) -> None:
     helper = _person(app, db, seed.club, "helper", Role.COACH, ClubRole.ASSISTANT)
     powered = _person(app, db, seed.club, "powered", Role.COACH, admin_rights=True)
@@ -127,8 +185,11 @@ def test_an_assistant_and_a_coach_with_the_admin_powers_send_too(
     r = powered.post(API, json={"text": "Від тренера з повноваженнями"})
     assert r.status_code == 200 and r.json() == {"status": "sent"}
     assert OWNER_MAIL not in r.text
-    assert [to for to, _s, _t in mailer.sent] == [OWNER_MAIL, OWNER_MAIL]
     assert [m.status for m in _messages(db)] == ["sent", "sent"]
+    assert len(_notices(db, seed.admin.id)) == 2
+    # The coach with the administrator's powers is not told of messages, his own or not.
+    assert _notices(db, _user_id(db, "powered")) == []
+    assert mail_calls == []
 
 
 @pytest.mark.parametrize(
@@ -141,7 +202,7 @@ def test_an_assistant_and_a_coach_with_the_admin_powers_send_too(
 )
 def test_others_are_refused(
     app: FastAPI,
-    mailer: _Mailer,
+    mail_calls: list[Any],
     db: Session,
     seed: Seed,
     role: Role,
@@ -153,24 +214,24 @@ def test_others_are_refused(
     r = c.post(PAGE, data={"csrf_token": token, "text": "x"}, follow_redirects=False)
     assert r.status_code == 403
     assert c.post(API, json={"text": "x"}).status_code == 403
-    assert mailer.sent == [] and _messages(db) == []
+    assert _messages(db) == [] and _notices(db) == []
 
 
 def test_the_super_administrator_and_nobody_signed_in_are_refused(
-    admin_client: TestClient, client: TestClient, mailer: _Mailer, db: Session
+    admin_client: TestClient, client: TestClient, mail_calls: list[Any], db: Session
 ) -> None:
     assert admin_client.get(PAGE).status_code == 403
     assert admin_client.post(API, json={"text": "x"}).status_code == 403
     assert client.get(PAGE, follow_redirects=False).status_code == 303  # to the sign-in
     assert client.post(API, json={"text": "x"}).status_code in (401, 403)
-    assert mailer.sent == [] and _messages(db) == []
+    assert _messages(db) == []
 
 
 # ---- the form ---------------------------------------------------------------------------------
 
 
 def test_the_text_is_required_and_limited(
-    coach_client: TestClient, mailer: _Mailer, db: Session
+    coach_client: TestClient, mail_calls: list[Any], db: Session
 ) -> None:
     r = _post(coach_client, subject="Тема", text="   ")
     assert r.status_code == 422
@@ -180,70 +241,24 @@ def test_the_text_is_required_and_limited(
     assert coach_client.post(API, json={"text": ""}).json()["errors"] == {
         "text": "admin_contact.error.text_required"
     }
-    assert mailer.sent == [] and _messages(db) == []
+    assert _messages(db) == [] and _notices(db) == []
 
 
-def test_the_limit_of_an_hour(coach_client: TestClient, mailer: _Mailer, db: Session) -> None:
+def test_the_limit_of_an_hour(coach_client: TestClient, mail_calls: list[Any], db: Session) -> None:
     for i in range(service.HOURLY_LIMIT):
         assert coach_client.post(API, json={"text": f"№{i}"}).status_code == 200
     r = coach_client.post(API, json={"text": "ще один"})
     assert r.status_code == 429
     page = _post(coach_client, text="і ще")
-    assert page.status_code == 429 and "Забагато листів за годину" in page.text
-    assert len(mailer.sent) == service.HOURLY_LIMIT == len(_messages(db))
-
-
-# ---- when the mail does not work --------------------------------------------------------------
-
-
-def test_a_refused_letter_is_kept_and_the_coach_is_told(
-    coach_client: TestClient, mailer: _Mailer, db: Session
-) -> None:
-    mailer.works = False
-    r = _post(coach_client, text="Не дійде")
-    assert r.status_code == 303
-    after = coach_client.get(PAGE).text
-    assert FAILED in after and SENT not in after
-    assert coach_client.post(API, json={"text": "І це"}).json() == {"status": "failed"}
-    assert [(m.text, m.status) for m in _messages(db)] == [
-        ("Не дійде", "failed"),
-        ("І це", "failed"),
-    ]
-
-
-def test_no_mailer_or_no_address_keeps_it_as_failed(
-    coach_client: TestClient,
-    mailer: _Mailer,
-    db: Session,
-    seed: Seed,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(service, "mailer_for", lambda *_a: None)
-    assert coach_client.post(API, json={"text": "Пошти немає"}).json() == {"status": "failed"}
-    monkeypatch.setattr(service, "mailer_for", lambda *_a: mailer)
-    seed.admin.email = None
-    db.commit()
-    assert coach_client.post(API, json={"text": "Адреси немає"}).json() == {"status": "failed"}
-    assert mailer.sent == []
-    assert [m.status for m in _messages(db)] == ["failed", "failed"]
-
-
-def test_a_broken_mailer_is_a_failure_not_an_error(
-    coach_client: TestClient, mailer: _Mailer, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def boom(*_a: Any) -> bool:
-        raise RuntimeError("smtp down")
-
-    monkeypatch.setattr(mailer, "send", boom)
-    assert coach_client.post(API, json={"text": "Збій"}).json() == {"status": "failed"}
-    assert [m.status for m in _messages(db)] == ["failed"]
+    assert page.status_code == 429 and "Забагато повідомлень за годину" in page.text
+    assert service.HOURLY_LIMIT == len(_messages(db)) == len(_notices(db))
 
 
 # ---- the clubs, the change log and the inbox --------------------------------------------------
 
 
 def test_another_clubs_coach_reaches_the_same_owner_and_sees_nothing_else(
-    app: FastAPI, coach_client: TestClient, mailer: _Mailer, db: Session, seed: Seed
+    app: FastAPI, coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
 ) -> None:
     other = Club(name="Club B", slug="club-b")
     db.add(other)
@@ -253,33 +268,44 @@ def test_another_clubs_coach_reaches_the_same_owner_and_sees_nothing_else(
     page = coach_b.get(PAGE).text
     assert "Секрет клубу А" not in page
     assert coach_b.post(API, json={"text": "З клубу Б"}).status_code == 200
-    assert [to for to, _s, _t in mailer.sent] == [OWNER_MAIL, OWNER_MAIL]
-    assert "Club B" in mailer.sent[1][2]
     # The list of messages is the super-administrator's alone.
     for c in (coach_client, coach_b):
         assert c.get(INBOX).status_code == 404
     assert {m.club_id for m in _messages(db)} == {seed.club.id, other.id}
+    assert {n.user_id for n in _notices(db)} == {seed.admin.id}
 
 
 def test_only_the_super_administrator_reads_the_inbox(
-    app: FastAPI, admin_client: TestClient, coach_client: TestClient, mailer: _Mailer, db: Session
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    mail_calls: list[Any],
+    db: Session,
 ) -> None:
-    mailer.works = False
     coach_client.post(API, json={"subject": "Пароль", "text": "Не можу увійти з телефона"})
     page = admin_client.get(INBOX)
     assert page.status_code == 200
-    assert "Не можу увійти з телефона" in page.text and "Не надіслано" in page.text
+    assert "Не можу увійти з телефона" in page.text
+    assert "Не надіслано" not in page.text and "поштою" not in page.text
+    # The notice is under his bell.
+    bell = admin_client.get("/notifications").text
+    assert "Нове повідомлення від тренера" in bell and f'href="{INBOX}"' in bell
 
 
-def test_an_ordinary_administrator_does_not_find_the_inbox(
-    app: FastAPI, coach_client: TestClient, mailer: _Mailer, db: Session, seed: Seed
+def test_an_ordinary_administrator_does_not_find_the_inbox_nor_the_notice(
+    app: FastAPI, coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
 ) -> None:
-    coach_client.post(API, json={"text": "Для власника"})
     deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
     powered = _person(app, db, seed.club, "powered", Role.COACH, admin_rights=True)
+    coach_client.post(API, json={"text": "Для власника"})
     for c in (deputy, powered):
         r = c.get(INBOX)
         assert r.status_code == 404 and "Для власника" not in r.text
+        page = c.get("/notifications").text
+        assert "Нове повідомлення від тренера" not in page
+    log = deputy.get("/admin/notifications").text
+    assert "Нове повідомлення від тренера" not in log and "Повідомлення від тренера" not in log
+    assert db.scalars(select(Delivery).where(Delivery.kind == KIND)).all() == []
 
 
 def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
@@ -296,7 +322,7 @@ def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
         assert link not in c.get("/").text
     for c in (coach_client, deputy, powered):
         assert c.get(INBOX).status_code == 404
-    # The help chapter: the one who reads the letters has it, an ordinary administrator not.
+    # The help chapter: the one who reads the messages has it, an ordinary administrator not.
     assert "Листи від тренерів" in admin_client.get("/help/contact-admin").text
     assert deputy.get("/help/contact-admin").status_code == 404
     # The staff pages are closed to an athlete's account before any route answers.
@@ -304,7 +330,7 @@ def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
 
 
 def test_the_text_is_not_in_the_change_log(
-    coach_client: TestClient, admin_client: TestClient, mailer: _Mailer, db: Session
+    coach_client: TestClient, admin_client: TestClient, mail_calls: list[Any], db: Session
 ) -> None:
     coach_client.post(API, json={"subject": "Скарга", "text": "Особиста історія"})
     entries = db.scalars(select(AuditLog)).all()
@@ -316,7 +342,7 @@ def test_the_text_is_not_in_the_change_log(
 
 
 def test_the_owner_is_never_named_on_the_coachs_pages(
-    coach_client: TestClient, mailer: _Mailer, db: Session, seed: Seed
+    coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
 ) -> None:
     owner = db.get(User, seed.admin.id)
     assert owner is not None

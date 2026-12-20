@@ -4,19 +4,18 @@
 Who writes: a coach-tier person of the club (head coach, coach, assistant), also one the
 super-administrator gave the administrator's powers; never an administrator, an account
 of an athlete or a parent, nor the super-administrator himself. Who receives: the
-super-administrator, by e-mail to his account's address. The page never names him, his
-role or his address: it says "the administrator".
+super-administrator, in the program. The page never names him, his role or his address:
+it says "the administrator".
 
-Every message is stored (``AdminContactMessage``) before it is mailed, sent or not: a
-club without mail, a super-administrator without an address or a refused delivery
-leaves it ``failed`` and the coach is told so, never that it went. The letter goes
-through the club's mailer (``app.core.mailer``); a ``Mailer`` takes no Reply-To, so the
-coach's own address (if the account has one) is written in the letter instead.
+Nothing is mailed (decision of 20.12.2026): the installation has no mail of its
+own, and the club's mail account would keep a copy, with the super-administrator's
+address, in a mailbox the club's administrator reads. Every message is stored
+(``AdminContactMessage``) and read on the inbox page; ``AdminContactReceived`` lets the
+notifications module, when it is on, tell the super-administrator in the application.
 """
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -28,20 +27,18 @@ from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.i18n import get_translator
-from app.core.mailer import mailer_for
+from app.core.events.bus import bus
 from app.core.models import COACH_CLUB_ROLES, Club, User
 from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound
-from app.modules.admin_contact.models import FAILED, SENT, AdminContactMessage
-
-log = logging.getLogger("scm.admin_contact")
+from app.modules.admin_contact.events import AdminContactReceived
+from app.modules.admin_contact.models import SENT, AdminContactMessage
 
 PATH = "/contact-admin"
 INBOX_PATH = f"{PATH}/inbox"
 SUBJECT_MAX = 150
 TEXT_MAX = 4000
-# Messages a person may leave in an hour, sent or not.
+# Messages a person may leave in an hour.
 HOURLY_LIMIT = 5
 INBOX_PAGE = 200
 COACH_ROLES = tuple(r.value for r in COACH_CLUB_ROLES)
@@ -100,7 +97,6 @@ class InboxRow:
     club_name: str
     subject: str
     text: str
-    status: str
 
 
 class AdminContactService:
@@ -121,60 +117,9 @@ class AdminContactService:
             or 0
         )
 
-    def _recipients(self) -> list[str]:
-        addresses = self.session.scalars(
-            select(User.email).where(
-                User.is_superadmin.is_(True),
-                User.is_active.is_(True),
-                User.deleted_at.is_(None),
-                User.email.is_not(None),
-            )
-        )
-        return sorted({a for a in addresses if a})
-
-    def _letter(self, author: User, subject: str, text: str) -> tuple[str, str]:
-        t = get_translator(self.settings.default_locale)
-        club = self.session.get(Club, self.ctx.club_id)
-        club_name = club.name if club else ""
-        name = author.display_name
-        title = (
-            t.gettext("admin_contact.mail.subject", subject=subject)
-            if subject
-            else t.gettext("admin_contact.mail.subject_empty", name=name)
-        )
-        lines = [t.gettext("admin_contact.mail.intro", name=name, club=club_name)]
-        if author.email:
-            lines.append(t.gettext("admin_contact.mail.email", email=author.email))
-        else:
-            lines.append(t.gettext("admin_contact.mail.no_email"))
-        if subject:
-            lines.append(t.gettext("admin_contact.mail.subject_line", subject=subject))
-        lines += ["", text, ""]
-        if self.settings.public_url:
-            link = f"{self.settings.public_url.rstrip('/')}{INBOX_PATH}"
-            lines.append(t.gettext("admin_contact.mail.inbox", link=link))
-        return title, "\n".join(lines).rstrip() + "\n"
-
-    def _deliver(self, author: User, subject: str, text: str) -> bool:
-        """Mail the message to the super-administrator; False when it did not go. Never
-        raises and never logs an address or the text."""
-        try:
-            mailer = mailer_for(self.session, self.settings, self.ctx.club_id)
-            recipients = self._recipients()
-            if mailer is None or not recipients:
-                return False
-            title, body = self._letter(author, subject, text)
-            sent = [
-                mailer.send(self.session, self.settings, self.ctx.club_id, to, title, body)
-                for to in recipients
-            ]
-            return any(sent)
-        except Exception:  # a mail problem must never surface as an error page
-            log.exception("A message to the administrator could not be mailed")
-            return False
-
     def send(self, raw: Any) -> AdminContactMessage:
-        """Store the actor's message and mail it. The caller commits. Raises
+        """Store the actor's message; after the commit ``AdminContactReceived`` is
+        dispatched (the in-app notice). The caller commits. Raises
         ``PermissionDenied`` (not a coach), ``ValidationFailed`` (the form) and
         ``TooMany`` (the hourly limit)."""
         actor = self.ctx.actor
@@ -192,15 +137,16 @@ class AdminContactService:
             author_name=author.display_name,
             subject=subject,
             text=text,
-            status=FAILED,
+            status=SENT,
         )
         self.session.add(message)
         self.session.flush()
-        if self._deliver(author, subject, text):
-            message.status = SENT
-        else:
-            log.warning("A message to the administrator was kept without being mailed")
-        self.session.flush()
+        bus.publish(
+            self.session,
+            AdminContactReceived(
+                club_id=self.ctx.club_id, actor_id=author.id, message_id=message.id
+            ),
+        )
         return message
 
     def inbox(self) -> list[InboxRow]:
@@ -213,7 +159,4 @@ class AdminContactService:
             .order_by(AdminContactMessage.created_at.desc(), AdminContactMessage.id.desc())
             .limit(INBOX_PAGE)
         ).all()
-        return [
-            InboxRow(m.created_at, m.author_name, club, m.subject, m.text, m.status)
-            for m, club in rows
-        ]
+        return [InboxRow(m.created_at, m.author_name, club, m.subject, m.text) for m, club in rows]

@@ -21,7 +21,7 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
-from app.modules.notifications import appointees_notice, trash_notice
+from app.modules.notifications import admin_contact_notice, appointees_notice, trash_notice
 from app.modules.notifications.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
@@ -42,6 +42,8 @@ def on_startup() -> None:
     _jobs_startup()
     # Core's notice of a coach's helpers left without him (``AppointerLeft``).
     appointees_notice.subscribe()
+    # A coach's message to the administrator of the installation (``AdminContactReceived``).
+    admin_contact_notice.subscribe()
 
 
 web_router = APIRouter()

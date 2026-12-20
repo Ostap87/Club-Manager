@@ -1,5 +1,6 @@
-"""``/contact-admin``: a coach writes to the administrator; ``/contact-admin/inbox``: the
-messages, for the super-administrator only. API: ``POST /api/v1/contact-admin``."""
+"""``/contact-admin``: a coach writes to the administrator (stored, never mailed);
+``/contact-admin/inbox``: the messages, for the super-administrator only. API:
+``POST /api/v1/contact-admin``."""
 
 from __future__ import annotations
 
@@ -9,7 +10,6 @@ from fastapi.responses import JSONResponse, Response
 from app.core.auth.deps import ActorDep, ClubCtx, DbSession, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.web.templating import PageDep, redirect
-from app.modules.admin_contact.models import SENT
 from app.modules.admin_contact.schemas import AdminContactIn, AdminContactOut
 from app.modules.admin_contact.service import (
     INBOX_PATH,
@@ -26,7 +26,6 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["contact-admin"])
 
 SENT_FLASH = ("success", "admin_contact.flash.sent")
-FAILED_FLASH = ("error", "admin_contact.flash.failed")
 
 
 def _form(
@@ -56,12 +55,12 @@ async def contact_send(
     form = await request.form()
     values = {k: str(form.get(k) or "") for k in ("subject", "text")}
     try:
-        message = AdminContactService(db, ctx, settings).send(values)
+        AdminContactService(db, ctx, settings).send(values)
     except ValidationFailed as exc:
         db.rollback()
         return _form(page, values, exc.errors, status=429 if isinstance(exc, TooMany) else 422)
     db.commit()
-    return redirect(PATH, flash=SENT_FLASH if message.status == SENT else FAILED_FLASH)
+    return redirect(PATH, flash=SENT_FLASH)
 
 
 @web.get(INBOX_PATH)
@@ -77,9 +76,9 @@ def api_send(
 ) -> AdminContactOut | JSONResponse:
     require_writer(ctx.actor)
     try:
-        message = AdminContactService(db, ctx, settings).send(body.model_dump())
+        AdminContactService(db, ctx, settings).send(body.model_dump())
     except TooMany as exc:
         db.rollback()
         return JSONResponse({"detail": "too_many", "errors": exc.errors}, status_code=429)
     db.commit()
-    return AdminContactOut(status="sent" if message.status == SENT else "failed")
+    return AdminContactOut(status="sent")
