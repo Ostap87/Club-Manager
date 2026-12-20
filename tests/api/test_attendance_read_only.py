@@ -39,6 +39,8 @@ def _record(admin: TestClient, member_club: str, marks: dict[str, str]) -> str:
 def _editing_controls(html: str) -> list[str]:
     """What lets a person change attendance on a page (the layout's own forms aside)."""
     found = [t for t in _post_targets(html) - _LAYOUT_POSTS if "/attendance" in t]
+    # The menu's own forms carry the page's address back ("pin" an entry): not a control.
+    html = re.sub(r'<input type="hidden" name="next" value="[^"]*">', "", html)
     if re.search(r'<input\b[^>]*type="checkbox"(?![^>]*\bdisabled\b)', html):
         found.append("checkbox")
     for marker in (

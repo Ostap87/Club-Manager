@@ -1,4 +1,5 @@
 {
+  "module.admin_contact.about": "Тренер пише лист адміністраторові програми просто зі сторінки, без адреси пошти.",
   "module.admin_contact": "Лист адміністратору",
   "nav.admin_contact": "Написати адміністратору",
   "nav.admin_contact_inbox": "Листи від тренерів",
