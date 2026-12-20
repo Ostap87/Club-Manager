@@ -473,7 +473,7 @@ def test_the_job_removes_after_90_days_and_not_before(
     (summary,) = _audit(db, action="purge", entity_type="trash")
     assert summary.summary == "automatic, 90 days: athlete=1; failed=0"
     assert summary.actor_name == _auto_name(settings)
-    # The page "Хто що змінив" prints that name as it is: it is in the club's language.
+    # The page "Журнал змін" prints that name as it is: it is in the club's language.
     assert _auto_name(settings) == "Програма (автоматичне видалення)"
     assert _auto_name(settings) in admin_client.get("/admin/audit?action=purge").text
 

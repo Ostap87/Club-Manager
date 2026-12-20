@@ -1048,7 +1048,7 @@ def test_scan_in_the_audit_log_names_its_fields(
         ("athlete_id", "Спортсмен"),
         ("session_id", "Тренування"),
     ):
-        assert f'<span title="{field}">{label}</span>' in html
+        assert f">{label}</th>" in html and f">{field}<" not in html
 
 
 # ---- after the independent review --------------------------------------------------------

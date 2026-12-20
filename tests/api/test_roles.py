@@ -228,20 +228,14 @@ def test_the_superadministrator_is_hidden_from_the_api_and_the_audit(
     seen = {u["id"]: u for u in admin_client.get("/api/v1/admin/users").json()}
     assert seen[root.id]["is_superadmin"] is True
 
-    # An administrator reads the audit log once given the right (owner's decision Q8).
-    deputy_id = db.scalar(select(User.id).where(User.username == "deputy"))
-    right = {"user_id": deputy_id, "right": "admin.audit", "level": "read"}
-    assert admin_client.put("/api/v1/admin/admin-rights", json=right).status_code == 200
-
-    def about_root(c: TestClient) -> list[Any]:
-        rows = c.get("/api/v1/admin/audit", params={"entity_type": "user_club"}).json()
-        return [e for e in rows if (e["entity_id"] or "").startswith(f"{root.id}:")]
-
-    assert about_root(admin_client) and about_root(deputy) == []
-    assert (
-        f"{root.id}:{seed.club.id}"
-        not in deputy.get("/admin/audit", params={"entity_type": "user_club"}).text
-    )
+    # The change log is the super-administrator's alone; another administrator is
+    # refused with the neutral text.
+    rows = admin_client.get("/api/v1/admin/audit", params={"entity_type": "user_club"}).json()
+    assert any((e["entity_id"] or "").startswith(f"{root.id}:") for e in rows)
+    refused = deputy.get("/api/v1/admin/audit", params={"entity_type": "user_club"})
+    assert refused.status_code == 403 and root.id not in refused.text
+    page = deputy.get("/admin/audit", params={"entity_type": "user_club"})
+    assert page.status_code == 403 and root.id not in page.text
 
 
 def test_invitation_carries_the_role(admin_client: TestClient) -> None:

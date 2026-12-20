@@ -195,7 +195,8 @@ def test_head_only_addresses() -> None:
     assert settings_nav.head_only_path("/admin/backups/1/download")
     assert settings_nav.head_only_path("/admin/admin-rights")
     assert settings_nav.head_only_path("/admin/storage")
-    assert not settings_nav.head_only_path("/admin/audit")
+    assert settings_nav.head_only_path("/admin/audit")
+    assert settings_nav.head_only_path("/admin/audit/export")
     assert not settings_nav.head_only_path("/admin/backupsx")
     assert not settings_nav.head_only_path("/admin/users")
 

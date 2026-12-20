@@ -67,7 +67,6 @@ def test_folder_name() -> None:
 
 def test_second_copy_follows_every_backup(
     admin_client: TestClient,
-    club_admin_client: TestClient,
     settings: Settings,
     db: Session,
     seed: Seed,
@@ -98,10 +97,10 @@ def test_second_copy_follows_every_backup(
     assert (target / second).read_bytes() == (settings.backups_dir / second).read_bytes()
     assert not list(target.glob("*.part"))
 
-    # The audit says that a place was chosen, not where: other administrators read it.
+    # The audit says that a place was chosen, not where.
     rows = db.scalars(select(AuditLog).where(AuditLog.action == "storage_location")).all()
     assert [(a.summary, a.changes) for a in rows] == [("Second copy of backups: on", None)]
-    audit = club_admin_client.get("/api/v1/admin/audit").text
+    audit = admin_client.get("/api/v1/admin/audit").text
     assert "storage_location" in audit and "other-disk" not in audit
 
     # A copy that is lost or cut short comes back with "copy now".
