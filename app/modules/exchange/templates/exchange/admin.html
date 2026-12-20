@@ -6,7 +6,7 @@
   <p class="font-mono text-sm" data-installation>{{ installation.id }}</p>
   <p class="field-hint mt-1">{{ _("exchange.admin.installation_hint") }}</p>
 </section>
-<section class="card p-0" aria-labelledby="x-hist">
+<section class="card overflow-hidden p-0" aria-labelledby="x-hist">
   <div class="card-header"><h2 id="x-hist" class="card-title">{{ icon("history", "size-5") }}{{ _("exchange.admin.history") }}</h2></div>
   {% if history %}
   <div class="overflow-x-auto">

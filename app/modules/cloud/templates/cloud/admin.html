@@ -38,16 +38,16 @@
     {# A new device flow on the same account row: the queue, the e-mail and the Drive folder ids stay. #}
     <form method="post" action="/admin/cloud/connect" data-cloud-reconnect>{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.reconnect") }}</button></form>
     {% endif %}
-    <form method="post" action="/admin/cloud/disconnect" data-confirm="{{ _('cloud.disconnect.confirm') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
+    <form method="post" action="/admin/cloud/disconnect" data-cloud-disconnect data-confirm="{{ _('cloud.disconnect.confirm') }}" data-confirm-label="{{ _('cloud.disconnect.label') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
   </div>
   {% endif %}
   {% endif %}
   <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
 </section>
 
-{% if ow %}<form method="post" action="/admin/cloud/settings" class="card mb-4 p-0" aria-labelledby="c-areas">
+{% if ow %}<form method="post" action="/admin/cloud/settings" class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas">
   {{ csrf() }}
-{% else %}<section class="card mb-4 p-0" aria-labelledby="c-areas" data-read-only>{% endif %}
+{% else %}<section class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas" data-read-only>{% endif %}
   <div class="card-header block">
     <h2 id="c-areas" class="card-title">{{ icon("folder", "size-5") }}{{ _("cloud.areas.title") }}</h2>
     <p class="field-hint">{{ _("cloud.areas.hint") }}</p>
@@ -118,7 +118,7 @@
 {% if ow %}</form>{% else %}</section>{% endif %}
 
 {% if missing %}
-<section class="card mb-4 p-0" aria-labelledby="c-missing" data-cloud-missing>
+<section class="card mb-4 overflow-hidden p-0" aria-labelledby="c-missing" data-cloud-missing>
   <div class="card-header block">
     <h2 id="c-missing" class="card-title">{{ icon("alert", "size-5") }}{{ _("cloud.missing.title") }}</h2>
     <p class="field-hint">{{ _("cloud.missing.hint") }}</p>
@@ -132,7 +132,7 @@
 </section>
 {% endif %}
 
-<section class="card p-0" aria-labelledby="c-errors">
+<section class="card overflow-hidden p-0" aria-labelledby="c-errors">
   <div class="card-header">
     <h2 id="c-errors" class="card-title">{{ icon("history", "size-5") }}{{ _("cloud.errors.title") }}</h2>
     {% if errors_list and ow %}<form method="post" action="/admin/cloud/retry">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.areas.retry_all") }}</button></form>{% endif %}
