@@ -4,8 +4,9 @@
 {%- endmacro %}
 
 {# Who leads a group: its coach; without one, the responsible person. ``people`` names
-   both by id (GroupService.coach_names); empty when there is neither. #}
+   coaches by id and responsible persons by "responsible:" ~ id (GroupService.coach_names);
+   empty when there is neither or the viewer may not see the responsible person. #}
 {% macro leader(group, people) -%}
-{% set coach = people.get(group.coach_user_id) %}{% set responsible = people.get(group.responsible_user_id) %}
+{% set coach = people.get(group.coach_user_id) %}{% set responsible = people.get("responsible:" ~ group.responsible_user_id) if group.responsible_user_id else none %}
 {%- if coach %}{{ coach.display_name }}{% elif responsible %}{{ _("groups.responsible.named", name=responsible.display_name) }}{% endif %}
 {%- endmacro %}

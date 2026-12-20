@@ -156,3 +156,26 @@ def test_the_hidden_superadmin_is_never_shown_as_responsible(
             text = c.get(url).text
             assert "root@example.test" not in text and "+380500000001" not in text, (who, url)
             assert "Корінь Прихований" not in text, (who, url)
+
+
+def test_coaching_one_group_does_not_name_him_for_another_he_answers_for(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The super-administrator coaching one listed group is named there (as #169 does),
+    yet still not as the hidden responsible person of another, coachless group."""
+    root = seed.admin
+    root.email = "root@example.test"
+    root.display_name = "Корінь Двічі"
+    db.commit()
+    home = club(admin_client, "Корінь двічі", [root.id])
+    led = _post(admin_client, home, "Його Тренування", coach_user_id=root.id).json()
+    rented = _post(admin_client, home, "Його Оренда", responsible_user_id=root.id).json()
+    for g in (led, rented):
+        _slot(admin_client, g["id"])
+        _plan(admin_client, g["id"], "Тема " + g["name"])
+    named = "Відповідальна особа: Корінь Двічі"
+    assert named in admin_client.get("/schedule/groups").text  # he sees himself
+    for who, c in _others(app, admin_client, db, seed).items():
+        for url in ("/schedule/groups", "/schedule", "/schedule/plans"):
+            text = c.get(url).text
+            assert named not in text, (who, url)

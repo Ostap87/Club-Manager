@@ -175,6 +175,11 @@ def slot_summary(slots: Iterable[TrainingSlot]) -> list[tuple[tuple[int, ...], s
     return sorted(rows, key=lambda r: (r[0][0], r[1]))
 
 
+def responsible_key(user_id: str) -> str:
+    """The key of a responsible person in ``GroupService.coach_names``."""
+    return "responsible:" + user_id
+
+
 class GroupService:
     def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
         self.session = session
@@ -317,11 +322,12 @@ class GroupService:
         return Contacts(email=(user.email or "").strip(), phone=phone)
 
     def coach_names(self, groups: Iterable[TrainingGroup]) -> dict[str, User]:
-        """The coaches and the responsible persons of these groups by id, to name them on
-        a page: shown as a fact, not offered in a picker. A coach is named whoever he is
-        (the super-administrator too); a responsible person the viewer may not see (the
-        super-administrator, ``visible_users``) is not named (owner's decision of
-        19.12.2026)."""
+        """The coaches and the responsible persons of these groups, to name them on a
+        page: shown as a fact, not offered in a picker. Coaches are keyed by id and named
+        whoever they are (the super-administrator too); responsible persons are keyed by
+        ``responsible_key(id)`` and only those the viewer may see (``visible_users``):
+        the same account coaching one listed group never names him as the hidden
+        responsible person of another (owner's decision of 19.12.2026)."""
         groups = list(groups)
         coach_ids = {g.coach_user_id for g in groups if g.coach_user_id}
         other_ids = {g.responsible_user_id for g in groups if g.responsible_user_id}
@@ -330,11 +336,11 @@ class GroupService:
             found.update(
                 (u.id, u) for u in self.session.scalars(self._staff().where(User.id.in_(coach_ids)))
             )
-        if rest := other_ids - set(found):
+        if other_ids:
             found.update(
-                (u.id, u)
+                (responsible_key(u.id), u)
                 for u in self.session.scalars(
-                    self._members().where(User.id.in_(rest), visible_users(self.ctx.actor))
+                    self._members().where(User.id.in_(other_ids), visible_users(self.ctx.actor))
                 )
             )
         return found
