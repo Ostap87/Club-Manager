@@ -65,7 +65,7 @@
       <td class="font-medium">{{ w.name }}</td>
       <td class="text-right tabular-nums">{% if w.min_kg is not none and w.max_kg is not none %}{{ w.min_kg|num }}–{{ w.max_kg|num }}{% elif w.max_kg is not none %}≤ {{ w.max_kg|num }}{% elif w.min_kg is not none %}&gt; {{ w.min_kg|num }}{% else %}—{% endif %} {{ _("athletes.unit.kg") }}</td>
       <td class="text-right">
-        <form method="post" action="/admin/weight-categories/{{ w.id }}/delete" data-confirm="{{ _('sport.weights.delete_confirm') }}">
+        <form method="post" action="/admin/weight-categories/{{ w.id }}/delete" data-confirm="{{ _('sport.weights.delete_confirm') }}" data-confirm-label="{{ _('common.delete') }}">
           {{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" title="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}<span class="sr-only">{{ _("common.delete") }}</span></button>
         </form>
       </td>

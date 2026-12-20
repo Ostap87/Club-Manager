@@ -148,6 +148,9 @@ class ClubOption:
     def choice_list(self) -> Sequence[OptionChoice]:
         return self.choices() if callable(self.choices) else self.choices
 
+    def more_choice_list(self) -> Sequence[OptionChoice]:
+        return self.more_choices() if self.more_choices is not None else ()
+
     def accepts(self, value: object) -> bool:
         """Is this a value of the option, exactly as it is stored?"""
         if self.kind is OptionKind.BOOL:
@@ -160,7 +163,9 @@ class ClubOption:
                 and self.min <= value <= self.max
             )
         if self.kind is OptionKind.CHOICE:
-            return isinstance(value, str) and any(c.value == value for c in self.choice_list())
+            return isinstance(value, str) and any(
+                c.value == value for c in (*self.choice_list(), *self.more_choice_list())
+            )
         return isinstance(value, str) and len(value) <= self.max_length
 
     def clean(self, raw: object) -> OptionValue:
@@ -219,21 +224,23 @@ def _as_int(raw: object) -> int | None:
 # ---- the options of core ------------------------------------------------------------------
 
 TIMEZONE = "core.timezone"
-TIMEZONE_NEARBY_GROUP = "admin.options.timezone.nearby"
-TIMEZONE_ALL_GROUP = "admin.options.timezone.all"
+# The last choice of the short list of zones: opens the part of the world and the city.
+OTHER_CHOICE = "__other__"
 
 
-@lru_cache(maxsize=4)
-def _zone_choices(nearby: tuple[str, ...], others: tuple[str, ...]) -> tuple[OptionChoice, ...]:
-    return (
-        *(OptionChoice(name, group_key=TIMEZONE_NEARBY_GROUP) for name in nearby),
-        *(OptionChoice(name, group_key=TIMEZONE_ALL_GROUP) for name in others),
-    )
+@lru_cache(maxsize=8)
+def _zone_choices(names: tuple[str, ...]) -> tuple[OptionChoice, ...]:
+    return tuple(OptionChoice(name) for name in names)
 
 
 def timezone_choices() -> Sequence[OptionChoice]:
-    """The installation's zone and the nearby ones first, then all the others."""
-    return _zone_choices(*timezones.ordered_zone_names())
+    """The short list: the installation's zone and the nearby ones."""
+    return _zone_choices(timezones.ordered_zone_names()[0])
+
+
+def timezone_more_choices() -> Sequence[OptionChoice]:
+    """All the other zones, behind "Other..."."""
+    return _zone_choices(timezones.ordered_zone_names()[1])
 
 
 UI_STYLE = "core.ui_style"
@@ -264,6 +271,7 @@ CORE_OPTIONS: list[ClubOption] = [
         hint_key="admin.options.core.timezone.hint",
         affects=("all",),
         choices=timezone_choices,
+        more_choices=timezone_more_choices,
         order=10,
     ),
     ClubOption(

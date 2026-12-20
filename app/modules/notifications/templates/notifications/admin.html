@@ -47,7 +47,7 @@
             {% else %}
             <form method="post" action="/admin/notifications/destinations/{{ d.id }}/test" class="inline">{{ csrf() }}<button class="btn-icon" type="submit" title="{{ _('notifications.admin.send_test') }}" aria-label="{{ _('notifications.admin.send_test') }}: {{ d.name }}">{{ icon("send", "size-4") }}</button></form>
             <a class="btn-icon" href="/admin/notifications?edit={{ d.id }}" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}">{{ icon("pencil", "size-4") }}</a>
-            <form method="post" action="/admin/notifications/destinations/{{ d.id }}/delete" class="inline" data-confirm="{{ _('notifications.admin.delete_confirm') }}">{{ csrf() }}<button class="btn-icon text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button></form>
+            <form method="post" action="/admin/notifications/destinations/{{ d.id }}/delete" class="inline" data-confirm="{{ _('notifications.admin.delete_confirm') }}" data-confirm-label="{{ _('notifications.admin.delete_label') }}">{{ csrf() }}<button class="btn-icon text-red-600 dark:text-red-400" type="submit" title="{{ _('common.delete') }}" aria-label="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}</button></form>
             {% endif %}
           </td>
         </tr>

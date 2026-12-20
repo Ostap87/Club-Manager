@@ -5,7 +5,7 @@
   {% include "core/admin/_logo.html" %}
   {% for g in option_groups %}
   <section class="card" data-option-group>
-    <h2 class="text-base font-semibold">{{ g.label }}</h2>
+    <h2 class="card-title">{{ g.label }}</h2>
     <ul class="divide-y divide-ink-100 dark:divide-line">
       {% for opt in g.rows %}
       {% include "core/admin/_option.html" %}
