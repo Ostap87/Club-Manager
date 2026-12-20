@@ -16,7 +16,7 @@ from sqlalchemy import func, insert, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
-from app.core.admin.service import AuditFilter, AuditQueryService
+from app.core.admin.audit import AuditFilter, AuditQueryService
 from app.core.audit.visibility import visible_to
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow

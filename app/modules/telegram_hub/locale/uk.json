@@ -1,5 +1,6 @@
 {
   "module.telegram_hub": "Telegram",
+  "module.telegram_hub.about": "Розмови, канали й групи клубу, публікації та розсилки в Telegram.",
   "nav.telegram": "Telegram",
   "perm.telegram": "Telegram (канали, розмови, розсилки)",
   "telegram_hub.level_perm.read": "Перегляд",
@@ -18,7 +19,7 @@
   "telegram_hub.section.chats": "Канали та групи",
   "telegram_hub.section.posts": "Публікації",
   "telegram_hub.section.broadcasts": "Розсилки",
-  "telegram_hub.no_bot": "Бот Telegram ще не налаштований: головний адміністратор вказує токен у змінних середовища (див. «Налаштування → Сповіщення»). Повідомлення стоять у черзі й підуть, щойно бот запрацює.",
+  "telegram_hub.no_bot": "Бот Telegram ще не налаштований: його токен вказують у змінних середовища сервера (див. «Налаштування → Сповіщення»). Повідомлення стоять у черзі й підуть, щойно бот запрацює.",
   "telegram_hub.dry_run_note": "Режим розробки: повідомлення не надсилаються в Telegram, а лише позначаються як надіслані.",
   "telegram_hub.search": "Ім'я, нік або текст",
   "telegram_hub.find": "Знайти",
@@ -242,6 +243,7 @@
   "telegram_hub.admin.templates_intro": "Тексти шаблонів публікацій. У фігурних дужках — поля, що підставляються.",
   "telegram_hub.admin.limits": "Обмеження",
   "telegram_hub.admin.limits_text": "Вхідні файли до {media} МБ, вкладення публікацій до {upload} МБ. Надсилання: до {rate} повідомлень на секунду, до {group} на хвилину в одну групу.",
+  "telegram_hub.admin.lead": "Бот клубу в Telegram: стан підключення та загальні налаштування.",
 
   "telegram_hub.widget.title": "Нові повідомлення в Telegram",
   "telegram_hub.widget.open": "Усі",

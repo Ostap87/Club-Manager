@@ -1,0 +1,6 @@
+{# The options of «Місто» for one part of the world (GET /admin/options/zones?area=…).
+   Needs: cities, a list of {value, label}. #}
+<option value="">—</option>
+{% for c in cities %}
+<option value="{{ c.value }}">{{ c.label }}</option>
+{% endfor %}

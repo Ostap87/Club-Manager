@@ -27,6 +27,7 @@ def _registry(modules: list[str]) -> ModuleRegistry:
 def test_jobs_are_collected_from_installed_modules_only() -> None:
     ids = {j.id for j in jobs.collect_jobs(_registry(DEFAULT_MODULES))}
     assert {"membership.daily_check", "medical.daily_check"} <= ids
+    assert {"core.trash_retention", "core.held_uploads"} <= ids
     assert {"notifications.daily_scan", "notifications.dispatch"} <= ids
 
     without = [m for m in DEFAULT_MODULES if m not in ("app.modules.medical",)]

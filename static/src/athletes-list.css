@@ -39,15 +39,34 @@
      group. From 1024 px: the primary row always, the other groups in a card when open. */
   .filter-panel { @apply hidden; }
   .filter-sheet-head, .filter-sheet-foot { @apply hidden; }
+  /* The sheet is as large as the screen, never larger (dvh: without the browser's own
+     bars), and covers the bottom bar. Its head (title, close) sticks to the top and its
+     foot (reset, done) to the bottom; only the groups between them scroll. The edges keep
+     clear of a notch and of the home indicator. */
   .filter-panel.is-open {
-    @apply fixed inset-0 z-40 flex flex-col gap-5 overflow-y-auto bg-white p-4 dark:bg-surface-900;
+    @apply fixed top-0 left-0 z-40 flex flex-col gap-5 overflow-y-auto bg-white py-0 dark:bg-surface-900;
+    --sheet-x: 1rem;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    overscroll-behavior: contain;
+    padding-left: calc(var(--sheet-x) + env(safe-area-inset-left));
+    padding-right: calc(var(--sheet-x) + env(safe-area-inset-right));
+  }
+  .filter-panel.is-open .filter-sheet-head, .filter-panel.is-open .filter-sheet-foot {
+    @apply sticky z-10 flex shrink-0 items-center gap-2 bg-inherit;
+    margin-left: calc(-1 * (var(--sheet-x) + env(safe-area-inset-left)));
+    margin-right: calc(-1 * (var(--sheet-x) + env(safe-area-inset-right)));
+    padding-left: calc(var(--sheet-x) + env(safe-area-inset-left));
+    padding-right: calc(var(--sheet-x) + env(safe-area-inset-right));
   }
   .filter-panel.is-open .filter-sheet-head {
-    @apply sticky -top-4 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 bg-inherit px-4 py-3;
+    @apply top-0 justify-between border-b border-surface-200 pb-2 dark:border-white/10;
+    padding-top: calc(0.5rem + env(safe-area-inset-top));
   }
   .filter-panel.is-open .filter-sheet-foot {
-    @apply sticky -bottom-4 z-10 -mx-4 mt-auto -mb-4 flex items-center gap-2 border-t border-surface-200 bg-inherit px-4
-      py-3 dark:border-white/10;
+    @apply bottom-0 mt-auto border-t border-surface-200 pt-3 dark:border-white/10;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
   }
   .filter-primary-row, .filter-more { @apply flex flex-col gap-5; }
   .filter-noscript { @apply flex; }
@@ -57,6 +76,9 @@
     .filter-panel.is-open {
       @apply static z-auto grid grid-cols-2 gap-x-6 gap-y-4 overflow-visible rounded-[var(--radius-card)] border
         border-card-line bg-card p-5 shadow-[var(--shadow-soft)] dark:bg-card;
+      width: auto;
+      height: auto;
+      overscroll-behavior: auto;
     }
     .filter-panel.is-open .filter-sheet-head, .filter-panel.is-open .filter-sheet-foot { @apply hidden; }
     .filter-primary-row, .filter-more { display: contents; }

@@ -47,6 +47,11 @@ LOCALE_DIR = Path(__file__).resolve().parent / "locale"
 _done: set[str] = set()
 
 
+class SetupDone(Exception):
+    """The installation already has its users (and its super-administrator): the first
+    run is over, nobody may claim it again."""
+
+
 def _key(db: Session) -> str:
     return str(db.get_bind().engine.url)
 
@@ -204,7 +209,12 @@ def validate(settings: Settings, form: SetupForm) -> dict[str, str]:
 
 
 def create_club_and_manager(db: Session, form: SetupForm) -> tuple[Club, User]:
-    """Create the club and its manager: an admin of the club and the installation owner."""
+    """Create the club and its manager: an admin of the club and the installation owner,
+    the only super-administrator. Raises ``SetupDone`` once any user exists (a second
+    request racing the first, a stale page): there is exactly one super-administrator,
+    and the database refuses a second one too (``uq_user_single_superadmin``)."""
+    if db.scalar(select(User.id).limit(1)) is not None:
+        raise SetupDone
     name = form.club_name.strip()
     # A club may already exist (created with the CLI ``create-club``): adopt it.
     club = db.scalar(select(Club).order_by(Club.created_at).limit(1))

@@ -32,19 +32,44 @@ class UiSection:
     module: str
     label_key: str
     elements: list[UiElement]
+    # The function is off for the club or for the coaches: nothing to tidy here.
+    off: bool = False
 
 
 def ui_sections(session: Session | None = None, club_id: str | None = None) -> list[UiSection]:
-    """Hideable elements grouped by module; only modules enabled for the club when given."""
+    """Hideable elements grouped by module. With a club: every installed module with such
+    elements, those off for the club or for the coaches marked ``off``."""
     access = ModuleAccess(session, club_id) if session is not None and club_id else None
     out = []
     for spec in registry.all():
-        if access is not None and not access.is_enabled(spec.name):
-            continue
         elements = spec.all_ui_elements()
         if elements:
-            out.append(UiSection(spec.name, spec.label_key, elements))
+            off = access is not None and not access.is_enabled(spec.name, Role.COACH)
+            out.append(UiSection(spec.name, spec.label_key, elements, off))
     return out
+
+
+def element_module(key: str) -> str | None:
+    """The module a hideable element belongs to."""
+    return next(
+        (spec.name for spec in registry.all() for e in spec.all_ui_elements() if e.key == key),
+        None,
+    )
+
+
+def all_hidden_by_default(
+    session: Session, club_id: str, module: str, hidden: frozenset[str] | None = None
+) -> bool:
+    """Every menu entry of the module is hidden for all coaches (the club default): for
+    the coaches it works as switched off. ``hidden``: ``hidden_for(session, club_id,
+    None)`` when the caller already has it."""
+    spec = registry.get(module)
+    keys = spec.section_keys() if spec is not None else ()
+    if not keys:
+        return False
+    if hidden is None:
+        hidden = hidden_for(session, club_id, None)
+    return all(k in hidden for k in keys)
 
 
 def _elements() -> dict[str, UiElement]:

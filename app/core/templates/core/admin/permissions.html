@@ -1,52 +1,95 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% block title %}{{ _("admin.permissions.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-{% with right="admin.permissions" %}{% include "core/admin/_read_only.html" %}{% endwith %}
-
-<div class="mb-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+{% from "core/partials/_hint.html" import hint with context %}
+{% from "core/partials/_icons.html" import icon %}
+{# Two views of the same levels (settings.md 4.4). ``mode``: "both" (no parameter: the
+   table from 1024 px, the list of the first coach below), "all" (``?view=all``: the
+   table from 768 px) or "one" (``?coach=``: only the list). #}
+{% macro legend_list(with_hint) -%}
+<dl class="legend-list">
   {% for lvl in levels %}
-  <div class="card flex items-start gap-3 p-3">
-    <span class="level-dot level-{{ lvl }}" aria-hidden="true"></span>
-    <div>
-      <p class="font-medium">{{ _("level." ~ lvl) }}</p>
-      <p class="text-xs text-muted">{{ _("level." ~ lvl ~ ".hint") }}</p>
-    </div>
+  <div data-legend-level="{{ lvl }}">
+    <dt class="flex items-center gap-2 font-medium"><span class="level-dot level-{{ lvl }}" aria-hidden="true"></span>{{ _("level." ~ lvl) }}{% if with_hint and lvl == "propose" %}{{ hint("admin.permissions.hints.propose", about=_("level.propose")) }}{% endif %}</dt>
+    <dd class="mt-0.5 pl-4.5 text-xs text-ink-600 dark:text-ink-400">{{ _("level." ~ lvl ~ ".hint") }}</dd>
   </div>
   {% endfor %}
-</div>
-<p class="mb-4 text-sm text-muted">{{ _("admin.permissions.never_delete") }}</p>
+</dl>
+{%- endmacro %}
+{% macro view_switch(current, cls) -%}
+<nav class="segmented {{ cls }} mb-4" aria-label="{{ _('admin.permissions.view') }}" data-view-switch>
+  <a href="/admin/permissions?view=all" class="segmented-item{% if current == 'all' %} segmented-active{% endif %}"{% if current == "all" %} aria-current="page"{% endif %}>{{ _("admin.permissions.view.all") }}</a>
+  <a href="/admin/permissions?coach={{ subject.key | urlencode }}" class="segmented-item{% if current == 'one' %} segmented-active{% endif %}"{% if current == "one" %} aria-current="page"{% endif %}>{{ _("admin.permissions.view.one") }}</a>
+</nav>
+{%- endmacro %}
+{% block settings_content %}
+{% with right="admin.permissions" %}{% include "core/admin/_read_only.html" %}{% endwith %}
+{% set writable = admin_can("admin.permissions", "write") %}
 
-<p class="mb-4 text-sm text-muted">{{ _("admin.permissions.roles_hint") }}</p>
+<section class="card mb-4" data-legend aria-labelledby="legend-title">
+  <h2 id="legend-title" class="card-title max-md:sr-only">{{ _("admin.permissions.legend") }}</h2>
+  <div class="mt-3 hidden md:block">{{ legend_list(true) }}</div>
+  <details class="legend-fold md:hidden" data-legend-fold>
+    <summary class="legend-summary">{{ icon("chevron-right", "fold-chevron size-4") }}{{ _("admin.permissions.legend.summary") }}</summary>
+    <div class="mt-3">{{ legend_list(false) }}</div>
+  </details>
+  <p class="mt-3 flex items-start gap-2 text-sm text-ink-600 dark:text-ink-400" data-never-delete>
+    <span class="mt-0.5 shrink-0" aria-hidden="true">{{ icon("lock", "size-4") }}</span>
+    <span>{{ _("admin.permissions.never_delete") }}</span>
+  </p>
+</section>
+
+<p class="mb-4 max-w-3xl text-sm text-ink-600 dark:text-ink-400">{{ _("admin.permissions.roles_hint") }}</p>
 
 {% if not rows %}
-<div class="card empty-state">{{ _("admin.permissions.no_resources") }}</div>
+<div class="card empty-state" data-empty="resources">
+  {{ icon("grid") }}
+  <p>{{ _("admin.permissions.no_resources") }}</p>
+  {% if admin_can("admin.modules") %}<a href="/admin/modules" class="btn btn-secondary">{{ _("admin.permissions.open_functions") }}</a>{% endif %}
+</div>
 {% else %}
-{% if not coaches %}<p class="mb-4 text-sm text-muted">{{ _("admin.permissions.no_coaches") }}</p>{% endif %}
-<div class="card overflow-x-auto">
+{% if not coaches %}
+<div class="card empty-state mb-4" data-empty="coaches">
+  {{ icon("users") }}
+  <p>{{ _("admin.permissions.no_coaches") }}</p>
+  {% if admin_can("admin.users", "write") %}<a href="/admin/users" class="btn btn-primary">{{ icon("user-plus", "size-4") }}{{ _("admin.permissions.create_user") }}</a>{% endif %}
+</div>
+{% endif %}
+
+{% if mode == "both" %}
+{{ view_switch("all", "hidden lg:inline-flex") }}
+{{ view_switch("one", "hidden md:inline-flex lg:hidden") }}
+{% else %}
+{{ view_switch(mode, "hidden md:inline-flex") }}
+{% endif %}
+
+{% if mode != "one" %}
+{% set columns = roles|length + coaches|length %}
+<div class="matrix-wrap {{ 'hidden lg:block' if mode == 'both' else 'hidden md:block' }} mb-4">
+<div class="card matrix-scroll p-0" data-matrix tabindex="0" role="region" aria-label="{{ _('admin.permissions.title') }}">
   <table class="table matrix">
     <thead>
       <tr>
-        <th scope="col" rowspan="2" class="sticky left-0 z-10 bg-inherit">{{ _("admin.permissions.resource") }}</th>
+        <th scope="col" rowspan="2" class="matrix-corner">{{ _("admin.permissions.resource") }}</th>
         <th scope="colgroup" colspan="{{ roles|length }}" class="text-center">{{ _("admin.permissions.role_defaults") }}</th>
         {% if coaches %}<th scope="colgroup" colspan="{{ coaches|length }}" class="text-center">{{ _("admin.permissions.people") }}</th>{% endif %}
       </tr>
       <tr>
         {% for role in roles %}
-        <th scope="col" class="text-center">{{ _("role." ~ role.value) }}</th>
+        {% set name = _("role." ~ role.value) %}
+        <th scope="col" class="matrix-person text-center">
+          <a href="/admin/permissions?coach={{ (role_prefix ~ role.value) | urlencode }}" class="matrix-name" title="{{ name }}">{{ name }}</a>
+        </th>
         {% endfor %}
         {% for c in coaches %}
         {% set rc = rights[c.id] %}
-        <th scope="col" class="text-center" data-person="{{ c.id }}">
-          {{ c.display_name }}
-          <span class="block text-xs font-normal text-muted">{{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</span>
-          {% if (rc.own or not rc.inherit) and admin_can("admin.permissions", "write") %}
+        <th scope="col" class="matrix-person text-center" data-person="{{ c.id }}">
+          <a href="/admin/permissions?coach={{ c.id }}" class="matrix-name" title="{{ c.display_name }}" aria-label="{{ _('admin.permissions.open_coach', name=c.display_name) }}">{{ c.display_name }}</a>
+          <span class="block text-xs font-normal normal-case tracking-normal">{{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</span>
+          {% if (rc.own or not rc.inherit) and writable %}
           <form method="post" action="/admin/permissions/reset" class="inline"
                 data-confirm="{{ _('admin.permissions.reset_confirm') }}" data-confirm-title="{{ _('admin.permissions.reset') }}" data-confirm-label="{{ _('admin.permissions.reset') }}">
             {{ csrf() }}<input type="hidden" name="user_id" value="{{ c.id }}">
-            <button type="submit" class="text-xs font-normal text-accent-600 dark:text-accent-300">{{ _("admin.permissions.reset") }}</button>
+            <button type="submit" class="matrix-reset">{{ _("admin.permissions.reset") }}</button>
           </form>
           {% endif %}
         </th>
@@ -54,33 +97,45 @@
       </tr>
     </thead>
     <tbody>
-      {% set ns = namespace(module=None) %}
-      {% for r in rows %}
-      {% if r.module_label_key != ns.module %}
-      {% set ns.module = r.module_label_key %}
-      <tr class="matrix-group"><th scope="rowgroup" colspan="{{ roles|length + coaches|length + 1 }}">{{ _(r.module_label_key) }}</th></tr>
-      {% endif %}
+      {% for label_key, items in groups %}
+      <tr class="matrix-group"><th scope="rowgroup" colspan="{{ columns + 1 }}"><span>{{ _(label_key) }}</span></th></tr>
+      {% for r in items %}
       <tr>
-        <th scope="row" class="sticky left-0 z-10 font-normal">{{ _(r.resource.label_key) }}</th>
+        <th scope="row">{{ _(r.resource.label_key) }}</th>
         {% for role in roles %}
         {% set cell = role_levels[role][r.resource.key] %}
         <td class="text-center">
-          {% with user_id=None, role=role.value, resource=r.resource.key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=None, role=role.value, coach_name="", at="t", resource=r.resource.key, resource_label_key=r.resource.label_key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>
         {% endfor %}
         {% for c in coaches %}
         <td class="text-center">
-          {% with user_id=c.id, role=None, resource=r.resource.key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=c.id, role=None, coach_name=c.display_name, at="t", resource=r.resource.key, resource_label_key=r.resource.label_key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>
         {% endfor %}
       </tr>
       {% endfor %}
+      {% endfor %}
+      <tr class="matrix-delete" data-delete-row>
+        <th scope="row">{{ _("admin.permissions.delete_row") }}</th>
+        {% for _i in range(columns) %}
+        <td class="text-center">
+          <span class="badge badge-muted">{{ icon("lock", "size-3.5") }}<span class="{{ '' if loop.first else 'sr-only' }}">{{ _("admin.permissions.admins_only") }}</span></span>
+        </td>
+        {% endfor %}
+      </tr>
     </tbody>
   </table>
 </div>
+</div>
+{% endif %}
+
+{% with cls=("lg:hidden" if mode == "both" else "md:hidden" if mode == "all" else "") %}
+{% include "core/admin/_permissions_coach.html" %}
+{% endwith %}
 {% endif %}
 {% endblock %}

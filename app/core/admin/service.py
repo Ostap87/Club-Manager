@@ -1,19 +1,16 @@
-"""Admin use cases: user management, permission matrix, module toggles, audit queries."""
+"""Admin use cases: user management and the administrators' rights. The coaches'
+rights, the module switches and the change log live with their pages
+(``permissions.py``, ``functions.py``, ``audit.py``)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core import clock, timezones
-from app.core.audit.privacy import AuditEntry, Gettext, default_gettext, visible_entry
 from app.core.audit.service import record
-from app.core.audit.visibility import visible_to
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import AuthService, normalize_username
 from app.core.config import Settings
@@ -22,7 +19,6 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import (
     STAFF_CLUB_ROLES,
-    AuditLog,
     ClubRole,
     Invitation,
     PermissionGrant,
@@ -30,10 +26,7 @@ from app.core.models import (
     User,
     UserClub,
 )
-from app.core.modules.registry import ModuleAccess, registry
-from app.core.rbac import presets
 from app.core.rbac.admin_rights import (
-    ADMIN_PREFIX,
     ADMIN_RIGHTS,
     BY_KEY,
     SUPERADMIN_ONLY_MESSAGE,
@@ -51,14 +44,10 @@ from app.core.rbac.appoint import (
     release_appointees,
 )
 from app.core.rbac.defaults import (
-    Rights,
     drop_admin_levels,
     drop_own_levels,
-    guard_person,
-    load_rights,
-    valid_level,
 )
-from app.core.rbac.permissions import Level, Resource, resources
+from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 MANAGEABLE_ROLES = (Role.ADMIN, Role.COACH)
@@ -427,250 +416,6 @@ class UserAdminService:
         row.user.deleted_at = None
         row.user.is_active = True
         self.db.commit()
-
-
-@dataclass
-class MatrixRow:
-    resource: Resource
-    module_label_key: str
-
-
-class PermissionMatrixService:
-    def __init__(self, db: Session, actor: Actor) -> None:
-        if not actor.is_admin:
-            raise PermissionDenied("admin.permissions")
-        assert actor.club_id is not None
-        self.db = db
-        self.actor = actor
-        self.club_id: str = actor.club_id
-
-    def rows(self) -> list[MatrixRow]:
-        access = ModuleAccess(self.db, self.club_id)
-        out: list[MatrixRow] = []
-        for spec in registry.all():
-            if not access.is_enabled(spec.name):
-                continue
-            out.extend(MatrixRow(r, spec.label_key) for r in spec.resources if not r.admin_only)
-        return out
-
-    def coaches(self) -> list[User]:
-        """Everybody of the coach tier: head coaches, coaches and assistants."""
-        return list(
-            self.db.scalars(
-                select(User)
-                .join(UserClub, UserClub.user_id == User.id)
-                .where(
-                    UserClub.club_id == self.club_id,
-                    UserClub.role == Role.COACH.value,
-                    User.deleted_at.is_(None),
-                )
-                .order_by(User.display_name)
-            )
-        )
-
-    def rights(self, users: list[User]) -> dict[str, Rights]:
-        """Each person's levels as the matrix shows them: own, or the role's default."""
-        out: dict[str, Rights] = {}
-        for user in users:
-            found = load_rights(self.db, self.club_id, user.id)
-            if found is not None:
-                out[user.id] = found
-        return out
-
-    def grants(self) -> dict[tuple[str, str], Level]:
-        rows = self.db.scalars(
-            select(PermissionGrant).where(
-                PermissionGrant.club_id == self.club_id,
-                PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
-            )
-        )
-        return {(g.user_id, g.resource): Level(g.level) for g in rows}
-
-    def set_level(self, user_id: str, resource_key: str, level: str) -> Level:
-        _res, lvl = valid_level(resource_key, level)
-        membership = self.db.get(UserClub, (user_id, self.club_id))
-        if membership is None or membership.role != Role.COACH.value:
-            raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
-        guard_person(self.actor, membership)
-        grant = self.db.scalar(
-            select(PermissionGrant).where(
-                PermissionGrant.club_id == self.club_id,
-                PermissionGrant.user_id == user_id,
-                PermissionGrant.resource == resource_key,
-            )
-        )
-        if grant is None:
-            grant = PermissionGrant(
-                club_id=self.club_id, user_id=user_id, resource=resource_key, level=lvl.value
-            )
-            self.db.add(grant)
-        elif grant.level != lvl.value:
-            grant.level = lvl.value
-        grant.updated_by = self.actor.user_id
-        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id, [resource_key])
-        self.db.commit()
-        return lvl
-
-    def apply_preset(self, user_id: str, preset_key: str) -> dict[str, Level]:
-        """Replace all levels of one coach with a ready-made set (see ``rbac.presets``).
-        Each changed grant is audited as usual, plus one entry naming the preset.
-
-        Deprecated by the roles (owner's decision Q2): the levels become the person's
-        own, and the role's defaults stop applying to them (no level means none, as the
-        preset says)."""
-        preset = presets.get(preset_key)
-        if preset is None:
-            raise ValidationFailed({"preset": "validation.invalid_choice"})
-        membership = self.db.get(UserClub, (user_id, self.club_id))
-        if membership is None or membership.role != Role.COACH.value:
-            raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
-        guard_person(self.actor, membership)
-        existing = {
-            g.resource: g
-            for g in self.db.scalars(
-                select(PermissionGrant).where(
-                    PermissionGrant.club_id == self.club_id,
-                    PermissionGrant.user_id == user_id,
-                    PermissionGrant.resource.not_like(ADMIN_PREFIX + "%"),
-                )
-            )
-        }
-        out: dict[str, Level] = {}
-        for row in self.rows():
-            level = presets.level_for(preset, row.resource)
-            out[row.resource.key] = level
-            grant = existing.get(row.resource.key)
-            if grant is None:
-                if level == Level.NONE:
-                    continue  # no grant already means "none"
-                grant = PermissionGrant(
-                    club_id=self.club_id,
-                    user_id=user_id,
-                    resource=row.resource.key,
-                    level=level.value,
-                )
-                self.db.add(grant)
-            elif grant.level != level.value:
-                grant.level = level.value
-            else:
-                continue
-            grant.updated_by = self.actor.user_id
-        # Grants for resources that are not in the matrix right now (a module switched
-        # off for the club): the preset replaces them too, or they would silently come
-        # back when the module is enabled again.
-        for key, grant in existing.items():
-            if key in out:
-                continue
-            res = resources.get(key)
-            known = res is not None and not res.admin_only
-            level = presets.level_for(preset, res) if known and res else Level.NONE
-            if grant.level != level.value:
-                grant.level = level.value
-                grant.updated_by = self.actor.user_id
-        membership.inherit_defaults = False
-        record(self.db, "permission_preset", "user", user_id, summary=preset.key)
-        clamp_appointees(self.db, self.club_id, user_id, self.actor.user_id)
-        self.db.commit()
-        return out
-
-
-class ModuleToggleService:
-    ROLES = ("*", Role.COACH.value, Role.ATHLETE.value)
-
-    def __init__(self, db: Session, actor: Actor) -> None:
-        if not actor.is_admin:
-            raise PermissionDenied("admin.modules")
-        assert actor.club_id is not None
-        self.db = db
-        self.access = ModuleAccess(db, actor.club_id)
-
-    def state(self) -> list[dict[str, Any]]:
-        out = []
-        for spec in registry.all():
-            if not spec.toggleable:
-                continue
-            settings = self.access._load()
-            out.append(
-                {
-                    "name": spec.name,
-                    "label_key": spec.label_key,
-                    "roles": {r: settings.get((spec.name, r), True) for r in self.ROLES},
-                }
-            )
-        return out
-
-    def set(self, module: str, role: str, enabled: bool) -> None:
-        spec = registry.get(module)
-        if spec is None or not spec.toggleable or role not in self.ROLES:
-            raise ValidationFailed({"module": "validation.invalid_choice"})
-        self.access.set(module, role, enabled)
-        self.db.commit()
-
-
-@dataclass
-class AuditFilter:
-    entity_type: str | None = None
-    entity_id: str | None = None
-    action: str | None = None
-    actor_id: str | None = None
-    date_from: date | None = None
-    date_to: date | None = None
-
-
-class AuditQueryService:
-    PAGE_SIZE = 50
-
-    def __init__(self, db: Session, actor: Actor, gettext: Gettext | None = None) -> None:
-        if not actor.is_admin:
-            raise PermissionDenied("admin.audit")
-        self.db = db
-        self.actor = actor
-        self.club_id = actor.club_id
-        self.gettext = gettext or default_gettext()
-
-    def query(self, f: AuditFilter, page: int = 1) -> tuple[list[AuditEntry], int]:
-        """One page of entries, newest first, with the private fields masked (also in
-        old rows that still hold their values; see ``app/core/audit/privacy.py``)."""
-        stmt = select(AuditLog).where(
-            (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None),
-            # Nothing about the super-administrator for anyone else (visibility.py).
-            visible_to(self.db, self.actor),
-        )
-        if f.entity_type:
-            stmt = stmt.where(AuditLog.entity_type == f.entity_type)
-        if f.entity_id:
-            stmt = stmt.where(AuditLog.entity_id == f.entity_id)
-        if f.action:
-            stmt = stmt.where(AuditLog.action == f.action)
-        if f.actor_id:
-            stmt = stmt.where(AuditLog.actor_id == f.actor_id)
-        if f.date_from:
-            stmt = stmt.where(AuditLog.created_at >= self._day_start(f.date_from))
-        if f.date_to:
-            stmt = stmt.where(AuditLog.created_at < self._day_start(f.date_to + timedelta(days=1)))
-        total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-        rows = self.db.scalars(
-            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
-            .limit(self.PAGE_SIZE)
-            .offset((max(page, 1) - 1) * self.PAGE_SIZE)
-        ).all()
-        superadmin = self.actor.is_superadmin
-        return [visible_entry(r, self.gettext, superadmin=superadmin) for r in rows], total
-
-    def _day_start(self, day: date) -> datetime:
-        """The moment the day begins in the club. The dates of the filter are the club's
-        days, as the page prints them; the rows hold moments in UTC."""
-        zone = (
-            clock.club_timezone(self.db, self.club_id)
-            if self.club_id
-            else timezones.installation_zone()
-        )
-        return datetime.combine(day, time.min, tzinfo=zone).astimezone(UTC)
-
-    def entity_types(self) -> list[str]:
-        return list(
-            self.db.scalars(select(AuditLog.entity_type).distinct().order_by(AuditLog.entity_type))
-        )
 
 
 @dataclass

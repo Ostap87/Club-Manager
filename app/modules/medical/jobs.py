@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import club_today
 from app.core.events.bus import bus
+from app.core.modules.registry import ModuleAccess
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.medical.domain import EXPIRING_DAYS, current_by_athlete
 from app.modules.medical.events import MedicalCertExpiring
@@ -28,7 +29,12 @@ def daily_check(session: Session, today: date | None = None) -> int:
     club_ids = session.scalars(
         select(MedicalCertificate.club_id).where(MedicalCertificate.deleted_at.is_(None)).distinct()
     ).all()
-    days = {club_id: today or club_today(session, club_id) for club_id in club_ids}
+    # Clubs that switched the function off are left out: nothing is announced for them.
+    days = {
+        club_id: today or club_today(session, club_id)
+        for club_id in club_ids
+        if ModuleAccess(session, club_id).is_enabled("medical")
+    }
     if not days:
         return 0
     certs = session.scalars(
@@ -36,6 +42,7 @@ def daily_check(session: Session, today: date | None = None) -> int:
         .join(Athlete, Athlete.id == MedicalCertificate.athlete_id)
         .where(
             MedicalCertificate.deleted_at.is_(None),
+            MedicalCertificate.club_id.in_(list(days)),
             # The earliest "today" among the clubs; each club's own is applied below.
             MedicalCertificate.valid_until >= min(days.values()),
             Athlete.deleted_at.is_(None),

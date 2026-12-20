@@ -28,6 +28,7 @@
 {% endblock %}
 {% block heading %}{{ _("athletes.new") if athlete is none else _("athletes.edit_title", name=athlete.short_name) }}{% endblock %}
 {% block content %}
+{% set kept = kept|default({}) %}
 {% set create = athlete is none %}
 {% set g_core = groups.get("athlete.core", "deny") %}
 {% set g_contacts = groups.get("athlete.contacts", "deny") %}
@@ -54,7 +55,7 @@
   {# ---------------- Photo ---------------- #}
   <aside class="space-y-3">
     {% if g_core != "deny" %}
-    <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
+    <div class="card p-4" x-data='photoCrop({{ photo_url|tojson }}, {{ kept.photo.preview|tojson if kept.photo else "null" }}, {{ photo_removed|default(false)|tojson }})' data-bad-type="{{ _('athletes.error.photo_type') }}">
       <p class="label">{{ _("athletes.field.photo") }}</p>
       <div x-ref="viewport" id="f-photo-area" tabindex="0" role="img" aria-label="{{ _('athletes.form.photo_area') }}"
            class="dropzone relative aspect-square cursor-pointer touch-none overflow-hidden p-0 select-none"
@@ -81,7 +82,12 @@
       <input type="hidden" name="crop_x" :value="cropX">
       <input type="hidden" name="crop_y" :value="cropY">
       <input type="hidden" name="crop_size" :value="cropSize">
-      {% if not create %}<input type="hidden" name="photo_remove" :value="removed ? '1' : ''">{% endif %}
+      {% if not create %}<input type="hidden" name="photo_remove" value="{{ '1' if photo_removed|default(false) }}" :value="removed ? '1' : ''">{% endif %}
+      {% if kept.photo %}
+      {# The photo chosen before the form came back with errors: sent again by its token. #}
+      <input type="hidden" name="photo_held" value="{{ kept.photo.token }}" :disabled="!kept">
+      <p class="field-hint mt-3 flex items-center gap-2" x-show="kept && !isNew" data-photo-kept>{{ icon("check", "size-4") }}{{ _("athletes.form.photo_kept") }}</p>
+      {% endif %}
 
       <div x-show="isNew" x-cloak class="mt-3 flex items-center gap-2">
         <button type="button" class="btn-icon" @click="setZoom(zoom / 1.2)" aria-label="{{ _('athletes.form.zoom_out') }}">{{ icon("zoom-out", "size-4") }}</button>
@@ -92,8 +98,11 @@
       <div class="mt-3 flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary btn-sm" @click="browse()">{{ icon("upload", "size-4") }}<span x-show="url">{{ _("athletes.form.photo_change") }}</span><span x-show="!url">{{ _("athletes.form.photo_choose") }}</span></button>
         <button type="button" class="btn btn-ghost btn-sm" x-show="isNew" x-cloak @click="clear()">{{ _("common.cancel") }}</button>
+        {% if kept.photo %}
+        <button type="button" class="btn btn-ghost btn-sm" x-show="kept && !isNew" @click="dropKept()">{{ icon("x", "size-4") }}{{ _("athletes.form.photo_kept_drop") }}</button>
+        {% endif %}
         {% if not create and photo_url %}
-        <button type="button" class="btn btn-ghost btn-sm text-rose-600" x-show="!isNew && url" @click="remove()">{{ icon("trash", "size-4") }}{{ _("athletes.form.photo_remove") }}</button>
+        <button type="button" class="btn btn-ghost btn-sm text-rose-600" x-show="!isNew && url && !kept" @click="remove()">{{ icon("trash", "size-4") }}{{ _("athletes.form.photo_remove") }}</button>
         <button type="button" class="btn btn-ghost btn-sm" x-show="removed" x-cloak @click="clear()">{{ icon("restore", "size-4") }}{{ _("common.cancel") }}</button>
         {% endif %}
       </div>
@@ -138,7 +147,7 @@
         {{ field("joined_date", _("athletes.field.joined_date"), type="date", attrs='max="' ~ today ~ '"') }}
         {% if clubs or v.get("member_club") %}
         <div>
-          <label class="label" for="f-member_club">{{ _("athletes.field.member_club") }}</label>
+          {{ field_label("f-member_club", _("athletes.field.member_club"), required=club_required) }}
           {% set only = clubs[0].id if club_required and clubs|length == 1 else none %}
           <select class="input{% if errors.get('member_club') %} input-invalid{% endif %}" id="f-member_club" name="member_club"{% if club_required %} required{% endif %}{{ invalid_attrs(errors, "member_club") }}>
             <option value="">{{ _("athletes.clubs.choose") if club_required else _("athletes.clubs.none") }}</option>
@@ -228,6 +237,13 @@
         <div>
           <label class="label" for="f-consent_doc">{{ _("athletes.field.consent_doc") }}</label>
           <input class="input py-1 file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300" id="f-consent_doc" name="consent_doc" type="file" accept="image/jpeg,image/png,image/webp,application/pdf">
+          {% if kept.consent_doc %}
+          {# Unticked, the file chosen before the form came back with errors is not saved. #}
+          <label class="mt-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" class="checkbox" name="consent_doc_held" value="{{ kept.consent_doc.token }}" checked>
+            {{ _("athletes.form.file_kept", kind=kept.consent_doc.ext|upper) }}
+          </label>
+          {% endif %}
           {% if athlete and athlete.consent_doc_key %}<p class="field-hint">{{ _("athletes.document_attached") }}</p>{% endif %}
           {{ field_error(errors, "consent_doc") }}
         </div>

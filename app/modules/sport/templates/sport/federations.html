@@ -1,4 +1,4 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro fed_fields(f, prefix) -%}
@@ -60,13 +60,7 @@
   </div>
 </div>
 {%- endmacro %}
-{% block title %}{{ _("sport.federations.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("sport.federations.hint") }}</p>
-
+{% block settings_content %}
 <div class="card divide-y divide-tint p-0">
   {% for f in items %}
   <details class="group{% if not f.is_active %} opacity-60{% endif %}">

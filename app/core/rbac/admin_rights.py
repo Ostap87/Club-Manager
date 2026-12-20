@@ -110,7 +110,7 @@ def has_admin_right(db: Session, actor: Actor, key: str, level: Level = Level.RE
 
 # The admin area, by path: which right a request needs. GET and HEAD read, anything
 # else writes. Paths with ``None`` check the actor themselves (super-administrator only,
-# or no right at all for the redirect of ``/admin``).
+# or no right at all for the settings home page ``/admin`` and its ``/admin/go``).
 _AREAS: tuple[tuple[str, str | None], ...] = (
     ("/admin/users", "admin.users"),
     ("/api/v1/admin/users", "admin.users"),
@@ -162,7 +162,7 @@ class UnknownAdminPath(LookupError):
 
 def route_right(method: str, path: str) -> tuple[str, Level] | None:
     """(right, level) the request needs; None when the route checks the actor itself."""
-    if path in ("/admin", "/admin/"):
+    if path in ("/admin", "/admin/", "/admin/go"):
         return None
     if _is_purge(method, path):
         return "admin.purge", Level.WRITE

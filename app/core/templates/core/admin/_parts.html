@@ -1,0 +1,28 @@
+{# Shared pieces of the settings pages (settings.md: section 3 and 4). #}
+{% from "core/partials/_icons.html" import icon %}
+
+{# "Affects: ...": whom a page or a setting touches. ``audiences`` are keys of
+   ``settings_nav.AUDIENCES``; the phrase comes from ``affects_key``. #}
+{% macro affects(audiences, note_key=none) -%}
+<p class="affects mt-1.5 flex items-start gap-1.5 text-xs text-ink-600 dark:text-ink-400" data-affects="{{ audiences|join(' ') }}">
+  <span class="mt-0.5 shrink-0" aria-hidden="true">{{ icon("users", "size-4") }}</span>
+  <span><span class="font-medium">{{ _("admin.affects.label") }}</span> {{ _(affects_key(audiences)) }}.{% if note_key %} {{ _(note_key) }}{% endif %}</span>
+</p>
+{%- endmacro %}
+
+{# A card with a heading and a list; the rows come from the caller. #}
+{% macro list_card(title, icon_name=none) -%}
+<section class="card p-0">
+  <div class="card-header"><h2 class="card-title">{% if icon_name %}{{ icon(icon_name, "size-5") }}{% endif %}{{ title }}</h2></div>
+  <ul class="divide-y divide-tint">{{ caller() }}</ul>
+</section>
+{%- endmacro %}
+
+{# The empty state of a list: an icon, a sentence and an optional action (``href``, ``label``). #}
+{% macro empty(text, icon_name="inbox", action=none) -%}
+<div class="card empty-state">
+  {{ icon(icon_name) }}
+  <p>{{ text }}</p>
+  {% if action %}<a href="{{ action.href }}" class="btn btn-secondary">{{ action.label }}</a>{% endif %}
+</div>
+{%- endmacro %}

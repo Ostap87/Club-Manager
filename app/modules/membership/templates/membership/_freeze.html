@@ -6,7 +6,7 @@
    club option off nothing can be added or corrected, a running period can still be
    ended, and the card is not shown at all when there is no period. #}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_form.html" import csrf, field_label with context %}
 
 {% macro period_line(p) -%}
 {% if p.freeze.end_date %}{{ _("membership.freeze.period", start=fmt_date(p.freeze.start_date), end=fmt_date(p.freeze.end_date)) }}{% else %}{{ _("membership.freeze.period_open", start=fmt_date(p.freeze.start_date)) }}{% endif %} · {{ ngettext("membership.freeze.days", p.days) }}{% if p.freeze.reason %} · {{ p.freeze.reason }}{% endif %}
@@ -21,7 +21,7 @@
 {% macro freeze_fields(prefix, f, vals, errs, other="") -%}
 <div class="grid grid-cols-2 gap-3">
   <div>
-    <label class="label" for="{{ prefix }}-start">{{ _("membership.freeze.field.start") }}</label>
+    {{ field_label(prefix ~ "-start", _("membership.freeze.field.start"), required=True) }}
     <input class="input tabular-nums" id="{{ prefix }}-start" type="date" name="start_date" required value="{{ vals.get('start_date') if 'start_date' in vals else (f.start_date.isoformat() if f else today.isoformat()) }}"{% if errs.get("start_date") %} aria-invalid="true" aria-describedby="{{ prefix }}-start-err"{% endif %}>
     {% if errs.get("start_date") %}<p class="field-error" id="{{ prefix }}-start-err">{{ _(errs["start_date"], period=other) }}</p>{% endif %}
   </div>

@@ -4,11 +4,13 @@ uploaded and nothing is loaded from Google until the person opens a link."""
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, PortalCard
+from app.modules.lessons.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.lessons.router import api, portal_card, web
 from app.modules.lessons.seed import seed
 from app.modules.lessons.service import LESSON
@@ -48,6 +50,7 @@ module = ModuleSpec(
     depends_on=["athletes", "portal"],
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [
             PortalCard(
@@ -60,4 +63,5 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach", "athlete"),
 )

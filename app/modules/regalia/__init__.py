@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
@@ -14,6 +15,7 @@ from app.modules.athletes.extensions import (
     ProfileSection,
     TimelineProvider,
 )
+from app.modules.regalia.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.regalia.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.regalia.grading_routes import api as grading_api
 from app.modules.regalia.grading_routes import web as grading_web
@@ -74,6 +76,7 @@ module = ModuleSpec(
     depends_on=["athletes", "sport"],
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         "athlete.sheet_section": [SHEET],
@@ -130,4 +133,6 @@ module = ModuleSpec(
         "athlete.progress": [PROGRESS_BLOCK],
         "athlete.timeline": [TimelineProvider(REGALIA, timeline)],
     },
+    audiences=("coach", "athlete"),
+    requires=("sport",),
 )

@@ -1,0 +1,37 @@
+{% from "core/partials/_icons.html" import icon %}
+{# The navigation of the settings (settings.md 2.5): from 768 px two rows of links,
+   sections then the pages of the current section, each on one line and scrolling sideways
+   when it does not fit; under 768 px one select of every page, grouped by section. The
+   skip link comes first. ``s_group`` and ``s_tab`` are the current section and page
+   (``settings_current`` in core/admin/layout.html). #}
+{% set groups = admin_tab_groups or [] %}
+<div class="settings-nav" data-settings-nav>
+  <a href="#settings-content" class="skip-link" data-settings-skip>{{ _("admin.nav.skip") }}</a>
+  <nav class="tabs settings-row max-md:hidden" aria-label="{{ _('admin.nav.sections') }}" data-admin-groups data-settings-row>
+    {% for g in groups %}
+    {% set on = s_group is not none and g.key == s_group.key %}
+    <a href="{{ g.href }}" class="tab{% if on %} tab-active{% endif %}" data-admin-group="{{ g.key }}"{% if on %} aria-current="true"{% endif %}>{{ icon(g.icon, "size-4") }}{{ _(g.label_key) }}</a>
+    {% endfor %}
+  </nav>
+  {% if s_group is not none %}
+  <nav class="subtabs settings-row max-md:hidden" aria-label="{{ _('admin.nav.pages', section=_(s_group.label_key)) }}" data-admin-tabs data-guide="admin-tabs" data-settings-row>
+    {% for t in s_group.tabs %}
+    {% set on = s_tab is not none and s_tab.key == t.key %}
+    <a href="{{ t.href }}" class="subtab{% if on %} subtab-active{% endif %}"{% if on %} aria-current="page"{% endif %} data-admin-tab="{{ t.key }}">{{ icon(t.icon, "size-4") }}{{ _(t.title_key or t.label_key) }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <form method="get" action="/admin/go" class="settings-select md:hidden">
+    <label class="sr-only" for="settings-page">{{ _("admin.nav.select") }}</label>
+    <select id="settings-page" name="to" autocomplete="off" class="input w-full font-semibold" data-settings-select data-guide="admin-tabs">
+      {% for g in groups %}
+      <optgroup label="{{ _(g.label_key) }}">
+        {% for t in g.tabs %}
+        <option value="{{ t.key }}" data-href="{{ t.href }}"{% if s_tab is not none and s_tab.key == t.key %} selected{% endif %}>{{ _(t.title_key or t.label_key) }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit" class="btn btn-secondary mt-2 min-h-11">{{ _("admin.nav.go") }}</button></noscript>
+  </form>
+</div>

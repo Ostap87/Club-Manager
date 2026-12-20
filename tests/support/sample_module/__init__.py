@@ -42,6 +42,7 @@ OPTIONS = [
         default=False,
         label_key="sample.options.flag.label",
         hint_key="sample.options.flag.hint",
+        affects=("all",),
         group=GROUP,
         order=10,
     ),
@@ -51,6 +52,7 @@ OPTIONS = [
         default=5,
         label_key="sample.options.limit.label",
         hint_key="sample.options.limit.hint",
+        affects=("all",),
         group=GROUP,
         order=20,
         min=1,
@@ -62,6 +64,7 @@ OPTIONS = [
         default="list",
         label_key="sample.options.mode.label",
         hint_key="sample.options.mode.hint",
+        affects=("all",),
         group=GROUP,
         order=30,
         choices=(
@@ -75,6 +78,7 @@ OPTIONS = [
         default="",
         label_key="sample.options.note.label",
         hint_key="sample.options.note.hint",
+        affects=("all",),
         group=GROUP,
         order=40,
         max_length=20,
@@ -93,4 +97,5 @@ module = ModuleSpec(
     nav=[NavItem("nav.sample", "/sample", "home", permission="sample.item.read", order=50)],
     api_router=api,
     extensions={CLUB_OPTION_EXTENSION_POINT: OPTIONS},
+    audiences=("coach",),
 )

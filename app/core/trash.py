@@ -417,7 +417,7 @@ class TrashService:
             found.extend((kind, row) for row in rows)
         found.sort(key=lambda pair: pair[1].deleted_at, reverse=True)
         found = found[:limit]
-        names = self._names({row.deleted_by for _kind, row in found if row.deleted_by})
+        names = self._names({row.deleted_by for _kind, row in found if row.deleted_by}, t)
         return [
             self._item(kind, row, names.get(row.deleted_by) if row.deleted_by else None, t)
             for kind, row in found
@@ -846,11 +846,19 @@ class TrashService:
                 return str(kind.label_key)
         return "trash.parent.other"
 
-    def _names(self, ids: set[str]) -> dict[str, str]:
+    def _names(self, ids: set[str], t: Any = None) -> dict[str, str]:
+        """Who deleted the records. The super-administrator is never named to anyone
+        else: another reader sees the neutral word, as in the change log."""
         if not ids:
             return {}
-        rows = self.session.execute(select(User.id, User.display_name).where(User.id.in_(ids)))
-        return {user_id: name for user_id, name in rows}
+        rows = self.session.execute(
+            select(User.id, User.display_name, User.is_superadmin).where(User.id.in_(ids))
+        )
+        if self.ctx.actor.is_superadmin:
+            return {user_id: name for user_id, name, _head in rows}
+        gettext = (t or get_translator(get_settings().default_locale)).gettext
+        neutral = gettext("trash.deleted_by.admin")
+        return {user_id: neutral if head else name for user_id, name, head in rows}
 
 
 # ---- the daily job ------------------------------------------------------------------------

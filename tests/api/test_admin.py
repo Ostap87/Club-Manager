@@ -258,20 +258,13 @@ def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestC
     """Every admin tab opens, shows its own section and marks itself as the current tab."""
     import re
 
-    from app.core.modules.registry import registry
-    from app.core.web.templating import (
-        ADMIN_GROUPS,
-        CORE_ADMIN_TABS,
-        SUPERADMIN_TABS,
-        group_admin_tabs,
-    )
+    from app.core.settings_nav import ADMIN_GROUPS, all_tabs, check, group
 
-    tabs = [*CORE_ADMIN_TABS, *SUPERADMIN_TABS]
-    for spec in registry.all():
-        tabs.extend(spec.admin_tabs)
+    tabs = all_tabs()
+    check(tabs)
     known = {key for key, _label, _icon in ADMIN_GROUPS}
     assert all(t.group in known for t in tabs), [t.key for t in tabs if t.group not in known]
-    groups = group_admin_tabs(tabs)
+    groups = group(tabs)
     assert [g.key for g in groups] == [key for key, _l, _i in ADMIN_GROUPS]
     assert max(len(g.tabs) for g in groups) <= 9  # a section fits in one or two rows
     for g in groups:
@@ -317,14 +310,27 @@ def test_club_settings_are_an_item_of_the_user_menu(
     # 2FA is reached from "password and security", not from its own menu item.
     assert 'href="/account/2fa" class="nav-link' not in home
     assert 'href="/account/settings" role="menuitem"' in home
-    # No pending change requests: no menu entry; on the page itself it is there and active.
-    assert 'href="/admin/changes" class="nav-link' not in home
+    # The change requests keep their menu entry even when none wait (they are not a page
+    # of the settings any more); the counter shows only while some wait.
+    entry = home.split('href="/admin/changes" class="nav-link', 1)
+    assert len(entry) == 2 and "nav-count" not in entry[1].split("</a>", 1)[0]
     changes = admin_client.get("/admin/changes").text
     assert 'href="/admin/changes" class="nav-link nav-link-active"' in changes
     assert 'data-user-menu-item="club-settings" aria-current' not in changes
     users = admin_client.get("/admin/users").text
     assert 'data-user-menu-item="club-settings" aria-current="page"' in users
     assert 'href="/admin"' not in coach_client.get("/").text
+
+
+def test_waiting_change_requests_are_counted_on_their_menu_entry(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    from tests.api.test_notifications_send_checks import _change_request
+
+    _change_request(db, seed, decide_permission=None)
+    home = admin_client.get("/").text
+    entry = home.split('href="/admin/changes" class="nav-link', 1)[1].split("</a>", 1)[0]
+    assert '<span class="nav-count">1</span>' in entry
 
 
 def test_role_switch_of_a_module_that_is_off_for_the_club_is_disabled(
@@ -336,7 +342,8 @@ def test_role_switch_of_a_module_that_is_off_for_the_club_is_disabled(
     body = {"module": "medical", "role": "*", "enabled": False}
     assert admin_client.put("/api/v1/admin/modules", json=body).status_code == 204
     html = admin_client.get("/admin/modules").text
-    assert "checkeddisabled" not in html and " checked disabled" in html
+    switch = html.split('data-function-switch="medical:coach"', 1)[1].split(">", 1)[0]
+    assert " disabled" in switch
     assert glued_attributes(html) == []
 
 

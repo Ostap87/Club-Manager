@@ -3,6 +3,7 @@ and debts."""
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import (
     AdminTab,
@@ -23,6 +24,7 @@ from app.modules.athletes.extensions import (
     ProfileSection,
 )
 from app.modules.membership import widgets
+from app.modules.membership.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
 from app.modules.membership.handlers import (
     MembershipChangeHandler,
@@ -79,7 +81,14 @@ module = ModuleSpec(
     ],
     admin_tabs=[
         AdminTab(
-            "membership_plans", "membership.plans.title", "/admin/membership-plans", "wallet", 55
+            "membership_plans",
+            "membership.plans.title",
+            "/admin/membership-plans",
+            "wallet",
+            52,
+            lead_key="membership.plans.hint",
+            affects=("all",),
+            affects_note_key="membership.plans.affects_note",
         )
     ],
     ui_elements=[
@@ -95,6 +104,7 @@ module = ModuleSpec(
     models="app.modules.membership.models",
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         JOB_EXTENSION_POINT: [
@@ -125,4 +135,5 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach", "athlete"),
 )
