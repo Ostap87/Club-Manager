@@ -28,6 +28,8 @@ web = APIRouter(prefix="/options", include_in_schema=False)
 api = APIRouter(prefix="/options", tags=["admin"])
 
 PAGE = "/admin/options"
+# The longest zone name of the tz database is 32 characters.
+CITY_MAX = 64
 
 
 def _service(db: DbSession, actor: AdminActor) -> ClubOptions:
@@ -108,8 +110,9 @@ def describe(
         "error": t.gettext(error.key, **error.params) if error is not None else "",
         "shown": shown,
         "focus": focus,
-        # The first «типово» badge of the page gets the hint «i» (set by _render_page).
-        "first_default": False,
+        # The first option of the page carries the hint «i» about «типово» and «Скинути»,
+        # by whichever of the two it shows (set by _hint_row, also for a redrawn row).
+        "default_hint": False,
         # The interface style is chosen on radio cards with a picture of each style.
         "style_entries": styles.chooser(t.gettext) if option.key == styles.OPTION else [],
     }
@@ -121,6 +124,14 @@ def _grouped(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         out.setdefault(row["group"], []).append(row)
     return [{"label": label, "rows": members} for label, members in out.items()]
+
+
+def _hint_row(svc: ClubOptions, row: dict[str, Any]) -> dict[str, Any]:
+    """Mark ``row`` when it is the first option of the page. A fixed row, so that a
+    row redrawn alone after a save or a reset shows the hint just as the page did."""
+    states = svc.states()
+    row["default_hint"] = bool(states) and states[0].option.key == row["key"]
+    return row
 
 
 def _dom_id(key: str) -> str:
@@ -144,9 +155,8 @@ def _render_page(
         for s in svc.states()
     ]
     groups = _grouped(rows)
-    first = next((r for g in groups for r in g["rows"] if r["is_default"]), None)
-    if first is not None:
-        first["first_default"] = True
+    if rows:
+        rows[0]["default_hint"] = True
     return page.render(
         "core/admin/options.html",
         status_code=422 if error is not None else 200,
@@ -175,7 +185,7 @@ def _answer(
             htmx=page.is_htmx,
         )
     if page.is_htmx:
-        row = describe(svc.state(key), page.t, error=error, raw=raw, focus=True)
+        row = _hint_row(svc, describe(svc.state(key), page.t, error=error, raw=raw, focus=True))
         status_code = 422 if error is not None else 200
         response = page.render("core/admin/_option.html", status_code=status_code, opt=row)
         return response if error is not None else page.toast(response, "common.saved")
@@ -209,15 +219,17 @@ def options_set(
     # An unticked box sends nothing: an empty value is "off" for a switch.
     value: Annotated[str, Form(max_length=4000)] = "",
     # The time zone: the city chosen behind «Інший…» (``value`` is then OTHER_CHOICE).
-    value_city: Annotated[str, Form(max_length=64)] = "",
+    # Longer than a zone name can be: refused in the row («Оберіть місто»), not as a 400.
+    value_city: Annotated[str, Form(max_length=4000)] = "",
 ) -> Response:
     svc = _service(db, actor)
     try:
         if key == TIMEZONE and value == OTHER_CHOICE:
-            if not value_city.strip():
+            city = value_city.strip()
+            if not city or len(city) > CITY_MAX:
                 svc.state(key)  # an unknown or switched-off option is still a 404
                 raise OptionInvalid("admin.options.error.city")
-            svc.set(key, value_city, actor)
+            svc.set(key, city, actor)
         else:
             svc.set(key, value, actor)
     except UnknownOption as e:

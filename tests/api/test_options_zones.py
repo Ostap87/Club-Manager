@@ -192,3 +192,40 @@ def test_offsets() -> None:
     assert timezones.offset("America/St_Johns", winter) == "-3:30"
     assert timezones.offset("UTC", winter) == "+0"
     assert timezones.place("America/Argentina/Buenos_Aires") == "Buenos Aires"
+
+
+HINT = 'data-hint="admin.options.hints.default"'
+
+
+def test_the_default_hint_stays_on_its_row(admin_client: TestClient) -> None:
+    """The hint «i» belongs to the first option of the page, by «типово» or by «Скинути»:
+    a row redrawn alone shows it just as the whole page does, and only there."""
+    html = admin_client.get(PAGE).text
+    first = re.findall(r'data-option="([^"]+)"', html)[0]
+    assert html.count(HINT) == 1 and HINT in _row(html, first)
+    hx = {"HX-Request": "true"}
+    saved = admin_client.post(PAGE, data={"key": ZONE, "value": "Europe/Lisbon"}, headers=hx)
+    assert saved.status_code == 200 and HINT not in saved.text
+    reset = admin_client.post(f"{PAGE}/reset", data={"key": ZONE}, headers=hx)
+    assert reset.status_code == 200 and HINT not in reset.text
+    refused = admin_client.post(PAGE, data={"key": first, "value": "no-such"}, headers=hx)
+    assert refused.status_code == 422 and HINT in refused.text
+
+    listed = {o["key"]: o for o in admin_client.get("/api/v1/admin/options").json()}
+    other = next(
+        c["value"] for c in listed[first]["choices"] if c["value"] != listed[first]["value"]
+    )
+    put = admin_client.put("/api/v1/admin/options", json={"key": first, "value": other})
+    assert put.status_code == 200, put.text
+    html = admin_client.get(PAGE).text
+    row = _row(html, first)
+    assert html.count(HINT) == 1 and "data-option-reset" in row and HINT in row
+
+
+def test_an_overlong_city_is_refused_in_the_row(admin_client: TestClient) -> None:
+    hx = {"HX-Request": "true"}
+    data = {"key": ZONE, "value": "__other__", "value_city": "A" * 500}
+    r = admin_client.post(PAGE, data=data, headers=hx)
+    assert r.status_code == 422 and "Оберіть місто." in r.text
+    r = admin_client.post(PAGE, data=data, follow_redirects=False)
+    assert r.status_code == 422 and "Оберіть місто." in r.text
