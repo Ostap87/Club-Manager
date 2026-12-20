@@ -1,5 +1,11 @@
 {
   "module.athletes": "Спортсмени",
+  "entity.age_group": "Вікова група",
+  "athletes.field.consent_doc_key": "Скан згоди на обробку даних",
+  "athletes.field.verified_at": "Підтверджено",
+  "athletes.field.verified_by": "Хто підтвердив",
+  "athletes.field.all_athletes": "Усі спортсмени клубу",
+  "athletes.field.parent_id": "Батьківська дисципліна",
   "module.athletes.about": "Картки спортсменів: дані, контакти, документи, вага, нотатки.",
   "nav.athletes": "Спортсмени",
   "nav.athletes.list": "Усі спортсмени",

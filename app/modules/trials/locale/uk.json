@@ -1,5 +1,10 @@
 {
   "module.trials": "Пробні заняття",
+  "entity.trial": "Пробне заняття",
+  "entity.trial_link": "Публічна форма запису",
+  "trials.field.request_data": "Дані заявки",
+  "trials.field.ip_hash": "Відбиток адреси відправника",
+  "trials.field.token": "Посилання",
   "module.trials.about": "Записи на пробні заняття та їх результат.",
   "nav.trials": "Пробні заняття",
   "perm.trial": "Пробні заняття: заявки, новачки, статистика",

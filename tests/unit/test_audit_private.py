@@ -423,18 +423,16 @@ def test_migration_pages_through_batches_without_skipping_or_repeating_a_row(
 
 
 def test_the_change_log_names_the_fields_of_a_redact_entry_in_words() -> None:
-    from types import SimpleNamespace
-
-    from app.core.admin.audit_view import AuditView
+    from app.core.audit.labels import field_key
 
     catalog = {
         "audit.private.field.rows": "Rows cleared",
         "audit.private.field.fields": "Fields without values",
         "athletes.field.notes": "Notes",
     }
-    view = AuditView(SimpleNamespace(catalog=catalog), str, str)  # type: ignore[arg-type]
-    assert view.label("audit_log", "rows") == "Rows cleared"
-    assert view.label("audit_log", "fields") == "Fields without values"
-    # Another entry with a column of the same name keeps the column name.
-    assert view.label("training_plan", "rows") == "rows"
-    assert view.label("athlete", "notes") == "Notes"
+    has = catalog.__contains__
+    assert field_key("audit_log", "rows", has) == "audit.private.field.rows"
+    assert field_key("audit_log", "fields", has) == "audit.private.field.fields"
+    # Another entry with a column of the same name does not borrow the label.
+    assert field_key("training_plan", "rows", has) is None
+    assert field_key("athlete", "notes", has) == "athletes.field.notes"

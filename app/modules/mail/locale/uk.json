@@ -1,5 +1,13 @@
 {
   "module.mail": "Пошта",
+  "entity.mailbox": "Поштова скринька",
+  "entity.mailbox_share": "Доступ до скриньки",
+  "entity.mail_message": "Лист",
+  "mail.field.imap_port": "Порт IMAP",
+  "mail.field.imap_security": "Захист IMAP",
+  "mail.field.smtp_port": "Порт SMTP",
+  "mail.field.smtp_security": "Захист SMTP",
+  "mail.field.sync_enabled": "Синхронізація",
   "module.mail.about": "Поштові скриньки клубу: читання й надсилання листів.",
   "nav.mail": "Пошта",
   "perm.mail": "Пошта (особисті скриньки)",

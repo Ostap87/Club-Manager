@@ -1,5 +1,8 @@
 {
   "module.notifications": "Сповіщення та нагадування",
+  "notifications.field.password_length": "Пароль (кількість символів)",
+  "notifications.field.telegram_linked_at": "Telegram підключено",
+  "notifications.field.user_ids": "Користувачі",
   "module.notifications.about": "Сповіщення у дзвіночку, нагадування за правилами, надсилання в Telegram і поштою.",
   "perm.notification": "Правила нагадувань",
   "nav.notifications": "Сповіщення",

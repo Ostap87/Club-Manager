@@ -1,6 +1,41 @@
 """What the change log shows for this module's tables (extension point
-``audit.entity``, settings specification 4.5). Filled in by the change-log task."""
+``audit.entity``, settings specification 4.5): the labels of the forms, the words of
+the stored values and which record an entry is about."""
 
-from app.core.audit.labels import AuditEntity
+from app.core.audit.labels import AuditEntity, choice, named, owned, path
 
-ENTITIES: list[AuditEntity] = []
+_TOURNAMENT = {
+    column: f"competitions.tfield.{column}"
+    for column in (
+        "name",
+        "starts_on",
+        "ends_on",
+        "location",
+        "organizer",
+        "federation_id",
+        "level",
+        "registration_deadline",
+    )
+}
+
+ENTITIES: list[AuditEntity] = [
+    AuditEntity(
+        "tournament",
+        "entity.tournament",
+        fields=_TOURNAMENT,
+        values={"level": choice("competitions.level.")},
+        title=named("tournament", "name"),
+        url=path("/tournaments/{id}"),
+    ),
+    AuditEntity(
+        "tournament_registration",
+        "entity.tournament_registration",
+        values={"status": choice("competitions.status.")},
+        title=owned("tournament_registration", "athlete_id", "athlete"),
+    ),
+    AuditEntity(
+        "competition_result",
+        "entity.competition_result",
+        title=owned("competition_result", "athlete_id", "athlete", "event_name"),
+    ),
+]

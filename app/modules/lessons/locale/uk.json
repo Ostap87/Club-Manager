@@ -1,5 +1,8 @@
 {
   "module.lessons": "Відеоуроки",
+  "entity.lesson": "Відеоурок",
+  "entity.lesson_section": "Розділ відеоуроків",
+  "lessons.field.ref": "Відео",
   "module.lessons.about": "Бібліотека відеоуроків для тренерів і кабінетів.",
   "perm.lesson": "Відеоуроки: бібліотека посилань на відео",
   "nav.lessons": "Відеоуроки",

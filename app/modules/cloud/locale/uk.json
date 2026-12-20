@@ -1,5 +1,6 @@
 {
   "module.cloud": "Хмарні копії",
+  "entity.cloud": "Хмарна копія",
   "module.cloud.about": "Додаткова копія файлів і резервних копій на Google Диску.",
   "perm.cloud": "Хмарні копії файлів",
   "cloud.level.read": "Бачити статус",

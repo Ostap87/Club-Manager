@@ -1,5 +1,10 @@
 {
   "module.regalia": "Пояси та розряди",
+  "entity.grading_rule": "Правило атестації",
+  "regalia.field.stripe_months": "Смужка: місяців",
+  "regalia.field.stripe_trainings": "Смужка: тренувань",
+  "regalia.field.belt_months": "Пояс: місяців",
+  "regalia.field.belt_trainings": "Пояс: тренувань",
   "module.regalia.about": "Пояси, розряди та звання спортсменів, готовність до атестації.",
   "perm.athlete.regalia": "Пояси та розряди спортсменів",
   "regalia.section": "Пояси та розряди",

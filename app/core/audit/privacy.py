@@ -119,14 +119,28 @@ def visible_changes(
     alone (``superadmin``; see ``app/core/audit/visibility.py``)."""
     if changes is None or not isinstance(changes, Mapping):
         return None
+    return _visible(entity_type, changes, gettext, action, superadmin=superadmin)[0]
+
+
+def _visible(
+    entity_type: str | None,
+    changes: Mapping[str, Any],
+    gettext: Gettext,
+    action: str | None,
+    *,
+    superadmin: bool,
+) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """``visible_changes`` and the private fields without a file among them."""
     changes = without_flag(entity_type, changes, superadmin)
     red = redact(changes, private_fields(entity_type)) or {}
     out = {k: v for k, v in red.items() if k not in (PRIVATE, FILES)}
     files = red.get(FILES) or {}
     hidden = gettext(HIDDEN)
+    private: list[str] = []
     for field in red.get(PRIVATE) or []:
         if field in files:
             continue
+        private.append(field)
         if action == "create":
             out[field] = [None, hidden]
         elif action == "purge":
@@ -135,11 +149,19 @@ def visible_changes(
             out[field] = [hidden, hidden]
     for field, status in files.items():
         out[field] = [None, gettext(FILE_TEXTS.get(status, HIDDEN))]
+    # A file field that is not private still never shows its storage key.
+    for field in [k for k in out if k.endswith("_key") and k not in files]:
+        before, after = _pair(out[field])
+        status = file_status(before, after)
+        if status is None:
+            del out[field]
+        else:
+            out[field] = [None, gettext(FILE_TEXTS[status])]
     if action == REDACT and isinstance(out.get("fields"), list):
         # The fields a one-time redaction emptied, as one text: a list of exactly two
         # would read as a [before, after] pair.
         out["fields"] = ", ".join(str(f) for f in out["fields"])
-    return out
+    return out, tuple(private)
 
 
 @dataclass(frozen=True)
@@ -159,11 +181,19 @@ class AuditEntry:
     changes: dict[str, Any] | None
     summary: str | None
     ip: str | None
+    # The private fields in ``changes`` (their values masked), for the line «Без значень».
+    private: tuple[str, ...] = ()
 
 
 def visible_entry(row: Any, gettext: Gettext, *, superadmin: bool = False) -> AuditEntry:
     """``row`` as a reader shows it; ``superadmin``: the viewer is the super-administrator
     (anybody else never sees the field ``is_superadmin``)."""
+    changes: dict[str, Any] | None = None
+    private: tuple[str, ...] = ()
+    if isinstance(row.changes, Mapping):
+        changes, private = _visible(
+            row.entity_type, row.changes, gettext, row.action, superadmin=superadmin
+        )
     return AuditEntry(
         id=row.id,
         club_id=row.club_id,
@@ -173,9 +203,8 @@ def visible_entry(row: Any, gettext: Gettext, *, superadmin: bool = False) -> Au
         action=row.action,
         entity_type=row.entity_type,
         entity_id=row.entity_id,
-        changes=visible_changes(
-            row.entity_type, row.changes, gettext, row.action, superadmin=superadmin
-        ),
+        changes=changes,
         summary=row.summary,
         ip=row.ip,
+        private=private,
     )
