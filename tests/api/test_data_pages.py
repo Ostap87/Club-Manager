@@ -10,7 +10,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.models import Role
+from app.core.models import Role, User
+from tests.api.test_admin_rights import RIGHTS, _signed_in, _staff
 from tests.api.test_trash import _athlete
 from tests.conftest import Seed, add_user, page_csrf, web_login
 
@@ -33,7 +34,7 @@ def test_backups_follow_the_skeleton(
     empty = _between(html, "data-backup-empty", "</form>")
     assert "Резервних копій ще немає." in empty and "Створити копію зараз" in empty
     assert "<svg" in empty
-    assert 'class="card p-0" data-backup-list' in html and "Збережені копії" in html
+    assert 'class="card overflow-hidden p-0" data-backup-list' in html and "Збережені копії" in html
     assert 'class="card mb-4" aria-labelledby="backup-status"' in html
     # The note with the server command is the last hint of the page.
     tail = html[html.index("data-backup-list") :]
@@ -82,7 +83,7 @@ def test_trash_rows_stack_on_a_phone_and_restore_still_works(admin_client: TestC
 
 def test_exchange_history_is_a_list_card(admin_client: TestClient) -> None:
     html = admin_client.get("/admin/exchange").text
-    assert '<section class="card p-0" aria-labelledby="x-hist">' in html
+    assert '<section class="card overflow-hidden p-0" aria-labelledby="x-hist">' in html
     empty = _between(html, "data-history-empty", "</div>")
     assert "Імпортів ще не було." in empty and "<svg" in empty
 
@@ -99,7 +100,7 @@ def test_storage_areas_empty_state_and_no_variable_names(admin_client: TestClien
     html = admin_client.get("/admin/storage").text
     assert "data-storage-areas-empty" in html and "Файлів ще немає." in html
     assert "SCM_" not in html
-    assert '<section class="card p-0" aria-labelledby="st-areas">' in html
+    assert '<section class="card overflow-hidden p-0" aria-labelledby="st-areas">' in html
 
 
 def test_module_reference_confirms_name_their_buttons() -> None:
@@ -109,6 +110,8 @@ def test_module_reference_confirms_name_their_buttons() -> None:
         "app/modules/athletes/templates/athletes/member_clubs.html",
         "app/modules/membership/templates/membership/plans.html",
         "app/modules/sport/templates/sport/weight_categories.html",
+        "app/modules/cloud/templates/cloud/admin.html",
+        "app/modules/notifications/templates/notifications/admin.html",
     ]
     missing = []
     for rel in templates:
@@ -117,3 +120,66 @@ def test_module_reference_confirms_name_their_buttons() -> None:
         assert tags, rel
         missing += [f"{rel}: {t[:80]}" for t in tags if "data-confirm-label=" not in t]
     assert not missing, missing
+
+
+def test_cloud_cards_hold_their_tables(admin_client: TestClient) -> None:
+    """A wide table scrolls inside its card, not the page (390 px: tests/e2e)."""
+    html = admin_client.get("/admin/cloud").text
+    assert 'class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas"' in html
+
+
+def test_an_admin_never_sees_who_the_owner_is_in_the_trash(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    head = db.query(User).filter(User.is_superadmin.is_(True)).one()
+    head.display_name = "Ostap Owneryk"
+    db.commit()
+    _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    gone = _athlete(admin_client, "Masked")
+    assert admin_client.delete(f"/api/v1/athletes/{gone}").status_code == 204
+
+    assert "Ostap Owneryk" in admin_client.get("/admin/trash").text
+    assert admin_client.get("/api/v1/admin/trash").json()["items"][0]["deleted_by"] == (
+        "Ostap Owneryk"
+    )
+    html = deputy.get("/admin/trash").text
+    assert "Ostap Owneryk" not in html
+    row = _between(html, '<tr class="max-md:flex', "</tr>")
+    assert "адміністратор" in row
+    api = deputy.get("/api/v1/admin/trash").json()
+    assert "Ostap Owneryk" not in str(api)
+    assert api["items"][0]["deleted_by"] == "адміністратор"
+
+    # Another administrator who deleted a record is still named.
+    admin_client.put(
+        RIGHTS, json={"user_id": _id(db, "deputy"), "right": "admin.trash", "level": "write"}
+    )
+    other = _athlete(admin_client, "ByDeputy")
+    assert deputy.delete(f"/api/v1/athletes/{other}").status_code == 204
+    assert "Deputy" in deputy.get("/admin/trash").text
+
+
+def _id(db: Session, username: str) -> str:
+    return db.query(User).filter(User.username == username).one().id
+
+
+def test_purge_buttons_need_the_purge_right(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    deputy = _signed_in(app, "deputy")
+    gone = _athlete(admin_client, "Kept")
+    assert admin_client.delete(f"/api/v1/athletes/{gone}").status_code == 204
+    assert "data-trash-purge" in admin_client.get("/admin/trash").text
+
+    html = deputy.get("/admin/trash").text
+    assert "Kept" in html
+    assert "data-trash-purge" not in html  # neither one record nor «Очистити все»
+    token = page_csrf(deputy, "/admin/trash")
+    r = deputy.post(f"/admin/trash/athlete/{gone}/purge", data={"csrf_token": token})
+    assert r.status_code == 403
+
+    admin_client.put(RIGHTS, json={"user_id": deputy_id, "right": "admin.purge", "level": "write"})
+    html = deputy.get("/admin/trash").text
+    assert "data-trash-purge " in html and "data-trash-purge-all" in html

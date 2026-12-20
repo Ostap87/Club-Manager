@@ -216,6 +216,7 @@
   "notifications.admin.address_hint": "Для Telegram: числовий id чату (напр. -1001234567890) або @назва публічного каналу. Щоб дізнатися id, додайте бота в групу й надішліть /chatid.",
   "notifications.admin.club_hint": "Тренери бачать і можуть обирати лише адресатів своїх клубів.",
   "notifications.admin.send_test": "Надіслати тестове сповіщення",
+  "notifications.admin.delete_label": "Видалити адресата",
   "notifications.admin.delete_confirm": "Видалити адресата? Правила, що його використовують, перестануть туди надсилати.",
   "notifications.admin.log": "Журнал доставки",
   "notifications.admin.log_empty": "Записів немає.",
