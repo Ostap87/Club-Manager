@@ -25,13 +25,13 @@
   .level-dot.level-write { @apply bg-success-dot; }
   .level-select.htmx-request, .level-select:disabled { @apply opacity-60; }
   .level-cell { @apply inline-flex items-center gap-1; }
-  /* The ? next to a person's own level (or a role's changed default). */
+  /* The clear button next to a person's own level (or a role's changed default). */
   .level-clear {
     @apply inline-grid size-8 shrink-0 place-items-center rounded-md text-sm text-link transition hover:bg-tint
       focus-visible:outline-2 focus-visible:outline-focus;
   }
 
-  /* ---- ?????? ????????? (settings.md 4.4) ---- */
+  /* ---- Legend of the levels (settings.md 4.4) ---- */
   .legend-list { @apply grid gap-3 text-sm md:grid-cols-2 lg:grid-cols-4; }
   .legend-summary {
     @apply flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-fg;
@@ -75,6 +75,10 @@
   .matrix-scroll .matrix-group th > span { @apply sticky left-4; }
   .matrix-scroll .matrix td { @apply px-2; }
   .matrix-person { @apply align-bottom; }
+  /* A coach's column header is w-36 (settings.md 4.4) and wraps; the select is capped and would
+     cut a longer level name (the full one is in its title and its options). */
+  .matrix-scroll .matrix th.matrix-person { @apply w-36 max-w-36 whitespace-normal; }
+  .matrix-scroll .level-select { @apply max-w-40 truncate; }
   .matrix-name {
     @apply mx-auto block max-w-36 truncate font-semibold normal-case tracking-normal text-link hover:underline
       focus-visible:outline-2 focus-visible:outline-focus;

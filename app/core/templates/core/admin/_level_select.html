@@ -19,6 +19,7 @@
 <select name="level" class="level-select level-{{ lv }}" data-level="{{ lv }}"
         id="lv-{{ place }}-{{ role or user_id }}-{{ resource | replace('.', '-') }}"
         aria-label="{{ _('admin.permissions.level_for', resource=what, coach=who) }}"
+        title="{{ _((level_labels or {}).get(lv, 'level.' ~ lv)) }}"
         hx-post="{{ '/admin/permissions/roles' if role else '/admin/permissions' }}" hx-trigger="change"
         hx-target="closest [data-cell]" hx-swap="outerHTML" hx-disabled-elt="this"
         hx-on::after-request="if (!event.detail.successful) { var s = this; setTimeout(function () { s.focus(); }); }"
