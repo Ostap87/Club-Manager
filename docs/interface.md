@@ -1,15 +1,18 @@
 # Interface settings: what coaches see
 
 The administrator decides which parts of the interface coaches see. The settings are on
-two admin tabs: **Settings → Інтерфейс** and **Settings → Вікові групи**.
-Disciplines are switched on and off in **Settings → Дисципліни**.
+two settings pages: **Settings → Система → Що бачать тренери** and
+**Settings → Довідники → Вікові групи**. Disciplines are switched on and off in
+**Settings → Довідники → Дисципліни**.
 
 Administrators always see everything. The settings apply to every other user of the
 club.
 
-## Settings → Інтерфейс
+## Settings → Що бачать тренери
 
-The page lists every part that can be hidden, grouped by module:
+The page lists every part that can be hidden, grouped by section of the program. Each row
+names its kind («меню», «блок», «частина сторінки»). A section switched off for coaches on
+**Розділи програми** shows «Розділ вимкнено для тренерів…» instead of its switches.
 
 - **Menu entries:** every section of the side menu, except "Головна" and the user's own
   profile ("Мій профіль").
@@ -75,7 +78,7 @@ Both are for administrators only. Changes are recorded in the audit log (table
 
 ## Age groups
 
-**Settings → Вікові групи** lists the club's age groups. Each club starts with four
+**Settings → Довідники → Вікові групи** lists the club's age groups. Each club starts with four
 built-in groups (they are saved for the club when an administrator first opens this page;
 until then the built-in ones are used as they are):
 
@@ -105,7 +108,7 @@ tournament registrations, results and weight categories stay free text.
 
 ## Disciplines
 
-A discipline switched off in **Settings → Дисципліни** disappears for coaches
+A discipline switched off in **Settings → Довідники → Дисципліни** disappears for coaches
 everywhere:
 
 - filters and athlete cards;
@@ -117,7 +120,7 @@ everywhere:
 
 Athlete links and history are kept, also when the athlete is edited meanwhile, so
 switching it on again restores everything.
-Administrators still see switched-off disciplines in the admin tab and the API, so they
+Administrators still see switched-off disciplines on the settings page and in the API, so they
 can switch them back on.
 
 A discipline may be a variant of another one (`Discipline.parent_id`: «Греплінг Gi» and
@@ -246,3 +249,37 @@ page without any code in the template. The styles are in `static/src/behaviour.c
   - with `aria-orientation="vertical"`, Up / Down instead of Left / Right.
 - Tabs with `data-tabs` / `data-tab` / `data-tab-panel` also show their panel and
   remember the choice, as with a click.
+
+## Settings pages (for template authors)
+
+Every page of the settings extends `core/admin/layout.html`. The header comes from the
+page's `AdminTab` (see "The settings map" in `architecture.md`); the page itself fills
+only `{% block settings_content %}`.
+
+- **The header** (`layout.html`): the breadcrumb («Налаштування», plus the section name
+  under 768 px), the navigation, the heading (`title_key` or `label_key`), the lead
+  (`lead_key`) and the "Діє на: …" line (`affects`, with `affects_note_key`; the
+  super-administrator sees `head_affects_note_key` instead when the page has one). Under
+  768 px the heading is for screen readers only, because the select already names the page.
+- **A sub-page** (one user, one coach's list): set `settings_subpage = true` and name the
+  page in `{% block heading %}`. The breadcrumb then links back to the page, and the lead
+  and "Діє на" line are left out. `{% block actions %}` and `{% block subheading %}` are
+  available on every page.
+- **The navigation** (`core/admin/_nav.html`, included by the layout):
+  - a skip link to `#settings-content` comes first;
+  - from 768 px, two rows of links: the five sections, then the pages of the current
+    section, each row on one line and scrolling sideways when it does not fit;
+  - under 768 px, one select «Сторінка налаштувань» with every page grouped by section.
+    It opens `/admin/go?to=<key>`; without JavaScript a «Перейти» button sends it.
+  - Only the pages this user may open are listed (`settings_nav.build`); empty sections
+    are left out.
+- **Shared parts** (`core/admin/_parts.html`):
+  - `affects(audiences, note_key=none)`: the "Діє на: …" line. `audiences` are keys of
+    `settings_nav.AUDIENCES` (`all`, `admins`, `coaches`, `cabinet`); the phrase comes
+    from `affects_key()`. Import it `with context`.
+  - `list_card(title, icon_name=none)`: a card with a heading and a `<ul>`; the rows come
+    from the `{% call %}` body.
+  - `empty(text, icon_name="inbox", action=none)`: the empty state of a list, with an
+    optional button (`action.href`, `action.label`).
+- One setting on «Загальні налаштування» is drawn by `core/admin/_option.html` from its
+  `ClubOption` (label, hint, its own "Діє на" line from `affects`).

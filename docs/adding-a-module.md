@@ -287,7 +287,8 @@ module = ModuleSpec(
 )
 ```
 
-* `resources` adds a row to the permission matrix (*Settings → Permissions*); coaches
+* `resources` adds a row to the permission matrix (*Settings → Користувачі й права →
+  Права тренерів*); coaches
   start at **none**.
 * `nav` shows "Травми" in the sidebar only to users who can read the resource.
 * `extensions` contributes to named extension points. Available points:
@@ -325,15 +326,45 @@ module = ModuleSpec(
   `{JOB_EXTENSION_POINT: [ScheduledJob("injuries.daily_check", session_job(daily_check),
   {"hour": 6, "minute": 20}, "Remind about open injuries")]}`. Check it with
   `python -m app.cli jobs list` and `python -m app.cli jobs run injuries.daily_check`.
-* Optional: `widgets` (dashboard), `admin_tabs` (`AdminTab(..., group=...)` puts the tab
-  into a section of the settings: `people`, `reference` (default), `comms`, `system` or
-  `data`; `lead_key` (the sentence under the heading) and `affects` (whom the page's
-  settings touch: `all`, `admins`, `coaches`, `cabinet`, `self`) are required, and
-  `create_app` refuses a tab without them, see `app/core/settings_nav.py`; the page's
-  template extends `core/admin/layout.html`, which draws the header, and fills
-  `{% block settings_content %}`, not `content`), `seed` (demo
+* Optional: `widgets` (dashboard), `admin_tabs` (pages of the settings, below), `seed` (demo
   data for `seed-demo`),
   `on_startup` (e.g. `bus.subscribe(InjuryRecorded, notify)`).
+* A page of the settings is an `AdminTab` in `admin_tabs` (see "The settings map" in
+  `docs/architecture.md`):
+  - `key` (unique), `label_key`, `href`, `icon`, `order` (the place in its section; two
+    pages of one section may not share it), `title_key` when the heading must differ
+    from the label;
+  - `group`: the section, `people` «Користувачі й права», `reference` «Довідники»
+    (default), `comms` «Зв'язок», `system` «Система» or `data` «Резервні копії та дані»;
+  - `lead_key` (one or two sentences under the heading) and `affects` (whom the page's
+    settings touch: `all`, `admins`, `coaches`, `cabinet`, or one of the pairs
+    `admins`+`coaches`, `coaches`+`cabinet`, `admins`+`cabinet`) are required;
+  - `affects_note_key`: an optional sentence after «Діє на: …»; `head_affects_note_key`:
+    the sentence the super-administrator reads instead (never name the
+    super-administrator in a text other users read);
+  - `head_only=True`: listed for the super-administrator only (the route must still check).
+
+  `create_app` refuses an unknown section, a missing lead or audience, `self`, a duplicate
+  key or a taken `order` (`settings_nav.check`). The page is listed only while the module
+  is on for the club and to administrators whose rights open it. Its template extends
+  `core/admin/layout.html`, which draws the header, and fills
+  `{% block settings_content %}`, not `content`; the shared parts are in
+  `core/admin/_parts.html` (see "Settings pages" in `docs/interface.md`).
+* The page «Розділи програми» shows your module as a function the club can switch off.
+  Fill in for it:
+  - `about_key`: one sentence about what the function is for; by default
+    `module.<name>.about` in your locale, so add that key;
+  - `audiences`: which audience switches it has, from `("coach", "athlete")`: `coach` if
+    coaches use it, `athlete` if it shows in the personal cabinet; with none, every role
+    follows the club switch;
+  - `requires`: other functions that must be on for yours to work (not `depends_on`,
+    which is about installation; a need that is not installed is ignored, a cycle stops
+    the start);
+  - `area`: its group on that page (`athletes`, `competitions`, `comms`, `data`, `club`,
+    `service`); by default the group of its first menu entry.
+
+  Check access with `ModuleAccess(session, club_id).is_enabled(name, role)`, never by
+  reading `module_setting` yourself.
 
 ## 6. Enable it and create the migration
 
@@ -570,8 +601,9 @@ where it matters: `ClubOptions(session, ctx.club_id).get(FREEZE)` in a service,
 Reading costs no query on most requests (the values are cached per club). A key nobody
 declared raises `KeyError`. Enforce the option in the service, not only in the template:
 a hidden button does not stop a request. While the module is switched off for a club
-its options are not shown and cannot be set; the stored value is kept. The hint says
-whom the option affects ("Діє на всіх тренерів"), because the page is read by an
+its options are not shown and cannot be set; the stored value is kept. Whom the option
+touches is `affects` (required; `self` is refused): the page shows it as the option's own
+«Діє на: …» line, because the page is read by an
 administrator who decides for other people. An option is never a secret (a password, a
 token, a key of an outside service): its values are written to the audit log, which
 every administrator of the club reads, and an invalid stored value is written to the
@@ -635,7 +667,7 @@ A filter of your `report.extension` on the `athletes` dataset is also offered in
 filter panel of the athlete list when it sets `ReportFilter(..., list_filter=True)` and
 its kind is `choice`, `multi`, `bool` or `range`. The list shows it to those who may read
 its `resource` while the module is on for them and the panel is not hidden in
-*Settings → Інтерфейс*; the address carries it as `f.<key>` (`f.<key>.min` /
+*Settings → Система → Що бачать тренери*; the address carries it as `f.<key>` (`f.<key>.min` /
 `f.<key>.max` for a range), a value the filter does not offer is dropped, a chosen value
 gets a chip, and the CSV export applies it like the report builder does. Its `options`
 are the choices of the panel, so keep them short.

@@ -11,7 +11,7 @@ SCM never deletes or replaces a local file because it is in the cloud.
 
 ## Storage space
 
-*Settings → Сховище* (`/admin/storage`, the super-administrator only: the disk and the
+*Settings → Резервні копії та дані → Місце на диску* (`/admin/storage`, the super-administrator only: the disk and the
 backups are the whole installation's) shows:
 
 - the disk that holds `data/`: total, used, free and the free percentage;
@@ -132,7 +132,7 @@ into the same Drive folders.
 
 ## Connecting (club admin)
 
-1. *Settings → Хмара → Підключити Google Диск.*
+1. *Settings → Резервні копії та дані → Копії в хмарі → Підключити Google Диск.*
 2. The page shows a link (`https://www.google.com/device`) and a code like `ABC-DEF-GHIJ`.
    Open the link on any device (a phone is fine), enter the code, sign in with the club's
    Google account and allow access. Google ends with "Пристрій під'єднано" ("Device
@@ -304,7 +304,7 @@ returned by the API and never written to the audit log.
        It needs the same key (step 1) and refuses to overwrite an existing file. The
        same command decrypts any other `.enc` copy.
      The restored database brings back the cloud account and the list of copies.
-  3. Start the server and open *Settings → Хмара*. If it shows "Потрібно підключити
+  3. Start the server and open *Settings → Резервні копії та дані → Копії в хмарі*. If it shows "Потрібно підключити
      знову" (always the case with a new app secret: "Збережений дозвіл Google не вдається
      прочитати…"), press "Підключити знову" and approve the code with the same Google
      account. Then stop the server and download every uploaded file that is missing
@@ -315,7 +315,7 @@ returned by the API and never written to the audit log.
      ```
 
      If it says that a cloud account must be connected again, do step 3 first.
-  4. Start the server and check *Settings → Хмара* for errors.
+  4. Start the server and check *Settings → Резервні копії та дані → Копії в хмарі* for errors.
 
 ## Backups in the cloud
 
