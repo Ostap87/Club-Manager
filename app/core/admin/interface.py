@@ -12,6 +12,9 @@ from pydantic import BaseModel, Field
 from app.core import ui
 from app.core.admin.permissions import PermissionMatrixService
 from app.core.auth.deps import AdminActor, DbSession
+from app.core.context import Actor
+from app.core.models import Role
+from app.core.modules.registry import ModuleAccess
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers (``app/core/admin/router.py``), which add the admin
@@ -29,10 +32,14 @@ def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:
     defaults = svc.rows(ui.DEFAULT)
     overrides = svc.rows(user) if user != ui.DEFAULT else {}
     effective = ui.hidden_for(db, actor.club_id, None if user == ui.DEFAULT else user)
+    hidden = ui.hidden_for(db, actor.club_id, None)
     sections = [
         {
             "module": s.module,
             "label_key": s.label_key,
+            # Off for the club or for the coaches: no switches here (they would do nothing).
+            "off": s.off,
+            "all_hidden": ui.all_hidden_by_default(db, actor.club_id, s.module, hidden=hidden),
             "elements": [
                 {
                     "key": e.key,
@@ -49,6 +56,14 @@ def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:
         for s in ui.ui_sections(db, actor.club_id)
     ]
     return {"user": user, "coaches": coaches, "sections": sections}
+
+
+def _refuse_off(db: DbSession, actor: Actor, element: str) -> None:
+    """An element of a function that is off for the club or for the coaches is not set."""
+    assert actor.club_id is not None
+    module = ui.element_module(element)
+    if module is not None and not ModuleAccess(db, actor.club_id).is_enabled(module, Role.COACH):
+        raise HTTPException(422, detail={"errors": {"element": "admin.interface.error.off"}})
 
 
 @web.get("/interface")
@@ -71,6 +86,7 @@ def interface_set(
     visible: Annotated[bool, Form()] = False,
 ) -> Response:
     _ui_state(db, actor, user)  # validates the user
+    _refuse_off(db, actor, element)
     assert actor.club_id is not None
     value: bool | None = visible if user == ui.DEFAULT else {"show": True, "hide": False}.get(state)
     try:
@@ -110,6 +126,7 @@ def api_interface(db: DbSession, actor: AdminActor, user: str = ui.DEFAULT) -> d
 @api.put("/interface", status_code=204)
 def api_interface_set(body: UiSettingIn, db: DbSession, actor: AdminActor) -> Response:
     _ui_state(db, actor, body.user_id)
+    _refuse_off(db, actor, body.element)
     assert actor.club_id is not None
     visible = True if body.user_id == ui.DEFAULT and body.visible is None else body.visible
     try:
