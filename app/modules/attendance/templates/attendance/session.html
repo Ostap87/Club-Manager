@@ -50,16 +50,16 @@
       </dl>
     </section>
 
-    {% if actor.is_admin %}
+    {% if can_delete or can_restore %}
     <section class="card border-rose-200/70 p-5 dark:border-rose-500/25" aria-labelledby="danger-h">
       <h2 id="danger-h" class="card-title mb-3 text-rose-700 dark:text-rose-400">{{ icon("alert", "size-5") }}{{ _("attendance.session.danger") }}</h2>
-      {% if not s.deleted_at %}
+      {% if can_delete %}
       <form method="post" action="/attendance/sessions/{{ s.id }}/delete" data-confirm="{{ _('attendance.session.delete_confirm') }}">
         {{ csrf() }}
         <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
       </form>
       {% else %}
-      <form method="post" action="/attendance/sessions/{{ s.id }}/restore">
+      <form method="post" action="/attendance/sessions/{{ s.id }}/restore" data-session-restore>
         {{ csrf() }}
         <button class="btn btn-secondary" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
       </form>

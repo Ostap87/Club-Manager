@@ -8,11 +8,13 @@ runs in it, and it is the zone of a club that did not choose one (the club optio
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from functools import lru_cache
 from importlib import resources
 from zoneinfo import ZoneInfo, available_timezones
 
 from app.core.config import get_settings
+from app.core.db import utcnow
 
 log = logging.getLogger(__name__)
 
@@ -115,3 +117,52 @@ def ordered_zone_names() -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(the installation's zone and the nearby ones, all the others). The installation's
     zone is always offered, also when it is an old alias the list leaves out."""
     return _ordered(installation_zone_name())
+
+
+# ---- words for the interface ---------------------------------------------------------------
+
+# The parts of the world of "Other...", in the order of the list; the label of each is
+# ``timezone.area.<key>``.
+AREA_KEYS = (
+    "europe",
+    "asia",
+    "america",
+    "africa",
+    "australia",
+    "pacific",
+    "atlantic",
+    "indian",
+    "antarctica",
+    "arctic",
+)
+
+
+def city_key(name: str) -> str:
+    """The locale key of the city of a nearby zone: ``timezone.city.europe_kyiv``."""
+    return "timezone.city." + name.lower().replace("/", "_")
+
+
+def place(name: str) -> str:
+    """The place of a zone as its name says it: "America/New_York" -> "New York"."""
+    return name.rsplit("/", 1)[-1].replace("_", " ")
+
+
+def area_of(name: str) -> str | None:
+    """The key of the part of the world of a zone (``AREA_KEYS``), None for UTC."""
+    head = name.partition("/")[0].lower()
+    return head if head in AREA_KEYS and "/" in name else None
+
+
+def area_zones(area: str) -> tuple[str, ...]:
+    """The zones of a part of the world, in the order of ``zone_names``."""
+    return tuple(n for n in zone_names() if area_of(n) == area)
+
+
+def offset(name: str, at: datetime | None = None) -> str:
+    """The zone's offset from UTC now (or at ``at``): "+2", "+5:30", "-3:30", "+0"."""
+    found = zone(name)
+    delta = (at or utcnow()).astimezone(found).utcoffset() if found else None
+    minutes = int(delta.total_seconds() // 60) if delta is not None else 0
+    sign = "-" if minutes < 0 else "+"
+    hours, rest = divmod(abs(minutes), 60)
+    return f"{sign}{hours}:{rest:02d}" if rest else f"{sign}{hours}"

@@ -330,3 +330,161 @@ def test_payment_form_next_keeps_local_path(admin_client: TestClient) -> None:
         follow_redirects=False,
     )
     assert r.status_code == 303 and r.headers["location"] == f"/athletes/{a}"
+
+
+@pytest.mark.parametrize("back", ["detail", "list"])
+def test_a_refused_payment_opens_the_dialog_again_with_the_values(
+    admin_client: TestClient, back: str
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    other = _membership(
+        admin_client,
+        athlete(admin_client, "Other", club(admin_client, "C2")),
+        _plan(admin_client, "P2"),
+    )
+    nxt = f"/membership/{m['id']}" if back == "detail" else "/membership?tab=debtors"
+    r = admin_client.post(
+        f"/membership/{m['id']}/payments",
+        data={"amount": "12abc", "method": "card", "note": "<b>cash</b> note", "next": nxt},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == nxt
+    assert "scm_flash=" not in r.headers["set-cookie"]
+    html = admin_client.get(nxt).text
+    assert 'data-level="error"' not in html  # the dialog says it: no second message
+    dialog = html.split(f'aria-labelledby="pay-h-{m["id"]}"', 1)[1].split("</dialog>", 1)[0]
+    assert "data-pay-refused" in dialog and " open " in dialog
+    assert "data-error-summary" in dialog and f'href="#pay-amount-{m["id"]}"' in dialog
+    assert 'value="12abc"' in dialog and 'aria-invalid="true"' in dialog
+    assert f'id="pay-{m["id"]}-amount-error"' in dialog
+    assert 'value="&lt;b&gt;cash&lt;/b&gt; note"' in dialog
+    assert '<option value="card" selected>' in dialog
+    # Only that membership's dialog; and the state is used once.
+    if other["id"] in html:
+        rest = html.split(f'aria-labelledby="pay-h-{other["id"]}"', 1)[1].split("</dialog>", 1)[0]
+        assert "data-pay-refused" not in rest
+    assert "data-pay-refused" not in admin_client.get(nxt).text
+
+
+def _refuse(client: TestClient, m: dict[str, Any], nxt: str, note: str = "") -> Any:
+    return client.post(
+        f"/membership/{m['id']}/payments",
+        data={"amount": "abc", "note": note, "next": nxt},
+        follow_redirects=False,
+    )
+
+
+def test_a_refused_payment_the_page_cannot_show_comes_as_the_flash(
+    admin_client: TestClient,
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    # The row is not on that tab of the list.
+    _refuse(admin_client, m, "/membership?tab=expired")
+    html = admin_client.get("/membership?tab=expired").text
+    assert 'data-level="error"' in html and "data-pay-refused" not in html
+    # The membership was deleted before the page came back.
+    _refuse(admin_client, m, f"/membership/{m['id']}")
+    assert admin_client.delete(f"/api/v1/membership/{m['id']}").status_code == 204
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert 'data-level="error"' in html and "data-pay-refused" not in html
+
+
+@pytest.mark.parametrize("where", ["athlete", "plans", "summary", "other"])
+def test_a_refused_payment_outside_the_membership_pages_keeps_the_flash(
+    admin_client: TestClient, where: str
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    nxt = {
+        "athlete": f"/athletes/{a}",
+        "plans": "/membership/plans",
+        "summary": "/membership/summary?x=1",
+        "other": "/membership/someone-else",
+    }[where]
+    r = _refuse(admin_client, m, nxt)
+    assert r.headers["location"] == nxt
+    cookies = r.headers["set-cookie"]
+    assert "scm_pay=" not in cookies and "scm_flash=" in cookies
+    assert "scm_pay=" not in cookies and "scm_flash=" in cookies
+
+
+def test_a_long_note_in_emoji_goes_along(
+    admin_client: TestClient, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    note = "\U0001f4b8" * 300
+    monkeypatch.setattr(settings, "cookie_secure", True)
+    r = _refuse(admin_client, m, f"/membership/{m['id']}", note)
+    cookie = r.headers["set-cookie"]
+    assert "scm_pay=" in cookie and "secure" in cookie.lower() and "scm_flash=" not in cookie
+    # The test client is plain http and keeps no Secure cookie: hand it over.
+    raw = cookie.split("scm_pay=", 1)[1].split(";", 1)[0].strip('"')
+    admin_client.cookies.set("scm_pay", raw, path="/membership")
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert f'value="{note}"' in html
+
+
+def test_a_state_too_big_for_a_cookie_falls_back_to_the_flash(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.membership import router
+
+    monkeypatch.setattr(router, "PAY_COOKIE_MAX", 100)
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = _refuse(admin_client, m, f"/membership/{m['id']}", "x" * 300)
+    cookies = r.headers["set-cookie"]
+    assert "scm_pay=" not in cookies and "scm_flash=" in cookies
+
+
+def test_a_forged_payment_state_is_read_as_data(admin_client: TestClient) -> None:
+    import base64
+    import json
+
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    state = {
+        "id": m["id"],
+        "v": {"amount": "<script>x</script>"},
+        "e": {"amount": "auth.x", "evil": "membership.error.amount"},
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(state).encode()).decode()
+    admin_client.cookies.set("scm_pay", raw, path="/membership")
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert "<script>x</script>" not in html and "&lt;script&gt;x&lt;/script&gt;" in html
+    assert 'role="alert"' not in html.split(f"pay-h-{m['id']}", 1)[1].split("</dialog>", 1)[0]
+    admin_client.cookies.set("scm_pay", "not base64 !", path="/membership")
+    assert admin_client.get(f"/membership/{m['id']}").status_code == 200
+
+
+def test_the_edit_form_on_the_detail_page_has_an_error_summary(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Detail", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = admin_client.post(
+        f"/membership/{m['id']}",
+        data={"plan_id": m["plan_id"], "start_date": "", "price": "-5"},
+    )
+    assert r.status_code == 422
+    assert "data-error-summary" in r.text
+    assert 'href="#ms-price"' in r.text and 'id="price-error"' in r.text
+
+
+def test_a_refused_payment_without_the_payments_in_view_comes_as_the_flash(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.rbac.service import PermissionService
+    from app.modules.membership.service import PAYMENT
+
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    real = PermissionService.can_read
+    # payment.create without payment.read: the page has no payment dialog to reopen.
+    monkeypatch.setattr(
+        PermissionService, "can_read", lambda self, res: res != PAYMENT and real(self, res)
+    )
+    _refuse(admin_client, m, f"/membership/{m['id']}")
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert 'data-level="error"' in html and "data-pay-refused" not in html

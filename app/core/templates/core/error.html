@@ -1,23 +1,27 @@
 {% extends "core/layout.html" if nav else "core/auth_shell.html" %}
 {% set auth_brand_name = true %}
 {# An error page: inside the app chrome for a signed-in user, in the sign-in frame
-   (the club's mark, the theme toggle) for a guest. #}
-{% block title %}{{ _(message_key) }}{% endblock %}
+   (the club's mark, the theme toggle) for a guest. A refused settings page that only the
+   person who runs the programme may open (settings.md 2.8) says so without naming anyone. #}
+{% set head_only = status == 403 and settings_head_only(path) %}
+{% set title_key = "error.forbidden" if head_only else message_key %}
+{% set hint = _("admin.head_only.denied") ~ " " ~ _("admin.head_only.denied_hint") if head_only else _("error.hint") %}
+{% block title %}{{ _(title_key) }}{% endblock %}
 {% block header %}{% endblock %}
 {% block width %}max-w-md{% endblock %}
-{% block heading %}{{ _(message_key) }}{% endblock %}
+{% block heading %}{{ _(title_key) }}{% endblock %}
 {% block content %}
 {% if nav %}
-<div class="mx-auto max-w-md py-16 text-center" data-error-page="{{ status }}">
+<div class="mx-auto max-w-md py-16 text-center" data-error-page="{{ status }}"{% if head_only %} data-head-only{% endif %}>
   <p class="text-gradient text-5xl font-semibold tracking-tight tabular-nums">{{ status }}</p>
-  <h1 class="mt-4 text-xl font-semibold">{{ _(message_key) }}</h1>
-  <p class="mt-2 text-sm text-muted">{{ _("error.hint") }}</p>
+  <h1 class="mt-4 text-xl font-semibold">{{ _(title_key) }}</h1>
+  <p class="mt-2 text-sm text-muted">{{ hint }}</p>
   <a href="/" class="btn btn-primary mt-6">{{ _("error.back_home") }}</a>
 </div>
 {% else %}
-<div class="card animate-rise p-7 text-center" data-error-page="{{ status }}">
+<div class="card animate-rise p-7 text-center" data-error-page="{{ status }}"{% if head_only %} data-head-only{% endif %}>
   <p class="text-gradient text-5xl font-semibold tracking-tight tabular-nums">{{ status }}</p>
-  <p class="mt-3 text-sm text-muted">{{ _("error.hint") }}</p>
+  <p class="mt-3 text-sm text-muted">{{ hint }}</p>
   <a href="/" class="btn btn-primary mt-6">{{ _("error.back_home") }}</a>
 </div>
 {% endif %}

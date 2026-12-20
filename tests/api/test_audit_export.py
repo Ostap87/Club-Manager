@@ -241,7 +241,7 @@ def test_the_export_reads_through_the_pages_guarded_query() -> None:
     everything outside ``app/core/audit/``; this checks the export too)."""
     import inspect
 
-    from app.core.admin.service import AuditQueryService
+    from app.core.admin.audit import AuditQueryService
     from tests.unit.test_audit_superadmin_guard import _calls_guard, unguarded_reads
 
     source = inspect.getsource(export)

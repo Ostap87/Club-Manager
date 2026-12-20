@@ -1,5 +1,6 @@
 {
-  "module.storage_monitor": "Моніторинг сховища",
+  "module.storage_monitor": "Місце на диску",
+  "module.storage_monitor.about": "Скільки місця зайнято на диску, і попередження, коли його мало.",
   "storage_monitor.tab": "Місце на диску",
   "storage_monitor.unknown": "Не вдалося визначити вільне місце на диску.",
   "storage_monitor.level.ok": "Місця достатньо",
@@ -22,7 +23,7 @@
   "storage_monitor.files.many": "{n} файлів",
   "storage_monitor.files.other": "{n} файлу",
   "storage_monitor.backups_link": "Налаштування резервних копій",
-  "storage_monitor.free_hint": "Щоб звільнити місце, зменште кількість збережених резервних копій (SCM_BACKUP_RETENTION_COUNT) або перенесіть старі копії на інший диск.",
+  "storage_monitor.free_hint": "Щоб звільнити місце, зменште кількість збережених резервних копій або перенесіть старі копії на інший диск. Як це зробити, знає той, хто встановлював програму.",
   "storage_monitor.areas.title": "Файли клубу за розділами",
   "storage_monitor.areas.area": "Розділ",
   "storage_monitor.areas.files": "Файлів",
@@ -44,5 +45,7 @@
   "storage_monitor.notify.cloud": "{provider}: вільно {free}.",
   "notifications.kind.storage_low": "Мало місця",
   "storage_monitor.location.title": "Де зберігаються дані",
+  "storage_monitor.admin.lead": "Скільки місця на диску займають дані програми та скільки ще вільно.",
+  "storage_monitor.admin.affects_note": "Коли місця замало, програма не приймає нових файлів від жодного користувача.",
   "storage_monitor.location.hint": "Основна папка, друга копія на іншому диску та копія в хмарі."
 }

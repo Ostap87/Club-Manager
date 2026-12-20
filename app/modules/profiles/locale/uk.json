@@ -1,5 +1,6 @@
 {
   "module.profiles": "Профілі та тренери",
+  "module.profiles.about": "Профілі тренерів та їх призначення.",
   "perm.profile": "Профілі користувачів (контакти)",
   "perm.coach": "Картки тренерів",
   "nav.coaches": "Тренери",
@@ -79,7 +80,7 @@
   "profiles.athlete_section": "Тренери",
   "profiles.athlete_section.empty": "Для клубу та дисциплін спортсмена тренерів не призначено.",
 
-  "profiles.admin.tab": "Тренери",
+  "profiles.admin.tab": "Призначення тренерів",
   "profiles.admin.hint": "Призначення тренерів — це історія: коли тренер припиняє тренувати, закрийте призначення, і воно залишиться в історії. Які спортсмени видимі тренеру, налаштовується окремо в клубах.",
   "profiles.admin.list": "Призначення",
   "profiles.admin.empty": "Призначень ще немає.",
@@ -87,7 +88,10 @@
   "profiles.admin.edit": "Редагувати призначення",
   "profiles.admin.close": "Завершити сьогодні",
   "profiles.admin.close_confirm": "Завершити призначення тренера {name} сьогоднішньою датою?",
-  "profiles.admin.delete_confirm": "Видалити призначення? Відновити: Налаштування → Система → Видалені записи.",
+  "profiles.admin.delete_confirm": "Видалити призначення? Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
+  "profiles.admin.close_button": "Завершити призначення",
+  "profiles.admin.delete_button": "Видалити призначення",
+  "profiles.admin.affects_note": "Призначення видно в профілі тренера.",
   "profiles.status.current": "Тренує",
   "profiles.status.upcoming": "Заплановано",
   "profiles.status.former": "Завершено",

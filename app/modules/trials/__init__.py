@@ -9,6 +9,7 @@ module guard, which needs a signed-in user): they are contributed to the extensi
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import ModuleSpec, NavItem
@@ -21,6 +22,7 @@ from app.modules.athletes.extensions import (
     FlagProvider,
     HeaderBadgeProvider,
 )
+from app.modules.trials.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.trials.options import OPTIONS
 from app.modules.trials.public_router import PUBLIC_ROUTER_EXTENSION_POINT
 from app.modules.trials.public_router import router as public_router
@@ -63,6 +65,7 @@ module = ModuleSpec(
     depends_on=["athletes", "groups"],
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         HEADER_BADGES: [HeaderBadgeProvider(TRIAL, header_badges)],
@@ -78,4 +81,5 @@ module = ModuleSpec(
         ],
         PUBLIC_ROUTER_EXTENSION_POINT: [public_router],
     },
+    audiences=("coach",),
 )

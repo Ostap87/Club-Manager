@@ -5,6 +5,7 @@ data of the athletes linked to it. Other modules add their cards to the cabinet 
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.invitations.service import INVITE_OPTION as INVITE_OPTION_POINT
 from app.core.modules.registry import (
     ACTOR_ROLE_LABEL_EXTENSION_POINT,
@@ -15,6 +16,7 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.portal.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.portal.router import api, profile_context, web
 from app.modules.portal.service import ACCOUNT, INVITE_OPTION, role_label
 
@@ -32,6 +34,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     athlete_paths=("/my", "/api/v1/my"),
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         HOME_PAGE_EXTENSION_POINT: [HomePage(roles=ATHLETE_ROLES, href="/my")],
         INVITE_OPTION_POINT: [INVITE_OPTION],
         ACTOR_ROLE_LABEL_EXTENSION_POINT: [role_label],
@@ -49,4 +52,6 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach", "athlete"),
+    area="club",
 )

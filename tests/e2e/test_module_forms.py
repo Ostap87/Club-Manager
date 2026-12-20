@@ -63,6 +63,29 @@ def test_the_payment_dialog_is_modal_and_gives_the_focus_back(page: Page) -> Non
     expect(opener).to_be_focused()
 
 
+def test_a_refused_payment_reopens_the_dialog_with_the_values(page: Page) -> None:
+    login(page)
+    _membership(page)
+    mid = page.url.rsplit("/", 1)[1]
+    dialog = page.locator("[data-pay-dialog]")
+    dialog.locator("xpath=preceding-sibling::button").click()
+    page.fill("#pay-amount-" + mid, "12abc")
+    page.fill("#pay-note-" + mid, "Готівкою на тренуванні")
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate("d => d.matches(':modal')")
+    expect(dialog.locator("[data-error-summary]")).to_be_focused()
+    expect(page.locator("#pay-amount-" + mid)).to_have_value("12abc")
+    expect(page.locator("#pay-amount-" + mid)).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#pay-note-" + mid)).to_have_value("Готівкою на тренуванні")
+    page.fill("#pay-amount-" + mid, "300")
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("main")).to_contain_text("Готівкою на тренуванні")
+
+
 def test_the_payment_dialog_opens_without_show_modal(page: Page) -> None:
     page.add_init_script("delete HTMLDialogElement.prototype.showModal")
     login(page)

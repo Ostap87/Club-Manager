@@ -4,6 +4,7 @@
 {% set ids = {"user_id": user_id, "resource": right.key} %}
 <span class="inline-flex items-center gap-1" data-cell{% if marked %} data-marked{% endif %}>
 <select name="level" class="level-select level-{{ lv }}"
+        id="ar-{{ user_id }}-{{ right.key | replace('.', '-') }}"
         aria-label="{{ _(right.label_key) }}"
         hx-post="/admin/admin-rights" hx-trigger="change"
         hx-target="closest [data-cell]" hx-swap="outerHTML"

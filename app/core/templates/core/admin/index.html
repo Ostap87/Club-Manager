@@ -1,0 +1,46 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{# The settings home page (settings.md 2.7): one card per section, one row per page this
+   administrator may open. The cards are the navigation: no tab rows, no select. #}
+{% block title %}{{ _("nav.admin") }}{% endblock %}
+{% block header %}
+<div class="page-head mb-6">
+  <div class="page-head-text">
+    <h1 class="page-title">{{ _("nav.admin") }}</h1>
+    <p class="mt-2 max-w-3xl text-sm text-ink-600 dark:text-ink-400">{{ _("admin.home.lead") }}</p>
+    {# The link sits where the sentence's {link} is; the sentence itself is escaped. #}
+    {% set link %}<a href="/account/settings">{{ _("nav.my_settings") }}</a>{% endset %}
+    <p class="mt-1 max-w-3xl text-sm text-ink-600 dark:text-ink-400" data-settings-personal>{{ _("admin.home.personal", link="{link}")|e|replace("{link}", link) }}</p>
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+<div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3" data-settings-home>
+  {% for g in home_groups %}
+  <section class="card p-0" data-settings-section="{{ g.key }}" aria-labelledby="settings-section-{{ g.key }}">
+    <div class="card-header">
+      <h2 class="card-title" id="settings-section-{{ g.key }}">{{ icon(g.icon, "size-5") }}{{ _(g.label_key) }}</h2>
+    </div>
+    <ul class="divide-y divide-line-soft">
+      {% for t in g.tabs %}
+      {% set lead = _(t.lead_key) %}
+      {% set first = lead.split(". ", 1) %}
+      <li>
+        <a href="{{ t.href }}" class="settings-home-row" data-settings-page="{{ t.key }}">
+          <span class="settings-home-icon" aria-hidden="true">{{ icon(t.icon, "size-5") }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-medium">{{ _(t.title_key or t.label_key) }}</span>
+              {% if t.head_only %}<span class="badge badge-muted">{{ _("admin.head_only") }}</span>{% endif %}
+            </span>
+            <span class="mt-0.5 line-clamp-2 block text-xs text-ink-500 dark:text-ink-400">{{ first[0] }}{% if first|length > 1 %}.{% endif %}</span>
+          </span>
+          <span class="shrink-0 text-ink-500 dark:text-ink-400" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core import i18n, options
+from app.core import i18n, options, settings_nav
 from app.core.admin import router as admin_router
 from app.core.audit.service import install_audit_hooks
 from app.core.auth import club_switch_router
@@ -103,6 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # or misplaced club option stops the start instead of failing every request.
     options.reset_cache()
     options.declared()
+    # A settings page without a section, a lead or an audience stops the start too.
+    settings_nav.check()
     i18n.setup(
         [settings.default_locale],
         [setup_service.LOCALE_DIR, *(m.locale_dir for m in registry.all() if m.locale_dir)],

@@ -22,22 +22,24 @@ import io
 import json
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
 
 from app.core import clock, timezones
 from app.core.admin.audit_view import AuditView
-from app.core.admin.service import AuditFilter, AuditQueryService
 from app.core.audit.privacy import AuditEntry, visible_entry
 from app.core.audit.service import record
 from app.core.config import get_settings
-from app.core.context import Actor
 from app.core.i18n import Translator, get_translator
 from app.core.models import AuditLog
 from app.core.reports import csv_safe
+
+if TYPE_CHECKING:
+    # The service lives with the page and its routes (``app/core/admin/audit.py``),
+    # which import this module for the export route.
+    from app.core.admin.audit import AuditFilter, AuditQueryService
 
 MAX_ROWS = 50_000
 DELIMITER = ";"
@@ -46,12 +48,12 @@ MEDIA_TYPE = "text/csv; charset=utf-8"
 # Set on the response when the file stops at MAX_ROWS (the last line says so too).
 CUT_HEADER = "X-Audit-Export-Truncated"
 HEADER_KEYS = (
-    "admin.audit.when",
-    "admin.audit.actor",
+    "admin.audit.csv.when",
+    "admin.audit.csv.actor",
     "admin.audit.action",
     "admin.audit.entity",
     "admin.audit.entity_id",
-    "admin.audit.details",
+    "admin.audit.csv.details",
 )
 ARROW = " → "
 EMPTY = "—"
@@ -148,13 +150,17 @@ def csv_lines(entries: list[AuditEntry], cut: bool, t: Translator, zone: ZoneInf
     for e in entries:
         yield _line(cells.row(e))
     if cut:
-        yield _line([t.gettext("admin.audit.export_cut", n=f"{MAX_ROWS:,}".replace(",", " "))])
+        yield _line([t.gettext("admin.audit.csv.cut", n=f"{MAX_ROWS:,}".replace(",", " "))])
 
 
-def csv_response(db: Session, actor: Actor, f: AuditFilter) -> StreamingResponse:
+def export_translator() -> Translator:
+    """The file's texts: the installation's language, as the other exports."""
+    return get_translator(get_settings().default_locale)
+
+
+def csv_response(svc: AuditQueryService, f: AuditFilter, t: Translator) -> StreamingResponse:
     """GET /api/v1/admin/audit/export: the file for ``f``, written as it is sent."""
-    t = get_translator(get_settings().default_locale)
-    svc = AuditQueryService(db, actor, t.gettext)
+    db, actor = svc.db, svc.actor
     entries, cut = export_entries(svc, f)
     zone = (
         clock.club_timezone(db, actor.club_id) if actor.club_id else timezones.installation_zone()

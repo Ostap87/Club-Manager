@@ -1,16 +1,28 @@
-{# One cell of the permission matrix. Context: resource, level, levels (the ones the
-   resource supports, see Resource.levels), level_labels, and either user_id (a person's level) or role (the role's default for the
-   club); marked: the person's own level, or the club changed the role's default. #}
+{# One cell of the permission matrix. Context: resource, resource_label_key, level, levels
+   (the ones the resource supports, see Resource.levels), level_labels, and either user_id
+   with coach_name (a person's level) or role (the role's default for the club); marked:
+   the person's own level, or the club changed the role's default. at: the view it is in
+   ("t" the table, "l" the one-coach list), part of the select's id: the answer to a change
+   brings the same id back, so the focus stays on the select (settings.md 4.4). #}
 {% set lv = level.value if level.value is defined else level %}
-{% set ids = {"role": role, "resource": resource} if role else {"user_id": user_id, "resource": resource} %}
-<span class="inline-flex items-center gap-1" data-cell{% if marked %} data-marked{% endif %}>
+{% set place = at if at is defined and at else "t" %}
+{% set ids = {"role": role, "resource": resource, "at": place} if role else {"user_id": user_id, "resource": resource, "at": place} %}
+{% set who = _("role." ~ role) if role else coach_name %}
+{% set what = _(resource_label_key) if resource_label_key is defined and resource_label_key else resource %}
+{# hx-on: the select is disabled while saving, which takes the focus away; the new cell
+   (its own answer) gives it back, and so does the old select when the change failed. #}
+<span class="level-cell" data-cell{% if marked %} data-marked{% endif %}
+      hx-on::after-settle="if (event.target === this) { var s = this.querySelector('select'); if (s) s.focus(); }">
 {% if not admin_can("admin.permissions", "write") %}
 <span class="level-dot level-{{ lv }}" aria-hidden="true"></span><span class="text-sm" data-level="{{ lv }}">{{ _((level_labels or {}).get(lv, "level." ~ lv)) }}</span>
 {% else %}
-<select name="level" class="level-select level-{{ lv }}"
-        aria-label="{{ _('admin.permissions.level') }}"
+<select name="level" class="level-select level-{{ lv }}" data-level="{{ lv }}"
+        id="lv-{{ place }}-{{ role or user_id }}-{{ resource | replace('.', '-') }}"
+        aria-label="{{ _('admin.permissions.level_for', resource=what, coach=who) }}"
+        title="{{ _((level_labels or {}).get(lv, 'level.' ~ lv)) }}"
         hx-post="{{ '/admin/permissions/roles' if role else '/admin/permissions' }}" hx-trigger="change"
-        hx-target="closest [data-cell]" hx-swap="outerHTML"
+        hx-target="closest [data-cell]" hx-swap="outerHTML" hx-disabled-elt="this"
+        hx-on::after-request="if (!event.detail.successful) { var s = this; setTimeout(function () { s.focus(); }); }"
         hx-vals='{{ ids|tojson }}'>
   {% for lvl in levels %}
   <option value="{{ lvl }}"{% if lvl == lv %} selected{% endif %}>{{ _((level_labels or {}).get(lvl, "level." ~ lvl)) }}</option>
@@ -18,7 +30,7 @@
 </select>
 {% if marked %}
 {% set hint = "admin.permissions.role_reset" if role else "admin.permissions.own_clear" %}
-<button type="button" class="text-xs text-accent-600 dark:text-accent-300" title="{{ _(hint) }}" aria-label="{{ _(hint) }}"
+<button type="button" class="level-clear" title="{{ _(hint) }}" aria-label="{{ _(hint) }}"
         hx-post="{{ '/admin/permissions/roles/reset' if role else '/admin/permissions/clear' }}"
         hx-target="closest [data-cell]" hx-swap="outerHTML"
         hx-vals='{{ ids|tojson }}'>&#8634;</button>
