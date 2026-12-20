@@ -378,6 +378,7 @@ class ModuleRegistry:
                 importlib.import_module(spec.models)
             for res in spec.resources:
                 resources.register(res)
+        check_requires(self._modules)
 
     def all(self) -> list[ModuleSpec]:
         return list(self._modules.values())
@@ -396,11 +397,45 @@ class ModuleRegistry:
         return name in self._modules
 
 
+def check_requires(modules: dict[str, ModuleSpec]) -> None:
+    """At start-up: every function in ``requires`` is installed, and the needs have no
+    cycle (``ModuleAccess.is_enabled`` follows them)."""
+    for spec in modules.values():
+        missing = [r for r in spec.requires if r not in modules]
+        if missing:
+            raise RuntimeError(f"Module {spec.name} requires functions not installed: {missing}")
+    done: set[str] = set()
+
+    def visit(name: str, path: tuple[str, ...]) -> None:
+        if name in path:
+            cycle = " -> ".join((*path[path.index(name) :], name))
+            raise RuntimeError(f"Function requirements form a cycle: {cycle}")
+        if name in done:
+            return
+        for need in modules[name].requires:
+            visit(need, (*path, name))
+        done.add(name)
+
+    for name in modules:
+        visit(name, ())
+
+
 registry = ModuleRegistry()
+
+# The audience switches of a function (``ModuleSpec.audiences``) and the stored role of each.
+AUDIENCES = (Role.COACH.value, Role.ATHLETE.value)
+CABINET = "portal"  # the personal cabinet: every cabinet switch needs it
 
 
 class ModuleAccess:
-    """Resolves per-club and per-role module toggles stored in ``module_setting``."""
+    """Resolves per-club and per-role module toggles stored in ``module_setting``.
+
+    The one place that knows how the switches combine (settings specification 4.2): a
+    function works when its club switch is on, every function it ``requires`` works for
+    the club, and, for a role among its ``audiences``, the switch of that role is on; a
+    cabinet switch also needs the personal cabinet on for cabinets. A role the function
+    has no switch for follows the club switch (a stored row of it is ignored), and a base
+    function (``toggleable=False``) is always on."""
 
     def __init__(self, session: Session, club_id: str) -> None:
         self.session = session
@@ -415,17 +450,30 @@ class ModuleAccess:
             self._cache = {(r.module, r.role): r.enabled for r in rows}
         return self._cache
 
-    def is_enabled(self, module: str, role: Role | None = None) -> bool:
+    def stored(self, module: str, role: str) -> bool:
+        """The switch as stored (default on), whatever the other switches say."""
+        return self._load().get((module, role), True)
+
+    def missing(self, module: str) -> list[str]:
+        """Needed functions (``requires``) that do not work for the club."""
+        spec = registry.get(module)
+        return [r for r in spec.requires if not self.is_enabled(r)] if spec else []
+
+    def is_enabled(self, module: str, role: Role | str | None = None) -> bool:
         spec = registry.get(module)
         if spec is None:
             return False
         if not spec.toggleable:
             return True
-        settings = self._load()
-        if not settings.get((module, "*"), True):
+        if not self.stored(module, "*") or self.missing(module):
             return False
-        if role is not None and role != Role.ADMIN:
-            return settings.get((module, role.value), True)
+        role = str(role) if role is not None else None
+        if role is None or role == Role.ADMIN.value or role not in spec.audiences:
+            return True
+        if not self.stored(module, role):
+            return False
+        if role == Role.ATHLETE.value and module != CABINET and CABINET in registry:
+            return self.is_enabled(CABINET, Role.ATHLETE)
         return True
 
     def set(self, module: str, role: str, enabled: bool) -> None:

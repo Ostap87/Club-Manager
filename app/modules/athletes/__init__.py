@@ -198,4 +198,5 @@ module = ModuleSpec(
         SEARCH_EXTENSION_POINT: SEARCH,
     },
     audiences=(),
+    toggleable=False,  # a base function: the club is a list of its athletes
 )
