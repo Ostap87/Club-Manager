@@ -12,7 +12,7 @@
   {{ csrf() }}
   <input type="hidden" name="key" value="{{ opt.key }}">
   <select id="{{ cid }}" name="value" class="input w-full{% if opt.error and not z.other %} input-invalid{% endif %}"{% if opt.focus and not z.other %} autofocus{% endif %}{% if opt.error and not z.other %} aria-invalid="true"{% endif %} aria-describedby="{{ described }}{% if opt.error and not z.other %} {{ cid }}-error{% endif %}"
-          x-on:change="other = $event.target.value === '__other__'; if (other) $nextTick(() => $refs.area.focus())">
+          x-on:change="other = $event.target.value === '__other__'; if (other) $nextTick(() => requestAnimationFrame(() => $refs.area.focus()))">
     {% for cg in opt.choice_groups %}{% for c in cg.choices %}
     <option value="{{ c.value }}"{% if c.value == opt.shown %} selected{% endif %}>{{ c.label }}</option>
     {% endfor %}{% endfor %}
