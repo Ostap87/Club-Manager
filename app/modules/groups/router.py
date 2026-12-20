@@ -111,7 +111,7 @@ def schedule_page(
         query=query,
         total=sum(len(d.cells) for d in days),
         has_groups=bool(svc.groups()),
-        coaches={u.id: u for u in svc.coaches()},
+        coaches=svc.coach_names(c.group for d in days for c in d.cells),
         club_labels={c.id: c.label for c in svc.clubs()} if not club_id else {},
         can_write=svc.can_write(),
     )
@@ -140,7 +140,7 @@ def groups_page(
         club_id=club_id,
         show_all=show_all,
         disciplines={d.id: d for d in svc.disciplines()},
-        coaches={u.id: u for u in svc.coaches()},
+        coaches=svc.coach_names(groups),
         can_write=svc.can_write(),
     )
 
@@ -161,6 +161,7 @@ def _form(
         clubs=list(svc.clubs()),
         disciplines=svc.discipline_choices(group),
         coaches=svc.coach_choices(group),
+        hidden_coach=svc.hidden_coach(group),
         colors=COLORS,
     )
 
@@ -221,7 +222,8 @@ def _group_page(
         discipline=next(
             (d for d in svc.discipline_choices(group) if d.id == group.discipline_id), None
         ),
-        coach=next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
+        coach=svc.hidden_coach(group)
+        or next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
         today=today,
         members=svc.members(group),
         # Whoever waits already is not offered again.

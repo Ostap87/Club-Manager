@@ -468,6 +468,7 @@ def _mailbox_form(
     status: int = 200,
     *,
     just_saved: bool = False,
+    can_write: bool = True,
 ) -> Response:
     return _render(
         page,
@@ -475,6 +476,7 @@ def _mailbox_form(
         status_code=status,
         mb=mb,
         just_saved=just_saved,
+        can_write=can_write,
         v=values,
         errors=errors or {},
         presets=list(PRESETS.values()),
@@ -553,7 +555,9 @@ def mailbox_settings(
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
     svc.require_owner(mb.id)
-    return _mailbox_form(page, mb, _mailbox_values(mb), just_saved=saved)
+    return _mailbox_form(
+        page, mb, _mailbox_values(mb), just_saved=saved, can_write=svc.module_write
+    )
 
 
 @web.get("/mail/mailboxes/{mailbox_id}/test")
@@ -569,7 +573,7 @@ def mailbox_test_state(
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
     svc.require_owner(mb.id)
-    return _render(page, "mail/_test.html", mb=mb, just_saved=saved)
+    return _render(page, "mail/_test.html", mb=mb, just_saved=saved, can_write=svc.module_write)
 
 
 @web.post("/mail/mailboxes/{mailbox_id}/test")
@@ -582,7 +586,7 @@ def mailbox_test(
     db.commit()
     _kick(mb.id, settings)
     if page.is_htmx:
-        return _render(page, "mail/_test.html", mb=mb)
+        return _render(page, "mail/_test.html", mb=mb, can_write=True)
     return redirect(f"/mail/mailboxes/{mb.id}")
 
 
@@ -637,7 +641,6 @@ def _access_page(
 ) -> Response:
     shares = svc.shares_of(mb)
     candidates = svc.share_candidates()
-    names = {u.id: u.display_name for u in candidates}
     shared_ids = {s.grantee_user_id for s in shares}
     return _render(
         page,
@@ -645,7 +648,8 @@ def _access_page(
         status_code=status,
         mb=mb,
         shares=shares,
-        names=names,
+        names=svc.share_names(shares),
+        can_write=svc.module_write,
         candidates=[u for u in candidates if u.id not in shared_ids],
         levels=LEVELS,
         errors=errors or {},

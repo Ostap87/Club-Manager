@@ -149,3 +149,27 @@ def test_connect_read_reply_and_see_it_in_sent(page: Page, mail_server: str) -> 
 
     page.locator("[data-folder=sent]").click()
     _wait_for(page, "[data-message]", "Re: Розклад зборів")
+
+
+def test_the_mailbox_form_links_its_errors_to_the_fields(page: Page, mail_server: str) -> None:
+    """A form submitted with errors shows the error summary; its link focuses the field."""
+    base = mail_server
+    page.goto(f"{base}/login")
+    page.fill("#f-username", USER)
+    page.fill("#f-password", PASSWORD)
+    page.click("button[type=submit]")
+    expect(page).not_to_have_url(re.compile(r"/login"))
+    page.goto(f"{base}/mail/mailboxes/new")
+    page.check("input[name=provider][value=other]")
+    page.fill("#f-address", "not-an-address")
+    page.fill("#f-imap_host", "imap.example.org")
+    page.fill("#f-smtp_host", "smtp.example.org")
+    page.locator("[data-mailbox-form] [data-save-bar] button[type=submit]").click()
+    summary = page.locator("[data-error-summary]")
+    expect(summary).to_be_focused()
+    link = summary.locator('a[href="#f-address"]')
+    expect(link).to_have_count(1)
+    expect(page.locator("#f-address")).to_have_attribute("aria-invalid", "true")
+    link.click()
+    expect(page.locator("#f-address")).to_be_focused()
+    expect(page.locator("label[for=f-password] [data-required-mark]")).to_have_count(1)
