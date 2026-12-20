@@ -106,6 +106,22 @@ def test_phone_has_one_select_that_opens_the_page(browser: Browser, base_url: st
     page.context.close()
 
 
+def test_without_scripts_the_go_button_opens_the_page(browser: Browser, base_url: str) -> None:
+    context = browser.new_context(
+        base_url=base_url, viewport=PHONE, locale="uk-UA", java_script_enabled=False
+    )
+    page = context.new_page()
+    login(page)
+    page.goto("/admin/users")
+    button = page.locator(".settings-select button[type=submit]")
+    box = button.bounding_box()
+    assert box and box["height"] >= 44
+    page.locator("[data-settings-select]").select_option("trash")
+    button.click()
+    page.wait_for_url("**/admin/trash")
+    context.close()
+
+
 @pytest.mark.parametrize("viewport", [PHONE, TABLET, DESKTOP], ids=["390", "820", "1280"])
 def test_home_page_cards(browser: Browser, base_url: str, viewport: dict[str, int]) -> None:
     page = _open(browser, base_url, viewport)
