@@ -35,8 +35,12 @@ def test_contents_follow_the_role(
 ) -> None:
     _preset(admin_client, seed, "head")
     admin, coach = _toc(admin_client), _toc(coach_client)
-    # Everybody: what the program is, the password, the phone.
+    # Everybody: what the program is, the password, the phone. Writing to the
+    # administrator: the coaches, who write, and the administrator of the installation
+    # (this client), who reads the letters; not an ordinary administrator (see
+    # tests/api/test_admin_contact.py).
     assert {"about", "account", "phone"} <= coach < admin
+    assert "contact-admin" in coach
     # The staff: their sections, and what the cabinets see (to help the parents).
     assert {"first-steps", "attendance", "athletes", "my-cabinet", "change-requests"} <= coach
     # Only an administrator: access and settings.

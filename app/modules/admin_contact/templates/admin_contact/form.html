@@ -1,0 +1,27 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, field_error, field_label, invalid_attrs, error_summary with context %}
+{% block title %}{{ _("admin_contact.title") }}{% endblock %}
+{% block heading %}{{ _("admin_contact.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("admin_contact.intro") }}</p>{% endblock %}
+{% block content %}
+<form method="post" action="/contact-admin" novalidate class="max-w-3xl space-y-6" data-admin-contact-form>
+  {{ csrf() }}
+  {{ error_summary(errors, {
+    "subject": _("admin_contact.field.subject"),
+    "text": _("admin_contact.field.text"),
+  }) }}
+  <section class="card space-y-4 p-6">
+    {{ input("subject", _("admin_contact.field.subject"), v.get("subject"), errors=errors, maxlength=subject_max, autocomplete="off", hint=_("admin_contact.hint.subject")) }}
+    <div>
+      {{ field_label("f-text", _("admin_contact.field.text"), required=True) }}
+      <textarea class="input min-h-48{% if errors.get('text') %} input-invalid{% endif %}" id="f-text" name="text" rows="10" maxlength="{{ text_max }}" required{{ invalid_attrs(errors, "text", "f-text-hint") }}>{{ v.get("text") or "" }}</textarea>
+      <p class="field-hint" id="f-text-hint">{{ _("admin_contact.hint.text") }}</p>
+      {{ field_error(errors, "text") }}
+    </div>
+    <div class="flex justify-end">
+      <button type="submit" class="btn btn-primary" data-admin-contact-send>{{ icon("send") }}{{ _("admin_contact.send") }}</button>
+    </div>
+  </section>
+</form>
+{% endblock %}

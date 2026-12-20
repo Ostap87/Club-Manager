@@ -146,6 +146,8 @@ what of it exists already, what is missing and in which order it is being built.
 - **Club page:** "Про клуб" with a short description, history, address, phones, e-mail,
   site, Telegram, Viber, Instagram and the people to contact; every user reads it, an
   administrator edits it (and renames the club there).
+- **Writing to the administrator:** a coach sends a message to the administrator of the
+  installation from the program; the address is never shown, every message is kept.
 - **Interface settings:** the administrator hides menu sections, widgets, filters and
   tabs for all coaches or for one coach (below).
 - **Hints:** short guided tours of the main pages for a new user (skippable, per role)
@@ -1321,6 +1323,27 @@ name. Replacing and removing are recorded in the audit log. `GET /branding/logo`
 the picture of the session's club only (with nobody signed in: of the only club of the
 installation, otherwise 404). The program keeps its own icon for the browser tab and the
 home screen (an octagon with a check on the brand gradient, `scripts/make_icons.py`).
+
+## Writing to the administrator
+
+"Написати адміністратору" (`/contact-admin`, menu "Клуб") lets a coach write to the
+administrator of the installation without knowing the address: an optional subject (up
+to 150 characters) and a required text (up to 4000). Only coach-tier people of the club
+write (head coach, coach, assistant, also one with the administrator's powers); an
+administrator, an athlete's or a parent's account and the super-administrator get 403.
+The letter goes through the club's mail (`app.core.mailer`) to the e-mail of the
+super-administrator's account; the page never shows that address, his name or his role,
+only "the administrator". The letter names the coach, the club, the subject and the
+text, and the coach's own address when the account has one (a `Mailer` takes no
+Reply-To). Every message is kept in `admin_contact_message`, `sent` or `failed`: without
+the club's mail, without the super-administrator's address or when the server refuses,
+the coach is told that the letter could not be sent now, never that it went. Five
+messages an hour per person (429 above that). The messages are not in the club's change
+log (a coach may write about the club's administrators). The super-administrator reads
+every club's messages at `/contact-admin/inbox`, menu "Клуб → Листи від тренерів" shown
+to nobody else (404 for anybody else; the letter links there when `SCM_PUBLIC_URL` is
+set). The module is always on and its menu entries cannot be hidden. Module `admin_contact`; API: `POST /api/v1/contact-admin`
+(`{"subject", "text"}` → `{"status": "sent" | "failed"}`).
 
 ## Mail
 

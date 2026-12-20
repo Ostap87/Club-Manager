@@ -1,0 +1,44 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("admin_contact.inbox.title") }}{% endblock %}
+{% block heading %}{{ _("admin_contact.inbox.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("admin_contact.inbox.intro") }}</p>{% endblock %}
+{% block content %}
+{% if rows %}
+<div class="card overflow-x-auto" data-admin-contact-inbox>
+  <table class="table w-full">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("admin_contact.inbox.when") }}</th>
+        <th scope="col">{{ _("admin_contact.inbox.from") }}</th>
+        <th scope="col">{{ _("admin_contact.inbox.club") }}</th>
+        <th scope="col">{{ _("admin_contact.inbox.message") }}</th>
+        <th scope="col">{{ _("admin_contact.inbox.status") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="whitespace-nowrap tabular-nums">{{ fmt_dt(r.created_at) }}</td>
+        <td>{{ r.author_name or "—" }}</td>
+        <td>{{ r.club_name }}</td>
+        <td>
+          <p class="font-medium">{{ r.subject or _("admin_contact.no_subject") }}</p>
+          <p class="mt-1 whitespace-pre-line text-sm">{{ r.text }}</p>
+        </td>
+        <td>
+          {% if r.status == "sent" %}
+          <span class="badge badge-success">{{ _("admin_contact.status.sent") }}</span>
+          {% else %}
+          <span class="badge badge-warning">{{ _("admin_contact.status.failed") }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("inbox") }}<p>{{ _("admin_contact.inbox.empty") }}</p></div>
+{% endif %}
+{% endblock %}
