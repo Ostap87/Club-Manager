@@ -370,7 +370,13 @@ def _detail(
     today = page.today()
     usage = svc.usage([m]).get(m.id)
     caps = _caps(perms)
-    shown = bool(pay_state and pay_state["id"] == m.id and caps["can_pay"] and not m.deleted_at)
+    shown = bool(
+        pay_state
+        and pay_state["id"] == m.id
+        and caps["can_pay"]
+        and caps["can_pay_read"]  # the page draws the dialog only with the payments
+        and not m.deleted_at
+    )
     return page.render(
         "membership/detail.html",
         status_code=status,

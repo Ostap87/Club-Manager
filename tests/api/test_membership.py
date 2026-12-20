@@ -470,3 +470,21 @@ def test_the_edit_form_on_the_detail_page_has_an_error_summary(admin_client: Tes
     assert r.status_code == 422
     assert "data-error-summary" in r.text
     assert 'href="#ms-price"' in r.text and 'id="price-error"' in r.text
+
+
+def test_a_refused_payment_without_the_payments_in_view_comes_as_the_flash(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.rbac.service import PermissionService
+    from app.modules.membership.service import PAYMENT
+
+    a = athlete(admin_client, "Payer", club(admin_client, "Club"))
+    m = _membership(admin_client, a, _plan(admin_client))
+    real = PermissionService.can_read
+    # payment.create without payment.read: the page has no payment dialog to reopen.
+    monkeypatch.setattr(
+        PermissionService, "can_read", lambda self, res: res != PAYMENT and real(self, res)
+    )
+    _refuse(admin_client, m, f"/membership/{m['id']}")
+    html = admin_client.get(f"/membership/{m['id']}").text
+    assert 'data-level="error"' in html and "data-pay-refused" not in html

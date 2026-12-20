@@ -4,12 +4,14 @@ submit, then removed; an unknown, foreign or expired token is ignored."""
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 import re
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import select
@@ -233,3 +235,19 @@ def test_the_remove_photo_choice_survives_an_error(admin_client: TestClient, db:
     # Without the choice the page comes back as it was.
     r = admin_client.post(f"/athletes/{a.id}/edit", data={**ADULT, "last_name": ""})
     assert 'name="photo_remove" value=""' in r.text
+
+
+def test_a_file_gone_meanwhile_does_not_break_holding(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = held_files.hold(settings, "CLUB1", "USER1", b"one", "jpg")
+    assert first
+    real_stat = Path.stat
+
+    def stat(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+        if first in self.name:  # removed by another request between listing and stat
+            raise FileNotFoundError(errno.ENOENT, "gone", str(self))
+        return real_stat(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "stat", stat)
+    assert held_files.hold(settings, "CLUB1", "USER1", b"two", "jpg")

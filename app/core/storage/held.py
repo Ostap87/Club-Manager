@@ -53,6 +53,14 @@ def _expired(path: Path, now: float) -> bool:
         return True
 
 
+def _mtime(path: Path) -> float:
+    # A file removed meanwhile (another request, the clean-up job) sorts as the oldest.
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def purge_held(data_dir: Path, now: float | None = None) -> int:
     """Remove every held file (and unfinished copy) older than two hours; how many."""
     folder = data_dir / HELD_DIR
@@ -110,7 +118,7 @@ def hold(
         raise
     mine = sorted(
         (p for p in folder.glob(f"{owner}-*") if p.suffix != ".tmp"),
-        key=lambda p: p.stat().st_mtime,
+        key=_mtime,
         reverse=True,
     )
     for old in mine[MAX_PER_OWNER:]:
