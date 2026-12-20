@@ -1,6 +1,6 @@
 """A coach's message to the administrator of the installation (owner's decision of
-19.12.2026). Every message is kept, sent or not, so nothing is lost when the mail does
-not work."""
+19.12.2026). Every message is stored and read by the super-administrator in the program;
+nothing is mailed."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.db import Base, BusinessModel
 
 SENT = "sent"
-FAILED = "failed"
 
 
 class AdminContactMessage(BusinessModel, Base):
@@ -29,5 +28,6 @@ class AdminContactMessage(BusinessModel, Base):
     author_name: Mapped[str] = mapped_column(String(200), default="")
     subject: Mapped[str] = mapped_column(String(150), default="")
     text: Mapped[str] = mapped_column(Text)
-    # SENT or FAILED (no mailer for the club, no address, or the mail server refused).
-    status: Mapped[str] = mapped_column(String(16), default=FAILED)
+    # SENT: stored, the super-administrator reads it in the program. Rows of the time the
+    # messages were mailed may still say "failed"; they are in the inbox all the same.
+    status: Mapped[str] = mapped_column(String(16), default=SENT)

@@ -1,8 +1,9 @@
 """Coaches write to the administrator of the installation from the program (owner's
-decision of 19.12.2026): a short form, the letter goes by e-mail to the
-super-administrator, whose address and role the page never shows. Every message is kept;
-the super-administrator reads them at ``/contact-admin/inbox`` (their own menu
-entry).
+decision of 19.12.2026): a short form, the message is stored in the program for the
+super-administrator, whose name, address and role the page never shows. Nothing is mailed
+(decision of 20.12.2026); the super-administrator reads the messages at
+``/contact-admin/inbox`` (their own menu entry) and, while the notifications module is on,
+gets an in-app notice of each (``AdminContactReceived``).
 
 Always on and never hidden: a club's administrator cannot close the coaches' way to the
 administrator of the installation."""

@@ -1352,19 +1352,24 @@ administrator of the installation without knowing the address: an optional subje
 to 150 characters) and a required text (up to 4000). Only coach-tier people of the club
 write (head coach, coach, assistant, also one with the administrator's powers); an
 administrator, an athlete's or a parent's account and the super-administrator get 403.
-The letter goes through the club's mail (`app.core.mailer`) to the e-mail of the
-super-administrator's account; the page never shows that address, his name or his role,
-only "the administrator". The letter names the coach, the club, the subject and the
-text, and the coach's own address when the account has one (a `Mailer` takes no
-Reply-To). Every message is kept in `admin_contact_message`, `sent` or `failed`: without
-the club's mail, without the super-administrator's address or when the server refuses,
-the coach is told that the letter could not be sent now, never that it went. Five
-messages an hour per person (429 above that). The messages are not in the club's change
-log (a coach may write about the club's administrators). The super-administrator reads
-every club's messages at `/contact-admin/inbox`, menu "Клуб → Листи від тренерів" shown
-to nobody else (404 for anybody else; the letter links there when `SCM_PUBLIC_URL` is
-set). The module is always on and its menu entries cannot be hidden. Module `admin_contact`; API: `POST /api/v1/contact-admin`
-(`{"subject", "text"}` → `{"status": "sent" | "failed"}`).
+Nothing is mailed: the club's mail account would keep a copy (and the super-administrator's
+address) in its "Sent" folder, which the club's administrators read. The message is kept in
+`admin_contact_message` (status `sent`; rows from before may still say `failed`) and the
+module publishes `AdminContactReceived`; the notifications module writes an in-app notice
+("Нове повідомлення від тренера", link to the message in the inbox) to every active
+super-administrator who receives notifications in the application, in the coach's club
+and in the clubs he is a member of, once per message however often the event is handled.
+Like the other "you need to act" notices it ignores the notice types a person chose; only
+the in-app on/off switch counts. The notice never goes through the delivery queue, whose log the club's
+administrators read; nobody else is told. With notifications switched off the message is
+still kept. The page never shows the super-administrator's address, his name or his role,
+only "the administrator". Five messages an hour per person (429 above that). The messages
+are not in the club's change log (a coach may write about the club's administrators). The
+super-administrator reads every club's messages (author, club, time, subject, text) at
+`/contact-admin/inbox`, menu "Клуб → Повідомлення від тренерів" shown to nobody else (404 for
+anybody else). The module is always on and its menu entries cannot be hidden. Module
+`admin_contact`; API: `POST /api/v1/contact-admin` (`{"subject", "text"}` →
+`{"status": "sent"}`).
 
 ## Mail
 

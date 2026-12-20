@@ -11,5 +11,5 @@ class AdminContactIn(BaseModel):
 
 
 class AdminContactOut(BaseModel):
-    # "sent": the letter went; "failed": it is kept, the mail did not take it now.
-    status: Literal["sent", "failed"]
+    # "sent": stored; the administrator reads it in the program (nothing is mailed).
+    status: Literal["sent"]

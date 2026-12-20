@@ -1,6 +1,6 @@
 """A coach writes to the administrator in a real browser: an empty text shows the error
-summary, a filled one the success notice. The club's mail is a dry run (SCM_ENV=dev),
-so nothing leaves the machine."""
+summary, a filled one the success notice. Nothing is mailed: the message is stored for
+the administrator of the program, who reads it in the program."""
 
 from __future__ import annotations
 
@@ -28,20 +28,7 @@ def _sign_in(page: Page, username: str, password: str) -> None:
 
 
 def test_a_coach_writes_to_the_administrator(page: Page, e2e_data: Path) -> None:
-    db = sqlite3.connect(e2e_data / "scm.db")
-    try:
-        db.execute(
-            "UPDATE user SET email = ? WHERE username = ?", ("owner@example.org", ADMIN_USER)
-        )
-        db.commit()
-    finally:
-        db.close()
     _sign_in(page, ADMIN_USER, ADMIN_PASSWORD)
-    page.goto("/admin/club-mail")
-    page.fill("#f-address", "club@example.com")
-    page.fill("#f-password", "abcd efgh ijkl mnop")
-    page.click("[data-club-mail-save]")
-    expect(page.locator("[data-club-mail-state=on]")).to_be_visible()
     csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]
     r = page.request.post(
         "/api/v1/admin/users",
@@ -74,6 +61,10 @@ def test_a_coach_writes_to_the_administrator(page: Page, e2e_data: Path) -> None
     page.fill("#f-text", "Прошу відкрити звіти.")
     page.locator("[data-admin-contact-send]").click()
     expect(page).to_have_url(re.compile(r"/contact-admin$"))
-    expect(page.get_by_text("Лист адміністратору успішно надіслано.")).to_be_visible()
+    expect(page.get_by_text("Повідомлення адміністратору надіслано.")).to_be_visible()
     expect(page.locator("[data-error-summary]")).to_have_count(0)
-    assert "owner@example.org" not in page.content()
+
+    page.context.clear_cookies()
+    _sign_in(page, ADMIN_USER, ADMIN_PASSWORD)
+    page.goto("/contact-admin/inbox")
+    expect(page.locator("[data-admin-contact-inbox]")).to_contain_text("Прошу відкрити звіти.")
