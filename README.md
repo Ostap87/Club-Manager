@@ -69,7 +69,7 @@ what of it exists already, what is missing and in which order it is being built.
   - *Backups* are not touched: a purged record still exists in older backups until
     they rotate out.
 - **Club options:** the settings of the whole club in one place ("Налаштування → Система
-  → Параметри клубу"), each with a line that says whom it affects, every change in the
+  → Загальні налаштування"), each with a line that says whom it affects, every change in the
   audit log. The first one is the club's time zone: the club's clock, not the server's,
   decides which day it is in every section (attendance, the schedule, the terms of
   memberships, certificates and policies, ages and birthdays, competitions, the
@@ -80,7 +80,7 @@ what of it exists already, what is missing and in which order it is being built.
   everywhere else; an administrator can sign another user out on every device.
 - **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time
   link (30 minutes) to the account's address; the club's outgoing mail is entered once
-  in Settings -> "Пошта клубу".
+  in Settings -> Зв'язок -> "Пошта клубу".
 - **Athletes:** profile with tabs and a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
@@ -202,7 +202,7 @@ same menu has everyone's own "Мої налаштування" (theme, hints, to
 
 ### Giving access to a coach
 
-Settings → Users → **"Запросити"**: choose the role (coach or administrator), a ready set
+Settings → Користувачі й права → Користувачі → **"Запросити"**: choose the role (coach or administrator), a ready set
 of permissions for a coach and the member clubs they work with, and the application
 shows a link. Send it by messenger or e-mail. The person opens it, picks their own
 username and password and is signed in at once; no temporary password changes hands. The
@@ -267,12 +267,12 @@ touched:
 | `SCM_DATA_DIR` | `data` | the one directory with the database, uploads, backups and the generated secret key (`/data` inside the Docker image) |
 | `SCM_COOKIE_SECURE` | follows `SCM_ENV` | `false` only for plain HTTP on a trusted local network, otherwise nobody can sign in there |
 | `SCM_PUBLIC_URL` | unset | the address other people open the application at: used in invitation links, required for the password reset by e-mail |
-| `SCM_TIMEZONE` | `Europe/Kyiv` | the zone of the schedule of the background jobs (backups, daily checks) and of a club that did not choose its own in "Параметри клубу" |
+| `SCM_TIMEZONE` | `Europe/Kyiv` | the zone of the schedule of the background jobs (backups, daily checks) and of a club that did not choose its own in "Загальні налаштування" |
 | `SCM_BACKUP_ENABLED`, `SCM_BACKUP_CRON_HOUR`, `SCM_BACKUP_RETENTION_COUNT` | `true`, `3`, `14` | the nightly backup and how many of them are kept |
 | `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | administrators must set up two-factor authentication after signing in |
 | `SCM_MODULES` | every shipped module | the installed modules; one left out has no routes, menu or API at all |
 | `SCM_NOTIFY_TELEGRAM_BOT_TOKEN`, `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` | unset | the Telegram bot of the reminders and of the "Telegram" section |
-| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> "Пошта клубу" instead |
+| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> Зв'язок -> "Пошта клубу" instead |
 | `SCM_CLOUD_GOOGLE_CLIENT_ID`, `SCM_CLOUD_GOOGLE_CLIENT_SECRET` | unset | the OAuth client for the copies in Google Drive |
 
 What a club changes in everyday work (modules per club and role, permissions, the
@@ -282,12 +282,12 @@ application, in "Налаштування клубу" of the user menu, not in t
 ## Backups
 
 Daily automatic backup of `data/` (SQLite snapshot + uploads) into `data/backups/`,
-manual backups from Settings → Система → "Резервні копії" or `python -m app.cli backup create`,
+manual backups from Settings → Резервні копії та дані → "Резервні копії" or `python -m app.cli backup create`,
 and restore with `python -m app.cli backup restore <zip> --yes`. See
 [docs/backup-restore.md](docs/backup-restore.md).
 
 **Where the data is stored** (`/setup/storage`; the last step of the first-run wizard,
-later Settings → Сховище → "Де зберігаються дані"; the installation's owner only). The
+later Settings → Резервні копії та дані → "Місце на диску" → "Де зберігаються дані"; the installation's owner only). The
 page shows the data folder and its free space and takes a place for a **second copy**:
 another disk, a USB drive, a network share or a folder a desktop cloud client keeps in
 sync. The application makes its own folder there, `<club> — Sport Club Manager`, copies
@@ -299,7 +299,7 @@ mounted volume. API: `GET` / `PUT /api/v1/admin/storage-location`, `POST .../cop
 
 ## Change log: medical details and notes
 
-The audit log ("Налаштування → Хто що змінив", `GET /api/v1/admin/audit`, the home
+The audit log ("Налаштування → Система → Хто що змінив", `GET /api/v1/admin/audit`, the home
 block "Останні зміни", "Історія" of the athlete profile) records that a medical detail
 or a note about a person changed, never its value: the issuer, note and scan of a
 medical certificate, the title and note of a restriction, the notes of an athlete, of a
@@ -403,7 +403,7 @@ no app store, the same address, the same sign-in.
 
 ## Memberships
 
-Plans (price, months or number of sessions) are managed in Settings -> Plans.
+Plans (price, months or number of sessions) are managed in Settings -> Довідники -> "Тарифи абонементів".
 `/membership` lists current memberships by tab (active, expiring, expired, used up,
 debtors) with club and plan filters, a payment dialog and "renew", which pre-fills the
 next period. Debt = price − sum of payments (cash, card, transfer, other; no payment
@@ -524,13 +524,13 @@ place, and the history of all periods stays on the page.
   sends a change request of the kind "Заморожування абонемента", checked again when it
   is approved). Removing a period is for administrators; it is restored from the trash
   if it still fits between the other periods. Every change is in the audit log.
-* The club option `membership.freeze` ("Заморожування абонементів" on "Параметри клубу",
+* The club option `membership.freeze` ("Заморожування абонементів" on "Загальні налаштування",
   on by default): when off nobody adds, corrects, removes or restores a period, on the
   page and in the API (422, `errors._`). The periods that exist stay in force and stay
   visible, and a running one can still be ended. One that a later period depends on
   cannot: the later one is out of reach while the switch is off, so the refusal (still
   422 with `period`) says that freezing is switched off and that an administrator can
-  switch it on in "Параметри клубу" to correct the later period. The switch itself is
+  switch it on in "Загальні налаштування" to correct the later period. The switch itself is
   not loosened.
 * The cabinet shows that the membership is frozen, since when and until when, and the
   end date with the frozen days. Nothing can be frozen from there.
@@ -593,7 +593,7 @@ deleted. Reports get status and valid-until columns and a status filter. API:
 The membership and medical modules provide `jobs.daily_check(session)`, which publishes
 `MembershipExpiring` / `MedicalCertExpiring` once per item. Both run as scheduled jobs
 every day in `SCM_TIMEZONE` (the installation's time zone; which day "today" is inside
-the check is each club's own, by the zone it chose in "Параметри клубу"):
+the check is each club's own, by the zone it chose in "Загальні налаштування"):
 `membership.daily_check` at 06:10 and
 `medical.daily_check` at 06:15. To run one by hand: `python -m app.cli jobs run
 membership.daily_check` (see `jobs list` for all jobs).
@@ -648,7 +648,7 @@ section. Permissions: `coach` (cards), `profile` (other users' contacts). API:
 
 ## Interface settings
 
-The administrator decides what coaches see in **Settings → Інтерфейс**:
+The administrator decides what coaches see in **Settings → Система → Що бачать тренери**:
 
 - any menu section and dashboard widget;
 - the athletes filter panel or single filters, and the member-club tabs;
@@ -793,7 +793,7 @@ Settings -> Notifications say which rules and destinations are silent
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
 The bot token is an environment variable (`SCM_NOTIFY_*`, see `.env.example`); the
-club's mail is entered on Settings -> "Пошта клубу" or given as `SCM_NOTIFY_SMTP_*`
+club's mail is entered on Settings -> Зв'язок -> "Пошта клубу" or given as `SCM_NOTIFY_SMTP_*`
 (the environment wins); in dev/test the module runs in dry run and writes to the log instead of
 sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
@@ -1185,9 +1185,9 @@ down before the notice went out is not announced.
 Permission resource `message`: read shows the threads of the coach's athletes and the
 announcements, write lets the coach answer and announce. Switching the module off for
 the role "Спортсмен або батьки" hides it from the cabinets, and so does switching the
-personal cabinets off. Hiding "Чат" from a coach in "Інтерфейс" closes the messages to
+personal cabinets off. Hiding "Чат" from a coach in "Що бачать тренери" closes the messages to
 that coach: the pages, the block on the athlete's profile and the notices. The
-"Інтерфейс" settings arrange the staff's menu only; they do not change the cabinets. Module `messages` (needs
+"Що бачать тренери" settings arrange the staff's menu only; they do not change the cabinets. Module `messages` (needs
 `portal`); API: `/api/v1/messages/threads`, `/api/v1/messages/threads/{athlete_id}`,
 `/api/v1/messages/announcements`, `/api/v1/messages/audiences`,
 `/api/v1/my/athletes/{id}/messages`, `/api/v1/my/athletes/{id}/announcements`.
@@ -1396,14 +1396,14 @@ many it left on the server).
 
 ## Storage and cloud copies
 
-*Settings → Сховище* shows the free space of the disk with `data/`, what uses it
+*Settings → Резервні копії та дані → Місце на диску* shows the free space of the disk with `data/`, what uses it
 (database, files by area, backups) and the cloud quota.
 
 - **Warnings.** Below `SCM_STORAGE_WARN_PERCENT` (15%) admins see a banner, a dashboard
   widget and a daily "Мало місця" notification.
 - **Upload guard.** Below `SCM_STORAGE_MIN_FREE_MB` (1024) new uploads are refused.
 
-*Settings → Хмара* connects **Google Drive** (OAuth device flow, `drive.file` scope
+*Settings → Резервні копії та дані → Копії в хмарі* connects **Google Drive** (OAuth device flow, `drive.file` scope
 only) to keep an **additional** copy of files and backups. The local copy stays the
 source of truth.
 

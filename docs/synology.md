@@ -109,7 +109,7 @@ are registered in the browser; the screens and fields are described in
    reaches the port sees the wizard (registering still needs the code).
 3. Sign in as the manager. The next screen is «Де зберігаються дані»: see
    [5a](#5a-the-storage-step-a-second-copy-on-another-folder). «Пропустити» leaves it for
-   later (*Settings → Сховище*).
+   later (*Settings → Резервні копії та дані → Місце на диску*).
 4. Turn on two-factor authentication for the manager at `/account/2fa`. Store the
    recovery codes outside the NAS.
 5. Optional demo data on a test installation only: in **Container -> scm-app-1 ->

@@ -137,14 +137,14 @@ which modules are installed. Each package exposes `module: ModuleSpec`:
 
 The core never imports a module. An uninstalled module contributes nothing: no tables,
 routes, menu items, permissions or widgets. Installed modules can still be switched off
-per club, and per role, in *Settings → Modules* (`module_setting` table).
+per club, and per role, in *Settings → Система → Розділи програми* (`module_setting` table).
 A menu entry (`NavItem`) is limited by the tier (`roles`) or, when the tier says too
 little, by the role in the club (`club_roles`): the entry of `admin_contact` is for
 coach-tier roles only, also for a coach with the administrator's powers, whose tier is
 "admin". `superadmin_only` keeps an entry for the super-administrator alone (the inbox
 of `admin_contact`); its label names the page, never that role.
 Parts of the interface (menu entries, widgets, filters, list tabs) can be hidden from
-non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/core/ui.py`,
+non-admin users in *Settings → Система → Що бачать тренери* (`ui_setting` table, `app/core/ui.py`,
 `ModuleSpec.ui_elements`); see [interface.md](interface.md). Settings of the whole club
 (its time zone, switches of single functions) are club options, below.
 
@@ -181,7 +181,7 @@ non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/c
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
-| `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Параметри клубу*, such as a switch of a module's function |
+| `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Система → Загальні налаштування*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
@@ -256,7 +256,7 @@ written to the audit log and, when invalid, to the server log.
   application).
 - **A module that is off for the club.** Its options are not listed and cannot be set
   (the API answers 404); what was stored stays and counts again when the module is back.
-- **Page and API.** *Settings → Система → Параметри клубу* (`/admin/options`): options
+- **Page and API.** *Settings → Система → Загальні налаштування* (`/admin/options`): options
   under the headings of their `group`, with a mark of the default ("типово") or a
   reset. A switch is saved when it is flipped; a list, a number and a text have a save
   button, so that nothing is stored, audited and applied to the club while the
@@ -265,6 +265,94 @@ written to the audit log and, when invalid, to the server log.
   `DELETE /api/v1/admin/options/{key}`. Administrators of the club only.
 - **Reading.** In a template `option("membership.freeze")`, in a route
   `page.option(key)`, in a service `ClubOptions(session, ctx.club_id).get(key)`.
+
+### The settings map (`app/core/settings_nav.py`)
+
+The settings («Налаштування», `/admin`, «Налаштування клубу» in the user menu) are a map
+of pages in five sections. The specification is
+`docs/development/design/settings.md`; this is what the code does.
+
+- **Sections** (`ADMIN_GROUPS`, in display order): `people` «Користувачі й права»,
+  `reference` «Довідники», `comms` «Зв'язок», `system` «Система», `data` «Резервні
+  копії та дані». `/admin` is a home page with one card per section.
+- **Pages.** Every page is an `AdminTab` (`app/core/modules/registry.py`): core lists its
+  own in `CORE_ADMIN_TABS` (users, 2FA, coaches' rights, administrators' rights, club
+  options, functions, what coaches see, change log, backups, deleted records); a module
+  adds pages through `ModuleSpec.admin_tabs`. Fields:
+
+  | `AdminTab` field | Meaning |
+  | --- | --- |
+  | `key` | unique name of the page; also the value of `/admin/go?to=<key>` |
+  | `label_key`, `title_key` | the page's name; when `title_key` is set it wins everywhere in the settings (heading, navigation, home card, browser title: `title_key or label_key`) |
+  | `href`, `icon` | the address and the icon of the navigation |
+  | `order` | the place in its section; two pages of one section may not share it |
+  | `group` | the section: one of the five keys above (default `reference`) |
+  | `lead_key` | required: one or two sentences under the heading |
+  | `affects` | required: whom the page touches, keys of `AUDIENCES` (`all`, `admins`, `coaches`, `cabinet`); shown as «Діє на: …» |
+  | `affects_note_key` | an optional sentence after the audience |
+  | `head_affects_note_key` | the sentence the super-administrator reads instead (it may speak about the super-administrator, whom nobody else is shown) |
+  | `head_only` | listed for the super-administrator only; the route keeps its own check |
+
+- **Audiences.** `affects_key(audiences)` gives the locale key of the phrase
+  (`admin.affects.*`). Only the combinations in `AFFECTS_KEYS` exist: one audience, or
+  `admins`+`coaches`, `coaches`+`cabinet`, `admins`+`cabinet`. `self` («Діє на: лише
+  вас.») is for «Мої налаштування» and is refused on a settings page and on a club
+  option.
+- **Start-up check.** `settings_nav.check()` (called by `create_app`) refuses an unknown
+  section, a page without `lead_key` or `affects`, an audience combination without a
+  phrase or with `self`, a duplicate key, two pages at one `(group, order)`, and
+  `ModuleSpec.audiences` outside `MODULE_AUDIENCES`. Such an application does not start.
+- **Who sees which page.** `build(db, actor)` lists the pages one administrator may open,
+  by `order`: a `head_only` page for the super-administrator only, the others by the
+  administrator's rights (`app/core/rbac/admin_rights.py`: `admin_levels`, `may_open`),
+  and a module's pages only while the module is on for the club. `group()` arranges them
+  by section and leaves empty sections out; a section links to its first page.
+  `current()` finds the section and page being shown. `head_only_path(path)` tells the
+  403 page that an address is the super-administrator's alone (a `head_only` page, a
+  module page about the whole installation, `/setup/storage`).
+- **Templates.** Every settings page extends `core/admin/layout.html`; the parts are in
+  [interface.md](interface.md), "Settings pages".
+
+#### Functions of the program (`ModuleSpec`, «Розділи програми»)
+
+An installed module is a function the club can switch off on «Розділи програми»
+(`/admin/modules`, `module_setting` table: one row per club, module and role; `"*"` is
+the club switch; no row means on). Fields of `ModuleSpec` for that page:
+
+- `audiences`: which audience switches the function has, a subset of
+  `MODULE_AUDIENCES` = `("coach", "athlete")`. The page shows the columns «Клуб»,
+  «Тренери», «Спортсмени й батьки»; a function without an audience shows «Не стосується»
+  there.
+- `requires`: other functions that must be on for this one to work. It is not
+  `depends_on` (an installation dependency): a need that is not installed is ignored
+  (telegram_hub runs without notifications). `check_requires` refuses a cycle when the
+  registry loads.
+- `area`: the group of the function on the page (`athletes`, `competitions`, `comms`,
+  `data`, `club`, `service`); empty means the group of its first menu entry, else
+  `service` (`function_area`).
+- `about_key`: one sentence about what the function is for; default
+  `module.<name>.about` in the module's locale.
+- `toggleable=False`: a base function, always on.
+
+`ModuleAccess(session, club_id).is_enabled(module, role)` is the one place that combines
+the switches: the club switch is on and every function in `requires` works for the club
+(`missing()` lists those that do not); for a role among `audiences`, that role's switch
+is on as well; an athlete's (cabinet) switch also needs the personal cabinet (`portal`)
+on for cabinets. Administrators, and roles the function has no switch for, follow the
+club switch.
+
+#### Club options and the change log
+
+- A `ClubOption` (above) also has `affects` (required; `declared()` refuses a missing
+  value or `self`), shown as the option's own «Діє на» line on «Загальні налаштування»,
+  and `more_choices`: the long list behind «Інший…» (the time zone).
+- **`audit.entity`** (`app/core/audit/labels.py`): a module describes each of its
+  audited tables for the change log («Хто що змінив») with an `AuditEntity` (`table`,
+  `label_key`, `fields`, `values`, `title`, `url`, `module`), contributed under
+  `AUDIT_ENTITY_EXTENSION_POINT` from its `audit.py`. Declared, not filled yet: the
+  modules' `ENTITIES` lists are empty and `describe()` still returns the raw entry.
+- A model's `__audit_private__` fields are logged as changed without their values, and
+  `__audit_exclude__` fields not at all; see "Audit log" below.
 
 ### Pages without signing in (`core.public_router`, trials)
 
@@ -465,7 +553,7 @@ archives of an import nobody applied). Backups keep their own scheduler (see
 ## Time: the club's today
 
 Every club has a time zone: the club option `core.timezone`, chosen on *Settings →
-Параметри клубу*. A club that did not choose has the installation's zone,
+Загальні налаштування*. A club that did not choose has the installation's zone,
 `SCM_TIMEZONE`. Which day it is, and what time, is the club's and never the server's
 (`app/core/clock.py`), so code does not call `date.today()` or `datetime.now()`:
 

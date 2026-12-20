@@ -564,7 +564,7 @@ new host; see [backup-restore.md](backup-restore.md#moving-between-docker-and-no
 
 ## Storage and cloud copies
 
-- **Watch the disk.** *Settings → Сховище* shows the free space of the disk that
+- **Watch the disk.** *Settings → Резервні копії та дані → Місце на диску* shows the free space of the disk that
   holds `data/` and what uses it.
 - **Warnings.** Admins are warned below `SCM_STORAGE_WARN_PERCENT` (default 15%) of free
   space. New uploads are refused below `SCM_STORAGE_MIN_FREE_MB` (default 1024 MB), so a

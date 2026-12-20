@@ -233,6 +233,7 @@ SHOWN_TO_ADMINS = {
         "admin.rights.error.superadmin_only",
         "admin.rights.error.denied",
         "admin.users.error.superadmin_only",
+        "admin.users.error.superadmin",
         "admin.2fa.affects_note",
     ),
     "app/modules/dashboard/locale/uk.json": ("dashboard.first_steps.club.hint",),

@@ -13,7 +13,7 @@ Ukrainian, like the interface. This file is for those who write or change it.
 | A module                                 | `app/modules/<module>/help/uk/`             |
 
 A module's chapters disappear with the module: when it is switched off for the club or
-the role, hidden from the person (Settings → Interface), or when none of its menu
+the role, hidden from the person (Settings → Система → «Що бачать тренери»), or when none of its menu
 entries is in the person's menu. Nothing has to be registered: a file in the right
 directory is a chapter.
 
@@ -112,7 +112,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Account | «обліковий запис» | «акаунт» | «Профіль» is something else: the coach's page about themselves and the athlete's card. |
 | Sign-in on one device | «сеанс» | «сесія» | |
 | Second step of the sign-in | «Двоетапний вхід» | «Двофакторна автентифікація», «2FA», «двофакторний вхід», «аутентифікація» | Google's «двохетапна перевірка» is used only about a Google account. «2FAS» is the name of an authenticator app and stays. |
-| The first administrator | «головний адміністратор» | | The owner's requirements call the role «суперадміністратор»; the test does not ban it, and the names of the roles are decided when the role model is rebuilt. |
+| The first administrator | «головний адміністратор» | | The owner's requirements call the role «суперадміністратор»; the test does not ban it, and the names of the roles are decided when the role model is rebuilt. A chapter for administrators or coaches never names this account and never hints that it exists: where only it can help, write «зверніться до того, хто обслуговує програму». |
 | Default | «типово», «типовий» («Типово вимкнено») | «за замовчуванням», «по замовчуванню», «за умовчанням» | |
 | Settings | «Налаштування» (the club's settings, reached by «Налаштування клубу» in the user menu, and anything one sets up) | «адміністрування»; «параметри», «опції» as a name of the section | «Відновити: Налаштування → Резервні копії та дані → Видалені записи.» A tab of the settings has the same name in the tab, in the heading and in the browser title. The page of the club's options is «Загальні налаштування». «Параметри» of one Telegram post (silent, pinned) are not settings. |
 | Club | «клуб»: a club of the installation that athletes and coaches belong to (in the code: member club) | «філія», «клуб членства» | The organisation that runs the installation is called by its own name, the one on the club page («У „Гарди“ два клуби»). |
@@ -143,6 +143,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Personal settings | «Мої налаштування» | «профіль» for it | The page of the user's own choices (theme, hints, password and security). «Мій профіль» is the page about the user. |
 | A switchable part of the program | «розділ» (the page «Розділи програми» of the settings) | «модуль», «плагін» | In the code it is a module; the person switches a part of the program on and off for the club, for the coaches and for the cabinets. |
 | Hiding parts from coaches | «Що бачать тренери» | «Інтерфейс» as a page name | The page of the settings where menu items, blocks, filters and tabs are hidden from all coaches or from one. |
+| Sections of the settings | «Користувачі й права», «Довідники», «Зв'язок», «Система», «Резервні копії та дані» | «вкладка» for a page of the settings in a chapter | A path names the section, then the page: «Налаштування» → «Система» → «Загальні налаштування». |
 | Whom a setting touches | «Діє на: …» with the fixed audience words | other wordings («стосується», «впливає на») | The line under a page heading of the settings and under a club option (`admin.affects.*`). |
 | The cabinet audience | «спортсмени й батьки» | «клієнти», «користувачі кабінету» | Those who sign in to the cabinet: the athletes and their parents. |
 | Administrator's settings, as a menu item | «Налаштування клубу» | | Only the entry of the user menu; the heading of the page stays «Налаштування». |
