@@ -17,8 +17,12 @@
   /* ---- The table (768 px and wider) ---- */
   .fn-table { @apply w-full; }
   .fn-table .fn-col { @apply w-28 lg:w-40; }
-  .fn-table .fn-name { @apply text-left font-normal normal-case tracking-normal whitespace-normal text-fg; }
+  .fn-table .fn-name { @apply text-left align-top font-normal normal-case tracking-normal whitespace-normal text-fg; }
   .fn-table .fn-cell { @apply align-top; }
+  /* One separator per function: under its whole row, the name cell included. */
+  .fn-table .fn-row > th, .fn-table .fn-row > td { @apply border-b border-line/60; }
+  .fn-table .fn-row > th { @apply py-3; }
+  .fn-table tbody tr:last-child > th { @apply border-b-0; }
   .fn-table .fn-control { @apply flex flex-col items-center gap-1; }
   .fn-table .fn-more { @apply mt-1 block; }
   .fn-label { @apply hidden; }
