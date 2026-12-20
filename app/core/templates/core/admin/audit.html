@@ -9,6 +9,9 @@
 {%- elif v is mapping or (v is iterable and v is not string) -%}<code class="text-xs">{{ v|tojson }}</code>
 {%- else -%}{{ v }}{%- endif -%}
 {%- endmacro %}
+{% block actions %}
+{% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}
+{% endblock %}
 {% block settings_content %}
 
 <form method="get" action="/admin/audit" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
@@ -41,7 +44,6 @@
   <div class="flex flex-wrap items-end gap-2">
     <button class="btn btn-secondary flex-1" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
     <a class="btn btn-ghost" href="/admin/audit">{{ _("common.reset") }}</a>
-    <a class="btn btn-ghost" href="/api/v1/admin/audit/export?{{ {'action': f.action, 'entity_type': f.entity_type, 'entity_id': f.entity_id, 'date_from': f.date_from, 'date_to': f.date_to}|dictsort|selectattr('1')|list|urlencode }}" download>{{ icon("download", "size-4") }}{{ _("admin.audit.csv.download") }}</a>
   </div>
 </form>
 

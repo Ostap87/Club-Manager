@@ -278,8 +278,9 @@ def find(tabs: Sequence[AdminTab], key: str) -> AdminTab | None:
     return next((t for t in tabs if t.key == key), None)
 
 
-# Addresses about the whole installation outside the settings map: its first page of setup.
-_HEAD_ONLY_ELSEWHERE: tuple[str, ...] = ("/setup/storage",)
+# Head-only addresses outside the settings map: the first page of setup (the whole
+# installation) and the export of the change log (settings specification 2.8).
+_HEAD_ONLY_ELSEWHERE: tuple[str, ...] = ("/setup/storage", "/admin/audit/export")
 
 
 def head_only_path(path: str) -> bool:
