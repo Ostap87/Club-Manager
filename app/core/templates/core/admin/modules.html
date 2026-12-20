@@ -1,54 +1,114 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_hint.html" import hint with context %}
+{% from "core/partials/_icons.html" import icon %}
+{# The functions of the program (settings.md 4.2). One markup for every width: a table
+   from 768 px, cards with labelled rows below (static/src/functions.css). A switch is a
+   small form posting one level; the page reloads after it (one switch can change several
+   rows) and the switch named by ?focus= gets the focus back. #}
 {% block settings_content %}
 {% with right="admin.modules" %}{% include "core/admin/_read_only.html" %}{% endwith %}
-{% if not modules %}
+{% set writable = admin_can("admin.modules", "write") %}
+<div class="alert alert-info mb-2" data-functions-keep-data>{{ icon("info") }}<p>{{ _("admin.modules.keep_data") }}</p></div>
+{% set my_settings = _("nav.my_settings") %}
+<p class="mb-4 text-sm text-ink-600 dark:text-ink-400" data-functions-personal>
+  {{- _("admin.modules.personal") | e | replace(my_settings | e, ('<a href="/account/settings" class="text-accent-700 underline-offset-4 hover:underline dark:text-accent-300" data-functions-my-settings>%s</a>' | safe) % my_settings) -}}
+</p>
+{% if not groups %}
 <div class="card empty-state">{{ _("admin.modules.empty") }}</div>
 {% else %}
-<div class="card overflow-x-auto">
-  <table class="table">
+<div class="card fn-card p-0">
+  <table class="table table-sticky fn-table" data-functions>
     <thead>
       <tr>
-        <th scope="col">{{ _("admin.modules.module") }}</th>
+        <th scope="col" class="w-auto">{{ _("admin.modules.module") }}</th>
         {% for r in roles %}
-        <th scope="col" class="text-center">
-          <span class="inline-flex items-center gap-1">{{ _("admin.modules.all_roles") if r == "*" else _("role." ~ r) }}
+        <th scope="col" class="fn-col text-center">
+          <span class="inline-flex items-center gap-1">{{ _("admin.modules.all_roles") if r == "*" else _("admin.modules.col." ~ levels[r]) }}
           {%- if r == "*" %}{{ hint("admin.modules.hints.club", about=_("admin.modules.all_roles")) }}
-          {%- elif r == "coach" %}{{ hint("admin.modules.hints.coaches", about=_("role." ~ r)) }}
-          {%- elif r == "athlete" %}{{ hint("admin.modules.hints.cabinet", about=_("role." ~ r)) }}{% endif %}</span>
+          {%- elif r == "coach" %}{{ hint("admin.modules.hints.coaches", about=_("admin.modules.col.coaches")) }}
+          {%- else %}{{ hint("admin.modules.hints.cabinet", about=_("admin.modules.col.cabinet")) }}{% endif %}</span>
         </th>
         {% endfor %}
       </tr>
     </thead>
-    <tbody>
-      {% for m in modules %}
-      {% set club_on = m.roles["*"] %}
-      <tr>
-        <th scope="row" class="font-medium">{{ _(m.label_key) }}</th>
+    {% for g in groups %}
+    <tbody class="fn-group">
+      <tr class="matrix-group"><th colspan="4" scope="rowgroup" class="text-left"><h2 class="fn-group-title">{{ _(g.label_key) }}</h2></th></tr>
+      {% for f in g.functions %}
+      {% set name = labels[f.name] %}
+      {% set club_on = f.base or f.roles["*"] %}
+      <tr id="fn-{{ f.name }}" class="fn-row" data-function="{{ f.name }}">
+        <th scope="row" class="fn-name">
+          <span class="block text-sm font-medium">{{ name }}</span>
+          {% if has_t(f.about_key) %}<span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _(f.about_key) }}</span>{% endif %}
+          {% if not club_on %}
+          <span class="badge badge-muted mt-1" data-function-note="off">{{ _("admin.modules.off") }}</span>
+          {% elif f.missing %}
+          <span class="badge badge-warning mt-1 whitespace-normal" data-function-note="needs">
+            {%- if f.missing | length == 1 %}{{ _("admin.modules.needs.one", name=labels[f.missing[0]]) }}
+            {%- else %}{{ _("admin.modules.needs.many", names="«" ~ (f.missing_labels | join("», «")) ~ "»") }}{% endif -%}
+          </span>
+          {% endif %}
+        </th>
         {% for r in roles %}
-        {% set on = m.roles[r] %}
-        <td class="text-center">
-          {% if not admin_can("admin.modules", "write") %}
-          <span class="text-sm{% if r != '*' and not club_on %} opacity-40{% endif %}" data-module-state>{{ _("common.yes") if on else _("common.no") }}</span>
-          {% else %}
-          <form method="post" action="/admin/modules" hx-post="/admin/modules" hx-trigger="change" class="inline-flex">
+        {% set level = levels[r] %}
+        {% set on = f.roles[r] %}
+        {% if f.base and r != "athlete" %}
+        <td class="fn-cell text-center" data-level="{{ level }}">
+          <span class="fn-label">{{ _("admin.modules.for." ~ level) }}</span>
+          <span class="inline-flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400" data-function-always>{{ icon("lock", "size-3.5") }}{{ _("admin.modules.always") }}</span>
+        </td>
+        {% elif on is none %}
+        <td class="fn-cell fn-na text-center" data-level="{{ level }}">
+          <span class="text-xs text-ink-500 dark:text-ink-400" data-function-na>{{ _("admin.modules.na") }}</span>
+        </td>
+        {% else %}
+        {% set club_blocked = r != "*" and not club_on %}
+        {% set cabinet_blocked = r == "athlete" and f.cabinet_off %}
+        {% set disabled = club_blocked or (f.missing and not on) or cabinet_blocked %}
+        <td class="fn-cell text-center" data-level="{{ level }}">
+          <span class="fn-label">{{ _("admin.modules.for." ~ level) }}</span>
+          <span class="fn-control">
+          {% if writable %}
+          <form method="post" action="/admin/modules" class="inline-flex"
+            {%- if on %} data-confirm="{{ _('admin.modules.confirm.' ~ level) }}{% if r == '*' and f.dependents %} {{ _('admin.modules.confirm.dependents', list="«" ~ (f.dependent_labels | join("», «")) ~ "»") }}{% endif %}"
+            data-confirm-title="{{ _('admin.modules.confirm.' ~ level ~ '.title', name=name) }}"
+            data-confirm-label="{{ _('admin.modules.confirm.' ~ level ~ '.button') }}"{% endif %}>
             {{ csrf() }}
-            <input type="hidden" name="module" value="{{ m.name }}">
+            <input type="hidden" name="module" value="{{ f.name }}">
             <input type="hidden" name="role" value="{{ r }}">
-            <label class="switch{% if r != '*' and not club_on %} opacity-40{% endif %}">
-              <input type="checkbox" name="enabled" value="true" class="peer sr-only"{% if on %} checked{% endif %}{% if r != '*' and not club_on %} disabled{% endif %}
-                     aria-label="{{ _(m.label_key) }}: {{ _('admin.modules.all_roles') if r == '*' else _('role.' ~ r) }}">
-              <span class="switch-track"></span>
-            </label>
-            <noscript><button type="submit" class="btn btn-ghost btn-sm">{{ _("common.save") }}</button></noscript>
+            <input type="hidden" name="enabled" value="{{ 'false' if on else 'true' }}">
+            <button type="submit" class="fn-switch{% if club_blocked %} fn-switch-muted{% endif %}" role="switch" aria-checked="{{ 'true' if on else 'false' }}"
+                    aria-label="{{ _('admin.modules.switch', name=name, audience=_('admin.modules.for.' ~ level) | lower) }}"
+                    data-function-switch="{{ f.name }}:{{ r }}"
+                    {%- if disabled %} disabled{% endif %}{% if focus == f.name ~ ':' ~ r and not disabled %} autofocus{% endif %}><span class="fn-switch-thumb"></span></button>
           </form>
           {% endif %}
+          {% if club_blocked %}
+          <span class="fn-state text-xs text-ink-500 dark:text-ink-400" data-function-state="club_off">{{ _("admin.modules.club_off") }}</span>
+          {% elif cabinet_blocked %}
+          <span class="fn-state text-xs text-ink-500 dark:text-ink-400" data-function-state="cabinet_off">{{ _("admin.modules.cabinet_off") }}</span>
+          {% elif on %}
+          <span class="fn-state text-xs text-ink-700 dark:text-ink-200" data-function-state="on">{{ _("admin.modules.on") }}</span>
+          {% else %}
+          <span class="fn-state text-xs text-ink-500 dark:text-ink-400" data-function-state="off">{{ _("admin.modules.off") }}</span>
+          {% endif %}
+          </span>
+          {% if r == "coach" and on and f.for_coaches %}
+          {% if f.all_hidden %}
+          <span class="fn-more text-xs text-amber-700 dark:text-amber-300" data-function-all-hidden>{{ _("admin.modules.all_hidden") }}</span>
+          {% elif f.hideable %}
+          <a href="/admin/interface#ui-{{ f.name }}" class="fn-more text-xs text-accent-700 underline-offset-4 hover:underline dark:text-accent-300" data-function-details>{{ _("admin.modules.details") }}</a>
+          {% endif %}
+          {% endif %}
         </td>
+        {% endif %}
         {% endfor %}
       </tr>
       {% endfor %}
     </tbody>
+    {% endfor %}
   </table>
 </div>
 {% endif %}

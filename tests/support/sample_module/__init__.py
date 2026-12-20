@@ -97,4 +97,5 @@ module = ModuleSpec(
     nav=[NavItem("nav.sample", "/sample", "home", permission="sample.item.read", order=50)],
     api_router=api,
     extensions={CLUB_OPTION_EXTENSION_POINT: OPTIONS},
+    audiences=("coach",),
 )

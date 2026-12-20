@@ -1,14 +1,20 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_hint.html" import hint with context %}
+{% from "core/partials/_icons.html" import icon %}
+{# What coaches see (settings.md 4.3): the parts of the functions the coaches have, for
+   all of them or as exceptions for one coach. Whole functions are switched on «Функції
+   програми» (core/admin/modules.html), never here. #}
 {% block settings_content %}
 {% with right="admin.interface" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set writable = admin_can("admin.interface", "write") %}
+{% set coach = (coaches | selectattr("id", "equalto", target) | first) if target != "*" else none %}
 <form method="get" action="/admin/interface" class="mb-4 flex flex-wrap items-end gap-3" data-ui-target>
   <div>
     <div class="flex items-center gap-1">
       <label for="f-user" class="label">{{ _("admin.interface.for") }}</label>
       {{ hint("admin.interface.hints.hidden", about=_("admin.interface.for")) }}
+      {% if coach %}{{ hint("admin.interface.hints.exception", about=coach.display_name) }}{% endif %}
     </div>
     <select id="f-user" name="user" class="input" hx-get="/admin/interface" hx-trigger="change" hx-target="body" hx-push-url="true">
       <option value="*"{% if target == "*" %} selected{% endif %}>{{ _("admin.interface.everyone") }}</option>
@@ -18,28 +24,40 @@
     </select>
   </div>
   <noscript><button type="submit" class="btn btn-secondary">{{ _("common.show") }}</button></noscript>
-  {% if target != "*" %}
+  {% if coach %}
   <p class="text-sm text-muted">{{ _("admin.interface.user_hint") }}</p>
   {% endif %}
 </form>
-{% if target != "*" and writable %}
-<form method="post" action="/admin/interface/reset" class="mb-4">
+{% if coach and writable %}
+<form method="post" action="/admin/interface/reset" class="mb-4"
+      data-confirm="{{ _('admin.interface.reset_confirm', name=coach.display_name) }}"
+      data-confirm-title="{{ _('admin.interface.reset') }}"
+      data-confirm-label="{{ _('admin.interface.reset_button') }}">
   {{ csrf() }}
   <input type="hidden" name="user" value="{{ target }}">
-  <button type="submit" class="btn btn-ghost btn-sm" data-ui-reset>{{ _("admin.interface.reset") }}</button>
+  <button type="submit" class="btn btn-secondary btn-sm" data-ui-reset>{{ _("admin.interface.reset") }}</button>
 </form>
 {% endif %}
 
 {% if not sections %}
 <div class="card empty-state">{{ _("admin.interface.empty") }}</div>
 {% endif %}
+{% set functions_page = _("admin.tabs.modules") %}
 <div class="grid gap-4 2xl:grid-cols-2">
   {% for s in sections %}
-  <section class="card" data-ui-section="{{ s.module }}">
-    <h2 class="mb-3 text-base font-semibold">{{ _(s.label_key) }}</h2>
+  <section class="card" id="ui-{{ s.module }}" data-ui-section="{{ s.module }}"{% if s.off %} data-ui-off{% endif %}>
+    <h2 class="card-title mb-3">{{ _(s.label_key) }}</h2>
+    {% if s.off %}
+    <p class="text-sm text-ink-600 dark:text-ink-400" data-ui-off-note>
+      {{- _("admin.interface.off_for_coaches") | e | replace(functions_page | e, ('<a href="/admin/modules#fn-%s" class="text-accent-700 underline-offset-4 hover:underline dark:text-accent-300">%s</a>' | safe) % (s.module, functions_page)) -}}
+    </p>
+    {% else %}
+    {% if s.all_hidden %}
+    <div class="alert alert-warning mb-3" data-ui-all-hidden>{{ icon("alert") }}<p>{{ _("admin.interface.all_hidden") }}</p></div>
+    {% endif %}
     <ul class="divide-y divide-ink-100 dark:divide-line">
       {% for e in s.elements %}
-      <li class="flex items-center justify-between gap-3 py-2{% if e.parent %} pl-5{% endif %}" data-ui-element="{{ e.key }}">
+      <li class="ui-row flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3{% if e.parent %} pl-5{% endif %}" data-ui-element="{{ e.key }}">
         <span class="min-w-0 flex-1 text-sm">
           <span{% if not e.visible %} class="text-ink-400 line-through dark:text-ink-500"{% endif %}>{{ _(e.label_key) }}</span>
           <span class="ml-1 text-xs text-muted">{{ _("admin.interface.kind." ~ e.kind) }}</span>
@@ -51,18 +69,19 @@
           {% else %}{{ _("admin.interface.shown" if e.override else "admin.interface.hidden") }}{% endif %}
         </span>
         {% else %}
-        <form method="post" action="/admin/interface" hx-post="/admin/interface" hx-trigger="change" class="inline-flex shrink-0 items-center gap-2">
+        <form method="post" action="/admin/interface" hx-post="/admin/interface" hx-trigger="change" hx-target="closest li" class="flex shrink-0 items-center gap-2">
           {{ csrf() }}
           <input type="hidden" name="element" value="{{ e.key }}">
           <input type="hidden" name="user" value="{{ target }}">
           {% if target == "*" %}
+          <span class="text-xs text-ink-500 dark:text-ink-400" data-ui-state>{{ _("admin.interface.shown" if e.default_visible else "admin.interface.hidden") }}</span>
           <label class="switch">
             <input type="checkbox" name="visible" value="true" class="peer sr-only"{% if e.default_visible %} checked{% endif %}
                    aria-label="{{ _(e.label_key) }}">
             <span class="switch-track"></span>
           </label>
           {% else %}
-          <select name="state" class="input w-56 py-1 text-sm" aria-label="{{ _(e.label_key) }}">
+          <select name="state" class="input input-sm w-full sm:w-56" aria-label="{{ _(e.label_key) }}">
             <option value=""{% if e.override is none %} selected{% endif %}>{{ _("admin.interface.as_default." ~ ("shown" if e.default_visible else "hidden")) }}</option>
             <option value="show"{% if e.override is true %} selected{% endif %}>{{ _("admin.interface.show") }}</option>
             <option value="hide"{% if e.override is false %} selected{% endif %}>{{ _("admin.interface.hide") }}</option>
@@ -74,6 +93,7 @@
       </li>
       {% endfor %}
     </ul>
+    {% endif %}
   </section>
   {% endfor %}
 </div>

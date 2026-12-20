@@ -155,10 +155,6 @@ def test_disabled_module_or_hidden_section_removes_its_scopes(
         json={"element": "nav:/athletes", "user_id": "*", "visible": True},
     )
     assert r.status_code in (200, 204), r.text
-    disable_module(admin_client, "athletes", "coach")
-    assert "athletes" not in _scopes(coach_client)
-    _search(coach_client, "clubs", "аб", 403)
-    assert "athletes" in _scopes(admin_client)
     disable_module(admin_client, "competitions")
     assert "tournaments" not in _scopes(admin_client)
     _search(admin_client, "tournaments", "аб", 403)
@@ -198,13 +194,15 @@ def test_a_new_entity_needs_no_change_in_core(
 
     def extensions(point: str) -> list[tuple[str, Any]]:
         found = list(original(point))
-        return [*found, ("athletes", extra)] if point == search.SEARCH_EXTENSION_POINT else found
+        return (
+            [*found, ("competitions", extra)] if point == search.SEARCH_EXTENSION_POINT else found
+        )
 
     monkeypatch.setattr(registry, "extensions", extensions)
     assert _scopes(admin_client)[3] == "extra"
     html = _search(admin_client, "extra", "абв")
     assert ITEM.findall(html) == ["/x/1"] and "Знахідка абв" in html
-    disable_module(admin_client, "athletes")
+    disable_module(admin_client, "competitions")
     assert "extra" not in _scopes(admin_client)
 
 
