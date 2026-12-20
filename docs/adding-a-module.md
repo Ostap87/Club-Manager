@@ -434,7 +434,7 @@ pictures: [manual.md](manual.md). `tests/unit/test_manual.py` checks every chapt
 
 ## Deleted records in the trash
 
-Deletes are soft, so tell the administrator's trash ("Налаштування → Система → Видалені записи")
+Deletes are soft, so tell the administrator's trash ("Налаштування → Резервні копії та дані → Видалені записи")
 about the records of your module, otherwise a record deleted by mistake can only be
 brought back by hand in the database. In `app/modules/<name>/trash.py`:
 

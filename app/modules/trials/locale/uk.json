@@ -24,7 +24,7 @@
   "trials.first_contact_short": "звернення {date}",
   "trials.delete": "Видалити",
   "trials.delete_title": "Видалити пробне заняття?",
-  "trials.delete_confirm": "Запис зникне зі списку. Відновити: Налаштування → Система → Видалені записи.",
+  "trials.delete_confirm": "Запис зникне зі списку. Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
   "trials.trash.trial": "Пробне заняття",
   "trials.status.requested": "Заявка",
   "trials.status.scheduled": "Призначено",

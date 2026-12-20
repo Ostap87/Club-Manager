@@ -28,7 +28,7 @@
   "restrictions.close": "Повернувся до тренувань",
   "restrictions.close_confirm": "Зняти обмеження сьогоднішньою датою?",
   "restrictions.reopen": "Скасувати повернення",
-  "restrictions.delete_confirm": "Видалити цей запис? Відновити: Налаштування → Система → Видалені записи.",
+  "restrictions.delete_confirm": "Видалити цей запис? Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
 
   "restrictions.flash.saved": "Збережено",
   "restrictions.flash.deleted": "Запис видалено",

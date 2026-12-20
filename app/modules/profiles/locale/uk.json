@@ -88,7 +88,7 @@
   "profiles.admin.edit": "Редагувати призначення",
   "profiles.admin.close": "Завершити сьогодні",
   "profiles.admin.close_confirm": "Завершити призначення тренера {name} сьогоднішньою датою?",
-  "profiles.admin.delete_confirm": "Видалити призначення? Відновити: Налаштування → Система → Видалені записи.",
+  "profiles.admin.delete_confirm": "Видалити призначення? Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
   "profiles.admin.close_button": "Завершити призначення",
   "profiles.admin.delete_button": "Видалити призначення",
   "profiles.admin.affects_note": "Призначення видно в профілі тренера.",

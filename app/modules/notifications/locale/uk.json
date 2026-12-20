@@ -53,7 +53,7 @@
   "notifications.msg.trash.body.one": "{n} видалений запис буде видалено назавжди {date}",
   "notifications.msg.trash.body.few": "{n} видалені записи буде видалено назавжди {date}",
   "notifications.msg.trash.body.many": "{n} видалених записів буде видалено назавжди {date}",
-  "notifications.msg.trash.where": "Перегляньте їх і відновіть потрібне: «Налаштування» → «Система» → «Видалені записи».",
+  "notifications.msg.trash.where": "Перегляньте їх і відновіть потрібне: «Налаштування» → «Резервні копії та дані» → «Видалені записи».",
 
   "notifications.kind_hint.tournament_upcoming": "За N днів до початку турніру.",
   "notifications.kind_hint.birthday": "Спортсмени та користувачі, які вказали дату народження в профілі (лише для правил без фільтрів).",

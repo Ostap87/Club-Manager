@@ -210,7 +210,7 @@ def test_the_owner_is_never_named_in_the_settings_head_of_an_admin(
     two_fa = deputy.get("/admin/2fa")
     assert two_fa.status_code == 200
     assert "власник програми" not in two_fa.text
-    assert "лише тим, хто не є адміністратором" in two_fa.text
+    assert "лише користувачам, які не є адміністраторами" in two_fa.text
     opened = 0
     for tab in all_tabs():
         r = deputy.get(tab.href)
@@ -251,6 +251,10 @@ def test_texts_admins_read_never_name_the_owner() -> None:
             assert "власник" not in text and "головн" not in text, key
     help_page = (root / "app/core/help/content/uk/60-backups.md").read_text(encoding="utf-8")
     assert "головний адміністратор" not in help_page
+    # The deleted records live in the "data" group of the settings now.
+    for path in (*root.glob("app/**/locale/uk.json"), *root.glob("app/**/help/**/*.md")):
+        text = path.read_text(encoding="utf-8")
+        assert "Система → Видалені" not in text and "«Система» → «Видалені" not in text, path
 
 
 def test_refusals_of_an_admin_name_no_one(
