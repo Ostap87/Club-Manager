@@ -310,7 +310,7 @@ class AuditForm:
         today: date | None = None,
     ) -> None:
         self.svc, self.f, self.d, self.t = svc, f, d, d.t
-        self.today = today or date.today()
+        self.today = today or clock.local_now_in(svc.zone()).date()
         self.people = svc.people()
 
     def _(self, key: str, **kw: Any) -> str:
