@@ -91,10 +91,14 @@ def test_an_admin_is_no_coach_here(admin_client: TestClient, seed: Seed) -> None
 def test_the_owner_is_never_listed_to_another_admin(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
+    # Only one super-administrator may exist: the seeded admin hands the title to a coach.
+    seed.admin.is_superadmin = False
+    db.flush()
     owner = add_user(db, seed.club, "owner", ADMIN_PASSWORD, Role.COACH, superadmin=True)
     add_user(db, seed.club, "deputy", ADMIN_PASSWORD, Role.ADMIN)
     db.commit()
-    assert owner.id in admin_client.get(PAGE).text  # the super-administrator sees himself
+    assert owner.id in _signed_in(app, "owner").get(PAGE).text  # he sees himself
+    assert owner.id not in admin_client.get(PAGE).text
     deputy = _signed_in(app, "deputy")
     html = deputy.get(PAGE).text
     assert seed.coach.id in html
