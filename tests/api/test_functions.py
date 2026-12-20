@@ -111,7 +111,8 @@ def test_a_function_whose_need_is_off_stops_and_comes_back(
     assert r.status_code == 422
     assert r.json()["detail"] == {
         "errors": {"module": "admin.modules.error.needs"},
-        "params": {"name": "competitions"},
+        "message": "Спершу ввімкніть розділ «Змагання та результати».",
+        "params": {"name": "Змагання та результати"},
     }
     after = db.scalars(select(ModuleSetting).where(ModuleSetting.module == "teams")).all()
     assert [(s.role, s.enabled) for s in after] == [(s.role, s.enabled) for s in before]
@@ -164,7 +165,7 @@ def test_a_switch_is_audited_and_returns_to_its_row(admin_client: TestClient, db
         follow_redirects=False,
     )
     assert r.status_code == 303
-    assert r.headers["location"] == "/admin/modules?focus=medical:coach#fn-medical"
+    assert r.headers["location"] == "/admin/modules?focus=medical%3Acoach"
     page = admin_client.get(r.headers["location"]).text
     switch = page.split('data-function-switch="medical:coach"', 1)[1].split(">", 1)[0]
     assert "autofocus" in switch
@@ -175,15 +176,23 @@ def test_a_switch_is_audited_and_returns_to_its_row(admin_client: TestClient, db
     assert after == (before or 0) + 1
 
 
-def test_a_refused_web_switch_answers_422(admin_client: TestClient) -> None:
+def test_a_refused_web_switch_comes_back_with_the_reason(
+    admin_client: TestClient, db: Session
+) -> None:
     disable_module(admin_client, "competitions")
+    before = _rows(db)
     token = admin_client.headers["X-CSRF-Token"]
     r = admin_client.post(
         "/admin/modules",
         data={"module": "teams", "role": "*", "enabled": "true", "csrf_token": token},
         follow_redirects=False,
     )
-    assert r.status_code == 422
+    assert r.status_code == 303
+    assert r.headers["location"] == "/admin/modules?focus=teams%3A%2A&refused=competitions"
+    assert _rows(db) == before
+    page = admin_client.get(r.headers["location"]).text
+    assert "Спершу ввімкніть розділ «Змагання та результати»." in page
+    assert "Сталася помилка." not in page
 
 
 def test_the_daily_jobs_skip_a_club_with_the_function_off(

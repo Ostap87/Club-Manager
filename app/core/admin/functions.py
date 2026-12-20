@@ -8,6 +8,7 @@ is decided by ``ModuleAccess.is_enabled`` alone (settings specification 4.2)."""
 from __future__ import annotations
 
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException
 from fastapi.responses import Response
@@ -15,9 +16,10 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core import ui
-from app.core.auth.deps import AdminActor, DbSession
+from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.context import Actor
 from app.core.errors import ValidationFailed
+from app.core.i18n import get_translator
 from app.core.models import Role
 from app.core.modules.registry import CABINET, ModuleAccess, ModuleSpec, registry
 from app.core.rbac.service import PermissionDenied
@@ -149,13 +151,10 @@ class ModuleToggleService:
 # ---- web ----------------------------------------------------------------------------------
 
 
-def _label(page: Any, module: str) -> str:
-    spec = registry.get(module)
-    return page.t.gettext(spec.label_key) if spec else module
-
-
 @web.get("/modules")
-def modules_page(page: PageDep, db: DbSession, actor: AdminActor, focus: str = "") -> Response:
+def modules_page(
+    page: PageDep, db: DbSession, actor: AdminActor, focus: str = "", refused: str = ""
+) -> Response:
     functions = ModuleToggleService(db, actor).state()
     label = {f["name"]: page.t.gettext(f["label_key"]) for f in functions}
     for f in functions:
@@ -178,6 +177,11 @@ def modules_page(page: PageDep, db: DbSession, actor: AdminActor, focus: str = "
     level, _, key = raw.partition(":")
     if key.startswith("admin.modules.flash.") and module in label and page.t.has(key):
         extra["flash"] = {"level": level, "message": page.t.gettext(key, name=label[module])}
+    elif key.startswith("admin.modules.error.") and page.t.has(key):
+        extra["flash"] = {
+            "level": level,
+            "message": page.t.gettext(key, name=label.get(refused, "")),
+        }
     return page.render(
         "core/admin/modules.html",
         groups=[g for g in groups if g["functions"]],
@@ -199,16 +203,21 @@ def modules_set(
     role: Annotated[str, Form(max_length=16)],
     enabled: Annotated[bool, Form()] = False,
 ) -> Response:
+    # No #fragment: browsers skip autofocus when the address has one; autofocus scrolls
+    # the switch into view anyway.
+    back = f"/admin/modules?{urlencode({'focus': f'{module}:{role}'})}"
     try:
         ModuleToggleService(db, actor).set(module, role, enabled)
     except FunctionRefused as e:
-        name = _label(page, e.name) if e.name else ""
-        raise HTTPException(422, page.t.gettext(e.key, name=name)) from e
+        # The reason goes back as a toast; the function it names travels in the address.
+        if e.name:
+            back += "&" + urlencode({"refused": e.name})
+        return redirect(back, flash=("error", e.key), htmx=page.is_htmx)
     except ValidationFailed as e:
         raise HTTPException(422) from e
     state = "on" if enabled else "off"
     return redirect(
-        f"/admin/modules?focus={module}:{role}#fn-{module}",
+        back,
         flash=("success", f"admin.modules.flash.{LEVELS[role]}.{state}"),
         htmx=page.is_htmx,
     )
@@ -229,13 +238,20 @@ def api_modules(db: DbSession, actor: AdminActor) -> list[dict[str, Any]]:
 
 
 @api.put("/modules", status_code=204)
-def api_module_set(body: ModuleToggleIn, db: DbSession, actor: AdminActor) -> Response:
+def api_module_set(
+    body: ModuleToggleIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    """422 on a refusal: ``errors.module`` has the reason's key, ``message`` its text and
+    ``params.name`` the label of the function it names."""
     try:
         ModuleToggleService(db, actor).set(body.module, body.role, body.enabled)
     except FunctionRefused as e:
-        detail: dict[str, Any] = {"errors": e.errors}
+        t = get_translator(settings.default_locale)
+        spec = registry.get(e.name) if e.name else None
+        name = t.gettext(spec.label_key) if spec else ""
+        detail: dict[str, Any] = {"errors": e.errors, "message": t.gettext(e.key, name=name)}
         if e.name:
-            detail["params"] = {"name": e.name}
+            detail["params"] = {"name": name}
         raise HTTPException(422, detail=detail) from e
     except ValidationFailed as e:
         raise HTTPException(422, detail={"errors": e.errors}) from e
