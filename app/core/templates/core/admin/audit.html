@@ -9,6 +9,9 @@
 {%- elif v is mapping or (v is iterable and v is not string) -%}<code class="text-xs">{{ v|tojson }}</code>
 {%- else -%}{{ v }}{%- endif -%}
 {%- endmacro %}
+{% block actions %}
+{% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}
+{% endblock %}
 {% block settings_content %}
 
 <form method="get" action="/admin/audit" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">

@@ -594,6 +594,7 @@
   "admin.audit.export.too_many": "Забагато записів для одного файлу: {n}. Звузьте період або додайте фільтр.",
   "admin.audit.export.summary": "Рядків: {n}",
   "admin.audit.export.changed": "Що змінено",
+  "admin.audit.export.record": "Запис",
   "admin.audit.empty_all": "У журналі ще немає записів.",
   "admin.audit.hints.private": "Для паролів, кодів, медичних подробиць та особистих нотаток журнал зберігає лише те, що їх змінили, хто і коли. Самих значень у ньому немає.",
   "audit.action.create": "Створення",
