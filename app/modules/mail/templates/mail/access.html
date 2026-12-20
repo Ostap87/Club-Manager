@@ -1,38 +1,48 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
 {% block title %}{{ _("mail.access.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/mail/mailboxes/{{ mb.id }}">{{ icon("chevron-left", "size-4") }}{{ mb.display_name }}</a>{% endblock %}
 {% block heading %}{{ _("mail.access.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("mail.access.intro", address=mb.address) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">{{ _("mail.access.intro" if can_write else "mail.access.intro_read", address=mb.address) }}</p>{% endblock %}
 {% block content %}
 <div class="grid max-w-4xl gap-6">
+  {% if not can_write %}
+  <div class="alert alert-info" role="status" data-read-only>{{ icon("info") }}<p>{{ _("mail.read_only") }}</p></div>
+  {% else %}
   <section class="card p-5" aria-labelledby="grant-h">
     <h2 id="grant-h" class="card-title mb-4">{{ icon("share", "size-5") }}{{ _("mail.access.grant") }}</h2>
     {% if candidates %}
-    <form method="post" action="/mail/mailboxes/{{ mb.id }}/access" class="flex flex-wrap items-end gap-3">
+    <form method="post" action="/mail/mailboxes/{{ mb.id }}/access" novalidate class="grid gap-3" data-share-form>
       {{ csrf() }}
-      <div class="min-w-56 flex-1">
-        <label class="label" for="f-grantee">{{ _("mail.access.user") }}</label>
-        <select class="input" id="f-grantee" name="grantee_user_id" required>
-          {% for u in candidates %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}
-        </select>
-        {{ field_error(errors, "grantee_user_id") }}
+      {{ error_summary(errors, {
+        "grantee_user_id": _("mail.access.user"),
+        "level": _("mail.access.level"),
+      }) }}
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="min-w-56 flex-1">
+          {{ field_label("f-grantee_user_id", _("mail.access.user"), required=True) }}
+          <select class="input{% if errors.grantee_user_id %} input-invalid{% endif %}" id="f-grantee_user_id" name="grantee_user_id" required{{ invalid_attrs(errors, "grantee_user_id") }}>
+            {% for u in candidates %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "grantee_user_id") }}
+        </div>
+        <div>
+          {{ field_label("f-level", _("mail.access.level"), required=True) }}
+          <select class="input{% if errors.level %} input-invalid{% endif %}" id="f-level" name="level" required{{ invalid_attrs(errors, "level") }}>
+            {% for l in levels %}<option value="{{ l }}">{{ _("mail.level." ~ l) }}</option>{% endfor %}
+          </select>
+          {{ field_error(errors, "level") }}
+        </div>
+        <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("mail.access.submit") }}</button>
       </div>
-      <div>
-        <label class="label" for="f-level">{{ _("mail.access.level") }}</label>
-        <select class="input" id="f-level" name="level">
-          {% for l in levels %}<option value="{{ l }}">{{ _("mail.level." ~ l) }}</option>{% endfor %}
-        </select>
-        {{ field_error(errors, "level") }}
-      </div>
-      <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("mail.access.submit") }}</button>
     </form>
     <p class="field-hint mt-3">{{ _("mail.access.levels_hint") }}</p>
     {% else %}
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.access.no_candidates") }}</p>
     {% endif %}
   </section>
+  {% endif %}
   <section class="card p-5" aria-labelledby="shares-h">
     <h2 id="shares-h" class="card-title mb-4">{{ icon("key", "size-5") }}{{ _("mail.access.current") }}</h2>
     {% if shares %}
@@ -41,13 +51,16 @@
         <thead><tr>
           <th scope="col">{{ _("mail.access.user") }}</th>
           <th scope="col">{{ _("mail.access.level") }}</th>
-          <th scope="col" class="text-right">{{ _("common.actions") }}</th>
+          {% if can_write %}<th scope="col" class="text-right">{{ _("common.actions") }}</th>{% endif %}
         </tr></thead>
         <tbody>
           {% for s in shares %}
           <tr data-share="{{ s.id }}">
             <td class="font-medium">{{ names.get(s.grantee_user_id, "—") }}</td>
             <td>
+              {% if not can_write %}
+              <span data-share-level="{{ s.level }}">{{ _("mail.level." ~ s.level) }}</span>
+              {% else %}
               <form method="post" action="/mail/mailboxes/{{ mb.id }}/access" class="flex items-center gap-2">
                 {{ csrf() }}
                 <input type="hidden" name="grantee_user_id" value="{{ s.grantee_user_id }}">
@@ -57,13 +70,16 @@
                 </select>
                 <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}<span class="sr-only">{{ _("common.save") }}</span></button>
               </form>
+              {% endif %}
             </td>
+            {% if can_write %}
             <td class="text-right">
               <form method="post" action="/mail/shares/{{ s.id }}/revoke" data-confirm="{{ _('mail.access.revoke_confirm') }}">
                 {{ csrf() }}
                 <button class="btn btn-ghost btn-sm text-rose-600 dark:text-rose-400" type="submit">{{ icon("x", "size-4") }}{{ _("mail.access.revoke") }}</button>
               </form>
             </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </tbody>

@@ -23,6 +23,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import User, UserClub
 from app.core.modules.registry import ModuleAccess
+from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Decision, Role
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -176,9 +177,9 @@ class GroupService:
     def disciplines(self) -> Sequence[Discipline]:
         return DisciplineService(self.session, self.ctx).list(active_only=True)
 
-    def coaches(self) -> list[User]:
+    def _staff(self) -> Any:
         """Coaches and administrators of the club: whoever may lead a group."""
-        stmt = (
+        return (
             select(User)
             .join(UserClub, UserClub.user_id == User.id)
             .where(
@@ -189,7 +190,19 @@ class GroupService:
             )
             .order_by(User.display_name)
         )
-        return list(self.session.scalars(stmt))
+
+    def coaches(self) -> list[User]:
+        """Whom the viewer may pick as the coach of a group: the super-administrator is
+        nobody else's to pick (``visible_users``); he picks everyone, himself included."""
+        return list(self.session.scalars(self._staff().where(visible_users(self.ctx.actor))))
+
+    def coach_names(self, groups: Iterable[TrainingGroup]) -> dict[str, User]:
+        """The coaches of these groups by id, to name them on a page: a coach shown as a
+        fact, not offered in a picker, whoever it is (the super-administrator too)."""
+        ids = {g.coach_user_id for g in groups if g.coach_user_id}
+        if not ids:
+            return {}
+        return {u.id: u for u in self.session.scalars(self._staff().where(User.id.in_(ids)))}
 
     def discipline_choices(self, group: TrainingGroup | None) -> list[Discipline]:
         """Active disciplines plus the group's own one when it was switched off."""
@@ -200,10 +213,24 @@ class GroupService:
                 items.append(own)
         return items
 
+    def hidden_coach(self, group: TrainingGroup | None) -> User | None:
+        """The group's coach when the viewer may not see him (the super-administrator):
+        the form does not offer him, and saving it keeps him (``kept_hidden``)."""
+        if group is None or not group.coach_user_id:
+            return None
+        if not kept_hidden(self.session, self.ctx.actor, [group.coach_user_id]):
+            return None
+        return self.session.get(User, group.coach_user_id)
+
     def coach_choices(self, group: TrainingGroup | None) -> list[User]:
-        """Who may lead a group plus the group's coach when that account is switched off."""
+        """Who may lead a group plus the group's coach when that account is switched off
+        (unless the viewer may not see him: see ``hidden_coach``)."""
         items = self.coaches()
-        if group is not None and group.coach_user_id not in {u.id for u in items}:
+        if (
+            group is not None
+            and group.coach_user_id not in {u.id for u in items}
+            and self.hidden_coach(group) is None
+        ):
             own = self.session.get(User, group.coach_user_id or "")
             if own is not None:
                 items.append(own)
@@ -287,6 +314,9 @@ class GroupService:
         if discipline_id and discipline_id not in known:
             errors["discipline_id"] = "groups.error.discipline"
         coach_id = str(value("coach_user_id") or "")
+        if not coach_id and existing is not None and self.hidden_coach(existing) is not None:
+            # His form never offered the coach he cannot see: an empty choice keeps him.
+            coach_id = existing.coach_user_id or ""
         keeps_coach = existing is not None and existing.coach_user_id == coach_id
         if coach_id and not keeps_coach and coach_id not in {u.id for u in self.coaches()}:
             errors["coach_user_id"] = "groups.error.coach"
