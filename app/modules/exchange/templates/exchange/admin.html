@@ -1,9 +1,6 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% block title %}{{ _("exchange.admin.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 <section class="card mb-6 p-5" aria-labelledby="x-inst">
   <h2 id="x-inst" class="card-title mb-2">{{ icon("server", "size-5") }}{{ _("exchange.admin.installation") }}</h2>
   <p class="font-mono text-sm" data-installation>{{ installation.id }}</p>

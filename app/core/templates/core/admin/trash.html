@@ -1,11 +1,7 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% block title %}{{ _("trash.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-<p class="mb-2 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trash.intro") }}</p>
+{% block settings_content %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'off' if not retention.enabled else ('on' if automatic else 'idle') }}">
   {% if not retention.enabled %}{{ _("trash.retention.off") }}{% elif automatic %}{{ ngettext("trash.retention.on", retention.days) }}{% else %}{{ _("trash.retention.idle") }}{% endif %}
   <a href="/admin/options#option-core-trash_purge" class="underline">{{ _("trash.retention.change") }}</a>

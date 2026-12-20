@@ -18,6 +18,7 @@ from app.core.options import ClubOption, OptionChoice, OptionInvalid, OptionKind
 
 
 def _option(kind: OptionKind, default: Any, key: str = "sample.thing", **kw: Any) -> ClubOption:
+    kw.setdefault("affects", ("all",))
     return ClubOption(key=key, kind=kind, default=default, label_key="l", hint_key="h", **kw)
 
 

@@ -1,5 +1,6 @@
 {
   "module.attendance": "Відвідуваність",
+  "module.attendance.about": "Відмітки про тренування та статистика відвідуваності.",
   "nav.attendance": "Відвідуваність",
   "perm.attendance": "Відвідуваність",
   "entity.attendance_session": "Тренування",
@@ -50,7 +51,7 @@
   "attendance.session.no_marks": "Відміток немає.",
   "attendance.session.info": "Тренування",
   "attendance.session.danger": "Небезпечна зона",
-  "attendance.session.delete_confirm": "Видалити це тренування? Відновити: Налаштування → Система → Видалені записи.",
+  "attendance.session.delete_confirm": "Видалити це тренування? Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
 
   "attendance.profile.title": "Відвідуваність",
   "attendance.profile.present": "Відвідав",

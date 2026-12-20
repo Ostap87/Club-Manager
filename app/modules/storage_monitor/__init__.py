@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec
+from app.modules.storage_monitor.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.storage_monitor.jobs import JOBS
 from app.modules.storage_monitor.router import (
     api,
@@ -24,7 +26,18 @@ module = ModuleSpec(
     label_key="module.storage_monitor",
     package_dir=Path(__file__).parent,
     admin_tabs=[
-        AdminTab("storage", "storage_monitor.tab", "/admin/storage", "server", 82, "system")
+        AdminTab(
+            "storage",
+            "storage_monitor.tab",
+            "/admin/storage",
+            "server",
+            84,
+            "data",
+            lead_key="storage_monitor.admin.lead",
+            affects=("admins",),
+            affects_note_key="storage_monitor.admin.affects_note",
+            head_only=True,
+        )
     ],
     widgets=[
         DashboardWidget(
@@ -38,5 +51,7 @@ module = ModuleSpec(
     api_router=api,
     web_router=web,
     on_startup=install_template_globals,
-    extensions={JOB_EXTENSION_POINT: JOBS},
+    extensions={JOB_EXTENSION_POINT: JOBS, AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES},
+    audiences=(),
+    area="service",
 )

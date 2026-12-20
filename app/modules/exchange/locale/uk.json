@@ -1,5 +1,6 @@
 {
   "module.exchange": "Перенесення даних (файл)",
+  "module.exchange.about": "Перенесення даних спортсменів між установками програми файлом.",
   "perm.exchange": "Перенесення даних (файл .gce)",
   "nav.exchange": "Перенесення даних (файл)",
   "exchange.level.read": "Перегляд сторінки",
@@ -17,6 +18,8 @@
   "exchange.admin.source": "Джерело",
   "exchange.admin.file": "Файл",
   "exchange.admin.result": "Результат",
+  "exchange.admin.lead": "Перенесення даних спортсменів між установками програми та історія імпорту.",
+  "exchange.admin.affects_note": "Тренерам потрібне окреме право.",
   "exchange.files.photo": "Фото спортсменів",
   "exchange.files.consent_doc": "Скани згод батьків",
   "exchange.files.medical_scan": "Скани медичних довідок",

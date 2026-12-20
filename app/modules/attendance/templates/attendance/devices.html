@@ -1,12 +1,7 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, error_summary with context %}
-{% block title %}{{ _("attendance.devices.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.devices.hint") }}</p>
-
+{% block settings_content %}
 {% if new_link %}
 <section class="card mb-6 space-y-3 border-accent-300 p-5 dark:border-accent-500/40" aria-labelledby="new-link-h" data-device-link>
   <h2 id="new-link-h" class="card-title">{{ icon("id-badge", "size-5") }}{{ _("attendance.devices.link_title", name=new_link.device.name) }}</h2>

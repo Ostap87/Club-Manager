@@ -7,11 +7,13 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
+from app.modules.groups.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
@@ -71,6 +73,7 @@ module = ModuleSpec(
     # An athlete who leaves the club gives up the places and the queues.
     on_startup=on_startup,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         PORTAL_CARD: [PORTAL],
         ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings)],
         SEARCH_EXTENSION_POINT: SEARCH,
@@ -88,4 +91,5 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach", "athlete"),
 )

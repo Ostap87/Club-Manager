@@ -5,11 +5,13 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.competitions.extensions import TournamentSection
+from app.modules.teams.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.teams.changes import TeamChangeHandler, TeamMemberChangeHandler
 from app.modules.teams.router import api, profile_context, tournament_context, upcoming_widget, web
 from app.modules.teams.seed import seed
@@ -53,6 +55,7 @@ module = ModuleSpec(
     depends_on=["athletes", "sport", "competitions"],
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         "change.handler": [TeamChangeHandler(), TeamMemberChangeHandler()],
         "athlete.profile_section": [
@@ -80,4 +83,6 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach",),
+    requires=("competitions",),
 )

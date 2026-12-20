@@ -1,14 +1,11 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% block title %}{{ _("storage_monitor.tab") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
 {% macro bar(percent, level) %}
 <div class="h-2.5 overflow-hidden rounded-full bg-line-soft">
   <div class="h-full {% if level == 'critical' %}bg-rose-500{% elif level == 'warn' %}bg-amber-500{% else %}bg-accent-500{% endif %}" style="width: {{ [percent, 100]|min }}%"></div>
 </div>
 {% endmacro %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 {% set s = o.status %}
 {% if show_backups %}
 <a href="/setup/storage" class="card mb-6 flex items-center gap-3 p-5 transition hover:-translate-y-0.5" data-storage-location-link>

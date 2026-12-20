@@ -1,12 +1,8 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% block title %}{{ _("admin.modules.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% from "core/partials/_hint.html" import hint with context %}
+{% block settings_content %}
 {% with right="admin.modules" %}{% include "core/admin/_read_only.html" %}{% endwith %}
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.modules.hint") }}</p>
-
 {% if not modules %}
 <div class="card empty-state">{{ _("admin.modules.empty") }}</div>
 {% else %}
@@ -16,7 +12,12 @@
       <tr>
         <th scope="col">{{ _("admin.modules.module") }}</th>
         {% for r in roles %}
-        <th scope="col" class="text-center">{{ _("admin.modules.all_roles") if r == "*" else _("role." ~ r) }}</th>
+        <th scope="col" class="text-center">
+          <span class="inline-flex items-center gap-1">{{ _("admin.modules.all_roles") if r == "*" else _("role." ~ r) }}
+          {%- if r == "*" %}{{ hint("admin.modules.hints.club", about=_("admin.modules.all_roles")) }}
+          {%- elif r == "coach" %}{{ hint("admin.modules.hints.coaches", about=_("role." ~ r)) }}
+          {%- elif r == "athlete" %}{{ hint("admin.modules.hints.cabinet", about=_("role." ~ r)) }}{% endif %}</span>
+        </th>
         {% endfor %}
       </tr>
     </thead>

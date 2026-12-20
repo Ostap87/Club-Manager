@@ -73,9 +73,8 @@ def _list_page(
         page_no=p,
         pages=max(1, -(-total // svc.PAGE_SIZE)),
         base=("/admin/changes" if admin else "/changes"),
-        tab="changes",
-        admin_area=admin,
-        decides=decides,
+        # An administrator decides every request.
+        decides=decides or admin,
     )
 
 

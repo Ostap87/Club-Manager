@@ -1,0 +1,35 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/admin/_parts.html" import affects with context %}
+{# Every page of the settings extends this template (settings.md 2.6). The header comes
+   from the page's ``AdminTab``: breadcrumb, the two rows of sections and pages, the
+   heading, the lead and the "Affects" line. A sub-page (``settings_subpage = true``, e.g.
+   one user) names itself in ``block heading`` and links back to its page. #}
+{% set s_group, s_tab = settings_current(admin_tab_groups or [], tab if tab is defined else none, path) %}
+{% block title %}{% if s_tab %}{{ _(s_tab.title_key or s_tab.label_key) }} · {% endif %}{{ _("nav.admin") }}{% endblock %}
+{% block header %}
+{% set subpage = settings_subpage is defined and settings_subpage %}
+<div class="settings-head mb-6" data-settings-head>
+  <nav class="breadcrumb" aria-label="{{ _('admin.nav.here') }}">
+    <a href="/admin">{{ _("nav.admin") }}</a>
+    {% if s_group and not subpage %}<span class="md:hidden" aria-hidden="true">{{ icon("chevron-right") }}</span><span class="md:hidden">{{ _(s_group.label_key) }}</span>{% endif %}
+    {% if s_tab and subpage %}{{ icon("chevron-right") }}<a href="{{ s_tab.href }}">{{ _(s_tab.title_key or s_tab.label_key) }}</a>{% endif %}
+  </nav>
+  {% include "core/admin/_tabs.html" %}
+  <div class="page-head flex flex-wrap items-end justify-between gap-4">
+    <div class="page-head-text">
+      <h1 class="page-title">{% block heading %}{% if s_tab %}{{ _(s_tab.title_key or s_tab.label_key) }}{% endif %}{% endblock %}</h1>
+      {% block subheading %}{% endblock %}
+    </div>
+    <div class="page-head-actions flex flex-wrap items-center gap-2">{% block actions %}{% endblock %}</div>
+  </div>
+  {% if s_tab and not subpage %}
+  <p class="mt-2 max-w-3xl text-sm text-ink-600 dark:text-ink-400" data-settings-lead>{{ _(s_tab.lead_key) }}</p>
+  {% set note = s_tab.head_affects_note_key if (s_tab.head_affects_note_key and actor and actor.is_superadmin) else s_tab.affects_note_key %}
+  {{ affects(s_tab.affects, note) }}
+  {% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<div id="settings-content" tabindex="-1">{% block settings_content %}{% endblock %}</div>
+{% endblock %}

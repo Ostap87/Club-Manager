@@ -119,6 +119,11 @@ class ClubOption:
     max: int | None = None
     # ``text``: the longest value, in characters.
     max_length: int = 200
+    # Whom the option touches: the keys of ``settings_nav.AUDIENCES`` ("self" excepted);
+    # required, ``declared()`` refuses an option without it.
+    affects: tuple[str, ...] = ()
+    # ``choice``: the long list behind "Other..." (all the time zones), shown on demand.
+    more_choices: Callable[[], Sequence[OptionChoice]] | None = None
 
     def __post_init__(self) -> None:
         if len(self.key) > 64 or not _KEY_RE.match(self.key):
@@ -257,6 +262,7 @@ CORE_OPTIONS: list[ClubOption] = [
         default=timezones.installation_zone_name,
         label_key="admin.options.core.timezone.label",
         hint_key="admin.options.core.timezone.hint",
+        affects=("all",),
         choices=timezone_choices,
         order=10,
     ),
@@ -266,6 +272,7 @@ CORE_OPTIONS: list[ClubOption] = [
         default="classic",
         label_key="style.label",
         hint_key="style.club_hint",
+        affects=("all",),
         group=APPEARANCE_GROUP,
         choices=ui_style_choices,
         order=5,
@@ -277,6 +284,7 @@ CORE_OPTIONS: list[ClubOption] = [
         default=True,
         label_key="trash.option.purge.label",
         hint_key="trash.option.purge.hint",
+        affects=("admins",),
         group=TRASH_GROUP,
         order=90,
     ),
@@ -286,6 +294,7 @@ CORE_OPTIONS: list[ClubOption] = [
         default=TRASH_DAYS_DEFAULT,
         label_key="trash.option.days.label",
         hint_key="trash.option.days.hint",
+        affects=("admins",),
         group=TRASH_GROUP,
         order=91,
         min=TRASH_DAYS_MIN,
@@ -309,6 +318,8 @@ def declared() -> dict[str, Declared]:
     error: the application factory calls this (``create_app``), so such an
     application does not start."""
     out: dict[str, Declared] = {}
+    from app.core.settings_nav import valid_affects
+
     contributed = registry.extensions(CLUB_OPTION_EXTENSION_POINT)
     for module, option in [*((None, o) for o in CORE_OPTIONS), *contributed]:
         owner = module or CORE
@@ -316,6 +327,10 @@ def declared() -> dict[str, Declared]:
             raise TypeError(f"{owner}: {CLUB_OPTION_EXTENSION_POINT} items must be ClubOption")
         if not option.key.startswith(f"{owner}."):
             raise RuntimeError(f"Club option {option.key} must start with '{owner}.'")
+        if not option.affects:
+            raise RuntimeError(f"Club option {option.key}: affects is required")
+        if not valid_affects(option.affects) or "self" in option.affects:
+            raise RuntimeError(f"Club option {option.key}: audiences {option.affects} not allowed")
         if option.key in out:
             raise RuntimeError(f"Duplicate club option {option.key}")
         out[option.key] = Declared(option, module)
