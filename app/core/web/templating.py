@@ -404,9 +404,10 @@ class Page:
         return self._admin_levels[key].rank >= Level(level).rank
 
     def can_open_audit(self) -> bool:
-        """The change log («Хто що змінив») opens for an administrator holding
-        ``admin.audit`` (the super-administrator always)."""
-        return self.admin_can("admin.audit")
+        """The change log («Журнал змін») opens for the super-administrator alone
+        (settings specification 4.5); the short histories link to it only for him."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        return self.auth is not None and actor is not None and actor.is_superadmin
 
     def may_restore(self) -> bool:
         """A deleted record's "restore" button on a module's page: an administrator needs
@@ -527,7 +528,7 @@ class Page:
             "option": self.option,
             # The administrator's rights: ``admin_can("admin.users", "write")``.
             "admin_can": self.admin_can,
-            # Whether the change log opens for this user (its own right ``admin.audit``).
+            # Whether the change log opens for this user (the super-administrator alone).
             "can_open_audit": self.can_open_audit,
             "may_restore": self.may_restore,
             # The helper itself: ``page.today()``, ``page.local_now()``.

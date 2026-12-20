@@ -105,6 +105,8 @@ class DashboardWidget:
     # The administrator's right (``app.core.rbac.admin_rights``) the widget needs to be
     # offered at all, at "read"; implies ``admin_only``.
     admin_right: str | None = None
+    # Offered to the super-administrator only (the installation's own matters).
+    superadmin_only: bool = False
     width: int = 1  # grid columns spanned (1-3)
     label_key: str | None = None  # name in Settings -> Interface (None: not hideable)
     # Shown on a new user's dashboard; False: the user switches it on in "customise".

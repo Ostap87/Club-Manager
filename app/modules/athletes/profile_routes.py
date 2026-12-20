@@ -303,8 +303,9 @@ def athlete_profile(
     changes = ChangeRequestService(db, ctx)
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
     history: list[dict[str, Any]] = []
-    # The audit entries about the athlete: the administrator's right to read the log.
-    can_audit = has_admin_right(db, ctx.actor, "admin.audit")
+    # The audit entries about the athlete: every administrator's short history (settings
+    # specification 4.5); its link to the full log is the super-administrator's.
+    can_audit = ctx.actor.is_admin
     if can_audit:
         rows = [
             visible_entry(row, page.t.gettext)

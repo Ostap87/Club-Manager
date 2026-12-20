@@ -380,12 +380,14 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
       </li>
       {% endfor %}
     </ol>
+    {% if can_open_audit() %}
     <p class="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
       <a class="text-accent-700 hover:underline dark:text-accent-400" href="/admin/audit?entity_type=athlete&entity_id={{ a.id }}">{{ _("athletes.profile.full_history") }}</a>
       {% for p in a.parents %}
       <a class="text-accent-700 hover:underline dark:text-accent-400" href="/admin/audit?entity_type=athlete_parent&entity_id={{ p.id }}" data-parent-history>{{ _("athletes.parents.full_history", n=p.position + 1) }}</a>
       {% endfor %}
     </p>
+    {% endif %}
     {% else %}
     <p class="text-sm text-ink-500">{{ _("athletes.profile.no_history") }}</p>
     {% endif %}

@@ -12,12 +12,13 @@ from app.core.context import ClubContext
 from app.core.db import Base
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
-from app.core.rbac.admin_rights import has_admin_right, visible_users
+from app.core.rbac.admin_rights import visible_users
 
 
 def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    # Entries of the audit log: only with the right to read it (owner's decision Q8).
-    if not has_admin_right(db, ctx.actor, "admin.audit"):
+    # The short history is every administrator's (settings specification 4.5); its link
+    # to the full log only the super-administrator's (``can_open_audit``).
+    if not ctx.actor.is_admin:
         return {}
     rows = db.scalars(
         select(AuditLog)

@@ -34,6 +34,8 @@ from app.core.rbac.permissions import Level
 ADMIN_PREFIX = "admin."
 SUPERADMIN_ONLY_MESSAGE = "admin.rights.error.superadmin_only"
 DENIED_MESSAGE = "admin.rights.error.denied"
+# The refusal of a page only the super-administrator opens: neutral, never naming who may.
+HEAD_ONLY_MESSAGE = "admin.head_only.denied"
 
 _NRW = (Level.NONE, Level.READ, Level.WRITE)
 
@@ -70,8 +72,8 @@ ADMIN_RIGHTS: tuple[AdminRight, ...] = (
     AdminRight("admin.trash", Level.WRITE),
     # Delete records for good, one by one or all at once.
     AdminRight("admin.purge", Level.NONE, (Level.NONE, Level.WRITE)),
-    # Who changed what (the audit log of the club).
-    AdminRight("admin.audit", Level.READ, (Level.NONE, Level.READ)),
+    # The change log is not a right: only the super-administrator opens it (settings
+    # specification 4.5); its short histories are every administrator's.
 )
 BY_KEY: dict[str, AdminRight] = {r.key: r for r in ADMIN_RIGHTS}
 
@@ -130,8 +132,8 @@ _AREAS: tuple[tuple[str, str | None], ...] = (
     ("/admin/branding", "admin.options"),
     ("/admin/trash", "admin.trash"),
     ("/api/v1/admin/trash", "admin.trash"),
-    ("/admin/audit", "admin.audit"),
-    ("/api/v1/admin/audit", "admin.audit"),
+    ("/admin/audit", None),
+    ("/api/v1/admin/audit", None),
     ("/admin/backups", None),
     ("/api/v1/admin/backups", None),
     ("/admin/admin-rights", None),

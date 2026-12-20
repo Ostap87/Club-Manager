@@ -1,6 +1,6 @@
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ _("dashboard.recent_changes") }}</h2>
-  <a href="/admin/audit" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>
+  {% if can_open_audit() %}<a href="/admin/audit" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.view_all") }}</a>{% endif %}
 </div>
 {% if ctx.rows %}
 <ul class="divide-y divide-surface-200 dark:divide-surface-800">

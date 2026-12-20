@@ -153,7 +153,8 @@ CORE_ADMIN_TABS: list[AdminTab] = [
         affects=("coaches",),
         affects_note_key="admin.interface.affects_note",
     ),
-    # Governed by the right ``admin.audit`` (Q8), not by the super-administrator alone.
+    # The change log holds sign-in times, device addresses, old values of personal data
+    # and what the administrators did: the super-administrator's alone (spec 4.5).
     AdminTab(
         "audit",
         "admin.tabs.audit",
@@ -164,6 +165,7 @@ CORE_ADMIN_TABS: list[AdminTab] = [
         lead_key="admin.audit.lead",
         affects=("all",),
         affects_note_key="admin.audit.affects_note",
+        head_only=True,
     ),
     # Backups contain every club's data: the super-administrator's alone.
     AdminTab(
@@ -279,8 +281,8 @@ def find(tabs: Sequence[AdminTab], key: str) -> AdminTab | None:
 
 
 # Head-only addresses outside the settings map: the first page of setup (the whole
-# installation) and the export of the change log (settings specification 2.8).
-_HEAD_ONLY_ELSEWHERE: tuple[str, ...] = ("/setup/storage", "/admin/audit/export")
+# installation; settings specification 2.8).
+_HEAD_ONLY_ELSEWHERE: tuple[str, ...] = ("/setup/storage",)
 
 
 def head_only_path(path: str) -> bool:

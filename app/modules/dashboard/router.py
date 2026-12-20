@@ -175,6 +175,8 @@ def permitted_widgets(
         for w in spec.widgets:
             if (w.admin_only or w.admin_right) and not ctx.actor.is_admin:
                 continue
+            if w.superadmin_only and not ctx.actor.is_superadmin:
+                continue
             if w.admin_right and not has_admin_right(db, ctx.actor, w.admin_right):
                 continue
             if w.permission and not perms.can(w.permission):
