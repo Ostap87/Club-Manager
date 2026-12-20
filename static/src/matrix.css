@@ -23,10 +23,96 @@
   .level-dot.level-read { @apply bg-info-dot; }
   .level-dot.level-propose { @apply bg-warning-dot; }
   .level-dot.level-write { @apply bg-success-dot; }
-  .level-select.htmx-request { @apply opacity-60; }
+  .level-select.htmx-request, .level-select:disabled { @apply opacity-60; }
+  .level-cell { @apply inline-flex items-center gap-1; }
+  /* The clear button next to a person's own level (or a role's changed default). */
+  .level-clear {
+    @apply inline-grid size-8 shrink-0 place-items-center rounded-md text-sm text-link transition hover:bg-tint
+      focus-visible:outline-2 focus-visible:outline-focus;
+  }
+
+  /* ---- Legend of the levels (settings.md 4.4) ---- */
+  .legend-list { @apply grid gap-3 text-sm md:grid-cols-2 lg:grid-cols-4; }
+  .legend-summary {
+    @apply flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-fg;
+    min-height: var(--control-h-sm);
+  }
+  .legend-summary::-webkit-details-marker { display: none; }
+  .legend-fold[open] .fold-chevron { @apply rotate-90; }
+
+  /* The table: it scrolls inside its card both ways, so that the header row with the
+     names stays on top and the column of sections stays on the left. */
+  .matrix-wrap { @apply relative; timeline-scope: --matrix-x; }
+  .matrix-scroll {
+    @apply overflow-auto;
+    max-height: calc(100dvh - 7rem);
+    overscroll-behavior-x: contain;
+    container-type: inline-size;
+    scroll-timeline: --matrix-x inline;
+  }
+  /* A fade at the right edge says that more columns follow; it goes at the end. */
+  .matrix-wrap::after {
+    @apply pointer-events-none absolute inset-y-px right-px w-8 rounded-r-[var(--radius-card)];
+    content: "";
+    background: linear-gradient(to left, rgb(0 0 0 / 0.08), transparent);
+    animation: matrix-fade linear both;
+    animation-timeline: --matrix-x;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+  .matrix-scroll .matrix thead { @apply sticky top-0 z-20; }
+  .matrix-scroll .matrix thead th { @apply bg-white dark:bg-surface-900; }
+  .matrix-scroll .matrix th.matrix-corner,
+  .matrix-scroll .matrix tbody th[scope="row"] {
+    @apply sticky left-0 min-w-44 border-r border-line bg-white whitespace-normal dark:bg-surface-900;
+    max-width: min(16rem, 40cqi);
+    animation: matrix-edge linear both;
+    animation-timeline: scroll(nearest inline);
+    animation-range: 0 1.5rem;
+  }
+  .matrix-scroll .matrix tbody th[scope="row"] { @apply z-10; }
+  .matrix-scroll .matrix th.matrix-corner { @apply z-30 text-left; }
+  .matrix-scroll .matrix-group th { @apply bg-surface-50 dark:bg-surface-900; }
+  .matrix-scroll .matrix-group th > span { @apply sticky left-4; }
+  .matrix-scroll .matrix td { @apply px-2; }
+  .matrix-person { @apply align-bottom; }
+  /* A coach's column header is w-36 (settings.md 4.4) and wraps; the select is capped and would
+     cut a longer level name (the full one is in its title and its options). */
+  .matrix-scroll .matrix th.matrix-person { @apply w-36 max-w-36 whitespace-normal; }
+  .matrix-scroll .level-select { @apply max-w-40 truncate; }
+  .matrix-name {
+    @apply mx-auto block max-w-36 truncate font-semibold normal-case tracking-normal text-link hover:underline
+      focus-visible:outline-2 focus-visible:outline-focus;
+  }
+  .matrix-reset {
+    @apply text-xs font-normal normal-case tracking-normal text-link hover:underline;
+  }
+  .matrix-delete th, .matrix-delete td { @apply bg-surface-50 dark:bg-surface-900; }
+
+  /* The one-coach list: a row is the section's name and its level. */
+  .matrix-list-row { @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5; }
+  .matrix-list .level-select { @apply w-44; }
+  @media (max-width: 399px) {
+    .matrix-list .level-select { @apply w-40; }
+    .matrix-list-row { @apply px-4; }
+  }
+  .matrix-link {
+    @apply inline-flex items-center text-sm font-medium text-link hover:underline;
+    min-height: var(--control-h);
+  }
 
   /* A finger needs a 44 px target (app.css, "Touch"). */
   @media (pointer: coarse) {
     .level-select { min-height: var(--control-h-touch); }
+    .level-clear { @apply size-11; }
+    .legend-summary, .matrix-link, .matrix-name, .matrix-reset { min-height: var(--control-h-touch); }
+    .matrix-name, .matrix-reset { @apply inline-flex items-center justify-center; }
   }
+}
+
+@keyframes matrix-fade {
+  to { opacity: 0; }
+}
+@keyframes matrix-edge {
+  from { box-shadow: none; }
+  to { box-shadow: 6px 0 8px -6px rgb(0 0 0 / 0.25); }
 }
