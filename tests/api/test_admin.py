@@ -342,7 +342,8 @@ def test_role_switch_of_a_module_that_is_off_for_the_club_is_disabled(
     body = {"module": "medical", "role": "*", "enabled": False}
     assert admin_client.put("/api/v1/admin/modules", json=body).status_code == 204
     html = admin_client.get("/admin/modules").text
-    assert "checkeddisabled" not in html and " checked disabled" in html
+    switch = html.split('data-function-switch="medical:coach"', 1)[1].split(">", 1)[0]
+    assert " disabled" in switch
     assert glued_attributes(html) == []
 
 
