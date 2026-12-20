@@ -98,14 +98,20 @@ def test_a_function_whose_need_is_off_stops_and_comes_back(
     assert "Команди на змагання" in confirm.rsplit("<form", 1)[1]
 
     disable_module(admin_client, "competitions")
-    before = db.scalars(select(ModuleSetting).where(ModuleSetting.module == "teams")).all()
     teams = _state(admin_client)["teams"]
     assert teams["missing"] == ["competitions"] and not teams["works"]
     assert admin_client.get("/teams").status_code == 404
     row = _row(admin_client.get("/admin/modules").text, "teams")
     assert 'data-function-note="needs"' in row and "Змагання та результати" in row
     switches = re.findall(r'data-function-switch="teams:[^"]+"[^>]*>', row)
-    assert switches and all(" disabled" in s for s in switches)
+    # A switch that is on can still be turned off; one that is off cannot be turned on.
+    assert switches and all(" disabled" not in s for s in switches)
+    assert _put(admin_client, "teams", "coach", False).status_code == 204
+    row = _row(admin_client.get("/admin/modules").text, "teams")
+    coach = row.split('data-function-switch="teams:coach"', 1)[1].split(">", 1)[0]
+    assert " disabled" in coach
+    before = db.scalars(select(ModuleSetting).where(ModuleSetting.module == "teams")).all()
+    before_rows = [(s.role, s.enabled) for s in before]
 
     r = _put(admin_client, "teams", "coach", True)
     assert r.status_code == 422
@@ -114,10 +120,12 @@ def test_a_function_whose_need_is_off_stops_and_comes_back(
         "message": "Спершу ввімкніть розділ «Змагання та результати».",
         "params": {"name": "Змагання та результати"},
     }
+    db.expire_all()
     after = db.scalars(select(ModuleSetting).where(ModuleSetting.module == "teams")).all()
-    assert [(s.role, s.enabled) for s in after] == [(s.role, s.enabled) for s in before]
+    assert [(s.role, s.enabled) for s in after] == before_rows
 
     assert _put(admin_client, "competitions", "*", True).status_code == 204
+    assert _put(admin_client, "teams", "coach", True).status_code == 204
     assert _state(admin_client)["teams"]["works"]
     assert admin_client.get("/teams").status_code == 200
 
@@ -222,6 +230,43 @@ def test_the_daily_jobs_skip_a_club_with_the_function_off(
     assert _put(admin_client, "membership", "*", True).status_code == 204
     db.expire_all()
     assert medical_check(db, today) == 1 and membership_check(db, today) == 1
+
+
+def test_the_medical_check_still_runs_for_the_other_clubs(
+    admin_client: TestClient, seed: Seed, db: Session, monkeypatch: Any
+) -> None:
+    from datetime import date
+
+    from app.core.models import Club
+    from app.modules.athletes.models import Athlete
+    from app.modules.medical import jobs
+    from app.modules.medical.domain import EXPIRING_DAYS
+    from app.modules.medical.models import MedicalCertificate
+    from tests.api.conftest_b import athlete, club
+    from tests.api.test_medical import _cert
+
+    today = club_day()
+    due = today + timedelta(days=EXPIRING_DAYS)
+    _cert(admin_client, athlete(admin_client, "Мій", club(admin_client, "Дім")), due)
+    other = Club(name="Інший клуб", slug="other")
+    db.add(other)
+    db.flush()
+    theirs = Athlete(
+        club_id=other.id, first_name="Їхній", last_name="Спортсмен", birth_date=date(2010, 1, 1)
+    )
+    db.add(theirs)
+    db.flush()
+    db.add(
+        MedicalCertificate(club_id=other.id, athlete_id=theirs.id, issued_on=today, valid_until=due)
+    )
+    db.commit()
+    published: list[Any] = []
+    monkeypatch.setattr(jobs.bus, "publish", lambda _s, e: published.append(e))
+
+    disable_module(admin_client, "medical")
+    db.expire_all()
+    assert jobs.daily_check(db, today) == 1
+    assert [e.club_id for e in published] == [other.id]
 
 
 def test_notifications_dispatch_skips_only_the_club_with_it_off(

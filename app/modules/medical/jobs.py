@@ -42,6 +42,7 @@ def daily_check(session: Session, today: date | None = None) -> int:
         .join(Athlete, Athlete.id == MedicalCertificate.athlete_id)
         .where(
             MedicalCertificate.deleted_at.is_(None),
+            MedicalCertificate.club_id.in_(list(days)),
             # The earliest "today" among the clubs; each club's own is applied below.
             MedicalCertificate.valid_until >= min(days.values()),
             Athlete.deleted_at.is_(None),
