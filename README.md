@@ -299,7 +299,7 @@ mounted volume. API: `GET` / `PUT /api/v1/admin/storage-location`, `POST .../cop
 
 ## Change log: medical details and notes
 
-The audit log ("Налаштування → Система → Хто що змінив", `GET /api/v1/admin/audit`, the home
+The audit log ("Налаштування → Система → Журнал змін", `GET /api/v1/admin/audit`, the home
 block "Останні зміни", "Історія" of the athlete profile) records that a medical detail
 or a note about a person changed, never its value: the issuer, note and scan of a
 medical certificate, the title and note of a restriction, the notes of an athlete, of a

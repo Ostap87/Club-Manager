@@ -1,4 +1,4 @@
-﻿# Architecture
+# Architecture
 
 Sport Club Manager is a **modular monolith**: one FastAPI process, one database, and a
 small core that knows nothing about features. Every feature is a module under
@@ -862,14 +862,37 @@ outside `app/core/audit/` must call `visible_to` in the same function, or be lis
 its reason in `ALLOWED` of `tests/unit/test_audit_superadmin_guard.py`, which fails
 otherwise.
 
-The CSV export (`GET /admin/audit/export`, `app/core/audit/export.py`; the head
-administrator's alone, everyone else 403) reads the page's own query
-(`AuditQueryService.statement` in `app/core/admin/audit.py`) and `visible_entry`, so it
-holds exactly the rows the page shows. Six columns of labels only (time, who, action,
-section, record, changed fields): no values, no device addresses. UTF-8 with BOM, `;`,
-cells guarded by `csv_safe`; more than 10 000 rows redirect back to the page with a
-message; the export itself is an `export` entry on `audit_log` («Рядків: {n}» and the
-filters used).
+The CSV export (`GET /admin/audit/export`, `app/core/audit/export.py`) reads the page's
+own query (`AuditQueryService.statement` in `app/core/admin/audit.py`) and
+`visible_entry`, so it holds exactly the rows the page shows, with the same filters
+(`action=g:<group>`, `section`, `actor=system|cabinet`). Six columns of labels only (time,
+who, action, section, record, changed fields): no values, no device addresses. UTF-8
+with BOM, `;`, cells guarded by `csv_safe`; more than 10 000 rows redirect back to the
+page with a message; the export itself is an `export` entry on `audit_log` («Рядків:
+{n}» and the filters used).
+
+**Access.** The page «Журнал змін» (`/admin/audit`, settings group «Система», a
+`head_only` tab), its export and `GET /api/v1/admin/audit` are the super-administrator's
+alone (`require_audit_reader`): anybody else, a club administrator too, gets the neutral
+403 of a head-only page («Ця сторінка вам недоступна.»), which names nobody; the API
+answers `{"detail": "forbidden", "message": "admin.head_only.denied"}`. The home block
+«Останні зміни» and the profile's *History* stay for every administrator; their link to
+the full log is rendered only when `page.can_open_audit()`.
+
+**Words, not identifiers.** What a row shows comes from `AuditEntity` objects
+(`app/core/audit/labels.py`) that core (`core_entities.py`) and every module (its
+`audit.py`, extension point `audit.entity`) contribute per audited table or `record()`
+type: the label key, field labels (else `<module>.field.<col>`, else
+`field.common.<col>`), value formatters (`choice`, `money`, `number`, `joined`),
+`title(session, id)`, which still names a removed record from its last entries
+(`named`, `owned`), `url(id)` and `medical`. `app/core/audit/describe.py` turns an entry
+into the row (badges, summary line, Було/Стало, the private-fields line) by W-21 of the
+settings specification: dates and times in the club's format, decimal commas, enums as
+words, linked records by their names, `*_key` files as a status, never a raw id.
+`app/core/audit/kinds.py` groups the actions for the «Вид дії» filter.
+`tests/unit/test_audit_labels.py` walks every audited model and every `record()` call:
+each recorded column needs a label, each action `audit.action.<action>` and a group,
+each table and entry type its entity label.
 
 The application log is not a second copy of the data: the engine is created with
 `hide_parameters=True` (`app/core/db.py`), so the text of an SQL error, in a log line or

@@ -442,13 +442,17 @@ rights code (matrix, role defaults, resets) ignores `admin.*` rows.
 | `admin.options` | The club's settings, including the logo; the cloud storage, Telegram bot, club mail, notification destinations, attendance scanners and the data exchange page. | none | none / read / write |
 | `admin.trash` | Deleted records: see and restore. | write | none / read / write |
 | `admin.purge` | Delete records for good, one or all. | none | none / write |
-| `admin.audit` | The club's audit log. | read | none / read |
+
+The change log page («Журнал змін», `/admin/audit`, its API and CSV export) was the right
+`admin.audit` (read) until S2.SD; since then it is the super-administrator's alone
+(settings specification 4.5, 2.8) and the right is gone. Old `admin.audit` rows are inert.
 
 Super-administrator only, never a right: backups and their downloads, where the files
 are kept, the storage monitor, the administrators' rights page, making, promoting, demoting, deactivating,
 deleting or restoring an administrator, and changing an administrator's password, e-mail
 or sessions (Q8 adds the last three; before, any administrator could). These either reach
-every club of the installation or would let one administrator take over another.
+every club of the installation or would let one administrator take over another. So is
+the change log (S2.SD).
 
 ### 10.3 A coach with the administrator's powers
 
@@ -520,7 +524,9 @@ removes the `admin.*` rows and the column.
 2. Done (follow-up branch): an athlete's change history on the profile and the home
    page's "recent changes" widget need `admin.audit`; without it the block and the
    widget are not shown (the widget is not offered in the customisation either).
-   Coaches never saw them, as before.
+   Coaches never saw them, as before. Superseded by S2.SD: the right is gone; the history
+   and the widget are every administrator's, their link to the full log only the
+   super-administrator's (`can_open_audit`).
 3. Done (follow-up branch): other administrators do not see the super-administrator at
    all: not on the users page, its API list, the search or the two-step sign-in list;
    his page answers 404, and so does resetting his two-step sign-in. He still sees himself.
