@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from app.core.audit.visibility import without_flag
 from app.core.config import get_settings
 from app.core.db import Base
 from app.core.i18n import get_translator
@@ -107,14 +108,18 @@ def visible_changes(
     changes: Mapping[str, Any] | None,
     gettext: Gettext,
     action: str | None = None,
+    *,
+    superadmin: bool = False,
 ) -> dict[str, Any] | None:
     """What a reader may show of an entry's ``changes``: a plain new dict (never the
     row's own) where a private field is ``[before, after]`` with the locale text instead
     of the values («приховано»; for a file «файл додано / замінено / видалено»), so the
     existing templates print it as any other field. Values an old row still holds are
-    masked the same way."""
+    masked the same way. The field ``is_superadmin`` is shown to the super-administrator
+    alone (``superadmin``; see ``app/core/audit/visibility.py``)."""
     if changes is None or not isinstance(changes, Mapping):
         return None
+    changes = without_flag(entity_type, changes, superadmin)
     red = redact(changes, private_fields(entity_type)) or {}
     out = {k: v for k, v in red.items() if k not in (PRIVATE, FILES)}
     files = red.get(FILES) or {}
@@ -156,7 +161,9 @@ class AuditEntry:
     ip: str | None
 
 
-def visible_entry(row: Any, gettext: Gettext) -> AuditEntry:
+def visible_entry(row: Any, gettext: Gettext, *, superadmin: bool = False) -> AuditEntry:
+    """``row`` as a reader shows it; ``superadmin``: the viewer is the super-administrator
+    (anybody else never sees the field ``is_superadmin``)."""
     return AuditEntry(
         id=row.id,
         club_id=row.club_id,
@@ -166,7 +173,9 @@ def visible_entry(row: Any, gettext: Gettext) -> AuditEntry:
         action=row.action,
         entity_type=row.entity_type,
         entity_id=row.entity_id,
-        changes=visible_changes(row.entity_type, row.changes, gettext, row.action),
+        changes=visible_changes(
+            row.entity_type, row.changes, gettext, row.action, superadmin=superadmin
+        ),
         summary=row.summary,
         ip=row.ip,
     )
