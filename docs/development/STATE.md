@@ -61,12 +61,12 @@ the code named; each task re-checks its own part before it starts.
 
 | ID | Requirement | Status | What exists, what is missing |
 |---|---|---|---|
-| 3.1 | General consistency, phone, accessibility | partial | One design system (`static/src/app.css`), phone layout and PWA (#64); no systematic pass on sizes, contrast, focus, empty / error / loading states |
-| 3.2 | Club logo, application icon | partial | Club name at the top left (links to `/`); no logo upload, no generated default; the app icon is a generic shield (`scripts/make_icons.py`) |
-| 3.3 | Home page | partial | Greeting, date (server clock), role actions and widgets exist; tiles are not of one size and grid; no per-user switch for hints (only guided tours) |
-| 3.4 | Search | partial | Ctrl+K dialog at the top left finds athletes by name, nickname and phone with permissions; no other entities, no entity choice, not at the top right |
-| 3.5 | Athlete list filters, disciplines | partial | Filters exist and fold on a phone; seeded disciplines: MMA, Grappling (No-Gi), BJJ Gi, BJJ No-Gi, Pankration; "Grappling Gi" missing |
-| 3.6 | User menu | partial | A block at the bottom of the sidebar (name, role, theme, password, help, sign out); no compact menu at the top right; "install the app" is elsewhere |
+| 3.1 | General consistency, phone, accessibility | done (stage 2) | Browser audit (`design/ui-audit-2026-12.md`), tokens and contrast (#101), page behaviour (#123), forms (#148, #157, #176), lists and empty states (#144–#146, #159), four interface styles (#134–#140); the manual pictures follow in T2.8 |
+| 3.2 | Club logo, application icon | done (#124) | Logo upload, a standard mark when there is none, the application icon; the logo as the installed phone icon is B7 |
+| 3.3 | Home page | done (#111) | One grid of tiles, «Налаштувати головну», a personal switch for hints in «Мої налаштування» |
+| 3.4 | Search | done (#102) | Search in the top bar with an extension point: athletes, groups, tournaments, people (`app/core/search.py` and each module's `search.py`), with permissions |
+| 3.5 | Athlete list filters, disciplines | done (#113, #116) | Discipline variants (Grappling Gi and No-Gi, BJJ Gi and No-Gi), filters with chips, cards, selection for the export |
+| 3.6 | User menu | done (#108) | Compact user menu at the top right (theme, «Мої налаштування», password, help, sign out) |
 
 ### 4. Users, roles, access
 
@@ -82,13 +82,13 @@ the code named; each task re-checks its own part before it starts.
 |---|---|---|---|
 | 5.1 | Private trainings | absent | Only groups with weekly slots |
 | 5.2 | Schedule changes | absent | No cancellation, move or substitute coach for one date, no notice to the group |
-| 5.3 | Newcomers and trial lessons | absent | Athlete statuses: active, paused, left |
-| 6 | Attendance by QR code | absent | QR exists only for two-factor sign-in; attendance is marked by the coach on a sheet |
+| 5.3 | Newcomers and trial lessons | done (#133, #152) | Module `trials`: trial sessions, the public form «Записатися на пробне», decisions, conversion to a membership counted from the first contact (N1) |
+| 6 | Attendance by QR code | done (#132, #153) | QR of a training (`attendance/qr.py`): the athlete marks himself from the cabinet; the coach's sheet stays (N4) |
 | 7.1 | Equipment lent out | absent | — |
 | 7.2 | Orders of goods | partial | Shop orders (item, athlete, price, status, `paid` flag, note; from staff and from cabinets); no amount handed over, no editable order date, no separate "received" state |
 | 8.1 | Fees for tournaments and trips | absent | Teams have trip legs without money |
 | 8.2 | Sponsors | absent | — |
-| 8.3 | Club expenses | absent | Only membership payments and their monthly summary |
+| 8.3 | Club expenses | absent | Membership payments only; the monthly summary (#135, N3) sets income against debts, but expenses are not recorded |
 | 8.4 | Family and group discounts | absent | — |
 | 8.5 | No online payment | done | Payments are entered by hand |
 
@@ -128,12 +128,12 @@ the code named; each task re-checks its own part before it starts.
 | 15.3 | Telegram | partial | Conversations, chats (channels and groups), posts, broadcasts, group commands; no polls; the tabs lack "what is this for" |
 | 15.4 | Messenger icons next to a phone | partial | `tel:` links on the profile, contacts and club page; no row of Telegram / WhatsApp / Viber icons |
 | 15.5 | Contacts to a phone | absent | No vCard, no QR of a contact |
-| 16.1 | Structure of the settings | partial | Sections: users and rights, reference lists, communication, system; the trash and backups are under "system"; options lack "whom this affects" |
-| 16.2 | Modules | partial | Per club and per role (coach, athlete or parents together), enforced on the server; theme is personal; hints have no personal switch |
+| 16.1 | Structure of the settings | done (#175, #177, #180, #182) | Five groups of settings pages with their own navigation, «Діє на: …» on every page, «Загальні налаштування», help chapters |
+| 16.2 | Modules | done (#178, #111) | «Функції програми» and «Що бачать тренери» per club and audience with dependencies, enforced on the server; theme and hints are personal |
 | 16.3 | Audit log | done | Open to administrators (the super-admin too); passwords, tokens, message texts are excluded. Check medical details in 9.2 |
 | 17.1 | Restore from a backup | partial | Create, list, download in the interface; restore only by a command on the server |
 | 17.2 | Storage by category | partial | "Сховище" shows the areas of `data/`; to be made easier to read |
-| 17.3 | Trash | partial | Soft delete everywhere; "Кошик" lists 23 kinds with a restore (#69, #72); no 90 days, no automatic removal, no permanent delete or "empty" from the trash |
+| 17.3 | Trash | done (#131, #142, #154) | Soft delete everywhere; «Видалені» in the settings with restore and permanent delete; automatic removal after 90 days (per club, a notice 7 days before, Q4); mail messages also after 90 days |
 
 ## Owner's decisions (17.12.2026)
 
@@ -183,6 +183,9 @@ and migration `core_0011_audit_private`). The coordinator does not touch those f
 they merge; the irreversible E2 migration gets a separate review before merging.
 
 Planned (placed in the stages below):
+
+All four were built early by group D and E (another AI): N1 #133 and #152, N2 #130 and #166,
+N3 #135, N4 #132 and #153.
 
 | Id | Feature | Stage |
 |---|---|---|
@@ -285,6 +288,7 @@ the stage starts.
 
 ## Log
 
+- 20.12.2026, late evening: requirement table brought up to date with the merged work (3.1–3.6, 5.3, 6, 16.1, 16.2, 17.3 done; N1–N4 built); 33 merged branches and the temporary files removed. Left for the release: S2.SD (QA), T2.8 and S2.E (pictures, the shell chapters), the live checks.
 - 20.12.2026, evening: merged the settings manual S2.SF (#182) and the other AI's #173 (change log CSV). The L4 follow-up removes the e-mail of «Написати адміністратору»: the message stays in the program and the administrator of the program gets an in-app notice. S2.SD (the change-log page) is in development.
 - 20.12.2026, day: merged forms follow-ups S2.FF (#176) and the settings tasks S2.S0 (#175), S2.SA (#177), S2.SB (#178), S2.SC (#179), S2.SE (#180) with their docs (#181); the settings manual S2.SF follows. The other AI merged #167, #169, #171 and #172; L4 (no email to the program's administrator through the club's mailbox) was left undone in #171 and gets its own follow-up. #173 is moving onto the new change-log page; S2.SD starts after it.
 - 20.12.2026, night: merged the other AI's #168 (attendance forms and rights), #170 (one super-administrator, migration `core_0015`) and #174 (phone filter sheet); #167, #169, #171, #172 and #173 wait for its fixes (task L). Forms follow-ups S2.FF ready for its pull request; the settings tasks S0, SA, SB, SC and SE are in QA and review in their own worktrees.
