@@ -215,6 +215,85 @@ def test_the_daily_jobs_skip_a_club_with_the_function_off(
     assert medical_check(db, today) == 1 and membership_check(db, today) == 1
 
 
+def test_notifications_dispatch_skips_only_the_club_with_it_off(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    from datetime import date
+
+    from app.core.models import Club
+    from app.modules.notifications import delivery
+    from app.modules.notifications.models import Delivery
+    from app.modules.notifications.settings import NotifySettings
+
+    other = Club(name="Інший клуб", slug="other")
+    db.add(other)
+    db.commit()
+
+    def queue(club_id: str) -> str:
+        d = delivery.queue(
+            db,
+            club_id=club_id,
+            kind="custom",
+            recipient=delivery.Recipient("telegram", "-100777", broadcast=True),
+            rendered=delivery.render("custom", text="x", on=date(2027, 1, 1), days=0),
+            key=f"k-{club_id}",
+        )
+        db.commit()
+        assert d is not None
+        return d.id
+
+    mine, theirs = queue(seed.club.id), queue(other.id)
+    disable_module(admin_client, "notifications")
+    assert delivery.dispatch(db, NotifySettings(_env_file=None), "dev")["sent"] == 1
+    db.expire_all()
+    assert db.get(Delivery, mine).status == "queued"  # type: ignore[union-attr]
+    assert db.get(Delivery, theirs).status == "sent"  # type: ignore[union-attr]
+
+
+def test_switching_off_and_on_keeps_the_data(admin_client: TestClient, db: Session) -> None:
+    from app.modules.medical.models import MedicalCertificate
+    from tests.api.conftest_b import athlete, club
+    from tests.api.test_medical import _cert
+
+    home = club(admin_client, "Дім")
+    for last in ("Перший", "Другий"):
+        _cert(admin_client, athlete(admin_client, last, home), club_day() + timedelta(days=90))
+
+    def count() -> int:
+        db.expire_all()
+        return db.scalar(select(func.count()).select_from(MedicalCertificate)) or 0
+
+    assert count() == 2
+    disable_module(admin_client, "medical")
+    assert admin_client.get("/medical").status_code == 404
+    assert count() == 2
+    assert _put(admin_client, "medical", "*", True).status_code == 204
+    assert count() == 2
+    assert admin_client.get("/medical").status_code == 200
+
+
+def test_every_menu_entry_hidden_warns_on_both_pages(admin_client: TestClient) -> None:
+    from app.core.modules.registry import registry
+
+    spec = registry.get("medical")
+    assert spec is not None and spec.section_keys()
+    assert not _state(admin_client)["medical"]["all_hidden"]
+    for key in spec.section_keys():
+        r = admin_client.put("/api/v1/admin/interface", json={"element": key, "visible": False})
+        assert r.status_code == 204
+    assert _state(admin_client)["medical"]["all_hidden"]
+    assert not _state(admin_client)["membership"]["all_hidden"]
+    assert "data-function-all-hidden" in _row(admin_client.get("/admin/modules").text, "medical")
+    assert "data-function-all-hidden" not in _row(
+        admin_client.get("/admin/modules").text, "membership"
+    )
+    html = admin_client.get("/admin/interface").text
+    card = html.split('id="ui-medical"', 1)[1].split("</section>", 1)[0]
+    assert "data-ui-all-hidden" in card
+    other = html.split('id="ui-membership"', 1)[1].split("</section>", 1)[0]
+    assert "data-ui-all-hidden" not in other
+
+
 # ---- «Що бачать тренери» -----------------------------------------------------------------
 
 
