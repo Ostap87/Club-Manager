@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 from app.core import clock, timezones
 from app.core.admin.audit_view import AuditView
 from app.core.audit.privacy import AuditEntry, Gettext, default_gettext, visible_entry
+from app.core.audit.visibility import visible_to
 from app.core.auth.deps import AdminActor, DbSession
 from app.core.context import Actor
-from app.core.models import AuditLog, User
+from app.core.models import AuditLog
 from app.core.rbac.service import PermissionDenied
 from app.core.web.templating import PageDep
 
@@ -56,17 +57,10 @@ class AuditQueryService:
         """One page of entries, newest first, with the private fields masked (also in
         old rows that still hold their values; see ``app/core/audit/privacy.py``)."""
         stmt = select(AuditLog).where(
-            (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None)
+            (AuditLog.club_id == self.club_id) | AuditLog.club_id.is_(None),
+            # Nothing about the super-administrator for anyone else (visibility.py).
+            visible_to(self.db, self.actor),
         )
-        if not self.actor.is_superadmin:
-            # The super-administrator's place in the club is never shown to anyone else.
-            for uid in self.db.scalars(select(User.id).where(User.is_superadmin.is_(True))):
-                stmt = stmt.where(
-                    ~(
-                        (AuditLog.entity_type == "user_club")
-                        & AuditLog.entity_id.startswith(f"{uid}:", autoescape=True)
-                    )
-                )
         if f.entity_type:
             stmt = stmt.where(AuditLog.entity_type == f.entity_type)
         if f.entity_id:
@@ -85,7 +79,8 @@ class AuditQueryService:
             .limit(self.PAGE_SIZE)
             .offset((max(page, 1) - 1) * self.PAGE_SIZE)
         ).all()
-        return [visible_entry(r, self.gettext) for r in rows], total
+        superadmin = self.actor.is_superadmin
+        return [visible_entry(r, self.gettext, superadmin=superadmin) for r in rows], total
 
     def _day_start(self, day: date) -> datetime:
         """The moment the day begins in the club. The dates of the filter are the club's
