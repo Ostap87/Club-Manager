@@ -1,7 +1,7 @@
-"""CSV export of the change log (owner's decision 19.12.2026): the rows the page shows for
-the same filters, under the same rules (private fields masked, nothing about the
-super-administrator for anybody else, no other club), to the same right (``admin.audit``
-"read"); safe to open in a spreadsheet."""
+"""CSV export of the change log (settings specification 4.5 «Export», 2.8, acceptance
+68, 14 and 16): the head administrator's alone; six columns of labels for the page's
+filters, no values and no device addresses; more than ``MAX_ROWS`` rows download nothing;
+the export is itself an entry; no button at 0 rows. Safe to open in a spreadsheet."""
 
 from __future__ import annotations
 
@@ -15,20 +15,20 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import export
 from app.core.db import utcnow
 from app.core.ids import new_id
 from app.core.models import AuditLog, Club, UserClub
-from tests.api.test_admin_rights import RIGHTS, _club_b, _signed_in, _staff
+from tests.api.test_admin_rights import _club_b, _signed_in, _staff
 from tests.api.test_audit_superadmin import FLAG, _api_all, _plant, _viewers
 from tests.conftest import ADMIN_PASSWORD, Seed, web_login
 
-EXPORT = "/api/v1/admin/audit/export"
-HEADER = ["Час", "Хто", "Дія", "Об'єкт", "ID об'єкта", "Зміни"]
-HIDDEN = "приховано"
+EXPORT = "/admin/audit/export"
+HEADER = ["Час", "Хто", "Дія", "Розділ", "Запис", "Що змінено"]
+HEAD_ONLY = "data-head-only"
 
 
 def _csv(r: Any) -> list[list[str]]:
@@ -38,41 +38,56 @@ def _csv(r: Any) -> list[list[str]]:
     assert raw.startswith(b"\xef\xbb\xbf")  # the BOM: Excel reads the file as UTF-8
     rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig")), delimiter=";"))
     assert rows[0] == HEADER
+    assert all(len(row) == 6 for row in rows)
     return rows[1:]
 
 
-def test_the_file_holds_the_rows_of_the_page_for_the_same_filters(
+def _ids(rows: list[list[str]]) -> list[str]:
+    """Which record each line is about (``Спортсмен · ath-1`` -> ``ath-1``)."""
+    return [row[4].rpartition(" · ")[2] for row in rows]
+
+
+def _exports(db: Session) -> list[AuditLog]:
+    db.expire_all()
+    return list(
+        db.scalars(
+            select(AuditLog)
+            .where(AuditLog.action == "export", AuditLog.entity_type == "audit_log")
+            .order_by(AuditLog.created_at)
+        )
+    )
+
+
+def test_six_columns_for_the_pages_filters(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     club = seed.club.id
     for i in range(3):
         _plant(db, club, "athlete", f"ath-{i}", {"last_name": [f"Old{i}", f"New{i}"]}, ago=i)
     _plant(db, club, "athlete", "ath-x", None, action="delete", ago=5)
-    _plant(db, club, "discipline", "d-1", {"name": [None, "Judo"]}, action="create", ago=6)
+    _plant(db, club, "user", "u-1", {"display_name": [None, "Mx"]}, action="create", ago=6)
 
     for params in ({}, {"entity_type": "athlete"}, {"action": "update"}, {"entity_id": "ath-1"}):
         page = _api_all(admin_client, **params)
         r = admin_client.get(EXPORT, params=params)
         rows = _csv(r)
-        assert [(row[1], row[4]) for row in rows] == [
+        assert [(row[1], _ids([row])[0]) for row in rows] == [
             (e["actor_name"] or "Система", e["entity_id"] or "") for e in page
         ], params
     assert "change-log-" in r.headers["content-disposition"]
     assert r.headers["content-disposition"].endswith('.csv"')
 
-    rows = _csv(admin_client.get(EXPORT, params={"entity_id": "ath-1"}))
-    (row,) = rows
-    when, actor, action, entity, entity_id, details = row
-    assert (actor, action, entity_id) == ("Planted", "Зміна", "ath-1")
-    assert entity == "Спортсмен" or entity == "athlete"
-    assert details.endswith("Old1 → New1")
+    ((when, actor, action, section, record, changed),) = _csv(
+        admin_client.get(EXPORT, params={"entity_id": "ath-1"})
+    )
+    assert (actor, action, record) == ("Planted", "Зміна", "Спортсмен · ath-1")
+    assert section and section != "Користувачі й доступ"  # the athletes' function
+    assert changed and "Old1" not in changed and "New1" not in changed  # the label only
     # The club's wall clock, as the page prints it.
     assert len(when) == len("19.12.2026 10:00") and when[2] == "." and when[10] == " "
-
-    # The export is itself in the change log, as every other export.
-    db.expire_all()
-    entries = _api_all(admin_client, action="export", entity_type="audit_log")
-    assert entries and entries[0]["actor_name"]
+    ((_, _, _, section, _, changed),) = _csv(admin_client.get(EXPORT, params={"entity_id": "u-1"}))
+    assert section == "Користувачі й доступ"  # core's own table
+    assert "Mx" not in changed
 
 
 def test_dates_filter_the_club_days(admin_client: TestClient, db: Session, seed: Seed) -> None:
@@ -80,82 +95,84 @@ def test_dates_filter_the_club_days(admin_client: TestClient, db: Session, seed:
     _plant(db, club, "athlete", "recent", {"last_name": ["A", "B"]})
     _plant(db, club, "athlete", "old", {"last_name": ["C", "D"]}, ago=10 * 86400)
     day = (utcnow().replace(tzinfo=UTC) - timedelta(days=2)).date().isoformat()
-    ids = {row[4] for row in _csv(admin_client.get(EXPORT, params={"date_from": day}))}
+    ids = set(_ids(_csv(admin_client.get(EXPORT, params={"date_from": day}))))
     assert "recent" in ids and "old" not in ids
-    ids = {row[4] for row in _csv(admin_client.get(EXPORT, params={"date_to": day}))}
+    ids = set(_ids(_csv(admin_client.get(EXPORT, params={"date_to": day}))))
     assert "old" in ids and "recent" not in ids
 
 
-def test_private_fields_are_masked(admin_client: TestClient, db: Session, seed: Seed) -> None:
-    # An old row that still holds the value of a private field.
-    _plant(
-        db,
-        seed.club.id,
-        "athlete",
-        "ath-p",
-        {"notes": ["Secret before", "Secret after"], "last_name": ["Aa", "Bb"]},
+def test_no_values_and_no_device_addresses(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    # An old row that still holds the value of a private field, and the device's address.
+    db.execute(
+        insert(AuditLog.__table__).values(
+            id=new_id(),
+            club_id=seed.club.id,
+            actor_name="Planted",
+            action="update",
+            entity_type="athlete",
+            entity_id="ath-p",
+            changes={"notes": ["Secret before", "Secret after"], "last_name": ["Aa", "Bb"]},
+            ip="203.0.113.77",
+            created_at=utcnow(),
+        )
     )
-    rows = _csv(admin_client.get(EXPORT, params={"entity_id": "ath-p"}))
-    text = "\n".join(";".join(r) for r in rows)
-    assert "Secret" not in text
-    assert f"{HIDDEN} → {HIDDEN}" in text
-    assert "Aa → Bb" in text
-
-
-def test_the_superadministrator_is_hidden_from_everybody_else(
-    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
-) -> None:
-    root = seed.admin
-    assert root.is_superadmin
-    club = seed.club.id
-    viewers = _viewers(app, admin_client, db, seed)
-    deputy_id = viewers["deputy"][0]
-    about_root = _plant(db, club, "user", root.id, {"display_name": ["Old Root", "Root"]})
-    _plant(db, club, "user_club", f"{root.id}:{club}", {"role": ["coach", "admin"]})
-    _plant(db, club, "user", deputy_id, {FLAG: [False, True]})  # only the flag
-    _plant(db, club, "user", deputy_id, {FLAG: [True, False], "display_name": ["Mx", "My"]})
-    assert about_root
-
-    for name, (_id, c) in viewers.items():
-        rows = _csv(c.get(EXPORT))
-        text = "\n".join(";".join(r) for r in rows)
-        assert not any(r[4] == root.id or r[4].startswith(f"{root.id}:") for r in rows), name
-        assert "Old Root" not in text, name
-        assert FLAG not in text, name
-        assert "Mx → My" in text, name
-        # Asked for by name, still nothing.
-        assert _csv(c.get(EXPORT, params={"entity_id": root.id})) == [], name
-
-    rows = _csv(admin_client.get(EXPORT))
-    text = "\n".join(";".join(r) for r in rows)
-    assert "Old Root → Root" in text
-    assert any(r[4] == root.id for r in rows) and any(r[4].startswith(f"{root.id}:") for r in rows)
-    assert FLAG in text  # no label for the flag: the column name, as the page shows it
-
-
-def test_another_club_is_never_in_the_file(admin_client: TestClient, db: Session) -> None:
-    other = Club(name="Elsewhere", slug="elsewhere")
-    db.add(other)
     db.commit()
-    _plant(db, other.id, "athlete", "foreign-row", {"last_name": ["X", "Y"]})
-    ids = {row[4] for row in _csv(admin_client.get(EXPORT))}
-    assert "foreign-row" not in ids
+    raw = admin_client.get(EXPORT, params={"entity_id": "ath-p"})
+    ((*_, changed),) = _csv(raw)
+    text = raw.content.decode("utf-8-sig")
+    for value in ("Secret", "Aa", "Bb", "приховано", "203.0.113.77", "→"):
+        assert value not in text, value
+    assert len(changed.split(", ")) == 2  # both fields named, by their labels
 
 
-def test_another_clubs_administrator_gets_only_their_club(
-    app: FastAPI, db: Session, seed: Seed
+def test_the_export_is_an_entry_with_its_rows_and_filters(
+    admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    _plant(db, seed.club.id, "athlete", "club-a-row", {"last_name": ["X", "Y"]})
-    other, admin_b = _club_b(db)
-    db.commit()
-    _plant(db, other.id, "athlete", "club-b-row", {"last_name": ["X", "Y"]})
-    with TestClient(app) as c:
-        web_login(c, admin_b.username, ADMIN_PASSWORD)
-        ids = {row[4] for row in _csv(c.get(EXPORT))}
-    assert "club-b-row" in ids and "club-a-row" not in ids
+    for i in range(2):
+        _plant(db, seed.club.id, "athlete", f"e-{i}", {"last_name": ["A", "B"]}, ago=i)
+    rows = _csv(admin_client.get(EXPORT, params={"entity_type": "athlete", "action": "update"}))
+    (entry,) = _exports(db)
+    assert entry.summary is not None
+    assert entry.summary.startswith(f"Рядків: {len(rows)}")
+    assert "Дія: Зміна" in entry.summary and "Об'єкт: Спортсмен" in entry.summary
+    assert entry.actor_id == seed.admin.id
+    # The page shows it as «Експорт · Журнал змін».
+    html = admin_client.get("/admin/audit", params={"action": "export"}).text
+    assert "Експорт" in html and "Журнал змін" in html
 
 
-def test_refused_without_the_right(
+def test_too_many_rows_download_nothing_and_say_so(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(export, "MAX_ROWS", 3)
+    for i in range(4):
+        _plant(db, seed.club.id, "athlete", f"many-{i}", {"last_name": ["A", "B"]}, ago=i)
+    r = admin_client.get(EXPORT, params={"entity_type": "athlete"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert not r.headers.get("content-type", "").startswith("text/csv")
+    assert r.headers["location"] == "/admin/audit?entity_type=athlete"
+    page = admin_client.get(r.headers["location"]).text
+    assert "Забагато записів для одного файлу: 4." in page
+    assert _exports(db) == []  # nothing was exported
+    # Within the limit, the file is there.
+    assert len(_csv(admin_client.get(EXPORT, params={"entity_id": "many-0"}))) == 1
+
+
+def test_the_button_carries_the_filters_and_is_absent_at_zero_rows(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _plant(db, seed.club.id, "athlete", "b-1", {"last_name": ["A", "B"]})
+    html = admin_client.get("/admin/audit", params={"action": "update", "date_from": ""}).text
+    assert f'href="{EXPORT}?action=update"' in html
+    assert "Експортувати список (CSV)" in html
+    html = admin_client.get("/admin/audit", params={"entity_id": "nothing-here"}).text
+    assert EXPORT not in html
+    assert "Експортувати список (CSV)" not in html
+
+
+def test_only_the_head_administrator_exports(
     app: FastAPI,
     admin_client: TestClient,
     coach_client: TestClient,
@@ -163,25 +180,59 @@ def test_refused_without_the_right(
     db: Session,
     seed: Seed,
 ) -> None:
-    # A coach.
+    _plant(db, seed.club.id, "athlete", "r-1", {"last_name": ["A", "B"]})
+    # A coach (acceptance 14).
     assert coach_client.get(EXPORT).status_code == 403
     # Nobody signed in.
-    assert client.get(EXPORT).status_code in (401, 403)
-    # A coach with the administrator's powers, but without the audit right.
+    r = client.get(EXPORT, follow_redirects=False)
+    assert r.status_code in (303, 401, 403)
+    assert not r.headers.get("content-type", "").startswith("text/csv")
+    # A second administrator and a coach with the administrator's powers, both with the
+    # right to read the change log (acceptance 16): 403 with the head-only page.
+    for name, (_id, c) in _viewers(app, admin_client, db, seed).items():
+        refused = c.get(EXPORT)
+        assert refused.status_code == 403, name
+        assert HEAD_ONLY in refused.text, name
+        page = c.get("/admin/audit")
+        if page.status_code == 200:  # who reads the page itself is not this export's
+            assert EXPORT not in page.text, name
+    # Another club's administrator.
+    _other, admin_b = _club_b(db)
+    db.commit()
+    with TestClient(app) as c:
+        web_login(c, admin_b.username, ADMIN_PASSWORD)
+        assert c.get(EXPORT).status_code == 403
+    # The former API address is gone.
+    assert admin_client.get("/api/v1/admin/audit/export").status_code in (404, 405)
+    assert _exports(db) == []
+
+
+def test_the_head_administrator_sees_every_entry_of_the_club_only(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    root = seed.admin
+    assert root.is_superadmin
+    club = seed.club.id
+    _plant(db, club, "user", root.id, {"display_name": ["Old Root", "Root"], FLAG: [False, True]})
+    other = Club(name="Elsewhere", slug="elsewhere")
+    db.add(other)
+    db.commit()
+    _plant(db, other.id, "athlete", "foreign-row", {"last_name": ["X", "Y"]})
+    rows = _csv(admin_client.get(EXPORT))
+    assert root.id in _ids(rows)
+    assert "foreign-row" not in _ids(rows)
+    assert "Old Root" not in "\n".join(";".join(r) for r in rows)
+
+
+def test_a_powered_coach_without_the_audit_right_is_refused_too(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
     coach_id = _staff(admin_client, db, "nogrant", "head_coach")
     membership = db.get(UserClub, (coach_id, seed.club.id))
     assert membership is not None
     membership.admin_rights = True
     db.commit()
-    body = {"user_id": coach_id, "right": "admin.audit", "level": "none"}
-    assert admin_client.put(RIGHTS, json=body).status_code == 200
-    c = _signed_in(app, "nogrant")
-    assert c.get(EXPORT).status_code == 403
-    assert c.get("/admin/audit").status_code == 403  # the same right as the page
-    # With the right the file is there.
-    body["level"] = "read"
-    assert admin_client.put(RIGHTS, json=body).status_code == 200
-    _csv(c.get(EXPORT))
+    assert _signed_in(app, "nogrant").get(EXPORT).status_code == 403
 
 
 @pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r"])
@@ -206,33 +257,13 @@ def test_formula_injection_is_neutralised(
     assert row[1] == "'" + payload
 
 
-def test_details_starting_a_cell_with_a_formula_are_neutralised(
+def test_labels_starting_a_cell_with_a_formula_are_neutralised(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    _plant(db, seed.club.id, "custom_thing", "=1+1", {"=cmd": ["a", "b"]})
-    (row,) = _csv(admin_client.get(EXPORT, params={"entity_id": "=1+1"}))
-    assert row[4] == "'=1+1"
-    assert row[5].startswith("'=cmd")
-
-
-def test_the_file_stops_at_the_maximum_with_a_notice(
-    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(export, "MAX_ROWS", 3)
-    for i in range(5):
-        _plant(db, seed.club.id, "athlete", f"many-{i}", {"last_name": ["A", "B"]}, ago=i)
-    r = admin_client.get(EXPORT, params={"entity_type": "athlete"})
-    rows = _csv(r)
-    assert r.headers[export.CUT_HEADER] == "3"
-    assert [row[4] for row in rows[:3]] == ["many-0", "many-1", "many-2"]  # the newest
-    assert len(rows) == 4 and "3" in rows[3][0] and len(rows[3]) == 1
-    full = admin_client.get(EXPORT, params={"entity_id": "many-0"})
-    assert export.CUT_HEADER not in full.headers
-
-
-def test_the_page_links_to_the_export_with_its_filters(admin_client: TestClient) -> None:
-    html = admin_client.get("/admin/audit", params={"action": "update", "date_from": ""}).text
-    assert f'href="{EXPORT}?action=update"' in html
+    _plant(db, seed.club.id, "=custom_thing", "x-1", {"=cmd": ["a", "b"]})
+    (row,) = _csv(admin_client.get(EXPORT, params={"entity_id": "x-1"}))
+    assert row[4].startswith("'=custom_thing")
+    assert row[5] == "'=cmd"
 
 
 def test_the_export_reads_through_the_pages_guarded_query() -> None:
@@ -247,5 +278,6 @@ def test_the_export_reads_through_the_pages_guarded_query() -> None:
     source = inspect.getsource(export)
     assert unguarded_reads(source) == []
     assert "svc.statement(" in inspect.getsource(export.export_entries)
+    assert "svc.statement(" in inspect.getsource(export.count)
     tree = ast.parse(textwrap.dedent(inspect.getsource(AuditQueryService.statement)))
     assert _calls_guard(tree)
