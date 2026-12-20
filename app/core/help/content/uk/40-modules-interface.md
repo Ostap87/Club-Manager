@@ -71,6 +71,6 @@ paths: /admin/modules, /admin/interface
 ## Дивіться також
 
 - [Права тренерів](/help/permissions)
-- [Загальні налаштування клубу](/help/club-options)
+- [Налаштування клубу](/help/club-options)
 - [Головна сторінка](/help/home)
 - [Пароль і безпека](/help/account)

@@ -56,8 +56,8 @@ loop does not answer it a second time.
 - **Once only.** Each reminder has a de-duplication key (rule, item, date, channel,
   recipient), so it is sent once even though the scan runs many times a day.
 - **The club's clock.** A rule's send time and "today" are counted in the club's own
-  time zone: the club option "Часовий пояс клубу" (Settings -> Система -> Параметри
-  клубу); `SCM_TIMEZONE` is only the zone of a club that did not choose one. Changing
+  time zone: the club option "Часовий пояс клубу" (Settings -> Система -> Загальні
+  налаштування); `SCM_TIMEZONE` is only the zone of a club that did not choose one. Changing
   the zone in the middle of a day sends nothing twice (the key above). Moving the club
   east can send the next day's reminders earlier than usual (the new day has already
   begun there). A day whose send time had not come before the move and is over after it
@@ -71,7 +71,7 @@ loop does not answer it a second time.
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
   removed) and an e-mail address the server refuses.
-- **"Retry" button.** The delivery log in Settings -> Notifications has it to try
+- **"Retry" button.** The delivery log in Settings -> Зв'язок -> Сповіщення has it to try
   again after you fix the cause.
 - **Run a job by hand:** `python -m app.cli jobs run notifications.dispatch`.
 - **Access is re-checked when sending.** A rule saved by a coach keeps working only while
@@ -110,7 +110,7 @@ loop does not answer it a second time.
   to such a club is cancelled with the same reason. Restoring the club from the trash or
   switching it on makes its rules work again from the next scan: what is due that day
   and was not queued is queued, what was cancelled is not sent again. The rules page,
-  the rule form and Settings -> Notifications show "Клуб вимкнено: нагадування не
+  the rule form and Settings -> Зв'язок -> Сповіщення show "Клуб вимкнено: нагадування не
   надсилаються" (or "Клуб видалено: …") next to such a rule or destination (on the rules
   page also under a rule for all clubs that sends to a group or address of such a
   club), and the form keeps the club selected. Not scheduled reminders, so not affected:
@@ -156,7 +156,7 @@ SCM_NOTIFY_TELEGRAM_BOT_TOKEN=123456789:AA...
 SCM_NOTIFY_TELEGRAM_BOT_USERNAME=scm_club_bot
 ```
 
-Settings -> Notifications should now show "Telegram bot is configured".
+Settings -> Зв'язок -> Сповіщення should now show "Telegram bot is configured".
 
 The app reads bot messages with `getUpdates` (polling). It needs only outgoing HTTPS to
 `api.telegram.org`, with no public address and no webhook. Do **not** set a webhook for
@@ -169,7 +169,7 @@ installation per bot token, otherwise the installations take each other's update
 1. Add the bot to the group.
 2. Send `/chatid` in the group. The bot answers with the chat id, for example
    `-1001234567890`. This works within a minute, when the polling job runs.
-3. In Settings -> Notifications, add an entry: channel "Telegram group or
+3. In Settings -> Зв'язок -> Сповіщення, add an entry: channel "Telegram group or
    channel", address = that id.
 
 **Channel.**
@@ -343,7 +343,7 @@ on themselves, in Telegram and by e-mail.
 
 ## Troubleshooting
 
-All problems show up in **Settings -> Notifications -> Delivery log**, in the
+All problems show up in **Settings -> Зв'язок -> Сповіщення -> Delivery log**, in the
 "Error" column. The texts never contain the token or the password.
 
 | Error / symptom | Cause and fix |
@@ -360,7 +360,7 @@ All problems show up in **Settings -> Notifications -> Delivery log**, in the
 | `SMTP authentication failed (535)` | Wrong user or password. For Gmail use an app password. |
 | `SMTP server is unreachable (...)` | Wrong host or port, or port 587/465 blocked by the hosting provider. Check `SMTP_TLS` (465 needs `ssl`, 587 needs `starttls`). |
 | `SMTP: recipient refused` | The server rejected the address. Fix the address. Not retried. |
-| Reminders do not appear at all | The rule is disabled, its time has not come yet (the scan runs every 15 min), the source module (e.g. Medical) is off for the club, the recipient switched this kind off in their settings, or the member club of the rule, of its group or of the athlete is switched off or deleted (the rules page and Settings -> Notifications say so next to the rule or the destination). |
+| Reminders do not appear at all | The rule is disabled, its time has not come yet (the scan runs every 15 min), the source module (e.g. Medical) is off for the club, the recipient switched this kind off in their settings, or the member club of the rule, of its group or of the athlete is switched off or deleted (the rules page and Settings -> Зв'язок -> Сповіщення say so next to the rule or the destination). |
 | `Member club deleted` / `Member club switched off` (status "Скасовано") | The member club was deleted or switched off after the reminder was queued. Restore the club from the trash or tick "Активний" on Settings -> "Клуби"; the next occasions are sent as usual. |
 
 Reading the server log is safe: notification log lines contain only ids, no names,

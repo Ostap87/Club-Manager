@@ -1,4 +1,4 @@
-# Architecture
+﻿# Architecture
 
 Sport Club Manager is a **modular monolith**: one FastAPI process, one database, and a
 small core that knows nothing about features. Every feature is a module under
@@ -137,14 +137,14 @@ which modules are installed. Each package exposes `module: ModuleSpec`:
 
 The core never imports a module. An uninstalled module contributes nothing: no tables,
 routes, menu items, permissions or widgets. Installed modules can still be switched off
-per club, and per role, in *Settings → Modules* (`module_setting` table).
+per club, and per role, in *Settings → Система → Розділи програми* (`module_setting` table).
 A menu entry (`NavItem`) is limited by the tier (`roles`) or, when the tier says too
 little, by the role in the club (`club_roles`): the entry of `admin_contact` is for
 coach-tier roles only, also for a coach with the administrator's powers, whose tier is
 "admin". `superadmin_only` keeps an entry for the super-administrator alone (the inbox
 of `admin_contact`); its label names the page, never that role.
 Parts of the interface (menu entries, widgets, filters, list tabs) can be hidden from
-non-admin users in *Settings → Інтерфейс* (`ui_setting` table, `app/core/ui.py`,
+non-admin users in *Settings → Система → Що бачать тренери* (`ui_setting` table, `app/core/ui.py`,
 `ModuleSpec.ui_elements`); see [interface.md](interface.md). Settings of the whole club
 (its time zone, switches of single functions) are club options, below.
 
@@ -283,7 +283,7 @@ of pages in five sections. The specification is
   | `AdminTab` field | Meaning |
   | --- | --- |
   | `key` | unique name of the page; also the value of `/admin/go?to=<key>` |
-  | `label_key`, `title_key` | the name in the navigation; the heading when it must differ |
+  | `label_key`, `title_key` | the page's name; when `title_key` is set it wins everywhere in the settings (heading, navigation, home card, browser title: `title_key or label_key`) |
   | `href`, `icon` | the address and the icon of the navigation |
   | `order` | the place in its section; two pages of one section may not share it |
   | `group` | the section: one of the five keys above (default `reference`) |

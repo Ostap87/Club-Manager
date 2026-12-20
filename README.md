@@ -80,7 +80,7 @@ what of it exists already, what is missing and in which order it is being built.
   everywhere else; an administrator can sign another user out on every device.
 - **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time
   link (30 minutes) to the account's address; the club's outgoing mail is entered once
-  in Settings -> "Пошта клубу".
+  in Settings -> Зв'язок -> "Пошта клубу".
 - **Athletes:** profile with tabs and a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
@@ -272,7 +272,7 @@ touched:
 | `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | administrators must set up two-factor authentication after signing in |
 | `SCM_MODULES` | every shipped module | the installed modules; one left out has no routes, menu or API at all |
 | `SCM_NOTIFY_TELEGRAM_BOT_TOKEN`, `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` | unset | the Telegram bot of the reminders and of the "Telegram" section |
-| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> "Пошта клубу" instead |
+| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> Зв'язок -> "Пошта клубу" instead |
 | `SCM_CLOUD_GOOGLE_CLIENT_ID`, `SCM_CLOUD_GOOGLE_CLIENT_SECRET` | unset | the OAuth client for the copies in Google Drive |
 
 What a club changes in everyday work (modules per club and role, permissions, the
@@ -299,7 +299,7 @@ mounted volume. API: `GET` / `PUT /api/v1/admin/storage-location`, `POST .../cop
 
 ## Change log: medical details and notes
 
-The audit log ("Налаштування → Хто що змінив", `GET /api/v1/admin/audit`, the home
+The audit log ("Налаштування → Система → Хто що змінив", `GET /api/v1/admin/audit`, the home
 block "Останні зміни", "Історія" of the athlete profile) records that a medical detail
 or a note about a person changed, never its value: the issuer, note and scan of a
 medical certificate, the title and note of a restriction, the notes of an athlete, of a
@@ -789,7 +789,7 @@ Settings -> Notifications say which rules and destinations are silent
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
 The bot token is an environment variable (`SCM_NOTIFY_*`, see `.env.example`); the
-club's mail is entered on Settings -> "Пошта клубу" or given as `SCM_NOTIFY_SMTP_*`
+club's mail is entered on Settings -> Зв'язок -> "Пошта клубу" or given as `SCM_NOTIFY_SMTP_*`
 (the environment wins); in dev/test the module runs in dry run and writes to the log instead of
 sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run

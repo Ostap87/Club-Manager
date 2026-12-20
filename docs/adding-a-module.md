@@ -332,8 +332,10 @@ module = ModuleSpec(
 * A page of the settings is an `AdminTab` in `admin_tabs` (see "The settings map" in
   `docs/architecture.md`):
   - `key` (unique), `label_key`, `href`, `icon`, `order` (the place in its section; two
-    pages of one section may not share it), `title_key` when the heading must differ
-    from the label;
+    pages of one section may not share it), `title_key` (optional): when set, it is the
+    page's name everywhere in the settings — the heading, the navigation rows and list,
+    the card on the settings home and the browser title (`title_key or label_key`);
+    otherwise `label_key` is used;
   - `group`: the section, `people` «Користувачі й права», `reference` «Довідники»
     (default), `comms` «Зв'язок», `system` «Система» or `data` «Резервні копії та дані»;
   - `lead_key` (one or two sentences under the heading) and `affects` (whom the page's
