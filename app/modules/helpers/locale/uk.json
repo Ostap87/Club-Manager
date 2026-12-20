@@ -1,5 +1,6 @@
 {
   "module.helpers": "Контакти",
+  "module.helpers.about": "Довідник контактів клубу поза списком спортсменів.",
   "nav.helpers": "Контакти",
   "perm.helper": "Контакти (особисті списки)",
   "entity.helper": "Контакт",

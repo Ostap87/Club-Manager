@@ -3,6 +3,9 @@ and JSON API."""
 
 from __future__ import annotations
 
+import base64
+import json
+import re
 from datetime import date
 from typing import Any
 
@@ -10,6 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep, safe_next
+from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
@@ -73,6 +77,106 @@ def _caps(perms: PermissionService) -> dict[str, Any]:
     }
 
 
+# ---- a refused payment: the dialog opens again with what was typed ------------------------
+#
+# The payment dialog posts from the list or the detail page and the answer redirects back
+# there (``next``). When that is a membership page, a refused payment takes its values and
+# errors along in a short-lived cookie of those pages instead of the error flash; the page
+# that comes next opens that membership's dialog again with them and drops the cookie. A page
+# that cannot show that dialog (the row is not on the list, the membership was deleted)
+# shows the error as the flash instead, so it is never lost. The cookie only ever goes back
+# to the browser that typed it, and it is read as data: known fields, short strings, error
+# keys of this module.
+
+PAY_COOKIE = "scm_pay"
+PAY_COOKIE_PATH = "/membership"
+PAY_COOKIE_MAX = 3800  # bytes of the encoded state; a browser keeps about 4096 per cookie
+_PAY_FIELDS = {"amount": 32, "paid_on": 10, "method": 32, "note": 300}
+_PAY_ERROR = re.compile(r"membership\.error\.[a-z_]+")
+
+
+def _reads_pay_state(url: str, membership_id: str) -> bool:
+    """Only the list and that membership's page read the state; any other page would
+    leave it unread (the error lost, the dialog popping up later)."""
+    path = url.split("?", 1)[0].split("#", 1)[0]
+    return path in (PAY_COOKIE_PATH, f"{PAY_COOKIE_PATH}/{membership_id}")
+
+
+def _refused_payment(
+    back: str,
+    membership_id: str,
+    values: dict[str, Any],
+    errors: dict[str, str],
+    settings: Settings,
+) -> Response:
+    """The redirect after a refused payment: the state for the dialog, or the error flash
+    when the state cannot go along (another page, too big for a cookie)."""
+    first = next(iter(errors.values()))
+    state = {
+        "id": membership_id,
+        "v": {k: str(values.get(k) or "")[:n] for k, n in _PAY_FIELDS.items()},
+        "e": {k: v for k, v in errors.items() if k in _PAY_FIELDS or k == "_"},
+        "f": first,
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(state, ensure_ascii=False).encode()).decode()
+    if not _reads_pay_state(back, membership_id) or len(raw) > PAY_COOKIE_MAX:
+        return redirect(back, flash=("error", first))
+    response = redirect(back)
+    response.set_cookie(
+        PAY_COOKIE,
+        raw,
+        max_age=60,
+        path=PAY_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=settings.secure_cookies,
+    )
+    return response
+
+
+def _pay_state(request: Request) -> dict[str, Any] | None:
+    raw = request.cookies.get(PAY_COOKIE)
+    if not raw or len(raw) > 4096:
+        return None
+    try:
+        state = json.loads(base64.urlsafe_b64decode(raw.encode()))
+    except ValueError:
+        return None
+    if not isinstance(state, dict) or not isinstance(state.get("id"), str):
+        return None
+    values, errors, first = state.get("v"), state.get("e"), state.get("f")
+    if not isinstance(values, dict) or not isinstance(errors, dict):
+        return None
+    return {
+        "id": state["id"],
+        "values": {k: str(values.get(k) or "")[:n] for k, n in _PAY_FIELDS.items()},
+        "errors": {
+            k: v
+            for k, v in errors.items()
+            if (k in _PAY_FIELDS or k == "_") and isinstance(v, str) and _PAY_ERROR.fullmatch(v)
+        },
+        "flash": first if isinstance(first, str) and _PAY_ERROR.fullmatch(first) else None,
+    }
+
+
+def _pay_extras(page: Page, state: dict[str, Any] | None, shown: bool) -> dict[str, Any]:
+    """What a page adds for a refused payment: the state when it shows that membership's
+    dialog, else the error as the flash (when there is one)."""
+    if state is None:
+        return {}
+    if shown:
+        return {"pay_state": state}
+    if state["flash"]:
+        return {"flash": {"level": "error", "message": page.t.gettext(state["flash"])}}
+    return {}
+
+
+def _with_pay_state(request: Request, response: Response) -> Response:
+    if PAY_COOKIE in request.cookies:
+        response.delete_cookie(PAY_COOKIE, path=PAY_COOKIE_PATH)
+    return response
+
+
 # ---- interface elements the administrator can hide (Settings -> Interface) -----
 
 UI_TAB = "ui:membership.tab."  # + tab name; "active" always stays
@@ -120,7 +224,12 @@ def list_page(
     club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
     today = page.today()
     rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
-    return page.render(
+    caps = _caps(perms)
+    state = _pay_state(request)
+    shown = bool(state and caps["can_pay"]) and any(
+        r.membership.id == state["id"] and r.debt > 0 for r in rows
+    )
+    response = page.render(
         "membership/list.html",
         rows=rows,
         has_sessions=has_sessions,
@@ -134,8 +243,10 @@ def list_page(
         money=domain.fmt_money,
         methods=METHODS,
         today=today,
-        **_caps(perms),
+        **caps,
+        **_pay_extras(page, state, shown),
     )
+    return _with_pay_state(request, response)
 
 
 # ---- web: create / renew ----------------------------------------------------------------
@@ -252,11 +363,20 @@ def _detail(
     status: int = 200,
     values: dict[str, Any] | None = None,
     freeze_form: dict[str, Any] | None = None,
+    pay_state: dict[str, Any] | None = None,
 ) -> Response:
     """``freeze_form``: a freeze form or action that was refused, to show again with
     what was typed (``_refused``)."""
     today = page.today()
     usage = svc.usage([m]).get(m.id)
+    caps = _caps(perms)
+    shown = bool(
+        pay_state
+        and pay_state["id"] == m.id
+        and caps["can_pay"]
+        and caps["can_pay_read"]  # the page draws the dialog only with the payments
+        and not m.deleted_at
+    )
     return page.render(
         "membership/detail.html",
         status_code=status,
@@ -278,7 +398,8 @@ def _detail(
         methods=METHODS,
         errors=errors or {},
         today=today,
-        **_caps(perms),
+        **caps,
+        **_pay_extras(page, pay_state, shown),
     )
 
 
@@ -351,6 +472,7 @@ def summary_csv(
 @web.get("/membership/{membership_id}")
 def detail_page(
     membership_id: str,
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
@@ -359,7 +481,8 @@ def detail_page(
 ) -> Response:
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
-    return _detail(page, svc, perms, svc.get(membership_id, include_deleted=ctx.actor.is_admin))
+    m = svc.get(membership_id, include_deleted=ctx.actor.is_admin)
+    return _with_pay_state(request, _detail(page, svc, perms, m, pay_state=_pay_state(request)))
 
 
 @web.post("/membership/{membership_id}")
@@ -533,7 +656,7 @@ async def payment_save(
         svc.record_payment(m, form, ctx.today())
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(back, flash=("error", next(iter(exc.errors.values()))))
+        return _refused_payment(back, m.id, form, exc.errors, settings)
     db.commit()
     return redirect(back, flash=("success", "membership.flash.payment"))
 

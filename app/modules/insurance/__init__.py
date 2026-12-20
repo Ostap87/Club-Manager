@@ -6,12 +6,14 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ATHLETE_FILES, PORTAL_CARD, ProfileSection
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.competitions.service import RegistrationCheck
+from app.modules.insurance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.insurance.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.insurance.files import FILES
 from app.modules.insurance.portal import CARD as PORTAL
@@ -59,6 +61,7 @@ module = ModuleSpec(
     depends_on=["athletes", "competitions"],
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         ATHLETE_FILES: [FILES],
@@ -91,4 +94,5 @@ module = ModuleSpec(
         ],
         "tournament.registration_check": [RegistrationCheck(INSURANCE, registration_check)],
     },
+    audiences=("coach", "athlete"),
 )

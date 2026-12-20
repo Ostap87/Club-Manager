@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.auth.reset_channels import RESET_CHANNEL_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.mailer import MAILER_EXTENSION_POINT
@@ -21,6 +22,7 @@ from app.core.modules.registry import (
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
 from app.modules.notifications import appointees_notice, trash_notice
+from app.modules.notifications.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
 from app.modules.notifications.cabinet_router import web as cabinet_web
@@ -91,9 +93,27 @@ module = ModuleSpec(
     ],
     admin_tabs=[
         AdminTab(
-            "notifications", "notifications.admin.tab", "/admin/notifications", "bell", 65, "comms"
+            "notifications",
+            "notifications.admin.tab",
+            "/admin/notifications",
+            "bell",
+            65,
+            "comms",
+            lead_key="notifications.admin.lead",
+            affects=("all",),
+            affects_note_key="notifications.admin.affects_note",
         ),
-        AdminTab("club_mail", "notifications.mail.tab", "/admin/club-mail", "mail", 66, "comms"),
+        AdminTab(
+            "club_mail",
+            "notifications.mail.tab",
+            "/admin/club-mail",
+            "mail",
+            66,
+            "comms",
+            lead_key="notifications.mail.lead",
+            affects=("all",),
+            affects_note_key="notifications.mail.affects_note",
+        ),
     ],
     api_router=api_router,
     web_router=web_router,
@@ -101,6 +121,7 @@ module = ModuleSpec(
     on_startup=on_startup,
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
         # The single getUpdates consumer hands every bot update to these handlers.
         TELEGRAM_UPDATE_HANDLER: [NOTIFICATIONS_HANDLER],
@@ -123,4 +144,5 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach", "athlete"),
 )

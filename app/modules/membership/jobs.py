@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import club_today
 from app.core.events.bus import bus
+from app.core.modules.registry import ModuleAccess
 from app.modules.membership import domain
 from app.modules.membership.domain import EXPIRING_DAYS
 from app.modules.membership.events import MembershipExpiring
@@ -40,6 +41,8 @@ def daily_check(session: Session, today: date | None = None) -> int:
     Commits the session (events are dispatched after commit). Returns the count."""
     n = 0
     for club_id in session.scalars(select(Membership.club_id).distinct()).all():
+        if not ModuleAccess(session, club_id).is_enabled("membership"):
+            continue  # switched off for that club: nothing is announced
         day = today or club_today(session, club_id)
         frozen = select(MembershipFreeze.membership_id).where(
             MembershipFreeze.club_id == club_id, MembershipFreeze.deleted_at.is_(None)

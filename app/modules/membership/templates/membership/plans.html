@@ -1,4 +1,4 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro plan_fields(p, prefix) -%}
@@ -26,14 +26,9 @@
   </div>
 </div>
 {%- endmacro %}
-{% block title %}{{ _("membership.plans.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-<p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("membership.plans.hint") }}</p>
-
+{% block settings_content %}
 {% for p in plans %}
-<form id="plan-del-{{ p.id }}" method="post" action="/admin/membership-plans/{{ p.id }}/delete" class="hidden" data-confirm="{{ _('membership.plans.delete_confirm', name=p.name) }}">{{ csrf() }}</form>
+<form id="plan-del-{{ p.id }}" method="post" action="/admin/membership-plans/{{ p.id }}/delete" class="hidden" data-confirm="{{ _('membership.plans.delete_confirm', name=p.name) }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
 {% endfor %}
 
 <div class="grid gap-4 lg:grid-cols-2">

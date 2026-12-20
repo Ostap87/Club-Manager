@@ -3,6 +3,7 @@ QR attendance: the athletes' personal codes and the entrance devices that scan t
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import (
     AdminTab,
     DashboardWidget,
@@ -23,6 +24,7 @@ from app.modules.athletes.extensions import (
     VisitSource,
 )
 from app.modules.attendance import widgets
+from app.modules.attendance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
@@ -83,7 +85,15 @@ module = ModuleSpec(
         )
     ],
     admin_tabs=[
-        AdminTab("attendance_devices", "attendance.devices.title", DEVICES_PATH, "id-badge", 58)
+        AdminTab(
+            "attendance_devices",
+            "attendance.devices.title",
+            DEVICES_PATH,
+            "id-badge",
+            58,
+            lead_key="attendance.devices.hint",
+            affects=("admins", "coaches"),
+        )
     ],
     # ``qr_routes`` put the QR pages on these routers, the device's own (public) ones too.
     api_router=api,
@@ -92,6 +102,7 @@ module = ModuleSpec(
     models="app.modules.attendance.models",
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL, PORTAL_CODE],
         "change.handler": [AttendanceChangeHandler()],
@@ -112,4 +123,5 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach", "athlete"),
 )

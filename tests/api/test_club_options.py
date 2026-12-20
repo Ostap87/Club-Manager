@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -144,11 +145,23 @@ def test_an_application_with_a_clashing_option_does_not_start(
         create_app(settings)
 
     foreign = ClubOption(
-        key="core.secret", kind=OptionKind.BOOL, default=False, label_key="l", hint_key="h"
+        key="core.secret",
+        kind=OptionKind.BOOL,
+        default=False,
+        label_key="l",
+        hint_key="h",
+        affects=("all",),
     )
     monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, [foreign])
     with pytest.raises(RuntimeError, match=r"must start with 'sample\.'"):
         create_app(settings)
+
+    # Whom an option touches is required and must be a phrase the page knows.
+    for affects, message in (((), "affects is required"), (("all", "admins"), "not allowed")):
+        unsaid = replace(sample_module.OPTIONS[0], affects=affects)
+        monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, [unsaid])
+        with pytest.raises(RuntimeError, match=message):
+            create_app(settings)
 
     monkeypatch.setitem(contributed, options.CLUB_OPTION_EXTENSION_POINT, sample_module.OPTIONS)
     try:
@@ -191,10 +204,10 @@ def test_defaults_then_a_value_of_every_kind(
     assert zone["kind"] == "choice" and zone["value"] == zone["default"] == "Europe/Kyiv"
     assert zone["is_default"] is True
     assert zone["label"] == "Часовий пояс клубу" and zone["group"] == "Загальні"
-    assert zone["hint"].endswith("Діє на всіх користувачів клубу.")
+    assert "Діє на" not in zone["hint"] and zone["affects"] == ["all"]
     names = [c["value"] for c in zone["choices"]]
     assert names[0] == "Europe/Kyiv" and "America/New_York" in names and len(names) > 300
-    assert {c["group"] for c in zone["choices"]} == {"Найближчі", "Усі часові пояси"}
+    assert {c["group"] for c in zone["choices"]} == {None}
     assert listed["sample.limit"]["min"] == 1 and listed["sample.limit"]["max"] == 10
     assert listed["sample.note"]["max_length"] == 20
     assert [c["label"] for c in listed["sample.mode"]["choices"]] == ["Списком", "Картками"]
@@ -622,7 +635,7 @@ def test_the_page_lists_and_saves_through_the_form(
 ) -> None:
     club = seed.club.id
     html = admin_client.get(PAGE).text
-    assert "Загальні налаштування" in html and "які діють на весь клуб" in html
+    assert "Загальні налаштування" in html and "спільні для всього клубу" in html
     assert _headings(html) == [
         "Вигляд",
         "Загальні",
@@ -634,12 +647,11 @@ def test_the_page_lists_and_saves_through_the_form(
         "Пошта",
     ]
     zone = _row(html, ZONE)
-    assert "Часовий пояс клубу" in zone and "Діє на всіх користувачів клубу." in zone
+    assert "Часовий пояс клубу" in zone and "усіх користувачів клубу" in zone
     assert '<option value="Europe/Kyiv" selected>' in zone and zone.count(" selected>") == 1
-    offered = re.findall(r'<option value="([^"]+)"', zone)
+    offered = re.findall(r'<option value="([^"]+)"', zone.split("data-zone-other")[0])
     assert offered[0] == "Europe/Kyiv" and "Europe/Warsaw" in offered[:20]
-    assert len(offered) == len(set(offered)) > 300
-    assert re.findall(r'<optgroup label="([^"]+)"', zone) == ["Найближчі", "Усі часові пояси"]
+    assert len(offered) == len(set(offered)) <= 21 and offered[-1] == "__other__"
     assert "типово" in zone and "data-option-reset" not in zone
     assert 'type="checkbox"' in _row(html, "sample.flag")
     assert 'type="number"' in _row(html, "sample.limit")

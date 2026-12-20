@@ -1,5 +1,6 @@
 {
   "module.cloud": "Хмарні копії",
+  "module.cloud.about": "Додаткова копія файлів і резервних копій на Google Диску.",
   "perm.cloud": "Хмарні копії файлів",
   "cloud.level.read": "Бачити статус",
   "cloud.level.write": "Надсилати файли в хмару",
@@ -24,6 +25,7 @@
   "cloud.reauth_unreadable": "Збережений дозвіл Google не вдається прочитати: його запечатано секретним ключем іншої установки (наприклад, після відновлення копії на новому диску). Підключіть хмару знову з того самого облікового запису Google; черга й список копій збережуться.",
   "cloud.reconnect": "Підключити знову",
   "cloud.disconnect.button": "Відключити",
+  "cloud.disconnect.label": "Відключити Диск",
   "cloud.disconnect.confirm": "Відключити Google Диск? Нові копії перестануть надсилатися; файли, що вже є на Диску, залишаться там.",
   "cloud.quota.usage": "Зайнято {used} з {total} (вільно {free})",
   "cloud.quota.unlimited": "Зайнято {used}",
@@ -101,6 +103,8 @@
   "cloud.error_code.network": "Немає з'єднання з Google; спробуємо пізніше.",
   "cloud.error_code.timeout": "Google не відповів вчасно; спробуємо пізніше.",
   "cloud.error_code.encryption_key": "Некоректний ключ шифрування SCM_CLOUD_ENCRYPTION_KEY.",
+  "cloud.admin.lead": "Додаткова копія файлів клубу на Google Диску. Файли на сервері залишаються основними.",
+  "cloud.admin.affects_note": "Спортсмени й батьки копій у хмарі не бачать.",
   "audit.action.cloud_connect_requested": "Хмара: запит на підключення",
   "audit.action.cloud_connected": "Хмару підключено",
   "audit.action.cloud_disconnected": "Хмару відключено",

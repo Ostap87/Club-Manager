@@ -1,5 +1,6 @@
 {
   "module.clubinfo": "Про клуб",
+  "module.clubinfo.about": "Сторінка з адресою, телефонами та контактними особами клубу.",
   "nav.club": "Про клуб",
   "entity.club_info": "Сторінка клубу",
 

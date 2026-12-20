@@ -5,10 +5,12 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
+from app.modules.sport.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.sport.reports import EXTENSION
 from app.modules.sport.router import api, web
 from app.modules.sport.seed import seed
@@ -37,14 +39,33 @@ module = ModuleSpec(
         Resource(REFERENCE, "perm.sport.reference", "sport", admin_only=True),
     ],
     admin_tabs=[
-        AdminTab("federations", "sport.federations.title", "/admin/federations", "shield", 55),
-        AdminTab("ranks", "sport.ranks.title", "/admin/ranks", "star", 56),
+        AdminTab(
+            "federations",
+            "sport.federations.title",
+            "/admin/federations",
+            "shield",
+            55,
+            lead_key="sport.federations.hint",
+            affects=("admins", "coaches"),
+        ),
+        AdminTab(
+            "ranks",
+            "sport.ranks.title",
+            "/admin/ranks",
+            "star",
+            56,
+            lead_key="sport.ranks.hint",
+            affects=("all",),
+            affects_note_key="sport.ranks.affects_note",
+        ),
         AdminTab(
             "weight_categories",
             "sport.weights.title",
             "/admin/weight-categories",
             "scale",
             57,
+            lead_key="sport.weights.hint",
+            affects=("admins", "coaches"),
         ),
     ],
     api_router=api_router,
@@ -52,6 +73,7 @@ module = ModuleSpec(
     models="app.modules.sport.models",
     seed=seed,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         "athlete.sheet_section": [SHEET],
         "change.handler": [
@@ -84,4 +106,6 @@ module = ModuleSpec(
             )
         ],
     },
+    audiences=("coach",),
+    area="competitions",
 )

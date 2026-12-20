@@ -15,7 +15,7 @@ from app.core.context import Actor, ClubContext
 from app.core.models import AuditLog, ChangeRequest, Role, User
 from app.modules.athletes.models import Athlete, AthleteParent
 from app.modules.notifications.models import Delivery
-from tests.api.conftest_b import club, disable_module
+from tests.api.conftest_b import club
 from tests.api.test_admin import set_level
 from tests.api.test_portal import _account, _athlete, _born, _invite, _join
 from tests.api.test_ui_config import ui_set
@@ -402,20 +402,22 @@ def test_a_coach_shut_out_of_the_athletes_decides_nothing(
     assert db.get(Athlete, aid).phone == "+380501112233"  # type: ignore[union-attr]
 
 
-def test_module_off_for_coaches_takes_the_requests_away(
+def test_a_stored_athletes_switch_for_coaches_is_ignored(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
+    """«Спортсмени» is a base function: a stored «off for coaches» row (from before it
+    was one) takes nothing away."""
+    from app.core.models import ModuleSetting
+
     south = club(admin_client, "Південь", [seed.coach.id])
     aid = _athlete(admin_client, "Вимкнений", _born(20), south)
     c = _join(app, _invite(admin_client, aid, "self")["url"], "modoff")
     assert set_level(admin_client, seed, "athlete.contacts", "write") == 204
-    disable_module(admin_client, "athletes", "coach")
+    db.add(ModuleSetting(club_id=seed.club.id, module="athletes", role="coach", enabled=False))
+    db.commit()
     assert _edit(c, aid, last_name="Вимкнений", phone=NEW_PHONE).status_code == 303
     change = _requests(db, aid)[0]
-    assert coach_client.get("/api/v1/changes").json() == []
-    r = coach_client.post(f"/api/v1/changes/{change.id}/approve", json={"note": ""})
-    assert r.status_code == 404
-    assert _told(db) == [(f"/changes/{change.id}", seed.admin.id)]
+    assert [r["id"] for r in coach_client.get("/api/v1/changes").json()] == [change.id]
 
 
 def test_requests_end_with_the_access(app: FastAPI, admin_client: TestClient, db: Session) -> None:

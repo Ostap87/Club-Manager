@@ -242,16 +242,33 @@ class TopbarItem:
 
 @dataclass(frozen=True)
 class AdminTab:
-    """Extra tab in the admin area contributed by a module (e.g. discipline settings)."""
+    """A page of the settings ("Налаштування"): core's own (``app.core.settings_nav``)
+    or contributed by a module (e.g. discipline settings). ``lead_key`` and ``affects``
+    are required: a tab without them stops the application at start-up
+    (``settings_nav.check``)."""
 
     key: str
     label_key: str
     href: str
     icon: str
     order: int = 100
-    # Section of the admin area the tab is shown in: "people" (users and rights),
-    # "reference" (reference data), "comms" (communication) or "system".
+    # Section of the settings the page is shown in: "people" (users and rights),
+    # "reference" (reference data), "comms" (communication), "system" or "data"
+    # (backups and data). An unknown section is refused at start-up.
     group: str = "reference"
+    # One or two sentences under the heading of the page.
+    lead_key: str = ""
+    # Whom the page's settings touch: audience keys of ``settings_nav.AUDIENCES``.
+    affects: tuple[str, ...] = ()
+    # An optional sentence after the audience.
+    affects_note_key: str | None = None
+    # The sentence the super-administrator reads instead of ``affects_note_key`` (it may
+    # speak about the super-administrator, whom nobody else is shown).
+    head_affects_note_key: str | None = None
+    # Listed for the super-administrator only (the route keeps its own check).
+    head_only: bool = False
+    # The heading when it must differ from the tab's label.
+    title_key: str | None = None
 
 
 @dataclass
@@ -281,6 +298,27 @@ class ModuleSpec:
     # Path prefixes an account of an athlete (or a parent) may open: "/my". Everything
     # else is refused for that role, whatever the route itself checks.
     athlete_paths: tuple[str, ...] = ()
+    # The page "Розділи програми" (settings specification 4.2). Which audience switches
+    # the function has: a subset of ("coach", "athlete").
+    audiences: tuple[str, ...] = ()
+    # Functions that must be on for this one to work (not ``depends_on``, which is an
+    # installation dependency).
+    requires: tuple[str, ...] = ()
+    # Group on that page: athletes, competitions, comms, data, club, service. Empty: the
+    # group of the first menu entry, else "service" (``function_area``).
+    area: str = ""
+    # One sentence about what the function is for. Empty: ``module.<name>.about``.
+    about_key: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.about_key:
+            self.about_key = f"module.{self.name}.about"
+
+    @property
+    def function_area(self) -> str:
+        if self.area:
+            return self.area
+        return next((n.group for n in self.nav if n.group), "service")
 
     def all_ui_elements(self) -> list[UiElement]:
         """Hideable nav entries and widgets, then the module's own elements."""
@@ -340,6 +378,7 @@ class ModuleRegistry:
                 importlib.import_module(spec.models)
             for res in spec.resources:
                 resources.register(res)
+        check_requires(self._modules)
 
     def all(self) -> list[ModuleSpec]:
         return list(self._modules.values())
@@ -358,11 +397,44 @@ class ModuleRegistry:
         return name in self._modules
 
 
+def check_requires(modules: dict[str, ModuleSpec]) -> None:
+    """At start-up: the needs between the installed functions have no cycle
+    (``ModuleAccess.is_enabled`` follows them). A need that is not installed is skipped:
+    ``requires`` is not an installation dependency (telegram_hub runs without
+    notifications); a unit test checks the names against every module of the program."""
+    done: set[str] = set()
+
+    def visit(name: str, path: tuple[str, ...]) -> None:
+        if name in path:
+            cycle = " -> ".join((*path[path.index(name) :], name))
+            raise RuntimeError(f"Function requirements form a cycle: {cycle}")
+        if name in done:
+            return
+        for need in modules[name].requires:
+            if need in modules:
+                visit(need, (*path, name))
+        done.add(name)
+
+    for name in modules:
+        visit(name, ())
+
+
 registry = ModuleRegistry()
+
+# The audience switches of a function (``ModuleSpec.audiences``) and the stored role of each.
+AUDIENCES = (Role.COACH.value, Role.ATHLETE.value)
+CABINET = "portal"  # the personal cabinet: every cabinet switch needs it
 
 
 class ModuleAccess:
-    """Resolves per-club and per-role module toggles stored in ``module_setting``."""
+    """Resolves per-club and per-role module toggles stored in ``module_setting``.
+
+    The one place that knows how the switches combine (settings specification 4.2): a
+    function works when its club switch is on, every function it ``requires`` works for
+    the club, and, for a role among its ``audiences``, the switch of that role is on; a
+    cabinet switch also needs the personal cabinet on for cabinets. A role the function
+    has no switch for follows the club switch (a stored row of it is ignored), and a base
+    function (``toggleable=False``) is always on."""
 
     def __init__(self, session: Session, club_id: str) -> None:
         self.session = session
@@ -377,17 +449,33 @@ class ModuleAccess:
             self._cache = {(r.module, r.role): r.enabled for r in rows}
         return self._cache
 
-    def is_enabled(self, module: str, role: Role | None = None) -> bool:
+    def stored(self, module: str, role: str) -> bool:
+        """The switch as stored (default on), whatever the other switches say."""
+        return self._load().get((module, role), True)
+
+    def missing(self, module: str) -> list[str]:
+        """Needed functions (``requires``) that do not work for the club. A need that is
+        not installed is no need (``requires`` is not an installation dependency)."""
+        spec = registry.get(module)
+        if spec is None:
+            return []
+        return [r for r in spec.requires if r in registry and not self.is_enabled(r)]
+
+    def is_enabled(self, module: str, role: Role | str | None = None) -> bool:
         spec = registry.get(module)
         if spec is None:
             return False
         if not spec.toggleable:
             return True
-        settings = self._load()
-        if not settings.get((module, "*"), True):
+        if not self.stored(module, "*") or self.missing(module):
             return False
-        if role is not None and role != Role.ADMIN:
-            return settings.get((module, role.value), True)
+        role = str(role) if role is not None else None
+        if role is None or role == Role.ADMIN.value or role not in spec.audiences:
+            return True
+        if not self.stored(module, role):
+            return False
+        if role == Role.ATHLETE.value and module != CABINET and CABINET in registry:
+            return self.is_enabled(CABINET, Role.ATHLETE)
         return True
 
     def set(self, module: str, role: str, enabled: bool) -> None:
