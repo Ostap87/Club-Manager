@@ -304,8 +304,10 @@ medical certificate, the title and note of a restriction, the notes of an athlet
 weight entry and of an insurance policy (`__audit_private__`). A scan shows as "файл
 додано / замінено / видалено", never its storage key. Old entries that still hold such
 values are masked when read.
-The button "Завантажити CSV" (`GET /api/v1/admin/audit/export`, same filters and right)
-downloads the filtered log as CSV for Excel (UTF-8 with BOM, `;`, at most 50 000 rows).
+The head administrator's button "Експортувати список (CSV)" (`GET /admin/audit/export`,
+the page's filters) downloads the filtered log as CSV for Excel (UTF-8 with BOM, `;`):
+time, who, action, section, record and the labels of the changed fields, never values or
+device addresses. More than 10 000 rows: nothing is downloaded and the page says so.
 
 * Upgrade (migration `core_0011`): the values already stored in the log are removed
   once, and one "redact" entry in each club's own log says how many of its entries
