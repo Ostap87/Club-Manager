@@ -1,12 +1,11 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, input with context %}
 {% set u = row.user %}
 {% block title %}{{ u.display_name }}{% endblock %}
-{% block breadcrumbs %}<a href="/admin/users" class="breadcrumb">{{ icon("chevron-left", "size-4") }}{{ _("admin.users.title") }}</a>{% endblock %}
+{% set settings_subpage = true %}
 {% block heading %}{{ u.display_name }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% block settings_content %}
 {% set protected = u.is_superadmin and not actor.is_superadmin %}
 {% set is_self = u.id == actor.user_id %}
 {# Only the super-administrator changes an administrator's account, or that of a coach

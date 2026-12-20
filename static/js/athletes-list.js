@@ -54,6 +54,15 @@
     }
   }
 
+  // An open sheet holds the page: the rest is inert and does not scroll. Returns whether
+  // the panel is a sheet at this width.
+  function holdPage(open) {
+    var isSheet = sheet();
+    siblingsInert(open && isSheet);
+    document.documentElement.classList.toggle("filter-sheet-open", open && isSheet);
+    return isSheet;
+  }
+
   function setOpen(open, opts) {
     var p = panel();
     var t = toggle();
@@ -64,9 +73,7 @@
     var param = form() && form().querySelector("[data-panel-param]");
     if (param) param.remove();
     if (wide()) setCookie(PANEL_COOKIE, open ? "1" : "0");
-    var isSheet = sheet();
-    siblingsInert(open && isSheet);
-    document.documentElement.classList.toggle("filter-sheet-open", open && isSheet);
+    var isSheet = holdPage(open);
     if (open && isSheet) {
       var first = p.querySelector("input, select, button, a[href]");
       if (first) first.focus();
@@ -102,6 +109,13 @@
       lastToggle = toggle();
       setOpen(false, { returnFocus: true });
     }
+  });
+
+  // A phone turned while the sheet is open: a wider screen shows the panel as a card and
+  // gives the page back; a narrower one makes the open card a sheet again.
+  window.matchMedia("(min-width: 640px)").addEventListener("change", function () {
+    var p = panel();
+    if (p && p.classList.contains("is-open")) holdPage(true);
   });
 
   // A remembered panel (from 1024 px) is shown by CSS; under 1024 px it starts closed.

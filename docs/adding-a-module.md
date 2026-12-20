@@ -326,8 +326,13 @@ module = ModuleSpec(
   {"hour": 6, "minute": 20}, "Remind about open injuries")]}`. Check it with
   `python -m app.cli jobs list` and `python -m app.cli jobs run injuries.daily_check`.
 * Optional: `widgets` (dashboard), `admin_tabs` (`AdminTab(..., group=...)` puts the tab
-  into a section of the admin area: `people`, `reference` (default), `comms` or
-  `system`), `seed` (demo data for `seed-demo`),
+  into a section of the settings: `people`, `reference` (default), `comms`, `system` or
+  `data`; `lead_key` (the sentence under the heading) and `affects` (whom the page's
+  settings touch: `all`, `admins`, `coaches`, `cabinet`, `self`) are required, and
+  `create_app` refuses a tab without them, see `app/core/settings_nav.py`; the page's
+  template extends `core/admin/layout.html`, which draws the header, and fills
+  `{% block settings_content %}`, not `content`), `seed` (demo
+  data for `seed-demo`),
   `on_startup` (e.g. `bus.subscribe(InjuryRecorded, notify)`).
 
 ## 6. Enable it and create the migration
@@ -429,7 +434,7 @@ pictures: [manual.md](manual.md). `tests/unit/test_manual.py` checks every chapt
 
 ## Deleted records in the trash
 
-Deletes are soft, so tell the administrator's trash ("Налаштування → Система → Видалені записи")
+Deletes are soft, so tell the administrator's trash ("Налаштування → Резервні копії та дані → Видалені записи")
 about the records of your module, otherwise a record deleted by mistake can only be
 brought back by hand in the database. In `app/modules/<name>/trash.py`:
 
@@ -537,7 +542,7 @@ test.
 
 Something an administrator switches or sets for the whole club (a function of the
 module on or off, a number of days, a price) is a **club option**: declared in code,
-shown on "Налаштування → Система → Параметри клубу" with the other settings of the
+shown on "Налаштування → Система → Загальні налаштування" with the other settings of the
 club, stored and audited by core. In `app/modules/<name>/options.py`:
 
 ```python
@@ -554,6 +559,7 @@ OPTIONS = [
         hint_key="injuries.options.freeze.hint",  # one sentence: what it does and whom it affects
         group="injuries.options.group",  # the heading on the page (a label key)
         order=60,
+        affects=("coaches",),  # required: whom it touches ("Діє на: …")
     ),
 ]
 ```

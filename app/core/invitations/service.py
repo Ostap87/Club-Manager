@@ -22,7 +22,8 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.admin.service import MANAGEABLE_ROLES, USERNAME_ALLOWED, PermissionMatrixService
+from app.core.admin.permissions import PermissionMatrixService
+from app.core.admin.service import MANAGEABLE_ROLES, USERNAME_ALLOWED
 from app.core.audit.service import bind_actor, record
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import hash_password, password_policy_errors

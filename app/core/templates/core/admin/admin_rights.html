@@ -1,10 +1,6 @@
-{% extends "core/layout.html" %}
-{% block title %}{{ _("admin.rights.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% extends "core/admin/layout.html" %}
+{% block settings_content %}
 
-<p class="mb-2 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.hint") }}</p>
 <p class="mb-4 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.superadmin_only_hint") }}</p>
 
 {% if not people %}

@@ -16,6 +16,7 @@ OPTIONS = [
         default=True,
         label_key="membership.club.freeze",
         hint_key="membership.club.freeze_hint",
+        affects=("admins", "coaches"),
         group="module.membership",
         order=60,
     ),

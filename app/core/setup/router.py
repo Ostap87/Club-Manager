@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy.exc import IntegrityError
 
 from app.core.audit.service import bind_actor, record
 from app.core.auth.deps import DbSession, SettingsDep, client_ip
@@ -54,16 +55,21 @@ def setup_submit(
         form.password = form.password2 = ""
         return page.render("core/setup/setup.html", status_code=400, form=form, errors=errors)
     bind_actor(db, Actor(None, "setup", None, None, ip=client_ip(request)))
-    club, user = service.create_club_and_manager(db, form)
-    record(
-        db,
-        "setup",
-        "club",
-        club.id,
-        club_id=club.id,
-        summary=f"First-run setup: club {club.name!r}, manager {user.username!r}",
-    )
-    db.commit()
+    try:
+        club, user = service.create_club_and_manager(db, form)
+        record(
+            db,
+            "setup",
+            "club",
+            club.id,
+            club_id=club.id,
+            summary=f"First-run setup: club {club.name!r}, manager {user.username!r}",
+        )
+        db.commit()
+    except (service.SetupDone, IntegrityError) as e:
+        # Another request finished the first run meanwhile: never a second owner.
+        db.rollback()
+        raise HTTPException(status_code=404) from e
     service.discard_code(settings)
     # After the first sign-in the wizard goes on: where the data is stored.
     return redirect("/login?next=/setup/storage", flash=("success", "setup.done"))

@@ -1,0 +1,55 @@
+/* The page of the modules (switching them on and off). Owner: settings, task B (settings.md). */
+@layer components {
+  /* ---- The switch of a function: a submit button with role="switch", 44 × 24 ---- */
+  /* The look of .switch (app.css): off, the colour of a field edge; on, the accent. */
+  .fn-switch {
+    @apply relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full bg-field-line transition-colors
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus;
+  }
+  .fn-switch[aria-checked="true"] { @apply bg-accent; }
+  .fn-switch-thumb {
+    @apply pointer-events-none absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform;
+  }
+  .fn-switch[aria-checked="true"] .fn-switch-thumb { @apply translate-x-5; }
+  .fn-switch:disabled { @apply cursor-not-allowed opacity-40; }
+  .fn-switch[aria-busy="true"] { @apply cursor-progress opacity-60; }
+
+  /* ---- The table (768 px and wider) ---- */
+  .fn-table { @apply w-full; }
+  .fn-table .fn-col { @apply w-28 lg:w-40; }
+  .fn-table .fn-name { @apply text-left align-top font-normal normal-case tracking-normal whitespace-normal text-fg; }
+  .fn-table .fn-cell { @apply align-top; }
+  /* One separator per function: under its whole row, the name cell included. */
+  .fn-table .fn-row > th, .fn-table .fn-row > td { @apply border-b border-line/60; }
+  .fn-table .fn-row > th { @apply py-3; }
+  .fn-table tbody tr:last-child > th { @apply border-b-0; }
+  .fn-table .fn-control { @apply flex flex-col items-center gap-1; }
+  .fn-table .fn-more { @apply mt-1 block; }
+  .fn-label { @apply hidden; }
+  .fn-group-title { @apply text-xs font-semibold; }
+
+  /* ---- A phone (below 768 px): one card per function, a labelled row per switch ---- */
+  @media (max-width: 767px) {
+    .fn-card { @apply border-0 bg-transparent shadow-none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .fn-table, .fn-table tbody, .fn-table tr, .fn-table th, .fn-table td { display: block; }
+    .fn-table thead { display: none; }
+    .fn-table tbody tr:hover { background: transparent; }
+    .fn-table tr.matrix-group th { @apply bg-transparent px-0 pt-4 pb-0; }
+    .fn-group-title { @apply mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider text-fg-muted uppercase; }
+    .fn-table .fn-row {
+      @apply mb-3 rounded-[var(--radius-card)] border border-card-line bg-card p-4 shadow-[var(--shadow-soft)];
+    }
+    .fn-table .fn-row th, .fn-table .fn-row td { @apply border-0 px-0 py-0; }
+    .fn-table .fn-name { @apply pb-2; }
+    .fn-table .fn-cell {
+      @apply flex min-h-11 flex-wrap items-center justify-between gap-x-3 border-t border-line/60 py-1 text-left;
+    }
+    .fn-table .fn-na { display: none; }
+    .fn-label { @apply block text-sm; }
+    .fn-table .fn-control { @apply flex flex-row-reverse items-center gap-2; }
+    .fn-table .fn-more { @apply w-full pb-1 text-right; }
+  }
+
+  /* «Що бачать тренери»: a row on its way to the server (app.js marks it aria-busy). */
+  .ui-row[aria-busy="true"] { @apply opacity-60; }
+}

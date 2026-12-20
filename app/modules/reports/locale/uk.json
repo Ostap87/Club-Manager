@@ -1,6 +1,7 @@
 {
   "nav.reports": "Звіти",
   "module.reports": "Звіти",
+  "module.reports.about": "Конструктор звітів з експортом у CSV.",
   "perm.report": "Звіти та CSV",
   "reports.level.read": "Перегляд звітів",
   "reports.level.write": "Перегляд + шаблони + CSV",

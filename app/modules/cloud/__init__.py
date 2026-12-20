@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.backup.service import BACKUP_CREATED_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.storage import STORAGE_LISTENER_EXTENSION_POINT
 from app.core.storage.space import QUOTA_EXTENSION_POINT
+from app.modules.cloud.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.cloud.jobs import JOBS
 from app.modules.cloud.router import api, install_template_globals, web
 from app.modules.cloud.service import RESOURCE, quota_info
@@ -36,15 +38,30 @@ module = ModuleSpec(
             ),
         )
     ],
-    admin_tabs=[AdminTab("cloud", "cloud.tab", "/admin/cloud", "cloud", 83, "system")],
+    admin_tabs=[
+        AdminTab(
+            "cloud",
+            "cloud.tab",
+            "/admin/cloud",
+            "cloud",
+            82,
+            "data",
+            lead_key="cloud.admin.lead",
+            affects=("admins", "coaches"),
+            affects_note_key="cloud.admin.affects_note",
+        )
+    ],
     api_router=api,
     web_router=web,
     models="app.modules.cloud.models",
     on_startup=install_template_globals,
     extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
         STORAGE_LISTENER_EXTENSION_POINT: [on_storage_event],
         BACKUP_CREATED_EXTENSION_POINT: [on_backup_created],
         QUOTA_EXTENSION_POINT: [quota_info],
     },
+    audiences=("coach",),
+    area="data",
 )

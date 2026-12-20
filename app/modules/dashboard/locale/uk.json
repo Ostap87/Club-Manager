@@ -1,5 +1,6 @@
 {
   "module.dashboard": "Головна панель",
+  "module.dashboard.about": "Головна сторінка з блоками та швидкими діями.",
   "nav.dashboard": "Головна",
   "dashboard.greeting": "Вітаємо, {name}",
   "dashboard.facts": "Що важливо сьогодні",
@@ -49,7 +50,7 @@
   "dashboard.first_steps.go": "Перейти →",
   "dashboard.first_steps.done": "виконано",
   "dashboard.first_steps.club": "Клуб зареєстровано",
-  "dashboard.first_steps.club.hint": "Ви — головний адміністратор клубу з повним доступом.",
+  "dashboard.first_steps.club.hint": "Клуб створено, можна починати роботу.",
   "dashboard.first_steps.coaches": "Додайте тренерів",
   "dashboard.first_steps.coaches.hint": "Запросіть тренерів за посиланням або створіть їм облікові записи й налаштуйте права.",
   "dashboard.first_steps.storage": "Де зберігаються дані",

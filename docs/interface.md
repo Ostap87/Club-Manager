@@ -212,6 +212,8 @@ page without any code in the template. The styles are in `static/src/behaviour.c
   A field in a hidden tab opens its tab first. A link of the summary focuses its field.
 - Mark every invalid field with `aria-invalid="true"` and `aria-describedby` (the
   `input` macro does it).
+- A refused payment reopens the payment dialog with the entered values and its errors
+  (no second flash); when the page cannot show that dialog, the error comes as the flash.
 
 ### No connection
 
