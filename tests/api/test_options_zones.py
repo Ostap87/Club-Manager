@@ -128,6 +128,11 @@ def test_zones_of_an_area(admin_client: TestClient, coach_client: TestClient) ->
     assert ("America/New_York", f"New York (UTC{timezones.offset('America/New_York')})") in found
     assert all(v.startswith("America/") for v, _ in found[1:])
     assert admin_client.get("/admin/options/zones?area=mars").status_code == 404
+    # «—» again: only the placeholder, the cities of the last part are gone.
+    for url in ("/admin/options/zones?area=", "/admin/options/zones"):
+        r = admin_client.get(url)
+        assert r.status_code == 200
+        assert re.findall(r"<option[^>]*>[^<]*</option>", r.text) == ['<option value="">—</option>']
     assert coach_client.get("/admin/options/zones?area=america").status_code == 403
 
 

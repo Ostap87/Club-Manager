@@ -39,4 +39,11 @@ def test_other_zone_moves_the_focus_to_the_part_of_the_world(
     area = row.locator("select[name='area']")
     expect(area).to_be_visible()
     expect(area).to_be_focused()
+    # A part of the world fills «Місто»; «—» again empties it, with no error shown.
+    city = row.locator("select[name='value_city']")
+    area.select_option("europe")
+    expect(city.locator("option[value='Europe/Lisbon']")).to_be_attached()
+    area.select_option("")
+    expect(city.locator("option")).to_have_count(1)
+    expect(row.locator("[data-zone-failed]")).to_be_hidden()
     context.close()

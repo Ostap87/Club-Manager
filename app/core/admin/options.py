@@ -204,10 +204,12 @@ def options_page(page: PageDep, db: DbSession, actor: AdminActor, focus: str = "
 
 @web.get("/zones")
 def options_zones(page: PageDep, actor: AdminActor, area: str = "") -> Response:
-    """The cities of a part of the world, as the options of the «Місто» list."""
-    if area not in timezones.AREA_KEYS:
+    """The cities of a part of the world, as the options of the «Місто» list. No part
+    chosen («—» again): the placeholder alone, so that the list is emptied."""
+    if area and area not in timezones.AREA_KEYS:
         raise HTTPException(404)
-    return page.render("core/admin/_zone_cities.html", cities=_area_cities(area, page.t))
+    cities = _area_cities(area, page.t) if area else []
+    return page.render("core/admin/_zone_cities.html", cities=cities)
 
 
 @web.post("")
