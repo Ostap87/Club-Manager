@@ -66,7 +66,7 @@
         {% else %}
         {% set club_blocked = r != "*" and not club_on %}
         {% set cabinet_blocked = r == "athlete" and f.cabinet_off %}
-        {% set disabled = club_blocked or f.missing or cabinet_blocked %}
+        {% set disabled = club_blocked or (f.missing and not on) or cabinet_blocked %}
         <td class="fn-cell text-center" data-level="{{ level }}">
           <span class="fn-label">{{ _("admin.modules.for." ~ level) }}</span>
           <span class="fn-control">
