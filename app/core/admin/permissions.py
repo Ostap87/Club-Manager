@@ -120,8 +120,20 @@ class PermissionMatrixService:
         )
         return {(g.user_id, g.resource): Level(g.level) for g in rows}
 
+    def live_coach(self, user_id: str) -> None:
+        """Only a coach the matrix lists can be changed: not a deleted account, and not
+        one the actor may not see (``visible_users``)."""
+        found = self.db.scalar(
+            select(User.id).where(
+                User.id == user_id, User.deleted_at.is_(None), visible_users(self.actor)
+            )
+        )
+        if found is None:
+            raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
+
     def set_level(self, user_id: str, resource_key: str, level: str) -> Level:
         _res, lvl = valid_level(resource_key, level)
+        self.live_coach(user_id)
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
@@ -155,6 +167,7 @@ class PermissionMatrixService:
         preset = presets.get(preset_key)
         if preset is None:
             raise ValidationFailed({"preset": "validation.invalid_choice"})
+        self.live_coach(user_id)
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
@@ -341,6 +354,7 @@ def permissions_clear(
 ) -> Response:
     """Drop a person's own level: the role's default applies again."""
     try:
+        PermissionMatrixService(db, actor).live_coach(user_id)
         lvl = RoleRightsService(db, actor).clear_own_level(user_id, resource)
     except ValidationFailed as e:
         db.rollback()
@@ -357,13 +371,15 @@ def permissions_reset(
     at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """All of a person's own levels go: the role's defaults apply. From the list of one
-    coach (``at=l``) the page comes back to that coach."""
-    back = f"/admin/permissions?coach={quote(user_id)}" if at == "l" else "/admin/permissions"
+    coach (``at=l``) the page comes back to that coach; after a refusal to the page
+    itself, as the coach may be gone from it."""
     try:
+        PermissionMatrixService(db, actor).live_coach(user_id)
         RoleRightsService(db, actor).reset_person(user_id)
     except ValidationFailed as e:
         db.rollback()
-        return redirect(back, flash=("error", next(iter(e.errors.values()))))
+        return redirect("/admin/permissions", flash=("error", next(iter(e.errors.values()))))
+    back = f"/admin/permissions?coach={quote(user_id)}" if at == "l" else "/admin/permissions"
     return redirect(back, flash=("success", "admin.permissions.reset_done"))
 
 
@@ -461,6 +477,7 @@ def api_permission_clear(
 ) -> dict[str, str]:
     """Drop a person's own level; returns the level they have now (the role's)."""
     try:
+        PermissionMatrixService(db, actor).live_coach(user_id)
         level = RoleRightsService(db, actor).clear_own_level(user_id, resource)
     except ValidationFailed as e:
         db.rollback()
@@ -472,6 +489,7 @@ def api_permission_clear(
 def api_permission_reset(user_id: str, db: DbSession, actor: AdminActor) -> Response:
     """Drop all of a person's own levels: their role's defaults apply."""
     try:
+        PermissionMatrixService(db, actor).live_coach(user_id)
         RoleRightsService(db, actor).reset_person(user_id)
     except ValidationFailed as e:
         db.rollback()

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.core.admin.permissions import PermissionMatrixService
 from app.core.db import utcnow
-from app.core.models import AuditLog, PermissionGrant, Role
+from app.core.models import AuditLog, PermissionGrant, Role, UserClub
+from tests.api.conftest_b import set_level
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user, page_csrf, web_login
 
 PAGE = "/admin/permissions"
@@ -156,6 +157,46 @@ def test_reset_from_the_list_comes_back_to_the_coach(admin_client: TestClient, s
     assert r.headers["location"] == f"{PAGE}?coach={seed.coach.id}"
     r = admin_client.post(f"{PAGE}/reset", data=form, follow_redirects=False)
     assert r.headers["location"] == PAGE
+
+
+@pytest.mark.parametrize("change", ["unknown", "admin", "deleted"])
+def test_refused_reset_from_the_list_returns_to_the_page(
+    admin_client: TestClient, db: Session, seed: Seed, change: str
+) -> None:
+    token = page_csrf(admin_client, PAGE)
+    user_id = "nobody" if change == "unknown" else seed.coach.id
+    if change == "admin":
+        membership = db.get(UserClub, (seed.coach.id, seed.club.id))
+        assert membership is not None
+        membership.role = Role.ADMIN.value
+    elif change == "deleted":
+        seed.coach.deleted_at = utcnow()
+    db.commit()
+    form = {"user_id": user_id, "csrf_token": token, "at": "l"}
+    r = admin_client.post(f"{PAGE}/reset", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == PAGE
+
+
+def test_a_deleted_coach_is_left_alone(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    token = page_csrf(admin_client, PAGE)
+    assert set_level(admin_client, seed, "sample.item", "read") == 204
+    seed.coach.deleted_at = utcnow()
+    db.commit()
+    api = "/api/v1/admin/permissions"
+    assert set_level(admin_client, seed, "sample.item", "write") == 422
+    assert admin_client.delete(f"{api}/{seed.coach.id}/sample.item").status_code == 422
+    assert admin_client.post(f"{api}/{seed.coach.id}/reset").status_code == 422
+    form = {"user_id": seed.coach.id, "resource": "sample.item", "csrf_token": token}
+    assert admin_client.post(PAGE, data={**form, "level": "write"}).status_code == 422
+    assert admin_client.post(f"{PAGE}/clear", data=form).status_code == 422
+    db.expire_all()
+    stored = db.scalar(
+        select(PermissionGrant).where(
+            PermissionGrant.user_id == seed.coach.id, PermissionGrant.resource == "sample.item"
+        )
+    )
+    assert stored is not None and stored.level == "read"
 
 
 def test_legend_folds_on_the_phone(admin_client: TestClient) -> None:
