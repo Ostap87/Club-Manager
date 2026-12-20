@@ -7,7 +7,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from app.core.auth.deps import ActorDep, ClubCtx, DbSession, SettingsDep
+from app.core.auth.deps import ActorDep, ClubCtx, DbSession
 from app.core.errors import ValidationFailed
 from app.core.web.templating import PageDep, redirect
 from app.modules.admin_contact.schemas import AdminContactIn, AdminContactOut
@@ -48,14 +48,12 @@ def contact_page(page: PageDep, actor: ActorDep) -> Response:
 
 
 @web.post(PATH)
-async def contact_send(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
-) -> Response:
+async def contact_send(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     require_writer(ctx.actor)
     form = await request.form()
     values = {k: str(form.get(k) or "") for k in ("subject", "text")}
     try:
-        AdminContactService(db, ctx, settings).send(values)
+        AdminContactService(db, ctx).send(values)
     except ValidationFailed as exc:
         db.rollback()
         return _form(page, values, exc.errors, status=429 if isinstance(exc, TooMany) else 422)
@@ -64,19 +62,17 @@ async def contact_send(
 
 
 @web.get(INBOX_PATH)
-def inbox_page(page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> Response:
+def inbox_page(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     require_superadmin(ctx.actor)
-    rows = AdminContactService(db, ctx, settings).inbox()
+    rows = AdminContactService(db, ctx).inbox()
     return page.render("admin_contact/inbox.html", rows=rows)
 
 
 @api.post("/contact-admin", response_model=AdminContactOut)
-def api_send(
-    body: AdminContactIn, db: DbSession, ctx: ClubCtx, settings: SettingsDep
-) -> AdminContactOut | JSONResponse:
+def api_send(body: AdminContactIn, db: DbSession, ctx: ClubCtx) -> AdminContactOut | JSONResponse:
     require_writer(ctx.actor)
     try:
-        AdminContactService(db, ctx, settings).send(body.model_dump())
+        AdminContactService(db, ctx).send(body.model_dump())
     except TooMany as exc:
         db.rollback()
         return JSONResponse({"detail": "too_many", "errors": exc.errors}, status_code=429)

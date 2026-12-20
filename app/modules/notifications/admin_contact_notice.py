@@ -3,7 +3,8 @@
 The admin_contact module publishes ``AdminContactReceived`` when a coach leaves a message
 for the administrator of the installation. This module tells every super-administrator in
 the application (the bell and the page "Сповіщення"), with a link to the inbox
-«Листи від тренерів». Nobody else is told: not the club's administrators, not the coach.
+«Повідомлення від тренерів». Nobody else is told: not the club's administrators, not the
+coach.
 
 The notice is written straight into the super-administrator's in-app list and never goes
 through the delivery queue: a delivery is logged under the club, and the club's
@@ -11,7 +12,10 @@ administrators read that log (who was told, what the notice says). It is written
 coach's club and in every club the super-administrator is a member of, so the bell shows
 it in the club he works in. Nothing in a club where this module is switched off, and
 nothing for a super-administrator who switched notifications in the application off; the
-message itself stays in the inbox either way.
+message itself stays in the inbox either way. Like the other "you need to act" notices,
+it ignores the notice types a person chose: only the in-app on/off switch counts. The
+link points at the message in the inbox, and a notice of the same message for the same
+person and club is written once, however many times the event is handled.
 """
 
 from __future__ import annotations
@@ -59,13 +63,13 @@ def on_admin_contact(session: Session, evt: AdminContactReceived) -> int:
     """Write the in-app notice of ``evt`` for every super-administrator who receives
     notifications in the application. Commits; returns the number written."""
     from app.modules.admin_contact.models import AdminContactMessage
-    from app.modules.admin_contact.service import INBOX_PATH
 
     message = session.get(AdminContactMessage, evt.message_id)
     club = session.get(Club, evt.club_id)
     if message is None or club is None or message.club_id != evt.club_id:
         return 0
     rendered = render(KIND, author=message.author_name, club=club.name, subject=message.subject)
+    link = link_for(message.id)
     in_app = (Channel.IN_APP.value, "")
     enabled: dict[str, bool] = {}
     n = 0
@@ -75,6 +79,8 @@ def on_admin_contact(session: Session, evt: AdminContactReceived) -> int:
         for club_id in _clubs(session, evt.club_id, user.id):
             if not enabled_for(session, club_id, enabled):
                 continue
+            if _told(session, user.id, club_id, link):
+                continue
             session.add(
                 Notification(
                     club_id=club_id,
@@ -82,7 +88,7 @@ def on_admin_contact(session: Session, evt: AdminContactReceived) -> int:
                     kind=KIND,
                     title=rendered.title,
                     body=rendered.body,
-                    link=INBOX_PATH,
+                    link=link,
                 )
             )
             n += 1
@@ -90,9 +96,31 @@ def on_admin_contact(session: Session, evt: AdminContactReceived) -> int:
     return n
 
 
+def link_for(message_id: str) -> str:
+    """The inbox, at the message: also what tells one message's notice from another's."""
+    from app.modules.admin_contact.service import INBOX_PATH
+
+    return f"{INBOX_PATH}#m-{message_id}"
+
+
+def _told(session: Session, user_id: str, club_id: str, link: str) -> bool:
+    """A notice of this message already written (the event handled twice)."""
+    return (
+        session.scalar(
+            select(Notification.id).where(
+                Notification.kind == KIND,
+                Notification.user_id == user_id,
+                Notification.club_id == club_id,
+                Notification.link == link,
+            )
+        )
+        is not None
+    )
+
+
 def subscribe() -> None:
-    """Called once at start-up (the module's ``on_startup``), while admin_contact is
-    installed."""
+    """Called at start-up (the module's ``on_startup``, after the bus is cleared), while
+    admin_contact is installed. Handling one event twice still writes one notice."""
     from app.core.db import get_db
     from app.core.events.bus import bus
     from app.core.modules.registry import registry

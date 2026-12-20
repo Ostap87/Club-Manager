@@ -23,7 +23,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
@@ -92,6 +91,7 @@ def clean(raw: Any) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class InboxRow:
+    id: str
     created_at: datetime
     author_name: str
     club_name: str
@@ -100,10 +100,9 @@ class InboxRow:
 
 
 class AdminContactService:
-    def __init__(self, session: Session, ctx: ClubContext, settings: Settings) -> None:
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
         self.session = session
         self.ctx = ctx
-        self.settings = settings
 
     def _sent_lately(self, user_id: str) -> int:
         since = utcnow() - timedelta(hours=1)
@@ -159,4 +158,6 @@ class AdminContactService:
             .order_by(AdminContactMessage.created_at.desc(), AdminContactMessage.id.desc())
             .limit(INBOX_PAGE)
         ).all()
-        return [InboxRow(m.created_at, m.author_name, club, m.subject, m.text) for m, club in rows]
+        return [
+            InboxRow(m.id, m.created_at, m.author_name, club, m.subject, m.text) for m, club in rows
+        ]

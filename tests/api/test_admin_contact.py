@@ -14,11 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import mailer as core_mailer
+from app.core.events.bus import bus
 from app.core.models import AuditLog, Club, ClubRole, Role, User, UserClub
 from app.modules.admin_contact import service
+from app.modules.admin_contact.events import AdminContactReceived
 from app.modules.admin_contact.models import AdminContactMessage
 from app.modules.notifications import outgoing
-from app.modules.notifications.admin_contact_notice import KIND
+from app.modules.notifications.admin_contact_notice import KIND, on_admin_contact
 from app.modules.notifications.models import Delivery, Notification, NotificationPref
 from tests.api.conftest_b import disable_module
 from tests.conftest import Seed, add_user, page_csrf, web_login
@@ -108,7 +110,12 @@ def test_a_coach_sends_it_is_stored_and_nothing_is_mailed(
 
 
 def test_the_super_administrator_alone_is_told_in_the_app(
-    app: FastAPI, coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    mail_calls: list[Any],
+    db: Session,
+    seed: Seed,
 ) -> None:
     deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
     assert deputy.get("/").status_code == 200
@@ -119,7 +126,9 @@ def test_the_super_administrator_alone_is_told_in_the_app(
     assert notice.title == "Нове повідомлення від тренера"
     assert seed.coach.display_name in notice.body and "Test Club" in notice.body
     assert "Звіти" in notice.body
-    assert notice.link == INBOX
+    (m,) = _messages(db)
+    assert notice.link == f"{INBOX}#m-{m.id}"
+    assert f'id="m-{m.id}"' in admin_client.get(INBOX).text
     # Never through the club's delivery log, which the club's administrators read.
     assert db.scalars(select(Delivery).where(Delivery.kind == KIND)).all() == []
     assert _notices(db, _user_id(db, "deputy")) == [] and _notices(db, seed.coach.id) == []
@@ -138,6 +147,48 @@ def test_the_notice_in_the_clubs_of_the_super_administrator(
     # The coach's club and the club the super-administrator is a member of.
     assert {n.club_id for n in _notices(db, seed.admin.id)} == {other.id, seed.club.id}
     assert all("Club B" in n.body for n in _notices(db))
+
+
+def test_the_event_handled_twice_tells_once(
+    coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
+) -> None:
+    assert coach_client.post(API, json={"text": "Один раз"}).status_code == 200
+    (m,) = _messages(db)
+    evt = AdminContactReceived(club_id=seed.club.id, actor_id=seed.coach.id, message_id=m.id)
+    # A second start of the application subscribes again: the same event, again.
+    assert on_admin_contact(db, evt) == 0
+    bus.dispatch(evt)
+    assert len(_notices(db, seed.admin.id)) == 1
+
+
+def test_an_inactive_super_administrator_is_not_told(
+    coach_client: TestClient, mail_calls: list[Any], db: Session, seed: Seed
+) -> None:
+    seed.admin.is_active = False
+    db.commit()
+    assert coach_client.post(API, json={"text": "Нікому"}).status_code == 200
+    assert _notices(db) == []
+    assert [m.text for m in _messages(db)] == ["Нікому"]
+
+
+def test_an_old_failed_row_still_shows_in_the_inbox(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    old = AdminContactMessage(
+        club_id=seed.club.id,
+        author_user_id=seed.coach.id,
+        author_name="Тренер",
+        subject="Старе",
+        text="Не дійшло поштою колись",
+        status="failed",
+    )
+    db.add(old)
+    db.commit()
+    page = admin_client.get(INBOX)
+    assert page.status_code == 200
+    row = page.text.split(f'<tr id="m-{old.id}">', 1)[1].split("</tr>", 1)[0]
+    assert "Старе" in row and "Не дійшло поштою колись" in row and "Test Club" in row
+    assert "failed" not in row and "Не надіслано" not in row
 
 
 def test_without_notifications_the_message_is_still_kept(
@@ -289,7 +340,13 @@ def test_only_the_super_administrator_reads_the_inbox(
     assert "Не надіслано" not in page.text and "поштою" not in page.text
     # The notice is under his bell.
     bell = admin_client.get("/notifications").text
-    assert "Нове повідомлення від тренера" in bell and f'href="{INBOX}"' in bell
+    assert "Нове повідомлення від тренера" in bell
+    (notice,) = _notices(db)
+    token = page_csrf(admin_client, "/notifications")
+    opened = admin_client.post(
+        f"/notifications/{notice.id}/read", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert opened.headers["location"].startswith(f"{INBOX}#m-")
 
 
 def test_an_ordinary_administrator_does_not_find_the_inbox_nor_the_notice(
@@ -313,7 +370,7 @@ def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
 ) -> None:
     link = f'href="{INBOX}"'
     home = admin_client.get("/").text
-    assert link in home and "Листи від тренерів" in home
+    assert link in home and "Повідомлення від тренерів" in home
     assert "суперадмін" not in home.lower()
     deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
     powered = _person(app, db, seed.club, "powered", Role.COACH, admin_rights=True)
@@ -323,7 +380,7 @@ def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
     for c in (coach_client, deputy, powered):
         assert c.get(INBOX).status_code == 404
     # The help chapter: the one who reads the messages has it, an ordinary administrator not.
-    assert "Листи від тренерів" in admin_client.get("/help/contact-admin").text
+    assert "Повідомлення від тренерів" in admin_client.get("/help/contact-admin").text
     assert deputy.get("/help/contact-admin").status_code == 404
     # The staff pages are closed to an athlete's account before any route answers.
     assert athlete.get(INBOX).status_code == 403

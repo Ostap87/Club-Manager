@@ -17,7 +17,7 @@
     </thead>
     <tbody>
       {% for r in rows %}
-      <tr>
+      <tr id="m-{{ r.id }}">
         <td class="whitespace-nowrap tabular-nums">{{ fmt_dt(r.created_at) }}</td>
         <td>{{ r.author_name or "—" }}</td>
         <td>{{ r.club_name }}</td>
