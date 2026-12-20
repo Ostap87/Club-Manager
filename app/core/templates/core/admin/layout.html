@@ -2,11 +2,12 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/admin/_parts.html" import affects with context %}
 {# Every page of the settings extends this template (settings.md 2.6). The header comes
-   from the page's ``AdminTab``: breadcrumb, the two rows of sections and pages, the
+   from the page's ``AdminTab``: breadcrumb, the navigation (core/admin/_nav.html), the
    heading, the lead and the "Affects" line. A sub-page (``settings_subpage = true``, e.g.
-   one user) names itself in ``block heading`` and links back to its page. #}
+   one user) names itself in ``block heading`` and links back to its page. The page fills
+   ``block settings_content``. #}
 {% set s_group, s_tab = settings_current(admin_tab_groups or [], tab if tab is defined else none, path) %}
-{% block title %}{% if s_tab %}{{ _(s_tab.title_key or s_tab.label_key) }} · {% endif %}{{ _("nav.admin") }}{% endblock %}
+{% block title %}{% if s_tab %}{{ _("admin.page_title", page=_(s_tab.title_key or s_tab.label_key)) }}{% else %}{{ _("nav.admin") }}{% endif %}{% endblock %}
 {% block header %}
 {% set subpage = settings_subpage is defined and settings_subpage %}
 <div class="settings-head mb-6" data-settings-head>
@@ -15,10 +16,12 @@
     {% if s_group and not subpage %}<span class="md:hidden" aria-hidden="true">{{ icon("chevron-right") }}</span><span class="md:hidden">{{ _(s_group.label_key) }}</span>{% endif %}
     {% if s_tab and subpage %}{{ icon("chevron-right") }}<a href="{{ s_tab.href }}">{{ _(s_tab.title_key or s_tab.label_key) }}</a>{% endif %}
   </nav>
-  {% include "core/admin/_tabs.html" %}
+  {% include "core/admin/_nav.html" %}
   <div class="page-head flex flex-wrap items-end justify-between gap-4">
     <div class="page-head-text">
-      <h1 class="page-title">{% block heading %}{% if s_tab %}{{ _(s_tab.title_key or s_tab.label_key) }}{% endif %}{% endblock %}</h1>
+      {# Under 768 px the select above shows the page's name: the heading is for screen
+         readers only there, except on a sub-page, which names itself. #}
+      <h1 class="page-title{% if s_tab and not subpage %} max-md:sr-only{% endif %}">{% block heading %}{% if s_tab %}{{ _(s_tab.title_key or s_tab.label_key) }}{% endif %}{% endblock %}</h1>
       {% block subheading %}{% endblock %}
     </div>
     <div class="page-head-actions flex flex-wrap items-center gap-2">{% block actions %}{% endblock %}</div>

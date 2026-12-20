@@ -87,6 +87,7 @@ def build_environment() -> Environment:
     # The phrase after "Affects:" of a settings page (``core/admin/_parts.html``).
     env.globals["affects_key"] = settings_nav.affects_key
     env.globals["settings_current"] = settings_nav.current
+    env.globals["settings_head_only"] = settings_nav.head_only_path
     return env
 
 

@@ -38,10 +38,19 @@ api = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[AdminArea]
 
 
 @web.get("")
-def admin_home(db: DbSession, actor: AdminActor) -> Response:
-    """The first section of the admin area the administrator may open."""
-    tabs = settings_nav.build(db, actor)
-    return redirect(tabs[0].href if tabs else "/")
+def admin_home(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
+    """The settings home page: every section with the pages this administrator may open."""
+    groups = settings_nav.group(settings_nav.build(db, actor))
+    return page.render("core/admin/index.html", home_groups=groups)
+
+
+@web.get("/go")
+def admin_go(db: DbSession, actor: AdminActor, to: str = "") -> Response:
+    """The page select of a phone without scripts: to the page ``to`` names."""
+    tab = settings_nav.find(settings_nav.build(db, actor), to)
+    if tab is None:
+        raise HTTPException(404)
+    return redirect(tab.href)
 
 
 def render_users(

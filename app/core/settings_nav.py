@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import Actor
 from app.core.modules.registry import AdminTab, ModuleAccess, registry
-from app.core.rbac.admin_rights import admin_levels, may_open
+from app.core.rbac.admin_rights import admin_levels, may_open, module_superadmin_only
 
 # Sections of the settings, in display order: (key, label key, icon).
 ADMIN_GROUPS: tuple[tuple[str, str, str], ...] = (
@@ -271,6 +271,26 @@ def current(
     if found[0] is None and groups:
         return groups[0], None
     return found
+
+
+def find(tabs: Sequence[AdminTab], key: str) -> AdminTab | None:
+    """The page ``key`` among ``tabs`` (the select's ``/admin/go?to=<key>``)."""
+    return next((t for t in tabs if t.key == key), None)
+
+
+# Addresses about the whole installation outside the settings map: its first page of setup.
+_HEAD_ONLY_ELSEWHERE: tuple[str, ...] = ("/setup/storage",)
+
+
+def head_only_path(path: str) -> bool:
+    """Whether the address is one only the super-administrator opens: a ``head_only``
+    page (or anything under it), a module page about the whole installation, or the place
+    of the files. Its 403 page says so instead of the general hint."""
+    prefixes = [t.href for t in all_tabs() if t.head_only]
+    prefixes.extend(_HEAD_ONLY_ELSEWHERE)
+    if module_superadmin_only(path):
+        return True
+    return any(path == p or path.startswith(p + "/") for p in prefixes)
 
 
 def build(db: Session, actor: Actor) -> list[AdminTab]:
