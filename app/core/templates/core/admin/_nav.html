@@ -23,7 +23,7 @@
   {% endif %}
   <form method="get" action="/admin/go" class="settings-select md:hidden">
     <label class="sr-only" for="settings-page">{{ _("admin.nav.select") }}</label>
-    <select id="settings-page" name="to" class="input w-full font-semibold" data-settings-select data-guide="admin-tabs">
+    <select id="settings-page" name="to" autocomplete="off" class="input w-full font-semibold" data-settings-select data-guide="admin-tabs">
       {% for g in groups %}
       <optgroup label="{{ _(g.label_key) }}">
         {% for t in g.tabs %}

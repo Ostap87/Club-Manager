@@ -51,6 +51,15 @@
     function again() { rows.forEach(function (row) { if (!("snap" in row.dataset)) showActive(row); }); }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(again);
     window.addEventListener("load", again);
+    // Back from the next page (bfcache, a restored form) would show the page just left:
+    // the select names the page it was rendered for again.
+    window.addEventListener("pageshow", function () {
+      document.querySelectorAll("[data-settings-select]").forEach(function (select) {
+        var options = Array.prototype.slice.call(select.options);
+        var current = options.filter(function (o) { return o.defaultSelected; })[0] || options[0];
+        if (current) select.value = current.value;
+      });
+    });
     document.querySelectorAll("[data-settings-select]").forEach(function (select) {
       select.addEventListener("change", function () {
         var option = select.options[select.selectedIndex];

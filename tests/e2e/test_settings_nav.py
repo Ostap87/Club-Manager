@@ -103,6 +103,10 @@ def test_phone_has_one_select_that_opens_the_page(browser: Browser, base_url: st
     select.select_option("trash")
     page.wait_for_url("**/admin/trash")
     expect(page.locator("[data-settings-select]")).to_have_value("trash")
+    # Back: the select names the page shown again, not the one just left.
+    page.go_back()
+    page.wait_for_url("**/admin/users")
+    expect(page.locator("[data-settings-select]")).to_have_value("users")
     page.context.close()
 
 
