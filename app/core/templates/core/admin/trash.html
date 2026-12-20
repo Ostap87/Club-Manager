@@ -2,6 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block settings_content %}
+{% set can_purge = admin_can("admin.purge", "write") %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'off' if not retention.enabled else ('on' if automatic else 'idle') }}">
   {% if not retention.enabled %}{{ _("trash.retention.off") }}{% elif automatic %}{{ ngettext("trash.retention.on", retention.days) }}{% else %}{{ _("trash.retention.idle") }}{% endif %}
   <a href="/admin/options#option-core-trash_purge" class="underline">{{ _("trash.retention.change") }}</a>
@@ -14,7 +15,7 @@
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-kept>{{ _("trash.kept") }}</p>
 {% endif %}
 
-<div class="card p-0">
+<div class="card overflow-hidden p-0">
   <div class="card-header items-start">
     <nav class="-mb-1 flex min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible" aria-label="{{ _('trash.kinds') }}" data-trash-kinds>
       <a href="/admin/trash" class="pill shrink-0{% if not current %} pill-active{% endif %}"{% if not current %} aria-current="page"{% endif %}>{{ _("trash.all") }} <span class="tabular-nums opacity-70">{{ total }}</span></a>
@@ -22,7 +23,7 @@
       <a href="/admin/trash?kind={{ k.key }}" class="pill shrink-0{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
       {% endfor %}
     </nav>
-    {% if purge_total %}
+    {% if purge_total and can_purge %}
     <form method="post" action="/admin/trash/purge-all" data-trash-purge-all data-confirm="{{ purge_all_confirm }}" data-confirm-title="{{ _('trash.purge_all.title') }}" data-confirm-label="{{ _('trash.purge_all.label') }}">
       {{ csrf() }}
       <input type="hidden" name="until" value="{{ purge_until }}">
@@ -69,7 +70,7 @@
                 <button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
               </form>
               {% endif %}
-              {% if item.purgeable %}
+              {% if item.purgeable and can_purge %}
               <form method="post" action="/admin/trash/{{ item.kind.key }}/{{ item.id }}/purge" class="inline" data-trash-purge data-confirm="{{ confirms[(item.kind.key, item.id)] }}" data-confirm-title="{{ _('trash.purge.title') }}" data-confirm-label="{{ _('trash.purge.label') }}">
                 {{ csrf() }}
                 <button class="btn btn-ghost btn-sm text-danger-fg" type="submit">{{ icon("trash", "size-4") }}{{ _("trash.purge") }}</button>
