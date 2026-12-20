@@ -176,8 +176,8 @@ def api_plans(
     mine: bool = False,
 ) -> list[TrainingPlanOut]:
     """What the groups work on in one week. ``week``: any date of that week, default:
-    today; ``club``: a member club id; ``mine``: only the groups the caller leads.
-    Groups without a plan are left out."""
+    today; ``club``: a member club id; ``mine``: only the caller's own groups (those he
+    coaches or is the responsible person of). Groups without a plan are left out."""
     _require(perms)
     monday = _api_week(week, ctx.today())
     svc = PlanService(db, ctx, perms)

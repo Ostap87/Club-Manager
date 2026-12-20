@@ -50,6 +50,7 @@ FIELDS = (
     "member_club_id",
     "discipline_id",
     "coach_user_id",
+    "responsible_user_id",
     "color",
     "note",
     "capacity",
@@ -152,6 +153,12 @@ def _form(
     values: dict[str, Any],
     errors: dict[str, str],
 ) -> Response:
+    people = svc.responsible_choices(group)
+    # Who has no e-mail or phone is offered disabled, with the reason (the server refuses
+    # him too); the group's own responsible person stays choosable.
+    reachable = svc.reachable(people)
+    if group is not None and group.responsible_user_id:
+        reachable.add(group.responsible_user_id)
     return page.render(  # type: ignore[no-any-return]
         "groups/form.html",
         status_code=422 if errors else 200,
@@ -162,6 +169,9 @@ def _form(
         disciplines=svc.discipline_choices(group),
         coaches=svc.coach_choices(group),
         hidden_coach=svc.hidden_coach(group),
+        responsibles=people,
+        reachable=reachable,
+        hidden_responsible=svc.hidden_coach(group, "responsible_user_id"),
         colors=COLORS,
     )
 
@@ -176,7 +186,7 @@ def group_new(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respo
     svc = GroupService(db, ctx, perms)
     clubs = svc.clubs()
     start = {"color": "sky", "member_club_id": clubs[0].id if len(clubs) == 1 else ""}
-    if not ctx.actor.is_admin:  # a coach usually makes a group for themselves
+    if not ctx.actor.is_admin:  # the coach who makes a group leads it
         start["coach_user_id"] = ctx.actor.user_id or ""
     return _form(page, svc, None, start, {})
 
@@ -211,6 +221,7 @@ def _group_page(
     in_queue = {w.athlete.id for w in waiting}
     plans = PlanService(svc.session, svc.ctx, svc.perms)
     today = svc.ctx.today()
+    responsible = svc.responsible_person(group)
     return page.render(  # type: ignore[no-any-return]
         "groups/group.html",
         show_plan=plans.can_read(),
@@ -224,6 +235,9 @@ def _group_page(
         ),
         coach=svc.hidden_coach(group)
         or next((u for u in svc.coach_choices(group) if u.id == group.coach_user_id), None),
+        responsible=responsible,
+        # The responsible person's contacts: for the staff, on this page only.
+        contacts=svc.contacts(responsible) if responsible and svc.sees_contacts() else None,
         today=today,
         members=svc.members(group),
         # Whoever waits already is not offered again.
@@ -461,6 +475,8 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
             member_club_id=g.member_club_id,
             discipline_id=g.discipline_id,
             coach_user_id=g.coach_user_id,
+            responsible_user_id=g.responsible_user_id,
+            unattended=g.unattended,
             color=g.color,
             note=g.note,
             is_active=g.is_active,
@@ -515,7 +531,8 @@ def api_group_update(
     group_id: str, body: GroupIn, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> GroupOut:
     """Change the fields that are sent. An empty string (or null) clears the discipline,
-    the coach or the note; ``is_active: false`` takes the group off the schedule."""
+    the coach, the responsible person or the note; ``is_active: false`` takes the group
+    off the schedule. A group keeps a coach or a responsible person."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.update(svc.get(group_id), body.model_dump(exclude_unset=True), ctx.today())
@@ -661,7 +678,8 @@ def api_schedule(
     mine: bool = False,
 ) -> list[ScheduleCellOut]:
     """The trainings of one week (Monday to Sunday) in time order. ``week``: any date
-    of that week, default: today; ``mine``: only the groups the caller leads."""
+    of that week, default: today; ``mine``: only the caller's own groups (those he
+    coaches or is the responsible person of)."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = ctx.today()

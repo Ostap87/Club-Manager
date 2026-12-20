@@ -50,7 +50,17 @@ def test_scanner_types_the_code_and_the_device_answers(
         "member_club": club_id,
     }
     athlete_id = str(_api(page, "POST", "/api/v1/athletes", athlete)["id"])
-    group = _api(page, "POST", "/api/v1/groups", {"name": "Вечірня", "member_club_id": club_id})
+    group = _api(
+        page,
+        "POST",
+        "/api/v1/groups",
+        {
+            "name": "Вечірня",
+            "member_club_id": club_id,
+            # A group needs a coach (K1): the signed-in administrator leads it.
+            "coach_user_id": page.request.get("/api/v1/auth/me").json()["id"],
+        },
+    )
     slot = {
         "weekday": now.isoweekday(),
         "starts_at": start.strftime("%H:%M"),

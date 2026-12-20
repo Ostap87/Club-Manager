@@ -17,6 +17,7 @@
       "member_club_id": _("groups.field.member_club_id"),
       "discipline_id": _("groups.field.discipline_id"),
       "coach_user_id": _("groups.field.coach_user_id"),
+      "responsible_user_id": _("groups.field.responsible_user_id"),
       "color": _("groups.field.color"),
       "capacity": _("groups.field.capacity"),
       "note": _("groups.field.note"),
@@ -41,14 +42,28 @@
         {{ field_error(errors, "discipline_id") }}
       </div>
       <div>
-        {{ field_label("f-coach_user_id", _("groups.field.coach_user_id")) }}
-        <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach_user_id" name="coach_user_id"{{ invalid_attrs(errors, "coach_user_id") }}>
+        {# Required unless a responsible person is given: marked, checked on the server. #}
+        {{ field_label("f-coach_user_id", _("groups.field.coach_user_id"), required=True) }}
+        <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach_user_id" name="coach_user_id"{{ invalid_attrs(errors, "coach_user_id", "coach_user_id-hint") }}>
           {# A coach the viewer may not pick (the super-administrator) is named, not offered:
              the empty choice keeps him (GroupService.hidden_coach). #}
           <option value=""{% if hidden_coach %} data-kept-coach{% endif %}>{{ hidden_coach.display_name if hidden_coach else _("groups.no_coach") }}</option>
           {% for u in coaches %}<option value="{{ u.id }}"{% if v.get("coach_user_id") == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
         </select>
+        <p class="field-hint" id="coach_user_id-hint">{{ _("groups.field.coach_hint") }}</p>
         {{ field_error(errors, "coach_user_id") }}
+      </div>
+      <div data-responsible>
+        {# For a group without a coach: an account of the club. One without an e-mail or a
+           phone is shown disabled with the reason; one the viewer may not pick (the
+           super-administrator) is named, not offered, and the empty choice keeps him. #}
+        {{ field_label("f-responsible_user_id", _("groups.field.responsible_user_id")) }}
+        <select class="input{% if errors.responsible_user_id %} input-invalid{% endif %}" id="f-responsible_user_id" name="responsible_user_id"{{ invalid_attrs(errors, "responsible_user_id", "responsible_user_id-hint") }}>
+          <option value="">{{ hidden_responsible.display_name if hidden_responsible else _("groups.field.responsible_none") }}</option>
+          {% for u in responsibles %}<option value="{{ u.id }}"{% if v.get("responsible_user_id") == u.id %} selected{% endif %}{% if u.id not in reachable %} disabled data-no-contact{% endif %}>{{ u.display_name if u.id in reachable else _("groups.field.responsible_no_contact", name=u.display_name) }}</option>{% endfor %}
+        </select>
+        <p class="field-hint" id="responsible_user_id-hint">{{ _("groups.field.responsible_hint") }}</p>
+        {{ field_error(errors, "responsible_user_id") }}
       </div>
       <div>
         {{ field_label("f-color", _("groups.field.color")) }}

@@ -125,7 +125,8 @@ def test_plans_at_read_with_groups_at_write(
     """The plan has its own level: "read" on it leaves the plans page without forms even
     when the groups are the coach's to change."""
     mine = club(admin_client, "Плани", [seed.coach.id])
-    g = admin_client.post("/api/v1/groups", json={"name": "П", "member_club_id": mine}).json()
+    body = {"name": "П", "member_club_id": mine, "coach_user_id": seed.admin.id}
+    g = admin_client.post("/api/v1/groups", json=body).json()
     assert set_level(admin_client, seed, "training.group", "write") == 204
     assert set_level(admin_client, seed, "training.plan", "read") == 204
     page = coach_client.get("/schedule/plans").text

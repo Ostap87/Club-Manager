@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "groups/_macros.html" import leader with context %}
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
@@ -33,8 +34,8 @@
         <p class="text-sm font-semibold tabular-nums">{{ c.slot.starts_at }}–{{ c.slot.ends_at }}</p>
         <a class="chip chip-{{ c.group.color }} mt-1 max-w-full hover:opacity-80" href="/schedule/groups/{{ c.group.id }}"><span class="truncate">{{ c.group.name }}</span></a>
         {% if themes.get(c.group.id) %}<p class="mt-1 text-xs font-medium" data-cell-theme>{{ themes[c.group.id] }}</p>{% endif %}
-        {% set coach = coaches.get(c.group.coach_user_id) %}
-        {% if c.slot.place or coach %}<p class="mt-1 truncate text-xs text-ink-500 dark:text-ink-400">{{ [c.slot.place, coach.display_name if coach else none]|select|join(" · ") }}</p>{% endif %}
+        {% set who = leader(c.group, coaches) %}
+        {% if c.slot.place or who %}<p class="mt-1 truncate text-xs text-ink-500 dark:text-ink-400" data-cell-leader>{{ [c.slot.place, who]|select|join(" · ") }}</p>{% endif %}
         {% if club_labels|length > 1 %}<p class="truncate text-xs text-ink-500 dark:text-ink-400" data-cell-club>{{ club_labels.get(c.group.member_club_id, "") }}</p>{% endif %}
         <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span class="inline-flex items-center gap-1 tabular-nums text-ink-500 dark:text-ink-400" title="{{ _('groups.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.members }}</span>

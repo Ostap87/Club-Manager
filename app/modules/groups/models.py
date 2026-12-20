@@ -25,6 +25,11 @@ from app.core.db import Base, BusinessModel
 
 
 class TrainingGroup(BusinessModel, Base):
+    """A group has a coach or, when it trains on its own (it rents the hall), at least a
+    responsible person: an account registered in the club (staff or a personal cabinet)
+    that can be reached. Groups made before the rule may have neither (``unattended``)
+    until saved."""
+
     __tablename__ = "training_group"
 
     # Not indexed: a club has a handful of groups, and the generated index name would
@@ -40,11 +45,21 @@ class TrainingGroup(BusinessModel, Base):
     coach_user_id: Mapped[str | None] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
+    # Who answers for a group without a coach: an account of the club (any role) with an
+    # e-mail or a phone (``GroupService.reachable``).
+    responsible_user_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
     color: Mapped[str] = mapped_column(String(16), default="sky")
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     # How many athletes the group takes; None: no limit.
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    @property
+    def unattended(self) -> bool:
+        """Neither a coach nor a responsible person: a group made before the rule."""
+        return not (self.coach_user_id or self.responsible_user_id)
 
 
 class TrainingGroupMember(BusinessModel, Base):
