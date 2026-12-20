@@ -398,12 +398,10 @@ class ModuleRegistry:
 
 
 def check_requires(modules: dict[str, ModuleSpec]) -> None:
-    """At start-up: every function in ``requires`` is installed, and the needs have no
-    cycle (``ModuleAccess.is_enabled`` follows them)."""
-    for spec in modules.values():
-        missing = [r for r in spec.requires if r not in modules]
-        if missing:
-            raise RuntimeError(f"Module {spec.name} requires functions not installed: {missing}")
+    """At start-up: the needs between the installed functions have no cycle
+    (``ModuleAccess.is_enabled`` follows them). A need that is not installed is skipped:
+    ``requires`` is not an installation dependency (telegram_hub runs without
+    notifications); a unit test checks the names against every module of the program."""
     done: set[str] = set()
 
     def visit(name: str, path: tuple[str, ...]) -> None:
@@ -413,7 +411,8 @@ def check_requires(modules: dict[str, ModuleSpec]) -> None:
         if name in done:
             return
         for need in modules[name].requires:
-            visit(need, (*path, name))
+            if need in modules:
+                visit(need, (*path, name))
         done.add(name)
 
     for name in modules:
@@ -455,9 +454,12 @@ class ModuleAccess:
         return self._load().get((module, role), True)
 
     def missing(self, module: str) -> list[str]:
-        """Needed functions (``requires``) that do not work for the club."""
+        """Needed functions (``requires``) that do not work for the club. A need that is
+        not installed is no need (``requires`` is not an installation dependency)."""
         spec = registry.get(module)
-        return [r for r in spec.requires if not self.is_enabled(r)] if spec else []
+        if spec is None:
+            return []
+        return [r for r in spec.requires if r in registry and not self.is_enabled(r)]
 
     def is_enabled(self, module: str, role: Role | str | None = None) -> bool:
         spec = registry.get(module)

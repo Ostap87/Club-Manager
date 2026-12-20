@@ -66,15 +66,11 @@ def _spec(name: str, *requires: str) -> ModuleSpec:
     return ModuleSpec(name=name, label_key=f"module.{name}", package_dir=ROOT, requires=requires)
 
 
-def test_a_need_that_is_not_installed_stops_the_start() -> None:
-    with pytest.raises(RuntimeError, match="not installed"):
-        check_requires({"a": _spec("a", "b")})
-
-
 def test_a_cycle_of_needs_stops_the_start() -> None:
     modules = {
         n: s for n, s in (("a", _spec("a", "b")), ("b", _spec("b", "c")), ("c", _spec("c", "a")))
     }
     with pytest.raises(RuntimeError, match="cycle"):
         check_requires(modules)
-    check_requires({"a": _spec("a", "b"), "b": _spec("b"), "c": _spec("c", "a", "b")})
+    # Acyclic needs, and a need that is not installed, start.
+    check_requires({"a": _spec("a", "b"), "b": _spec("b", "x"), "c": _spec("c", "a", "b")})
