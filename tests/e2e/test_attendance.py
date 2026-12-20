@@ -153,3 +153,36 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
     expect(page.locator(f"input[name='mark.{ids[3]}']")).to_have_value("excused")
     expect(page.locator(f"#m-{ids[0]}")).to_be_checked()
     context.close()
+
+
+def test_a_refused_device_shows_the_error_summary_and_its_link_focuses_the_field(
+    page: Page,
+) -> None:
+    """The new device form follows the shared form style: a refused form comes back with
+    the error summary on top, focused, and its link puts the focus on the field."""
+    login(page)
+    if not page.request.get("/api/v1/member-clubs").json():
+        token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+        made = page.request.post(
+            "/admin/member-clubs",
+            form={"name": "Пристроєвий", "color": "blue", "sort_order": "1", "csrf_token": token},
+            max_redirects=0,
+        )
+        assert made.status in (200, 303), made.status
+    page.goto("/admin/attendance-devices")
+    form = page.locator("[data-device-new]")
+    expect(form.locator("label[for=f-name] [data-required-mark]")).to_have_count(1)
+    # Spaces pass the browser's own check; the server refuses an empty name.
+    page.fill("#f-name", "   ")
+    club = page.locator("#f-member_club_id")
+    if club.locator("option").count() > 1:
+        club.select_option(index=1)
+    form.locator("button[type=submit]").click()
+    summary = page.locator("[data-error-summary]")
+    expect(summary).to_be_focused()
+    expect(page.locator("#f-name")).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#name-error")).to_be_visible()
+    link = summary.locator('a[href="#f-name"]')
+    expect(link).to_have_count(1)
+    link.click()
+    expect(page.locator("#f-name")).to_be_focused()

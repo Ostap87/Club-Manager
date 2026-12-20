@@ -1,4 +1,4 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro row_fields(g, prefix) -%}
@@ -25,13 +25,7 @@
          value="{{ g.sort_order if g else (v.get('sort_order') or 100) }}" title="{{ _('athletes.disciplines.order') }}">
 </div>
 {%- endmacro %}
-{% block title %}{{ _("athletes.age_groups.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("athletes.age_groups.hint") }}</p>
-
+{% block settings_content %}
 <div class="card divide-y divide-tint p-0">
   <div class="hidden grid-cols-[minmax(0,2fr)_7rem_7rem_5.5rem_7rem_auto] gap-3 px-5 py-3 text-xs font-medium uppercase tracking-wide text-ink-500 xl:grid">
     <span>{{ _("athletes.age_groups.name") }}</span><span>{{ _("athletes.age_groups.min_age") }}</span>

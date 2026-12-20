@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_form.html" import csrf, error_summary with context %}
 {% block title %}{{ _("medical.entity") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/medical">{{ icon("chevron-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
 {% block heading %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% endblock %}
@@ -65,6 +65,11 @@
       <h2 id="edit-h" class="card-title mb-4">{{ icon("pencil", "size-5") }}{{ _("common.edit") }}</h2>
       <form method="post" action="/medical/{{ c.id }}" enctype="multipart/form-data" class="grid gap-4">
         {{ csrf() }}
+        {% if errors %}
+        {% set labels = {} %}
+        {% for name in errors %}{% if name not in ("_", "form") %}{% set _x = labels.update({name: _("medical.field." ~ name)}) %}{% endif %}{% endfor %}
+        {{ error_summary(errors, labels, {"issued_on": "md-issued", "valid_until": "md-valid", "issuer": "md-issuer", "note": "md-note", "file": "md-file"}) }}
+        {% endif %}
         {% include "medical/_fields.html" %}
         {% if will_propose %}<p class="text-xs text-amber-700 dark:text-amber-400">{{ _("medical.form.will_propose") }}</p>{% endif %}
         <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>

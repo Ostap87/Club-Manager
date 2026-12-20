@@ -24,6 +24,7 @@ from app.core import (
     options,
     personal,
     search,
+    settings_nav,
     styles,
     timezones,
     usermenu,
@@ -39,7 +40,6 @@ from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
 from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
-    AdminTab,
     ModuleAccess,
     NavItem,
     TopbarItem,
@@ -47,7 +47,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.numbers import fmt_number
-from app.core.rbac.admin_rights import admin_levels, may_open
+from app.core.rbac.admin_rights import admin_levels
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
@@ -84,6 +84,10 @@ def build_environment() -> Environment:
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
     env.filters["num"] = fmt_number
     env.globals["static"] = static_url
+    # The phrase after "Affects:" of a settings page (``core/admin/_parts.html``).
+    env.globals["affects_key"] = settings_nav.affects_key
+    env.globals["settings_current"] = settings_nav.current
+    env.globals["settings_head_only"] = settings_nav.head_only_path
     return env
 
 
@@ -227,11 +231,11 @@ def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEn
         return None
     to_decide, mine = _pending_changes(db, actor)
     if actor.is_admin:
-        # The administration itself is in the user menu (``app.core.usermenu``); change
-        # requests waiting for a decision still get a menu entry with the counter.
+        # The administration itself is in the user menu (``app.core.usermenu``); the change
+        # requests are not a page of the settings, so they always keep their menu entry,
+        # with the counter while some wait for a decision.
         on_page = path.startswith(ADMIN_CHANGES) or nav_active(path, "/changes")
-        if to_decide or on_page:
-            return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, to_decide)
+        return NavEntry(t.gettext("nav.changes"), ADMIN_CHANGES, "inbox", on_page, to_decide)
     elif to_decide or mine or path.startswith("/changes"):
         on_page = path.startswith("/changes")
         # A coach with requests to decide sees them named as the administrator does.
@@ -250,9 +254,9 @@ def build_nav(
     open_groups: frozenset[str] = frozenset(),
     pins: tuple[str, ...] = (),
 ) -> list[NavEntry]:
-    """The sidebar: top-level entries, change requests, the user's pinned entries, then
-    the groups in the order of the user's role. A group with a single visible entry is
-    shown as that entry."""
+    """The sidebar: top-level entries, change requests (last when none wait), the user's
+    pinned entries, then the groups in the order of the user's role. A group with a single
+    visible entry is shown as that entry."""
     role = actor.role or Role.COACH
     # The entries with place == "user" are in the user menu of the top bar instead.
     items = sorted(
@@ -287,7 +291,9 @@ def build_nav(
     top, grouped = _grouped(items)
     entries = [entry(i) for i in top]
     changes = _changes_entry(db, actor, t, path)
-    if changes is not None:
+    # With nothing waiting the entry goes last, so it takes no place in the phone's bar.
+    quiet = changes is not None and not (changes.count or changes.active)
+    if changes is not None and not quiet:
         entries.append(changes)
 
     in_groups = {i.href: i for members in grouped.values() if len(members) > 1 for i in members}
@@ -325,6 +331,8 @@ def build_nav(
                     forced=active and key not in open_groups,
                 )
             )
+    if quiet and changes is not None:
+        entries.append(changes)
     return entries
 
 
@@ -371,70 +379,6 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
     return entries
 
 
-CORE_ADMIN_TABS = [
-    AdminTab("users", "admin.tabs.users", "/admin/users", "users", 10, "people"),
-    AdminTab("2fa", "admin.tabs.2fa", "/admin/2fa", "lock", 15, "people"),
-    AdminTab("permissions", "admin.tabs.permissions", "/admin/permissions", "grid", 20, "people"),
-    AdminTab("changes", "admin.tabs.changes", "/admin/changes", "inbox", 30, "people"),
-    AdminTab("modules", "admin.tabs.modules", "/admin/modules", "toggle", 40, "system"),
-    AdminTab("options", "admin.tabs.options", "/admin/options", "settings", 42, "system"),
-    AdminTab("interface", "admin.tabs.interface", "/admin/interface", "eye-off", 45, "people"),
-    AdminTab("trash", "admin.tabs.trash", "/admin/trash", "trash", 85, "system"),
-    AdminTab("audit", "admin.tabs.audit", "/admin/audit", "history", 90, "system"),
-]
-# Backups contain every club's data: shown to the super-admin only. So are the rights
-# of the administrators (owner's decision Q8).
-SUPERADMIN_TABS = [
-    AdminTab("admin_rights", "admin.tabs.admin_rights", "/admin/admin-rights", "key", 22, "people"),
-    AdminTab("backups", "admin.tabs.backups", "/admin/backups", "download", 80, "system"),
-]
-
-# Sections of the admin area, in display order: (key, label key, icon).
-ADMIN_GROUPS = (
-    ("people", "admin.group.people", "users"),
-    ("reference", "admin.group.reference", "tag"),
-    ("comms", "admin.group.comms", "send"),
-    ("system", "admin.group.system", "server"),
-)
-
-
-@dataclass(frozen=True)
-class AdminTabGroup:
-    key: str
-    label_key: str
-    icon: str
-    tabs: tuple[AdminTab, ...]
-
-    @property
-    def href(self) -> str:
-        return self.tabs[0].href
-
-
-def group_admin_tabs(tabs: list[AdminTab]) -> list[AdminTabGroup]:
-    """Tabs by section; a tab with an unknown group goes to "reference"; empty sections
-    are left out."""
-    known = {key for key, _label, _icon in ADMIN_GROUPS}
-    out = []
-    for key, label_key, icon in ADMIN_GROUPS:
-        members = tuple(t for t in tabs if (t.group if t.group in known else "reference") == key)
-        if members:
-            out.append(AdminTabGroup(key, label_key, icon, members))
-    return out
-
-
-def build_admin_tabs(db: Session, actor: Actor) -> list[AdminTab]:
-    assert actor.club_id is not None
-    access = ModuleAccess(db, actor.club_id)
-    levels = admin_levels(db, actor)
-    tabs = [t for t in CORE_ADMIN_TABS if may_open(levels, t.href, actor.is_superadmin)]
-    if actor.is_superadmin:
-        tabs.extend(SUPERADMIN_TABS)
-    for spec in registry.all():
-        if access.is_enabled(spec.name, actor.role):
-            tabs.extend(t for t in spec.admin_tabs if may_open(levels, t.href, actor.is_superadmin))
-    return sorted(tabs, key=lambda t: t.order)
-
-
 class Page:
     """Per-request rendering helper (inject with ``PageDep``)."""
 
@@ -458,6 +402,11 @@ class Page:
         if self._admin_levels is None:
             self._admin_levels = admin_levels(self.db, actor)
         return self._admin_levels[key].rank >= Level(level).rank
+
+    def can_open_audit(self) -> bool:
+        """The change log («Хто що змінив») opens for an administrator holding
+        ``admin.audit`` (the super-administrator always)."""
+        return self.admin_can("admin.audit")
 
     def may_restore(self) -> bool:
         """A deleted record's "restore" button on a module's page: an administrator needs
@@ -578,6 +527,8 @@ class Page:
             "option": self.option,
             # The administrator's rights: ``admin_can("admin.users", "write")``.
             "admin_can": self.admin_can,
+            # Whether the change log opens for this user (its own right ``admin.audit``).
+            "can_open_audit": self.can_open_audit,
             "may_restore": self.may_restore,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
@@ -649,8 +600,8 @@ class Page:
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
                 ctx["club_switch"] = club_switch.choices(self.db, actor)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
-                ctx["admin_tabs"] = build_admin_tabs(self.db, actor)
-                ctx["admin_tab_groups"] = group_admin_tabs(ctx["admin_tabs"])
+                ctx["admin_tabs"] = settings_nav.build(self.db, actor)
+                ctx["admin_tab_groups"] = settings_nav.group(ctx["admin_tabs"])
         else:
             # Nobody is signed in (the sign-in page): the installation's only club, if any.
             ctx["brand"] = branding.brand_for(self.db, None)

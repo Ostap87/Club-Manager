@@ -446,7 +446,8 @@ access rules.
 ## Scheduled jobs
 
 `app/core/jobs.py` runs core's own jobs (`core_jobs()`: `core.trash_retention`, the
-removal for good of old deleted records) and the `ScheduledJob` contributions of all
+removal for good of old deleted records, and `core.held_uploads`, hourly, the removal of
+files a form kept while it was shown again with errors, see "Files" below) and the `ScheduledJob` contributions of all
 installed modules (extension point `scheduler.job`) in one APScheduler background scheduler, using cron
 fields in `SCM_TIMEZONE` (the installation's zone; what "today" is inside a job is each
 club's own, see "Time: the club's today"). A job does not run twice at once:
@@ -622,7 +623,9 @@ flowchart TD
   (`admin`; `coach` for head coach, coach and assistant; `athlete` for parent and
   athlete). `decide` and every existing check work on the tier; a check constraint keeps
   the two consistent. The super-administrator is a hidden flag on the user, never a role
-  and never shown.
+  and never shown; there is exactly one, the owner (partial unique index
+  `uq_user_single_superadmin`, core_0015), and a coach gets only an ordinary
+  administrator's powers (`user_club.admin_rights`), given and taken back by the owner.
 * **Levels** (none / read / propose / write) per resource. A coach-tier person's level is
   their own level (`permission_grant`), else the club's level for their role
   (`role_grant`), else the role's built-in default (`app/core/rbac/defaults.py`, taken
@@ -788,6 +791,19 @@ A replace uses both: the new file with `put_for_row`, the old one with
 `delete_after_commit`. When the commit fails, the old file is still there and the new
 one is gone. Code that writes files for something other than a row of the request
 (backups, the cloud copy, the shop's staged ZIP) does not use them.
+
+**Files kept while a form is shown again with errors** (`app.core.storage.held`). A
+browser never fills a file input in again, so a refused form would lose the photo or
+scan just chosen. The router validates and re-encodes such an upload exactly as a save
+would and `hold()`s the result in `data/.held-uploads/` (outside `uploads/`: not in
+backups, not copied to the cloud, never served; a preview is an inline `data:` picture
+of the page). The page sends back only a random token in a hidden field (e.g.
+`photo_held`); `held()` gives the bytes back only to the same user in the same club (the
+file name carries a hash of both), and the save then runs them through the usual path
+(`put_for_row`). The file goes on `release()` after the commit, or two hours after it was
+held (on every hold and by the hourly job `core.held_uploads`); an unknown, foreign or
+expired token is simply ignored. The athlete form uses it for the photo and the consent
+scan.
 
 ## Data directory
 

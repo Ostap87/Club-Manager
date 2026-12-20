@@ -1,16 +1,11 @@
-{% extends "core/layout.html" %}
-{% block title %}{{ _("admin.options.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
+{% extends "core/admin/layout.html" %}
+{% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("admin.options.hint") }}</p>
-
 <div class="grid max-w-3xl gap-4">
   {% include "core/admin/_logo.html" %}
   {% for g in option_groups %}
   <section class="card" data-option-group>
-    <h2 class="text-base font-semibold">{{ g.label }}</h2>
+    <h2 class="card-title">{{ g.label }}</h2>
     <ul class="divide-y divide-ink-100 dark:divide-line">
       {% for opt in g.rows %}
       {% include "core/admin/_option.html" %}

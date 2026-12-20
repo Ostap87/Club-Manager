@@ -4,7 +4,9 @@ The list lives in ``list_routes.py``, the profile in ``profile_routes.py``."""
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated, Any
 
@@ -14,12 +16,14 @@ from sqlalchemy import func, select
 from starlette.datastructures import FormData, UploadFile
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep
-from app.core.storage.images import CropBox
+from app.core.storage.held import held, hold, release
+from app.core.storage.images import CropBox, document, square_photo
 from app.core.ui import hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
@@ -80,6 +84,9 @@ def _form_context(
     athlete: Athlete | None,
     values: Mapping[str, Any],
     errors: Mapping[str, str] | None = None,
+    kept: Mapping[str, Mapping[str, str]] | None = None,
+    *,
+    photo_removed: bool = False,
 ) -> dict[str, Any]:
     create = athlete is None
     decisions = svc.decisions(create=create)
@@ -91,6 +98,8 @@ def _form_context(
         "relations": RELATIONS,
         "max_parents": MAX_PARENTS,
         "errors": dict(errors or {}),
+        "kept": dict(kept or {}),
+        "photo_removed": photo_removed,
         "groups": groups,
         "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
         "disciplines": _discipline_choices(db, ctx),
@@ -157,6 +166,105 @@ def _crop(form: FormData) -> CropBox | None:
     return CropBox(x, y, size) if size > 0 else None
 
 
+# ---- files kept while the form is shown again with errors (app.core.storage.held) -----
+
+# The form's file fields and the permission group each belongs to.
+_KEPT_FIELDS = {"photo": CORE, "consent_doc": DOCUMENTS}
+
+
+@dataclass
+class _Uploads:
+    """The files of one submit: chosen now, or kept from the previous attempt."""
+
+    photo: PhotoUpload | None = None
+    consent_doc: bytes | None = None
+    # field -> token of a kept file this submit uses (released once it is saved)
+    used: dict[str, str] = field(default_factory=dict)
+
+
+async def _uploads(form: FormData, ctx: ClubContext, settings: Settings) -> _Uploads:
+    """A file chosen now wins; otherwise a token of a kept one (``<field>_held``) is taken.
+    An unknown, foreign or expired token is ignored: the field is simply empty."""
+    out = _Uploads()
+    user = ctx.actor.user_id
+    photo = await _file(form, "photo")
+    if photo:
+        out.photo = PhotoUpload(photo, _crop(form))
+    doc = await _file(form, "consent_doc")
+    if doc:
+        out.consent_doc = doc
+    for name in _KEPT_FIELDS:
+        token = form.get(f"{name}_held")
+        if not isinstance(token, str) or not token:
+            continue
+        if getattr(out, name) is not None:
+            # A new file replaces the kept one: that one is not needed any more.
+            release(settings.data_dir, ctx.club_id, user, token)
+            continue
+        got = held(settings.data_dir, ctx.club_id, user, token)
+        if got is None:
+            continue
+        out.used[name] = token
+        if name == "photo":
+            out.photo = PhotoUpload(got[0])  # already cropped when it was kept
+        else:
+            out.consent_doc = got[0]
+    return out
+
+
+def _keep(
+    svc: AthleteService,
+    ctx: ClubContext,
+    settings: Settings,
+    uploads: _Uploads,
+    errors: dict[str, str],
+    *,
+    create: bool,
+) -> dict[str, dict[str, str]]:
+    """Keep the files of a refused submit for the next one: ``{field: {"token", "ext",
+    "preview"}}`` for the page. A file is validated and re-encoded exactly as a save
+    would; a bad one is not kept and its message joins ``errors``."""
+    decisions = svc.decisions(create=create)
+    user = ctx.actor.user_id
+    kept: dict[str, dict[str, str]] = {}
+    for name, group in _KEPT_FIELDS.items():
+        if decisions.get(group, Decision.DENY) == Decision.DENY:
+            continue
+        token = uploads.used.get(name)
+        try:
+            if name == "photo" and uploads.photo is not None:
+                processed = square_photo(
+                    uploads.photo.data, crop=uploads.photo.crop, max_mb=svc.max_upload_mb
+                )
+                if token is None:
+                    token = hold(settings, ctx.club_id, user, processed.full, "jpg")
+                if token:
+                    preview = base64.b64encode(processed.thumb).decode("ascii")
+                    kept[name] = {
+                        "token": token,
+                        "ext": "jpg",
+                        "preview": f"data:image/jpeg;base64,{preview}",
+                    }
+            elif name == "consent_doc" and uploads.consent_doc is not None:
+                data, ext = document(
+                    uploads.consent_doc, max_mb=svc.max_upload_mb, field="consent_doc"
+                )
+                if token is None:
+                    token = hold(settings, ctx.club_id, user, data, ext)
+                if token:
+                    kept[name] = {"token": token, "ext": ext, "preview": ""}
+        except ValidationFailed as exc:
+            for f, key in exc.errors.items():
+                if f == name:
+                    errors.setdefault(f, key)
+    return kept
+
+
+def _release(ctx: ClubContext, settings: Settings, uploads: _Uploads) -> None:
+    for token in uploads.used.values():
+        release(settings.data_dir, ctx.club_id, ctx.actor.user_id, token)
+
+
 def _saved_redirect(result: SaveResult, fallback: str) -> Response:
     if result.change is not None and not result.applied:
         target = f"/athletes/{result.athlete.id}" if result.athlete is not None else "/changes"
@@ -195,22 +303,20 @@ async def athlete_create(
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     form = await request.form()
     raw = _form_values(form, svc.editable_fields(create=True))
-    photo = await _file(form, "photo")
+    uploads = await _uploads(form, ctx, settings)
     try:
-        result = svc.save(
-            None,
-            raw,
-            photo=PhotoUpload(photo, _crop(form)) if photo else None,
-            consent_doc=await _file(form, "consent_doc"),
-        )
+        result = svc.save(None, raw, photo=uploads.photo, consent_doc=uploads.consent_doc)
     except ValidationFailed as exc:
         db.rollback()
+        errors = dict(exc.errors)
+        kept = _keep(svc, ctx, settings, uploads, errors, create=True)
         return page.render(
             "athletes/form.html",
             status_code=422,
-            **_form_context(db, ctx, svc, None, raw, exc.errors),
+            **_form_context(db, ctx, svc, None, raw, errors, kept),
         )
     db.commit()
+    _release(ctx, settings, uploads)
     return _saved_redirect(result, "/athletes")
 
 
@@ -246,24 +352,37 @@ async def athlete_update(
     a = svc.repo.get(athlete_id)
     form = await request.form()
     raw = _form_values(form, svc.editable_fields(create=False))
-    photo = await _file(form, "photo")
+    uploads = await _uploads(form, ctx, settings)
+    remove_photo = form.get("photo_remove") == "1"
     try:
         result = svc.save(
             a,
             raw,
-            photo=PhotoUpload(photo, _crop(form)) if photo else None,
-            remove_photo=form.get("photo_remove") == "1",
-            consent_doc=await _file(form, "consent_doc"),
+            photo=uploads.photo,
+            remove_photo=remove_photo,
+            consent_doc=uploads.consent_doc,
         )
     except ValidationFailed as exc:
         db.rollback()
         a = svc.repo.get(athlete_id)
+        errors = dict(exc.errors)
+        kept = _keep(svc, ctx, settings, uploads, errors, create=False)
         return page.render(
             "athletes/form.html",
             status_code=422,
-            **_form_context(db, ctx, svc, a, {**snapshot(a), **raw}, exc.errors),
+            **_form_context(
+                db,
+                ctx,
+                svc,
+                a,
+                {**snapshot(a), **raw},
+                errors,
+                kept,
+                photo_removed=remove_photo and "photo" not in kept,
+            ),
         )
     db.commit()
+    _release(ctx, settings, uploads)
     if not result.applied and not result.proposed:
         return redirect(f"/athletes/{a.id}", flash=("info", "athletes.flash.unchanged"))
     return _saved_redirect(result, f"/athletes/{a.id}")

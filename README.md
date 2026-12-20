@@ -183,7 +183,8 @@ Open http://127.0.0.1:8000. API docs: `/api/docs` (after login). JSON API: `/api
 On a fresh installation (no users yet) every page redirects to `/setup`. Enter the
 one-time setup code, printed in the server log and stored in `data/setup-code`, then
 the club name and the club manager (head coach / administrator). The manager becomes
-the installation's super-admin; afterwards `/setup` is gone and the code file is
+the installation's super-admin, the only one (the database refuses a second; later
+admins, also from `create-admin`, are ordinary ones); afterwards `/setup` is gone and the code file is
 deleted. After the first sign-in the wizard asks where a second copy of the backups
 should go (`/setup/storage`; "Пропустити" leaves it for later). The code is printed
 only when it is created: if it is lost, read `data/setup-code`, or delete that file and

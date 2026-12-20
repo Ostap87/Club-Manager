@@ -1,0 +1,45 @@
+{# The club's time zone (core.timezone): the short list ending with «Інший…», and behind
+   it «Частина світу» and «Місто». Included by core/admin/_option.html; needs opt
+   (describe() in app/core/admin/options.py, with ``zone``), cid and described. With
+   scripts the two lists show only after «Інший…» is chosen, and «Місто» is filled for the
+   chosen part of the world (GET /admin/options/zones). Without scripts all three are
+   shown, «Місто» with every zone, and the server takes the city when ``value`` is
+   «Інший…». #}
+{% set z = opt.zone %}
+{% set city_error = opt.error and z.other %}
+<form method="post" action="/admin/options" hx-post="/admin/options" hx-target="closest [data-option]" hx-swap="outerHTML" class="flex w-full flex-col gap-2 sm:items-end" data-option-form data-zone-form
+      x-data="{ other: {{ 'true' if z.other else 'false' }}, area: '', loading: false, failed: false }">
+  {{ csrf() }}
+  <input type="hidden" name="key" value="{{ opt.key }}">
+  <select id="{{ cid }}" name="value" class="input w-full{% if opt.error and not z.other %} input-invalid{% endif %}"{% if opt.focus and not z.other %} autofocus{% endif %}{% if opt.error and not z.other %} aria-invalid="true"{% endif %} aria-describedby="{{ described }}{% if opt.error and not z.other %} {{ cid }}-error{% endif %}"
+          x-on:change="other = $event.target.value === '__other__'; if (other) $nextTick(() => requestAnimationFrame(() => $refs.area.focus()))">
+    {% for cg in opt.choice_groups %}{% for c in cg.choices %}
+    <option value="{{ c.value }}"{% if c.value == opt.shown %} selected{% endif %}>{{ c.label }}</option>
+    {% endfor %}{% endfor %}
+  </select>
+  <div class="grid w-full gap-2" x-show="other" data-zone-other>
+    <div class="min-w-0">
+      <label class="label" for="{{ cid }}-area">{{ _("admin.options.timezone.area") }}</label>
+      <select id="{{ cid }}-area" name="area" class="input w-full" x-ref="area" x-model="area"{% if opt.focus and z.other %} autofocus{% endif %}
+              hx-get="/admin/options/zones" hx-include="this" hx-target="#{{ cid }}-city" hx-swap="innerHTML"
+              x-on:htmx:before-request="loading = true; failed = false" x-on:htmx:after-request="loading = false; failed = !$event.detail.successful">
+        <option value="">—</option>
+        {% for a in z.areas %}<option value="{{ a.value }}">{{ a.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="min-w-0">
+      <label class="label" for="{{ cid }}-city">{{ _("admin.options.timezone.city") }}</label>
+      <select id="{{ cid }}-city" name="value_city" class="input w-full{% if city_error %} input-invalid{% endif %}" x-bind:disabled="!area || loading" x-bind:aria-busy="loading ? 'true' : 'false'"{% if city_error %} aria-invalid="true" aria-describedby="{{ cid }}-error"{% endif %}>
+        <option value="">—</option>
+        {% for g in z.cities %}
+        <optgroup label="{{ g.label }}">
+          {% for c in g.choices %}<option value="{{ c.value }}">{{ c.label }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+      <p class="field-hint" x-show="loading" x-cloak data-zone-loading>{{ _("admin.options.timezone.loading") }}</p>
+      <p class="field-error" role="alert" x-show="failed" x-cloak data-zone-failed>{{ _("admin.options.timezone.failed") }}</p>
+    </div>
+  </div>
+  <button type="submit" class="btn btn-secondary btn-sm shrink-0" data-option-save>{{ _("common.save") }}</button>
+</form>

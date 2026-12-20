@@ -1,0 +1,72 @@
+{# «Один тренер» (settings.md 4.4): the levels of one coach, or of one role's defaults, as
+   one card per function with rows "resource → level". Context: subject (permissions.py
+   ``Subject``), coaches, roles, rights, groups, role_prefix, writable; cls: the classes
+   that hide the list where the table is shown. #}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_icons.html" import icon %}
+{% set person = subject.user %}
+<div class="matrix-list {{ cls }}" data-coach-list="{{ subject.key }}">
+  <form method="get" action="/admin/permissions" class="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2" data-coach-pick>
+    <div class="w-full sm:w-auto">
+      <label for="f-coach" class="label">{{ _("admin.permissions.coach") }}</label>
+      <select id="f-coach" name="coach" class="input w-full sm:w-72"
+              hx-get="/admin/permissions" hx-trigger="change" hx-target="body" hx-push-url="true">
+        {% if coaches %}
+        <optgroup label="{{ _('admin.permissions.people') }}">
+          {% for c in coaches %}
+          <option value="{{ c.id }}"{% if c.id == subject.key %} selected{% endif %}>{{ c.display_name }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+        <optgroup label="{{ _('admin.permissions.role_defaults') }}">
+          {% for role in roles %}
+          {% set key = role_prefix ~ role.value %}
+          <option value="{{ key }}"{% if key == subject.key %} selected{% endif %}>{{ _("role." ~ role.value) }}</option>
+          {% endfor %}
+        </optgroup>
+      </select>
+    </div>
+    <noscript><button type="submit" class="btn btn-secondary">{{ _("common.show") }}</button></noscript>
+    {% if person and admin_can("admin.interface") %}
+    <a href="/admin/interface?user={{ person.id }}" class="matrix-link" data-coach-interface>{{ _("admin.permissions.see_interface") }}</a>
+    {% endif %}
+  </form>
+
+  {% if person %}
+  {% set rc = rights[person.id] %}
+  <section class="card mb-4 flex flex-wrap items-center justify-between gap-3" data-coach-role>
+    <p class="text-sm"><span class="font-medium">{{ person.display_name }}</span> &middot; {{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</p>
+    {% if (rc.own or not rc.inherit) and writable %}
+    <form method="post" action="/admin/permissions/reset"
+          data-confirm="{{ _('admin.permissions.reset_confirm') }}" data-confirm-title="{{ _('admin.permissions.reset') }}" data-confirm-label="{{ _('admin.permissions.reset') }}">
+      {{ csrf() }}<input type="hidden" name="user_id" value="{{ person.id }}"><input type="hidden" name="at" value="l">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ _("admin.permissions.reset") }}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% for label_key, items in groups %}
+  <section class="card mb-4 p-0" data-coach-group>
+    <div class="card-header"><h2 class="card-title">{{ _(label_key) }}</h2></div>
+    <ul class="divide-y divide-tint">
+      {% for r in items %}
+      {% set cell = subject.levels[r.resource.key] %}
+      <li class="matrix-list-row" data-coach-row="{{ r.resource.key }}">
+        <span class="min-w-0 text-sm break-words">{{ _(r.resource.label_key) }}</span>
+        {% with user_id=(person.id if person else None), role=(None if person else subject.role.value), coach_name=(person.display_name if person else ""), at="l", resource=r.resource.key, resource_label_key=r.resource.label_key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
+        {% include "core/admin/_level_select.html" %}
+        {% endwith %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+
+  <section class="card p-0" data-delete-row>
+    <div class="matrix-list-row">
+      <span class="min-w-0 text-sm font-medium break-words">{{ _("admin.permissions.delete_row") }}</span>
+      <span class="badge badge-muted">{{ icon("lock", "size-3.5") }}{{ _("admin.permissions.admins_only") }}</span>
+    </div>
+  </section>
+</div>

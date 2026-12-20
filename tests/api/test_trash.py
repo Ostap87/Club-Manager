@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -223,7 +225,12 @@ def test_trash_page_and_restore_button(admin_client: TestClient) -> None:
     page = admin_client.get("/admin/trash")
     assert 'data-trash-item="medical_certificate"' in page.text
     assert "Сторінковий" in page.text and "Медична довідка" in page.text
-    assert 'href="/admin/trash"' in admin_client.get("/admin/modules").text
+    # The settings menu reaches the page: its section "data" opens on a page that lists it.
+    data = re.search(
+        r'href="([^"]+)"[^>]*data-admin-group="data"', admin_client.get("/admin/modules").text
+    )
+    assert data is not None
+    assert 'href="/admin/trash"' in admin_client.get(data.group(1)).text
 
     token = page_csrf(admin_client, "/admin/trash")
     done = admin_client.post(

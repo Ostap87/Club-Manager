@@ -1,5 +1,5 @@
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_label with context %}
+{% from "core/partials/_form.html" import csrf, field_label, error_summary with context %}
 
 {# The trainings of a membership in full: "8 trainings: used 5, left 3", the trainings
    over the limit under it. `u` is a trainings.Usage; with nothing counted in the club
@@ -19,35 +19,47 @@
    backdrop closes it too (the form fills the dialog, so a click on the dialog itself is
    one outside the form), unless the press started inside, e.g. a text selection dragged out.
    A browser without showModal() gets the dialog open in place, focus on the amount.
-   `back` is where to return after saving. #}
+   `back` is where to return after saving. A refused payment comes back in `pay_state`
+   (router._pay_state): that membership's dialog is open from the start (`open`, so it
+   shows without JavaScript too; with it, it turns modal) with the values and errors. #}
 {% macro pay_dialog(m, methods, today, back, label) -%}
+{% set ps = pay_state|default(none) %}
+{% set ps = ps if ps and ps["id"] == m.id else none %}
+{% set pv = ps["values"] if ps else {} %}
+{% set pe = ps["errors"] if ps else {} %}
+{% set pid = "pay-" ~ m.id %}
 <div x-data class="inline-block">
   <button type="button" class="btn btn-secondary btn-sm" x-ref="opener" aria-haspopup="dialog" @click="typeof $refs.dialog.showModal === 'function' ? $refs.dialog.showModal() : $refs.dialog.setAttribute('open', ''); $refs.amount.focus()">{{ icon("plus", "size-4") }}{{ label }}</button>
   <dialog x-ref="dialog" class="dialog p-0 text-left whitespace-normal" aria-labelledby="pay-h-{{ m.id }}" data-pay-dialog
           @mousedown="$el._downOnBackdrop = $event.target === $el"
-          @click.self="$el._downOnBackdrop && $el.close()" @close="$refs.opener.focus()">
+          @click.self="$el._downOnBackdrop && $el.close()" @close="$refs.opener.focus()"{% if ps %} open data-pay-refused
+          x-init="if (typeof $el.showModal === 'function') { $el.removeAttribute('open'); $el.showModal() } $nextTick(() => { const s = $el.querySelector('[data-error-summary]'); if (s) s.focus() })"{% endif %}>
     <form method="post" action="/membership/{{ m.id }}/payments" class="grid gap-4 p-5">
       {{ csrf() }}
       <input type="hidden" name="next" value="{{ back }}">
       <h2 id="pay-h-{{ m.id }}" class="card-title">{{ icon("wallet", "size-5") }}{{ _("membership.payment.add") }}</h2>
+      {{ error_summary(pe, {"amount": _("membership.payment.amount"), "paid_on": _("membership.payment.paid_on"), "method": _("membership.payment.method")}, {"amount": "pay-amount-" ~ m.id, "paid_on": "pay-date-" ~ m.id, "method": "pay-method-" ~ m.id}) }}
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           {{ field_label("pay-amount-" ~ m.id, _("membership.payment.amount"), required=True) }}
-          <input class="input tabular-nums" id="pay-amount-{{ m.id }}" name="amount" inputmode="decimal" required x-ref="amount">
+          <input class="input tabular-nums{% if pe.amount %} input-invalid{% endif %}" id="pay-amount-{{ m.id }}" name="amount" inputmode="decimal" required x-ref="amount" value="{{ pv.amount or '' }}"{{ pay_invalid(pe, "amount", pid) }}>
+          {{ pay_error(pe, "amount", pid) }}
         </div>
         <div>
           <label class="label" for="pay-date-{{ m.id }}">{{ _("membership.payment.paid_on") }}</label>
-          <input class="input tabular-nums" id="pay-date-{{ m.id }}" type="date" name="paid_on" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}">
+          <input class="input tabular-nums{% if pe.paid_on %} input-invalid{% endif %}" id="pay-date-{{ m.id }}" type="date" name="paid_on" value="{{ pv.paid_on or today.isoformat() }}" max="{{ today.isoformat() }}"{{ pay_invalid(pe, "paid_on", pid) }}>
+          {{ pay_error(pe, "paid_on", pid) }}
         </div>
         <div class="sm:col-span-2">
           <label class="label" for="pay-method-{{ m.id }}">{{ _("membership.payment.method") }}</label>
-          <select class="input" id="pay-method-{{ m.id }}" name="method">
-            {% for mt in methods %}<option value="{{ mt }}">{{ _("membership.method." ~ mt) }}</option>{% endfor %}
+          <select class="input{% if pe.method %} input-invalid{% endif %}" id="pay-method-{{ m.id }}" name="method"{{ pay_invalid(pe, "method", pid) }}>
+            {% for mt in methods %}<option value="{{ mt }}"{% if mt == pv.method %} selected{% endif %}>{{ _("membership.method." ~ mt) }}</option>{% endfor %}
           </select>
+          {{ pay_error(pe, "method", pid) }}
         </div>
         <div class="sm:col-span-2">
           <label class="label" for="pay-note-{{ m.id }}">{{ _("membership.field.note") }}</label>
-          <input class="input" id="pay-note-{{ m.id }}" name="note" maxlength="300">
+          <input class="input" id="pay-note-{{ m.id }}" name="note" maxlength="300" value="{{ pv.note or '' }}">
         </div>
       </div>
       <div class="flex justify-end gap-2">
@@ -57,4 +69,14 @@
     </form>
   </dialog>
 </div>
+{%- endmacro %}
+
+{# The error of one field of the payment dialog: ids carry the membership (`pid`), as a list
+   page has a dialog per row. #}
+{% macro pay_invalid(errors, name, pid) -%}
+{% if errors.get(name) %} aria-invalid="true" aria-describedby="{{ pid }}-{{ name }}-error"{% endif %}
+{%- endmacro %}
+
+{% macro pay_error(errors, name, pid) -%}
+{% if errors.get(name) %}<p class="field-error" id="{{ pid }}-{{ name }}-error">{{ _(errors[name]) }}</p>{% endif %}
 {%- endmacro %}

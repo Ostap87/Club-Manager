@@ -440,9 +440,11 @@
   .input-icon > svg { @apply pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-icon; }
   .input-icon > .input { @apply pl-9; }
 
-  /* Pill-style checkbox/radio used in filters: <label class="pill"><input class="sr-only peer">..</label> */
+  /* Pill-style checkbox/radio used in filters: <label class="pill"><input class="sr-only peer">..</label>
+     A pill and a segmented item hold their hidden input (relative): in a row that scrolls
+     sideways, an input placed by the page would widen the page on a phone. */
   .pill {
-    @apply inline-flex max-w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border border-field-line
+    @apply relative inline-flex max-w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border border-field-line
       bg-field px-3 py-1.5 text-xs font-medium text-ellipsis whitespace-nowrap text-fg-soft transition-all select-none;
     min-height: var(--control-h-sm);
   }
@@ -453,7 +455,7 @@
     border-radius: var(--radius-control);
   }
   .segmented-item {
-    @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-fg-on-tint transition-all
+    @apply relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-fg-on-tint transition-all
       hover:text-fg;
     min-height: var(--control-h);
   }
@@ -692,30 +694,6 @@
   }
   .th-sort { @apply inline-flex items-center gap-1 hover:text-fg; }
   .th-sort svg { @apply size-3.5; }
-  .matrix td, .matrix th { @apply whitespace-nowrap; }
-  .matrix tbody th[scope="row"] { @apply px-4 py-2.5 font-normal normal-case tracking-normal text-fg; }
-  .matrix-group th {
-    @apply bg-surface-50/70 px-4 pt-4 pb-2 text-xs font-semibold text-link dark:bg-white/3;
-  }
-  .matrix tbody tr.matrix-group:hover { @apply bg-surface-50/70 dark:bg-white/3; }
-
-  /* ---- Permission levels ---- */
-  .level-select {
-    @apply border px-2.5 py-1 pr-7 text-sm font-medium transition-colors focus:border-focus;
-    min-height: var(--control-h-sm);
-    border-radius: var(--radius-control);
-  }
-  .level-dot { @apply inline-block size-2.5 rounded-full; }
-  .level-select.level-none { @apply border-field-line bg-field-disabled text-fg-muted; }
-  .level-select.level-read { @apply border-info-dot/30 bg-info-soft text-info-fg; }
-  .level-select.level-propose { @apply border-warning-dot/30 bg-warning-soft text-warning-fg; }
-  .level-select.level-write { @apply border-success-dot/30 bg-success-soft text-success-fg; }
-  .level-dot.level-none { @apply bg-surface-400; }
-  .level-dot.level-read { @apply bg-info-dot; }
-  .level-dot.level-propose { @apply bg-warning-dot; }
-  .level-dot.level-write { @apply bg-success-dot; }
-  .level-select.htmx-request { @apply opacity-60; }
-
   /* ---- Switch ---- */
   /* Off: the track has the colour of a field edge (3:1); on: the accent. */
   .switch { @apply relative inline-flex cursor-pointer items-center; }
@@ -988,7 +966,7 @@
     .segmented-item, .tab { @apply py-2; }
     /* At least as wide as it is high: a one-word pill («Усі») is still a 44 px target. */
     .pill { @apply justify-center py-2; min-width: var(--control-h-touch); }
-    .tab, .subtab, .segmented-item, .pill, .level-select { min-height: var(--control-h-touch); }
+    .tab, .subtab, .segmented-item, .pill { min-height: var(--control-h-touch); }
     .checkbox { @apply size-5; }
     /* A row with a checkbox or a radio is tapped as a whole. */
     :where(label:has(input[type="checkbox"], input[type="radio"])) { min-height: var(--control-h-touch); }
@@ -1119,6 +1097,10 @@
 @import "./athletes-list.css";
 @import "./profile.css";
 @import "./behaviour.css";
+@import "./settings-nav.css";
+@import "./functions.css";
+@import "./matrix.css";
+@import "./audit.css";
 /* The three selectable styles (ui-styles.md): token overrides in the base layer, last so
    that they come after the classic light and ".dark" values. */
 @import "./styles.css";

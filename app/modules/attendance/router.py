@@ -145,6 +145,8 @@ def _sheet_context(
         "names": {a.id: name_key(a.full_name) for a in athletes},
         "club_label": next((c.label for c in clubs if c.id == club_id), ""),
         "can_save": decision != Decision.DENY and day <= today,
+        # Attendance at "read": the marks as text, no form at all (owner's decision Q8-8).
+        "read_only": decision == Decision.DENY,
         "will_propose": decision == Decision.PROPOSE and past,
         "statuses": STATUSES,
     }
@@ -259,6 +261,10 @@ def session_page(
         badge=STATUS_BADGE,
         qr_source=MARK_SOURCE_QR,
         can_edit=svc.decision(s) != Decision.DENY,
+        # Deleting is the administrator's (the route asks for one); restoring also needs
+        # the trash right, as the trash does (``may_restore``).
+        can_delete=ctx.actor.is_admin and s.deleted_at is None,
+        can_restore=ctx.actor.is_admin and s.deleted_at is not None and page.may_restore(),
     )
 
 

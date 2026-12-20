@@ -1,4 +1,4 @@
-{% extends "core/layout.html" %}
+{% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro club_fields(c, prefix) -%}
@@ -52,16 +52,10 @@
   {% endif %}
 </fieldset>
 {%- endmacro %}
-{% block title %}{{ _("athletes.clubs.title") }}{% endblock %}
-{% block heading %}{{ self.title() }}{% endblock %}
-{% block content %}
-{% include "core/admin/_tabs.html" %}
-
-<p class="mb-4 max-w-3xl text-sm text-muted">{{ _("athletes.clubs.hint") }}</p>
-
+{% block settings_content %}
 {% for c, _sel, n in items %}
 <form id="club-del-{{ c.id }}" method="post" action="/admin/member-clubs/{{ c.id }}/delete" class="hidden"
-      data-confirm="{{ _('athletes.clubs.delete_confirm', name=c.name) }}">{{ csrf() }}</form>
+      data-confirm="{{ _('athletes.clubs.delete_confirm', name=c.name) }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
 {% endfor %}
 
 <div class="grid gap-4 lg:grid-cols-2">

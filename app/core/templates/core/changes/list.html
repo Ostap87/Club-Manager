@@ -1,10 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% block title %}{{ _("changes.title") if admin_area or decides else _("changes.mine") }}{% endblock %}
+{% block title %}{{ _("changes.title") if decides else _("changes.mine") }}{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
 {% block content %}
-{% if admin_area %}{% include "core/admin/_tabs.html" %}{% endif %}
-
 <div class="mb-4 flex flex-wrap items-center gap-2">
   <div class="segmented max-w-full overflow-x-auto" role="group" aria-label="{{ _('changes.status') }}">
     {% for s in ["pending", "approved", "rejected", "withdrawn", "all"] %}

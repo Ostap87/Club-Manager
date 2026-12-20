@@ -120,7 +120,12 @@ def test_a_coach_gets_the_trainings_the_coach_may_see(
     # until the training is recorded.
     assert set_level(admin_client, seed, "attendance", "read") == 204
     assert "data-trainings" not in coach_client.get("/attendance").text
-    # ...and a reader keeps the status in words on a phone (there is no button to show it).
+    # Before the club's training is recorded a reader sees no made-up marks...
+    sheet = coach_client.get(f"/attendance?club={south}").text
+    assert "data-sheet-unmarked" in sheet and "data-sheet-count" not in sheet
+    # ...and once it is, the status in words on a phone (there is no button to show it).
+    recorded = {"member_club_id": south, "held_on": TODAY.isoformat(), "marks": []}
+    assert admin_client.post("/api/v1/attendance/sessions", json=recorded).status_code == 201
     sheet = coach_client.get(f"/attendance?club={south}").text
     assert "data-save-bar" not in sheet and '<span class="badge"' in sheet
     assert '<span class="badge max-sm:hidden"' not in sheet
