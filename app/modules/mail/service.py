@@ -36,6 +36,7 @@ from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import Role, User, UserClub
+from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, current_storage, delete_after_commit, new_key, put_for_row
 from app.core.tenancy import NotFound
@@ -189,6 +190,13 @@ class MailService:
         if level != OWNER:
             raise PermissionDenied(f"{RESOURCE}.update")
 
+    def require_owner_write(self, mailbox_id: str) -> None:
+        """The owner changes his mailbox (its settings, the check, who may see it) only
+        with "write" on the module: at "read" he reads it, nothing more."""
+        self.require_owner(mailbox_id)
+        if not self.module_write:
+            raise PermissionDenied(f"{RESOURCE}.update")
+
     # ---- mailboxes ----------------------------------------------------------------------
 
     def mailboxes(self) -> list[Mailbox]:
@@ -290,9 +298,7 @@ class MailService:
         return mb
 
     def update_mailbox(self, mb: Mailbox, raw: Mapping[str, Any]) -> Mailbox:
-        self.require_owner(mb.id)
-        if not self.module_write:
-            raise PermissionDenied(f"{RESOURCE}.update")
+        self.require_owner_write(mb.id)
         values = self.clean_mailbox(raw, current=mb)
         server_changed = any(
             values.get(k) != getattr(mb, k)
@@ -325,7 +331,7 @@ class MailService:
         return mb
 
     def disconnect(self, mb: Mailbox) -> None:
-        self.require_owner(mb.id)
+        self.require_owner_write(mb.id)
         self._drop_cache(mb)
         for s in self.session.scalars(select(MailboxShare).where(MailboxShare.mailbox_id == mb.id)):
             s.deleted_at = s.deleted_at or utcnow()
@@ -356,7 +362,7 @@ class MailService:
             self.session.delete(row)
 
     def request_test(self, mb: Mailbox) -> None:
-        self.require_owner(mb.id)
+        self.require_owner_write(mb.id)
         mb.test_status = "requested"
         mb.test_result = None
         mb.test_requested_at = utcnow()
@@ -753,6 +759,8 @@ class MailService:
         )
 
     def share_candidates(self) -> list[User]:
+        """Whom the owner may share a mailbox with: the club's staff but himself, and
+        never the super-administrator for anybody else (``visible_users``)."""
         return list(
             self.session.scalars(
                 select(User)
@@ -763,24 +771,41 @@ class MailService:
                     User.id != self.me,
                     User.deleted_at.is_(None),
                     User.is_active.is_(True),
+                    visible_users(self.ctx.actor),
                 )
                 .order_by(User.display_name)
             )
         )
 
+    def share_names(self, shares: Iterable[MailboxShare]) -> dict[str, str]:
+        """The names of the people a mailbox is shared with, whoever they are: a share
+        already given is a fact of the page, not a choice."""
+        ids = {s.grantee_user_id for s in shares}
+        if not ids:
+            return {}
+        rows = self.session.execute(select(User.id, User.display_name).where(User.id.in_(ids)))
+        return {uid: name for uid, name in rows}
+
     def share(self, mb: Mailbox, grantee_user_id: str, level: str) -> MailboxShare:
-        self.require_owner(mb.id)
+        self.require_owner_write(mb.id)
         level = str(level or "").strip()
         if level not in LEVELS:
             raise ValidationFailed({"level": "mail.error.level"})
         grantee = str(grantee_user_id or "").strip()
-        if not grantee or grantee not in {u.id for u in self.share_candidates()}:
-            raise ValidationFailed({"grantee_user_id": "mail.error.grantee"})
         row = self.session.scalar(
             select(MailboxShare).where(
                 MailboxShare.mailbox_id == mb.id, MailboxShare.grantee_user_id == grantee
             )
         )
+        # A share given to someone the owner may not see (the super-administrator) keeps
+        # its row on the page: its level may change, a new one is never his.
+        kept = (
+            row is not None
+            and row.deleted_at is None
+            and bool(kept_hidden(self.session, self.ctx.actor, [grantee]))
+        )
+        if not grantee or not (kept or grantee in {u.id for u in self.share_candidates()}):
+            raise ValidationFailed({"grantee_user_id": "mail.error.grantee"})
         if row is None:
             row = MailboxShare(
                 club_id=self.ctx.club_id,
@@ -813,6 +838,7 @@ class MailService:
     def revoke(self, row: MailboxShare) -> None:
         if row.owner_user_id != self.me:
             raise NotFound(f"MailboxShare {row.id}")
+        self.require_owner_write(row.mailbox_id)
         row.deleted_at = utcnow()
         row.deleted_by = self.me
         self.session.flush()

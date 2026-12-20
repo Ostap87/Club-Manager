@@ -29,9 +29,11 @@
     {% else %}
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.test.hint") }}</p>
     {% endif %}
-  <form method="post" action="/mail/mailboxes/{{ mb.id }}/test" hx-post="/mail/mailboxes/{{ mb.id }}/test" hx-target="#mail-test" hx-swap="innerHTML" class="mt-3">
+  {% if can_write %}
+  <form method="post" action="/mail/mailboxes/{{ mb.id }}/test" hx-post="/mail/mailboxes/{{ mb.id }}/test" hx-target="#mail-test" hx-swap="innerHTML" class="mt-3" data-test-form>
     {{ csrf() }}
     <button class="btn btn-secondary btn-sm" type="submit" data-test-connection>{{ icon("refresh", "size-4") }}{{ _("mail.test.submit") }}</button>
   </form>
+  {% endif %}
   {% endif %}
 </div>

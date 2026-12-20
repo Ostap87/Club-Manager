@@ -1,7 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
-{% from "core/partials/_error_summary.html" import error_summary with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
 {% block heading %}{{ group.name }}{% endblock %}
@@ -22,6 +21,7 @@
 {% endblock %}
 {% block content %}
 {% if errors.athlete_ids %}{{ error_summary([errors.athlete_ids], target="add-members", classes="mb-6") }}{% endif %}
+{% if not can_write %}<div class="alert alert-info mb-6" role="status" data-read-only>{{ icon("info") }}<p>{{ _("groups.read_only") }}</p></div>{% endif %}
 {% if group.note %}<p class="card mb-6 whitespace-pre-line p-4 text-sm">{{ group.note }}</p>{% endif %}
 {% if show_plan %}
 <section class="card mb-6 p-5" aria-labelledby="plan-h" data-group-plan>
@@ -121,7 +121,7 @@
         </ul>
         {% if places.full and group.is_active %}
         <div>
-          <label class="label" for="w-note">{{ _("groups.waitlist.note") }}</label>
+          {{ field_label("w-note", _("groups.waitlist.note")) }}
           <input class="input" id="w-note" name="waitlist_note" maxlength="500" placeholder="{{ _('groups.waitlist.note_hint') }}">
         </div>
         {% endif %}
@@ -171,38 +171,46 @@
     {% if can_write %}
     {# The end follows the start (+ the usual length) until the coach types an end of
        their own; an empty end is filled the same way by the server. #}
-    <form method="post" action="/schedule/groups/{{ group.id }}/slots" class="mt-4 grid gap-3 border-t border-tint pt-4" data-slot-form data-default-length="{{ default_length }}"
+    <form method="post" action="/schedule/groups/{{ group.id }}/slots" novalidate class="mt-4 grid gap-3 border-t border-tint pt-4" data-slot-form data-default-length="{{ default_length }}"
           x-data="{ length: {{ default_length }}, follow: {{ 'false' if slot.get('ends_at') else 'true' }}, endOf(start) { const [h, m] = start.split(':').map(Number); if (Number.isNaN(h) || Number.isNaN(m)) return ''; const t = Math.min(h * 60 + m + this.length, 23 * 60 + 59); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') }, prefill(start) { if (start && (this.follow || !$refs.end.value)) { $refs.end.value = this.endOf(start); this.follow = true } } }">
       {{ csrf() }}
+      {# The page comes back with the errors of one form: this one, or adding members. #}
+      {{ error_summary({} if errors.athlete_ids else errors, {
+        "weekday": _("groups.field.weekday"),
+        "starts_at": _("groups.field.starts_at"),
+        "ends_at": _("groups.field.ends_at"),
+        "place": _("groups.field.place"),
+        "started_on": _("groups.field.started_on"),
+      }, {"weekday": "s-day", "starts_at": "s-start", "ends_at": "s-end", "place": "s-place", "started_on": "s-from"}) }}
       <div>
-        <label class="label" for="s-day">{{ _("groups.field.weekday") }}</label>
-        <select class="input{% if errors.weekday %} input-invalid{% endif %}" id="s-day" name="weekday">
+        {{ field_label("s-day", _("groups.field.weekday"), required=True) }}
+        <select class="input{% if errors.weekday %} input-invalid{% endif %}" id="s-day" name="weekday" required{{ invalid_attrs(errors, "weekday") }}>
           {% for d in weekdays %}<option value="{{ d }}"{% if slot.get("weekday") == d|string %} selected{% endif %}>{{ _("groups.weekday." ~ d) }}</option>{% endfor %}
         </select>
         {{ field_error(errors, "weekday") }}
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="label" for="s-start">{{ _("groups.field.starts_at") }}</label>
-          <input class="input tabular-nums{% if errors.starts_at %} input-invalid{% endif %}" id="s-start" type="time" name="starts_at" value="{{ slot.get('starts_at', '') }}" required @change="prefill($event.target.value)">
+          {{ field_label("s-start", _("groups.field.starts_at"), required=True) }}
+          <input class="input tabular-nums{% if errors.starts_at %} input-invalid{% endif %}" id="s-start" type="time" name="starts_at" value="{{ slot.get('starts_at', '') }}" required{{ invalid_attrs(errors, "starts_at") }} @change="prefill($event.target.value)">
           {{ field_error(errors, "starts_at") }}
         </div>
         <div>
-          <label class="label" for="s-end">{{ _("groups.field.ends_at") }}</label>
-          <input class="input tabular-nums{% if errors.ends_at %} input-invalid{% endif %}" id="s-end" type="time" name="ends_at" value="{{ slot.get('ends_at', '') }}" x-ref="end" @input="follow = false" aria-describedby="s-end-hint">
+          {{ field_label("s-end", _("groups.field.ends_at")) }}
+          <input class="input tabular-nums{% if errors.ends_at %} input-invalid{% endif %}" id="s-end" type="time" name="ends_at" value="{{ slot.get('ends_at', '') }}" x-ref="end" @input="follow = false"{{ invalid_attrs(errors, "ends_at", "s-end-hint") }}>
           <p class="field-hint" id="s-end-hint">{{ _("groups.field.ends_at_hint", minutes=default_length) }}</p>
           {{ field_error(errors, "ends_at") }}
         </div>
       </div>
       <div>
-        <label class="label" for="s-place">{{ _("groups.field.place") }}</label>
-        <input class="input{% if errors.place %} input-invalid{% endif %}" id="s-place" name="place" maxlength="120" value="{{ slot.get('place', '') }}" placeholder="{{ _('groups.field.place_hint') }}">
+        {{ field_label("s-place", _("groups.field.place")) }}
+        <input class="input{% if errors.place %} input-invalid{% endif %}" id="s-place" name="place" maxlength="120" value="{{ slot.get('place', '') }}" placeholder="{{ _('groups.field.place_hint') }}"{{ invalid_attrs(errors, "place") }}>
         {{ field_error(errors, "place") }}
       </div>
       <div>
-        <label class="label" for="s-from">{{ _("groups.field.started_on") }}</label>
-        <input class="input tabular-nums{% if errors.started_on %} input-invalid{% endif %}" id="s-from" type="date" name="started_on" value="{{ slot.get('started_on') or today.isoformat() }}">
-        <p class="field-hint">{{ _("groups.field.started_on_hint") }}</p>
+        {{ field_label("s-from", _("groups.field.started_on")) }}
+        <input class="input tabular-nums{% if errors.started_on %} input-invalid{% endif %}" id="s-from" type="date" name="started_on" value="{{ slot.get('started_on') or today.isoformat() }}"{{ invalid_attrs(errors, "started_on", "s-from-hint") }}>
+        <p class="field-hint" id="s-from-hint">{{ _("groups.field.started_on_hint") }}</p>
         {{ field_error(errors, "started_on") }}
       </div>
       <div><button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.slot.add") }}</button></div>

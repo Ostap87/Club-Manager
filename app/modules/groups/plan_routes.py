@@ -72,7 +72,7 @@ def _page(
         plans=svc.for_week(monday, groups),
         earlier=svc.earlier(monday, groups) if svc.can_write() else {},
         summary={g.id: slot_summary(s for s in slots if s.group_id == g.id) for g in groups},
-        coaches={u.id: u for u in svc.groups.coaches()},
+        coaches=svc.groups.coach_names(groups),
         club_labels={c.id: c.label for c in svc.groups.clubs()} if not club_id else {},
         monday=monday,
         sunday=monday + timedelta(days=6),
