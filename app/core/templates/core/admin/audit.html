@@ -56,11 +56,11 @@
     <div class="grid grid-cols-2 gap-2">
       <div>
         <label class="sr-only" for="f-from">{{ _("common.date_from") }}</label>
-        <input class="input" id="f-from" type="date" name="date_from" value="{{ raw_from }}" title="{{ _('common.date_from') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
+        <input class="input" id="f-from" type="date" name="date_from" value="{{ raw_from }}" min="{{ date_min }}" max="{{ date_max }}" title="{{ _('common.date_from') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
       </div>
       <div>
         <label class="sr-only" for="f-to">{{ _("common.date_to") }}</label>
-        <input class="input" id="f-to" type="date" name="date_to" value="{{ raw_to }}" title="{{ _('common.date_to') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
+        <input class="input" id="f-to" type="date" name="date_to" value="{{ raw_to }}" min="{{ date_min }}" max="{{ date_max }}" title="{{ _('common.date_to') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
       </div>
     </div>
     {% if dates_error %}<p class="field-error" id="f-dates-error" data-audit-dates-error>{{ dates_error }}</p>{% endif %}

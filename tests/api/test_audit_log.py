@@ -12,10 +12,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.context import ClubContext
 from app.core.models import PermissionGrant, Role
+from app.modules.dashboard.widgets import recent_changes
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin_rights import _signed_in, _staff
-from tests.api.test_audit_superadmin import AUDIT, CLOSED, _plant
+from tests.api.test_audit_superadmin import AUDIT, CLOSED, _actor, _plant
 from tests.conftest import Seed, add_user
 
 NEUTRAL = "Ця сторінка вам недоступна."
@@ -126,3 +128,63 @@ def test_the_backup_block_is_offered_to_the_superadministrator_only(
     deputy = _signed_in(app, "deputy")
     page = deputy.get("/dashboard/customize").text
     assert 'value="last_backup"' not in page and label not in page
+
+
+def test_explicit_entries_are_shown_in_words(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Entries written with their own keys (a logo, a mailbox, the released appointees)
+    name them in words on the page, in the API's summary and in the export."""
+    club_id = seed.club.id
+    logo = _plant(
+        db, club_id, "club.logo", club_id, {"logo": [None, "a1b2c3d4e5f6"], "plate": [None, "dark"]}
+    )
+    sent = _plant(db, club_id, "mailbox", "mb1", {"recipients": 2, "size": 1536, "attachments": 1})
+    edited = _plant(db, club_id, "mailbox", "mb1", {"fields": ["imap_port", "password"]})
+    released = _plant(
+        db, club_id, "user", seed.admin.id, {"appointees": [seed.admin.id]}, action="update"
+    )
+    rows = {r["id"]: r for r in admin_client.get(AUDIT).json()}
+    assert rows[logo]["entity_label"] == "Логотип клубу"
+    assert rows[logo]["summary_text"] == "Змінено: Зображення, Тло під логотипом"
+    assert "Скільки одержувачів" in rows[sent]["summary_text"]
+    assert rows[edited]["summary_text"] == "Змінено: Змінені налаштування"
+    assert "Кого ця людина призначила" in rows[released]["summary_text"]
+
+    html = admin_client.get("/admin/audit").text
+    for words in (
+        ">Тло під логотипом</th>",
+        "Темне",
+        "Власний логотип",
+        ">Розмір листа</th>",
+        "1,5 КБ",
+        "Порт IMAP, Пароль додатка від пошти",
+        f">{seed.admin.display_name}<",
+    ):
+        assert words in html, words
+    for raw in (">plate<", ">logo<", ">size<", "imap_port", ">appointees<", "a1b2c3d4e5f6"):
+        assert raw not in html, raw
+
+    csv = admin_client.get("/admin/audit/export").content.decode("utf-8-sig")
+    assert "Зображення, Тло під логотипом" in csv
+    assert "plate" not in csv and "recipients" not in csv
+
+    # The home block «Останні зміни» names it the same way.
+    block = recent_changes(db, ClubContext(club_id, _actor(db, seed, seed.admin.id)))
+    assert block["entity_labels"]["club.logo"] == "Логотип клубу"
+
+
+def test_numbers_and_days_out_of_range_are_left_out(admin_client: TestClient) -> None:
+    """A page past any end and days no calendar of the log holds: no error, the filter
+    leaves them out."""
+    huge = str(10**23)
+    r = admin_client.get("/admin/audit", params={"p": huge})
+    assert r.status_code == 200, r.text
+    r = admin_client.get(AUDIT, params={"page": huge})
+    assert r.status_code == 200 and r.json() == [], r.text
+    for dates in ({"date_from": "0001-01-01"}, {"date_to": "9999-12-31"}):
+        for path in CLOSED:
+            r = admin_client.get(path, params=dates)
+            assert r.status_code == 200, (path, dates, r.text)
+    html = admin_client.get("/admin/audit").text
+    assert 'min="2000-01-01" max="2999-12-31"' in html

@@ -112,10 +112,13 @@ class AuditQueryService:
         old rows that still hold their values; see ``app/core/audit/privacy.py``)."""
         stmt = self.statement(f)
         total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+        offset = (max(page, 1) - 1) * self.PAGE_SIZE
+        if offset >= total:  # past the last page (also a page number too big for SQL)
+            return [], total
         rows = self.db.scalars(
             stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
             .limit(self.PAGE_SIZE)
-            .offset((max(page, 1) - 1) * self.PAGE_SIZE)
+            .offset(offset)
         ).all()
         superadmin = self.actor.is_superadmin
         return [visible_entry(r, self.gettext, superadmin=superadmin) for r in rows], total
@@ -168,7 +171,7 @@ class AuditQueryService:
         return list(
             self.db.scalars(
                 select(AuditLog.entity_type)
-                .where(self._club())
+                .where(self._club(), visible_to(self.db, self.actor))
                 .distinct()
                 .order_by(AuditLog.entity_type)
             )
@@ -237,15 +240,21 @@ class AuditQueryService:
 
 TOO_MANY = "admin.audit.export.too_many"
 DATES_ERROR = "admin.audit.f.dates"
+# The days a filter may name (also the ``min``/``max`` of the date inputs); a day outside
+# them is no day of the log and is left out like a mistyped one.
+DATE_MIN = date(2000, 1, 1)
+DATE_MAX = date(2999, 12, 31)
 
 
 def _parse_date(value: date | str | None) -> date | None:
-    if isinstance(value, date) or value is None:
-        return value
-    try:
-        return date.fromisoformat(value) if value else None
-    except ValueError:
+    if not isinstance(value, date):
+        try:
+            value = date.fromisoformat(value) if value else None
+        except ValueError:
+            return None
+    if value is None or not DATE_MIN <= value <= DATE_MAX:
         return None
+    return value
 
 
 def _filter(
@@ -435,6 +444,9 @@ def audit_page(
     f, error = _filter(entity_type, entity_id, action, date_from, date_to, who, section)
     entries, total = svc.query(f, p)
     pages = max(1, -(-total // svc.PAGE_SIZE))
+    if p > pages:  # past the end: the last page
+        p = pages
+        entries, total = svc.query(f, p)
     d = _describer(svc, page.t)
     extra: dict[str, Any] = {}
     # The refused export comes back here with its filters: the toast names the count
@@ -461,6 +473,8 @@ def audit_page(
         form=AuditForm(svc, f, d, page.today()),
         raw_from=date_from or "",
         raw_to=date_to or "",
+        date_min=DATE_MIN.isoformat(),
+        date_max=DATE_MAX.isoformat(),
         dates_error=page.t.gettext(error) if error else None,
         tab="audit",
         **extra,

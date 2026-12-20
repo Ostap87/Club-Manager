@@ -381,6 +381,8 @@
   "athletes.clubs.order": "Порядок",
   "athletes.clubs.notes": "Примітки",
   "athletes.clubs.coaches": "Тренери клубу",
+  "athletes.audit.field.coaches": "Тренери",
+  "athletes.audit.field.targets": "Клуби, яким надано доступ",
   "athletes.clubs.coaches_hint": "Відмічені тренери бачать спортсменів цього клубу",
   "athletes.clubs.no_coaches": "Тренерів ще немає",
   "athletes.clubs.active": "Активний",

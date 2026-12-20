@@ -8,7 +8,16 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.audit.labels import AuditEntity, Formatter, choice, load, named, path, titled
+from app.core.audit.labels import (
+    AuditEntity,
+    Formatter,
+    choice,
+    load,
+    named,
+    number,
+    path,
+    titled,
+)
 from app.core.i18n import Translator
 
 
@@ -45,6 +54,11 @@ def _preset_label(t: Translator, value: Any) -> str | None:
     return t.gettext(key) if value and t.has(key) else None
 
 
+def _logo(t: Translator, value: Any) -> str | None:
+    """A logo's version (a hash) is no word: there was an own logo."""
+    return t.gettext("admin.audit.value.logo") if value else None
+
+
 def _membership_title(session: Session, entity_id: str) -> str | None:
     """A club membership is named by its person."""
     user_id = entity_id.split(":", 1)[0]
@@ -79,6 +93,8 @@ USER_FIELDS = {
     "visible": "admin.audit.field.visible",
     "key": "admin.audit.field.key",
     "value": "admin.audit.field.value",
+    "club": "admin.audit.field.club",
+    "appointees": "admin.audit.field.appointees",
 }
 
 CORE_ENTITIES: tuple[AuditEntity, ...] = (
@@ -88,6 +104,8 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
         fields=USER_FIELDS,
         title=named("user", "display_name"),
         url=path("/admin/users/{id}"),
+        refs={"appointees": "user"},
+        lists=frozenset({"appointees"}),
     ),
     AuditEntity(
         "user_club",
@@ -128,9 +146,26 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity("ui_setting", "entity.ui_setting", fields=USER_FIELDS, refs={"user_id": "user"}),
     AuditEntity("club_option", "entity.club_option", fields=USER_FIELDS, title=_option_title),
     AuditEntity("club", "entity.club", fields=USER_FIELDS, title=named("club", "name")),
-    AuditEntity("club.logo", "branding.logo.title"),
+    AuditEntity(
+        "club.logo",
+        "branding.logo.title",
+        fields={"logo": "admin.audit.field.logo", "plate": "branding.logo.plate"},
+        values={"logo": _logo, "plate": choice("branding.logo.plate.")},
+    ),
     AuditEntity("backup", "entity.backup"),
-    AuditEntity("trash", "entity.trash"),
+    AuditEntity(
+        "trash",
+        "entity.trash",
+        fields={
+            "days": "admin.audit.field.retention_days",
+            "channel": "admin.audit.field.channel",
+            "count": "admin.audit.field.expiring",
+        },
+        values={
+            "days": number("admin.audit.unit.days"),
+            "channel": choice("admin.audit.value.channel."),
+        },
+    ),
     AuditEntity(
         "audit_log",
         "entity.audit_log",

@@ -5,11 +5,15 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import clock
+from app.core.audit.describe import AuditDescriber
 from app.core.audit.privacy import default_gettext, visible_entry
 from app.core.audit.visibility import visible_to
 from app.core.backup import current_health, mirror
+from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.db import Base
+from app.core.i18n import get_translator
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.admin_rights import visible_users
@@ -36,7 +40,14 @@ def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
     # anything about the super-administrator to anyone else.
     gettext = default_gettext()
     superadmin = ctx.actor.is_superadmin
-    return {"rows": [visible_entry(r, gettext, superadmin=superadmin) for r in rows]}
+    entries = [visible_entry(r, gettext, superadmin=superadmin) for r in rows]
+    # What each entry is about, named as the change log names it (``club.logo``:
+    # «Логотип клубу»).
+    d = AuditDescriber(
+        db, get_translator(get_settings().default_locale), clock.club_timezone(db, ctx.club_id)
+    )
+    labels = {e.entity_type: d.entity_label(e.entity_type) for e in entries}
+    return {"rows": entries, "entity_labels": labels}
 
 
 def team(db: Session, ctx: ClubContext) -> dict[str, Any]:

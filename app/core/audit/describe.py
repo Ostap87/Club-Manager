@@ -283,6 +283,10 @@ class AuditDescriber:
         if target is not None and isinstance(raw, str):
             title = self.title(target, raw)
             return Value(title) if title else Value(self.t.gettext("admin.audit.record_gone"))
+        if target is not None and isinstance(raw, list | tuple):
+            gone = self.t.gettext("admin.audit.record_gone")
+            names = [(self.title(target, str(v)) or gone) for v in raw]
+            return self._text(", ".join(names))
         if isinstance(raw, list | tuple):
             return self._text(", ".join(self._item(v) for v in raw))
         if isinstance(raw, Mapping):
@@ -315,6 +319,15 @@ class AuditDescriber:
 
     # ---- the entry ----------------------------------------------------------------------
 
+    def _pair(self, entity_type: str, column: str, change: Any) -> bool:
+        """Whether a stored change is ``[before, after]`` rather than one value."""
+        if not isinstance(change, list | tuple) or len(change) != 2:
+            return False
+        found = self.entity(entity_type)
+        if found is not None and column in found.lists:
+            return all(v is None or isinstance(v, list | tuple) for v in change)
+        return True
+
     def _rows(self, e: AuditEntry) -> list[Row]:
         rows: list[Row] = []
         changes = e.changes or {}
@@ -327,7 +340,7 @@ class AuditDescriber:
             # ``promoted_athlete``): the name says it.
             if column.endswith("_id") and column[:-3] in changes:
                 continue
-            if isinstance(change, list | tuple) and len(change) == 2:
+            if self._pair(e.entity_type, column, change):
                 before, after = change
             else:
                 before, after = None, change

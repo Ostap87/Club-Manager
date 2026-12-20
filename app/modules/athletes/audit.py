@@ -2,10 +2,34 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
+from typing import Any
+
 from app.core.audit.labels import AuditEntity, choice, named, number, owned, path
+from app.core.i18n import Translator
 
 _ATHLETE = named("athlete", "last_name", "first_name")
 _KG = number("admin.audit.unit.kg")
+
+
+def _shared_fields(t: Translator, value: Any) -> str | None:
+    """The fields a share shows, by the labels of their report columns."""
+    from app.core.modules.registry import registry
+    from app.core.reports import EXTENSION_POINT, DatasetExtension
+    from app.modules.athletes.reports import DATASET
+    from app.modules.athletes.sharing import FULL_NAME
+
+    if isinstance(value, str):  # the column itself: comma-separated keys
+        value = [k for k in value.split(",") if k]
+    if not isinstance(value, list | tuple):
+        return None
+    columns = [FULL_NAME, *DATASET.columns]
+    for _module, ext in registry.extensions(EXTENSION_POINT):
+        if isinstance(ext, DatasetExtension) and ext.dataset == DATASET.key:
+            columns += ext.columns
+    labels = {c.key: c.label_key for c in columns}
+    words = [t.gettext(labels[k]) if k in labels and t.has(labels[k]) else str(k) for k in value]
+    return ", ".join(words) or None
+
 
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
@@ -51,9 +75,13 @@ ENTITIES: list[AuditEntity] = [
             "all_athletes": "athletes.field.all_athletes",
             "fields": "athletes.sharing.fields",
             "expires_on": "athletes.sharing.expires_on",
+            "targets": "athletes.audit.field.targets",
+            "athletes": "athletes.sharing.athletes",
         },
+        values={"fields": _shared_fields},
         title=named("athlete_share", "title"),
         url=path("/sharing/{id}"),
+        refs={"targets": "member_club", "athletes": "athlete"},
     ),
     AuditEntity(
         "discipline",
@@ -64,7 +92,12 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "member_club",
         "entity.member_club",
-        fields={"short_name": "athletes.clubs.short_name", "city": "athletes.clubs.city"},
+        fields={
+            "short_name": "athletes.clubs.short_name",
+            "city": "athletes.clubs.city",
+            "coaches": "athletes.audit.field.coaches",
+        },
+        refs={"coaches": "user"},
     ),
     AuditEntity(
         "age_group",

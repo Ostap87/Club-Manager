@@ -62,6 +62,9 @@ class AuditEntity:
     # Column -> the table of the record it names, where the column has no foreign key
     # (``coach_user_id`` -> ``user``): the value is shown as that record's title.
     refs: Mapping[str, str] = field(default_factory=dict)
+    # Columns whose value is itself a list (an explicit entry's ``{"fields": ["a", "b"]}``):
+    # a list of two there is that list, not a before/after pair.
+    lists: frozenset[str] = frozenset()
     # Medical details: an entry with private fields reads «Змінено медичні дані (без
     # значень)» instead of naming them.
     medical: bool = False
