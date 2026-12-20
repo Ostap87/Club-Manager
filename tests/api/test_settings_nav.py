@@ -53,8 +53,10 @@ def test_home_lists_every_section_and_no_tab_rows(admin_client: TestClient) -> N
     assert sections == [k for k, _l, _i in settings_nav.ADMIN_GROUPS]
     pages = re.findall(r'data-settings-page="([^"]+)"', home.group(0))
     assert {"users", "2fa", "permissions", "admin_rights", "backups", "trash"} <= set(pages)
-    # The personal settings are a link, not a section.
-    assert 'href="/account/settings"' in html
+    # The personal settings are a link inside the sentence, not a section.
+    personal = html.split("data-settings-personal>", 1)[1].split("</p>", 1)[0]
+    assert '«<a href="/account/settings">Мої налаштування</a>».' in personal
+    assert "{link}" not in personal
     assert _text(TITLE.findall(html)[0]).startswith("Налаштування")
     assert _text(H1.findall(html)[0]) == "Налаштування"
 
@@ -155,6 +157,9 @@ def test_a_head_only_page_refuses_without_naming_anyone(deputy: TestClient, path
 def test_an_ordinary_refusal_keeps_the_general_hint(deputy: TestClient) -> None:
     r = deputy.get("/admin/options")
     assert r.status_code == 403 and "data-head-only" not in r.text
+    shown = (_text(TITLE.findall(r.text)[0]) + " " + _text(H1.findall(r.text)[0])).lower()
+    for word in OWNER_WORDS:
+        assert word not in shown, word
 
 
 def test_the_owner_sees_the_head_only_mark(admin_client: TestClient) -> None:

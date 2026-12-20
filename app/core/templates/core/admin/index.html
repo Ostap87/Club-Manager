@@ -8,9 +8,9 @@
   <div class="page-head-text">
     <h1 class="page-title">{{ _("nav.admin") }}</h1>
     <p class="mt-2 max-w-3xl text-sm text-ink-600 dark:text-ink-400">{{ _("admin.home.lead") }}</p>
-    {% set name = _("nav.my_settings") %}
-    {% set parts = _("admin.home.personal").split("«" ~ name ~ "»", 1) %}
-    <p class="mt-1 max-w-3xl text-sm text-ink-600 dark:text-ink-400" data-settings-personal>{{ parts[0] }}{% if parts|length > 1 %}«<a href="/account/settings">{{ name }}</a>»{{ parts[1] }}{% endif %}</p>
+    {# The link sits where the sentence's {link} is; the sentence itself is escaped. #}
+    {% set link %}«<a href="/account/settings">{{ _("nav.my_settings") }}</a>»{% endset %}
+    <p class="mt-1 max-w-3xl text-sm text-ink-600 dark:text-ink-400" data-settings-personal>{{ _("admin.home.personal", link="{link}")|e|replace("{link}", link) }}</p>
   </div>
 </div>
 {% endblock %}
