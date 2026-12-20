@@ -8,8 +8,10 @@
     @apply flex-nowrap overflow-x-auto;
     scrollbar-width: none;
     overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
+    scroll-padding-inline: 1.5rem;
   }
+  /* Snapping starts with the user's first scroll (settings.js), not on load. */
+  .settings-row[data-snap] { scroll-snap-type: x proximity; }
   .settings-row::-webkit-scrollbar { display: none; }
   .settings-row > a { @apply shrink-0 whitespace-nowrap; scroll-snap-align: start; }
   .settings-row[data-overflow="end"] {

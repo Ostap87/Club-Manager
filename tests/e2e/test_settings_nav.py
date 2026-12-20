@@ -64,6 +64,26 @@ def test_rows_never_wrap_and_show_the_current_page(
     page.context.close()
 
 
+@pytest.mark.parametrize("width", [800, 1024])
+def test_the_current_page_is_clear_of_the_fade(browser: Browser, base_url: str, width: int) -> None:
+    page = _open(browser, base_url, {"width": width, "height": 900})
+    for path in ("/admin/weight-categories", "/admin/exchange", "/admin/trash"):
+        page.goto(path)
+        page.wait_for_load_state("load")
+        for sel in ("[data-admin-groups]", "[data-admin-tabs]"):
+            row = page.locator(sel)
+            gap = row.evaluate(
+                "row => { const el = row.querySelector('[aria-current]');"
+                " const r = el.getBoundingClientRect(), b = row.getBoundingClientRect();"
+                " const max = row.scrollWidth - row.clientWidth;"
+                " const cutL = row.scrollLeft > 1, cutR = row.scrollLeft < max - 1;"
+                " return [r.left - b.left - (cutL ? 24 : 0),"
+                " b.right - r.right - (cutR ? 24 : 0)]; }"
+            )
+            assert min(gap) >= -0.5, (width, path, sel, gap)
+    page.context.close()
+
+
 def test_phone_has_one_select_that_opens_the_page(browser: Browser, base_url: str) -> None:
     page = _open(browser, base_url, PHONE)
     page.goto("/admin/users")
