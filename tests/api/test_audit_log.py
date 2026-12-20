@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.models import Role
+from app.core.models import PermissionGrant, Role
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.api.test_audit_superadmin import AUDIT, CLOSED, _plant
@@ -100,6 +100,21 @@ def test_values_are_shown_in_words(admin_client: TestClient) -> None:
     assert '<td class="diff-new"><span class="break-words">Стало</span></td>' in html
     # The record's code only among the details' facts, never in the rows themselves.
     assert html.count(f">{who}<") == html.count(f'font-mono text-xs">{who}</dd>') >= 1
+
+
+def test_an_old_grant_of_the_removed_right_opens_and_shows_nothing(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    deputy = _staff(admin_client, db, "deputy", "admin")
+    db.add(
+        PermissionGrant(club_id=seed.club.id, user_id=deputy, resource="admin.audit", level="read")
+    )
+    db.commit()
+    _refused_neutrally(_signed_in(app, "deputy"))
+    for path in ("/api/v1/admin/admin-rights", "/admin/admin-rights", f"/admin/users/{deputy}"):
+        r = admin_client.get(path)
+        assert r.status_code == 200, (path, r.text)
+        assert "admin.audit" not in r.text, path
 
 
 def test_the_backup_block_is_offered_to_the_superadministrator_only(
