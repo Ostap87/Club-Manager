@@ -745,7 +745,7 @@ Plural keys follow `.one / .few / .many`. Keys keep the existing prefixes (`admi
 | `admin.nav.here` | Ви тут | breadcrumb `aria-label` |
 | `admin.page_title` | {page} · Налаштування | browser title |
 | `admin.home.lead` | Тут ви налаштовуєте програму для всього клубу. | |
-| `admin.home.personal` | Тему й підказки кожен обирає для себе: відкрийте меню користувача → {link}. | `{link}` is «Мої налаштування» as a link |
+| `admin.home.personal` | Тему й підказки кожен обирає для себе: відкрийте меню користувача → «{link}». | `{link}` is «Мої налаштування» as a link |
 | `admin.head_only` | Лише головний адміністратор | badge |
 | `admin.head_only.denied` | Ця сторінка доступна лише головному адміністратору. | 403 |
 | `admin.head_only.denied_hint` | Якщо вам потрібні ці відомості, зверніться до головного адміністратора клубу. | 403 |
