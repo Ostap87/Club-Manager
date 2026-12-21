@@ -645,6 +645,7 @@
   "admin.audit.f.record": "Запис: {title}",
   "admin.audit.f.remove": "Прибрати фільтр: {name}",
   "admin.audit.f.dates": "Дата «по» не може бути раніше дати «з».",
+  "admin.audit.f.dates_range": "Дата має бути між 01.01.2000 і 31.12.2999.",
   "admin.audit.export": "Експортувати список (CSV)",
   "admin.audit.export.too_many": "Забагато записів для одного файлу: {n}. Звузьте період або додайте фільтр.",
   "admin.audit.export.summary": "Рядків: {n}",

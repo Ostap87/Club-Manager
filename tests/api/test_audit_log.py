@@ -188,3 +188,8 @@ def test_numbers_and_days_out_of_range_are_left_out(admin_client: TestClient) ->
             assert r.status_code == 200, (path, dates, r.text)
     html = admin_client.get("/admin/audit").text
     assert 'min="2000-01-01" max="2999-12-31"' in html
+    # The page says the day was left out rather than quietly showing the whole log.
+    html = admin_client.get("/admin/audit", params={"date_to": "1999-12-31"}).text
+    assert "Дата має бути між 01.01.2000 і 31.12.2999." in html
+    html = admin_client.get("/admin/audit", params={"date_from": "2026-01-01"}).text
+    assert "Дата має бути між" not in html

@@ -240,8 +240,9 @@ class AuditQueryService:
 
 TOO_MANY = "admin.audit.export.too_many"
 DATES_ERROR = "admin.audit.f.dates"
+DATES_RANGE_ERROR = "admin.audit.f.dates_range"
 # The days a filter may name (also the ``min``/``max`` of the date inputs); a day outside
-# them is no day of the log and is left out like a mistyped one.
+# them is no day of the log: it is left out, and the page says so.
 DATE_MIN = date(2000, 1, 1)
 DATE_MAX = date(2999, 12, 31)
 
@@ -257,6 +258,16 @@ def _parse_date(value: date | str | None) -> date | None:
     return value
 
 
+def _out_of_range(value: date | str | None) -> bool:
+    """A real day the log cannot hold: the filter leaves it out and says so."""
+    if not isinstance(value, date):
+        try:
+            value = date.fromisoformat(value) if value else None
+        except ValueError:
+            return False
+    return value is not None and not DATE_MIN <= value <= DATE_MAX
+
+
 def _filter(
     entity_type: str | None = None,
     entity_id: str | None = None,
@@ -267,13 +278,15 @@ def _filter(
     section: str | None = None,
 ) -> tuple[AuditFilter, str | None]:
     """The filter of a request and the key of its error: an end date before the start date
-    leaves both dates out. The «Розділ» select sends a whole section as
-    ``entity_type=section:<module>``."""
+    leaves both dates out; a day outside ``DATE_MIN``..``DATE_MAX`` is left out. The «Розділ»
+    select sends a whole section as ``entity_type=section:<module>``."""
     if entity_type and entity_type.startswith(SECTION_VALUE):
         section, entity_type = entity_type.removeprefix(SECTION_VALUE), None
     start, end = _parse_date(date_from), _parse_date(date_to)
     error = None
-    if start and end and end < start:
+    if _out_of_range(date_from) or _out_of_range(date_to):
+        error = DATES_RANGE_ERROR
+    elif start and end and end < start:
         start = end = None
         error = DATES_ERROR
     f = AuditFilter(
