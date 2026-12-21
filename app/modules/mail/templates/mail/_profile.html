@@ -6,7 +6,7 @@
   </div>
   {% endif %}
   {% if ctx.mail_rows %}
-  <ul class="divide-y divide-ink-100 dark:divide-white/8">
+  <ul class="divide-y divide-tint">
     {% for m in ctx.mail_rows %}
     <li><a class="flex items-baseline justify-between gap-3 py-2 text-sm hover:underline" href="/mail?m={{ m.id }}">
       <span class="min-w-0 truncate {% if not m.seen %}font-semibold{% endif %}">{{ m.subject or _("mail.no_subject") }}

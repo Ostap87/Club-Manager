@@ -64,14 +64,14 @@
     <h2 id="prov-h" class="card-title">{{ icon("mail", "size-5") }}{{ _("mail.mailbox.provider") }}</h2>
     <div class="grid gap-2 sm:grid-cols-5" role="radiogroup" aria-labelledby="prov-h" id="f-provider" tabindex="-1"{{ invalid_attrs(errors, "provider") }}>
       {% for p in presets %}
-      <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-ink-200 px-3 py-2 text-sm dark:border-white/10">
+      <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
         <input type="radio" name="provider" value="{{ p.key }}" x-model="p" @change="append = !saves[p]"{% if provider == p.key %} checked{% endif %}> {{ _(p.label_key) }}
       </label>
       {% endfor %}
     </div>
     {{ field_error(errors, "provider") }}
     {% for p in presets %}{% if p.note_key %}
-    <p class="rounded-lg bg-black/4 px-3 py-2 text-sm text-ink-700 dark:bg-white/5 dark:text-ink-200" x-show="p === '{{ p.key }}'"{% if provider != p.key %} x-cloak{% endif %}>{{ icon("info", "size-4 inline") }} {{ _(p.note_key) }}</p>
+    <p class="rounded-lg bg-tint/60 px-3 py-2 text-sm text-ink-700 dark:text-ink-200" x-show="p === '{{ p.key }}'"{% if provider != p.key %} x-cloak{% endif %}>{{ icon("info", "size-4 inline") }} {{ _(p.note_key) }}</p>
     {% endif %}{% endfor %}
     <p class="field-hint"><a class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" href="/help/mail">{{ _("mail.mailbox.docs_hint") }}</a></p>
   </section>
