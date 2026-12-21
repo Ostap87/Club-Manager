@@ -33,8 +33,28 @@ class MailError(Exception):
 
 
 class AuthFailed(MailError):
-    def __init__(self) -> None:
-        super().__init__("auth", transient=False)
+    """The server refused the login. ``smtp_code`` (535, 534, 530...) goes into the code,
+    the server's text never does."""
+
+    def __init__(self, smtp_code: int | None = None) -> None:
+        super().__init__(f"auth_{smtp_code}" if smtp_code else "auth", transient=False)
+        self.smtp_code = smtp_code
+
+
+# IMAP response codes of a login refused for a while, not for a wrong password (RFC 5530).
+_IMAP_BUSY = ("[UNAVAILABLE]", "[LIMIT]", "[INUSE]")
+
+
+def smtp_auth_error(code: int | None) -> MailError:
+    """A refused SMTP login: a 4xx code is temporary (the next run retries)."""
+    if code is not None and 400 <= code < 500:
+        return MailError(f"auth_{code}")
+    return AuthFailed(code)
+
+
+def _first_code(recipients: Any) -> int | None:
+    codes = [v[0] for v in (recipients or {}).values() if isinstance(v, tuple) and v]
+    return min(codes) if codes else None
 
 
 @dataclass(frozen=True)
@@ -178,12 +198,16 @@ def _uidset(uids: Sequence[int]) -> str:
 def _map_os_error(e: BaseException) -> MailError:
     if isinstance(e, MailError):
         return e
+    if isinstance(e, ssl.SSLCertVerificationError):
+        return MailError("cert")
     if isinstance(e, ssl.SSLError):
         return MailError("tls")
     if isinstance(e, TimeoutError | socket.timeout):
         return MailError("timeout")
     if isinstance(e, socket.gaierror):
         return MailError("dns")
+    if isinstance(e, ConnectionRefusedError):
+        return MailError("refused")
     if isinstance(e, OSError):
         return MailError("network")
     return MailError("server")
@@ -207,7 +231,10 @@ class StdlibImap:
             self.conn.login(config.username, config.password)
         except imaplib.IMAP4.abort:  # a dropped connection is not a wrong password
             raise MailError("network") from None
-        except imaplib.IMAP4.error:
+        except imaplib.IMAP4.error as e:
+            # The text is looked at here only, never stored or logged.
+            if any(tag in str(e).upper() for tag in _IMAP_BUSY):
+                raise MailError("busy") from None
             raise AuthFailed() from None
         except OSError as e:
             raise _map_os_error(e) from None
@@ -366,12 +393,13 @@ def stdlib_sender(config: ServerConfig, from_addr: str, rcpts: list[str], raw: b
                 raise MailError("unconfirmed", transient=False) from None
     except MailError:
         raise
-    except smtplib.SMTPAuthenticationError:
-        raise AuthFailed() from None
-    except smtplib.SMTPRecipientsRefused:
-        raise MailError("recipients", transient=False) from None
-    except smtplib.SMTPSenderRefused:
-        raise MailError("sender", transient=False) from None
+    except smtplib.SMTPAuthenticationError as e:
+        raise smtp_auth_error(e.smtp_code) from None
+    except smtplib.SMTPRecipientsRefused as e:
+        code = _first_code(e.recipients)
+        raise MailError(f"recipients_{code}" if code else "recipients", transient=False) from None
+    except smtplib.SMTPSenderRefused as e:
+        raise MailError(f"sender_{e.smtp_code}", transient=False) from None
     except smtplib.SMTPResponseException as e:
         raise MailError(f"smtp_{e.smtp_code}", transient=400 <= e.smtp_code < 500) from None
     except smtplib.SMTPException:

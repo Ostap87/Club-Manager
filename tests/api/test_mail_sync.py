@@ -28,7 +28,7 @@ from app.modules.mail.models import (
 )
 from app.modules.mail.settings import MailEnv
 from app.modules.mail.transport import MailError
-from tests.conftest import Seed
+from tests.conftest import Seed, page_csrf
 
 PASSWORD = "app-pass-xyzw-1234"
 
@@ -764,3 +764,213 @@ def test_message_page_forms_carry_the_csrf_token(
     assert r.status_code == 303
     test_page = admin_client.get(f"/mail/mailboxes/{mb['id']}")
     assert 'name="csrf_token" value=""' not in test_page.text
+
+
+# ---- what happened to a letter and what to do next (S-MAIL-STATUS) ------------------
+
+WRONG = "Wrong-Pass-7781"
+
+
+def _send(c: TestClient, mb_id: str, to: str = "parent@example.org") -> None:
+    r = c.post(f"/api/v1/mail/mailboxes/{mb_id}/send", json={"to": [to], "body": "x"})
+    assert r.status_code == 202, r.text
+
+
+def _no_secret(db: Session, *texts: str) -> None:
+    audit = " ".join(f"{a.summary} {a.changes}" for a in db.scalars(select(AuditLog)).all())
+    for blob in (*texts, audit):
+        for secret in (PASSWORD, WRONG, "Username and Password not accepted"):
+            assert secret not in blob
+
+
+def test_held_letter_after_a_refused_login_shows_why_and_is_sent_once_after_the_fix(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    server.password = WRONG  # the password was changed in the mailbox itself
+    _send(admin_client, mb["id"])
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    out = db.scalar(select(MailOutbox))
+    assert out is not None and out.status == "queued" and server.sent == []
+    page = admin_client.get(f"/mail?mb={mb['id']}").text
+    assert 'data-outbox-reason="auth"' in page and "data-outbox-held" in page
+    assert "parent@example.org" in page  # to whom the waiting letter is addressed
+    assert 'data-outbox-next="auto_after_fix"' in page
+    assert f'href="/mail/mailboxes/{mb["id"]}#mail-test" data-outbox-check' in page
+    assert "Перевірте адресу та пароль додатка" in page
+    # One reason, said once: the held note, then the specific hint.
+    assert "data-outbox-held-note" in page and page.count("Сервер відхилив вхід") == 1
+    assert "сервер не прийняв вхід у скриньку" not in page
+    assert "data-mailbox-queued" in page
+    [row] = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}/outbox").json()
+    assert row["held_by_mailbox"] is True and row["auto_retry"] is True
+    assert row["to"] == ["parent@example.org"] and row["category"] == "auth"
+    # Fixed: the held letter goes out by itself, exactly once, however often the job runs.
+    r = admin_client.patch(f"/api/v1/mail/mailboxes/{mb['id']}", json={"password": WRONG})
+    assert r.status_code == 200
+    run_jobs(jobs)
+    sync.work_now(mb["id"], settings)
+    full_sync(db, settings, mb["id"])
+    full_sync(db, settings, mb["id"])
+    assert len(server.sent) == 1 and server.sent[0].rcpts == ["parent@example.org"]
+    db.refresh(out)
+    assert out.status == "sent"
+    page = admin_client.get(f"/mail?mb={mb['id']}").text
+    assert 'data-outbox-next="sent_note"' in page and "data-outbox-held" not in page
+    _no_secret(db, page)
+
+
+def test_smtp_535_names_the_part_the_hint_and_the_code_for_an_administrator(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    server.smtp_password = "smtp-only-secret"  # receiving works, sending is refused
+    mb = connect(admin_client)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    got = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}").json()
+    assert got["test_status"] == "error" and got["test_imap"] == "ok"
+    assert got["test_smtp"].startswith("auth") and got["status"] == "auth"
+    test_page = admin_client.get(f"/mail/mailboxes/{mb['id']}").text
+    assert 'data-test-imap="ok"' in test_page and 'data-test-smtp="auth"' in test_page
+    assert "SMTP 535" in test_page and "smtp-only-secret" not in test_page
+    jobs.clear()
+    _send(admin_client, mb["id"])
+    run_jobs(jobs)
+    sync.work_now(mb["id"], settings)
+    db.expire_all()
+    out = db.scalar(select(MailOutbox))
+    assert out is not None and out.status == "queued" and out.attempts == 0
+    page = admin_client.get(f"/mail?mb={mb['id']}").text
+    assert 'data-outbox-reason="auth"' in page and "data-outbox-code" in page
+    assert "SMTP 535" in page and "Перевірте адресу та пароль додатка" in page
+    [row] = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}/outbox").json()
+    assert row["smtp_code"] == 535 and row["held_by_mailbox"] is True
+    # The password is fixed: the connection test passes both parts, the letter goes once.
+    server.smtp_password = None
+    r = admin_client.patch(f"/api/v1/mail/mailboxes/{mb['id']}", json={"password": PASSWORD})
+    assert r.status_code == 200
+    run_jobs(jobs)
+    sync.work_now(mb["id"], settings)
+    full_sync(db, settings, mb["id"])
+    got = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}").json()
+    assert (got["test_imap"], got["test_smtp"], got["status"]) == ("ok", "ok", "ok")
+    assert len(server.sent) == 1
+    _no_secret(db, page, test_page, "smtp-only-secret")
+    tests = db.scalars(select(AuditLog).where(AuditLog.action == "mail_test")).all()
+    assert tests and all("smtp-only-secret" not in str(a.changes) for a in tests)
+
+
+def test_manual_retry_reuses_the_row_and_a_second_retry_does_nothing(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    server.smtp_fail = MailError("recipients", transient=False)
+    _send(admin_client, mb["id"])
+    run_jobs(jobs)
+    out = db.scalar(select(MailOutbox))
+    assert out is not None
+    db.refresh(out)
+    assert out.status == "error"
+    server.smtp_fail = None
+    url = f"/api/v1/mail/outbox/{out.id}/retry"
+    first, second = admin_client.post(url), admin_client.post(url)  # a double click
+    assert first.status_code == second.status_code == 200
+    assert first.json()["id"] == second.json()["id"] == out.id
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    assert len(server.sent) == 1
+    assert len(db.scalars(select(MailOutbox)).all()) == 1
+    retries = db.scalars(select(AuditLog).where(AuditLog.action == "mail_retry")).all()
+    assert len(retries) == 1
+    # Retrying a sent letter is a no-op on the web too.
+    token = page_csrf(admin_client, f"/mail?mb={mb['id']}")
+    r = admin_client.post(
+        f"/mail/outbox/{out.id}/retry", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    full_sync(db, settings, mb["id"])
+    assert len(server.sent) == 1
+
+
+def test_an_unconfirmed_letter_is_retried_only_when_confirmed(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    server.smtp_fail = MailError("unconfirmed", transient=False)
+    _send(admin_client, mb["id"])
+    run_jobs(jobs)
+    server.smtp_fail = None
+    out = db.scalar(select(MailOutbox))
+    assert out is not None
+    db.refresh(out)
+    page = admin_client.get(f"/mail?mb={mb['id']}").text
+    assert 'data-outbox-next="no_auto"' in page and 'name="confirm" value="1"' in page
+    url = f"/api/v1/mail/outbox/{out.id}/retry"
+    r = admin_client.post(url)
+    assert r.status_code == 409 and r.json()["detail"] == "mail.error.retry_unconfirmed"
+    assert server.sent == []
+    r = admin_client.post(url, params={"confirm": "true"})
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    assert len(server.sent) == 1
+
+
+def test_another_smtp_server_on_a_refused_mailbox_asks_for_a_check_and_lets_the_letter_go(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    server.smtp_password = "smtp-only-secret"  # the old sending server refuses the login
+    mb = connect(admin_client)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    _send(admin_client, mb["id"])
+    jobs.clear()
+    sync.work_now(mb["id"], settings)
+    row = db.get(Mailbox, mb["id"])
+    assert row is not None and row.status == "auth" and row.test_status == "error"
+    server.smtp_password = None  # the new one accepts it
+    r = admin_client.patch(f"/api/v1/mail/mailboxes/{mb['id']}", json={"smtp_port": 587})
+    assert r.status_code == 200
+    db.refresh(row)
+    assert row.test_status == "requested" and row.test_requested_at is not None
+    run_jobs(jobs)
+    sync.work_now(mb["id"], settings)
+    full_sync(db, settings, mb["id"])
+    db.refresh(row)
+    assert row.test_status == "ok" and row.status != "auth"
+    assert len(server.sent) == 1 and db.scalar(select(MailOutbox)).status == "sent"
+
+
+def test_a_new_password_requeues_failed_letters_without_their_old_reason(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    full_sync(db, settings, mb["id"])
+    jobs.clear()
+    _send(admin_client, mb["id"], "a@example.org")
+    _send(admin_client, mb["id"], "b@example.org")
+    jobs.clear()
+    failed, held = db.scalars(select(MailOutbox).order_by(MailOutbox.to_addrs)).all()
+    # Stopped by an older version, and held by a refused SMTP login.
+    failed.status, failed.last_error, failed.attempts = "error", "auth_535", 3
+    held.status, held.last_error = "queued", "smtp_auth_535"
+    db.get(Mailbox, mb["id"]).status = "auth"  # type: ignore[union-attr]
+    db.commit()
+    r = admin_client.patch(f"/api/v1/mail/mailboxes/{mb['id']}", json={"password": PASSWORD})
+    assert r.status_code == 200
+    db.expire_all()
+    for row in (failed, held):
+        assert (row.status, row.last_error, row.attempts) == ("queued", None, 0)
+    out = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}/outbox").json()
+    assert [o["category"] for o in out] == [None, None]
+    run_jobs(jobs)
+    sync.work_now(mb["id"], settings)
+    full_sync(db, settings, mb["id"])
+    assert sorted(m.rcpts[0] for m in server.sent) == ["a@example.org", "b@example.org"]

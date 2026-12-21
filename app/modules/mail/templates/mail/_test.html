@@ -1,33 +1,52 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{# The one status of the mailbox. Right after a save it starts with "saved", so that a
-   saved form and a failed check never read as two different answers. The link goes to
-   the manual's section about the Gmail app password (the second heading of 30-mail.md). #}
-{% set raw = mb.test_result or "unknown" %}
-{% set head = raw.split("_", 1) %}
-{% set stage = head[0] if head|length == 2 and head[0] in ("imap", "smtp") else "" %}
-{% set reason = head[1] if stage else raw %}
+{# The one status of the mailbox, with a line per check: receiving (IMAP) and sending
+   (SMTP), so it is clear which one failed. Right after a save it starts with "saved", so
+   that a saved form and a failed check never read as two different answers. The Gmail link
+   goes to the manual's section about the app password (the second heading of 30-mail.md).
+   The technical code is for administrators only and is built from the stored code. #}
+{% set parts = test_parts(mb) %}
+{% set failed = parts|selectattr("state", "equalto", "failed")|list %}
+{% set codes = show_codes if show_codes is defined else (actor and (actor.is_admin or actor.is_superadmin)) %}
+{% set first = failed[0].problem if failed else none %}
+{% set reason = (failed[0].problem.category if failed else "unknown") %}
 <div data-test-status="{{ mb.test_status or 'none' }}"{% if mb.test_status in ("requested", "running") %} hx-get="/mail/mailboxes/{{ mb.id }}/test{{ '?saved=1' if just_saved else '' }}" hx-trigger="every 2s" hx-target="#mail-test" hx-swap="innerHTML"{% endif %}>
   {% if mb.test_status in ("requested", "running") %}
   <div class="alert alert-info">{{ icon("refresh", "animate-spin") }}<p>{{ _("mail.test.saved_running") if just_saved else _("mail.test.running") }}</p></div>
   {% else %}
     {% if mb.test_status == "ok" %}
-    <div class="alert alert-success">{{ icon("check") }}<p>{{ _("mail.test.saved_ok") if just_saved else _("mail.test.ok") }}</p></div>
+    <div class="alert alert-success">{{ icon("check") }}
+      <div class="min-w-0 space-y-1">
+        <p>{{ _("mail.test.saved_ok") if just_saved else _("mail.test.ok") }}</p>
+        {% if queued_n|default(0) %}<p data-test-queued>{{ _("mail.test.queued_after", n=queued_n) }}</p>{% endif %}
+      </div>
+    </div>
     {% elif mb.test_status == "error" %}
     <div class="alert alert-error" data-test-error="{{ reason }}">{{ icon("alert") }}
       <div class="min-w-0 space-y-1">
-        <p class="font-semibold">{{ _("mail.test.saved_failed") if just_saved else _("mail.test.failed") }}</p>
-        {% if reason == "auth" and mb.provider == "gmail" %}
+        <p class="font-semibold">{{ _("mail.test.saved_failed") if just_saved else _("mail.test.failed") }}
+          {% if failed|length == 1 %}{{ _("mail.test.failed_one", part=_("mail.test." ~ failed[0].stage)) }}{% elif failed|length == 2 %}{{ _("mail.test.failed_both") }}{% endif %}</p>
+        {% if failed and first.category.startswith("auth") and mb.provider == "gmail" %}
         <p>{{ _("mail.test.gmail_auth") }} <a class="font-medium underline underline-offset-4" href="/help/mail#s2" data-gmail-help>{{ _("mail.test.how_to") }}</a></p>
-        {% elif reason == "auth" %}
-        <p>{{ _("mail.test.auth") }}</p>
-        {% else %}
-        <p>{% if stage %}{{ _("mail.test.stage." ~ stage) }}: {% endif %}{{ _("mail.error.code." ~ reason) }}.</p>
         {% endif %}
       </div>
     </div>
     {% else %}
     <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.test.hint") }}</p>
+    {% endif %}
+    {% if mb.test_status in ("ok", "error") %}
+    <ul class="mt-3 space-y-2 text-sm" data-test-parts>
+      {% for p in parts %}
+      <li class="flex items-start gap-2" data-test-{{ p.stage }}="{{ p.problem.category if p.problem else p.state }}">
+        {% if p.state == "ok" %}{{ icon("check", "size-4 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400") }}{% elif p.state == "failed" %}{{ icon("alert", "size-4 mt-0.5 shrink-0 text-rose-600 dark:text-rose-400") }}{% else %}{{ icon("info", "size-4 mt-0.5 shrink-0 text-ink-400") }}{% endif %}
+        <div class="min-w-0">
+          <p><span class="font-medium">{{ _("mail.test." ~ p.stage) }}:</span>
+            {% if p.state == "ok" %}{{ _("mail.test.part_ok") }}{% elif p.state == "failed" %}{{ _("mail_error.hint." ~ p.problem.category) }}{% else %}{{ _("mail.test.part_skipped") }}{% endif %}</p>
+          {% if p.problem and codes %}<p class="text-xs text-ink-500 dark:text-ink-400" data-test-code>{{ _("mail_error.code", code=p.problem.tech) }}</p>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
     {% endif %}
   {% if can_write %}
   <form method="post" action="/mail/mailboxes/{{ mb.id }}/test" hx-post="/mail/mailboxes/{{ mb.id }}/test" hx-target="#mail-test" hx-swap="innerHTML" class="mt-3" data-test-form>

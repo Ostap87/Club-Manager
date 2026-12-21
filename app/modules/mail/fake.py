@@ -61,10 +61,13 @@ class Sent:
 
 class FakeServer:
     """Folders, messages and a record of what was sent. ``password`` = None accepts any
-    login; ``fail`` makes every call raise that error (e.g. ``MailError("timeout")``)."""
+    login; ``fail`` makes every call raise that error (e.g. ``MailError("timeout")``);
+    ``smtp_fail`` only the SMTP calls (e.g. ``AuthFailed(535)``). ``smtp_password``, when
+    set, is the SMTP login's own password (a refused one raises ``AuthFailed(535)``)."""
 
-    def __init__(self, password: str | None = None) -> None:
+    def __init__(self, password: str | None = None, smtp_password: str | None = None) -> None:
         self.password = password
+        self.smtp_password = smtp_password
         self.fail: MailError | None = None
         self.smtp_fail: MailError | None = None
         self.lock = threading.RLock()
@@ -119,6 +122,16 @@ class FakeServer:
         if self.password is not None and config.password != self.password:
             raise AuthFailed()
 
+    def _smtp_login(self, config: ServerConfig) -> None:
+        if self.smtp_password is None:
+            self._login(config)
+        elif self.fail is not None:
+            raise self.fail
+        elif config.password != self.smtp_password:
+            raise AuthFailed(535)
+        if self.smtp_fail is not None:
+            raise self.smtp_fail
+
     def connect(self, config: ServerConfig) -> FakeImap:
         with self.lock:
             self._login(config)
@@ -127,16 +140,12 @@ class FakeServer:
 
     def send(self, config: ServerConfig, from_addr: str, rcpts: list[str], raw: bytes) -> None:
         with self.lock:
-            self._login(config)
-            if self.smtp_fail is not None:
-                raise self.smtp_fail
+            self._smtp_login(config)
             self.sent.append(Sent(config, from_addr, list(rcpts), raw))
 
     def check_smtp(self, config: ServerConfig) -> None:
         with self.lock:
-            self._login(config)
-            if self.smtp_fail is not None:
-                raise self.smtp_fail
+            self._smtp_login(config)
 
 
 def _header_bytes(raw: bytes) -> bytes:
