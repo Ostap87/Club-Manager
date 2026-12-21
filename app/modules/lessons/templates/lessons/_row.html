@@ -1,10 +1,11 @@
 {# One lesson of the staff's library. #}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% macro lesson_row(r, is_admin) -%}
 {% set l = r.lesson %}
-<li class="flex flex-wrap items-start gap-3 py-3{% if not l.is_active %} opacity-60{% endif %}" data-lesson="{{ l.id }}">
+<li class="copy-on-hover flex flex-wrap items-start gap-3 py-3{% if not l.is_active %} opacity-60{% endif %}" data-lesson="{{ l.id }}">
   <span class="mt-0.5 text-ink-400">{{ icon("video", "size-5") }}</span>
   <div class="min-w-0 flex-1">
-    <a class="font-medium text-accent-700 hover:underline dark:text-accent-300" href="{{ l.url }}" target="_blank" rel="noopener noreferrer" data-lesson-link>{{ l.title }}<span class="ml-1 inline-block align-middle">{{ icon("external", "size-3.5") }}</span></a>
+    <a class="font-medium text-accent-700 hover:underline dark:text-accent-300" href="{{ l.url }}" target="_blank" rel="noopener noreferrer" data-lesson-link>{{ l.title }}<span class="ml-1 inline-block align-middle">{{ icon("external", "size-3.5") }}</span></a>{{ copy_btn(l.url, _("common.copy_what.link") ~ " · " ~ l.title) }}
     <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
       <span class="badge badge-muted">{{ _("lessons.provider." ~ l.provider) }}</span>
       {% if l.level %}<span>{{ _("lessons.level." ~ l.level) }}</span>{% endif %}

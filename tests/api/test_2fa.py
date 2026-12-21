@@ -105,6 +105,8 @@ def test_web_setup_flow_renders_qr_and_codes(admin_client: TestClient, db: Sessi
     secret = totp.decrypt_secret(
         user.totp_secret, "test-secret-key-not-for-production-use-0123456789"
     )
+    # The key for typing by hand is copied without the spaces that group it.
+    assert f'data-copy="{secret}"' in r.text and 'class="copy-value' in r.text
     r = admin_client.post("/account/2fa/confirm", data={"code": "000000"})
     assert r.status_code == 400
     assert "data-qr" in r.text  # same setup shown again
@@ -112,7 +114,8 @@ def test_web_setup_flow_renders_qr_and_codes(admin_client: TestClient, db: Sessi
         "/account/2fa/confirm", data={"code": totp.code_at(secret, totp.current_step())}
     )
     assert r.status_code == 200
-    assert r.text.count("<li>") >= 10 and "data-recovery-codes" in r.text
+    assert r.text.count('<li class="copy-value">') >= 10 and "data-recovery-codes" in r.text
+    assert "data-copy-codes" in r.text  # all the codes at once
 
 
 def test_wrong_code_does_not_enable(admin_client: TestClient) -> None:

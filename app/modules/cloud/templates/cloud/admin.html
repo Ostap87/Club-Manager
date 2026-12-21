@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
@@ -20,7 +21,7 @@
   {% else %}
   <div class="flex flex-wrap items-center gap-3">
     <span class="badge {% if acc.status == 'connected' %}badge-success{% else %}badge-danger{% endif %}">{{ _("cloud.state." ~ acc.status) }}</span>
-    {% if acc.account_email %}<span class="text-sm font-medium">{{ acc.account_email }}</span>{% endif %}
+    {% if acc.account_email %}<span class="copyable text-sm font-medium"><span class="copy-value">{{ acc.account_email }}</span>{{ copy_btn(acc.account_email, _("common.copy_what.email")) }}</span>{% endif %}
     {% if acc.last_sync_at %}<span class="text-sm text-muted">{{ _("cloud.last_sync", when=fmt_dt(acc.last_sync_at)) }}</span>{% endif %}
   </div>
   {% if acc.status == "reauth" %}<p class="mt-2 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.reauth_unreadable") if acc.last_error == "token_unreadable" else _("cloud.reauth") }}</p>{% endif %}

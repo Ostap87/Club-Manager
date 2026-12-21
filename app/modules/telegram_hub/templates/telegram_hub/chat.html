@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "telegram_hub/_status.html" import post_status, error_text with context %}
 {% block title %}{{ chat.title or chat.chat_id }}{% endblock %}
@@ -90,7 +91,7 @@
         {% if chat.kind != "channel" and (chat.schedule_mode != "off" or chat.allow_requests) %}
         <div data-bot-commands><dt class="text-muted">{{ _("telegram_hub.chat.commands") }}</dt><dd>{% if chat.schedule_mode != "off" %}<code>{{ "/events" }}</code> — {{ _("telegram_hub.chat.commands.events") }}<br>{% endif %}{% if chat.allow_requests %}<code>{{ "/ask" }}</code> — {{ _("telegram_hub.chat.commands.ask") }}{% endif %}</dd></div>
         {% endif %}
-        {% if chat.invite_link %}<div><dt class="text-muted">{{ _("telegram_hub.chat.invite_link") }}</dt><dd class="break-all" data-invite-link>{{ chat.invite_link }}</dd></div>{% endif %}
+        {% if chat.invite_link %}<div><dt class="text-muted">{{ _("telegram_hub.chat.invite_link") }}</dt><dd class="flex min-w-0 items-center"><span class="copy-value min-w-0 break-all" data-invite-link>{{ chat.invite_link }}</span>{{ copy_btn(chat.invite_link, _("common.copy_what.link")) }}</dd></div>{% endif %}
       </dl>
     </section>
     {% if hub_admin %}

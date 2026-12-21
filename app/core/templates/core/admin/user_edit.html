@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, input with context %}
 {% set u = row.user %}
 {% block title %}{{ u.display_name }}{% endblock %}
@@ -22,11 +23,11 @@
     <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
     <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
       <dt class="text-muted">{{ _("admin.users.username") }}</dt>
-      <dd class="break-all font-mono text-xs leading-5">{{ u.username }}</dd>
+      <dd class="flex min-w-0 items-center"><span class="copy-value break-all font-mono text-xs leading-5">{{ u.username }}</span>{{ copy_btn(u.username, _("admin.users.username")) }}</dd>
       <dt class="text-muted">{{ _("admin.users.name") }}</dt>
       <dd>{{ u.display_name }}</dd>
       <dt class="text-muted">{{ _("auth.email.address") }}</dt>
-      <dd class="break-all">{{ u.email or "—" }}</dd>
+      <dd class="flex min-w-0 items-center">{% if u.email %}<span class="copy-value break-all">{{ u.email }}</span>{{ copy_btn(u.email, _("auth.email.address")) }}{% else %}—{% endif %}</dd>
       {% if not u.is_superadmin %}
       <dt class="text-muted">{{ _("admin.users.role") }}</dt>
       <dd>{{ _("role." ~ row.club_role.value) }}</dd>
@@ -43,7 +44,7 @@
     <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
     <div>
       <p class="label">{{ _("admin.users.username") }}</p>
-      <p class="font-mono text-sm">{{ u.username }}</p>
+      <p class="copy-value font-mono text-sm">{{ u.username }}</p>
     </div>
     {{ input("display_name", _("admin.users.name"), u.display_name, errors=errors, required=True, maxlength=200) }}
     {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint"), maxlength=254) }}

@@ -10,7 +10,7 @@
 {% macro kv(label, value, mono=False) -%}
 <div class="min-w-0">
   <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
-  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}</dd>
+  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="copy-value truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}</dd>
 </div>
 {%- endmacro %}
 {% macro doc_text(t) -%}

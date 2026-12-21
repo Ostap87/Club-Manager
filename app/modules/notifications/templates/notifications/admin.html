@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
@@ -39,7 +40,7 @@
             </div>
             {% if club_notes.get(d.member_club_id) %}<p class="mt-1 text-xs font-normal text-muted" data-club-note>{{ _("notifications.club." ~ club_notes[d.member_club_id]) }}</p>{% endif %}
           </td>
-          <td class="font-mono text-xs">{{ d.address }}</td>
+          <td class="copy-on-hover font-mono text-xs"><span class="flex min-w-0 items-center"><span class="copy-value break-all">{{ d.address }}</span>{{ copy_btn(d.address, d.name) }}</span></td>
           <td class="whitespace-nowrap text-right">
             {% if not opts_write %}
             {% elif deleted %}

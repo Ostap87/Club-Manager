@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, input, field_error with context %}
 {% block actions %}
 {% if admin_can("admin.users", "write") %}
@@ -15,8 +16,8 @@
   <h2 id="new-link-h" class="card-title">{{ icon("send", "size-5") }}{{ _("invite.admin.link_title", name=new_link.invitation.display_name or _("role." ~ new_link.invitation.invited_role.value)) }}</h2>
   <div class="flex flex-wrap items-center gap-2">
     <label class="sr-only" for="invite-url">{{ _("invite.admin.link") }}</label>
-    <input class="input min-w-0 flex-1 font-mono text-xs" id="invite-url" type="text" readonly value="{{ new_link.url }}">
-    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+    <input class="input min-w-0 flex-1 font-mono text-xs" data-select-all id="invite-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("copy", "size-4") }}{{ _("common.copy") }}</button>
   </div>
   <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.link_hint", until=fmt_dt(new_link.invitation.expires_at)) }}</p>
   {% if new_link.local %}<div class="alert alert-warning" role="alert">{{ _("invite.admin.link_local") }}</div>{% endif %}
@@ -49,7 +50,7 @@
       <div class="border-t border-line-soft/72 px-4 pb-4 pt-3">
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
           <dt class="text-muted">{{ _("admin.users.username") }}</dt>
-          <dd class="break-all font-mono text-xs leading-5">{{ u.username }}</dd>
+          <dd class="flex min-w-0 items-center"><span class="copy-value break-all font-mono text-xs leading-5">{{ u.username }}</span>{{ copy_btn(u.username, _("admin.users.username")) }}</dd>
           <dt class="text-muted">{{ _("admin.users.role") }}</dt>
           <dd>{{ "—" if u.is_superadmin else _("role." ~ row.club_role.value) }}</dd>
           <dt class="text-muted">{{ _("admin.users.status") }}</dt>

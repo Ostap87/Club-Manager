@@ -181,3 +181,35 @@ def test_behaviour_styles_are_merged_after_the_shell() -> None:
     assert main.index('@import "./behaviour.css";') > main.index('@import "./home.css";')
     css = (ROOT / "static" / "src" / "behaviour.css").read_text(encoding="utf-8")
     assert "prefers-reduced-motion" in css  # the loading bar stands still then
+
+
+# ---- Copying a value ------------------------------------------------------------------
+
+COPY = '{% from "core/partials/_copy.html" import copy_btn, copy_value with context %}'
+
+
+def test_the_copy_button_is_named_and_carries_the_value() -> None:
+    page = _render(COPY + "{{ copy_btn('ABC-123', 'код') }}{{ copy_btn('') }}")
+    buttons = [a for tag, a in page.tags if tag == "button"]
+    assert len(buttons) == 1  # nothing to copy, no button
+    b = buttons[0]
+    assert (b["type"], b["data-copy"]) == ("button", "ABC-123")
+    assert b["aria-label"] == b["title"] == "Копіювати: код"
+
+
+def test_a_copy_value_is_selected_whole_and_keeps_its_link() -> None:
+    page = _render(
+        COPY + "{{ copy_value('+380671112233', 'телефон', text='067 111 22 33', "
+        "href='tel:+380671112233') }}"
+    )
+    link = next(a for tag, a in page.tags if tag == "a")
+    assert link["href"] == "tel:+380671112233" and "copy-value" in link["class"]
+    assert _with(page, "data-copy")[0]["data-copy"] == "+380671112233"
+    css = (ROOT / "static" / "src" / "app.css").read_text(encoding="utf-8")
+    assert re.search(r"\.copy-value\s*\{\s*@apply select-all;", css)
+
+
+def test_the_copy_script_works_without_the_clipboard_api() -> None:
+    """Over plain HTTP on the club's network navigator.clipboard is missing."""
+    js = (ROOT / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "isSecureContext" in js and 'execCommand("copy")' in js

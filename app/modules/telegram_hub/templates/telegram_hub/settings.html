@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
@@ -13,7 +14,7 @@
     {% if status %}
     <li>{{ _("telegram_hub.admin.checked_at", when=page.fmt_iso(status.get("checked_at", ""))) }}</li>
     {% if status.get("error") %}<li class="text-rose-600 dark:text-rose-400">{{ _(status.error) if status.error.startswith("telegram_hub.") else status.error }}</li>{% endif %}
-    {% if status.get("username") %}<li>{{ _("telegram_hub.admin.username") }}: @{{ status.username }}{% if bot_username and status.username != bot_username %} <span class="badge badge-warning">{{ _("telegram_hub.admin.username_mismatch") }}</span>{% endif %}</li>{% endif %}
+    {% if status.get("username") %}<li>{{ _("telegram_hub.admin.username") }}: <span class="copy-value">@{{ status.username }}</span>{{ copy_btn("@" ~ status.username, _("telegram_hub.admin.username")) }}{% if bot_username and status.username != bot_username %} <span class="badge badge-warning">{{ _("telegram_hub.admin.username_mismatch") }}</span>{% endif %}</li>{% endif %}
     {% if "webhook" in status %}<li>{{ _("telegram_hub.admin.webhook") }}: {% if status.webhook %}<span class="badge badge-danger">{{ _("telegram_hub.admin.webhook_set") }}</span>{% else %}<span class="badge badge-success">{{ _("telegram_hub.admin.webhook_none") }}</span>{% endif %}</li>{% endif %}
     {% else %}
     <li class="text-muted">{{ _("telegram_hub.admin.never_checked") }}</li>
