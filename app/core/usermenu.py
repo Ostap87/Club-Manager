@@ -1,6 +1,6 @@
 """The user menu of the top bar: the user's own entries and the user's photo.
 
-Stage 2, task A fills this module. The final behaviour: the trigger at the right end of
+The trigger at the right end of
 the top bar shows the user's avatar (and, on a wide screen, the name and the role) and
 opens a menu with, in this order: the user's own profile (the menu entries registered
 with ``NavItem(place="user")`` that the user may see), the personal settings, the club's

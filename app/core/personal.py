@@ -1,6 +1,6 @@
 """Personal settings that follow the account to every device: the theme.
 
-Stage 2, task A fills this module. The final behaviour: a user chooses the light theme,
+A user chooses the light theme,
 the dark one or "auto" (as on the device) in the user menu and on the page of personal
 settings; ``POST /account/settings`` keeps the choice with the account through
 ``set_theme``. ``theme`` gives it to every page as ``<html data-theme="...">`` (the

@@ -500,7 +500,8 @@ def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
         return 2
     failed: list[str] = []
     with demo_server(count) as (base, data), sync_playwright() as p:
-        browser = p.chromium.launch()
+        # The date fields follow the browser's own language, not the context's locale.
+        browser = p.chromium.launch(args=["--lang=uk-UA"])
         ids = record_ids(data)
         make_people(browser, base, ids)
         ids = record_ids(data)

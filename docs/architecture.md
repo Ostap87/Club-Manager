@@ -172,8 +172,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
 | `home.page` | core registry | `HomePage` (roles, href) | the personal cabinet is the home page of an athlete's account |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
-| `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | declared; filled by the stage 2 tasks: athletes, clubs, groups, coaches and tournaments in the search of the top bar |
-| `user.avatar` | core user menu | `UserAvatar` (`url(db, ctx)`; `app/core/usermenu.py`) | declared; filled by the stage 2 tasks: the profiles module gives the photo for the avatar of the user menu |
+| `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | athletes, clubs, groups, coaches and tournaments in the search of the top bar (core adds users and the manual) |
+| `user.avatar` | core user menu | `UserAvatar` (`url(db, ctx)`; `app/core/usermenu.py`) | the profiles module gives the photo for the avatar of the user menu |
 | `scheduler.job` | core jobs | `ScheduledJob` | `membership.daily_check`, `notifications.dispatch` |
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 | `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
@@ -186,16 +186,28 @@ non-admin users in *Settings → Система → Що бачать трене
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
 the contribution's `resource` read permission.
 
-The shell of stage 2 (top bar with a user menu, search over several entities, the club's
-logo, hints, the home page with tiles) is declared and not built yet: the points
-`search.entity` and `user.avatar`, the registry fields `NavItem.place` (`"sidebar"` or
-`"user"`: an entry of the user menu), `HomeAction.caption_key` and `HomeAction.count`, and
-the modules `app/core/search.py`, `branding.py`, `hints.py`, `personal.py` and
-`usermenu.py`, whose functions fill the template context (`search_scopes`, `brand`,
-`hints_on`, `theme_pref`, `user_menu`, `user_photo`) with neutral values until the stage 2
-tasks fill them, and the empty routers `app/core/web/account.py`, `search.py` and
-`branding.py`, which `app/main.py` already includes. The design is
-`docs/development/design/shell-and-home.md`.
+The shell of stage 2 is built (design: `docs/development/design/shell-and-home.md`):
+
+- **Top bar and user menu** (`app/core/usermenu.py`, `core/partials/_user_menu.html`): the
+  avatar (a photo through `user.avatar`, else initials) opens the user's own entries
+  (`NavItem.place == "user"`), «Мої налаштування», «Налаштування клубу» (administrators),
+  the theme, the manual, installing the program and signing out. `topbar.item`
+  contributions (the notifications bell) sit next to it.
+- **Search** (`app/core/search.py`, `GET /search`, Ctrl+K): one entity at a time; core
+  adds users and the manual, the modules athletes, competitions, groups and profiles add
+  theirs through `search.entity`. Every request re-checks role, module, section and
+  permission and answers 403 for a scope the user is not offered.
+- **Personal settings** (`app/core/web/account.py`, `/account/settings`): the theme
+  (`app/core/personal.py`, kept with the account and read before the first paint by
+  `static/js/theme-init.js`), the hints switch (`app/core/hints.py`, macro `hint()`), the
+  guided tours (`app/core/web/tours.py`) and, for the staff, the interface style.
+- **Interface styles** (`app/core/styles.py`): four styles, the club's default is the
+  club option `core.ui_style`, a staff member may choose his own; `theme_colors` gives the
+  colours of each.
+- **Menu pins** (`app/core/web/prefs.py`): up to `MAX_NAV_PINS` (6) entries a user pinned
+  to the top of the menu, kept in a cookie, no account data.
+- **Home page**: tiles from `HomeAction` (`caption_key`, `count`) and the dashboard's
+  blocks.
 
 The club's mark is built (task C): `app/core/branding.py` answers `brand` (an uploaded
 logo in `Club.settings["logo"]`, kept through `app.core.storage` under
