@@ -202,6 +202,16 @@ The simplest way: Settings -> "Зв'язок" -> "Автоматичні лис�
 fills `smtp.gmail.com`, port 587, STARTTLS), type the club's address, the app password
 and a sender name, save, then "Надіслати пробний лист" (it goes to your own account
 address, set on "Пароль і безпека"). In dry run the page says so and writes to the log.
+After the test the page shows a result card (`?test=<result>&code=<code>`, rebuilt from
+the stored code only): the recipient address, the subject to search for in the mailbox,
+and the result — "Сервер прийняв пробний лист" with the note that this does not prove the
+letter reached the inbox, or the error with a hint and the technical code (e.g. SMTP 535
+→ "Сервер відхилив вхід. Перевірте адресу та пароль додатка."; never the server's reply).
+This test covers only the automatic letters: if your own mailbox in "Електронна пошта"
+cannot log in, the card says so on a separate line. A real send is audited as
+`mail_club_test` (result and category only). The API `POST
+/api/v1/notifications/club-mail/test` returns `result` (sent, dry_run, auth, tls, failed,
+not_configured, no_address — unchanged), `recipient`, `subject`, `category` and `code`.
 For Gmail the whitespace of a pasted app password is removed and anything that is not
 16 characters is refused at the save (the normal account password would only fail at the
 first letter). The password is never shown again; leave the field empty to keep it. After a restore
@@ -357,7 +367,7 @@ All problems show up in **Settings -> Зв'язок -> Сповіщення -> D
 | `Telegram 429` | Too many messages. Retried automatically with backoff. |
 | `Telegram is unreachable (ConnectError)` | No outgoing HTTPS from the server to `api.telegram.org` (firewall, proxy, DNS). |
 | `/start CODE` does nothing | The polling job is not running (app stopped, or `SCM_ENV=test`), a webhook is set for the bot (delete it with the Bot API `deleteWebhook` method), or another installation uses the same token. If the bot answers "code is invalid", generate a new code (it expires after 15 minutes). |
-| `SMTP authentication failed (535)` | Wrong user or password. For Gmail use an app password. |
+| `SMTP authentication failed (535)` | Wrong user or password. For Gmail use an app password. The test letter on "Автоматичні листи" shows the same as "Сервер відхилив вхід. Перевірте адресу та пароль додатка." with the code SMTP 535. |
 | `SMTP server is unreachable (...)` | Wrong host or port, or port 587/465 blocked by the hosting provider. Check `SMTP_TLS` (465 needs `ssl`, 587 needs `starttls`). |
 | `SMTP: recipient refused` | The server rejected the address. Fix the address. Not retried. |
 | Reminders do not appear at all | The rule is disabled, its time has not come yet (the scan runs every 15 min), the source module (e.g. Medical) is off for the club, the recipient switched this kind off in their settings, or the member club of the rule, of its group or of the athlete is switched off or deleted (the rules page and Settings -> Зв'язок -> Сповіщення say so next to the rule or the destination). |

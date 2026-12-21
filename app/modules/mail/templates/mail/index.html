@@ -32,7 +32,18 @@
         {% endif %}
       </div>
       {% if lvl != "owner" %}<p class="px-2 text-xs text-ink-500 dark:text-ink-400">{{ _("mail.shared_by", name=names.get(b.owner_user_id, "")) }} · {{ _("mail.level." ~ lvl) }}</p>{% endif %}
-      {% if b.status not in ("ok", "new") %}<p class="mt-1 px-2 text-xs text-rose-600 dark:text-rose-400" data-mailbox-status="{{ b.status }}">{{ icon("alert", "size-3.5 inline") }} {{ _("mail.status." ~ b.status) }}</p>{% endif %}
+      {% if b.status not in ("ok", "new") %}
+      <div class="mt-1 space-y-0.5 px-2 text-xs text-rose-600 dark:text-rose-400" data-mailbox-status="{{ b.status }}">
+        <p>{{ icon("alert", "size-3.5 inline") }} {{ _("mail.outbox.error") }} · {{ _("mail.status." ~ b.status) }}</p>
+        {% if queued.get(b.id) %}<p class="text-ink-500 dark:text-ink-400" data-mailbox-queued>{{ _("mail.status.queued_count", n=queued.get(b.id)) }}</p>{% endif %}
+        {% if lvl == "owner" and b.status in ("auth", "password") %}<a class="font-medium text-accent-700 underline underline-offset-4 dark:text-accent-400" href="/mail/mailboxes/{{ b.id }}#mail-test" data-mailbox-check>{{ _("mail.outbox.check_link") }}</a>{% endif %}
+      </div>
+      {% else %}
+      <div class="mt-1 space-y-0.5 px-2 text-xs text-emerald-700 dark:text-emerald-400" data-mailbox-status="{{ b.status }}">
+        <p>{{ icon("check", "size-3.5 inline") }} {{ _("mail.status." ~ b.status) }}</p>
+        {% if queued.get(b.id) %}<p class="text-ink-500 dark:text-ink-400" data-mailbox-queued>{{ _("mail.status.queued_count", n=queued.get(b.id)) }}</p>{% endif %}
+      </div>
+      {% endif %}
       {% if current and b.id == current.id %}
       <ul class="mt-2 space-y-0.5">
         {% for f in folders %}
@@ -64,16 +75,47 @@
       <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="flagged" value="1"{% if flagged %} checked{% endif %}>{{ _("mail.filter.flagged") }}</label>
     </form>
     {% if outbox %}
-    <ul class="border-b border-line p-3 text-sm" data-outbox>
-      {% for o in outbox %}
-      <li class="flex items-center justify-between gap-2 py-0.5">
-        <span class="min-w-0 truncate">{{ icon("send", "size-4 inline") }} {{ o.subject or _("mail.no_subject") }}</span>
-        <span class="flex shrink-0 items-center gap-2">
-          <span class="badge {{ 'badge-danger' if o.status == 'error' else 'badge-muted' }}" data-outbox-status="{{ o.status }}">{{ _("mail.outbox." ~ o.status) }}</span>
-          {% if o.status == "error" and can_write %}
-          <form method="post" action="/mail/outbox/{{ o.id }}/retry">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ _("mail.retry") }}</button></form>
+    {% set is_owner = levels.get(current.id) == "owner" %}
+    <ul class="divide-y divide-tint border-b border-line px-3 text-sm" data-outbox>
+      {% for o, v in outbox %}
+      <li class="py-2" data-outbox-item="{{ o.id }}"{% if v.category %} data-outbox-reason="{{ v.category }}"{% endif %}{% if v.held_by_mailbox %} data-outbox-held{% endif %}>
+        <div class="flex items-center justify-between gap-2">
+          <span class="min-w-0 truncate">{{ icon("send", "size-4 inline") }} {{ o.subject or _("mail.no_subject") }}</span>
+          <span class="badge shrink-0 {{ {'error': 'badge-danger', 'accepted': 'badge-success'}.get(v.state, 'badge-muted') }}" data-outbox-status="{{ o.status }}">{{ _("mail.outbox." ~ o.status) }}</span>
+        </div>
+        {% if v.to %}
+        {% set shown = v.to[:2]|join(", ") %}
+        <p class="mt-0.5 truncate text-xs text-ink-500 dark:text-ink-400" data-outbox-to>{{ _("mail.outbox.to", list=_("mail.outbox.to_more", list=shown, n=v.to|length - 2) if v.to|length > 2 else shown) }}</p>
+        {% endif %}
+        {% if v.reason_key or v.problem %}
+        <div class="mt-1 space-y-0.5 text-xs {{ 'text-rose-700 dark:text-rose-300' if v.state == 'error' or v.held_by_mailbox else 'text-amber-700 dark:text-amber-300' }}" data-outbox-why>
+          {% if v.reason_key and v.problem %}<p><span class="font-medium" data-outbox-held-note>{{ _("mail.outbox.held") }}</span> {{ _(v.hint_key) }}</p>
+          {% elif v.reason_key %}<p class="font-medium">{{ _(v.reason_key) }}</p>
+          {% elif v.problem %}<p>{{ _(v.hint_key) }}</p>{% endif %}
+          {% if v.problem and show_codes %}<p class="text-ink-500 dark:text-ink-400" data-outbox-code>{{ _("mail_error.code", code=v.problem.tech) }}</p>{% endif %}
+        </div>
+        {% endif %}
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500 dark:text-ink-400">
+          {% if v.state == "accepted" %}
+          <p data-outbox-next="sent_note">{{ _("mail.outbox.sent_note") }}</p>
+          {% elif v.state == "error" %}
+          <p data-outbox-next="no_auto">{{ _("mail.outbox.no_auto") }}</p>
+          {% elif v.held_by_mailbox or v.reason_key %}
+          <p data-outbox-next="auto_after_fix">{{ _("mail.outbox.auto_after_fix") }}</p>
+          {% elif v.next_attempt_at %}
+          <p data-outbox-next="next_attempt">{{ _("mail.outbox.next_attempt", time=fmt_dt(v.next_attempt_at)) }}</p>
           {% endif %}
-        </span>
+          {% if v.held_by_mailbox or (v.state == "error" and v.category and v.category.startswith("auth")) %}
+            {% if is_owner %}
+            <a class="font-medium text-accent-700 underline underline-offset-4 dark:text-accent-400" href="/mail/mailboxes/{{ current.id }}#mail-test" data-outbox-check>{{ _("mail.outbox.check_link") }}</a>
+            {% else %}
+            <p>{{ _("mail.outbox.ask_owner", name=names.get(current.owner_user_id, "")) }}</p>
+            {% endif %}
+          {% endif %}
+          {% if o.status == "error" and can_write %}
+          <form method="post" action="/mail/outbox/{{ o.id }}/retry"{% if o.last_error == "unconfirmed" %} data-confirm="{{ _('mail.retry.confirm_unconfirmed') }}"{% endif %}>{{ csrf() }}{% if o.last_error == "unconfirmed" %}<input type="hidden" name="confirm" value="1">{% endif %}<button class="btn btn-ghost btn-sm" type="submit" data-outbox-retry>{{ _("mail.retry") }}</button></form>
+          {% endif %}
+        </div>
       </li>
       {% endfor %}
     </ul>

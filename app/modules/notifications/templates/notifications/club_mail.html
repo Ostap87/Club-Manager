@@ -123,6 +123,34 @@
       {% else %}
       <p class="mt-1 text-sm text-muted">{{ _("notifications.mail.test.no_address") }} <a href="/account/password#email" class="text-accent-600 underline-offset-4 hover:underline dark:text-accent-300">{{ _("notifications.mail.set_my_address") }}</a></p>
       {% endif %}
+      {% if test %}
+      {% set ok = test.result in ("accepted", "dry_run") %}
+      <div class="mt-4 space-y-2 rounded-xl border p-3 text-sm {{ 'border-emerald-300 dark:border-emerald-800' if ok else 'border-rose-300 dark:border-rose-800' }}" role="status" data-club-mail-test-result="{{ test.result }}">
+        <p class="font-semibold">{{ _("notifications.mail.test.result_title") }}</p>
+        {% if test.result in ("accepted", "dry_run", "error") %}
+        {% if test.recipient %}<p data-test-to>{{ _("notifications.mail.test.to", address=test.recipient) }}</p>{% endif %}
+        <p data-test-subject>{{ _("notifications.mail.test.subject_hint", subject=test.subject) }}</p>
+        {% endif %}
+        {% if test.result == "accepted" %}
+        <p class="font-medium text-emerald-700 dark:text-emerald-300">{{ _("notifications.mail.test.accepted") }}</p>
+        <p class="text-muted">{{ _("notifications.mail.test.accepted_note") }}</p>
+        {% elif test.result == "dry_run" %}
+        <p>{{ _("notifications.mail.test.dry_run") }}</p>
+        {% elif test.result == "error" %}
+        <p class="font-medium text-rose-700 dark:text-rose-300">{{ _("notifications.mail.test.error") }}</p>
+        <p data-test-hint="{{ test.problem.category }}">{{ _("mail_error.hint." ~ test.problem.category) }}</p>
+        <p class="text-xs text-muted" data-test-code>{{ _("mail_error.code", code=test.problem.tech) }}</p>
+        {% else %}
+        <p class="font-medium text-rose-700 dark:text-rose-300">{{ _("notifications.mail.test." ~ test.result) }}</p>
+        {% endif %}
+        {% for address in test.broken %}
+        <p class="font-medium text-rose-700 dark:text-rose-300" data-test-mailbox-broken>{{ icon("alert", "size-3.5 inline") }} {{ _("notifications.mail.test.mailbox_broken", address=address) }}</p>
+        {% endfor %}
+        {% if ok %}
+        <p class="text-muted">{{ _("notifications.mail.test.separate") }}{% if test.mail_link %} <a class="font-medium text-accent-600 underline-offset-4 hover:underline dark:text-accent-300" href="/mail" data-test-open-mail>{{ _("notifications.mail.test.open_mail") }}</a>{% endif %}</p>
+        {% endif %}
+      </div>
+      {% endif %}
     </section>
     {% endif %}
   </aside>

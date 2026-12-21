@@ -6,6 +6,7 @@ work is queued and done by :mod:`app.modules.mail.sync` after the commit."""
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import quote, urlencode
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
+from app.core import mail_errors
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.context import ClubContext
@@ -37,6 +39,8 @@ from app.modules.mail.service import (
     Upload,
     addresses_label,
     current_size,
+    mailbox_problem,
+    outbox_view,
 )
 from app.modules.mail.settings import mail_env
 
@@ -55,12 +59,43 @@ def _kick(mailbox_id: str, settings: Settings) -> None:
     sync.kick(mailbox_id, settings)
 
 
+@dataclass(frozen=True)
+class CheckPart:
+    stage: str  # imap | smtp
+    state: str  # ok | failed | skipped
+    problem: mail_errors.MailProblem | None
+
+
+def _test_parts(mb: Mailbox) -> list[CheckPart]:
+    """The result of "Test connection" per check: receiving (IMAP) and sending (SMTP)."""
+    parts = mail_errors.parse_test(mb.test_result)
+    if mb.test_status == "ok" and not mb.test_result:  # before the two-part result
+        parts = {"imap": "ok", "smtp": "ok"}
+    if parts.get("unknown"):  # a legacy single code: the first check is the one that failed
+        parts = {"imap": parts["unknown"], "smtp": None}
+    out = []
+    for stage in ("imap", "smtp"):
+        value = parts.get(stage)
+        if value == "ok":
+            out.append(CheckPart(stage, "ok", None))
+        elif value:
+            out.append(CheckPart(stage, "failed", mail_errors.classify(value, stage)))
+        else:
+            out.append(CheckPart(stage, "skipped", None))
+    return out
+
+
+def _test_context(svc: MailService, mb: Mailbox) -> dict[str, Any]:
+    return {"mb": mb, "queued_n": svc.queued_counts([mb]).get(mb.id, 0)}
+
+
 def _qs(**params: Any) -> str:
     clean = {k: v for k, v in params.items() if v not in (None, "", False)}
     return ("?" + urlencode(clean)) if clean else ""
 
 
 def _render(page: Page, name: str, status_code: int = 200, **extra: Any) -> HTMLResponse:
+    extra.setdefault("test_parts", _test_parts)
     extra.setdefault("qs", _qs)
     extra.setdefault("addresses_label", addresses_label)
     return page.render(name, status_code=status_code, **extra)
@@ -126,7 +161,9 @@ def mail_page(
         message=message,
         can_write=svc.can_write(current.id) if current else False,
         can_connect=svc.perms.can("mail.create"),
-        outbox=svc.outbox(current) if current else [],
+        outbox=[(o, outbox_view(o, current)) for o in svc.outbox(current)] if current else [],
+        queued=svc.queued_counts(boxes),
+        show_codes=_shows_codes(ctx),
         **reading,
     )
 
@@ -448,13 +485,18 @@ async def compose_send(
 
 
 @web.post("/mail/outbox/{outbox_id}/retry")
-def outbox_retry(outbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> Response:
+async def outbox_retry(
+    outbox_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> Response:
     svc = _svc(db, ctx, settings)
     item = svc.outbox_item(outbox_id)
-    svc.retry(item)
+    form = await request.form()
+    if not svc.retry(item, confirm=form.get("confirm") == "1"):
+        db.rollback()
+        return redirect(f"/mail{_qs(mb=item.mailbox_id)}", flash=("info", "mail.flash.retry_noop"))
     db.commit()
     _kick(item.mailbox_id, settings)
-    return redirect(f"/mail{_qs(mb=item.mailbox_id)}", flash=("success", "mail.flash.queued"))
+    return redirect(f"/mail{_qs(mb=item.mailbox_id)}", flash=("success", "mail.flash.retry_queued"))
 
 
 # ---- web: mailbox settings ---------------------------------------------------------------
@@ -469,6 +511,7 @@ def _mailbox_form(
     *,
     just_saved: bool = False,
     can_write: bool = True,
+    queued_n: int = 0,
 ) -> Response:
     return _render(
         page,
@@ -477,6 +520,7 @@ def _mailbox_form(
         mb=mb,
         just_saved=just_saved,
         can_write=can_write,
+        queued_n=queued_n,
         v=values,
         errors=errors or {},
         presets=list(PRESETS.values()),
@@ -556,7 +600,12 @@ def mailbox_settings(
     mb = svc.mailbox(mailbox_id)
     svc.require_owner(mb.id)
     return _mailbox_form(
-        page, mb, _mailbox_values(mb), just_saved=saved, can_write=svc.module_write
+        page,
+        mb,
+        _mailbox_values(mb),
+        just_saved=saved,
+        can_write=svc.module_write,
+        queued_n=svc.queued_counts([mb]).get(mb.id, 0),
     )
 
 
@@ -573,7 +622,14 @@ def mailbox_test_state(
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
     svc.require_owner(mb.id)
-    return _render(page, "mail/_test.html", mb=mb, just_saved=saved, can_write=svc.module_write)
+    return _render(
+        page,
+        "mail/_test.html",
+        **_test_context(svc, mb),
+        show_codes=_shows_codes(ctx),
+        just_saved=saved,
+        can_write=svc.module_write,
+    )
 
 
 @web.post("/mail/mailboxes/{mailbox_id}/test")
@@ -586,7 +642,13 @@ def mailbox_test(
     db.commit()
     _kick(mb.id, settings)
     if page.is_htmx:
-        return _render(page, "mail/_test.html", mb=mb, can_write=True)
+        return _render(
+            page,
+            "mail/_test.html",
+            **_test_context(svc, mb),
+            show_codes=_shows_codes(ctx),
+            can_write=True,
+        )
     return redirect(f"/mail/mailboxes/{mb.id}")
 
 
@@ -805,6 +867,11 @@ class MailboxOut(BaseModel):
     last_sync_at: datetime | None
     test_status: str | None
     test_result: str | None
+    # owner only: each check of "Test connection" (ok | code | None = not checked)
+    test_imap: str | None = None
+    test_smtp: str | None = None
+    # the hint category of the connection error (mail_error.hint.<category>)
+    category: str | None = None
     unread: int = 0
     # owner only
     username: str | None = None
@@ -822,6 +889,10 @@ def _mailbox_out(svc: MailService, mb: Mailbox, names: dict[str, str] | None = N
     level = svc.access(mb.id) or ""
     names = names if names is not None else svc.owner_names([mb])
     unread = sum(f.unread for f in svc.folders(mb) if f.role == "inbox")
+    parts = mail_errors.parse_test(mb.test_result)
+    if mb.test_status == "ok" and not mb.test_result:
+        parts = {"imap": "ok", "smtp": "ok"}
+    problem = mailbox_problem(mb)
     out = MailboxOut(
         id=mb.id,
         display_name=mb.display_name,
@@ -833,10 +904,13 @@ def _mailbox_out(svc: MailService, mb: Mailbox, names: dict[str, str] | None = N
         last_error=mb.last_error,
         last_sync_at=mb.last_sync_at,
         test_status=mb.test_status if level == OWNER else None,
-        test_result=mb.test_result if level == OWNER else None,
+        test_result=mail_errors.first_failure(parts) if level == OWNER else None,
+        category=problem.category if problem else None,
         unread=unread,
     )
     if level == OWNER:
+        out.test_imap = parts.get("imap")
+        out.test_smtp = parts.get("smtp")
         for k in (
             "username",
             "imap_host",
@@ -949,9 +1023,23 @@ class OutboxOut(BaseModel):
     created_at: datetime
     sent_at: datetime | None
     recipients: int
+    # What happened and what next (codes only); "To" only, never Bcc.
+    to: list[str] = Field(default_factory=list)
+    state: str = "queued"  # queued | accepted | error
+    category: str | None = None
+    held_by_mailbox: bool = False
+    auto_retry: bool = False
+    next_attempt_at: datetime | None = None
+    smtp_code: int | None = None  # administrators only
 
 
-def _outbox_out(o: MailOutbox) -> OutboxOut:
+def _shows_codes(ctx: ClubContext) -> bool:
+    """The technical code (e.g. «SMTP 535») is for administrators; others get the hint."""
+    return ctx.actor.is_admin or ctx.actor.is_superadmin
+
+
+def _outbox_out(o: MailOutbox, mb: Mailbox, ctx: ClubContext) -> OutboxOut:
+    v = outbox_view(o, mb)
     return OutboxOut(
         id=o.id,
         status=o.status,
@@ -960,6 +1048,13 @@ def _outbox_out(o: MailOutbox) -> OutboxOut:
         created_at=o.created_at,
         sent_at=o.sent_at,
         recipients=len(o.to_addrs or []) + len(o.cc_addrs or []) + len(o.bcc_addrs or []),
+        to=v.to,
+        state=v.state,
+        category=v.category,
+        held_by_mailbox=v.held_by_mailbox,
+        auto_retry=v.auto_retry,
+        next_attempt_at=v.next_attempt_at,
+        smtp_code=v.problem.smtp_code if v.problem and _shows_codes(ctx) else None,
     )
 
 
@@ -1186,23 +1281,38 @@ def api_send(
     item = svc.queue_send(mb, body.model_dump(), [], storage, source=source)
     db.commit()
     _kick(mb.id, settings)
-    return _outbox_out(item)
+    return _outbox_out(item, mb, ctx)
 
 
 @api.get("/mail/mailboxes/{mailbox_id}/outbox", response_model=list[OutboxOut])
 def api_outbox(mailbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> Any:
     svc = _svc(db, ctx, settings)
-    return [_outbox_out(o) for o in svc.outbox(svc.mailbox(mailbox_id))]
+    mb = svc.mailbox(mailbox_id)
+    return [_outbox_out(o, mb, ctx) for o in svc.outbox(mb)]
 
 
 @api.post("/mail/outbox/{outbox_id}/retry", response_model=OutboxOut)
-def api_outbox_retry(outbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> Any:
+def api_outbox_retry(
+    outbox_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    confirm: Annotated[bool, Query()] = False,
+) -> Any:
+    """The same row back in the queue; a second call, or a row no longer failed, changes
+    nothing (200 with the row as it is). A letter the server may have taken already
+    (``unconfirmed``) needs ``?confirm=true``."""
     svc = _svc(db, ctx, settings)
     item = svc.outbox_item(outbox_id)
-    svc.retry(item)
-    db.commit()
-    _kick(item.mailbox_id, settings)
-    return _outbox_out(item)
+    if svc.retry(item, confirm=confirm):
+        db.commit()
+        _kick(item.mailbox_id, settings)
+    else:
+        db.rollback()
+        db.refresh(item)
+        if item.status == "error" and item.last_error == "unconfirmed":
+            return JSONResponse({"detail": "mail.error.retry_unconfirmed"}, status_code=409)
+    return _outbox_out(item, svc.mailbox(item.mailbox_id), ctx)
 
 
 @api.get("/mail/mailboxes/{mailbox_id}/shares", response_model=list[ShareOut])

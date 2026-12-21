@@ -21,7 +21,11 @@ The settings page then shows one status at the top (`mail/_test.html`): after a 
 (`?saved=1`, no "saved" toast) "Збережено. Перевіряємо…", then "Збережено. З'єднання
 працює" or "Збережено, але перевірка з'єднання не вдалася" with the reason; for Gmail and
 an authentication error, "Gmail не прийняв пароль…" with a link to the manual section on
-app passwords (`/help/mail#s2`). "Перевірити з'єднання" runs the check again. The login
+app passwords (`/help/mail#s2`). "Перевірити з'єднання" runs the check again. The check
+tests receiving (IMAP) and sending (SMTP) separately, even when one of them fails, and
+shows a line for each ("працює", "не перевірялося", or the reason with a hint); the
+stored `test_result` is `imap=<code|ok|-> smtp=<code|ok|->` (codes only). When letters
+are waiting in the queue, a passed check says they will now be sent. The login
 and the server fields are shown only where they are needed: the login for "Інший
 сервер", the servers for every provider but Gmail (hidden server fields are disabled, so
 they are not sent).
@@ -178,6 +182,29 @@ temporary error retries with backoff (up to `SCM_MAIL_MAX_ATTEMPTS`); a permanen
 shows "помилка" with a "Повторити" button. After sending, a copy is saved in "Sent"
 unless the provider does it itself (Gmail, Outlook), and "Sent" is refreshed.
 
+Each letter in the outbox (the queued and failed ones, and those sent during the last
+24 hours) shows one of three states, the recipients and what happens next:
+
+- **"У черзі"** — waiting. When the mailbox cannot log in (a rejected IMAP or SMTP login,
+  e.g. SMTP 535, or an unreadable stored password), the letter is *held*: it shows the
+  reason with a hint, "Програма надішле його автоматично, щойно підключення запрацює"
+  and, for the owner, the link "Перевірити підключення скриньки" to the connection check.
+  A refused SMTP login does not count as an attempt; the letter goes out by itself, once,
+  after the password is fixed. A temporary error shows the time of the next attempt.
+- **"Сервер прийняв лист"** — the SMTP server accepted it; this does not prove that it
+  reached the recipient's inbox (the page says so).
+- **"Помилка"** — not sent automatically any more; "Повторити" puts the same row back in
+  the queue (a guarded update: a second click or a concurrent retry is a no-op, no second
+  letter). A possibly sent letter (`unconfirmed`) needs a confirmation (the web form asks;
+  the API answers 409 `mail.error.retry_unconfirmed` without `?confirm=true`).
+
+Reasons come from `app/core/mail_errors.py`: a stored code (never server text) maps to a
+category with a hint (`mail_error.hint.*`, e.g. SMTP 535 → "Сервер відхилив вхід.
+Перевірте адресу та пароль додатка."). Administrators also see the technical code
+("SMTP 535", "IMAP AUTHENTICATIONFAILED"); the API's `smtp_code` is likewise filled only
+for them. The mailbox status "Налаштовано" (`ok`) and the number of queued letters are
+shown in the mailbox list.
+
 A message is never sent twice automatically. If the connection drops while the message
 is on its way, or the app is restarted in the middle of a send, the message shows
 "помилка" with the note that it may have been sent: check "Sent" before pressing
@@ -242,8 +269,11 @@ uploads of dropped unsent messages), once they are older than a day.
 
 Recorded: mailbox connected, disconnected, settings changed (names of the changed
 fields; "password" when it was changed), access shared and revoked, a message queued
-(number of recipients, size, number of attachments), a message moved to trash. Never
-recorded: subjects, addresses, message text, attachments, passwords.
+(number of recipients, size, number of attachments), a message moved to trash, a manual
+retry (`mail_retry`, whether a possibly sent letter was confirmed) and the result of a
+connection test (`mail_test`: the IMAP and SMTP codes only; a background test is
+recorded without a user). Never recorded: subjects, addresses, message text,
+attachments, passwords, server replies.
 
 ## Settings (`SCM_MAIL_*`)
 
@@ -264,7 +294,7 @@ production.
 |---|---|---|
 | GET | `/presets` | provider presets |
 | GET, POST | `/mailboxes` | visible mailboxes; connect |
-| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect |
+| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect; `category` of a problem, and for the owner `test_imap` / `test_smtp` of the last check |
 | POST | `/mailboxes/{id}/test` | queue a connection test (202) |
 | GET | `/mailboxes/{id}/folders` | folders with counters |
 | GET | `/mailboxes/{id}/messages?folder=&q=&unread=&offset=&limit=` | message list |
@@ -272,7 +302,7 @@ production.
 | POST | `/messages/{id}/move` | `inbox` / `archive` / `trash` |
 | GET | `/attachments/{id}` | the file, or 202 while it is downloaded |
 | POST | `/mailboxes/{id}/send` | queue a message (202) |
-| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry` | send queue |
+| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry[?confirm=true]` | send queue: `status`, `state` (queued / accepted / error), `to`, `category`, `held_by_mailbox`, `auto_retry`, `next_attempt_at`, `smtp_code` (administrators only) |
 | GET, POST | `/mailboxes/{id}/shares`; DELETE `/shares/{id}` | owner: access |
 | POST | `/messages/{id}/links`; DELETE `/links/{id}` | manual links |
 | GET | `/unread` | unread count in visible inboxes |

@@ -22,13 +22,14 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from email.utils import make_msgid
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
+from app.core import mail_errors
 from app.core.audit.service import record
 from app.core.clock import club_timezone
 from app.core.config import Settings
@@ -73,6 +74,91 @@ ROLE_ORDER = {r.value: i for i, r in enumerate(FolderRole)}
 MOVE_TARGETS = (FolderRole.INBOX.value, FolderRole.ARCHIVE.value, FolderRole.TRASH.value)
 # Google app passwords are 16 characters (shown as four groups of four).
 GMAIL_APP_PASSWORD_LENGTH = 16
+# How long a letter the server accepted stays in the outbox list.
+SENT_SHOWN = timedelta(hours=24)
+HELD = (MailboxStatus.AUTH.value, MailboxStatus.PASSWORD.value)
+
+
+@dataclass(frozen=True)
+class OutboxView:
+    """What the outbox row says about a letter: its state, why it waits or failed, and
+    whether the program sends it by itself (codes and keys only, never server text)."""
+
+    state: str  # queued | accepted | error
+    sending: bool
+    to: list[str]
+    problem: mail_errors.MailProblem | None
+    held_by_mailbox: bool
+    auto_retry: bool
+    next_attempt_at: datetime | None
+    reason_key: str | None  # mail.outbox.held_* when the mailbox holds it
+
+    @property
+    def category(self) -> str | None:
+        return self.problem.category if self.problem else None
+
+    @property
+    def hint_key(self) -> str | None:
+        return f"mail_error.hint.{self.problem.category}" if self.problem else None
+
+
+def broken_mailboxes(session: Session, club_id: str, user_id: str) -> list[str]:
+    """``core.broken_mailboxes``: the user's own connected mailboxes that cannot connect."""
+    return list(
+        session.scalars(
+            select(Mailbox.address).where(
+                Mailbox.club_id == club_id,
+                Mailbox.owner_user_id == user_id,
+                Mailbox.deleted_at.is_(None),
+                Mailbox.status.in_(
+                    (
+                        MailboxStatus.AUTH.value,
+                        MailboxStatus.PASSWORD.value,
+                        MailboxStatus.ERROR.value,
+                    )
+                ),
+            )
+        )
+    )
+
+
+def mailbox_problem(mb: Mailbox) -> mail_errors.MailProblem | None:
+    if mb.status == MailboxStatus.PASSWORD.value:
+        return mail_errors.classify("password")
+    if mb.status == MailboxStatus.AUTH.value:
+        parts = mail_errors.parse_test(mb.test_result)
+        stage = next((s for s in ("imap", "smtp") if (parts.get(s) or "").startswith("auth")), None)
+        return mail_errors.classify(mb.last_error or "auth", stage)
+    if mb.status == MailboxStatus.ERROR.value:
+        return mail_errors.classify(mb.last_error or "network")
+    return None
+
+
+def outbox_view(o: MailOutbox, mb: Mailbox) -> OutboxView:
+    """The state of a queued letter, and the reason, in this order: a failed letter's own
+    error; a mailbox that cannot log in holds it; its own temporary error (next attempt
+    by itself); the mailbox's connection error."""
+    to = list(o.to_addrs or [])
+    if o.status == OutboxStatus.SENT.value:
+        return OutboxView("accepted", False, to, None, False, False, None, None)
+    if o.status == OutboxStatus.ERROR.value:
+        problem = mail_errors.classify(o.last_error or "server")
+        return OutboxView("error", False, to, problem, False, False, None, None)
+    sending = o.status == OutboxStatus.SENDING.value
+    if mb.status in HELD:
+        own = mail_errors.classify(o.last_error)
+        problem = own if own and own.category.startswith("auth") else mailbox_problem(mb)
+        key = "held_password" if mb.status == MailboxStatus.PASSWORD.value else "held_auth"
+        return OutboxView("queued", sending, to, problem, True, True, None, f"mail.outbox.{key}")
+    if o.last_error:
+        problem = mail_errors.classify(o.last_error)
+        return OutboxView("queued", sending, to, problem, False, True, o.next_attempt_at, None)
+    if mb.status == MailboxStatus.ERROR.value:
+        problem = mailbox_problem(mb)
+        return OutboxView(
+            "queued", sending, to, problem, False, True, None, "mail.outbox.held_network"
+        )
+    return OutboxView("queued", sending, to, None, False, True, None, None)
 
 
 def _text(raw: Any, limit: int) -> str:
@@ -307,6 +393,10 @@ class MailService:
         changed = sorted(
             k for k, v in values.items() if k != "password_blob" and v != getattr(mb, k)
         ) + (["password"] if "password_blob" in values else [])
+        smtp_changed = any(
+            k in values and values[k] != getattr(mb, k)
+            for k in ("smtp_host", "smtp_port", "smtp_security")
+        )
         for k, v in values.items():
             setattr(mb, k, v)
         if "password_blob" in values or server_changed:
@@ -316,6 +406,13 @@ class MailService:
             mb.next_sync_at = None
             mb.test_status = "requested"
             mb.test_requested_at = utcnow()
+        elif smtp_changed and mb.status in (*HELD, MailboxStatus.ERROR.value):
+            # A refused or failing sender may be fixed by another SMTP server: the check
+            # decides, and a passed one lets the held letters go.
+            mb.test_status = "requested"
+            mb.test_requested_at = utcnow()
+        if "password_blob" in values:
+            self._requeue_after_login_fix(mb)
         if server_changed:
             # Another account or server: the cached copy no longer matches.
             self._drop_cache(mb)
@@ -329,6 +426,27 @@ class MailService:
                 changes={"fields": changed},
             )
         return mb
+
+    def _requeue_after_login_fix(self, mb: Mailbox) -> None:
+        """A new password: letters stopped or held by a refused login go back to the queue
+        without the old reason (it no longer applies), sent once the new password works."""
+        rows = self.session.scalars(
+            select(MailOutbox).where(
+                MailOutbox.mailbox_id == mb.id,
+                MailOutbox.status.in_((OutboxStatus.QUEUED.value, OutboxStatus.ERROR.value)),
+                MailOutbox.last_error.is_not(None),
+            )
+        )
+        for o in rows:
+            problem = mail_errors.classify(o.last_error)
+            if problem is None or not (
+                problem.category.startswith("auth") or problem.category == "password"
+            ):
+                continue
+            o.status = OutboxStatus.QUEUED.value
+            o.attempts = 0
+            o.next_attempt_at = None
+            o.last_error = None
 
     def disconnect(self, mb: Mailbox) -> None:
         self.require_owner_write(mb.id)
@@ -680,14 +798,34 @@ class MailService:
         return out
 
     def outbox(self, mb: Mailbox, *, limit: int = 20) -> list[MailOutbox]:
+        """Letters waiting or failed, and the ones the server accepted in the last day."""
+        recent = utcnow() - SENT_SHOWN
         return list(
             self.session.scalars(
                 select(MailOutbox)
-                .where(MailOutbox.mailbox_id == mb.id, MailOutbox.status != OutboxStatus.SENT.value)
+                .where(
+                    MailOutbox.mailbox_id == mb.id,
+                    (MailOutbox.status != OutboxStatus.SENT.value) | (MailOutbox.sent_at >= recent),
+                )
                 .order_by(MailOutbox.created_at.desc())
                 .limit(limit)
             )
         )
+
+    def queued_counts(self, boxes: Sequence[Mailbox]) -> dict[str, int]:
+        """Letters still waiting to be sent, per mailbox."""
+        ids = [b.id for b in boxes]
+        if not ids:
+            return {}
+        rows = self.session.execute(
+            select(MailOutbox.mailbox_id, func.count())
+            .where(
+                MailOutbox.mailbox_id.in_(ids),
+                MailOutbox.status.in_((OutboxStatus.QUEUED.value, OutboxStatus.SENDING.value)),
+            )
+            .group_by(MailOutbox.mailbox_id)
+        )
+        return {mid: int(n) for mid, n in rows}
 
     def outbox_item(self, outbox_id: str) -> MailOutbox:
         item = self.session.get(MailOutbox, outbox_id)
@@ -695,14 +833,37 @@ class MailService:
             raise NotFound(f"MailOutbox {outbox_id}")
         return item
 
-    def retry(self, item: MailOutbox) -> None:
+    def retry(self, item: MailOutbox, *, confirm: bool = False) -> bool:
+        """Put the same row back in the queue (never a second letter). Only a failed row
+        is touched, in one guarded UPDATE, so a double click, a second tab or a worker
+        racing it cannot queue it twice. A letter the server may have taken already
+        (``unconfirmed``) needs ``confirm``. False: nothing changed."""
         self.require_write(item.mailbox_id)
-        if item.status == OutboxStatus.ERROR.value:
-            item.status = OutboxStatus.QUEUED.value
-            item.attempts = 0
-            item.next_attempt_at = None
-            item.last_error = None
-            self.session.flush()
+        unconfirmed = item.last_error == "unconfirmed"
+        q = update(MailOutbox).where(
+            MailOutbox.id == item.id, MailOutbox.status == OutboxStatus.ERROR.value
+        )
+        if not confirm:
+            q = q.where(MailOutbox.last_error.is_(None) | (MailOutbox.last_error != "unconfirmed"))
+        changed = self.session.execute(
+            q.values(
+                status=OutboxStatus.QUEUED.value,
+                attempts=0,
+                next_attempt_at=None,
+                last_error=None,
+                updated_at=utcnow(),
+            )
+        ).rowcount  # type: ignore[attr-defined]
+        self.session.refresh(item)
+        if changed:
+            record(
+                self.session,
+                "mail_retry",
+                "mailbox",
+                item.mailbox_id,
+                changes={"unconfirmed": unconfirmed},
+            )
+        return bool(changed)
 
     # ---- attachments from athlete documents -------------------------------------------------
 

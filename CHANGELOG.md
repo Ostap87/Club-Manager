@@ -10,6 +10,13 @@ All notable changes to Sport Club Manager. The format follows
 
 - One place for everyday contact: the «Зв'язок» menu opens with «Чати зі спортсменами й батьками» (cabinet messages, formerly «Чат»), «Електронна пошта» (formerly «Пошта») and Telegram; «Написати адміністратору» and the coaches' inbox moved there from «Клуб». Long menu names wrap instead of being cut. Addresses, rights and history are unchanged.
 - «Пошта клубу» in the settings is now «Автоматичні листи», with a line saying these are the letters the program sends itself (password reset, reminders). It and «Електронна пошта» link to each other for those who may open both, and say that each is set up and checked on its own.
+- What happened to a letter is visible: a mailbox shows «Налаштовано», a letter «У черзі», «Сервер прийняв лист» (with a note that this does not yet prove it reached «Вхідні») or «Помилка». A letter held by a refused login says so next to it, to whom it is addressed, that it goes out by itself once the connection works, and links «Перевірити підключення скриньки».
+- The mailbox check reports IMAP (receiving) and SMTP (sending) separately and names the one that failed. Typical refusals get a plain hint (e.g. SMTP 535 «Сервер відхилив вхід. Перевірте адресу та пароль додатка»); administrators also see a short technical code. Passwords, tokens and raw server replies are never shown or logged.
+- The test letter on «Автоматичні листи» shows the recipient, the subject to search for and the result, and warns when your own connected mailbox has a connection error.
+
+### Fixed
+
+- A refused SMTP login no longer marks a letter as failed for good: it is held and sent exactly once after the password or the server settings are fixed. A manual retry works on the same queued letter and never creates a second one; a letter that may already have gone out asks for confirmation first.
 
 ## [1.2.0] - 2026-12-21
 
