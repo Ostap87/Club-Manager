@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | owner's task «Зв'язок» and mail settings (21.12, from the GEEKOM live check): stage 1 names and menu merged (#189), stage 2 letter states and errors in PR `feat/mail-status`; copy buttons for codes, e-mails and phones in `feat/copy-buttons`; live checks of v1.2.0 on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) with a second AI, brief `LIVE-v1.2-geekom-drive-telegram.md`; stage 2 history: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
+| Task in progress | owner's task «Зв'язок» and mail settings (21.12, from the GEEKOM live check): stage 1 names and menu merged (#189), stage 2 letter states and errors merged (#190); copy buttons for codes, e-mails and phones in PR `feat/copy-buttons`; live checks of v1.2.0 on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) with a second AI, brief `LIVE-v1.2-geekom-drive-telegram.md`; stage 2 history: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.2.0` (21.12.2026); before it `v1.1.0` (17.12.2026) and `v1.0.0` (13.12.2026) |
@@ -288,6 +288,7 @@ the stage starts.
 
 ## Log
 
+- 21.12.2026, late night: #190 (mail states) merged. Copy buttons: macros `copy_btn`/`copy_value` in `_copy.html`, one `[data-copy]` handler in `static/js/app.js` with an execCommand fallback for plain HTTP, `.copy-value` select-all, `.copy-on-hover` in tables; added on ~30 pages. Not inside row links (a button cannot sit in `<a>`).
 - 21.12.2026, night: stage 1 merged (#189). Stage 2 of «Зв'язок» in PR `feat/mail-status`: letter states, held letters with the reason and the check link, separate IMAP/SMTP check with hints (`app/core/mail_errors.py`), one-row idempotent retry, test-letter result card; notifications learns about broken mailboxes through the core extension point `BROKEN_MAILBOXES_EXTENSION_POINT`, not an import. Owner's next ask: copy buttons for codes, e-mails, phones (`feat/copy-buttons`).
 
 - 21.12.2026, evening: owner's task «Зв'язок» and mail settings. Stage 1 (names and menu: chats, e-mail, Telegram in «Зв'язок»; «Автоматичні листи»; cross-links) in PR `feat/comms-nav`. Stage 2 (letter states, reasons of a held letter, separate IMAP/SMTP check, error hints, one-row retry) next, spec `S-MAIL-STATUS.md`.

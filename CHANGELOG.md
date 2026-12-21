@@ -6,6 +6,10 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A copy icon next to codes, e-mail addresses, phones, links and similar values (athlete card and documents, 2FA codes with «Копіювати все» and the key, Telegram codes and links, invite links, group, club, coach and helper contacts, insurance policy, cabinet). It shows «Скопійовано.» and works on plain HTTP in the local network too. One click on such a value selects all of it. Nothing hidden before is shown now.
+
 ### Changed
 
 - One place for everyday contact: the «Зв'язок» menu opens with «Чати зі спортсменами й батьками» (cabinet messages, formerly «Чат»), «Електронна пошта» (formerly «Пошта») and Telegram; «Написати адміністратору» and the coaches' inbox moved there from «Клуб». Long menu names wrap instead of being cut. Addresses, rights and history are unchanged.
