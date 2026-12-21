@@ -14,10 +14,10 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | release 1.2.0 (stages 1 and 2 are merged; T2.8 and S2.E with the pictures PR); stage 2 history: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
+| Task in progress | live checks of v1.2.0 on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) with a second AI, brief `LIVE-v1.2-geekom-drive-telegram.md`; stage 2 history: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
-| Last release | `v1.1.0` (17.12.2026); before it `v1.0.0` (13.12.2026) |
+| Last release | `v1.2.0` (21.12.2026); before it `v1.1.0` (17.12.2026) and `v1.0.0` (13.12.2026) |
 | Branch protection | on for `main`: the checks `check` and `e2e` must pass before a merge |
 | CI | GitHub Actions `check` + `e2e` on every push and pull request; the queue is often hours long; the suite takes 16 to 18 minutes there (limit of the job: 45) |
 
@@ -288,6 +288,7 @@ the stage starts.
 
 ## Log
 
+- 21.12.2026, afternoon: release 1.2.0. The mail pages follow the interface style and the dark theme; the raw-colour test now covers every template (no module or file pending). Version 1.2.0 in `pyproject.toml`, CHANGELOG section, state paragraph in the release checklist; tag `v1.2.0` after the merge. Next: the live checks on GEEKOM with a second AI.
 - 21.12.2026, morning: #185 and #186 (S2.SD) merged. T2.8 and S2.E together: every manual picture retaken, architecture.md describes the built shell, 45-club-options listed in settings.md. The 16.12 follow-up about a send time of 23:46–23:59 is resolved: such a time counts as come at the 23:45 scan (LAST_SCAN).
 - 21.12.2026: S2.SD «Журнал змін» finished (super-admin only, every change in words, out-of-range filter dates explained). PostgreSQL 16 check passed: all migrations, create-club, create-admin, seed-demo, 300 pages crawled with no errors. Midnight/DST test flake fixed (#185).
 - 20.12.2026, late evening: requirement table brought up to date with the merged work (3.1–3.6, 5.3, 6, 16.1, 16.2, 17.3 done; N1–N4 built); 33 merged branches and the temporary files removed. Left for the release: S2.SD (QA), T2.8 and S2.E (pictures, the shell chapters), the live checks.

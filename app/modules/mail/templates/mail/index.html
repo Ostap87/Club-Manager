@@ -35,7 +35,7 @@
       {% if current and b.id == current.id %}
       <ul class="mt-2 space-y-0.5">
         {% for f in folders %}
-        <li><a class="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-ink-100 dark:hover:bg-white/5 {% if folder and f.id == folder.id and not q %}bg-ink-100 font-medium dark:bg-white/8{% endif %}" href="/mail{{ qs(mb=b.id, folder=f.id) }}" data-folder="{{ f.role }}">
+        <li><a class="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm {% if folder and f.id == folder.id and not q %}bg-tint font-medium{% else %}hover:bg-tint/70{% endif %}" href="/mail{{ qs(mb=b.id, folder=f.id) }}" data-folder="{{ f.role }}">
           <span class="truncate">{{ _("mail.folder." ~ f.role) if f.role != "other" else f.name }}</span>
           {% if f.unread %}<span class="badge badge-accent" data-unread>{{ f.unread }}</span>{% endif %}
         </a></li>
@@ -51,7 +51,7 @@
   {# ---- message list ---- #}
   <section class="card min-w-0 p-0 {% if message %}hidden lg:block{% endif %}" aria-labelledby="list-h">
     <h2 id="list-h" class="sr-only">{{ _("mail.list") }}</h2>
-    <form method="get" action="/mail" class="flex flex-wrap items-center gap-2 border-b border-ink-200 p-3 dark:border-white/8" role="search">
+    <form method="get" action="/mail" class="flex flex-wrap items-center gap-2 border-b border-line p-3" role="search">
       <input type="hidden" name="mb" value="{{ current.id if current else '' }}">
       {% if folder %}<input type="hidden" name="folder" value="{{ folder.id }}">{% endif %}
       <div class="flex w-full gap-2">
@@ -63,7 +63,7 @@
       <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="flagged" value="1"{% if flagged %} checked{% endif %}>{{ _("mail.filter.flagged") }}</label>
     </form>
     {% if outbox %}
-    <ul class="border-b border-ink-200 p-3 text-sm dark:border-white/8" data-outbox>
+    <ul class="border-b border-line p-3 text-sm" data-outbox>
       {% for o in outbox %}
       <li class="flex items-center justify-between gap-2 py-0.5">
         <span class="min-w-0 truncate">{{ icon("send", "size-4 inline") }} {{ o.subject or _("mail.no_subject") }}</span>
@@ -78,10 +78,10 @@
     </ul>
     {% endif %}
     {% if q %}<p class="px-3 pt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("mail.search_all") }}</p>{% endif %}
-    <ul class="divide-y divide-ink-100 dark:divide-white/8" data-messages>
+    <ul class="divide-y divide-tint" data-messages>
       {% for r in rows %}
       <li>
-        <a class="block px-3 py-2.5 hover:bg-black/4 dark:hover:bg-white/5 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, m=r.id) }}" data-message="{{ r.id }}">
+        <a class="block px-3 py-2.5 hover:bg-tint/70 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, m=r.id) }}" data-message="{{ r.id }}">
           <div class="flex items-baseline justify-between gap-2">
             <span class="min-w-0 truncate text-sm {% if not r.seen %}font-semibold{% endif %}">
               {% if folder and folder.role in ("sent", "drafts") %}{{ addresses_label(r.to_addrs) or "—" }}{% else %}{{ r.from_name or r.from_addr or "—" }}{% endif %}
@@ -104,7 +104,7 @@
       {% endfor %}
     </ul>
     {% if offset or more %}
-    <div class="flex justify-between border-t border-ink-200 p-3 dark:border-white/8">
+    <div class="flex justify-between border-t border-line p-3">
       {% if offset %}<a class="btn btn-ghost btn-sm" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, offset=[offset - 50, 0]|max) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.newer") }}</a>{% else %}<span></span>{% endif %}
       {% if more %}<a class="btn btn-ghost btn-sm" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, offset=offset + 50) }}">{{ _("mail.older") }}{{ icon("chevron-right", "size-4") }}</a>{% endif %}
     </div>

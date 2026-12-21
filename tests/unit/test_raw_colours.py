@@ -13,7 +13,10 @@ Module templates are converted in their own pull requests: a module listed in
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,13 +37,9 @@ JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 
 # Module directories (``app/modules/<name>``) whose templates are not on the tokens yet
 # (S2.STY0b). Remove a name when its conversion is merged; the check is then strict for it.
-PENDING_MODULES = frozenset(
-    {
-        "mail",
-    }
-)
+PENDING_MODULES: frozenset[str] = frozenset()
 # Single files not converted yet (another change owns them right now).
-PENDING_FILES = frozenset({"app/core/templates/core/admin/trash.html"})
+PENDING_FILES: frozenset[str] = frozenset()
 
 _QR = "the QR code stays black on white in every style and mode, or scanners fail to read it"
 _OFFLINE = (
@@ -68,6 +67,7 @@ _KNOCKOUT = "opaque knockout against the page (white / surface-900), no opaque s
 _ON_PHOTO = "white over a photo or a fixed gradient; --color-on-accent is only for the accent fill"
 
 _ATHLETES = "app/modules/athletes/templates/athletes"
+_MAIL = "app/modules/mail/templates/mail"
 
 # (file, raw class without its variant prefix) -> why it stays.
 CLASS_ALLOW: dict[tuple[str, str], str] = {
@@ -145,6 +145,10 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ),
     ("app/modules/dashboard/templates/dashboard/_first_steps.html", "text-white"): (
         "check mark on the fixed emerald 'done' circle"
+    ),
+    (f"{_MAIL}/_message.html", "bg-white"): (
+        "behind the e-mail body frame: the sender's HTML is written for a white page and "
+        "keeps its own colours, so it stays white in every style and mode"
     ),
 }
 
@@ -238,7 +242,11 @@ def test_templates_take_neutral_colours_from_tokens() -> None:
     )
 
 
-def test_the_check_catches_a_planted_raw_colour(tmp_path: Path) -> None:
+def test_the_check_catches_a_planted_raw_colour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every module is converted now; a stand-in keeps the skip of a pending module tested.
+    monkeypatch.setattr(sys.modules[__name__], "PENDING_MODULES", frozenset({"later"}))
     core = tmp_path / "app" / "core" / "templates" / "core"
     core.mkdir(parents=True)
     (core / "planted.html").write_text(

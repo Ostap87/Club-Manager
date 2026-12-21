@@ -6,7 +6,7 @@
 {% if ctx.mail_boxes %}
 <ul class="space-y-1" data-mail-widget>
   {% for b, unread in ctx.mail_boxes %}
-  <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-black/4 dark:hover:bg-white/5" href="/mail?mb={{ b.id }}">
+  <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-tint/70" href="/mail?mb={{ b.id }}">
     <span class="dot {{ 'dot-amber' if unread else 'dot-emerald' }}"></span>
     <span class="min-w-0 flex-1 truncate">{{ b.display_name }}</span>
     {% if b.status not in ("ok", "new") %}<span class="badge badge-danger">{{ _("mail.status." ~ b.status) }}</span>{% endif %}

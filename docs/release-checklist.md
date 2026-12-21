@@ -34,6 +34,12 @@ release. Before tagging, an upgrade without Docker was checked on a copy: data m
 `v1.0.0` (`db upgrade`, `create-admin`, `seed-demo`) was upgraded by `db upgrade` of the
 release tree, and sign-in and the athletes were intact.
 
+**State at v1.2.0 (2026-12-21):** the hardware checks 1–5 were not re-run for this
+release; the live checks on the owner's GEEKOM (club mail, Telegram, Google Drive, QR
+attendance on a real phone) follow the release. Before tagging, all migrations,
+`create-club`, `create-admin` and `seed-demo` were run against PostgreSQL 16 and 300 pages
+were crawled with no errors.
+
 The compose file defaults to `:latest`, which the image workflow publishes for version
 tags (`v*`). To test `main` between releases set
 `SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`.

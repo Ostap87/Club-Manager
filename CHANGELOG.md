@@ -6,6 +6,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
 ### Added
 
 - Separate roles (owner's decision Q2): head coach, coach, assistant, parent and athlete next to the administrator. Each staff role has default rights the administrator changes for the whole club in the permission matrix, and a person's own levels still override them. Existing coaches get the role of their last preset with the same rights; cabinet accounts linked only as a parent become «Батьки». New API: `GET /api/v1/admin/roles`, `PUT`/`DELETE /api/v1/admin/roles/{role}/permissions`, `DELETE /api/v1/admin/permissions/{user_id}/{resource}`, `POST /api/v1/admin/permissions/{user_id}/reset`; users and invitations return the role and its `tier`, and `/api/v1/auth/me` adds `club_role`. The presets API is deprecated.
@@ -59,10 +61,12 @@ All notable changes to Sport Club Manager. The format follows
 - Secondary text, the search box and its dialog follow the colours of the chosen style and theme (`.text-muted` and the colour tokens), and the shop's filter button without JavaScript has the normal size, next to its checkbox.
 - The manual's pictures are taken again from the current pages (settings sections, «Журнал змін», the top bar and the user menu), with dates in the Ukrainian format.
 
+- The mail pages follow the chosen interface style and the dark theme like the rest of the program; only the frame of a received letter stays white, because the sender wrote it for a white page.
+
 ### Developers
 
 - `scripts/manual_shots.py` starts Chromium with `--lang=uk-UA`, so date fields in the pictures read «дд.мм.рррр»; `docs/architecture.md` describes the built shell (user menu, search, personal settings, interface styles, menu pins).
-- `tests/unit/test_raw_colours.py` rejects raw white / black / grey colour classes and hex colours in templates outside a short allow-list with reasons; modules still being converted are listed in `PENDING_MODULES`.
+- `tests/unit/test_raw_colours.py` rejects raw white / black / grey colour classes and hex colours in templates outside a short allow-list with reasons; every template is checked, the mail pages and «Видалені записи» included.
 - Every route of the admin area must name the administrator's right that opens it (`app/core/rbac/admin_rights.py::route_right`); an unnamed one is the super-administrator's alone, and `tests/api/test_admin_rights.py` lists any it finds. Module resource keys must not start with `admin.`.
 - The trash-retention tests count days back and forward on the club's calendar, as the retention job does, so a run held in the last hour of a winter day in Kyiv no longer lands a day off and fails.
 
