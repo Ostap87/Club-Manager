@@ -1,0 +1,11 @@
+{# Under the heading of the mail pages: what the section is for (``mail_intro = false``
+   leaves it out) and, for an administrator who may open it, the way to the letters the
+   program sends by itself. #}
+{% if mail_intro is not defined or mail_intro %}<p class="mt-1 max-w-3xl text-sm text-fg-faint" data-mail-intro>{{ _("mail.intro") }}</p>{% endif %}
+{% set auto_href = settings_href("club_mail") %}
+{% if auto_href %}
+<p class="mt-1 max-w-3xl text-sm text-fg-faint" data-auto-letters-link>
+  <a class="font-medium text-link underline-offset-4 hover:underline" href="{{ auto_href }}">{{ _("mail.auto_letters_link") }}</a>
+  {{ _("mail.auto_letters_note") }}
+</p>
+{% endif %}

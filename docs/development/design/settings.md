@@ -82,7 +82,7 @@ Order is final. `order` is the value of `AdminTab.order`.
 | | 10 | «Пояси та розряди» | `/admin/ranks` | `sport` | 56 |
 | | 11 | «Вагові категорії» | `/admin/weight-categories` | `sport` | 57 |
 | **«Зв'язок»** (`comms`) | 12 | «Сповіщення» | `/admin/notifications` | `notifications` | 65 |
-| | 13 | «Пошта клубу» | `/admin/club-mail` | `notifications` | 66 |
+| | 13 | «Автоматичні листи» | `/admin/club-mail` | `notifications` | 66 |
 | | 14 | «Telegram» | `/admin/telegram` | `telegram_hub` | 67 |
 | **«Система»** (`system`) | 15 | «Загальні налаштування» | `/admin/options` | core | 70 |
 | | 16 | «Функції програми» | `/admin/modules` | core | 72 |
@@ -281,7 +281,7 @@ The 403 page for a head-only address shows, instead of the general hint: «Ця 
 | Пояси та розряди | `all` | «Спортсмени й батьки бачать свої пояси та розряди в кабінеті.» (V) |
 | Вагові категорії | `admins`, `coaches` | — (V) |
 | Сповіщення | `all` | «Сповіщення отримують ті, кого вони стосуються.» (V) |
-| Пошта клубу | `all` | «З цієї адреси програма надсилає листи кожному користувачеві.» |
+| Автоматичні листи | `all` | «З цієї адреси програма надсилає листи кожному користувачеві.» |
 | Telegram | `all` | — (V) |
 | Загальні налаштування | `all` | «Точніше написано під кожним налаштуванням.» |
 | Функції програми | `all` | «Для кожної функції видно, кому її ввімкнено.» |

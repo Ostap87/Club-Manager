@@ -6,7 +6,7 @@ Where the settings come from, in this order:
 1. ``SCM_NOTIFY_SMTP_*`` in the server's environment (``.env``), when
    ``SCM_NOTIFY_SMTP_HOST`` and ``SCM_NOTIFY_SMTP_FROM`` are set: the page is read-only.
 2. The club's row in ``club_mail``, entered by an administrator on
-   Settings -> "Пошта клубу". The password is sealed (Fernet, key derived by HKDF from
+   Settings -> "Автоматичні листи". The password is sealed (Fernet, key derived by HKDF from
    the application secret, like 2FA secrets and mailbox passwords) and never shown.
 
 Dry run (``SCM_NOTIFY_DRY_RUN``, on by default in ``dev`` / ``test``) writes one line to

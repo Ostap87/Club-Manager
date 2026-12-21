@@ -80,7 +80,7 @@ what of it exists already, what is missing and in which order it is being built.
   everywhere else; an administrator can sign another user out on every device.
 - **Password reset by e-mail:** "Забули пароль?" on the sign-in page sends a one-time
   link (30 minutes) to the account's address; the club's outgoing mail is entered once
-  in Settings -> Зв'язок -> "Пошта клубу".
+  in Settings -> Зв'язок -> "Автоматичні листи".
 - **Athletes:** profile with tabs and a large photo (drag-and-drop upload, square
   crop, EXIF stripped, thumbnails), disciplines including BJJ Gi / No-Gi, member clubs,
   identity documents, weight history with a chart, emergency contact required for
@@ -272,7 +272,7 @@ touched:
 | `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | administrators must set up two-factor authentication after signing in |
 | `SCM_MODULES` | every shipped module | the installed modules; one left out has no routes, menu or API at all |
 | `SCM_NOTIFY_TELEGRAM_BOT_TOKEN`, `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` | unset | the Telegram bot of the reminders and of the "Telegram" section |
-| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> Зв'язок -> "Пошта клубу" instead |
+| `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> Зв'язок -> "Автоматичні листи" instead |
 | `SCM_CLOUD_GOOGLE_CLIENT_ID`, `SCM_CLOUD_GOOGLE_CLIENT_SECRET` | unset | the OAuth client for the copies in Google Drive |
 
 What a club changes in everyday work (modules per club and role, permissions, the
@@ -730,7 +730,7 @@ tells a person without an address that the password cannot be recovered.
 
 The feature is on only while both are true: `SCM_PUBLIC_URL` is set (links are never
 built from the request's `Host` header) and the club's mail is set up. The mail is
-entered once by an administrator in Settings -> "Зв'язок" -> "Пошта клубу"
+entered once by an administrator in Settings -> "Зв'язок" -> "Автоматичні листи"
 (`/admin/club-mail`): a provider preset (Gmail fills `smtp.gmail.com:587`, STARTTLS),
 the club's address, the app password and a sender name, plus "Надіслати пробний лист"
 to the administrator's own address. The password is write-only and stored encrypted
@@ -793,7 +793,7 @@ Settings -> Notifications say which rules and destinations are silent
 Deliveries are queued and sent by background jobs (`notifications.daily_scan`,
 `notifications.dispatch`, `notifications.telegram_poll`) with de-duplication and retries.
 The bot token is an environment variable (`SCM_NOTIFY_*`, see `.env.example`); the
-club's mail is entered on Settings -> Зв'язок -> "Пошта клубу" or given as `SCM_NOTIFY_SMTP_*`
+club's mail is entered on Settings -> Зв'язок -> "Автоматичні листи" or given as `SCM_NOTIFY_SMTP_*`
 (the environment wins); in dev/test the module runs in dry run and writes to the log instead of
 sending. Setup guide: [docs/notifications.md](docs/notifications.md). Jobs can be listed
 and run by hand: `python -m app.cli jobs list`, `python -m app.cli jobs run
@@ -1155,7 +1155,7 @@ application, and there are no attachments.
 
 **Threads.** Every athlete has one thread with the club. From the cabinet
 ("Повідомлення", `/my/messages`) the athlete or a parent writes; in the staff's
-"Зв'язок" → "Чат" (`/messages`) the administrators and the coaches who work with that
+"Зв'язок" → "Чати зі спортсменами й батьками" (`/messages`) the administrators and the coaches who work with that
 athlete (member clubs) read it and answer. The thread is shared by the staff: whoever is
 there answers, and everybody sees what was said. A thread is started from either side:
 the staff finds the athlete on the page or presses "Написати в кабінет" on the profile
@@ -1185,7 +1185,7 @@ down before the notice went out is not announced.
 Permission resource `message`: read shows the threads of the coach's athletes and the
 announcements, write lets the coach answer and announce. Switching the module off for
 the role "Спортсмен або батьки" hides it from the cabinets, and so does switching the
-personal cabinets off. Hiding "Чат" from a coach in "Що бачать тренери" closes the messages to
+personal cabinets off. Hiding "Чати зі спортсменами й батьками" from a coach in "Що бачать тренери" closes the messages to
 that coach: the pages, the block on the athlete's profile and the notices. The
 "Що бачать тренери" settings arrange the staff's menu only; they do not change the cabinets. Module `messages` (needs
 `portal`); API: `/api/v1/messages/threads`, `/api/v1/messages/threads/{athlete_id}`,
@@ -1347,7 +1347,7 @@ home screen (an octagon with a check on the brand gradient, `scripts/make_icons.
 
 ## Writing to the administrator
 
-"Написати адміністратору" (`/contact-admin`, menu "Клуб") lets a coach write to the
+"Написати адміністратору" (`/contact-admin`, menu "Зв'язок") lets a coach write to the
 administrator of the installation without knowing the address: an optional subject (up
 to 150 characters) and a required text (up to 4000). Only coach-tier people of the club
 write (head coach, coach, assistant, also one with the administrator's powers); an
@@ -1366,14 +1366,14 @@ still kept. The page never shows the super-administrator's address, his name or 
 only "the administrator". Five messages an hour per person (429 above that). The messages
 are not in the club's change log (a coach may write about the club's administrators). The
 super-administrator reads every club's messages (author, club, time, subject, text) at
-`/contact-admin/inbox`, menu "Клуб → Повідомлення від тренерів" shown to nobody else (404 for
+`/contact-admin/inbox`, menu "Зв'язок → Повідомлення від тренерів" shown to nobody else (404 for
 anybody else). The module is always on and its menu entries cannot be hidden. Module
 `admin_contact`; API: `POST /api/v1/contact-admin` (`{"subject", "text"}` →
 `{"status": "sent"}`).
 
 ## Mail
 
-`/mail` ("Пошта") connects a work mailbox (Gmail with an app password, Outlook /
+`/mail` ("Електронна пошта") connects a work mailbox (Gmail with an app password, Outlook /
 Microsoft 365 where password login is allowed, ukr.net, i.ua or any IMAP/SMTP server).
 Messages are synced in the background and read in a three-pane page; HTML is sanitized
 and shown in a sandboxed frame with remote images blocked until asked. Reply, forward

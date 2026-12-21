@@ -124,6 +124,8 @@ class NavEntry:
     pinned: bool = False
     # The label outside a group, when the one inside is shorter ("List" of athletes).
     full: str = ""
+    # The label in the phone's bottom bar, when the menu's one is too long for it.
+    short: str = ""
 
 
 # Menu groups: key -> (label key, icon). Modules put their entries into a group with
@@ -286,7 +288,10 @@ def build_nav(
             len(o.href) > len(i.href) and nav_active(path, o.href) for o in items
         )
         full = t.gettext(i.label_key) if label_key != i.label_key else ""
-        return NavEntry(t.gettext(label_key), i.href, i.icon, active, count(i), full=full)
+        short = t.gettext(i.bar_label_key) if i.bar_label_key else ""
+        return NavEntry(
+            t.gettext(label_key), i.href, i.icon, active, count(i), full=full, short=short
+        )
 
     top, grouped = _grouped(items)
     entries = [entry(i) for i in top]
@@ -417,6 +422,26 @@ class Page:
             return True
         return self.admin_can("admin.trash", "write")
 
+    def settings_href(self, key: str) -> str:
+        """The address of the settings page ``key`` (``AdminTab.key``) when this user may
+        open it, by the same check as the settings' own menu; "" otherwise. Templates
+        link to a settings page with it: ``settings_href("club_mail")``."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        if self.auth is None or actor is None or not actor.is_admin or actor.club_id is None:
+            return ""
+        tab = settings_nav.find(settings_nav.build(self.db, actor), key)
+        return tab.href if tab is not None else ""
+
+    def in_menu(self, href: str) -> bool:
+        """Whether the user's menu holds the entry ``href`` (its module is on, the entry
+        is not hidden and the user has its permission): a page links to another section
+        only then, e.g. ``in_menu("/mail")``."""
+        actor: Actor | None = getattr(self.request.state, "actor", None)
+        if self.auth is None or actor is None or actor.club_id is None:
+            return False
+        perms = PermissionService(self.db, actor)
+        return any(i.href == href for i in visible_nav_items(self.db, actor, perms))
+
     @property
     def is_htmx(self) -> bool:
         return self.request.headers.get("HX-Request") == "true"
@@ -531,6 +556,9 @@ class Page:
             # Whether the change log opens for this user (the super-administrator alone).
             "can_open_audit": self.can_open_audit,
             "may_restore": self.may_restore,
+            # Links to other places only for whoever may open them.
+            "settings_href": self.settings_href,
+            "in_menu": self.in_menu,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
             "ui_hidden": frozenset(),

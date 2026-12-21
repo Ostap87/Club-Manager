@@ -67,7 +67,7 @@ from app.modules.notifications.widgets import upcoming
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/notifications", tags=["notifications"])
-# Settings -> "Пошта клубу" (first: its fixed paths come before "/{notification_id}/...").
+# Settings -> "Автоматичні листи" (first: its fixed paths come before "/{notification_id}/...").
 web.include_router(club_mail_web)
 api.include_router(club_mail_api)
 

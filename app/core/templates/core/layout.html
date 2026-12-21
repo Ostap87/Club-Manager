@@ -17,7 +17,7 @@
 {% if item.pinnable %}
 <div class="nav-row">
   <a href="{{ item.href }}" class="nav-link{% if child %} nav-link-child{% endif %}{% if item.active %} nav-link-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
-    {{ icon(item.icon) }}<span class="min-w-0 truncate">{{ item.label }}</span>{% if item.count %}<span class="nav-count">{{ item.count }}</span>{% endif %}
+    {{ icon(item.icon) }}<span class="min-w-0 break-words">{{ item.label }}</span>{% if item.count %}<span class="nav-count">{{ item.count }}</span>{% endif %}
   </a>
   <form method="post" action="/nav/pin">
     {{ csrf() }}
@@ -119,9 +119,9 @@
   {% if bottom_nav %}
   <nav class="bottom-nav" aria-label="{{ _('nav.bottom') }}" data-bottom-nav data-no-print :inert="navOpen">
     {% for item in bottom_nav %}
-    <a href="{{ item.href }}" class="bottom-nav-item{% if item.active %} bottom-nav-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>
+    <a href="{{ item.href }}" class="bottom-nav-item{% if item.active %} bottom-nav-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}{% if item.short %} title="{{ item.full or item.label }}"{% endif %}>
       <span class="relative">{{ icon(item.icon) }}{% if item.count %}<span class="bottom-nav-count" aria-hidden="true">{{ item.count if item.count < 100 else "99+" }}</span>{% endif %}</span>
-      <span class="bottom-nav-label">{{ item.full or item.label }}</span>{% if item.count %}<span class="sr-only">({{ item.count }})</span>{% endif %}
+      <span class="bottom-nav-label">{{ item.short or item.full or item.label }}</span>{% if item.count %}<span class="sr-only">({{ item.count }})</span>{% endif %}
     </a>
     {% endfor %}
     <button class="bottom-nav-item" @click="openNav($event)" aria-controls="sidebar" aria-haspopup="dialog" :aria-expanded="navOpen.toString()" data-bottom-menu data-guide="menu">

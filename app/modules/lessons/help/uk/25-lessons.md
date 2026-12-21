@@ -72,4 +72,4 @@ paths: /lessons
 - [Відеоуроки від тренера](/help/my-lessons)
 - [Кабінети спортсменів і батьків](/help/cabinet-accounts)
 - [Групи й розклад](/help/schedule)
-- [Чат і оголошення](/help/messages)
+- [Чати зі спортсменами й батьками](/help/messages)

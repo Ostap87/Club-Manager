@@ -1,4 +1,5 @@
-"""Settings -> "Пошта клубу": the club's outgoing mail, entered once by an administrator.
+"""Settings -> "Автоматичні листи" (`/admin/club-mail`): the club's outgoing mail,
+entered once by an administrator.
 
 The password is write-only: the page and the API say only whether one is saved and how
 long it is. With ``SCM_NOTIFY_SMTP_*`` set on the server the page is read-only.

@@ -9,6 +9,12 @@
   <section class="card p-6" aria-labelledby="club-mail-h" data-club-mail>
     <h2 id="club-mail-h" class="card-title">{{ icon("mail", "size-5") }}{{ _("notifications.mail.title") }}</h2>
     <p class="mt-1 text-sm text-muted">{{ _("notifications.mail.intro") }}</p>
+    {% if in_menu("/mail") %}
+    <p class="mt-2 text-sm text-muted" data-mailbox-link>
+      <a class="font-medium text-link underline-offset-4 hover:underline" href="/mail">{{ _("notifications.mail.mailbox_link") }}</a>
+      {{ _("notifications.mail.mailbox_note") }}
+    </p>
+    {% endif %}
     {% if errors.get("_") %}<div class="alert alert-error mt-4" role="alert">{{ _(errors["_"]) }}</div>{% endif %}
 
     {% if state.from_env %}
