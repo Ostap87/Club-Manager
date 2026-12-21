@@ -57,9 +57,11 @@ All notable changes to Sport Club Manager. The format follows
 - The forms for teams, contacts, lessons (one by one and in bulk), shop items, notification rules, Telegram posts and broadcasts, and data sharing list every mistake at the top with a link to its field, mark the field itself, mark required fields for screen readers, share one field size, and keep the save button in reach on a phone.
 - On a phone or tablet the closed side menu is out of the way of the keyboard and screen readers: Tab no longer walks through its hidden links. The open menu takes the focus to its close button, keeps the page behind it out of reach and gives the focus back to the menu button when it closes (the button, a tap beside it or Escape).
 - Secondary text, the search box and its dialog follow the colours of the chosen style and theme (`.text-muted` and the colour tokens), and the shop's filter button without JavaScript has the normal size, next to its checkbox.
+- The manual's pictures are taken again from the current pages (settings sections, «Журнал змін», the top bar and the user menu), with dates in the Ukrainian format.
 
 ### Developers
 
+- `scripts/manual_shots.py` starts Chromium with `--lang=uk-UA`, so date fields in the pictures read «дд.мм.рррр»; `docs/architecture.md` describes the built shell (user menu, search, personal settings, interface styles, menu pins).
 - `tests/unit/test_raw_colours.py` rejects raw white / black / grey colour classes and hex colours in templates outside a short allow-list with reasons; modules still being converted are listed in `PENDING_MODULES`.
 - Every route of the admin area must name the administrator's right that opens it (`app/core/rbac/admin_rights.py::route_right`); an unnamed one is the super-administrator's alone, and `tests/api/test_admin_rights.py` lists any it finds. Module resource keys must not start with `admin.`.
 - The trash-retention tests count days back and forward on the club's calendar, as the retention job does, so a run held in the last hour of a winter day in Kyiv no longer lands a day off and fails.

@@ -1214,7 +1214,7 @@ One preparatory task, then five tasks that share no file, then documentation.
 - Criteria: 21, 22, 24–28, 72–76.
 
 **F. Documentation and sweep** (last)
-- Manual chapters `10-users`, `20-permissions`, `40-modules-interface` (renamed in text to the new page names), `50-audit`, `55-trash`, `60-backups`, `90-faq`; pictures of the home page, the function list, the one-coach list, the log.
+- Manual chapters `10-users`, `20-permissions`, `40-modules-interface` (renamed in text to the new page names), `45-club-options`, `50-audit`, `55-trash`, `60-backups`, `90-faq`; pictures of the home page, the function list, the one-coach list, the log.
 - `docs/architecture.md` (settings registry, `requires` and `audiences`, `audit.entity`, `__audit_private__`), `docs/adding-a-module.md` (the `AdminTab` fields, the five groups, the audience of an option, the description of a function), `docs/interface.md`.
 - `CHANGELOG.md`, `README.md`, `STATE.md` (16.1–16.3, the open questions).
 - The e2e suite at 1280, 820 and 390 px in both themes; criteria 77–82.
