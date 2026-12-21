@@ -53,7 +53,7 @@ from tests.api.conftest_b import athlete
 from tests.api.test_athlete_purge_documents import _rows, _with_documents
 from tests.api.test_competitions import _tournament
 from tests.api.test_member_clubs import _club
-from tests.conftest import SESSION_MOMENT, Seed, club_day
+from tests.conftest import SESSION_MOMENT, Seed, club_day, club_now
 
 TRASH = "/api/v1/admin/trash"
 OPTIONS = "/api/v1/admin/options"
@@ -160,8 +160,10 @@ def settled(request: pytest.FixtureRequest, db: Session, seed: Seed) -> None:
 
 
 def _on_day(monkeypatch: pytest.MonkeyPatch, days: int) -> None:
-    """It is ``days`` days later than the tests' moment."""
-    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=days))
+    """It is ``days`` days later than the tests' moment, by the club's calendar (the same
+    hour of the club's day, also across a change of daylight saving time)."""
+    later = (club_now() + timedelta(days=days)).astimezone(UTC)
+    monkeypatch.setattr(clock, "_utcnow", lambda: later)
 
 
 def _auto_name(settings: Settings) -> str:
@@ -169,7 +171,11 @@ def _auto_name(settings: Settings) -> str:
 
 
 def _ago(days: int) -> datetime:
-    return SESSION_MOMENT - timedelta(days=days)
+    """The tests' moment ``days`` days earlier by the club's calendar, as it is stored
+    (UTC). Counted on the club's wall clock, not in UTC: across a change of daylight
+    saving time the same UTC hour may be another club day (23:43 in December is 00:43
+    of the next day in September)."""
+    return (club_now() - timedelta(days=days)).astimezone(UTC)
 
 
 def _deleted_athlete(client: TestClient, db: Session, last: str, days_ago: int) -> str:
@@ -778,10 +784,10 @@ def test_the_notice_of_the_next_day_is_about_the_next_records_only(
     assert _exists(db, first)
 
     # Seven days after its notice the first record goes, and not a day earlier.
-    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=6))
+    _on_day(monkeypatch, 6)
     _job(db, settings)
     assert _exists(db, first)
-    monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT + timedelta(days=7))
+    _on_day(monkeypatch, 7)
     assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
     assert not _exists(db, first)
 
