@@ -61,6 +61,7 @@ All notable changes to Sport Club Manager. The format follows
 
 - `tests/unit/test_raw_colours.py` rejects raw white / black / grey colour classes and hex colours in templates outside a short allow-list with reasons; modules still being converted are listed in `PENDING_MODULES`.
 - Every route of the admin area must name the administrator's right that opens it (`app/core/rbac/admin_rights.py::route_right`); an unnamed one is the super-administrator's alone, and `tests/api/test_admin_rights.py` lists any it finds. Module resource keys must not start with `admin.`.
+- The trash-retention tests count days back and forward on the club's calendar, as the retention job does, so a run held in the last hour of a winter day in Kyiv no longer lands a day off and fails.
 
 ## [1.1.0] - 2026-12-17
 
