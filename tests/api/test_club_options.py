@@ -435,7 +435,7 @@ def test_options_of_a_switched_off_module(
         "Абонементи",
         "Підсумок місяця",
         "Видалені записи",
-        "Пошта",
+        "Електронна пошта",
     ]
     _put(admin_client, "sample.limit", 3, expect=404)
     assert admin_client.delete(f"{API}/sample.limit").status_code == 404
@@ -644,7 +644,7 @@ def test_the_page_lists_and_saves_through_the_form(
         "Абонементи",
         "Підсумок місяця",
         "Видалені записи",
-        "Пошта",
+        "Електронна пошта",
     ]
     zone = _row(html, ZONE)
     assert "Часовий пояс клубу" in zone and "усіх користувачів клубу" in zone

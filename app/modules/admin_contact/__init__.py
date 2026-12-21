@@ -25,7 +25,8 @@ module = ModuleSpec(
             "mail",
             order=96,
             hideable=False,
-            group="club",
+            group="comms",
+            bar_label_key="nav.admin_contact.short",
             club_roles=COACH_ROLES,
         ),
         NavItem(
@@ -34,7 +35,7 @@ module = ModuleSpec(
             "inbox",
             order=97,
             hideable=False,
-            group="club",
+            group="comms",
             superadmin_only=True,
         ),
     ],

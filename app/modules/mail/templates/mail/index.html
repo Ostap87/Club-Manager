@@ -3,6 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("mail.title") }}{% endblock %}
 {% block heading %}{{ _("mail.title") }}{% endblock %}
+{% block subheading %}{% include "mail/_intro.html" %}{% endblock %}
 {% block actions %}
 {% if current and can_write %}<a class="btn btn-primary" href="/mail/compose{{ qs(mb=current.id) }}" data-mail-compose>{{ icon("pencil", "size-4") }}{{ _("mail.compose") }}</a>{% endif %}
 {% if can_connect %}<a class="btn btn-secondary" href="/mail/mailboxes/new">{{ icon("plus", "size-4") }}{{ _("mail.connect") }}</a>{% endif %}

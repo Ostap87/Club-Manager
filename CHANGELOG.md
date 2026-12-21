@@ -6,6 +6,11 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- One place for everyday contact: the «Зв'язок» menu opens with «Чати зі спортсменами й батьками» (cabinet messages, formerly «Чат»), «Електронна пошта» (formerly «Пошта») and Telegram; «Написати адміністратору» and the coaches' inbox moved there from «Клуб». Long menu names wrap instead of being cut. Addresses, rights and history are unchanged.
+- «Пошта клубу» in the settings is now «Автоматичні листи», with a line saying these are the letters the program sends itself (password reset, reminders). It and «Електронна пошта» link to each other for those who may open both, and say that each is set up and checked on its own.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

@@ -1,6 +1,6 @@
 # Mail (`app.modules.mail`)
 
-The mail module ("Пошта") connects a work mailbox — Gmail, Outlook / Microsoft 365,
+The mail module ("Електронна пошта") connects a work mailbox — Gmail, Outlook / Microsoft 365,
 ukr.net, i.ua or any IMAP/SMTP server — to the application. Messages are synced in the
 background and shown in a three-pane page (mailboxes and folders, message list, reading
 pane). Users reply, forward and write new messages with attachments, including documents
@@ -12,7 +12,7 @@ The module talks to the mail server with the Python standard library (`imaplib`,
 
 ## Connecting a mailbox
 
-"Пошта" → "Підключити скриньку" (`/mail/mailboxes/new`). Choose the provider; the server
+"Електронна пошта" → "Підключити скриньку" (`/mail/mailboxes/new`). Choose the provider; the server
 names, ports and security are filled in from the preset. Enter the address and the
 password, save. The application checks the connection in the background and starts the
 first sync at once.

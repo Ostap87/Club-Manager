@@ -47,6 +47,9 @@ class NavItem:
     group: str = ""
     # Shorter label used inside the group, where the group's name gives the context.
     child_label_key: str | None = None
+    # Shorter label for the phone's bottom bar only, where a long name does not fit in
+    # two lines; the menu always shows the whole name.
+    bar_label_key: str | None = None
     # Position for one role when it differs from ``order``: (("coach", 5),).
     role_order: tuple[tuple[str, int], ...] = ()
     # False: an extra page of a module that mostly lives on other pages (regalia on the

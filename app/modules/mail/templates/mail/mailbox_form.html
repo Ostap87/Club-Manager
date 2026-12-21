@@ -6,6 +6,7 @@
 {% block title %}{{ title }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/mail{{ qs(mb=mb.id) if mb else '' }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.title") }}</a>{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
+{% block subheading %}{% with mail_intro = false %}{% include "mail/_intro.html" %}{% endwith %}{% endblock %}
 {% block actions %}
 {% if mb %}<a class="btn btn-secondary" href="/mail/mailboxes/{{ mb.id }}/access">{{ icon("share", "size-4") }}{{ _("mail.access.button") }}</a>{% endif %}
 {% endblock %}

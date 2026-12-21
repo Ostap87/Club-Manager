@@ -195,7 +195,7 @@ class NotificationState(Base):
 
 
 class ClubMail(BusinessModel, Base):
-    """The club's outgoing mail, entered once on Settings -> "Пошта клубу" (one row per
+    """The club's outgoing mail, entered once on Settings -> "Автоматичні листи" (one row per
     club). The password (usually an app password) is stored sealed with a key derived
     from the application secret (:mod:`.crypto`) and never shown, returned or audited.
     ``SCM_NOTIFY_SMTP_*`` in the environment, when set, wins over this row."""

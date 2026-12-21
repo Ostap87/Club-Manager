@@ -62,5 +62,5 @@ audience: staff
 
 - [Запити на зміни](/help/change-requests)
 - [Мій кабінет](/help/my-cabinet)
-- [Чат і оголошення](/help/messages)
+- [Чати зі спортсменами й батьками](/help/messages)
 - [Профіль спортсмена](/help/athlete-profile)

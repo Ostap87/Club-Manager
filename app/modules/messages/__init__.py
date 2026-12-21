@@ -39,7 +39,7 @@ module = ModuleSpec(
             permission=f"{MESSAGE}.read",
             order=72,
             group="comms",
-            child_label_key="nav.messages.short",
+            bar_label_key="nav.messages.short",
             roles=STAFF_ROLES,
             count=staff_unread,
         ),

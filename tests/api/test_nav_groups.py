@@ -148,3 +148,34 @@ def test_single_entry_of_a_group_cannot_be_pinned(
     token = page_csrf(coach_client, "/")
     coach_client.post("/nav/pin", data={"href": "/attendance", "csrf_token": token})
     assert coach_client.cookies.get("scm_nav_pins", "").strip('"') == ""
+
+
+def _group(client: TestClient, key: str) -> str:
+    nav = _nav(client)
+    start = nav.index(f'data-nav-group="{key}"')
+    return nav[start : nav.index("</details>", start)]
+
+
+def _hrefs(html: str) -> list[str]:
+    return re.findall(r'<a href="([^"]+)" class="nav-link', html)
+
+
+def test_comms_holds_the_chats_the_mail_and_telegram(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    _preset(admin_client, seed, "head")
+    comms = _group(admin_client, "comms")
+    assert _hrefs(comms)[:3] == ["/messages", "/mail", "/telegram"]
+    for label in ("Чати зі спортсменами й батьками", "Електронна пошта", "Telegram"):
+        assert f">{label}</span>" in comms
+    # Writing to the administrator moved from "Клуб" to "Зв'язок".
+    coach = _group(coach_client, "comms")
+    assert 'href="/contact-admin"' in coach and "Написати адміністратору" in coach
+    assert "/contact-admin" not in _group(coach_client, "club")
+    assert "/contact-admin" not in _group(admin_client, "club")
+    # The long name wraps in the menu; the bar at the bottom shows the short one.
+    _preset(admin_client, seed, "none")
+    assert set_level(admin_client, seed, "message", "read") == 204
+    home = coach_client.get("/").text
+    bar = home[home.index("data-bottom-nav") : home.index("data-bottom-menu")]
+    assert ">Чати</span>" in bar and 'title="Чати зі спортсменами й батьками"' in bar
