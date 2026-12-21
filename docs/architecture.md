@@ -347,7 +347,7 @@ club switch.
   value or `self`), shown as the option's own «Діє на» line on «Загальні налаштування»,
   and `more_choices`: the long list behind «Інший…» (the time zone).
 - **`audit.entity`** (`app/core/audit/labels.py`): a module describes each of its
-  audited tables for the change log («Хто що змінив») with an `AuditEntity` (`table`,
+  audited tables for the change log («Журнал змін») with an `AuditEntity` (`table`,
   `label_key`, `fields`, `values`, `title`, `url`, `module`), contributed under
   `AUDIT_ENTITY_EXTENSION_POINT` from its `audit.py`. Declared, not filled yet: the
   modules' `ENTITIES` lists are empty and `describe()` still returns the raw entry.
