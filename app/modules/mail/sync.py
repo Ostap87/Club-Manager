@@ -32,6 +32,8 @@ from email.utils import format_datetime, formataddr
 from sqlalchemy import String, cast, select, update
 from sqlalchemy.orm import Session
 
+from app.core import mail_errors
+from app.core.audit.service import record
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, utcnow
 from app.core.modules.registry import ModuleAccess
@@ -837,6 +839,7 @@ def send_outbox(
         smtp = server_config(mb, settings, "smtp")
     except PasswordMissing:
         mb.status = MailboxStatus.PASSWORD.value
+        mb.last_error = "password"
         session.commit()
         return 0
     sent = 0
@@ -862,21 +865,24 @@ def send_outbox(
             )
             transport.sender(smtp, mb.address, rcpts, raw)
         except MailError as e:
+            if isinstance(e, AuthFailed):
+                # Held by the mailbox, not failed: sent once the owner fixes the login.
+                item.status = OutboxStatus.QUEUED.value
+                item.last_error = e.code[:64]
+                item.next_attempt_at = None
+                mb.status = MailboxStatus.AUTH.value
+                mb.last_error = f"smtp_{e.code}"[:64]
+                session.commit()
+                break
             item.attempts = (item.attempts or 0) + 1
             item.last_error = e.code[:64]
-            if isinstance(e, AuthFailed):
-                mb.status = MailboxStatus.AUTH.value
-                mb.last_error = "auth"
-                item.status = OutboxStatus.ERROR.value
-            elif e.transient and item.attempts < env.max_attempts:
+            if e.transient and item.attempts < env.max_attempts:
                 item.status = OutboxStatus.QUEUED.value
                 minutes = BACKOFF_MINUTES[min(item.attempts - 1, len(BACKOFF_MINUTES) - 1)]
                 item.next_attempt_at = now + timedelta(minutes=minutes)
             else:
                 item.status = OutboxStatus.ERROR.value
             session.commit()
-            if isinstance(e, AuthFailed):
-                break
             continue
         except Exception as e:  # never leave the row in "sending"
             session.rollback()
@@ -954,8 +960,10 @@ def smtp_check(config: ServerConfig) -> None:
                 smtp.starttls(context=ctx)
         with smtp:
             smtp.login(config.username, config.password)
-    except smtplib.SMTPAuthenticationError:
-        raise AuthFailed() from None
+    except smtplib.SMTPAuthenticationError as e:
+        raise transport.smtp_auth_error(e.smtp_code) from None
+    except smtplib.SMTPResponseException as e:
+        raise MailError(f"smtp_{e.smtp_code}", transient=400 <= e.smtp_code < 500) from None
     except smtplib.SMTPException:
         raise MailError("server") from None
     except OSError as e:
@@ -965,34 +973,72 @@ def smtp_check(config: ServerConfig) -> None:
 smtp_checker: Callable[[ServerConfig], None] = smtp_check
 
 
+def _is_auth(code: str) -> bool:
+    """A refused login (not a temporary one): the mailbox waits for its owner."""
+    problem = mail_errors.classify(code)
+    return problem is not None and problem.category.startswith("auth")
+
+
+def _imap_check(config: ServerConfig) -> None:
+    imap = transport.connector(config)
+    try:
+        imap.folders()
+    finally:
+        imap.close()
+
+
 def run_test(session: Session, mb: Mailbox, settings: Settings) -> None:
+    """Check receiving (IMAP) and sending (SMTP) one after the other, each on its own: a
+    failed IMAP login does not hide what SMTP says. ``test_result`` keeps both parts
+    (``imap=ok smtp=auth_535``), codes only."""
     mb.test_status = "running"
     session.commit()
-    result = "ok"
-    stage = "imap"
+    parts: dict[str, str] = {}
     try:
-        imap = transport.connector(server_config(mb, settings, "imap"))
-        try:
-            imap.folders()
-        finally:
-            imap.close()
-        stage = "smtp"
-        smtp_checker(server_config(mb, settings, "smtp"))
+        configs = {
+            "imap": server_config(mb, settings, "imap"),
+            "smtp": server_config(mb, settings, "smtp"),
+        }
     except PasswordMissing:
-        result = "password"
-    except MailError as e:
-        result = "auth" if isinstance(e, AuthFailed) else f"{stage}_{e.code}"
-    mb.test_status = "ok" if result == "ok" else "error"
-    mb.test_result = None if result == "ok" else result[:64]
-    if result == "auth":
-        mb.status = MailboxStatus.AUTH.value
-        mb.last_error = "auth"
-    elif result == "password":
+        parts = {"imap": "password", "smtp": "password"}
+        configs = {}
+    for stage, config in configs.items():
+        try:
+            (_imap_check if stage == "imap" else smtp_checker)(config)
+            parts[stage] = "ok"
+        except MailError as e:
+            parts[stage] = e.code
+        except Exception as e:  # one broken check must not hide the other
+            log.error("Mail connection test failed: %s", type(e).__name__)
+            parts[stage] = "internal"
+    ok = parts["imap"] == "ok" and parts["smtp"] == "ok"
+    mb.test_status = "ok" if ok else "error"
+    mb.test_result = mail_errors.format_test(parts["imap"], parts["smtp"])
+    auth = next((s for s in ("imap", "smtp") if _is_auth(parts[s])), None)
+    if parts["imap"] == "password":
         mb.status = MailboxStatus.PASSWORD.value
         mb.last_error = "password"
-    elif result == "ok" and mb.status in (MailboxStatus.AUTH.value, MailboxStatus.ERROR.value):
-        mb.status = MailboxStatus.NEW.value
+    elif auth is not None:
+        mb.status = MailboxStatus.AUTH.value
+        mb.last_error = "auth" if auth == "imap" else f"smtp_{parts[auth]}"[:64]
         mb.next_sync_at = None
+    elif ok and mb.status in (MailboxStatus.AUTH.value, MailboxStatus.ERROR.value):
+        mb.status = MailboxStatus.NEW.value
+        mb.last_error = None
+        mb.next_sync_at = None
+
+    def outcome(stage: str) -> str:
+        problem = mail_errors.classify(parts[stage], stage)
+        return "ok" if problem is None else problem.category
+
+    record(
+        session,
+        "mail_test",
+        "mailbox",
+        mb.id,
+        changes={"imap": outcome("imap"), "smtp": outcome("smtp")},
+        club_id=mb.club_id,
+    )
     session.commit()
 
 

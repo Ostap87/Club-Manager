@@ -487,3 +487,25 @@ def test_gmail_help_link_points_at_the_app_password_section(
     # "#s2" in mail/_test.html and mail/mailbox_form.html: the second heading of the chapter.
     html = clients["coach"].get("/help/mail").text
     assert re.search(r'<h2 id="s2">Як створити пароль додатка Gmail</h2>', html)
+
+
+def test_the_technical_code_is_for_administrators_only(
+    clients: dict[str, TestClient], db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> None:
+    coach = clients["coach"]
+    server.smtp_password = "smtp-only-secret"
+    mb = connect(coach)
+    run_jobs(jobs)
+    full_sync(db, settings, mb["id"])
+    r = coach.post(f"/api/v1/mail/mailboxes/{mb['id']}/send", json={"to": ["a@example.org"]})
+    assert r.status_code == 202
+    run_jobs(jobs)
+    sync.work_now(mb["id"], settings)
+    test_page = coach.get(f"/mail/mailboxes/{mb['id']}").text
+    page = coach.get(f"/mail?mb={mb['id']}").text
+    assert 'data-test-smtp="auth"' in test_page and 'data-outbox-reason="auth"' in page
+    for text in (page, test_page):
+        assert "SMTP 535" not in text and "data-outbox-code" not in text
+        assert "data-test-code" not in text
+    [row] = coach.get(f"/api/v1/mail/mailboxes/{mb['id']}/outbox").json()
+    assert row["smtp_code"] is None and row["category"] == "auth"

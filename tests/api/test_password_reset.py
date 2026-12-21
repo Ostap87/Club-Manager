@@ -514,7 +514,9 @@ def test_test_letter_goes_to_the_admins_own_address(
     r = admin_client.post("/admin/club-mail/test", follow_redirects=False)
     assert r.status_code == 303 and len(TEST_OUTBOX) == 0  # no address of the admin yet
     _set_email(db, seed.admin, "admin@example.com")
-    assert admin_client.post("/api/v1/notifications/club-mail/test").json() == {"result": "dry_run"}
+    body = admin_client.post("/api/v1/notifications/club-mail/test").json()
+    assert body["result"] == "dry_run" and body["recipient"] == "admin@example.com"
+    assert body["subject"] == TEST_OUTBOX[-1][1] and body["code"] is None
     assert TEST_OUTBOX[-1][0] == "admin@example.com"
 
 
@@ -625,3 +627,90 @@ def test_reset_token_stays_out_of_the_access_log() -> None:
     assert MaskInviteToken().filter(record) is True
     assert "SeCrEt" not in record.getMessage()
     assert "/password/reset/***" in record.getMessage()
+
+
+def _live_smtp(monkeypatch: pytest.MonkeyPatch, smtp: FakeSMTP) -> None:
+    from app.modules.notifications import mail_settings, outgoing
+
+    live = NotifySettings(dry_run=False, _env_file=None)  # type: ignore[call-arg]
+    monkeypatch.setattr(mail_settings, "get_notify_settings", lambda: live)
+    monkeypatch.setattr(outgoing, "default_smtp", lambda _c: smtp)
+
+
+def test_test_letter_shows_recipient_subject_and_that_the_server_accepted_it(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.modules.registry import ModuleAccess
+    from app.modules.mail.models import Mailbox
+
+    _mail_on(admin_client)
+    _set_email(db, seed.admin, "admin@example.com")
+    # The admin's own mailbox of «Електронна пошта» cannot log in: not hidden by a passed test.
+    # A disconnected one is no longer the admin's mailbox: not named.
+    for address, deleted in (("mine@example.org", None), ("gone@example.org", utcnow())):
+        db.add(
+            Mailbox(
+                club_id=seed.club.id,
+                owner_user_id=seed.admin.id,
+                display_name="Моя",
+                address=address,
+                imap_host="imap.test",
+                smtp_host="smtp.test",
+                username=address,
+                status="auth",
+                last_error="auth",
+                deleted_at=deleted,
+            )
+        )
+    db.commit()
+    smtp = FakeSMTP()
+    _live_smtp(monkeypatch, smtp)
+    r = admin_client.post("/admin/club-mail/test", follow_redirects=False)
+    assert r.status_code == 303 and "test=accepted" in r.headers["location"]
+    page = admin_client.get(r.headers["location"]).text
+    subject = str(smtp.messages[0]["Subject"])
+    assert 'data-club-mail-test-result="accepted"' in page
+    assert "admin@example.com" in page and subject in page
+    assert "data-test-mailbox-broken" in page and "mine@example.org" in page
+    assert "gone@example.org" not in page
+    assert 'href="/mail" data-test-open-mail' in page
+    [audit] = db.scalars(select(AuditLog).where(AuditLog.action == "mail_club_test")).all()
+    assert audit.changes is not None and "accepted" in json.dumps(audit.changes)
+    # With «Електронна пошта» switched off the page asks no mailboxes about anything.
+    ModuleAccess(db, seed.club.id).set("mail", "*", False)
+    db.commit()
+    page = admin_client.get(r.headers["location"]).text
+    assert 'data-club-mail-test-result="accepted"' in page
+    assert "data-test-mailbox-broken" not in page and "mine@example.org" not in page
+
+
+def test_a_result_in_the_address_is_not_shown_while_club_mail_is_not_configured(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _set_email(db, seed.admin, "admin@example.com")
+    for result in ("accepted", "dry_run", "error"):
+        page = admin_client.get(f"/admin/club-mail?test={result}&code=auth_535").text
+        assert 'data-club-mail-test-result="not_configured"' in page
+        assert f'data-club-mail-test-result="{result}"' not in page
+        assert "SMTP 535" not in page and "data-test-subject" not in page
+
+
+def test_test_letter_refused_login_gives_the_hint_and_the_code_without_server_text(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mail_on(admin_client)
+    _set_email(db, seed.admin, "admin@example.com")
+    refused = smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
+    _live_smtp(monkeypatch, FakeSMTP(fail=refused))
+    r = admin_client.post("/admin/club-mail/test", follow_redirects=False)
+    assert "test=error" in r.headers["location"]
+    page = admin_client.get(r.headers["location"]).text
+    assert 'data-test-hint="auth"' in page and "SMTP 535" in page
+    assert "admin@example.com" in page
+    body = admin_client.post("/api/v1/notifications/club-mail/test").json()
+    assert (body["result"], body["category"], body["code"]) == ("auth", "auth", "auth_535")
+    crafted = admin_client.get("/admin/club-mail?test=error&code=<b>Username</b>").text
+    assert "<b>Username" not in crafted and 'data-test-hint="server"' in crafted
+    logged = " ".join(f"{a.summary} {a.changes}" for a in db.scalars(select(AuditLog)).all())
+    for blob in (page, logged):
+        assert "Username and Password" not in blob and APP_PASSWORD not in blob

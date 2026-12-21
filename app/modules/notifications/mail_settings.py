@@ -7,20 +7,27 @@ long it is. With ``SCM_NOTIFY_SMTP_*`` set on the server the page is read-only.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core import mail_errors
+from app.core.audit.service import record
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, SettingsDep
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
+from app.core.mailer import broken_mailboxes
 from app.core.models import Club, User
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.service import PermissionService
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.models import ClubMail
 from app.modules.notifications.outgoing import (
@@ -149,32 +156,78 @@ class ClubMailService:
         self.db.flush()
         return row
 
-    def test(self) -> str:
-        """Send a test letter to the administrator's own account address. Returns a
-        message key: what happened."""
+    def test(self) -> TestOutcome:
+        """Send a test letter to the administrator's own account address: what happened,
+        to which address and with which subject (to find it in the mailbox)."""
         ns = get_notify_settings()
         config = config_for(self.db, self.ctx.club_id, ns, self.settings)
         if config is None:
-            return "notifications.mail.test.not_configured"
+            return TestOutcome("not_configured", "notifications.mail.test.not_configured")
         user = self.db.get(User, self.ctx.actor.user_id)
         if user is None or not user.email:
-            return "notifications.mail.test.no_address"
-        t = get_translator(self.settings.default_locale)
-        club = self.db.get(Club, self.ctx.club_id)
-        subject = t.gettext("notifications.mail.test.subject", club=club.name if club else "")
-        text = t.gettext("notifications.mail.test.body")
+            return TestOutcome("no_address", "notifications.mail.test.no_address")
+        subject = self.test_subject()
+        text = get_translator(self.settings.default_locale).gettext("notifications.mail.test.body")
         if ns.is_dry_run(self.settings.env):
             if self.settings.env == "test":
                 TEST_OUTBOX.append((user.email, subject, text))
-            return "notifications.mail.test.dry_run"
-        error = send_mail(config, user.email, subject, text)
-        if error is None:
-            return "notifications.mail.test.sent"
-        if error.startswith("auth"):
-            return "notifications.mail.test.auth"
-        if error == "tls":
-            return "notifications.mail.test.tls"
-        return "notifications.mail.test.failed"
+            return TestOutcome(
+                "dry_run", "notifications.mail.test.dry_run", None, user.email, subject
+            )
+        code = mail_errors.from_send_mail(send_mail(config, user.email, subject, text))
+        problem = mail_errors.classify(code)
+        record(
+            self.db,
+            "mail_club_test",
+            "club_mail",
+            self.ctx.club_id,
+            changes={
+                "result": "error" if problem else "accepted",
+                "category": problem.category if problem else None,
+            },
+            club_id=self.ctx.club_id,
+        )
+        if problem is None:
+            return TestOutcome(
+                "accepted", "notifications.mail.test.sent", None, user.email, subject
+            )
+        return TestOutcome("error", "notifications.mail.test.error", code, user.email, subject)
+
+    def test_subject(self) -> str:
+        t = get_translator(self.settings.default_locale)
+        club = self.db.get(Club, self.ctx.club_id)
+        return t.gettext("notifications.mail.test.subject", club=club.name if club else "")
+
+    def broken_mailboxes(self) -> list[str]:
+        """Addresses of the current user's own mailboxes of «Електронна пошта» that cannot
+        connect: a passed test letter here says nothing about them. Others' mailboxes stay
+        private. Asked through ``core.broken_mailboxes``: empty while mail is off."""
+        return broken_mailboxes(self.db, self.ctx.club_id, self.ctx.actor.user_id)
+
+
+@dataclass(frozen=True)
+class TestOutcome:
+    """The result of a test letter. ``result``: accepted | dry_run | error |
+    not_configured | no_address; ``code``: the stored code of the failure (no server text)."""
+
+    result: str
+    key: str
+    code: str | None = None
+    recipient: str | None = None
+    subject: str | None = None
+
+    @property
+    def api_result(self) -> str:
+        """The value the API has always returned: sent, dry_run, auth, tls, failed, …"""
+        if self.result == "accepted":
+            return "sent"
+        if self.result != "error":
+            return self.result
+        problem = mail_errors.classify(self.code)
+        category = problem.category if problem else "server"
+        if category.startswith("auth"):
+            return "auth"
+        return "tls" if category in ("tls", "cert") else "failed"
 
 
 def _values(row: ClubMail | None) -> dict[str, Any]:
@@ -191,6 +244,38 @@ def _values(row: ClubMail | None) -> dict[str, Any]:
     }
 
 
+TEST_RESULTS = ("accepted", "dry_run", "error", "not_configured", "no_address")
+
+
+def _test_card(svc: ClubMailService, my_email: str | None, request: Request) -> dict[str, Any]:
+    """The result card of the last test letter, rebuilt from ``?test=&code=``: the address
+    is the current user's own, the subject the same text as sent, the code checked against
+    the grammar of stored codes."""
+    result = request.query_params.get("test")
+    if result not in TEST_RESULTS:
+        return {}
+    # The address only says which card to show: a result the server cannot stand behind
+    # now (no club mail, no own address) is not shown as one.
+    if result != "not_configured" and not svc.state()["configured"]:
+        result = "not_configured"
+    elif result in ("accepted", "dry_run", "error") and not my_email:
+        result = "no_address"
+    problem = (
+        mail_errors.classify(mail_errors.safe_code(request.query_params.get("code")) or "server")
+        if result == "error"
+        else None
+    )
+    return {
+        "result": result,
+        "recipient": my_email,
+        "subject": svc.test_subject(),
+        "problem": problem,
+        "broken": svc.broken_mailboxes() if result in ("accepted", "dry_run") else [],
+        "mail_link": ModuleAccess(svc.db, svc.ctx.club_id).is_enabled("mail")
+        and PermissionService(svc.db, svc.ctx.actor).can("mail.read"),
+    }
+
+
 def _page(
     page: Page,
     svc: ClubMailService,
@@ -200,6 +285,7 @@ def _page(
     status: int = 200,
 ) -> Response:
     me = svc.db.get(User, svc.ctx.actor.user_id)
+    my_email = me.email if me else None
     return page.render(
         "notifications/club_mail.html",
         status_code=status,
@@ -209,7 +295,8 @@ def _page(
         presets=PRESETS,
         securities=SECURITY,
         state=svc.state(),
-        my_email=me.email if me else None,
+        my_email=my_email,
+        test=_test_card(svc, my_email, page.request),
     )
 
 
@@ -247,9 +334,11 @@ async def club_mail_save(
 def club_mail_test(
     db: DbSession, ctx: ClubCtx, settings: SettingsDep, _admin: AdminActor
 ) -> Response:
-    key = ClubMailService(db, ctx, settings).test()
-    level = "success" if key.endswith((".sent", ".dry_run")) else "error"
-    return redirect(PAGE, flash=(level, key))
+    outcome = ClubMailService(db, ctx, settings).test()
+    db.commit()
+    # No flash: the page shows the result card (address, subject, result) from these.
+    query = {"test": outcome.result} | ({"code": outcome.code} if outcome.code else {})
+    return redirect(f"{PAGE}?{urlencode(query)}#club-mail-test-h")
 
 
 # ---- API ----------------------------------------------------------------------------------
@@ -323,6 +412,14 @@ def api_club_mail_set(
 @api.post("/club-mail/test")
 def api_club_mail_test(
     db: DbSession, ctx: ClubCtx, settings: SettingsDep, _admin: AdminActor
-) -> dict[str, str]:
-    key = ClubMailService(db, ctx, settings).test()
-    return {"result": key.rsplit(".", 1)[-1]}
+) -> dict[str, str | None]:
+    outcome = ClubMailService(db, ctx, settings).test()
+    db.commit()
+    problem = mail_errors.classify(outcome.code)
+    return {
+        "result": outcome.api_result,
+        "recipient": outcome.recipient,
+        "subject": outcome.subject,
+        "category": problem.category if problem else None,
+        "code": outcome.code,
+    }

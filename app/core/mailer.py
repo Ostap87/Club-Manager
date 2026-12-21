@@ -23,6 +23,10 @@ from app.core.modules.registry import ModuleAccess, registry
 log = logging.getLogger("scm.mailer")
 
 MAILER_EXTENSION_POINT = "core.mailer"
+# A module with mailboxes of its own (mail) contributes a function
+# ``(session, club_id, user_id) -> [address, ...]``: the user's own mailboxes that cannot
+# connect, so a page about other mail (the club's automatic letters) can warn about them.
+BROKEN_MAILBOXES_EXTENSION_POINT = "core.broken_mailboxes"
 
 
 @runtime_checkable
@@ -50,3 +54,18 @@ def mailer_for(session: Session, settings: Settings, club_id: str) -> Mailer | N
         except Exception:  # a broken mailer must not break the sign-in page
             log.exception("Mailer of module %s failed to answer", module)
     return None
+
+
+def broken_mailboxes(session: Session, club_id: str, user_id: str) -> list[str]:
+    """Addresses of the user's own mailboxes that cannot connect, from the modules switched
+    on for the club; empty when no such module is on."""
+    access = ModuleAccess(session, club_id)
+    out: list[str] = []
+    for module, item in registry.extensions(BROKEN_MAILBOXES_EXTENSION_POINT):
+        if not callable(item) or not access.is_enabled(module):
+            continue
+        try:
+            out += [a for a in item(session, club_id, user_id) if a not in out]
+        except Exception:  # a broken provider must not break the settings page
+            log.exception("Broken mailboxes of module %s failed to answer", module)
+    return out
