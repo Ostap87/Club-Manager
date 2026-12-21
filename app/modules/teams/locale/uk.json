@@ -1,5 +1,9 @@
 {
   "module.teams": "Команди на змагання",
+  "entity.team": "Команда",
+  "entity.team_leg": "Етап поїздки",
+  "entity.team_member": "Учасник команди",
+  "entity.team_staff": "Супровід команди",
   "module.teams.about": "Склад команди на турнір, супровід і поїздка.",
   "nav.teams": "Команди",
   "nav.teams.short": "Команди",

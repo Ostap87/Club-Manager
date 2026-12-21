@@ -178,14 +178,12 @@ def test_admin_defaults_are_narrow(
     assert 'href="/admin/permissions"' in people and 'href="/admin/admin-rights"' not in people
     system = deputy.get("/admin/trash").text
     assert 'href="/admin/trash"' in system and 'href="/admin/modules"' not in system
-    assert 'href="/admin/backups"' not in system and 'href="/admin/audit"' in system
+    assert 'href="/admin/backups"' not in system and 'href="/admin/audit"' not in system
     assert 'href="/admin/storage"' not in system and 'href="/admin/exchange"' not in system
     assert 'href="/admin/cloud"' not in system
-    # The club's audit log: to read, nothing to change there.
-    for path in ("/admin/audit", "/api/v1/admin/audit"):
-        assert deputy.get(path).status_code == 200, path
-    assert route_right("POST", "/api/v1/admin/audit") == ("admin.audit", Level.WRITE)
-    assert deputy.post("/api/v1/admin/audit").status_code in (403, 405)
+    # The change log is the super-administrator's only, no right opens it.
+    for path in ("/admin/audit", "/api/v1/admin/audit", "/admin/audit/export"):
+        assert deputy.get(path).status_code == 403, path
     # The super-administrator has every right.
     for path in (
         "/api/v1/admin/backups",
@@ -408,7 +406,7 @@ def test_coach_given_admin_powers_has_them_in_that_club_only(
         )
     )
     # Taken away: a coach again, and the rights given meanwhile go too.
-    admin_client.put(RIGHTS, json={"user_id": coach.id, "right": "admin.audit", "level": "read"})
+    admin_client.put(RIGHTS, json={"user_id": coach.id, "right": "admin.users", "level": "read"})
     assert (
         admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": False}).status_code == 204
     )

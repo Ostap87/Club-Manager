@@ -1,5 +1,6 @@
 {
   "module.cloud": "Хмарні копії",
+  "entity.cloud": "Хмарна копія",
   "module.cloud.about": "Додаткова копія файлів і резервних копій на Google Диску.",
   "perm.cloud": "Хмарні копії файлів",
   "cloud.level.read": "Бачити статус",
@@ -57,7 +58,10 @@
   "cloud.backups.opt.all": "Усі (зберігати N останніх)",
   "cloud.backups.keep": "Зберігати копій",
   "cloud.backups.counts": "У хмарі: {uploaded}, у черзі: {queued}, помилки: {errors}",
-  "cloud.backups.hint": "Резервна копія містить дані всіх клубів установки, тому це налаштування доступне лише головному адміністратору. Копії завжди шифруються.",
+  "cloud.backups.hint": "Резервна копія містить дані всіх клубів установки. Копії завжди шифруються.",
+  "cloud.audit.field.mirror_deletions": "Видаляти копію в хмарі разом із файлом",
+  "cloud.audit.field.count": "Скільки файлів",
+  "cloud.audit.value.backups_all": "Усі, зберігати {keep} останніх",
   "cloud.missing.title": "Файли, яких немає на диску",
   "cloud.missing.hint": "Ці файли є в хмарі, але зникли з диска (наприклад, після збою). Їх можна відновити.",
   "cloud.missing.restore": "Відновити з хмари",

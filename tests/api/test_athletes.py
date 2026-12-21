@@ -384,8 +384,8 @@ def test_parent_marks_show_in_the_profile_history(admin_client: TestClient) -> N
     page = admin_client.get(f"/athletes/{minor['id']}").text
     entries = re.findall(r"<li class=\"relative\" data-history-parent>(.*?)</li>", page, re.S)
     assert entries and all("Батьки/опікуни №1" in e for e in entries)
-    assert any("verified_at" in e for e in entries)
-    for hidden in ("athlete_id", "club_id", "position"):
+    assert any("Підтверджено" in e for e in entries)
+    for hidden in ("verified_at", "athlete_id", "club_id", "position"):
         assert not any(hidden in e for e in entries), hidden
     link = f"/admin/audit?entity_type=athlete_parent&entity_id={pid}"
     assert link in page
@@ -393,6 +393,23 @@ def test_parent_marks_show_in_the_profile_history(admin_client: TestClient) -> N
         "/admin/audit", params={"entity_type": "athlete_parent", "entity_id": pid}
     ).text
     assert "Батьки / опікуни" in audit
+
+
+def test_profile_history_names_the_fields_in_words(admin_client: TestClient) -> None:
+    """The «Історія» block says what changed as the change log does: «Прізвище», never
+    ``last_name``, and no technical column of a new record."""
+    who = admin_client.post(
+        "/api/v1/athletes",
+        json={"last_name": "Було", "first_name": "Тест", "birth_date": "1995-05-05"},
+    ).json()["id"]
+    r = admin_client.patch(f"/api/v1/athletes/{who}", json={"last_name": "Стало", "notes": "x"})
+    assert r.status_code == 200, r.text
+    page = admin_client.get(f"/athletes/{who}").text
+    fields = re.findall(r'<p class="mt-0\.5 text-muted">(.*?)</p>', page, re.S)
+    assert any("Прізвище" in f and "Нотатки" in f for f in fields), fields
+    assert any("Ім&#39;я" in f or "Ім'я" in f for f in fields), fields
+    for raw in ("last_name", "notes", "first_name", "deleted_at", "club_id", "id,"):
+        assert not any(raw in f for f in fields), (raw, fields)
 
 
 def test_parent_phone_badge_says_which_state(admin_client: TestClient, db: Session) -> None:

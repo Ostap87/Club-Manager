@@ -1,5 +1,6 @@
 {
   "module.attendance": "Відвідуваність",
+  "attendance.field.coach_user_id": "Тренер",
   "module.attendance.about": "Відмітки про тренування та статистика відвідуваності.",
   "nav.attendance": "Відвідуваність",
   "perm.attendance": "Відвідуваність",

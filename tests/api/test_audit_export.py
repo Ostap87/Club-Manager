@@ -43,7 +43,8 @@ def _csv(r: Any) -> list[list[str]]:
 
 
 def _ids(rows: list[list[str]]) -> list[str]:
-    """Which record each line is about (``Спортсмен · ath-1`` -> ``ath-1``)."""
+    """Which record each line is about: its title, else its identifier (``Спортсмен ·
+    New1`` -> ``New1``)."""
     return [row[4].rpartition(" · ")[2] for row in rows]
 
 
@@ -72,7 +73,7 @@ def test_six_columns_for_the_pages_filters(
         r = admin_client.get(EXPORT, params=params)
         rows = _csv(r)
         assert [(row[1], _ids([row])[0]) for row in rows] == [
-            (e["actor_name"] or "Система", e["entity_id"] or "") for e in page
+            (e["who"], e["title"] or e["entity_id"] or "") for e in page
         ], params
     assert "change-log-" in r.headers["content-disposition"]
     assert r.headers["content-disposition"].endswith('.csv"')
@@ -80,7 +81,8 @@ def test_six_columns_for_the_pages_filters(
     ((when, actor, action, section, record, changed),) = _csv(
         admin_client.get(EXPORT, params={"entity_id": "ath-1"})
     )
-    assert (actor, action, record) == ("Planted", "Зміна", "Спортсмен · ath-1")
+    # The record by its name (the last one the log knows for a deleted or unknown one).
+    assert (actor, action, record) == ("Planted", "Зміна", "Спортсмен · New1")
     assert section and section != "Користувачі й доступ"  # the athletes' function
     assert changed and "Old1" not in changed and "New1" not in changed  # the label only
     # The club's wall clock, as the page prints it.
@@ -92,13 +94,13 @@ def test_six_columns_for_the_pages_filters(
 
 def test_dates_filter_the_club_days(admin_client: TestClient, db: Session, seed: Seed) -> None:
     club = seed.club.id
-    _plant(db, club, "athlete", "recent", {"last_name": ["A", "B"]})
-    _plant(db, club, "athlete", "old", {"last_name": ["C", "D"]}, ago=10 * 86400)
+    _plant(db, club, "athlete", "recent", {"last_name": ["A", "Recent"]})
+    _plant(db, club, "athlete", "old", {"last_name": ["C", "Old"]}, ago=10 * 86400)
     day = (utcnow().replace(tzinfo=UTC) - timedelta(days=2)).date().isoformat()
     ids = set(_ids(_csv(admin_client.get(EXPORT, params={"date_from": day}))))
-    assert "recent" in ids and "old" not in ids
+    assert "Recent" in ids and "Old" not in ids
     ids = set(_ids(_csv(admin_client.get(EXPORT, params={"date_to": day}))))
-    assert "old" in ids and "recent" not in ids
+    assert "Old" in ids and "Recent" not in ids
 
 
 def test_no_values_and_no_device_addresses(
@@ -122,7 +124,8 @@ def test_no_values_and_no_device_addresses(
     raw = admin_client.get(EXPORT, params={"entity_id": "ath-p"})
     ((*_, changed),) = _csv(raw)
     text = raw.content.decode("utf-8-sig")
-    for value in ("Secret", "Aa", "Bb", "приховано", "203.0.113.77", "→"):
+    # No value of a field; the record is named by its last name, as on the page.
+    for value in ("Secret", "Aa", "приховано", "203.0.113.77", "→"):
         assert value not in text, value
     assert len(changed.split(", ")) == 2  # both fields named, by their labels
 
@@ -136,7 +139,7 @@ def test_the_export_is_an_entry_with_its_rows_and_filters(
     (entry,) = _exports(db)
     assert entry.summary is not None
     assert entry.summary.startswith(f"Рядків: {len(rows)}")
-    assert "Дія: Зміна" in entry.summary and "Об'єкт: Спортсмен" in entry.summary
+    assert "Вид дії: Зміна" in entry.summary and "Розділ: Спортсмен" in entry.summary
     assert entry.actor_id == seed.admin.id
     # The page shows it as «Експорт · Журнал змін».
     html = admin_client.get("/admin/audit", params={"action": "export"}).text
@@ -219,8 +222,8 @@ def test_the_head_administrator_sees_every_entry_of_the_club_only(
     db.commit()
     _plant(db, other.id, "athlete", "foreign-row", {"last_name": ["X", "Y"]})
     rows = _csv(admin_client.get(EXPORT))
-    assert root.id in _ids(rows)
-    assert "foreign-row" not in _ids(rows)
+    assert any(row[4] == f"Користувач · {root.display_name or root.username}" for row in rows)
+    assert not {"Y", "foreign-row"} & set(_ids(rows))
     assert "Old Root" not in "\n".join(";".join(r) for r in rows)
 
 

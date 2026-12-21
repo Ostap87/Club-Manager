@@ -265,7 +265,8 @@ def test_readers_never_show_a_private_value_of_an_old_row(
     # The «Журнал змін» page
     html = admin_client.get("/admin/audit").text
     assert not any(s in html for s in secrets)
-    assert HIDDEN in html and "файл замінено" in html and "2027" in html
+    # The private fields are named without values in a line of their own.
+    assert "data-audit-private" in html and "файл замінено" in html and "2027" in html
 
     # «Історія» on the athlete profile
     html = admin_client.get(f"/athletes/{a}?tab=history").text
@@ -430,9 +431,9 @@ def test_redact_entry_lists_its_fields_as_one_text_and_stays_in_its_club(
     assert "Записів очищено" in html and "Поля без значень" in html
     # The count is looked for in its cell: a bare "999" also turns up in the version
     # stamps of the static files (their mtime, the time of the checkout).
-    assert '<td class="diff-new">7</td>' in html
+    assert '<td class="diff-new"><span class="break-words">7</span></td>' in html
     assert "medical_certificate.note" not in html
-    assert '<td class="diff-new">999</td>' not in html
+    assert '<td class="diff-new"><span class="break-words">999</span></td>' not in html
 
     # The stored entry keeps the list.
     db.expire_all()

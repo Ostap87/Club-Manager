@@ -20,6 +20,7 @@ from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.admin_rights import (
     DENIED_MESSAGE,
+    HEAD_ONLY_MESSAGE,
     SUPERADMIN_ONLY_MESSAGE,
     UnknownAdminPath,
     has_admin_right,
@@ -29,8 +30,10 @@ from app.core.rbac.admin_rights import (
     route_right,
 )
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.settings_nav import head_only_path
 from app.core.ui import blocked_request
 
+API_PREFIX = "/api/v1"
 SESSION_COOKIE = "scm_session"
 PRE_SESSION_COOKIE = "scm_pre"
 CSRF_HEADER = "X-CSRF-Token"
@@ -189,6 +192,10 @@ def require_admin_area(request: Request, db: DbSession, actor: ActorDep) -> Acto
     path names (``app.core.rbac.admin_rights``); a path nobody named a right for is the
     super-administrator's alone."""
     if not actor.is_admin:
+        # A head-only page (or its API) refuses everyone else with the same neutral words.
+        path = request.scope["path"]
+        if head_only_path(path.removeprefix(API_PREFIX)):
+            raise PermissionDenied("admin", HEAD_ONLY_MESSAGE)
         raise PermissionDenied("admin")
     try:
         needed = route_right(request.method, request.scope["path"])

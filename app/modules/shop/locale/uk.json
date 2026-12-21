@@ -1,5 +1,8 @@
 {
   "module.shop": "Магазин",
+  "entity.shop_item": "Товар",
+  "entity.shop_order": "Замовлення",
+  "shop.field.item_name": "Назва товару",
   "module.shop.about": "Каталог товарів клубу та замовлення.",
   "perm.shop.item": "Магазин: каталог",
   "perm.shop.order": "Магазин: замовлення",

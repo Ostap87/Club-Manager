@@ -1,6 +1,31 @@
 """What the change log shows for this module's tables (extension point
-``audit.entity``, settings specification 4.5). Filled in by the change-log task."""
+``audit.entity``, settings specification 4.5): the labels of the forms, the words of
+the stored values and which record an entry is about."""
 
-from app.core.audit.labels import AuditEntity
+from app.core.audit.labels import AuditEntity, choice, money, named, owned, path
 
-ENTITIES: list[AuditEntity] = []
+ENTITIES: list[AuditEntity] = [
+    AuditEntity(
+        "shop_item",
+        "entity.shop_item",
+        values={
+            "category": choice("shop.category."),
+            "availability": choice("shop.availability."),
+            "price": money(),
+        },
+        title=named("shop_item", "name"),
+        url=path("/shop/items/{id}"),
+    ),
+    AuditEntity(
+        "shop_order",
+        "entity.shop_order",
+        fields={
+            "item_id": "entity.shop_item",
+            "item_name": "shop.field.item_name",
+            "status": "shop.orders.col.status",
+            "paid": "shop.orders.paid",
+        },
+        values={"status": choice("shop.status."), "price": money()},
+        title=owned("shop_order", "athlete_id", "athlete", "item_name"),
+    ),
+]

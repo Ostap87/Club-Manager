@@ -85,7 +85,7 @@ PAGE = "/admin/trash"
 
 # The administrators are told this many days before records go for good.
 NOTICE_DAYS = 7
-# Who the audit log names for what the daily job removed: the page "Хто що змінив"
+# Who the audit log names for what the daily job removed: the page "Журнал змін"
 # prints the name as it is, so it is a text of the interface (a locale key).
 AUTO_ACTOR_KEY = "trash.auto.actor"
 JOB_ID = "core.trash_retention"

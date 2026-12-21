@@ -889,6 +889,8 @@ def test_the_journal_names_the_fields_and_the_people(admin_client: TestClient) -
     assert _add(admin_client, gid, extra, over_limit=True).status_code == 200
 
     page = admin_client.get("/admin/audit").text
+    # The technical note of the detail is the stored summary, as it was written.
+    page = re.sub(r"<dd[^>]*data-audit-note>.*?</dd>", "", page)
     for raw in (
         "automatic",
         "promoted_",

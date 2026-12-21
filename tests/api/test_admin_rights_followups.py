@@ -158,28 +158,30 @@ def test_the_trash_at_read_offers_no_restore(
     assert restore in deputy.get("/admin/trash").text
 
 
-# ---- 3. the history needs the audit right ----------------------------------------------
+# ---- 3. the short history is every administrator's, the full log is not ------------------
 
 
-def test_history_needs_the_audit_right(
+def test_history_is_every_administrators_and_its_link_the_superadministrators(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    _staff(admin_client, db, "deputy", "admin")
     deputy = _signed_in(app, "deputy")
     one = athlete(admin_client, "Hist", None)
     widgets = "/api/v1/dashboard/widgets"
-    assert 'data-block="changes"' in deputy.get(f"/athletes/{one}").text  # the default: read
+    page = deputy.get(f"/athletes/{one}").text
+    assert 'data-block="changes"' in page and "/admin/audit?" not in page
     assert "recent_changes" in {w["key"] for w in deputy.get(widgets).json()}
-    _give(admin_client, deputy_id, "admin.audit", "none")
-    page = deputy.get(f"/athletes/{one}")
-    assert page.status_code == 200 and 'data-block="changes"' not in page.text
-    assert "recent_changes" not in {w["key"] for w in deputy.get(widgets).json()}
     r = deputy.put(widgets, json={"enabled": ["recent_changes"]})
-    assert r.status_code == 200 and "recent_changes" not in {w["key"] for w in r.json()}
-    assert "dashboard.recent_changes" not in deputy.get("/").text
-    _refused(deputy.get("/admin/audit"))
-    # The super-administrator keeps it.
-    assert 'data-block="changes"' in admin_client.get(f"/athletes/{one}").text
+    assert r.status_code == 200
+    home = deputy.get("/").text
+    assert 'id="w-recent_changes"' in home and 'href="/admin/audit"' not in home
+    for path in ("/admin/audit", "/api/v1/admin/audit", "/admin/audit/export"):
+        assert deputy.get(path).status_code == 403, path
+    # The super-administrator opens the full log from both.
+    page = admin_client.get(f"/athletes/{one}").text
+    assert f'href="/admin/audit?entity_type=athlete&entity_id={one}"' in page
+    admin_client.put(widgets, json={"enabled": ["recent_changes"]})
+    assert 'href="/admin/audit"' in admin_client.get("/").text
 
 
 # ---- 4. "read" shows values, not forms --------------------------------------------------

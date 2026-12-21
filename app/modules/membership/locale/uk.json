@@ -1,5 +1,7 @@
 {
   "module.membership": "Абонементи",
+  "membership.field.duration_months": "Тривалість, міс.",
+  "membership.field.sessions_count": "Кількість тренувань",
   "module.membership.about": "Абонементи, тарифи, оплати й нагадування про закінчення.",
   "nav.membership": "Абонементи",
   "perm.membership": "Абонементи",

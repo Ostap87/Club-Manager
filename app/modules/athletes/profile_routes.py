@@ -11,6 +11,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import or_, select
 
+from app.core.audit.labels import HIDDEN_COLUMNS, field_key
 from app.core.audit.privacy import AuditEntry, visible_entry
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.changes.service import ChangeRequestService
@@ -265,6 +266,27 @@ def _pending_fields(pending: Sequence[ChangeRequest]) -> set[str]:
 
 # Technical columns of a parent entry that say nothing to the reader of the history.
 _PARENT_HIDDEN = frozenset({"id", "athlete_id", "club_id", "position"})
+_EMPTY: tuple[Any, ...] = (None, "", [], {})
+
+
+def _changed_fields(h: AuditEntry, t: Translator, hidden: frozenset[str]) -> list[str]:
+    """The labels of what an entry changed, as the change log names them: no technical
+    columns, no id next to the name it stands for, a new record's empty fields left out."""
+    changes = h.changes or {}
+    out: list[str] = []
+    for column, change in changes.items():
+        if column.startswith("_") or column in HIDDEN_COLUMNS or column in hidden:
+            continue
+        if column.endswith("_id") and column[:-3] in changes:
+            continue
+        after = change[1] if isinstance(change, list | tuple) and len(change) == 2 else change
+        if h.action == "create" and after in _EMPTY:
+            continue
+        key = field_key(h.entity_type, column, t.has)
+        label = t.gettext(key) if key else column
+        if label not in out:
+            out.append(label)
+    return out
 
 
 def _history(rows: list[AuditEntry], a: Athlete, t: Translator) -> list[dict[str, Any]]:
@@ -273,12 +295,12 @@ def _history(rows: list[AuditEntry], a: Athlete, t: Translator) -> list[dict[str
     numbers = {p.id: p.position + 1 for p in a.parent_rows}
     out = []
     for h in rows:
-        fields = list((h.changes or {}).keys())
         label = ""
+        hidden: frozenset[str] = frozenset()
         if h.entity_type == "athlete_parent":
             label = t.gettext("athletes.parents.history_entry", n=numbers.get(h.entity_id or "", 1))
-            fields = [f for f in fields if f not in _PARENT_HIDDEN]
-        out.append({"h": h, "label": label, "fields": fields})
+            hidden = _PARENT_HIDDEN
+        out.append({"h": h, "label": label, "fields": _changed_fields(h, t, hidden)})
     return out
 
 
@@ -303,8 +325,9 @@ def athlete_profile(
     changes = ChangeRequestService(db, ctx)
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
     history: list[dict[str, Any]] = []
-    # The audit entries about the athlete: the administrator's right to read the log.
-    can_audit = has_admin_right(db, ctx.actor, "admin.audit")
+    # The audit entries about the athlete: every administrator's short history (settings
+    # specification 4.5); its link to the full log is the super-administrator's.
+    can_audit = ctx.actor.is_admin
     if can_audit:
         rows = [
             visible_entry(row, page.t.gettext)

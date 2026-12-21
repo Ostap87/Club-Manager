@@ -1,5 +1,9 @@
 {
   "module.telegram_hub": "Telegram",
+  "entity.tg_chat": "Чат Telegram",
+  "entity.tg_post": "Публікація в Telegram",
+  "entity.tg_broadcast": "Розсилка в Telegram",
+  "entity.tg_conversation": "Розмова в Telegram",
   "module.telegram_hub.about": "Розмови, канали й групи клубу, публікації та розсилки в Telegram.",
   "nav.telegram": "Telegram",
   "perm.telegram": "Telegram (канали, розмови, розсилки)",

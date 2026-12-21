@@ -1,5 +1,7 @@
 {
   "nav.reports": "Звіти",
+  "entity.report": "Звіт",
+  "reports.field.definition": "Фільтри та колонки",
   "module.reports": "Звіти",
   "module.reports.about": "Конструктор звітів з експортом у CSV.",
   "perm.report": "Звіти та CSV",

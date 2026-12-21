@@ -1,98 +1,207 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% macro show(v, entity_type=none, field=none) -%}
-{%- set when = view.when(v, entity_type, field) -%}
-{%- if v is none -%}<span class="text-ink-400">—</span>
-{%- elif v is sameas true -%}{{ _("common.yes") }}
-{%- elif v is sameas false -%}{{ _("common.no") }}
-{%- elif when -%}<span class="tabular-nums">{{ when }}</span>
-{%- elif v is mapping or (v is iterable and v is not string) -%}<code class="text-xs">{{ v|tojson }}</code>
-{%- else -%}{{ v }}{%- endif -%}
+{% from "core/partials/_hint.html" import hint with context %}
+{# «Журнал змін» (settings.md 4.5). Every entry comes described by
+   app/core/audit/describe.py: the words, the tone of the badge, the rows of the detail.
+   No raw identifier in the list; the detail names the record's one. #}
+{% macro value(v) -%}
+{%- if v.empty -%}<span class="text-ink-500">—</span>
+{%- elif v.full -%}
+<span class="break-words">{{ v.text }}</span>
+<details class="mt-1"><summary class="link cursor-pointer text-xs">{{ _("admin.audit.show_full") }}</summary><p class="mt-1 whitespace-pre-line break-words">{{ v.full }}</p></details>
+{%- else -%}<span class="break-words{% if v.mono %} font-mono text-xs{% endif %}">{{ v.text }}</span>
+{%- endif -%}
 {%- endmacro %}
+{% macro table_rows(row, items) -%}
+{%- for r in items %}
+<tr>
+  <th scope="row" class="text-sm font-medium">{{ r.label }}</th>
+  {% if row.show_before %}<td class="diff-old">{{ value(r.before) }}</td>{% endif %}
+  {% if row.show_after %}<td class="diff-new">{{ value(r.after) }}</td>{% endif %}
+</tr>
+{%- endfor %}
+{%- endmacro %}
+{% macro list_rows(row, items) -%}
+{%- for r in items %}
+<li class="py-2 text-sm">
+  <p class="font-medium">{{ r.label }}</p>
+  {% if row.show_before %}<p><span class="text-ink-600">{{ _("admin.audit.before") }}:</span> <span class="diff-old">{{ value(r.before) }}</span></p>{% endif %}
+  {% if row.show_after %}<p><span class="text-ink-600">{{ _("admin.audit.after") }}:</span> <span class="diff-new">{{ value(r.after) }}</span></p>{% endif %}
+</li>
+{%- endfor %}
+{%- endmacro %}
+{% macro changes(row, items) -%}
+<div class="hidden md:block">
+  <table class="table table-compact">
+    <thead><tr>
+      <th scope="col">{{ _("admin.audit.field") }}</th>
+      {% if row.show_before %}<th scope="col">{{ _("admin.audit.before") }}</th>{% endif %}
+      {% if row.show_after %}<th scope="col">{{ _("admin.audit.after") }}</th>{% endif %}
+    </tr></thead>
+    <tbody>{{ table_rows(row, items) }}</tbody>
+  </table>
+</div>
+<ul class="divide-y md:hidden">{{ list_rows(row, items) }}</ul>
+{%- endmacro %}
+
 {% block actions %}
 {% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}
 {% endblock %}
-{% block settings_content %}
 
-<form method="get" action="/admin/audit" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
-  <div class="lg:col-span-1">
-    <label class="label" for="f-action">{{ _("admin.audit.action") }}</label>
-    <select class="input" id="f-action" name="action">
+{% block settings_content %}
+{% set record_on = f.entity_id %}
+<form method="get" action="/admin/audit" class="card mb-3 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5" data-audit-filters>
+  <fieldset class="sm:col-span-2">
+    <legend class="label">{{ _("admin.audit.f.period") }}</legend>
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="sr-only" for="f-from">{{ _("common.date_from") }}</label>
+        <input class="input" id="f-from" type="date" name="date_from" value="{{ raw_from }}" min="{{ date_min }}" max="{{ date_max }}" title="{{ _('common.date_from') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
+      </div>
+      <div>
+        <label class="sr-only" for="f-to">{{ _("common.date_to") }}</label>
+        <input class="input" id="f-to" type="date" name="date_to" value="{{ raw_to }}" min="{{ date_min }}" max="{{ date_max }}" title="{{ _('common.date_to') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
+      </div>
+    </div>
+    {% if dates_error %}<p class="field-error" id="f-dates-error" data-audit-dates-error>{{ dates_error }}</p>{% endif %}
+    <div class="mt-2 flex flex-wrap gap-2">
+      {% for q in form.quick() %}<a class="pill{% if q.active %} pill-active{% endif %}" href="{{ q.href }}"{% if q.active %} aria-current="true"{% endif %} data-audit-quick>{{ q.label }}</a>{% endfor %}
+    </div>
+  </fieldset>
+  <div>
+    <label class="label" for="f-who">{{ _("admin.audit.f.who") }}</label>
+    <select class="input" id="f-who" name="actor">
       <option value="">{{ _("common.all") }}</option>
-      {% for a in actions %}<option value="{{ a }}"{% if f.action == a %} selected{% endif %}>{{ _("audit.action." ~ a) }}</option>{% endfor %}
+      {% for o in form.who() %}<option value="{{ o.value }}"{% if f.actor == o.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
     </select>
   </div>
-  <div class="lg:col-span-1">
-    <label class="label" for="f-entity">{{ _("admin.audit.entity") }}</label>
-    <select class="input" id="f-entity" name="entity_type">
+  <div>
+    <label class="label" for="f-kind">{{ _("admin.audit.f.kind") }}</label>
+    <select class="input" id="f-kind" name="action">
       <option value="">{{ _("common.all") }}</option>
-      {% for e in entity_types %}<option value="{{ e }}"{% if f.entity_type == e %} selected{% endif %}>{{ _("entity." ~ e) if has_t("entity." ~ e) else e }}</option>{% endfor %}
+      {% for g in form.action_groups() %}
+      <optgroup label="{{ g.label }}">
+        {% for o in g.options %}<option value="{{ o.value }}"{% if f.action == o.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
     </select>
   </div>
-  <div class="lg:col-span-1">
-    <label class="label" for="f-entity-id">{{ _("admin.audit.entity_id") }}</label>
-    <input class="input font-mono" id="f-entity-id" name="entity_id" value="{{ f.entity_id or '' }}" maxlength="64">
-  </div>
   <div>
-    <label class="label" for="f-from">{{ _("common.date_from") }}</label>
-    <input class="input" id="f-from" type="date" name="date_from" value="{{ f.date_from or '' }}">
+    <label class="label" for="f-section">{{ _("admin.audit.f.section") }}</label>
+    {% if record_on %}
+    {# The record's filter holds the section: its chip below takes it off. #}
+    {% if f.entity_type %}<input type="hidden" name="entity_type" value="{{ f.entity_type }}">{% endif %}
+    <input type="hidden" name="entity_id" value="{{ f.entity_id }}">
+    <select class="input" id="f-section" disabled>
+      <option>{{ d.entity_label(f.entity_type) if f.entity_type else _("common.all") }}</option>
+    </select>
+    {% else %}
+    <select class="input" id="f-section" name="entity_type">
+      <option value="">{{ _("common.all") }}</option>
+      {% for g in form.sections() %}
+      <optgroup label="{{ g.label }}">
+        {% for o in g.options %}<option value="{{ o.value }}"{% if form.section_value == o.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+    {% endif %}
   </div>
-  <div>
-    <label class="label" for="f-to">{{ _("common.date_to") }}</label>
-    <input class="input" id="f-to" type="date" name="date_to" value="{{ f.date_to or '' }}">
-  </div>
-  <div class="flex flex-wrap items-end gap-2">
-    <button class="btn btn-secondary flex-1" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
+  <div class="flex flex-wrap items-end justify-end gap-2 sm:col-span-2 lg:col-span-5">
     <a class="btn btn-ghost" href="/admin/audit">{{ _("common.reset") }}</a>
+    <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.apply") }}</button>
   </div>
 </form>
 
-<p class="mb-3 text-sm text-muted">{{ ngettext("admin.audit.count", total) }} · {{ _("admin.audit.append_only") }}</p>
-
-<div class="card divide-y divide-surface-200 dark:divide-surface-800">
-  {% for row in rows %}
-  <details class="group">
-    <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-surface-50 dark:hover:bg-surface-800/50">
-      <span class="w-36 shrink-0 text-xs tabular-nums text-muted">{{ fmt_dt(row.created_at) }}</span>
-      <span class="badge audit-{{ row.action }}">{{ _("audit.action." ~ row.action) if has_t("audit.action." ~ row.action) else row.action }}</span>
-      <span class="text-sm font-medium">{{ _("entity." ~ row.entity_type) if has_t("entity." ~ row.entity_type) else row.entity_type }}</span>
-      <span class="truncate font-mono text-xs text-muted">{{ row.entity_id or "" }}</span>
-      <span class="ml-auto text-sm">{{ row.actor_name or _("admin.audit.system") }}</span>
-      {% if row.changes %}{{ icon("chevron-right", "size-4 text-ink-400 transition group-open:rotate-90") }}{% endif %}
-    </summary>
-    {% if row.changes %}
-    <div class="relative overflow-x-auto px-4 pb-4">
-      <table class="table table-compact">
-        <thead><tr><th scope="col">{{ _("admin.audit.field") }}</th><th scope="col">{{ _("admin.audit.before") }}</th><th scope="col">{{ _("admin.audit.after") }}</th></tr></thead>
-        <tbody>
-          {% for field, change in row.changes|dictsort %}
-          <tr>
-            <td class="text-sm"><span title="{{ field }}">{{ view.label(row.entity_type, field) }}</span></td>
-            {% if change is sequence and change is not string and change|length == 2 %}
-            <td class="diff-old">{{ show(change[0], row.entity_type, field) }}</td>
-            <td class="diff-new">{{ show(change[1], row.entity_type, field) }}</td>
-            {% else %}
-            <td class="text-ink-400">—</td>
-            <td class="diff-new">{{ show(change, row.entity_type, field) }}</td>
-            {% endif %}
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-  </details>
-  {% else %}
-  <div class="empty-state">{{ _("admin.audit.empty") }}</div>
+{% set chips = form.chips() %}
+{% if chips %}
+<ul class="mb-3 flex flex-wrap gap-2" data-audit-chips>
+  {% for c in chips %}
+  <li><a class="pill" href="{{ c.href }}" aria-label="{{ _('admin.audit.f.remove', name=c.label) }}" data-audit-chip>{{ c.label }}{{ icon("x", "size-4") }}</a></li>
   {% endfor %}
+</ul>
+{% endif %}
+
+<p class="mb-3 text-sm text-ink-600 dark:text-ink-400" data-audit-count>{{ ngettext("admin.audit.count", total) }} · {{ _("admin.audit.append_only") }}</p>
+
+{% if rows %}
+<div class="hidden px-4 pb-1 text-xs font-medium text-ink-600 lg:grid lg:grid-cols-[9.5rem_12rem_11rem_minmax(0,1fr)] lg:gap-x-4" aria-hidden="true">
+  <span>{{ _("admin.audit.col.time") }}</span><span>{{ _("admin.audit.col.who") }}</span><span>{{ _("admin.audit.action") }}</span><span>{{ _("admin.audit.col.what") }}</span>
 </div>
+{% set hinted = namespace(done=false) %}
+<ul class="card divide-y p-0" data-audit-list>
+  {% for row in rows %}
+  {% set e = row.entry %}
+  <li class="px-4 py-3 lg:grid lg:grid-cols-[9.5rem_12rem_11rem_minmax(0,1fr)] lg:items-baseline lg:gap-x-4" data-audit-row data-action="{{ e.action }}">
+    <div class="flex flex-wrap items-baseline gap-x-1.5 text-xs text-ink-600 lg:contents">
+      <time class="tabular-nums text-xs text-ink-600" datetime="{{ d.iso(e.created_at) }}"><span class="sr-only">{{ _("admin.audit.col.time") }}: </span>{{ d.moment(e.created_at) }}</time>
+      <span class="lg:hidden" aria-hidden="true">·</span>
+      <span class="min-w-0 break-words lg:text-sm lg:text-fg" data-audit-who><span class="sr-only">{{ _("admin.audit.col.who") }}: </span>{{ row.who }}</span>
+    </div>
+    <div class="mt-1 flex flex-wrap items-center gap-2 lg:contents">
+      <span><span class="sr-only">{{ _("admin.audit.action") }}: </span><span class="badge {{ row.tone }}" data-audit-badge>{{ row.action }}</span></span>
+      <span class="min-w-0 break-words text-sm" data-audit-what><span class="sr-only">{{ _("admin.audit.col.what") }}: </span>{{ row.entity }}{% if row.title %} · {% if row.url %}<a class="link" href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}{% endif %}{% if row.gone %} <span class="text-ink-600">{{ _("admin.audit.gone") }}</span>{% endif %}</span>
+    </div>
+    <details class="group mt-1 lg:col-span-4" data-audit-detail>
+      <summary class="flex cursor-pointer list-none items-center gap-1 text-sm text-ink-700 dark:text-ink-300" data-audit-summary>
+        {{ icon("chevron-right", "size-4 shrink-0 text-ink-500 transition group-open:rotate-90") }}
+        <span class="min-w-0 break-words">{% if row.summary.url %}<a class="link" href="{{ row.summary.url }}">{{ row.summary.text }}</a>{% else %}{{ row.summary.text }}{% endif %}</span>
+      </summary>
+      <div class="mt-3 space-y-3">
+        <dl class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+          <dt class="text-ink-600">{{ _("admin.audit.exact_time") }}</dt>
+          <dd><time class="tabular-nums" datetime="{{ d.iso(e.created_at) }}">{{ d.exact(e.created_at) }}</time></dd>
+          <dt class="text-ink-600">{{ _("admin.audit.col.who") }}</dt>
+          <dd>{{ row.who }}</dd>
+          {% if e.ip %}<dt class="text-ink-600">{{ _("admin.audit.device") }}</dt><dd class="tabular-nums">{{ e.ip }}</dd>{% endif %}
+          {% if e.entity_id %}<dt class="text-ink-600">{{ _("admin.audit.record_id") }}</dt><dd class="break-all font-mono text-xs">{{ e.entity_id }}</dd>{% endif %}
+          {% if row.summary.note %}<dt class="text-ink-600">{{ _("admin.audit.tech_note") }}</dt><dd class="break-words font-mono text-xs" data-audit-note>{{ row.summary.note }}</dd>{% endif %}
+        </dl>
+        {% if row.rows %}
+        <div data-audit-changes>
+          {{ changes(row, row.rows) }}
+          {% if row.more_rows %}
+          <details class="mt-2">
+            <summary class="link cursor-pointer text-sm">{{ _("admin.audit.all_fields", n=row.rows|length + row.more_rows|length) }}</summary>
+            {{ changes(row, row.more_rows) }}
+          </details>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% if row.private %}
+        <div class="flex items-center gap-1">
+          <p class="flex items-start gap-1.5 text-sm text-ink-600 dark:text-ink-400" data-audit-private>{{ icon("eye-off", "size-4 shrink-0 mt-0.5") }}<span>{{ _("admin.audit.private", fields=row.private|join(", ")) }}</span></p>
+          {% if not hinted.done %}{{ hint("admin.audit.hints.private", about=_("admin.audit.private_about")) }}{% set hinted.done = true %}{% endif %}
+        </div>
+        {% endif %}
+        {% if row.url or row.history_href %}
+        <div class="flex flex-wrap gap-2">
+          {% if row.url %}<a class="btn btn-secondary btn-sm" href="{{ row.url }}" data-audit-open>{{ _("admin.audit.open") }}</a>{% endif %}
+          {% if row.history_href and not record_on %}<a class="btn btn-secondary btn-sm" href="{{ row.history_href }}" data-audit-history>{{ _("admin.audit.history") }}</a>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% elif any_entries %}
+<div class="card empty-state" data-audit-empty="filters">
+  {{ icon("history") }}
+  <p>{{ _("admin.audit.empty") }}</p>
+  <a class="btn btn-secondary" href="/admin/audit">{{ _("common.reset_filters") }}</a>
+</div>
+{% else %}
+<div class="card empty-state" data-audit-empty="all">
+  {{ icon("history") }}
+  <p>{{ _("admin.audit.empty_all") }}</p>
+</div>
+{% endif %}
 
 {% if pages > 1 %}
-{% set qs = "&action=" ~ (f.action or "") ~ "&entity_type=" ~ (f.entity_type or "") ~ "&entity_id=" ~ (f.entity_id or "") ~ "&date_from=" ~ (f.date_from or "") ~ "&date_to=" ~ (f.date_to or "") %}
 <nav class="mt-4 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
-  {% if page_no > 1 %}<a class="btn btn-ghost btn-sm" href="?p={{ page_no - 1 }}{{ qs }}">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
-  <span class="text-sm text-ink-500">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
-  {% if page_no < pages %}<a class="btn btn-ghost btn-sm" href="?p={{ page_no + 1 }}{{ qs }}">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+  {% if prev_href %}<a class="btn btn-secondary btn-sm" href="{{ prev_href }}" rel="prev">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="text-sm text-ink-600">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
+  {% if next_href %}<a class="btn btn-secondary btn-sm" href="{{ next_href }}" rel="next">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

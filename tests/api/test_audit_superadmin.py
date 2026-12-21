@@ -1,9 +1,10 @@
 """Q8-9 (roles.md 10.7 item 8): nobody but the super-administrator sees in the change log
 that an account is the super-administrator's. The entries about their account and their
 place in the club are left out, the field ``is_superadmin`` is never shown, and an entry
-that changed nothing else is left out, in every reader (page, API, home block) and for
-every other viewer (an administrator with the audit right, a coach with the
-administrator's powers). The super-administrator still sees all of it."""
+that changed nothing else is left out, in every reader other viewers have (the home
+block, the athlete's history) and for every other viewer (an administrator, a coach with
+the administrator's powers); the log itself (page, API, export) is closed to them. The
+super-administrator still sees all of it."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import func, insert, select
+from sqlalchemy import insert, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
@@ -22,12 +23,14 @@ from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.ids import new_id
 from app.core.models import AuditLog, Club, Role, User, UserClub
+from app.core.rbac.admin_rights import ADMIN_RIGHTS
 from app.modules.dashboard.widgets import recent_changes
 from tests.api.test_admin_rights import RIGHTS, _signed_in, _staff
 from tests.conftest import Seed
 
 AUDIT = "/api/v1/admin/audit"
 FLAG = "is_superadmin"
+CLOSED = ("/admin/audit", AUDIT, "/admin/audit/export")
 
 
 def _plant(
@@ -39,6 +42,7 @@ def _plant(
     *,
     action: str = "update",
     ago: int = 0,
+    actor_id: str | None = None,
 ) -> str:
     """An entry written straight with SQL, as an old row would be."""
     row_id = new_id()
@@ -46,7 +50,7 @@ def _plant(
         insert(AuditLog.__table__).values(
             id=row_id,
             club_id=club_id,
-            actor_id=None,
+            actor_id=actor_id,
             actor_name="Planted",
             action=action,
             entity_type=entity_type,
@@ -59,23 +63,19 @@ def _plant(
     return row_id
 
 
-def _grant_audit(admin: TestClient, user_id: str) -> None:
-    body = {"user_id": user_id, "right": "admin.audit", "level": "read"}
-    r = admin.put(RIGHTS, json=body)
-    assert r.status_code == 200, r.text
-
-
 def _viewers(app: FastAPI, admin: TestClient, db: Session, seed: Seed) -> dict[str, Any]:
-    """An ordinary administrator and a coach with the administrator's powers, both with
-    the right to read the change log."""
+    """An ordinary administrator and a coach with the administrator's powers, each with
+    every administrator's right there is (none opens the change log itself)."""
     deputy_id = _staff(admin, db, "deputy", "admin")
     coach_id = _staff(admin, db, "headcoach", "head_coach")
     membership = db.get(UserClub, (coach_id, seed.club.id))
     assert membership is not None
     membership.admin_rights = True
     db.commit()
-    _grant_audit(admin, deputy_id)
-    _grant_audit(admin, coach_id)
+    for user_id in (deputy_id, coach_id):
+        for right in ADMIN_RIGHTS:
+            body = {"user_id": user_id, "right": right.key, "level": right.levels[-1].value}
+            assert admin.put(RIGHTS, json=body).status_code == 200
     return {
         "deputy": (deputy_id, _signed_in(app, "deputy")),
         "coach": (coach_id, _signed_in(app, "headcoach")),
@@ -138,35 +138,28 @@ def test_others_never_see_the_superadministrators_account_or_the_flag(
     hidden = about_root | {only_flag}
 
     for name, (viewer_id, c) in viewers.items():
-        entries = _api_all(c)
-        ids = {e["id"] for e in entries}
+        # The log itself is closed to them; what they see of it is the condition's.
+        for path in CLOSED:
+            assert c.get(path).status_code == 403, (name, path)
+        viewer = _actor(db, seed, viewer_id)
+        entries = list(
+            db.scalars(select(AuditLog).where(AuditLog.club_id == club, visible_to(db, viewer)))
+        )
+        ids = {e.id for e in entries}
         assert not ids & hidden, name
         assert foreign not in ids, name
         assert {mixed, locked} <= ids, name
-        assert not any(FLAG in (e["changes"] or {}) for e in entries), name
-        shown = next(e for e in entries if e["id"] == mixed)
-        assert shown["changes"] == {"display_name": ["A", "B"]}
-        created = next(e for e in entries if e["entity_id"] == plain_id and e["action"] == "create")
-        assert created["changes"]["display_name"] == [None, "Plain User"]
-        assert not any(e["entity_id"] == root.id for e in entries), name
-        assert not any((e["entity_id"] or "").startswith(f"{root.id}:") for e in entries)
-        # Asked for by name, still nothing.
-        assert c.get(AUDIT, params={"entity_type": "user", "entity_id": root.id}).json() == []
-
-        # The page.
-        r = c.get("/admin/audit", params={"entity_type": "user"})
-        assert r.status_code == 200, name
-        html = r.text
-        assert "Plain User" in html, name  # the other accounts' entries stay
-        assert root.id not in html and FLAG not in html, name
-        assert "Old Root" not in html and "b@example.com" not in html, name
+        assert not any(e.entity_id == root.id for e in entries), name
+        assert not any((e.entity_id or "").startswith(f"{root.id}:") for e in entries)
 
         # The home block.
-        block = recent_changes(db, ClubContext(club, _actor(db, seed, viewer_id)))
+        block = recent_changes(db, ClubContext(club, viewer))
         rows = block["rows"]
         assert rows, name
         assert not {r.id for r in rows} & hidden, name
         assert not any(FLAG in (r.changes or {}) for r in rows), name
+        shown = next((r for r in rows if r.id == mixed), None)
+        assert shown is None or shown.changes == {"display_name": ["A", "B"]}
 
     # The super-administrator sees every entry and the flag, as before.
     entries = _api_all(admin_client)
@@ -201,22 +194,25 @@ def test_hidden_rows_do_not_break_the_count_or_the_paging(
         for i in range(55)
     }
     f = AuditFilter(entity_type="user")
-    svc = AuditQueryService(db, _actor(db, seed, deputy_id))
-    first, total = svc.query(f, 1)
-    every = _api_all(deputy, entity_type="user")
-    assert total == len(every) >= len(visible)
-    assert len(first) == svc.PAGE_SIZE  # the hidden rows leave no hole in a page
-    ids = {e["id"] for e in every}
-    assert visible <= ids and not ids & hidden
-    assert len(ids) == len(every)  # no entry on two pages
-    # The super-administrator counts them all.
-    _, full = AuditQueryService(db, _actor(db, seed, root.id)).query(f, 1)
-    about_root = db.scalar(
-        select(func.count())
-        .select_from(AuditLog)
-        .where(AuditLog.entity_type == "user", AuditLog.entity_id == root.id)
+    viewer = _actor(db, seed, deputy_id)
+    seen = list(
+        db.scalars(
+            select(AuditLog.id)
+            .where(AuditLog.entity_type == "user", visible_to(db, viewer))
+            .order_by(AuditLog.created_at.desc())
+            .limit(50)
+        )
     )
-    assert full == total + about_root and about_root >= len(hidden)
+    assert len(seen) == 50  # the hidden rows leave no hole in a page
+    assert not set(seen) & hidden
+    # The home block: its eight rows, none of them hidden.
+    rows = recent_changes(db, ClubContext(club, viewer))["rows"]
+    assert len(rows) == 8 and not {r.id for r in rows} & hidden
+    for path in CLOSED:
+        assert deputy.get(path).status_code == 403, path
+    # The super-administrator's page counts them all.
+    _, full = AuditQueryService(db, _actor(db, seed, root.id)).query(f, 1)
+    assert full >= len(hidden) + len(visible)
 
 
 # ---- the condition on PostgreSQL, and odd details on SQLite --------------------------------

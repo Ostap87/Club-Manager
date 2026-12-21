@@ -13,6 +13,7 @@ from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
 from app.core.admin.audit_view import AuditView
+from app.core.audit.labels import field_key
 from app.core.models import AuditLog, User
 from tests.conftest import Seed, page_csrf
 
@@ -231,8 +232,9 @@ def test_audit_details_name_fields_and_print_moments_like_the_pages(
     assert r.status_code == 200, r.text
     assert admin_client.delete(f"/api/v1/athletes/{who}").status_code in (200, 204)
     html = admin_client.get(f"/admin/audit?entity_type=athlete&entity_id={who}").text
-    assert '<span title="last_name">Прізвище</span>' in html
-    assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", html)  # no ISO moments
+    assert ">Прізвище</th>" in html and "last_name" not in html
+    shown = re.sub(r'datetime="[^"]*"', "", html)  # machine-readable attribute only
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", shown)  # no ISO moments
 
     catalog = {"athletes.field.weight_kg": "Вага", "lessons.field.title": "Назва"}
     view = AuditView(
@@ -240,9 +242,10 @@ def test_audit_details_name_fields_and_print_moments_like_the_pages(
         lambda d: f"dt:{d:%d.%m.%Y %H:%M}",
         lambda d: f"d:{d:%d.%m.%Y}",
     )
-    assert view.label("athlete_weight", "weight_kg") == "Вага"
-    assert view.label("club_option", "title") == "Назва"  # one label for it anywhere
-    assert view.label("athlete", "secret_column") == "secret_column"
+    assert field_key("athlete_weight", "weight_kg", catalog.__contains__) == (
+        "athletes.field.weight_kg"
+    )
+    assert field_key("athlete", "secret_column", catalog.__contains__) is None
     assert view.when("2026-12-16T11:34:05+00:00") == "dt:16.12.2026 11:34"
     # Naive text: a UTC column (SQLite gives it back so) is converted, a wall-clock
     # column (TeamLeg.starts_at) and an unknown one are shown as they read.

@@ -130,7 +130,7 @@ the code named; each task re-checks its own part before it starts.
 | 15.5 | Contacts to a phone | absent | No vCard, no QR of a contact |
 | 16.1 | Structure of the settings | done (#175, #177, #180, #182) | Five groups of settings pages with their own navigation, «Діє на: …» on every page, «Загальні налаштування», help chapters |
 | 16.2 | Modules | done (#178, #111) | «Функції програми» and «Що бачать тренери» per club and audience with dependencies, enforced on the server; theme and hints are personal |
-| 16.3 | Audit log | done | Open to administrators (the super-admin too); passwords, tokens, message texts are excluded. Check medical details in 9.2 |
+| 16.3 | Audit log | done | «Журнал змін» for the super-admin only (others get the neutral refusal); entries and changed fields in words; passwords, tokens, message texts and medical values excluded (S2.SD) |
 | 17.1 | Restore from a backup | partial | Create, list, download in the interface; restore only by a command on the server |
 | 17.2 | Storage by category | partial | "Сховище" shows the areas of `data/`; to be made easier to read |
 | 17.3 | Trash | done (#131, #142, #154) | Soft delete everywhere; «Видалені» in the settings with restore and permanent delete; automatic removal after 90 days (per club, a notice 7 days before, Q4); mail messages also after 90 days |
@@ -259,7 +259,7 @@ stage-1 branches. Specifications are in `docs/development/design/`.
 | S2.SA | Settings navigation and home page (16.1; audit R161-1…3, R161-5) | done | `ui/settings-sa`, #177 merged | ruff, mypy, targeted suites and e2e locally; CI | QA and reviewer passed after fixes | after S2.S0 |
 | S2.SB | «Функції програми» and «Що бачать тренери»: functions per audience, dependencies (16.2; R161-7) | done | `ui/settings-sb`, #178 merged | ruff, mypy, targeted suites and e2e; combined full suite and e2e locally; CI | QA and reviewer passed after fixes (medical daily check across clubs) | after S2.S0 |
 | S2.SC | «Права тренерів» usable on a phone (R161-4, M-3) | done | `ui/settings-sc`, #179 merged | ruff, mypy, targeted suites and e2e; combined full suite and e2e locally; CI | QA and reviewer passed after fixes | after S2.S0 |
-| S2.SD | «Журнал змін»: readable entries, medical values never recorded, head administrator only (16.3; W-21) | in progress | `feat/audit-page-sd` | | | after S2.S0 and #173 |
+| S2.SD | «Журнал змін»: readable entries, medical values never recorded, head administrator only (16.3; W-21) | done (PR pending) | `feat/audit-page-sd` | audit, labels, help and manual tests | QA and reviewer findings fixed | after S2.S0 and #173 |
 | S2.SE | «Загальні налаштування» and the data pages, the time-zone list (R161-6) | done | `ui/settings-se`, #180 merged | ruff, mypy, targeted suites and e2e; combined full suite and e2e locally; CI | QA and reviewer passed after fixes | after S2.S0 |
 | S2.SF | Settings: manual chapters and architecture docs (pictures with T2.8; the change-log chapter with S2.SD) | done (#182) | | help, manual and terms tests | QA and reviewer findings fixed | after S2.SA…S2.SE |
 | S2.X | Lists and tables of the other modules: tables that do not fit (M-4), empty states with a next action (ST-5–ST-7), status by colour alone (A18), duplicates D18–D20; four groups of modules in parallel | done: groups b, c, d merged (#144, #145, #146); group a (attendance, groups, membership, lessons) merged (#159) | `ui/s2x-x1` waited for D1–D3 and was rebased onto them | targeted suites, attendance e2e | QA and reviewer passed after fixes | after S2.T1 |
@@ -288,6 +288,7 @@ the stage starts.
 
 ## Log
 
+- 21.12.2026: S2.SD «Журнал змін» finished (super-admin only, every change in words, out-of-range filter dates explained). PostgreSQL 16 check passed: all migrations, create-club, create-admin, seed-demo, 300 pages crawled with no errors. Midnight/DST test flake fixed (#185).
 - 20.12.2026, late evening: requirement table brought up to date with the merged work (3.1–3.6, 5.3, 6, 16.1, 16.2, 17.3 done; N1–N4 built); 33 merged branches and the temporary files removed. Left for the release: S2.SD (QA), T2.8 and S2.E (pictures, the shell chapters), the live checks.
 - 20.12.2026, evening: merged the settings manual S2.SF (#182) and the other AI's #173 (change log CSV). The L4 follow-up removes the e-mail of «Написати адміністратору»: the message stays in the program and the administrator of the program gets an in-app notice. S2.SD (the change-log page) is in development.
 - 20.12.2026, day: merged forms follow-ups S2.FF (#176) and the settings tasks S2.S0 (#175), S2.SA (#177), S2.SB (#178), S2.SC (#179), S2.SE (#180) with their docs (#181); the settings manual S2.SF follows. The other AI merged #167, #169, #171 and #172; L4 (no email to the program's administrator through the club's mailbox) was left undone in #171 and gets its own follow-up. #173 is moving onto the new change-log page; S2.SD starts after it.

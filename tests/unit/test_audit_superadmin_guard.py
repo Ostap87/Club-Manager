@@ -26,9 +26,6 @@ RAW_READ = re.compile(r"\b(from|join)\s+audit_log\b", re.IGNORECASE)
 
 # (file under app/, function) -> why it never shows a row about an account.
 ALLOWED: dict[tuple[str, str], str] = {
-    ("core/admin/audit.py", "AuditQueryService.entity_types"): (
-        "only the names of the entity types for the filter, no row"
-    ),
     ("core/trash.py", "TrashService.hold_until"): "entity_type == 'trash' only",
     ("core/trash.py", "TrashService._last_notice"): "entity_type == 'trash' only",
     ("modules/athletes/profile_routes.py", "athlete_profile"): (

@@ -1,5 +1,8 @@
 {
   "module.messages": "Повідомлення кабінету",
+  "entity.cabinet_announcement": "Оголошення",
+  "entity.cabinet_message": "Повідомлення в кабінет",
+  "messages.field.from_staff": "Від клубу",
   "module.messages.about": "Листування з кабінетами спортсменів і батьків та оголошення.",
   "perm.message": "Повідомлення: листування з кабінетами та оголошення",
   "nav.messages": "Чат",
