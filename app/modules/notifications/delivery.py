@@ -252,6 +252,29 @@ def recipients_for(session: Session, rule: ReminderRule) -> list[Recipient]:
 # ---- queueing -----------------------------------------------------------------------------
 
 
+def told_since(
+    session: Session, club_id: str, kind: str, path: str, recipient: Recipient, since: datetime
+) -> bool:
+    """Whether this person was told about this page after ``since``. For notices that
+    gather several messages in a row: the window of their dedup key begins at fixed
+    moments, so on its own it would let two messages written a minute apart, one on each
+    side of such a moment, make two notices. A notice that will never arrive told nobody."""
+    stmt = select(Delivery.id).where(
+        Delivery.club_id == club_id,
+        Delivery.kind == kind,
+        Delivery.link == path,
+        Delivery.channel == recipient.channel,
+        Delivery.recipient == recipient.address,
+        Delivery.created_at > since,
+        Delivery.status != DeliveryStatus.CANCELLED.value,
+        or_(
+            Delivery.status != DeliveryStatus.FAILED.value,
+            Delivery.next_attempt_at.is_not(None),
+        ),
+    )
+    return session.scalar(stmt.limit(1)) is not None
+
+
 def queue(
     session: Session,
     *,
@@ -1085,24 +1108,6 @@ SUMMARY_KIND = "summary_monthly"  # the monthly letter of the summary module (Te
 MESSAGE_WINDOW_MINUTES = 10
 
 
-def _told_lately(
-    session: Session, club_id: str, path: str, recipient: Recipient, when: datetime
-) -> bool:
-    """Whether this person heard of the thread less than a window ago. The window of the
-    dedup key begins at fixed moments, so on its own it would let two messages written
-    a minute apart, one on each side of such a moment, make two notices."""
-    since = when - timedelta(minutes=MESSAGE_WINDOW_MINUTES)
-    stmt = select(Delivery.id).where(
-        Delivery.club_id == club_id,
-        Delivery.kind == MESSAGE_KIND,
-        Delivery.link == path,
-        Delivery.channel == recipient.channel,
-        Delivery.recipient == recipient.address,
-        Delivery.created_at > since,
-    )
-    return session.scalar(stmt.limit(1)) is not None
-
-
 def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
     """Somebody wrote from a personal cabinet: tell the staff who work with the athlete
     and may read the thread, on the channels each of them chose. The text itself stays
@@ -1122,6 +1127,7 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
     rendered = render(MESSAGE_KIND, name=athlete.short_name, author=message.author_name)
     when = _aware(message.created_at) or utcnow()
     window = int(when.timestamp() // (MESSAGE_WINDOW_MINUTES * 60))
+    since = when - timedelta(minutes=MESSAGE_WINDOW_MINUTES)
     path = f"/messages/{athlete.id}"
     n = 0
     for user_id in MessageService(session, whole_club).staff_readers(athlete):
@@ -1130,7 +1136,7 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
             continue
         for channel, address in user_channels(pref_of(session, user_id)):
             recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
-            if _told_lately(session, club_id, path, recipient, when):
+            if told_since(session, club_id, MESSAGE_KIND, path, recipient, since):
                 continue
             if queue(
                 session,
