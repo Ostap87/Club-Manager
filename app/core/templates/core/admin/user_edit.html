@@ -44,7 +44,7 @@
     <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
     <div>
       <p class="label">{{ _("admin.users.username") }}</p>
-      <p class="copy-value font-mono text-sm">{{ u.username }}</p>
+      <p class="font-mono text-sm"><span class="copy-value break-all">{{ u.username }}</span>{{ copy_btn(u.username, _("admin.users.username")) }}</p>
     </div>
     {{ input("display_name", _("admin.users.name"), u.display_name, errors=errors, required=True, maxlength=200) }}
     {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint"), maxlength=254) }}

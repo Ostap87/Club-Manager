@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_value with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "telegram_hub/_status.html" import error_text with context %}
 {% block title %}{{ _("telegram_hub.section.conversations") }}{% endblock %}
@@ -42,7 +43,7 @@
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 id="conv-h" class="text-lg font-semibold">{{ target.label if target else current.name }}</h2>
-        <p class="text-sm text-muted">{{ current.name }}{% if current.username %} · @{{ current.username }}{% endif %}{% if current.opted_out %} · {{ _("telegram_hub.opted_out") }}{% endif %}{% if current.blocked %} · {{ _("telegram_hub.blocked") }}{% endif %}</p>
+        <p class="text-sm text-muted">{{ current.name }}{% if current.username %} · {{ copy_value("@" ~ current.username, _("common.copy_what.username"), cls="break-all") }}{% endif %}{% if current.opted_out %} · {{ _("telegram_hub.opted_out") }}{% endif %}{% if current.blocked %} · {{ _("telegram_hub.blocked") }}{% endif %}</p>
       </div>
       <div class="flex flex-wrap gap-2">
         {% if target and target.href %}<a class="btn btn-secondary btn-sm" href="{{ target.href }}" data-open-person>{{ icon("user", "size-4") }}{{ _("telegram_hub.open." ~ ("helper" if target.entity_type == "helper" else "athlete")) }}</a>{% endif %}

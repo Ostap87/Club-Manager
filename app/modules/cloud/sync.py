@@ -399,6 +399,8 @@ def _sync_account(
     row = get_settings_row(session, club_id)
     folder_club = club_name(session, club_id)
     now = utcnow()
+    transferred = False
+    failed = False
     try:
         # 1. restores requested by an admin
         for obj in session.scalars(
@@ -424,10 +426,13 @@ def _sync_account(
             obj.restore_requested = False
             obj.last_error = error[:64] if error else None
             if error is None:
+                transferred = True
                 stats.restored += 1
                 record(
                     session, "cloud_restored", "cloud", club_id, summary=obj.area, club_id=club_id
                 )
+            else:
+                failed = True
             session.commit()
         # 2. mirrored deletions and backup retention
         _apply_backup_retention(session, club_id, row)
@@ -438,12 +443,14 @@ def _sync_account(
             try:
                 if obj.remote_id:
                     provider.delete(obj.remote_id)
+                    transferred = True
                 obj.status = ObjectStatus.DELETED.value
                 obj.last_error = None
                 stats.deleted += 1
             except (TransientError, ProviderError) as e:
                 if isinstance(e, AuthError):
                     raise
+                failed = True
                 _fail(obj, e, env, utcnow())
             session.commit()
         # 3. uploads
@@ -452,8 +459,14 @@ def _sync_account(
                 break
             try:
                 _upload_one(session, obj, provider, settings, env, row, folder_club)
-                stats.uploaded += 1
+                if obj.status == ObjectStatus.UPLOADED:
+                    transferred = True
+                    stats.uploaded += 1
+                else:
+                    stats.failed += 1
+                    failed = True
             except QuotaExceeded as e:
+                failed = True
                 _fail(obj, e, env, utcnow())
                 account.last_error = "quota"
                 stats.failed += 1
@@ -463,12 +476,15 @@ def _sync_account(
                 obj.status = ObjectStatus.QUEUED.value
                 raise
             except ProviderError as e:
+                failed = True
                 _fail(obj, e, env, utcnow())
                 stats.failed += 1
             except crypto.CryptoError:
+                failed = True
                 _fail(obj, "encryption_key", env, utcnow())
                 stats.failed += 1
             except Exception as e:  # never leave the row in "uploading"
+                failed = True
                 session.rollback()
                 log.error("Cloud upload failed: %s", type(e).__name__)
                 _fail(obj, "internal", env, utcnow())
@@ -482,8 +498,19 @@ def _sync_account(
                 q = provider.quota()
                 account.quota_used, account.quota_total = q.used, q.total
                 account.quota_checked_at = utcnow()
-        account.last_sync_at = utcnow()
-        if account.last_error not in ("quota",):
+        # A scheduler tick or a quota read alone is not a file synchronisation.
+        if transferred and not failed:
+            account.last_sync_at = utcnow()
+        if account.last_error != "quota" or (
+            transferred
+            and not failed
+            and session.scalar(
+                select(CloudObject.id)
+                .where(CloudObject.club_id == club_id, CloudObject.last_error == "quota")
+                .limit(1)
+            )
+            is None
+        ):
             account.last_error = None
     except AuthError as e:
         account.status = AccountStatus.REAUTH.value
@@ -694,6 +721,7 @@ def _connect_step(
                 # Reconnected with another Google account: its Drive has none of the cached
                 # folders, so look them up (or create them) again.
                 account.folder_ids = {}
+                account.last_sync_at = None
             q = provider.quota()
             account.quota_used, account.quota_total = q.used, q.total
             account.quota_checked_at = utcnow()

@@ -126,7 +126,7 @@ def test_status_written_on_success(data: Settings) -> None:
 
 
 def test_status_written_on_error_without_paths(data: Settings) -> None:
-    backup.create_backup(data)  # an earlier success
+    earlier = backup.create_backup(data)
     (data.data_dir / "scm.db").rename(data.data_dir / "moved.db")
 
     with pytest.raises(backup.BackupError):
@@ -138,6 +138,8 @@ def test_status_written_on_error_without_paths(data: Settings) -> None:
     assert status["error"]
     assert str(data.data_dir) not in status["error"]
     assert status["last_success_at"], "the previous success is remembered"
+    assert status["last_success_file"] == earlier.name
+    assert status["last_success_size"] == earlier.size
     assert get_health(data).level == "error"
     assert not list(data.backups_dir.glob("*.part"))
 

@@ -21,10 +21,13 @@ from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.admin_rights import has_admin_right
 from app.core.storage import StorageDep
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.settings import get_notify_settings
+from app.modules.notifications.telegram import last_successful_poll
 from app.modules.telegram_hub import worker
 from app.modules.telegram_hub.bot import plain
 from app.modules.telegram_hub.models import (
@@ -821,6 +824,8 @@ def profile_section(session: Session, ctx: ClubContext, athlete: Any) -> dict[st
 def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
     from app.core.config import get_settings
 
+    if not ModuleAccess(session, ctx.club_id).is_enabled("notifications", ctx.actor.role):
+        return {}
     settings = get_settings()
     svc = HubService(session, ctx, settings, get_translator(settings.default_locale))
     convs = [c for c in svc.conversations() if c.unread][:5]
@@ -831,8 +836,13 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
         "tg_labels": svc.labels(convs),
         "tg_pending": pending_chats(session, ctx.club_id) if svc.is_admin else 0,
     }
-    # Nothing waiting for an answer: no block on the dashboard at all.
-    if not (out["tg_requests"] or out["tg_unread"] or out["tg_pending"]):
+    if (
+        svc.is_admin
+        and has_admin_right(session, ctx.actor, "admin.options")
+        and get_notify_settings().telegram_configured
+    ):
+        out["tg_poll"] = last_successful_poll(session)
+    elif not (out["tg_requests"] or out["tg_unread"] or out["tg_pending"]):
         return {}
     return out
 

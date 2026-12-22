@@ -8,13 +8,20 @@ from argparse import Namespace
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 
 from app.cli import cmd_create_admin
 from app.core.config import Settings
 from app.core.db import Base
 from app.core.models import Club, User
+from app.core.version import APP_VERSION
 from app.core.web.templating import static_url
+
+
+def test_sidebar_matches_api_version(admin_client: TestClient) -> None:
+    assert f"Версія {APP_VERSION}" in admin_client.get("/").text
+    assert admin_client.app.version == APP_VERSION
 
 
 def test_migrations_match_models(settings: Settings) -> None:
@@ -78,3 +85,13 @@ def test_create_admin_rejects_weak_password(
 def test_static_url_is_versioned() -> None:
     assert static_url("img/favicon.svg").startswith("/static/img/favicon.svg?v=")
     assert static_url("missing/file.js") == "/static/missing/file.js"
+
+
+def test_release_invalidates_unchanged_assets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.web import templating
+
+    assets = ("js/app.js", "css/app.css")
+    before = [static_url(path) for path in assets]
+    monkeypatch.setattr(templating, "APP_VERSION", "next")
+    for path, previous in zip(assets, before, strict=True):
+        assert static_url(path) != previous

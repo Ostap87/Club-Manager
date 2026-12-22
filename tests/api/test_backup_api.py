@@ -89,6 +89,21 @@ def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: Test
     assert 'href="/admin/backups"' not in coach_client.get("/").text
 
 
+def test_backup_widget_confirms_local_archive(admin_client: TestClient, settings: Settings) -> None:
+    from app.core.audit.privacy import default_gettext
+    from app.core.storage.space import format_size
+
+    enable_widgets(admin_client, "last_backup")
+    name = create(admin_client)
+    path = settings.backups_dir / name
+    page = admin_client.get("/").text
+    assert f"backups/{name}" in page and str(settings.data_dir) not in page
+    assert format_size(path.stat().st_size, default_gettext()) in page
+    path.unlink()
+    page = admin_client.get("/").text
+    assert name not in page and default_gettext()("dashboard.backup.missing") in page
+
+
 @pytest.mark.parametrize(
     ("method", "url"),
     [

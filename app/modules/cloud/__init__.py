@@ -12,13 +12,13 @@ from pathlib import Path
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.backup.service import BACKUP_CREATED_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
-from app.core.modules.registry import AdminTab, ModuleSpec
+from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.storage import STORAGE_LISTENER_EXTENSION_POINT
 from app.core.storage.space import QUOTA_EXTENSION_POINT
 from app.modules.cloud.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.cloud.jobs import JOBS
-from app.modules.cloud.router import api, install_template_globals, web
+from app.modules.cloud.router import api, install_template_globals, web, widget_context
 from app.modules.cloud.service import RESOURCE, quota_info
 from app.modules.cloud.sync import on_backup_created, on_storage_event
 
@@ -36,6 +36,16 @@ module = ModuleSpec(
                 ("read", "cloud.level.read"),
                 ("write", "cloud.level.write"),
             ),
+        )
+    ],
+    widgets=[
+        DashboardWidget(
+            key="cloud_sync",
+            template="cloud/_widget.html",
+            context=widget_context,
+            pick_label_key="cloud.widget.title",
+            admin_right="admin.options",
+            order=46,
         )
     ],
     admin_tabs=[

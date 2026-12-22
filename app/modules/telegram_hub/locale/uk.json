@@ -250,6 +250,8 @@
   "telegram_hub.admin.lead": "Бот клубу в Telegram: стан підключення та загальні налаштування.",
 
   "telegram_hub.widget.title": "Нові повідомлення в Telegram",
+  "telegram_hub.widget.poll": "Остання успішна перевірка оновлень спільним ботом",
+  "telegram_hub.widget.no_poll": "ще не зафіксовано",
   "telegram_hub.widget.open": "Усі",
   "telegram_hub.widget.empty": "Нових повідомлень немає.",
   "telegram_hub.widget.pending": "Чати чекають підтвердження: {count}",

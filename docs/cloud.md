@@ -181,6 +181,14 @@ Any area SCM does not know yet (added by a future module) counts as sensitive.
 
 ### Status and retries
 
+The Google Drive dashboard widget is available to administrators with the `admin.options`
+right when their club has a cloud account. A successful file sync means a run that
+uploaded, restored or remotely deleted at least one file without any failed file
+operations. Idle ticks, checking quota and retryable failures do not advance the time.
+On upgrade, `cloud_0002` clears the old scheduler timestamp, which did not prove a
+transfer. The widget shows no sync time until the first successful file operation.
+The widget flags outstanding errors without exposing account identifiers or error codes.
+
 - **Badges.** Next to each stored file (medical certificates, insurance scans, athlete
   consent documents) a small badge shows "У черзі", "Надсилається", "У хмарі" (with a
   lock when encrypted) or "Помилка хмари". Users who may upload also get a cloud button.

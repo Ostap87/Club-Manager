@@ -9,6 +9,29 @@ from app.core import mail_errors
 from app.core.i18n import get_translator
 
 
+@pytest.mark.parametrize("accepted", [True, False])
+def test_quit_timeout_does_not_trigger_a_resend(
+    monkeypatch: pytest.MonkeyPatch, accepted: bool
+) -> None:
+    import smtplib
+    from unittest.mock import Mock
+
+    from app.modules.mail.transport import MailError, ServerConfig, stdlib_sender
+
+    smtp = Mock()
+    smtp.quit.side_effect = TimeoutError
+    monkeypatch.setattr(smtplib, "SMTP", lambda *args, **kwargs: smtp)
+    config = ServerConfig("smtp.test", 25, "none", "user", "test")
+    if accepted:
+        stdlib_sender(config, "a@example.org", ["b@example.org"], b"test")
+    else:
+        smtp.sendmail.side_effect = smtplib.SMTPServerDisconnected
+        with pytest.raises(MailError, match="unconfirmed") as exc:
+            stdlib_sender(config, "a@example.org", ["b@example.org"], b"test")
+        assert not exc.value.transient
+    smtp.sendmail.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("code", "category", "stage", "smtp_code", "tech"),
     [

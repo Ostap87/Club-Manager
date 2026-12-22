@@ -10,7 +10,7 @@
           aria-haspopup="dialog" aria-controls="{{ qr_id }}" aria-expanded="false" :aria-expanded="open.toString()"
           @click="show()" data-attendance-qr-toggle>
     <span class="block size-10 shrink-0 rounded-md bg-white p-0.5 [&>svg]:block [&>svg]:size-full" aria-hidden="true">{{ card.svg }}</span>
-    <span class="min-w-0">
+    <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
       <span class="block font-medium">{{ _("attendance.code.portal.show") }}</span>
       <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("attendance.code.portal.hint") }}</span>
     </span>

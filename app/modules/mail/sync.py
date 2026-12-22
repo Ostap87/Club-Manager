@@ -257,8 +257,8 @@ def process(
     storage = current_storage()
     # A new mailbox is synced at once, without waiting for the next ``mail.sync`` run.
     sync = sync or mb.last_sync_at is None
-    if mb.test_status == "requested":
-        run_test(session, mb, settings)
+    if mb.test_status == "requested" and not run_test(session, mb, settings):
+        return
     if mb.status in (MailboxStatus.AUTH.value, MailboxStatus.PASSWORD.value):
         session.commit()
         return
@@ -876,7 +876,7 @@ def send_outbox(
                 break
             item.attempts = (item.attempts or 0) + 1
             item.last_error = e.code[:64]
-            if e.transient and item.attempts < env.max_attempts:
+            if e.code != "unconfirmed" and e.transient and item.attempts < env.max_attempts:
                 item.status = OutboxStatus.QUEUED.value
                 minutes = BACKOFF_MINUTES[min(item.attempts - 1, len(BACKOFF_MINUTES) - 1)]
                 item.next_attempt_at = now + timedelta(minutes=minutes)
@@ -987,12 +987,22 @@ def _imap_check(config: ServerConfig) -> None:
         imap.close()
 
 
-def run_test(session: Session, mb: Mailbox, settings: Settings) -> None:
+def run_test(session: Session, mb: Mailbox, settings: Settings) -> bool:
     """Check receiving (IMAP) and sending (SMTP) one after the other, each on its own: a
     failed IMAP login does not hide what SMTP says. ``test_result`` keeps both parts
     (``imap=ok smtp=auth_535``), codes only."""
-    mb.test_status = "running"
+    # A worker may have waited behind another worker or a new settings save.
+    attempt = update(Mailbox).where(
+        Mailbox.id == mb.id,
+        Mailbox.deleted_at.is_(None),
+        Mailbox.test_requested_at == mb.test_requested_at,
+    )
+    claimed = session.execute(
+        attempt.where(Mailbox.test_status == "requested").values(test_status="running")
+    ).rowcount  # type: ignore[attr-defined]
     session.commit()
+    if not claimed:
+        return False
     parts: dict[str, str] = {}
     try:
         configs = {
@@ -1012,8 +1022,16 @@ def run_test(session: Session, mb: Mailbox, settings: Settings) -> None:
             log.error("Mail connection test failed: %s", type(e).__name__)
             parts[stage] = "internal"
     ok = parts["imap"] == "ok" and parts["smtp"] == "ok"
-    mb.test_status = "ok" if ok else "error"
-    mb.test_result = mail_errors.format_test(parts["imap"], parts["smtp"])
+    # Never replace a newer request with results from the previous settings.
+    saved = session.execute(
+        attempt.where(Mailbox.test_status == "running").values(
+            test_status="ok" if ok else "error",
+            test_result=mail_errors.format_test(parts["imap"], parts["smtp"]),
+        )
+    ).rowcount  # type: ignore[attr-defined]
+    if not saved:
+        session.rollback()
+        return False
     auth = next((s for s in ("imap", "smtp") if _is_auth(parts[s])), None)
     if parts["imap"] == "password":
         mb.status = MailboxStatus.PASSWORD.value
@@ -1040,6 +1058,7 @@ def run_test(session: Session, mb: Mailbox, settings: Settings) -> None:
         club_id=mb.club_id,
     )
     session.commit()
+    return True
 
 
 # ---- local cache retention --------------------------------------------------------------------

@@ -3,6 +3,9 @@
   <h2 id="{{ wid }}" class="card-title">{{ icon("send", "size-5") }}{{ _("telegram_hub.widget.title") }}</h2>
   <a href="/telegram" class="block-link text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("telegram_hub.widget.open") }}</a>
 </div>
+{% if "tg_poll" in ctx %}
+<p class="mb-2 text-sm text-muted" data-tg-poll>{{ _("telegram_hub.widget.poll") }}: {{ fmt_dt(ctx.tg_poll) if ctx.tg_poll else _("telegram_hub.widget.no_poll") }}</p>
+{% endif %}
 {% if ctx.tg_pending %}
 <p class="mb-2"><a class="badge badge-warning" href="/telegram/chats">{{ _("telegram_hub.widget.pending", count=ctx.tg_pending) }}</a></p>
 {% endif %}

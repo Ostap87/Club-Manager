@@ -27,11 +27,11 @@ from typing import Any
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
+from app.core.version import APP_VERSION
 
 log = logging.getLogger("scm.backup")
 
 FORMAT_VERSION = 1
-APP_VERSION = "1.0"
 DB_NAME = "scm.db"
 UPLOADS_PREFIX = "uploads"
 MANIFEST_NAME = "manifest.json"
@@ -197,6 +197,7 @@ def _write_status(
 ) -> None:
     previous = read_status(settings) or {}
     last_success = attempt.isoformat() if ok else previous.get("last_success_at")
+    prefix = "" if previous.get("ok") else "last_success_"
     try:
         _atomic_write_json(
             settings.backups_dir / STATUS_NAME,
@@ -208,6 +209,8 @@ def _write_status(
                 "duration_seconds": round(duration, 2),
                 "error": error,
                 "last_success_at": last_success,
+                "last_success_file": file if ok else previous.get(prefix + "file"),
+                "last_success_size": size if ok else previous.get(prefix + "size"),
             },
         )
     except OSError:

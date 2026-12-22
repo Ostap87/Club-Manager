@@ -153,6 +153,32 @@ def poll(db: Session, tg: FakeTelegram) -> int:
     return delivery.telegram_poll(db, s, tg.channel())
 
 
+def test_widget_records_empty_poll_but_not_network_failure(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    tg: FakeTelegram,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.notifications.telegram import last_successful_poll
+    from app.modules.telegram_hub import router
+
+    settings = NotifySettings(telegram_bot_token=FAKE_TOKEN)
+    monkeypatch.setattr(router, "get_notify_settings", lambda: settings)
+    assert last_successful_poll(db) is None
+    assert "data-tg-poll" in admin_client.get("/").text
+    assert "data-tg-poll" not in coach_client.get("/").text
+    when = datetime(2026, 1, 17, 12, tzinfo=UTC)
+    delivery.telegram_poll(db, settings, tg.channel(), now=when)
+    assert last_successful_poll(db) == when
+    tg.fail_network = True
+    poll(db, tg)
+    assert last_successful_poll(db) == when
+    page = admin_client.get("/").text
+    assert "2026" in page.split("data-tg-poll>", 1)[1].split("</p>", 1)[0]
+    assert FAKE_TOKEN not in page
+
+
 def make_chat(db: Session, seed: Seed, **kw: Any) -> TgChat:
     values: dict[str, Any] = {
         "club_id": seed.club.id,

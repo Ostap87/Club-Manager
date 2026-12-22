@@ -64,6 +64,12 @@ disk work too. See [deployment.md](deployment.md).
 
 ## Who can see backups
 
+The optional super-administrator dashboard widget shows the last successful local
+archive's time, size and path relative to the data directory. Later failed attempts
+preserve these details. A missing or size-mismatched archive, an old status without
+enough information, or a failed secondary copy raises a warning. A size check is not
+an integrity check; use the verification procedure below for that.
+
 A backup contains the whole instance: every club and all personal documents. The
 "Резервні копії" tab, the API, downloads and the dashboard widget are therefore available to the
 **super-admin only** (the first administrator created with `create-admin`). Club admins

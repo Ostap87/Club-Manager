@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
 import phonenumbers
+
+from app.core.auth.email import normalize_email as normalize_email
 
 ADULT_AGE = 18
 DEFAULT_REGION = "UA"
@@ -89,18 +90,6 @@ def format_phone(e164: str | None) -> str:
     except phonenumbers.NumberParseException:
         return e164
     return phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
-
-
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def normalize_email(raw: str | None) -> str | None:
-    raw = (raw or "").strip()
-    if not raw:
-        return None
-    if len(raw) > 254 or not _EMAIL.match(raw):
-        raise ValueError(raw)
-    return raw.lower()
 
 
 def fold(text: str) -> str:

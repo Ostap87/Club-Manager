@@ -48,6 +48,7 @@ from app.core.setup import service as setup_service
 from app.core.setup import storage_router
 from app.core.storage import StorageFull, configure_storage
 from app.core.tenancy import NotFound
+from app.core.version import APP_VERSION
 from app.core.web import account as account_router
 from app.core.web import branding as branding_router
 from app.core.web import help as help_router
@@ -128,7 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Sport Club Manager API",
-        version="1.0",
+        version=APP_VERSION,
         docs_url=None,
         redoc_url=None,
         openapi_url="/api/v1/openapi.json" if settings.api_docs_enabled else None,

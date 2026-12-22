@@ -1,5 +1,5 @@
 {% set h = ctx.health %}
-{% set level = h.level if h else "never" %}
+{% set level = "error" if h and h.last_success_at and not ctx.archive else h.level if h else "never" %}
 {% set badge = {"ok": "badge-success", "warn": "badge-warning", "error": "badge-danger", "never": "badge-danger"}[level] %}
 <div class="mb-3 flex items-center justify-between">
   <h2 id="{{ wid }}" class="card-title">{{ _("dashboard.last_backup") }}</h2>
@@ -7,5 +7,12 @@
 </div>
 <div class="flex flex-wrap items-center gap-3">
   <span class="badge {{ badge }}">{{ _("backup.level." ~ level) }}</span>
-  <span class="text-sm tabular-nums text-muted">{{ fmt_dt(h.last_success_at) if h and h.last_success_at else _("backup.status.never") }}</span>
+  <span class="text-sm tabular-nums text-muted">{{ _("backup.status.last_success") }}: {{ fmt_dt(h.last_success_at) if h and h.last_success_at else _("dashboard.backup.unknown") }}</span>
 </div>
+{% if ctx.archive %}
+<p class="mt-2 text-sm">{{ _("dashboard.backup.local") }} · {{ ctx.size(ctx.archive_size, _) }}</p>
+<p class="break-all text-xs text-muted">backups/{{ ctx.archive }}</p>
+{% elif h and h.last_success_at %}
+<p class="mt-2 text-sm">{{ _("dashboard.backup.missing") }}</p>
+{% endif %}
+{% if ctx.mirror_error %}<p class="mt-2 text-sm">{{ _("dashboard.backup.mirror_error") }}</p>{% endif %}

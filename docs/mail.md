@@ -137,6 +137,11 @@ A mailbox belongs to the user who connected it.
 
 ## Sync
 
+The dashboard shows each accessible mailbox's last successful IMAP sync, a safe
+explanation of any connection problem, and the number of outgoing letters still
+waiting (queued or sending, not accepted or permanently failed). An unknown sync
+time is not replaced with the time of a connection test or retry.
+
 The `mail.sync` job runs every `SCM_MAIL_SYNC_MINUTES` minutes (default 3, 2–30). A
 request that needs the server (opening a message, sending, a test, a new mailbox) also
 starts the work in the background at once.

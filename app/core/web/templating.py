@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -52,6 +53,7 @@ from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
+from app.core.version import APP_VERSION
 
 log = logging.getLogger("scm.web")
 
@@ -67,7 +69,19 @@ def static_url(path: str) -> str:
         st = (STATIC_DIR / path).stat()
     except OSError:
         return f"/static/{path}"
-    return f"/static/{path}?v={int(st.st_mtime)}-{st.st_size:x}"
+    return f"/static/{path}?v={APP_VERSION}-{st.st_mtime_ns}-{st.st_size:x}"
+
+
+def clipboard_phone(value: str | None) -> str:
+    """Compact a displayed number; only infer Ukraine for local 0XX numbers."""
+    number = re.sub(r"[\s().-]", "", value or "")
+    if number.startswith("00"):
+        return "+" + number[2:]
+    if re.fullmatch(r"0[1-9]\d{8}", number):
+        return "+38" + number
+    if re.fullmatch(r"380\d{9}", number):
+        return "+" + number
+    return number
 
 
 def build_environment() -> Environment:
@@ -83,7 +97,9 @@ def build_environment() -> Environment:
     env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
     env.filters["num"] = fmt_number
+    env.filters["clipboard_phone"] = clipboard_phone
     env.globals["static"] = static_url
+    env.globals["app_version"] = APP_VERSION
     # The phrase after "Affects:" of a settings page (``core/admin/_parts.html``).
     env.globals["affects_key"] = settings_nav.affects_key
     env.globals["settings_current"] = settings_nav.current

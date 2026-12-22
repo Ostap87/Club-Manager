@@ -1,0 +1,7 @@
+<div class="mb-3 flex items-center justify-between">
+  <h2 id="{{ wid }}" class="card-title">{{ _("cloud.widget.title") }}</h2>
+  <a href="/admin/cloud" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.manage") }}</a>
+</div>
+<span class="badge {{ 'badge-warning' if ctx.warning else 'badge-muted' }}">{{ _("cloud.state." ~ ctx.state) }}</span>
+{% if ctx.warning %}<p class="mt-2 text-sm">{{ _("cloud.widget.warning") }}</p>{% endif %}
+<p class="mt-2 text-sm text-muted" data-cloud-sync>{{ _("cloud.widget.sync") }}: {{ fmt_dt(ctx.last_sync_at) if ctx.last_sync_at else _("cloud.widget.no_sync") }}</p>

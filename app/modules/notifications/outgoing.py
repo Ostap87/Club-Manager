@@ -69,10 +69,10 @@ class PasswordUnreadable(Exception):
     """The stored password cannot be decrypted (the application secret changed)."""
 
 
-def _fernet(app_secret: str) -> Fernet:
-    key = HKDF(
-        algorithm=hashes.SHA256(), length=32, salt=None, info=b"scm-club-mail-password-v1"
-    ).derive(app_secret.encode())
+def _fernet(app_secret: str, *, info: bytes = b"scm-club-mail-password-v1") -> Fernet:
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(
+        app_secret.encode()
+    )
     return Fernet(base64.urlsafe_b64encode(key))
 
 

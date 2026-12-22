@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from jinja2 import pass_context
 from markupsafe import Markup
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, SettingsDep, csrf_token_for
@@ -36,6 +37,22 @@ from app.modules.cloud.sync import revoke_in_background, start_connect_worker
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["cloud"])
+
+
+def widget_context(db: Session, ctx: ClubContext) -> dict[str, Any]:
+    account = CloudService(db, ctx).account()
+    if account is None:
+        return {}
+    problem = db.scalar(
+        select(CloudObject.id)
+        .where(CloudObject.club_id == ctx.club_id, CloudObject.last_error.is_not(None))
+        .limit(1)
+    )
+    return {
+        "state": AccountStatus(account.status).value,
+        "last_sync_at": account.last_sync_at,
+        "warning": bool(problem or account.last_error or account.status == AccountStatus.REAUTH),
+    }
 
 
 def _back(level: str, key: str) -> Response:

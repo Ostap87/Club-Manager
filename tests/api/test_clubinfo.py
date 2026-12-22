@@ -68,6 +68,8 @@ def test_admin_saves_and_everyone_reads(
     html = coach_client.get("/club").text
     assert "Клуб єдиноборств." in html and "Заснований 2015 року." in html
     assert 'href="tel:+380671234567"' in html
+    assert 'data-copy="+380671234567"' in html
+    assert 'data-copy="+380501112233"' in html
     assert 'href="mailto:club@example.org"' in html
     assert 'href="https://t.me/garda_club"' in html
     assert 'href="viber://chat?number=%2B380671234567"' in html
@@ -100,6 +102,7 @@ def test_validation(admin_client: TestClient) -> None:
 
     assert errors(name="  ") == {"name": "clubinfo.error.name"}
     assert errors(email="not-an-email") == {"email": "clubinfo.error.email"}
+    assert errors(email='a"b<script>@x.com') == {"email": "clubinfo.error.email"}
     assert errors(phone="call me") == {"phone": "clubinfo.error.phone"}
     # Only http(s) links are stored: nothing that could run as a script.
     for bad in (

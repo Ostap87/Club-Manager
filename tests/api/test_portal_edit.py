@@ -144,7 +144,10 @@ def test_a_parents_new_phone_voids_the_confirmed_contact(
     row = _parent(db, child)
     assert (row.phone, row.relation, row.telegram) == ("+380675554433", "mother", "olena_mama")
     assert row.verified_at is None and row.verified_by is None
-    assert "data-cabinet-parent" in parent.get(f"/my?a={child}").text
+    cabinet = parent.get(f"/my?a={child}").text
+    assert "data-cabinet-parent" in cabinet
+    assert 'data-copy="+380675554433"' in cabinet
+    assert 'data-copy="@olena_mama"' in cabinet
 
 
 def test_what_is_asked_is_checked_and_can_be_taken_back(

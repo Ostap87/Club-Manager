@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import Club
@@ -27,7 +28,6 @@ TEXT_LIMITS = {"about": 2000, "history": 20000}
 LINKS = ("website", "telegram", "instagram", "facebook", "youtube")
 PHONES = ("phone", "phone2", "viber")
 
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE = re.compile(r"^\+?[0-9()\-\s]{5,40}$")
 _HANDLE = re.compile(r"^@?[A-Za-z0-9_.]{2,64}$")
 # Labels of letters, digits and hyphens, then a top-level domain of letters (any script).
@@ -143,7 +143,9 @@ def normalize(raw: Mapping[str, Any]) -> dict[str, Any]:
         out[key] = value
 
     email = str(raw.get("email") or "").strip()
-    if email and (len(email) > 254 or not _EMAIL.match(email)):
+    try:
+        normalize_email(email)
+    except InvalidEmail:
         errors["email"] = "clubinfo.error.email"
     out["email"] = email
 
