@@ -15,8 +15,19 @@ pytestmark = pytest.mark.e2e
 
 
 def _fits(page: Page) -> None:
-    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    assert wide <= 0, f"the page scrolls sideways by {wide} px"
+    """The page is no wider than the screen; says what sticks out."""
+    # Not innerWidth: on a phone it grows with a page that is too wide.
+    size = page.viewport_size
+    assert size
+    wide = page.evaluate("document.documentElement.scrollWidth") - size["width"]
+    if wide > 0:
+        out = page.evaluate(
+            """edge => [...document.querySelectorAll("main *, header *, nav *")]
+                .filter(e => e.getBoundingClientRect().right > edge + 1)
+                .slice(0, 12).map(e => e.tagName + "." + e.className + "#" + e.id)""",
+            size["width"],
+        )
+        raise AssertionError(f"{page.url} scrolls sideways by {wide} px: {out}")
 
 
 def _clear(page: Page) -> None:

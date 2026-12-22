@@ -14,6 +14,15 @@
 
   // ---- Toasts (Alpine component "toasts") --------------------------------------------
   var toastSeq = 0;
+  // On a wide screen the messages stand above the bar with the actions on the chosen athletes,
+  // wherever the bar is now: it sticks to the bottom of the window or ends a short page.
+  function liftToasts() {
+    var bar = document.querySelector("[data-bulk-bar]");
+    var box = bar && bar.getBoundingClientRect();
+    var near = box && box.height && box.top < window.innerHeight && window.innerHeight - box.bottom < 160;
+    var lift = near ? Math.max(0, window.innerHeight - box.top - 8) : 0;
+    document.documentElement.style.setProperty("--toast-lift", lift + "px");
+  }
   document.addEventListener("alpine:init", function () {
     window.Alpine.data("toasts", function () {
       return {
@@ -21,6 +30,9 @@
         init: function () {
           var self = this;
           window.addEventListener("app:toast", function (e) { self.push(e.detail); });
+          var follow = function () { if (self.items.length) liftToasts(); };
+          window.addEventListener("scroll", follow, { passive: true });
+          window.addEventListener("resize", follow);
           var flash = document.getElementById("flash");
           if (flash) self.push({ level: flash.dataset.level, message: flash.dataset.message });
         },
@@ -28,6 +40,7 @@
           if (!t || !t.message) return;
           var id = ++toastSeq;
           this.items.push({ id: id, level: t.level || "info", message: t.message, visible: true });
+          liftToasts();
           var self = this;
           setTimeout(function () { self.dismiss(id); }, t.level === "error" ? 8000 : 4000);
         },

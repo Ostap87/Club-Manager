@@ -54,7 +54,7 @@
   <section class="card p-5" aria-labelledby="thread-h" data-message-thread>
     {% if current %}
     <div class="mb-4 flex flex-wrap items-center gap-3">
-      <h2 id="thread-h" class="card-title min-w-0 flex-1"><span class="truncate">{{ current.full_name }}</span></h2>
+      <h2 id="thread-h" class="card-title min-w-0 flex-1"><span class="min-w-0 break-words sm:truncate">{{ current.full_name }}</span></h2>
       {% if perms.can("athlete.core.read") %}<a class="btn btn-ghost btn-sm" href="/athletes/{{ current.id }}">{{ icon("user", "size-4") }}{{ _("messages.open_profile") }}</a>{% endif %}
     </div>
     {% if holders %}

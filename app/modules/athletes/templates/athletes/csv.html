@@ -14,7 +14,7 @@
     <ul class="divide-y divide-tint" data-csv-athletes>
       {% for a in athletes %}
       <li class="flex items-center justify-between gap-2 py-2 text-sm">
-        <a class="min-w-0 truncate hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>
+        <a class="min-w-0 break-words hover:underline sm:truncate" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>
         {% if not single %}
         <form method="post" action="/athletes/{{ a.id }}/csv-selection/remove">{{ csrf() }}<input type="hidden" name="next" value="csv"><button class="btn btn-ghost btn-sm" type="submit" title="{{ _('athletes.csv.remove') }}" aria-label="{{ _('athletes.csv.remove') }}: {{ a.full_name }}">{{ icon("x", "size-4") }}</button></form>
         {% endif %}
