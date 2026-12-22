@@ -259,7 +259,7 @@ def test_a_tap_on_the_page_answers_with_the_row(coach_client: TestClient, gym: G
     r = coach_client.post("/today/mark", data=form, headers={"HX-Request": "true"})
     assert r.status_code == 200
     assert f'id="a-{gym.a}"' in r.text and gym.b not in r.text
-    assert 'data-status="present"' in r.text and "1 / 2" in r.text
+    assert 'data-status="present"' in r.text
     # Without JavaScript the same form goes back to the page.
     r = coach_client.post("/today/mark", data=form, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/today/training?")

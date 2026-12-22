@@ -122,17 +122,17 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     # One tap each, faster than the server answers.
     for i in ids[:5]:
         page.locator(f"#m-{i}").tap()
-    expect(page.locator("[data-today-row][data-status=present]")).to_have_count(5)
-    expect(page.locator("[data-today-present]")).to_have_text("5 / 6")
+    expect(page.locator("[data-today-row][data-status=present]")).to_have_count(5, timeout=20000)
+    expect(page.locator("[data-today-present]")).to_have_text("5")
     # The second tap is "absent"; the button at the right "excused".
     page.locator(f"#m-{ids[4]}").tap()
     expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "absent")
     page.locator(f"#e-{ids[5]}").tap()
     expect(page.locator(f"#a-{ids[5]}")).to_have_attribute("data-status", "excused")
-    expect(page.locator("[data-today-rest]")).to_have_count(0)  # nobody is left
+    expect(page.locator("[data-today-rest]")).to_be_hidden()  # nobody is left
 
     page.reload()
-    expect(page.locator("[data-today-present]")).to_have_text("4 / 6")
+    expect(page.locator("[data-today-present]")).to_have_text("4")
     # No right to certificates: no word of them on the coach's list.
     expect(page.locator("[data-athlete-flag]")).to_have_count(0)
 

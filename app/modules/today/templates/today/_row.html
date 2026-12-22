@@ -1,7 +1,13 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {# One athlete of the training. The whole name is the button: a tap marks "present", the
-   next one "absent". Needs: sheet, row. #}
+   next one "absent". Needs: sheet, row.
+
+   A coach taps the next athletes before the first answer comes. Each button sends its own
+   request (a queued form forgets which button was pressed once the focus moves on), the
+   rows do not wait for each other (the server puts the writes in order), and a second tap
+   on a row still on its way is dropped. #}
+{% set send = 'hx-post="/today/mark" hx-target="closest li" hx-swap="outerHTML" hx-sync="closest li:drop"' %}
 {% set a = row.athlete %}
 {% set tones = {"present": "badge-success", "absent": "badge-danger", "excused": "badge-warning"} %}
 <li id="a-{{ a.id }}" class="flex items-stretch" data-today-row data-status="{{ row.status or '' }}">
@@ -16,14 +22,14 @@
   <span class="badge {{ tones.get(row.status, 'badge-muted') }} shrink-0">{% if row.status %}{{ _("attendance.status." ~ row.status) if row.status != "excused" else _("today.excused") }}{% else %}{{ _("today.unmarked") }}{% endif %}</span>
   {% endmacro %}
   {% if sheet.can_mark %}
-  <form class="flex min-w-0 flex-1 items-stretch" method="post" action="/today/mark" hx-post="/today/mark" hx-target="closest li" hx-swap="outerHTML" hx-sync="#today-rows:queue all">
+  <form class="flex min-w-0 flex-1 items-stretch" method="post" action="/today/mark">
     {{ csrf() }}
     <input type="hidden" name="source" value="{{ sheet.training.source }}">
     <input type="hidden" name="time" value="{{ sheet.training.time }}">
     <input type="hidden" name="day" value="{{ sheet.day.isoformat() }}">
     <input type="hidden" name="athlete_id" value="{{ a.id }}">
-    <button type="submit" id="m-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'present' else 'present' }}" class="flex min-h-14 min-w-0 flex-1 items-center gap-2 py-2.5 pr-1 pl-4 text-left hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" data-today-mark>{{ who() }}</button>
-    <button type="submit" id="e-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'excused' else 'excused' }}" class="grid w-12 shrink-0 place-items-center text-icon hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" aria-pressed="{{ 'true' if row.status == 'excused' else 'false' }}" aria-label="{{ _('attendance.status.excused') }}: {{ a.full_name }}" title="{{ _('attendance.status.excused') }}" data-today-excuse>{{ icon("clipboard", "size-5") }}</button>
+    <button type="submit" id="m-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'present' else 'present' }}" class="flex min-h-14 min-w-0 flex-1 items-center gap-2 [&.htmx-request]:opacity-50 py-2.5 pr-1 pl-4 text-left hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" {{ send|safe }} data-today-mark>{{ who() }}</button>
+    <button type="submit" id="e-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'excused' else 'excused' }}" class="grid w-12 shrink-0 place-items-center [&.htmx-request]:opacity-50 text-icon hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" aria-pressed="{{ 'true' if row.status == 'excused' else 'false' }}" aria-label="{{ _('attendance.status.excused') }}: {{ a.full_name }}" title="{{ _('attendance.status.excused') }}" {{ send|safe }} data-today-excuse>{{ icon("clipboard", "size-5") }}</button>
   </form>
   {% else %}
   <div class="flex min-h-14 min-w-0 flex-1 items-center gap-2 px-4 py-2.5">{{ who() }}</div>

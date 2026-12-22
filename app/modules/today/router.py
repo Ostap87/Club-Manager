@@ -118,7 +118,7 @@ def mark(
     if not page.is_htmx:
         return redirect(f"{training_href(source, time)}#a-{athlete_id}")
     sheet = svc.sheet(source, time, page.t)
-    return page.render("today/_marked.html", sheet=sheet, row=sheet.row(athlete_id))
+    return page.render("today/_row.html", sheet=sheet, row=sheet.row(athlete_id))
 
 
 @web.post(PATH + "/rest")

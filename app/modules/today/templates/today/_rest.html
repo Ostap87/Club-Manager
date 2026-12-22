@@ -1,6 +1,5 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {# Everybody without a mark at once, while there is somebody left. #}
-<div id="today-rest"{% if oob %} hx-swap-oob="true"{% endif %}>
 {% if sheet.can_mark and sheet.unmarked %}
   <form method="post" action="/today/rest" class="flex flex-wrap gap-2 border-t border-tint p-4" data-today-rest>
     {{ csrf() }}
@@ -11,4 +10,3 @@
     <button type="submit" class="btn btn-secondary flex-1" name="status" value="absent">{{ _("today.rest.absent") }}</button>
   </form>
 {% endif %}
-</div>

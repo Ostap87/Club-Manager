@@ -147,6 +147,7 @@ def test_single_entry_of_a_group_cannot_be_pinned(
 ) -> None:
     _preset(admin_client, seed, "none")
     assert set_level(admin_client, seed, "attendance", "read") == 204
+    ui_set(admin_client, "nav:/today", False)
     token = page_csrf(coach_client, "/")
     coach_client.post("/nav/pin", data={"href": "/attendance", "csrf_token": token})
     assert coach_client.cookies.get("scm_nav_pins", "").strip('"') == ""
