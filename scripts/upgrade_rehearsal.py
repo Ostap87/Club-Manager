@@ -20,7 +20,9 @@ and a backup. Then, each on its own copy:
 SQLite's ``integrity_check`` and ``foreign_key_check`` run on every result. Nothing leaves
 the computer (see ``rehearsal_inside.py``) and only a new, empty work folder is written.
 A migration that changes old values on purpose is named with ``--allow-change
-table.column``, one that adds rows to an old table with ``--allow-new-rows table``.
+table.column``, one that adds rows to an old table with ``--allow-new-rows table``. Both
+are for the way up only; what a downgrade cannot bring back needs its own
+``--allow-downgrade-loss``.
 The image is checked by ``docker_rehearsal.py`` with the data of ``--work``.
 See docs/release-checklist.md, "Upgrade rehearsal".
 """
@@ -30,6 +32,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -43,7 +46,7 @@ import threading
 import time
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -64,6 +67,7 @@ LINK = re.compile(r'href="(/[^"#]*)')
 # Links that end the session or only send the browser elsewhere.
 SKIPPED_LINKS = ("/static/", "/logout", "/healthz")
 MAX_PAGES = 250
+COMMAND_SECONDS = 900
 # A restore is itself written into the change log of the restored data.
 RESTORE_WRITES = ("audit_log",)
 
@@ -97,19 +101,45 @@ def _connect(db: Path) -> sqlite3.Connection:
     return sqlite3.connect(db)
 
 
+def _plain(sql: str | None) -> str:
+    """SQL without what a rebuilt table may write in another way: spaces and quotes."""
+    return re.sub(r'[\s"`\[\]]', "", sql or "").lower()
+
+
+def _checks(sql: str) -> list[str]:
+    """The conditions of the CHECK constraints in a CREATE TABLE statement."""
+    found = []
+    for match in re.finditer(r"\bCHECK\s*\(", sql, re.IGNORECASE):
+        depth, end = 1, match.end()
+        while depth and end < len(sql):
+            depth += {"(": 1, ")": -1}.get(sql[end], 0)
+            end += 1
+        found.append(_plain(sql[match.end() : end - 1]))
+    return found
+
+
 def _shape(conn: sqlite3.Connection, table: str) -> frozenset[Any]:
-    """Columns, indexes and references of a table, whatever their order."""
+    """Columns, indexes, references and conditions of a table, whatever their order."""
     parts: set[Any] = set()
     for _cid, name, kind, notnull, default, pk in conn.execute(f'PRAGMA table_info("{table}")'):
         parts.add(("column", name, kind.upper(), notnull, default, pk))
     for _seq, name, unique, origin, partial in conn.execute(f'PRAGMA index_list("{table}")'):
         columns = tuple(r[2] for r in conn.execute(f'PRAGMA index_info("{name}")'))
         shown = "" if name.startswith("sqlite_autoindex") else name
-        parts.add(("index", shown, unique, origin, partial, columns))
+        sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (name,)).fetchone()
+        # The statement itself has what the lists do not: expressions and the WHERE.
+        parts.add(("index", shown, unique, origin, partial, columns, _plain(sql and sql[0])))
     references: dict[int, list[Any]] = {}
     for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")'):
         references.setdefault(fk[0], [fk[2], *fk[5:7]]).append((fk[3], fk[4]))
     parts.update(("reference", *map(str, reference)) for reference in references.values())
+    made = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()
+    parts.update(("condition", check) for check in _checks(made[0]))
+    for kind, name, sql in conn.execute(
+        "SELECT type, name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?",
+        (table,),
+    ):
+        parts.add((kind, name, _plain(sql)))
     return frozenset(parts)
 
 
@@ -136,6 +166,8 @@ def snapshot(db: Path) -> Snapshot:
                 row = dict(zip(columns, values, strict=True))
                 found[tuple(row[k] for k in key)] = row
             rows[table] = found
+        views = conn.execute("SELECT type, name, sql FROM sqlite_master WHERE type = 'view'")
+        shape["(views)"] = frozenset((kind, name, _plain(sql)) for kind, name, sql in views)
     return Snapshot(rows, shape, revisions)
 
 
@@ -145,10 +177,13 @@ def compare_rows(
     *,
     allow_changes: Collection[str] = (),
     allow_new_rows: Collection[str] = (),
+    allowed: list[str] | None = None,
 ) -> list[str]:
     """What happened to the old rows: one line for each table (and column) with a loss, a
     change or an unexpected new row. Counts and names only, never a value. Tables and
-    columns only the new version has are not a difference."""
+    columns only the new version has are not a difference. What is allowed goes to
+    ``allowed`` with its counts, to be looked at by a person."""
+    excused = allowed if allowed is not None else []
     problems: list[str] = []
     for table, before in sorted(old.rows.items()):
         if table not in new.rows:
@@ -159,19 +194,20 @@ def compare_rows(
         added = len(after.keys() - before.keys())
         if lost:
             problems.append(f"{table}: {lost} of {len(before)} rows lost")
-        if added and table not in allow_new_rows:
-            problems.append(f"{table}: {added} new rows")
+        if added:
+            (excused if table in allow_new_rows else problems).append(f"{table}: {added} new rows")
         changed: Counter[str] = Counter()
+        emptied: Counter[str] = Counter()
         for key in before.keys() & after.keys():
             for column, value in before[key].items():
                 now = after[key].get(column, _GONE)
                 if now is _GONE or (type(now), now) != (type(value), value):
                     changed[column] += 1
-        problems += [
-            f"{table}.{column}: {n} values changed or gone"
-            for column, n in sorted(changed.items())
-            if f"{table}.{column}" not in allow_changes
-        ]
+                    emptied[column] += now is _GONE or now is None
+        for column, n in sorted(changed.items()):
+            text = f"{table}.{column}: {n} values changed, {emptied[column]} of them gone"
+            named = f"{table}.{column}" in allow_changes
+            (excused if named else problems).append(text)
     return problems
 
 
@@ -232,16 +268,26 @@ def missing_files(shot: Snapshot, files: Collection[str]) -> list[str]:
     return problems
 
 
+def read_letters(lines: Iterable[str]) -> list[str]:
+    return [str(json.loads(line)["letter"]) for line in lines]
+
+
 def letter_problems(rounds: list[list[str]]) -> list[str]:
-    """``rounds[0]`` are the subjects the old version sent, the others those of each start
-    of the new one. The sent letter never again, the queued one exactly once, and nothing
-    at all after the first round: a later one has no news to tell."""
+    """``rounds[0]`` are the letters the old version sent, the others those of each start
+    of the new one. The sent letter never again, the queued one exactly once, no letter
+    twice, and nothing at all after the first round: a later one has no news to tell."""
     problems = []
-    everything = [subject for letters in rounds for subject in letters]
-    for title in (inside.SENT_TITLE, inside.QUEUED_TITLE):
-        if (n := everything.count(title)) != 1:
+    everything = Counter(letter for letters in rounds for letter in letters)
+    known = (inside.SENT_TITLE, inside.QUEUED_TITLE)
+    for title in known:
+        n = sum(times for letter, times in everything.items() if letter.startswith(title))
+        if n != 1:
             problems.append(f"{title!r}: sent {n} times")
-    if inside.SENT_TITLE not in rounds[0]:
+    # Not by its subject: that may name a person.
+    twice = sum(n > 1 for letter, n in everything.items() if not letter.startswith(known))
+    if twice:
+        problems.append(f"{twice} other letters sent more than once")
+    if not any(letter.startswith(inside.SENT_TITLE) for letter in rounds[0]):
         problems.append("the old version sent no letter: nothing was tested")
     for n, letters in enumerate(rounds[2:], start=2):
         if letters:
@@ -255,7 +301,12 @@ def letter_problems(rounds: list[list[str]]) -> list[str]:
 def child_env(data: Path, base: Mapping[str, str], **extra: str) -> dict[str, str]:
     """The environment of a version under test: none of the ``SCM_*`` settings of whoever
     runs the rehearsal (a real bot, a real mailbox, a real database) gets in."""
-    env = {k: v for k, v in base.items() if not k.upper().startswith("SCM_")}
+    env = {
+        k: v
+        for k, v in base.items()
+        # A proxy on this computer would be a way out past the closed network.
+        if not k.upper().startswith("SCM_") and not k.upper().endswith("_PROXY")
+    }
     env |= {
         "SCM_ENV": "prod",
         "SCM_DATA_DIR": str(data),
@@ -302,11 +353,19 @@ class Version:
             n = len(list(self.logs.glob("*.log"))) + 1
             log = self.logs / f"{n:02}-{data.name}-{args[0]}.log"
             log.touch()
-        code = self.start(data, log, *args, **env).wait(timeout=900)
+        process = self.start(data, log, *args, **env)
+        try:
+            code = process.wait(timeout=COMMAND_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise RehearsalError(f"{args[0]}: not done after {COMMAND_SECONDS} s") from None
+        finally:  # also when the rehearsal is interrupted: nothing is left running
+            if process.poll() is None:
+                process.kill()
+                process.wait()
         output = log.read_text(encoding="utf-8", errors="replace")
         if code:
             last = output.strip().splitlines()[-1:] or ["no output"]
-            raise RehearsalError(f"{' '.join(args)}: exit code {code}: {last[0][:300]} ({log})")
+            raise RehearsalError(f"{args[0]}: exit code {code}: {last[0][:300]} ({log.name})")
         return output
 
     def result(self, data: Path, *args: str, **env: str) -> Any:
@@ -335,7 +394,7 @@ def server(version: Version, data: Path) -> Iterator[Any]:
             deadline = time.monotonic() + 120
             while True:
                 if process.poll() is not None or time.monotonic() > deadline:
-                    raise RehearsalError(f"the server did not start ({log})")
+                    raise RehearsalError(f"the server did not start ({log.name})")
                 with contextlib.suppress(httpx.TransportError):
                     if client.get("/healthz").json() == {"status": "ok"}:
                         break
@@ -363,9 +422,10 @@ def sign_in(client: Any) -> None:
         raise RehearsalError(f"the administrator cannot sign in ({answer.status_code})")
 
 
-def crawl(client: Any) -> tuple[int, list[str]]:
-    """Follow the links from the home page, one page of each kind; the number of pages and
-    those that failed (by their address without ids)."""
+def crawl(client: Any) -> tuple[int, list[str], dict[str, int]]:
+    """Follow the links from the home page, one page of each kind: the number of pages,
+    those that failed and those refused (403, 404), by their address without ids."""
+    refused: dict[str, int] = {}
     seen: set[str] = set()
     waiting, problems, pages = ["/"], [], 0
     while waiting and pages < MAX_PAGES:
@@ -376,13 +436,15 @@ def crawl(client: Any) -> tuple[int, list[str]]:
         seen.add(kind)
         pages += 1
         answer = client.get(url)
-        if answer.status_code >= 500:
+        if answer.status_code in (403, 404):
+            refused[kind] = answer.status_code
+        elif answer.status_code >= 500:
             problems.append(f"{kind}: {answer.status_code}")
         elif answer.headers.get("content-type", "").startswith("text/html"):
             waiting += [link.replace("&amp;", "&") for link in LINK.findall(answer.text)]
     if pages == MAX_PAGES:
         problems.append(f"stopped after {pages} kinds of pages: raise MAX_PAGES")
-    return pages, problems
+    return pages, problems, refused
 
 
 def served_files(client: Any, shot: Snapshot, uploads: Path) -> list[str]:
@@ -447,6 +509,7 @@ class Rehearsal:
     count: int
     allow_changes: Collection[str]
     allow_new_rows: Collection[str]
+    allow_downgrade_loss: Collection[str] = ()
     parallel: int = 3
     report: Report = field(default_factory=Report)
 
@@ -454,17 +517,28 @@ class Rehearsal:
         return Path(shutil.copytree(self.work / source, self.work / name))
 
     def compare(
-        self, part: str, before: Snapshot, data: Path, also_new: Collection[str] = ()
+        self,
+        part: str,
+        before: Snapshot,
+        data: Path,
+        *,
+        changes: Collection[str] = (),
+        new_rows: Collection[str] = (),
     ) -> Snapshot:
-        """The checks every result gets: the rows, the files, SQLite's own two."""
+        """The checks every result gets: the rows, the files, SQLite's own two. Only the
+        caller knows which allowances have a meaning for its part."""
         after = snapshot(data / DB)
+        allowed: list[str] = []
         problems = compare_rows(
             before,
             after,
-            allow_changes=self.allow_changes,
-            allow_new_rows=(*self.allow_new_rows, *also_new),
+            allow_changes=changes,
+            allow_new_rows=new_rows,
+            allowed=allowed,
         )
         detail = f"{before.total} rows in {len(before.rows)} tables"
+        if allowed:
+            detail += f"; allowed: {'; '.join(allowed)}"
         self.report.check(part, "old rows and values kept", problems, detail)
         files = checksums(data / "uploads")
         problems = compare_files(self.files, files) + missing_files(after, files)
@@ -475,7 +549,10 @@ class Rehearsal:
     def pages(self, part: str, version: Version, data: Path, shot: Snapshot) -> None:
         with server(version, data) as client:
             sign_in(client)
-            found, problems = crawl(client)
+            found, problems, refused = crawl(client)
+            # Some links lead nowhere in the old version already (made-up ids): only what
+            # it did show has to be shown.
+            problems += [f"{k}: {v}" for k, v in refused.items() if k not in self.refused]
             if found < 20:
                 problems.append(f"only {found} pages found")
             problems += served_files(client, shot, data / "uploads")
@@ -499,6 +576,18 @@ class Rehearsal:
         detail = f"{self.before.total} rows in {len(self.before.rows)} tables, "
         detail += f"{len(self.files)} files"
         self.report.check("1 old data", "every table has a row", problems, detail)
+        marks = inside.DELETED
+        others = [name for name in made["empty"] if not name.endswith(marks)]
+        self.report.notes.append(
+            f"Old columns without any value, so not tested: {', '.join(others) or 'none'}; "
+            f"and {len(made['empty']) - len(others)} of {' and '.join(marks)}"
+        )
+        with server(self.old, self.copy("old", "first")) as client:
+            sign_in(client)
+            _pages, problems, self.refused = crawl(client)
+        self.report.check("1 old data", "the old version shows its pages", problems)
+        refused = ", ".join(sorted(self.refused)) or "none"
+        self.report.notes.append(f"Pages the old version itself refuses: {refused}")
         self.backup = next((data / "backups").glob("scm-backup-*.zip"))
         with zipfile.ZipFile(self.backup) as zf:
             zf.extract(DB, self.work / "backup")
@@ -508,7 +597,13 @@ class Rehearsal:
         part = "2 upgrade"
         data = self.copy("old", "up")
         found = self.new.result(data, "upgrade")
-        self.after = self.compare(part, self.before, data)
+        self.after = self.compare(
+            part, self.before, data, changes=self.allow_changes, new_rows=self.allow_new_rows
+        )
+        gone = [p for p in compare_shape(self.before, self.after) if p.endswith("missing")]
+        self.report.notes.append(
+            f"Old parts of tables that are different now: {'; '.join(gone) or 'none'}"
+        )
         applied = sorted(set(found["all"]) - set(self.known))
         problems = [f"not applied: {name}" for name in found["pending"]]
         self.report.check(part, "all migrations applied", problems, f"{len(applied)} new")
@@ -518,11 +613,15 @@ class Rehearsal:
         part = "3 downgrade"
         data = self.copy("up", "down")
         self._go_back(data)
-        after = self.compare(part, self.before, data)
+        after = self._compare_down(part, data)
         problems = compare_shape(self.before, after)
         if after.revisions != self.before.revisions:
             problems.append("alembic_version differs")
         self.report.check(part, "tables, columns, indexes as before", problems)
+
+    def _compare_down(self, part: str, data: Path) -> Snapshot:
+        loss = self.allow_downgrade_loss
+        return self.compare(part, self.before, data, changes=loss, new_rows=loss)
 
     def _go_back(self, data: Path) -> None:
         known = self.work / f"known-{data.name}.json"
@@ -532,7 +631,13 @@ class Rehearsal:
     def downgrade_used(self) -> None:
         part = "4 downgrade after use"
         data = self.copy("up", "used")
-        made = self.new.result(data, "fill")
+        columns = {
+            table: [p[1] for p in parts if p[0] == "column"]
+            for table, parts in self.before.shape.items()
+        }
+        known = self.work / "known-columns.json"
+        known.write_text(json.dumps(columns), encoding="utf-8")
+        made = self.new.result(data, "fill", str(known))
         self.report.check(
             part,
             "a row in every new table first",
@@ -540,7 +645,7 @@ class Rehearsal:
             f"{len(made['filled'])} new tables",
         )
         self._go_back(data)
-        after = self.compare(part, self.before, data)
+        after = self._compare_down(part, data)
         self.old.run(data, "cli", "db", "upgrade")
         self.pages(part, self.old, data, after)
 
@@ -549,7 +654,13 @@ class Rehearsal:
         data = self.work / "restored"
         data.mkdir()
         self._restore(self.new, data)
-        self.compare(part, self.in_backup, data, also_new=RESTORE_WRITES)
+        self.compare(
+            part,
+            self.in_backup,
+            data,
+            changes=self.allow_changes,
+            new_rows=(*self.allow_new_rows, *RESTORE_WRITES),
+        )
 
     def _restore(self, version: Version, data: Path) -> None:
         restore = ("backup", "restore", str(self.backup), "--yes")
@@ -559,7 +670,7 @@ class Rehearsal:
         part = "6 old version restores its backup"
         data = self.copy("up", "rolled-back")
         self._restore(self.old, data)
-        after = self.compare(part, self.in_backup, data, also_new=RESTORE_WRITES)
+        after = self.compare(part, self.in_backup, data, new_rows=RESTORE_WRITES)
         problems = compare_shape(self.before, after)
         self.report.check(part, "tables, columns, indexes as before", problems)
 
@@ -574,20 +685,19 @@ class Rehearsal:
     def no_repeats(self) -> None:
         part = "8 letters"
         data = self.copy("up", "letters")
-        rounds = [self._subjects()]
+        rounds = [self._letters()]
         failed: list[str] = []
         for _start in range(3):
             done = self.new.result(data, "jobs", SCM_NOTIFY_DRY_RUN="false")
             failed += [f"job {j} failed" for j in done["failed"] if f"job {j} failed" not in failed]
-            rounds.append(self._subjects()[sum(map(len, rounds)) :])
+            rounds.append(self._letters()[sum(map(len, rounds)) :])
         self.report.check(part, "every job runs", failed, f"{len(done['done'])} jobs, 3 times")
         detail = f"by the old version {len(rounds[0])}, by the new one "
         detail += " + ".join(str(len(r)) for r in rounds[1:])
         self.report.check(part, "no letter repeated", letter_problems(rounds), detail)
 
-    def _subjects(self) -> list[str]:
-        lines = self.letters.read_text(encoding="utf-8").splitlines()
-        return [str(json.loads(line)["subject"]) for line in lines]
+    def _letters(self) -> list[str]:
+        return read_letters(self.letters.read_text(encoding="utf-8").splitlines())
 
     def run(self) -> None:
         self.build()
@@ -655,6 +765,15 @@ def work_folder(path: Path | None) -> Path:
     return path.resolve()
 
 
+def prepare_output(report: Path | None) -> None:
+    """No crash on a console that cannot show a letter, no old result left as the new one."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
+    if report:
+        report.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Rehearse the upgrade from a released version on made-up data."
@@ -667,11 +786,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, help="write the result as Markdown")
     parser.add_argument("--allow-change", action="append", default=[], metavar="TABLE.COLUMN")
     parser.add_argument("--allow-new-rows", action="append", default=[], metavar="TABLE")
+    parser.add_argument(
+        "--allow-downgrade-loss",
+        action="append",
+        default=[],
+        metavar="TABLE[.COLUMN]",
+        help="what a downgrade cannot bring back (rows of a table it adds, or a column)",
+    )
     args = parser.parse_args(argv)
+    prepare_output(args.report)
     started = time.monotonic()
-    rehearsal = None
+    rehearsal, work = None, None
     try:
-        tree = old_tree(args.old_tree or ROOT.with_name(ROOT.name + "-old"), args.old_ref)
+        tree = old_tree(
+            (args.old_tree or ROOT.with_name(f"{ROOT.name}-old")).resolve(), args.old_ref
+        )
         work = work_folder(args.work)
         logs = work / "logs"
         logs.mkdir()
@@ -682,17 +811,20 @@ def main(argv: list[str] | None = None) -> int:
             args.count,
             args.allow_change,
             args.allow_new_rows,
+            args.allow_downgrade_loss,
             args.parallel,
         )
         dirty = " with local changes" if git("status", "--porcelain") else ""
         head = git("rev-parse", "--short=8", "HEAD")
         rehearsal.report.notes.append(f"From {args.old_ref} to {head}{dirty}")
-        for allowed in (*args.allow_change, *args.allow_new_rows):
+        for allowed in (*args.allow_change, *args.allow_new_rows, *args.allow_downgrade_loss):
             rehearsal.report.notes.append(f"Allowed on purpose: {allowed}")
         rehearsal.run()
     except RehearsalError as e:
-        print(f"FAIL {e}", file=sys.stderr)
-        return 2
+        if rehearsal is None or work is None:
+            print(f"FAIL {e}", file=sys.stderr)
+            return 2
+        rehearsal.report.check("rehearsal", "ran to its end", [str(e)])
     report = rehearsal.report
     report.notes.append(f"Took {time.monotonic() - started:.0f} s")
     if args.report:

@@ -15,6 +15,8 @@ import threading
 from contextlib import closing
 from email.message import EmailMessage
 from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -22,12 +24,13 @@ from app.core import migrate
 from tests.conftest import make_settings
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+_path = sys.path.copy()
 sys.path.insert(0, str(SCRIPTS))
 try:
     import rehearsal_inside as inside
     import upgrade_rehearsal as rehearsal
 finally:
-    sys.path.remove(str(SCRIPTS))
+    sys.path[:] = _path
 
 SENT, QUEUED = inside.SENT_TITLE, inside.QUEUED_TITLE
 
@@ -77,10 +80,13 @@ def test_new_tables_and_columns_are_no_difference_of_the_old_rows(db: Path) -> N
     [
         ("DELETE FROM athlete WHERE id = 'A2'", "athlete: 1 of 2 rows lost"),
         ("DELETE FROM link WHERE b = 'z'", "link: 1 of 2 rows lost"),
-        ("UPDATE athlete SET w = 3", "athlete.w: 2 values changed or gone"),
-        ("UPDATE athlete SET w = '1' WHERE id = 'A1'", "athlete.w: 1 values changed or gone"),
-        ("UPDATE club SET name = NULL", "club.name: 1 values changed or gone"),
-        ("ALTER TABLE club DROP COLUMN name", "club.name: 1 values changed or gone"),
+        ("UPDATE athlete SET w = 3", "athlete.w: 2 values changed, 0 of them gone"),
+        (
+            "UPDATE athlete SET w = '1' WHERE id = 'A1'",
+            "athlete.w: 1 values changed, 0 of them gone",
+        ),
+        ("UPDATE club SET name = NULL", "club.name: 1 values changed, 1 of them gone"),
+        ("ALTER TABLE club DROP COLUMN name", "club.name: 1 values changed, 1 of them gone"),
         ("INSERT INTO club VALUES ('C2', 'Two')", "club: 1 new rows"),
         ("DROP TABLE link", "link: the table is gone"),
     ],
@@ -98,11 +104,114 @@ def test_an_allowance_covers_only_what_it_names(db: Path) -> None:
     before = rehearsal.snapshot(db)
     change(db, "UPDATE athlete SET w = 3, club_id = NULL", "INSERT INTO club VALUES ('C2', '')")
 
+    allowed: list[str] = []
     problems = rehearsal.compare_rows(
-        before, rehearsal.snapshot(db), allow_changes=["athlete.w"], allow_new_rows=["club"]
+        before,
+        rehearsal.snapshot(db),
+        allow_changes=["athlete.w"],
+        allow_new_rows=["club"],
+        allowed=allowed,
     )
 
-    assert problems == ["athlete.club_id: 2 values changed or gone"]
+    assert problems == ["athlete.club_id: 2 values changed, 2 of them gone"]
+    assert allowed == ["athlete.w: 2 values changed, 0 of them gone", "club: 1 new rows"]
+
+
+def test_what_is_allowed_on_the_way_up_is_not_allowed_on_the_way_down(
+    db: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "logs").mkdir()
+    version = rehearsal.Version(SCRIPTS.parent, tmp_path / "logs")
+    run = rehearsal.Rehearsal(version, version, tmp_path, 1, ["athlete.w"], ["club"])
+    run.before, run.files = rehearsal.snapshot(db), {}
+    change(db, "UPDATE athlete SET w = NULL")
+    run.compare("up", run.before, tmp_path, changes=run.allow_changes)
+    run._compare_down("down", tmp_path)
+
+    results = {c[0]: c[2] for c in run.report.checks if c[1] == "old rows and values kept"}
+    assert results == {"up": True, "down": False}
+    run.allow_downgrade_loss = ["athlete.w"]
+    run._compare_down("named", tmp_path)
+    assert [c[2] for c in run.report.checks if c[:2] == ("named", "old rows and values kept")] == [
+        True
+    ]
+
+
+def test_a_lost_condition_and_a_changed_partial_index_are_noticed(tmp_path: Path) -> None:
+    db = tmp_path / "scm.db"
+    change(
+        db,
+        "CREATE TABLE alembic_version (version_num TEXT)",
+        "CREATE TABLE t (a INTEGER, CONSTRAINT c CHECK (a IN (1, 2)))",
+        "CREATE UNIQUE INDEX ix ON t (a) WHERE a = 1",
+    )
+    before = rehearsal.snapshot(db)
+    change(
+        db,
+        "DROP TABLE t",
+        'CREATE TABLE "t" (a INTEGER, CHECK ( "a" IN (1,2) ))',
+        "CREATE UNIQUE INDEX ix ON t (a) WHERE a=1",
+    )
+    assert rehearsal.compare_shape(before, rehearsal.snapshot(db)) == []
+    change(
+        db,
+        "DROP TABLE t",
+        "CREATE TABLE t (a INTEGER)",
+        "CREATE UNIQUE INDEX ix ON t (a) WHERE a = 2",
+    )
+
+    problems = rehearsal.compare_shape(before, rehearsal.snapshot(db))
+
+    assert "t: condition ain(1,2) missing" in problems
+    assert "t: index ix missing" in problems
+
+
+def test_the_crawl_tells_refused_pages_from_broken_ones() -> None:
+    class Site:
+        answers: ClassVar = {"/gone": 404, "/closed": 403, "/broken": 500}
+
+        def get(self, url: str) -> SimpleNamespace:
+            links = "".join(f'<a href="{u}">x</a>' for u in self.answers) if url == "/" else ""
+            return SimpleNamespace(
+                status_code=self.answers.get(url, 200),
+                headers={"content-type": "text/html"},
+                text=links,
+            )
+
+    pages, problems, refused = rehearsal.crawl(Site())
+
+    assert (pages, problems) == (4, ["/broken: 500"])
+    assert refused == {"/gone": 404, "/closed": 403}
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CREATE VIEW v AS SELECT id FROM club",
+        "CREATE TRIGGER tr AFTER INSERT ON club BEGIN DELETE FROM link; END",
+        "CREATE INDEX ix_expression ON club (lower(name))",
+    ],
+)
+def test_a_view_a_trigger_or_an_index_left_behind_is_noticed(db: Path, statement: str) -> None:
+    before = rehearsal.snapshot(db)
+    change(db, statement)
+    problems = rehearsal.compare_shape(before, rehearsal.snapshot(db))
+    assert len(problems) == 1 and problems[0].endswith("left behind")
+
+
+def test_a_value_for_a_column_that_takes_only_certain_words() -> None:
+    from sqlalchemy import JSON, CheckConstraint, Column, Enum, MetaData, String, Table
+
+    table = Table(
+        "t",
+        MetaData(),
+        Column("kind", String(8)),
+        Column("state", Enum("open", "closed")),
+        Column("name", String(8)),
+        Column("settings", JSON),
+        CheckConstraint("kind IN ('a', 'b')"),
+    )
+    assert [inside._made_up(c, 1) for c in table.columns] == ["a", "open", "thetic-1", {}]
 
 
 def test_a_dropped_index_and_reference_are_noticed(db: Path) -> None:
@@ -158,6 +267,8 @@ def test_files_are_compared_by_content(tmp_path: Path) -> None:
     [
         ([[SENT], [QUEUED, "a new reminder"], [], []], 0),
         ([[SENT], [QUEUED, SENT], [], []], 1),  # sent again by the new version
+        ([[SENT], [QUEUED, "news #1", "news #2"], [], []], 0),
+        ([[SENT], [QUEUED, "news #1", "news #1"], [], []], 1),
         ([[SENT], [QUEUED], [QUEUED], []], 2),  # and again after a restart
         ([[SENT], [], [], []], 1),  # the queued one was lost
         ([[SENT], [QUEUED], [], ["a new reminder"]], 1),
@@ -181,13 +292,18 @@ def test_the_mail_server_checks_the_password_and_writes_the_letter_down(tmp_path
                 smtp.login("club", "wrong")
             smtp.login("club", "right")
             smtp.send_message(letter, "club@example.org")
+            smtp.send_message(letter, "club@example.org")
+            letter.set_content("another text\n")
+            smtp.send_message(letter, "club@example.org")
     finally:
         sink.shutdown()
         sink.server_close()
 
-    assert [json.loads(x) for x in log.read_text("utf-8").splitlines()] == [
-        {"to": ["a@example.org"], "subject": "Лист"}
-    ]
+    entries = [json.loads(x) for x in log.read_text("utf-8").splitlines()]
+    assert [e["to"] for e in entries] == [["a@example.org"]] * 3
+    letters = rehearsal.read_letters(log.read_text("utf-8").splitlines())
+    assert all(letter.startswith("Лист #") for letter in letters)
+    assert letters[0] == letters[1] != letters[2]  # the text counts, not the subject alone
 
 
 # ---- safety -------------------------------------------------------------------------------
@@ -206,6 +322,7 @@ def test_settings_of_the_computer_do_not_reach_the_rehearsal(tmp_path: Path) -> 
         "SCM_DATABASE_URL": "sqlite:///real.db",
         "scm_notify_telegram_bot_token": "t",
         "SCM_DATA_DIR": "real",
+        "https_proxy": "http://127.0.0.1:3128",
     }
     env = rehearsal.child_env(tmp_path, base, SCM_NOTIFY_DRY_RUN="false")
 
@@ -214,6 +331,22 @@ def test_settings_of_the_computer_do_not_reach_the_rehearsal(tmp_path: Path) -> 
     assert env["SCM_NOTIFY_DRY_RUN"] == "false"
     assert "SCM_DATABASE_URL" not in env
     assert "scm_notify_telegram_bot_token" not in env
+    assert "https_proxy" not in env
+
+
+def test_a_command_that_hangs_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[subprocess.Popen[bytes]] = []
+
+    def start(self: object, data: Path, log: Path, *args: str) -> subprocess.Popen[bytes]:
+        code = "import time; time.sleep(60)"
+        started.append(subprocess.Popen([sys.executable, "-c", code]))  # noqa: S603
+        return started[0]
+
+    monkeypatch.setattr(rehearsal.Version, "start", start)
+    monkeypatch.setattr(rehearsal, "COMMAND_SECONDS", 0.2)
+    with pytest.raises(rehearsal.RehearsalError, match="not done"):
+        rehearsal.Version(SCRIPTS.parent, tmp_path).run(tmp_path, "upgrade")
+    assert started[0].poll() is not None
 
 
 def test_a_tree_with_its_own_settings_file_is_refused(tmp_path: Path) -> None:
@@ -236,6 +369,7 @@ for attempt in (
     lambda: socket.create_connection(("smtp.example.com", 465), 5),
     lambda: socket.create_connection(("192.0.2.1", 80), 5),
     lambda: socket.socket().connect_ex(("192.0.2.1", 80)),
+    lambda: socket.socket(type=socket.SOCK_DGRAM).sendto(b"x", ("192.0.2.1", 53)),
 ):
     try:
         attempt()
@@ -249,7 +383,7 @@ socket.create_connection(("localhost", listener.getsockname()[1]), 5).close()
     log = tmp_path / "blocked.txt"
     env = rehearsal.child_env(tmp_path, {**os.environ, inside.BLOCKED_LOG: str(log)})
     subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], check=True, env=env)  # noqa: S603
-    assert log.read_text("utf-8").split() == ["smtp.example.com", "192.0.2.1", "192.0.2.1"]
+    assert log.read_text("utf-8").split() == ["smtp.example.com", *["192.0.2.1"] * 3]
     assert socket.socket.connect.__name__ == "connect"
 
 

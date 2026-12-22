@@ -20,6 +20,7 @@ import io
 import ipaddress
 import json
 import os
+import re
 import socket
 import socketserver
 import sys
@@ -58,7 +59,7 @@ def close_network() -> None:
     """Refuse every connection and name lookup that is not to this computer. The refused
     host names (never what was sent) go to the file named in ``REHEARSAL_BLOCKED_LOG``."""
     real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
-    real_getaddrinfo = socket.getaddrinfo
+    real_getaddrinfo, real_sendto = socket.getaddrinfo, socket.socket.sendto
 
     def refuse(host: object) -> OSError:
         log = os.environ.get(BLOCKED_LOG)
@@ -79,6 +80,10 @@ def close_network() -> None:
         check(address)
         return real_connect_ex(self, address)
 
+    def sendto(self: socket.socket, data: Any, *args: Any) -> int:
+        check(args[-1])
+        return real_sendto(self, data, *args)
+
     def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
         if not is_loopback(host):
             raise refuse(host)
@@ -86,6 +91,7 @@ def close_network() -> None:
 
     socket.socket.connect = connect  # type: ignore[method-assign,assignment]
     socket.socket.connect_ex = connect_ex  # type: ignore[method-assign,assignment]
+    socket.socket.sendto = sendto  # type: ignore[method-assign,assignment]
     socket.getaddrinfo = getaddrinfo
 
 
@@ -161,7 +167,11 @@ class SmtpSink(socketserver.ThreadingTCPServer):
 
     def write_down(self, recipients: list[str], raw: bytes) -> None:
         message = message_from_bytes(raw, policy=policy.default)
-        entry = {"to": sorted(recipients), "subject": str(message["Subject"])}
+        body = message.get_body(("plain", "html"))
+        text = f"{sorted(recipients)}{body.get_content() if body else ''}"
+        # The digest tells two letters of one subject from the same letter sent twice.
+        digest = hashlib.sha256(text.encode()).hexdigest()[:12]
+        entry = {"to": sorted(recipients), "letter": f"{message['Subject']} #{digest}"}
         with self._lock, open(self.log, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")
 
@@ -307,15 +317,22 @@ def synthetic_file(kind: str, n: int) -> bytes:
 
 
 def _made_up(column: Any, n: int) -> Any:
-    """A value of the type of ``column`` (the ``n``-th value asked for)."""
+    """A value of the type of ``column`` (the ``n``-th value asked for); the first one of
+    the list when the column takes only certain words."""
+    for constraint in column.table.constraints:
+        words = rf"\b{column.name}\W+IN\s*\(\s*'([^']+)'"
+        found = re.search(words, str(getattr(constraint, "sqltext", "")), re.IGNORECASE)
+        if found:
+            return found[1]
+    if getattr(column.type, "enums", None):
+        return column.type.enums[0]
     kind = column.type.python_type
     if kind is str:
         length = getattr(column.type, "length", None) or 40
         return f"synthetic-{n}"[-length:]
     simple: dict[type, Any] = {
         bool: True,
-        dict: {},
-        list: [],
+        object: {},  # JSON; code that expects a list can go through it as well
         date: date(2026, 1, 1) + timedelta(days=n % 300),
         datetime: datetime(2027, 1, 1, tzinfo=UTC) + timedelta(hours=n),
         time: time(10, 0),
@@ -339,27 +356,77 @@ def fill_empty_tables(session: Any) -> tuple[list[str], dict[str, str]]:
         if session.scalar(select(func.count()).select_from(table)):
             continue
         values: dict[str, Any] = {}
-        for column in table.columns:
-            n += 1
-            fixed = VALUES.get(table.name, {})
-            if column.name in fixed:
-                values[column.name] = fixed[column.name]
-            elif column.foreign_keys and not column.nullable:
-                parent = next(iter(column.foreign_keys)).column
-                values[column.name] = session.scalar(select(parent).limit(1))
-            elif column.nullable or column.default is not None or column.server_default is not None:
-                continue
-            else:
-                values[column.name] = _made_up(column, n)
+        fixed = VALUES.get(table.name, {})
         try:
+            for column in table.columns:
+                n += 1
+                has_default = column.default is not None or column.server_default is not None
+                if column.name in fixed:
+                    values[column.name] = fixed[column.name]
+                elif column.foreign_keys and not column.nullable:
+                    parent = next(iter(column.foreign_keys)).column
+                    values[column.name] = session.scalar(select(parent).limit(1))
+                elif not column.nullable and not has_default:
+                    values[column.name] = _made_up(column, n)
             with session.begin_nested():
                 session.execute(table.insert().values(**values))
-        except (SQLAlchemyError, TypeError, ValueError) as e:
+        except (SQLAlchemyError, NotImplementedError, TypeError, ValueError) as e:
             failed[table.name] = type(e).__name__
         else:
             filled.append(table.name)
     session.commit()
     return filled, failed
+
+
+# Tables whose first row is the one to complete; elsewhere it is the last. The last rule is
+# the one the test of the letters needs as it is, the first letter is already sent.
+FIRST_ROW = ("notification_delivery", "reminder_rule")
+# A row is marked as deleted only where others of its kind stay.
+DELETED = ("deleted_at", "deleted_by")
+ROWS_TO_DELETE_ONE = 3
+
+
+def fill_empty_columns(session: Any, known: dict[str, list[str]] | None = None) -> list[str]:
+    """A value in one row of every column that has none: what is empty everywhere could be
+    lost without a trace. ``known`` names columns to leave alone. Returns the columns that
+    still have no value (a constraint refused it, or see ``ROWS_TO_DELETE_ONE``)."""
+    from sqlalchemy import func, select, update
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core.db import Base
+
+    left: list[str] = []
+    n = 0
+    for table in Base.metadata.sorted_tables:
+        keys = list(table.primary_key.columns)
+        order = keys if table.name in FIRST_ROW else [key.desc() for key in keys]
+        row = session.execute(select(*keys).order_by(*order).limit(1)).first()
+        if row is None:
+            continue
+        total = session.scalar(select(func.count()).select_from(table))
+        for column in table.columns:
+            if known is not None and column.name in known.get(table.name, ()):
+                continue
+            # Asked in SQL: a JSON column would read an empty value as "null".
+            if session.scalar(select(func.count(column))):
+                continue
+            n += 1
+            value = VALUES.get(table.name, {}).get(column.name)
+            try:
+                if column.foreign_keys:
+                    parent = next(iter(column.foreign_keys)).column
+                    value = session.scalar(select(parent).limit(1))
+                elif value is None:
+                    value = _made_up(column, n)
+                if value is None or (column.name in DELETED and total < ROWS_TO_DELETE_ONE):
+                    raise ValueError
+                where = [key == part for key, part in zip(keys, row, strict=True)]
+                with session.begin_nested():
+                    session.execute(update(table).where(*where).values({column.name: value}))
+            except (SQLAlchemyError, NotImplementedError, TypeError, ValueError):
+                left.append(f"{table.name}.{column.name}")
+    session.commit()
+    return left
 
 
 def _attach_files(session: Any, club_id: str) -> int:
@@ -474,26 +541,35 @@ def build(count: int, smtp_port: int) -> dict[str, Any]:
     with _session(settings) as session:
         filled, failed = fill_empty_tables(session)
         files = _attach_files(session, club_id)
+        empty = fill_empty_columns(session)
         _queue_letter(session, club_id)
     _cli("backup", "create")
-    return {"filled": filled, "failed": failed, "files": files, "revisions": revisions()["all"]}
+    return {
+        "filled": filled,
+        "failed": failed,
+        "files": files,
+        "empty": empty,
+        "revisions": revisions()["all"],
+    }
 
 
-def fill() -> dict[str, Any]:
+def fill(known: dict[str, list[str]]) -> dict[str, Any]:
+    """Use what this version adds to the ``known`` tables and columns of the old one."""
     with _session(_load()) as session:
         filled, failed = fill_empty_tables(session)
+        fill_empty_columns(session, known)
     return {"filled": filled, "failed": failed}
 
 
-def run_jobs() -> dict[str, list[str]]:
-    """Every scheduled job of this version once, as after a start of the server."""
+def run_jobs(only: list[str]) -> dict[str, list[str]]:
+    """Every scheduled job of this version once (or ``only`` those), as after a start."""
     from app.core import jobs
     from app.core.modules.registry import registry
 
     _load()
     done: list[str] = []
     failed: list[str] = []
-    for job_id in [job.id for job in jobs.collect_jobs(registry)]:
+    for job_id in only or [job.id for job in jobs.collect_jobs(registry)]:
         try:
             _cli("jobs", "run", job_id)
         except SystemExit:
@@ -506,7 +582,9 @@ def run_jobs() -> dict[str, list[str]]:
 def main(argv: list[str]) -> int:
     command, *args = argv
     if command == "smtp":
-        SmtpSink(int(args[0]), Path(args[1]), args[2]).serve_forever()
+        sink = SmtpSink(int(args[0]), Path(args[1]), args[2])
+        print("listening", flush=True)
+        sink.serve_forever()
         return 0
     sys.path.insert(0, os.getcwd())
     close_network()
@@ -530,8 +608,8 @@ def main(argv: list[str]) -> int:
         return 0
     results: dict[str, Any] = {
         "build": lambda: build(int(args[0]), int(args[1])),
-        "fill": fill,
-        "jobs": run_jobs,
+        "fill": lambda: fill(json.loads(Path(args[0]).read_text("utf-8"))),
+        "jobs": lambda: run_jobs(args),
         "upgrade": upgrade,
         "downgrade": lambda: downgrade_to(json.loads(Path(args[0]).read_text("utf-8"))),
     }

@@ -61,6 +61,9 @@ tagged. It takes a few minutes, depending on what else the computer is doing.
 python scripts/upgrade_rehearsal.py --old-ref v1.2.1 --work ..\rehearsal --report ..\rehearsal.md
 ```
 
+`python` is the one of the project's environment (`uv run python ...`). Both versions run
+with these installed packages; the image has its own.
+
 `scripts/upgrade_rehearsal.py` checks out the released version next to this checkout
 (`git worktree`, remove it afterwards with `git worktree remove <folder>`) and lets that
 version make the data: at least one row in every table, photos, documents, a letter that
@@ -69,23 +72,29 @@ was sent, one still in the queue, and a backup. On copies of it the script then 
 | Part | What must hold |
 |------|----------------|
 | Upgrade | every migration applied; every old row, value and file (SHA-256) unchanged |
-| Downgrade | the old rows, tables, columns, indexes and references, nothing else |
+| Downgrade | the old rows, tables, columns, indexes, references, conditions, triggers and views, nothing else |
 | Downgrade after use | the same rows with data in the new tables first; the old version starts and shows its pages |
 | Restore | the backup of the old version in the new one; in the old one over upgraded data |
 | Run | health, sign-in, one page of each kind, a photo and two scans; again after a kill |
 | Letters | every scheduled job three times: the queued letter once, no letter twice |
 
 SQLite's `integrity_check` and `foreign_key_check` run on every result. The versions run
-without the `SCM_*` settings of the computer and cannot reach any other host; an existing
-folder with anything in it is refused as `--work`.
+without the `SCM_*` and proxy settings of the computer, with connections to other hosts
+refused; an existing folder with anything in it is refused as `--work`.
 
 **A migration that changes old values on purpose** fails the first part. Look at it, then
 name what is intended: `--allow-change table.column`, `--allow-new-rows table` (each may be
-repeated; the report lists them).
+repeated; the report gives the number of values changed and of those gone). They are for
+the way up only. What a downgrade cannot bring back fails its own parts until it is named
+with `--allow-downgrade-loss table.column` (or `table` for rows it adds).
+
+The report also names the old columns that had no value in any row (a loss there would go
+unnoticed) and the old parts of tables the upgrade made different.
 
 **Going back.** The application has no downgrade command. The documented way back is the
 backup made before the upgrade, restored by the old version (part "Restore"). The script
-runs the `downgrade` of each new migration itself, to prove that they work.
+runs the `downgrade` of each new migration itself, to prove that they work (an Alembic
+merge revision is refused: two branches with the same number are renumbered instead).
 
 **The image**, with the data the first script left in `--work` (built locally, never
 pushed; containers get no network):
@@ -95,7 +104,8 @@ python scripts/docker_rehearsal.py --work ..\rehearsal --platform linux/amd64
 python scripts/docker_rehearsal.py --work ..\rehearsal --platform linux/arm64
 ```
 
-Migrations, Docker's own health check, three restarts, all jobs and the letters. On a PC
+Migrations, Docker's own health check, two restarts, all jobs, the application's own
+sending after each start, and the letters. On a PC
 `linux/arm64` runs emulated and takes several times longer. `--image` tests an image that
 is already there. Remove the images afterwards: `docker image rm scm-rehearsal:amd64
 scm-rehearsal:arm64`.
@@ -107,8 +117,9 @@ all its features are merged.** To test the script itself, the commit `0106ffe8` 
 upgraded over ten real migrations: tables and files came back exactly, and the script
 named the columns those migrations rewrite on purpose (`audit_log.changes`,
 `invitation.preset`, the parents' confirmation moved to its own table).
-Image `linux/amd64`: pass. Image `linux/arm64`: built, but
-**not verified yet**; to be checked at the release.
+Images `linux/amd64` and `linux/arm64`: **to be repeated at the release.** `linux/arm64` was
+never run to the end, and the way `docker_rehearsal.py` tests the letters was changed after
+its only run on `linux/amd64`; the script as it is now has not been run in Docker yet.
 
 ---
 
