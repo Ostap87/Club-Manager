@@ -1085,6 +1085,24 @@ SUMMARY_KIND = "summary_monthly"  # the monthly letter of the summary module (Te
 MESSAGE_WINDOW_MINUTES = 10
 
 
+def _told_lately(
+    session: Session, club_id: str, path: str, recipient: Recipient, when: datetime
+) -> bool:
+    """Whether this person heard of the thread less than a window ago. The window of the
+    dedup key begins at fixed moments, so on its own it would let two messages written
+    a minute apart, one on each side of such a moment, make two notices."""
+    since = when - timedelta(minutes=MESSAGE_WINDOW_MINUTES)
+    stmt = select(Delivery.id).where(
+        Delivery.club_id == club_id,
+        Delivery.kind == MESSAGE_KIND,
+        Delivery.link == path,
+        Delivery.channel == recipient.channel,
+        Delivery.recipient == recipient.address,
+        Delivery.created_at > since,
+    )
+    return session.scalar(stmt.limit(1)) is not None
+
+
 def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
     """Somebody wrote from a personal cabinet: tell the staff who work with the athlete
     and may read the thread, on the channels each of them chose. The text itself stays
@@ -1104,6 +1122,7 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
     rendered = render(MESSAGE_KIND, name=athlete.short_name, author=message.author_name)
     when = _aware(message.created_at) or utcnow()
     window = int(when.timestamp() // (MESSAGE_WINDOW_MINUTES * 60))
+    path = f"/messages/{athlete.id}"
     n = 0
     for user_id in MessageService(session, whole_club).staff_readers(athlete):
         role = member_role(session, club_id, user_id)
@@ -1111,6 +1130,8 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
             continue
         for channel, address in user_channels(pref_of(session, user_id)):
             recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if _told_lately(session, club_id, path, recipient, when):
+                continue
             if queue(
                 session,
                 club_id=club_id,
@@ -1118,7 +1139,7 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
                 recipient=recipient,
                 rendered=rendered,
                 key=dedup_key(MESSAGE_KIND, athlete.id, window, channel, recipient.address),
-                path=f"/messages/{athlete.id}",
+                path=path,
             ):
                 n += 1
     session.commit()
