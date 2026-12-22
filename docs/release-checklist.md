@@ -110,13 +110,13 @@ sending after each start, and the letters. On a PC
 is already there. Remove the images afterwards: `docker image rm scm-rehearsal:amd64
 scm-rehearsal:arm64`.
 
-Result / notes: **first run, 2026-12-22,** `v1.2.1` → `main` f8406c70 (Claude Code,
-owner's PC): pass. 1374 rows in 110 tables and 39 files; all six parts. `main` had no new
-migration yet, so this run says nothing about the migrations of 1.3.0: **run it again when
-all its features are merged.** To test the script itself, the commit `0106ffe8` (17.12) was
-upgraded over ten real migrations: tables and files came back exactly, and the script
-named the columns those migrations rewrite on purpose (`audit_log.changes`,
-`invitation.preset`, the parents' confirmation moved to its own table).
+Result / notes: **2026-12-23,** `v1.2.1` → branch of PR #203 with `main` e94c1f8e (Claude
+Code, owner's PC): pass, 274 s. 1245 rows in 110 tables and 47 files, one new migration
+(`attention_0001`). Most of 1.3.0 was not merged yet: **run it again when all its features
+are.** To test the script itself, an earlier state of it upgraded the commit `0106ffe8`
+(17.12) over ten real migrations: tables and files came back exactly, and it named the
+columns those migrations rewrite on purpose (`audit_log.changes`, `invitation.preset`, the
+parents' confirmation moved to its own table).
 Images `linux/amd64` and `linux/arm64`: **to be repeated at the release.** `linux/arm64` was
 never run to the end, and the way `docker_rehearsal.py` tests the letters was changed after
 its only run on `linux/amd64`; the script as it is now has not been run in Docker yet.

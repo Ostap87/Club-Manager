@@ -255,7 +255,8 @@ def downgrade_to(known: Iterable[str]) -> list[str]:
     cfg = migrate.alembic_config(settings)
     cfg.attributes["no_logging"] = True
     script = _script_directory()
-    keep, undone = set(known), []
+    keep = set(known)
+    undone: list[str] = []
     while True:
         extra = sorted(set(_applied_heads(settings)) - keep)
         if not extra:
@@ -557,8 +558,8 @@ def fill(known: dict[str, list[str]]) -> dict[str, Any]:
     """Use what this version adds to the ``known`` tables and columns of the old one."""
     with _session(_load()) as session:
         filled, failed = fill_empty_tables(session)
-        fill_empty_columns(session, known)
-    return {"filled": filled, "failed": failed}
+        empty = fill_empty_columns(session, known)
+    return {"filled": filled, "failed": failed, "empty": empty}
 
 
 def run_jobs(only: list[str]) -> dict[str, list[str]]:

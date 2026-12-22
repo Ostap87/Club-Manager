@@ -214,6 +214,11 @@ def compare_rows(
 _GONE = object()
 
 
+def _name(part: Any) -> str:
+    """What to call a part of a table that may have no name of its own."""
+    return str(part[1] or (", ".join(map(str, part[5])) if part[0] == "index" else part[-1]))
+
+
 def compare_shape(old: Snapshot, new: Snapshot) -> list[str]:
     """The tables, columns, indexes and references that are not the same in both."""
     problems = [f"{t}: table left behind" for t in sorted(new.shape.keys() - old.shape.keys())]
@@ -223,7 +228,7 @@ def compare_shape(old: Snapshot, new: Snapshot) -> list[str]:
             ("missing", old.shape[table] - new.shape[table]),
             ("left behind", new.shape[table] - old.shape[table]),
         ):
-            problems += [f"{table}: {p[0]} {p[1] or p[-1]} {sign}" for p in sorted(parts, key=str)]
+            problems += [f"{table}: {p[0]} {_name(p)} {sign}" for p in sorted(parts, key=str)]
     return problems
 
 
@@ -644,6 +649,8 @@ class Rehearsal:
             [f"{t}: {why}" for t, why in made["failed"].items()],
             f"{len(made['filled'])} new tables",
         )
+        others = [name for name in made["empty"] if not name.endswith(inside.DELETED)]
+        self.report.notes.append(f"New columns without any value: {', '.join(others) or 'none'}")
         self._go_back(data)
         after = self._compare_down(part, data)
         self.old.run(data, "cli", "db", "upgrade")

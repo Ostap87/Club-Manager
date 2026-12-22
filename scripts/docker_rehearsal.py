@@ -115,8 +115,10 @@ class Container:
         )
         deadline = time.monotonic() + 120
         while "listening" not in docker("logs", mail):
-            if time.monotonic() > deadline:
-                raise RehearsalError("the mail server did not start")
+            running = json.loads(docker("inspect", mail))[0]["State"]["Running"]
+            if not running or time.monotonic() > deadline:
+                last = docker("logs", "--tail", "3", mail).strip()
+                raise RehearsalError(f"the mail server did not start: {last[-300:]}")
             time.sleep(1)
         network = ("--network", f"container:{mail}")
         docker("run", "--detach", "--name", self.name, *network, *self.settings, self.image)
@@ -214,6 +216,9 @@ def rehearse(container: Container, work: Path, report: Report, allowed: argparse
         failed += container.run_jobs()
         container.wait_for_dispatch()
         rounds.append(container.letters()[sum(map(len, rounds[1:])) :])
+    docker("stop", container.name)
+    # What the last start sent while it was being stopped; the mail server still runs.
+    rounds[-1] += container.letters()[sum(map(len, rounds[1:])) :]
     report.check(part, "healthy after two restarts", [], f"{seconds:.0f} s")
     report.check(part, "every job runs", [f"job {j} failed" for j in sorted(set(failed))])
     detail = " + ".join(str(len(r)) for r in rounds[1:])
@@ -221,7 +226,6 @@ def rehearse(container: Container, work: Path, report: Report, allowed: argparse
     log = docker("logs", container.name)
     errors = ["an error in the log"] if "Traceback" in log else []
     errors += sorted(set(re.findall(r"Job \S+ failed", log)))
-    docker("stop", container.name)
     after = container.save(work, "used")
     errors += sqlite_problems(after / DB)
     errors += compare_files(checksums(old / "uploads"), checksums(after / "uploads"))
