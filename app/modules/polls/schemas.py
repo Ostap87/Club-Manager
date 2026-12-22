@@ -48,8 +48,9 @@ class ResultsOut(BaseModel):
     voted: int
     hidden: str = Field(
         description=(
-            'Why an anonymous poll has no totals: "open" (they appear when it closes) or '
-            '"few" (fewer than three votes); empty when the totals are here'
+            'Why there are no totals. An anonymous poll: "open" (they appear when it closes) '
+            'or "few" (fewer than three votes). Any poll: "people" (its recipients are not '
+            "yours to know; the numbers are 0). Empty when the totals are here."
         )
     )
     voted_cabinet: int | None

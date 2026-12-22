@@ -26,7 +26,7 @@
       {% endif %}
     </div>
   </div>
-  <p class="mt-4 text-sm" data-poll-voted>{{ _("polls.results.voted_of", voted=r.voted, invited=r.invited) }}</p>
+  {% if r.hidden != "people" %}<p class="mt-4 text-sm" data-poll-voted>{{ _("polls.results.voted_of", voted=r.voted, invited=r.invited) }}</p>{% endif %}
   {% if r.hidden %}
   <div class="alert alert-info mt-4" role="note" data-poll-hidden="{{ r.hidden }}">{{ icon("info", "size-5") }}<p>{{ _("polls.results.hidden." ~ r.hidden) }}</p></div>
   {% else %}
@@ -59,7 +59,7 @@
   {% if r.voted_cabinet is none %}<p class="mt-2 text-xs text-muted">{{ _("polls.results.no_split") }}</p>{% endif %}
   {% endif %}
 </section>
-{% if not poll.anonymous %}
+{% if not poll.anonymous and not r.hidden %}
 <div class="grid items-start gap-6 lg:grid-cols-2">
   <section class="card p-5" aria-labelledby="answers-h" data-poll-answers>
     <h2 id="answers-h" class="card-title mb-4">{{ icon("check", "size-5") }}{{ _("polls.results.answers") }}</h2>

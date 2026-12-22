@@ -54,7 +54,8 @@ class AnswerRow:
 class Results:
     invited: int
     voted: int
-    # Why there are no totals: "" (they are here), "open" or "few" (an anonymous poll).
+    # Why there are no totals: "" (they are here), "open" or "few" (an anonymous poll),
+    # "people" (the recipients are not the viewer's to know: the numbers are 0 too).
     hidden: str
     options: list[OptionRow] = field(default_factory=list)
     voted_cabinet: int | None = None
@@ -63,6 +64,9 @@ class Results:
     answers: list[AnswerRow] = field(default_factory=list)
     waiting: list[tuple[str, str]] = field(default_factory=list)  # (athlete id, name)
     unseen: int = 0  # athletes in the totals whom the viewer may not see
+
+
+NOT_FOR_YOU = Results(invited=0, voted=0, hidden="people")
 
 
 def _percent(n: int, of: int) -> int:
@@ -192,8 +196,9 @@ def to_csv(poll: Poll, r: Results, t: Translator, fmt_dt: Callable[[datetime], s
 
     line(_("polls.field.question"), poll.question)
     line(_("polls.field.closes_at"), fmt_dt(poll.closes_at))
-    line(_("polls.results.invited"), r.invited)
-    line(_("polls.results.voted"), r.voted)
+    if r.hidden != NOT_FOR_YOU.hidden:
+        line(_("polls.results.invited"), r.invited)
+        line(_("polls.results.voted"), r.voted)
     line()
     if r.hidden:
         line(_(f"polls.results.hidden.{r.hidden}"))
@@ -214,7 +219,7 @@ def to_csv(poll: Poll, r: Results, t: Translator, fmt_dt: Callable[[datetime], s
             r.voted,
             "",
         )
-    if not poll.anonymous:
+    if not poll.anonymous and not r.hidden:
         line()
         line(
             _("polls.results.athlete"),

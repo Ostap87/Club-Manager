@@ -430,6 +430,32 @@ def test_csv_and_results_follow_the_rights_of_the_broadcast(
     assert {admin_client.get(u).status_code for u in reads} == {200}
 
 
+def test_results_of_a_poll_among_debtors_need_the_right_to_payments(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.modules.broadcast.models import Broadcast
+
+    a, c = _one(app, db, seed)
+    set_level(admin_client, seed, "broadcast", "write")
+    set_level(admin_client, seed, "athlete.core", "read")
+    poll = ask(coach_client, [a])
+    vote(c, a, poll, 0)
+    b = db.get(Broadcast, results(admin_client, poll)["poll"]["broadcast_id"])
+    assert b is not None
+    b.selection = {"segments": ["debtors"]}
+    db.commit()
+    set_level(admin_client, seed, "membership.payment", "none")
+    r = results(coach_client, poll)
+    assert (r["hidden"], r["invited"], r["voted"]) == ("people", 0, 0)
+    assert (r["options"], r["answers"], r["waiting"], r["unseen"]) == ([], [], [], 0)
+    page = coach_client.get(f"/polls/{poll}").text
+    assert 'data-poll-hidden="people"' in page
+    assert "data-poll-voted" not in page and "data-poll-waiting" not in page
+    text = coach_client.get(f"/polls/{poll}/results.csv").content.decode("utf-8-sig")
+    assert "Запитали" not in text and "Беру" not in text and "Кабінет" not in text
+    assert results(admin_client, poll)["voted"] == 1
+
+
 def test_coach_reads_the_own_poll_and_needs_write_to_close(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:

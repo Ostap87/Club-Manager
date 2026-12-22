@@ -26,7 +26,7 @@ from app.modules.polls.models import (
     PollStatus,
     PollTally,
 )
-from app.modules.polls.results import Results, results_of
+from app.modules.polls.results import NOT_FOR_YOU, Results, results_of
 from app.modules.polls.voting import VOTERS, is_open
 
 CLOSED_SHOWN = 20  # closed polls the cabinet still lists
@@ -173,14 +173,11 @@ class PollService:
         return poll
 
     def results(self, poll: Poll, b: Broadcast) -> Results:
-        """Names only of the athletes the person sees today, and none when the
-        recipients of the broadcast are not the person's to see."""
-
-        def seen(ids: list[str]) -> set[str]:
-            return set(self.broadcasts.sources.seen(ids)) if allowed else set()
-
-        allowed = self.broadcasts.may_see_people(b)
-        return results_of(self.session, poll, seen)
+        """Names only of the athletes the person sees today; nothing at all, not even how
+        many, when the recipients of the broadcast (debtors) are not the person's to know."""
+        if not self.broadcasts.may_see_people(b):
+            return NOT_FOR_YOU
+        return results_of(self.session, poll, lambda ids: set(self.broadcasts.sources.seen(ids)))
 
     def can_close(self, poll: Poll) -> bool:
         return is_open(poll) and self.broadcasts.can_send()
