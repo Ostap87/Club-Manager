@@ -44,6 +44,7 @@ from app.core.db import utcnow
 from app.core.i18n import get_translator
 from app.core.mailer import mailer_for
 from app.core.models import Club, PasswordReset, User
+from app.core.rbac.account_scope import letter_clubs
 
 log = logging.getLogger("scm.auth")
 
@@ -143,13 +144,15 @@ class PasswordResetService:
         return sorted(clubs, key=lambda c: c != first)
 
     def _mail_club(self, user: User, first: str | None = None) -> str | None:
-        """The first of the account's clubs whose mail is set up: its letters go from
-        there and are audited there. None when none of them can send."""
+        """The first of the account's clubs whose mail is set up and may carry its link
+        (``rbac.account_scope``): its letters go from there and are audited there. None
+        when none of them can send."""
+        allowed = letter_clubs(user)
         return next(
             (
                 c
                 for c in self._clubs(user, first)
-                if mailer_for(self.db, self.settings, c) is not None
+                if c in allowed and mailer_for(self.db, self.settings, c) is not None
             ),
             None,
         )

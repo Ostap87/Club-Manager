@@ -4,8 +4,8 @@ two-step sign-in, sessions, and whether it is active or deleted.
 An account is one for the whole installation, while an administrator acts in one club. So
 the account of a person with the administrator's powers is protected wherever they hold
 them: only the super-administrator changes it, and the owner of the account their own.
-Every path that changes such data asks here; the role and the rights a person has in a
-club are that club's business and are not asked about here.
+The administration of accounts asks here before it changes such data; the role and the
+rights a person has in a club are that club's business and are not asked about here.
 
 The refusal names no reason, except for an administrator of the actor's own club, who is
 shown as one there anyway.
@@ -29,6 +29,13 @@ def is_protected(user: User) -> bool:
     """The super-administrator, or an administrator (also a coach with the
     administrator's powers) of any club."""
     return user.is_superadmin or any(m.tier == Role.ADMIN for m in user.memberships)
+
+
+def letter_clubs(user: User) -> list[str]:
+    """The clubs whose own mail may carry a reset link of the account: for a protected
+    person only those where they are an administrator themselves."""
+    protected = is_protected(user)
+    return [m.club_id for m in user.memberships if not protected or m.tier == Role.ADMIN]
 
 
 def may_change_account(actor: Actor, user: User, *, own: bool = False) -> bool:

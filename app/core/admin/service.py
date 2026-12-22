@@ -299,7 +299,9 @@ class UserAdminService:
             clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
         if demoting:
             drop_admin_levels(self.db, self.club_id, row.user.id)
-        if not is_active:
+        promoting = role == Role.ADMIN.value and not row.is_admin_level
+        if promoting or not is_active:
+            # New powers begin with a new sign-in, as in ``set_admin_powers``.
             AuthService(self.db, self.settings).revoke_all(row.user.id)
             AuthService(self.db, self.settings).cancel_resets(row.user.id)
         if demoting or not is_active:
@@ -583,4 +585,5 @@ class AdminRightsService:
                 inv.revoked_at = utcnow()
         if self.settings is not None:
             AuthService(self.db, self.settings).revoke_all(user_id)
+            AuthService(self.db, self.settings).cancel_resets(user_id)
         self.db.commit()

@@ -709,7 +709,8 @@ an owner who gets several letters uses the newest one, or waits an hour. The onl
 administrator who cannot wait uses `python -m app.cli reset-password` (below). A link
 stops working as soon as the password, the address or the account changes (also a
 temporary password set by an administrator, deactivation or deletion). A person in
-several clubs gets the letter from the oldest club whose mail is set up. A reset sets the new password
+several clubs gets the letter from the oldest club whose mail is set up; an administrator
+only from a club they administer. A reset sets the new password
 (the usual rules), signs the account out on every device, clears the lockout after
 wrong passwords, is audited (`password_reset_by_link`; older entries say
 `password_reset_by_email`) and is confirmed by a letter and in Telegram.
