@@ -236,13 +236,20 @@ poll to each private chat that has got the text, one message per athlete, and cl
   too would be counted twice. With several choices allowed no poll is sent at all: the
   message leads to the cabinet's form.
 - **Whose answer counts:** only that of the person of the private chat the message was sent
-  to. A forwarded native poll keeps its identifier, so answers of others are ignored.
+  to. A forwarded native poll keeps its identifier, so answers of others are ignored. The
+  person must still be one the club writes to about the athlete: an answer from a chat that
+  was unlinked or said `/stop`, or of a parent whose access has ended, does not count.
 - **One answer per athlete**, whichever parent and whichever channel: the last one counts;
   an anonymous vote is final.
 - **The deadline:** Telegram closes a native poll itself when the deadline is less than
   about 30 days ahead (`close_date`), otherwise, or when it is closed by hand, the job calls
-  `stopPoll`. The application checks the deadline when it reads the answer, and it reads
-  once a minute: an answer given in the last minute may come too late to count.
+  `stopPoll`. The application checks the deadline when it reads the answer, once a minute.
+  An answer to a poll that Telegram closes itself was given in time, so it counts also when
+  it is read later (for a day, as long as Telegram keeps it); in the other cases an answer
+  given in the last minute may come too late.
+- **Not sent twice:** when the connection breaks after `sendPoll` has left, the poll may be
+  in the chat, so it is not sent again; its first answer tells the application which poll it
+  is. A message with buttons is sent again: a press names its message.
 - **What anonymity means:** `poll_recipient.answered` says that the athlete's vote is used
   (that is how the second one is refused) and `poll_tally` counts the votes; neither has a
   time or an author, the change log has no entry, and the pages, the API and the CSV show

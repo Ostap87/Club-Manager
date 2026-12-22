@@ -91,7 +91,9 @@ def _flag(raw: Any) -> bool:
 def _items(raw: Any) -> Sequence[Any]:
     if raw is None:
         return ()
-    return raw.splitlines() if isinstance(raw, str) else list(raw)
+    if isinstance(raw, str):
+        return raw.splitlines()
+    return raw if isinstance(raw, list | tuple) else ()
 
 
 def _closes(raw: Any, zone: tzinfo, opens: datetime, errors: dict[str, str]) -> datetime | None:
@@ -103,15 +105,15 @@ def _closes(raw: Any, zone: tzinfo, opens: datetime, errors: dict[str, str]) -> 
         return None
     try:
         when = datetime.fromisoformat(value)
-    except ValueError:
+        if when.tzinfo is None:
+            local = when.replace(tzinfo=zone)
+            when = local.astimezone(UTC)
+            if when < opens + MIN_OPEN:  # the second of an hour the clocks repeat in autumn
+                when = local.replace(fold=1).astimezone(UTC)
+        when = when.astimezone(UTC).replace(second=0, microsecond=0)
+    except (ValueError, OverflowError):  # the year 1 has no moment before it
         errors["closes_at"] = "polls.error.closes"
         return None
-    if when.tzinfo is None:
-        local = when.replace(tzinfo=zone)
-        when = local.astimezone(UTC)
-        if when < opens + MIN_OPEN:  # the second of an hour the clocks repeat in autumn
-            when = local.replace(fold=1).astimezone(UTC)
-    when = when.astimezone(UTC).replace(second=0, microsecond=0)
     if when < opens + MIN_OPEN:
         errors["closes_at"] = "polls.error.closes_soon"
     elif when > opens + MAX_OPEN:

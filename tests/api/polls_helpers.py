@@ -23,11 +23,12 @@ OPTIONS = ["Понеділок", "Середа", "П'ятниця"]
 
 
 class PollBot:
-    """Records the calls; ``refuse[method]`` is the answer of a method that fails."""
+    """Records the calls; ``refuse[method]`` is the answer of a method that fails, or the
+    error of the connection."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.refuse: dict[str, tuple[int, str]] = {}
+        self.refuse: dict[str, tuple[int, str] | type[httpx.TransportError]] = {}
         self.updates: list[dict[str, Any]] = []
         self._ids: Iterator[int] = iter(range(500, 10_000))
 
@@ -36,7 +37,10 @@ class PollBot:
         body = json.loads(request.content or b"{}")
         self.calls.append((method, body))
         if method in self.refuse:
-            status, text = self.refuse[method]
+            refusal = self.refuse[method]
+            if not isinstance(refusal, tuple):
+                raise refusal("no answer")
+            status, text = refusal
             return httpx.Response(status, json={"ok": False, "description": text})
         result: Any = True
         if method == "getUpdates":

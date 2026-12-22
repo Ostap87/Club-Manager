@@ -104,6 +104,7 @@ def upgrade() -> None:
         sa.Column("chat_id", sa.String(length=32), nullable=False),
         sa.Column("message_id", sa.Integer(), nullable=True),
         sa.Column("tg_poll_id", sa.String(length=64), nullable=True),
+        sa.Column("unconfirmed", sa.Boolean(), nullable=False),
         sa.Column("self_closing", sa.Boolean(), nullable=False),
         sa.Column("live", sa.Boolean(), nullable=False),
         sa.Column("attempts", sa.Integer(), nullable=False),

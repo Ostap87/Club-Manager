@@ -9,7 +9,7 @@ deadline whether or not the closing job has run.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from app.modules.polls.models import (
 )
 
 VOTERS = -1  # ``PollTally.position`` of the number of people
+LATE = timedelta(hours=25)
 
 
 def aware(moment: datetime) -> datetime:
@@ -38,6 +39,21 @@ def is_open(poll: Poll, now: datetime | None = None) -> bool:
         poll.status == PollStatus.OPEN.value
         and poll.deleted_at is None
         and (now or utcnow()) < aware(poll.closes_at)
+    )
+
+
+def _accepts(poll: Poll, now: datetime | None, in_time: bool) -> bool:
+    """``in_time``: Telegram, which closed its poll at the deadline by itself, says that
+    the answer was given before it; so it counts also when it is read later, unless the
+    poll was closed by hand. Telegram keeps an unread answer for a day."""
+    if is_open(poll, now):
+        return True
+    closes = aware(poll.closes_at)
+    return (
+        in_time
+        and poll.deleted_at is None
+        and closes <= (now or utcnow()) < closes + LATE
+        and (poll.closed_at is None or aware(poll.closed_at) >= closes)
     )
 
 
@@ -64,13 +80,14 @@ def cast_vote(
     *,
     source_id: str | None = None,
     now: datetime | None = None,
+    in_time: bool = False,
 ) -> None:
     """Record the athlete's answer. Raises ``ValidationFailed`` when the poll is closed,
     is not addressed to the athlete, the choice does not fit, or an anonymous vote is
-    used already. Does not commit."""
+    used already. ``in_time``: see :func:`_accepts`. Does not commit."""
     with savepoint(session):
         poll = _locked(session, poll.id)
-        if not is_open(poll, now):
+        if not _accepts(poll, now, in_time):
             raise ValidationFailed({"choices": "polls.error.closed"})
         recipient = session.scalar(
             select(PollRecipient.id).where(
@@ -138,14 +155,20 @@ def _write(
 
 
 def retract(
-    session: Session, poll: Poll, athlete_id: str, source_id: str, *, now: datetime | None = None
+    session: Session,
+    poll: Poll,
+    athlete_id: str,
+    source_id: str,
+    *,
+    now: datetime | None = None,
+    in_time: bool = False,
 ) -> bool:
     """The vote was taken back in the Telegram message ``source_id``. It empties the
     athlete's answer only if that answer came from the same message: one given later in the
     cabinet, or in the other parent's chat, stays. Does not commit."""
     with savepoint(session):
         poll = _locked(session, poll.id)
-        if poll.anonymous or not is_open(poll, now):
+        if poll.anonymous or not _accepts(poll, now, in_time):
             return False
         answer = _answer(session, poll, athlete_id)
         if answer is None or answer.source_id != source_id:

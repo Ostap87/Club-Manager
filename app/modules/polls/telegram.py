@@ -22,24 +22,29 @@ notifications' poll loop. Both run once a minute.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_today
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess
 from app.modules.athletes.models import Athlete
-from app.modules.broadcast.models import BroadcastRecipient
+from app.modules.broadcast.models import Broadcast, BroadcastRecipient
+from app.modules.broadcast.people import Person, mark, people_of
 from app.modules.notifications.channels import TelegramChannel
 from app.modules.notifications.delivery import channels_for
 from app.modules.notifications.models import Channel, Delivery, DeliveryStatus
 from app.modules.notifications.settings import get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 from app.modules.polls.models import Poll, PollChannel, PollMessage, PollRecipient, PollStatus
+from app.modules.polls.service import apart
 from app.modules.polls.voting import aware, cast_vote, is_open, retract
 
 log = logging.getLogger("scm.polls")
@@ -51,8 +56,9 @@ CALLBACK = "poll:"  # poll:<message row>:<position>, 34 bytes at most (Telegram 
 CLOSE_MIN = timedelta(seconds=30)
 CLOSE_MAX = timedelta(seconds=2_628_000) - timedelta(hours=1)
 CLOSE_BATCH = 100  # messages closed in one run
-CLOSE_ATTEMPTS = 10
+CLOSE_ATTEMPTS = 1440  # one a minute: a day
 SEND_BATCH = 300  # messages sent in one run
+VOTE_ATTEMPTS = 3  # each waits for a busy database
 SEND_ATTEMPTS = 120  # one a minute; the poll waits in the cabinet all the same
 FAILURES_IN_A_ROW = 3  # Telegram is unreachable: the next run goes on
 
@@ -134,38 +140,75 @@ def _plan(session: Session, poll: Poll) -> list[tuple[PollMessage, Athlete, bool
                     club_id=poll.club_id, poll_id=poll.id, athlete_id=athlete_id, chat_id=chat_id
                 )
                 session.add(row)
-            if row.message_id is None and row.live is not False:
+            waiting = row.message_id is None and row.live is not False
+            if waiting and (poll.anonymous or not row.unconfirmed):
                 out.append((row, athletes[athlete_id], chat_id not in own or len(ids) > 1))
     session.commit()
-    return out
+    return sorted(out, key=lambda item: item[0].attempts)
+
+
+def _person(session: Session, poll: Poll, row: PollMessage) -> Person | None:
+    """Who has the chat of the message today, if that person may still answer for the
+    athlete: the chat may be unlinked since, the cabinet closed, the child grown up."""
+    b = session.get(Broadcast, poll.broadcast_id)
+    if b is None:
+        return None
+    # The children of one parent together: they may know the parent by different contacts.
+    ids = session.scalars(
+        select(PollMessage.athlete_id).where(
+            PollMessage.poll_id == poll.id, PollMessage.chat_id == row.chat_id
+        )
+    ).all()
+    people = people_of(
+        session,
+        poll.club_id,
+        ids,
+        audience=b.audience,
+        about_money=b.about_money,
+        today=club_today(session, poll.club_id),
+    )
+    chat = mark(Channel.TELEGRAM.value, row.chat_id)
+    return next((p for p in people if chat in p.marks and row.athlete_id in p.athlete_ids), None)
+
+
+def _may_send(session: Session, poll: Poll, row: PollMessage) -> bool:
+    person = _person(session, poll, row)
+    return person is not None and person.addresses.get(Channel.TELEGRAM.value) == row.chat_id
 
 
 def send_polls(session: Session, channel: TelegramChannel, now: datetime) -> int:
     """Send the open polls after the messages of their broadcasts: one per athlete and
     private chat, once. Commits after each; what failed is tried again in a minute."""
-    polls = session.scalars(
-        select(Poll)
+    ids = session.scalars(
+        select(Poll.id)
         .where(
             Poll.status == PollStatus.OPEN.value, Poll.closes_at > now, Poll.deleted_at.is_(None)
         )
         .order_by(Poll.id)
     ).all()
     sent = failures = 0
-    for poll in polls:
-        if not in_chat(poll) or not ModuleAccess(session, poll.club_id).is_enabled(MODULE):
-            continue
-        for row, athlete, with_name in _plan(session, poll):
-            if sent >= SEND_BATCH or failures >= FAILURES_IN_A_ROW:
-                return sent
-            session.refresh(poll)
-            if not is_open(poll, utcnow()):
-                break  # closed by hand meanwhile
-            session.commit()  # nothing is held while Telegram is being called
-            if _send(channel, poll, row, athlete, with_name, now):
-                sent, failures = sent + 1, 0
-            else:
-                failures += 1
-            session.commit()
+    for poll_id in ids:
+        with apart(session, poll_id):
+            poll = session.get_one(Poll, poll_id)
+            if not in_chat(poll) or not ModuleAccess(session, poll.club_id).is_enabled(MODULE):
+                continue
+            for row, athlete, with_name in _plan(session, poll):
+                if sent >= SEND_BATCH or failures >= FAILURES_IN_A_ROW:
+                    return sent
+                session.refresh(poll)
+                if not is_open(poll, utcnow()):
+                    break  # closed by hand meanwhile
+                if not _may_send(session, poll, row):
+                    row.live = False
+                    session.commit()
+                    continue
+                row.unconfirmed = True
+                session.commit()  # nothing is held while Telegram is being called
+                if _send(channel, poll, row, athlete, with_name, now):
+                    sent, failures = sent + 1, 0
+                elif row.live:  # not a chat that refuses: Telegram itself does not answer
+                    failures += 1
+                session.commit()
     return sent
 
 
@@ -193,8 +236,10 @@ def _send(
         )
     if not result.ok:
         row.attempts += 1
+        row.unconfirmed = result.unconfirmed
         row.live = result.retry and row.attempts < SEND_ATTEMPTS
         return False
+    row.unconfirmed = False
     row.attempts = 0
     row.message_id = int(message.get("message_id") or 0)
     native = message.get("poll")
@@ -215,17 +260,54 @@ def _live(session: Session, row: PollMessage | None) -> Poll | None:
     return session.get(Poll, row.poll_id)
 
 
+def _patiently(session: Session, write: Callable[[], object]) -> None:
+    """``write`` and commit, again when the database was busy: an update is read once, and
+    an answer lost here is lost for good."""
+    for left in reversed(range(VOTE_ATTEMPTS)):
+        try:
+            write()
+            session.commit()
+            return
+        except OperationalError:
+            session.rollback()
+            if not left:
+                raise
+
+
+def _row_of(session: Session, tg_poll_id: str, voter: str) -> PollMessage | None:
+    """The message of a native poll. A poll that was sent while the connection broke is
+    not known by its identifier: the first answer from that chat tells it, when only one
+    such poll is there."""
+    row = session.scalar(select(PollMessage).where(PollMessage.tg_poll_id == tg_poll_id))
+    if row is not None or not tg_poll_id:
+        return row
+    lost = session.scalars(
+        select(PollMessage)
+        .join(Poll, Poll.id == PollMessage.poll_id)
+        .where(
+            PollMessage.chat_id == voter,
+            PollMessage.unconfirmed.is_(True),
+            PollMessage.tg_poll_id.is_(None),
+            Poll.anonymous.is_(False),
+        )
+    ).all()
+    if len(lost) != 1:
+        return None
+    lost[0].tg_poll_id, lost[0].unconfirmed = tg_poll_id, False
+    session.commit()
+    return lost[0]
+
+
 def _native(upd: TelegramUpdate, answer: dict[str, Any]) -> None:
     session = upd.session
-    row = session.scalar(
-        select(PollMessage).where(PollMessage.tg_poll_id == str(answer.get("poll_id") or ""))
-    )
+    voter = str((answer.get("user") or {}).get("id"))
+    row = _row_of(session, str(answer.get("poll_id") or ""), voter)
     poll = _live(session, row)
-    voter = answer.get("user") or {}
-    if row is None or poll is None or str(voter.get("id")) != row.chat_id:
+    if row is None or poll is None or voter != row.chat_id or not _person(session, poll, row):
         return
     chosen = answer.get("option_ids") or []
-    try:
+
+    def write() -> None:
         if chosen:
             cast_vote(
                 session,
@@ -235,13 +317,15 @@ def _native(upd: TelegramUpdate, answer: dict[str, Any]) -> None:
                 PollChannel.TELEGRAM,
                 source_id=row.id,
                 now=upd.now,
+                in_time=row.self_closing,
             )
         else:
-            retract(session, poll, row.athlete_id, row.id, now=upd.now)
+            retract(session, poll, row.athlete_id, row.id, now=upd.now, in_time=row.self_closing)
+
+    try:
+        _patiently(session, write)
     except ValidationFailed:
         session.rollback()  # closed meanwhile: the answer does not count
-        return
-    session.commit()
 
 
 def _pressed(upd: TelegramUpdate, query: dict[str, Any]) -> None:
@@ -256,12 +340,19 @@ def _pressed(upd: TelegramUpdate, query: dict[str, Any]) -> None:
     voter = query.get("from") or {}
     if row is None or poll is None or not poll.anonymous or str(voter.get("id")) != row.chat_id:
         return
-    try:
-        cast_vote(session, poll, row.athlete_id, [position], PollChannel.TELEGRAM, now=upd.now)
-        said = "polls.telegram.voted"
-    except ValidationFailed as exc:
-        session.rollback()
-        said = exc.errors["choices"]
+    said = "polls.telegram.voted"
+    if _person(session, poll, row) is None:
+        said = "polls.error.not_addressed"
+    else:
+        channel = PollChannel.TELEGRAM
+        try:
+            _patiently(
+                session,
+                lambda: cast_vote(session, poll, row.athlete_id, [position], channel, now=upd.now),
+            )
+        except ValidationFailed as exc:
+            session.rollback()
+            said = exc.errors["choices"]
     session.commit()  # nothing is held while Telegram is being called
     text = upd.t.gettext(said)
     upd.telegram.answer_callback(str(query.get("id") or ""), text)
@@ -294,11 +385,14 @@ def close_messages(session: Session, channel: TelegramChannel | None, closed_tex
         select(PollMessage, Poll)
         .join(Poll, Poll.id == PollMessage.poll_id)
         .where(PollMessage.live.is_(True), Poll.status == PollStatus.CLOSED.value)
-        .order_by(PollMessage.id)
+        .order_by(PollMessage.attempts, PollMessage.id)
         .limit(CLOSE_BATCH)
     ).all()
     session.commit()
+    failures = 0
     for row, poll in rows:
+        if failures >= FAILURES_IN_A_ROW:
+            break
         by_deadline = poll.closed_at is not None and aware(poll.closed_at) >= aware(poll.closes_at)
         done = channel is None or not row.message_id or (row.self_closing and by_deadline)
         if not done:
@@ -309,6 +403,7 @@ def close_messages(session: Session, channel: TelegramChannel | None, closed_tex
                 text = f"{poll.question}\n\n{closed_text}"
                 result = channel.edit_plain(row.chat_id, row.message_id, text)
             row.attempts += 1
+            failures = failures + 1 if result.retry and not result.ok else 0
             done = result.ok or not result.retry or row.attempts >= CLOSE_ATTEMPTS
         row.live = not done
         session.commit()

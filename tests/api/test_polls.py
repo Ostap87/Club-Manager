@@ -3,8 +3,9 @@ results and their CSV with the rights of the broadcasts, and what a poll may be.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
@@ -13,7 +14,9 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
+from app.core.i18n import get_translator
 from app.core.models import AuditLog
+from app.modules.polls.domain import clean
 from app.modules.polls.models import Poll, PollAnswer, PollMessage
 from tests.api.broadcast_helpers import API, Post, account, at, draft, person, preview
 from tests.api.conftest_b import disable_module, set_level
@@ -177,9 +180,6 @@ def test_closed_after_the_deadline(
     # Closed by the moment itself, before the job has run, in both channels.
     r = vote(c, a, poll, 2, expect=422)
     assert r["errors"] == {"choices": "polls.error.closed"}
-    bot.answers(bot.poll_id(), 7001, 0)
-    read_updates(db, bot)
-    assert totals(admin_client, poll)[1] == (1, 0, 1)
     page = c.get("/my/polls").text
     assert poll in page and f'action="/my/polls/{poll}' not in page
     assert results(admin_client, poll)["poll"]["is_open"] is False
@@ -190,6 +190,41 @@ def test_closed_after_the_deadline(
     # Telegram was told the deadline with the poll, so it needs no second call.
     assert "close_date" in bot.sent("sendPoll")[0] and bot.sent("stopPoll") == []
     vote(c, a, poll, 2, expect=422)
+
+
+def test_answer_given_in_time_and_read_late_counts(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Telegram closes its poll at the deadline itself: what it reports was in time."""
+    a, _c = _one(app, db, seed)
+    bot = PollBot()
+    poll = ask_in_chat(admin_client, db, bot, [a])
+    _expire(db, poll)
+    tick(db, bot)
+    bot.answers(bot.poll_id(), 7001, 0)
+    read_updates(db, bot)
+    assert totals(admin_client, poll)[0] == (0, 1, 1)
+    # Not for ever, and not when Telegram was not told the deadline.
+    bot.answers(bot.poll_id(), 7001, 1)
+    read_updates(db, bot, utcnow() + timedelta(days=2))
+    db.execute(update(PollMessage).values(self_closing=False))
+    db.commit()
+    bot.answers(bot.poll_id(), 7001, 2)
+    read_updates(db, bot)
+    assert totals(admin_client, poll)[0] == (0, 1, 1)
+
+
+def test_nothing_counts_after_closing_by_hand(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a, _c = _one(app, db, seed)
+    bot = PollBot()
+    poll = ask_in_chat(admin_client, db, bot, [a])
+    assert admin_client.post(f"/api/v1/polls/{poll}/close").status_code == 200
+    bot.answers(bot.poll_id(), 7001, 0)
+    read_updates(db, bot)
+    read_updates(db, bot, utcnow() + timedelta(days=2, hours=1))
+    assert results(admin_client, poll)["voted"] == 0
 
 
 def test_closing_by_hand_and_a_far_deadline_stop_the_poll_in_telegram(
@@ -217,6 +252,42 @@ def test_deadline_is_club_wall_clock(admin_client: TestClient, db: Session, seed
     poll = ask(admin_client, [a], closes_at=f"{day}T18:30")
     r = admin_client.get(f"/polls/{poll}").text
     assert f"{day:%d.%m.%Y} 18:30" in r
+
+
+def test_the_hour_the_clocks_repeat_in_autumn() -> None:
+    zone, t = ZoneInfo("Europe/Kyiv"), get_translator("uk")
+    raw = question(closes_at="2027-10-31T03:30")  # 00:30 and 01:30 UTC
+    for opens, closes in (("00:00", "00:30"), ("00:45", "01:30")):
+        moment = datetime.fromisoformat(f"2027-10-31T{opens}+00:00")
+        spec = clean(raw, t, zone=zone, opens=moment)
+        assert f"{spec.closes_at:%H:%M}" == closes
+
+
+def test_deadline_within_the_quiet_hours_is_refused(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Planned for the evening, answers until the morning: Telegram and the mail are held
+    until then, so nobody could answer there."""
+    a = person(db, seed, "Тихий")
+    account(db, seed, "quiet", a, chat="7009")
+    day = (utcnow() + timedelta(days=5)).date()
+    poll = {"message_type": "poll", "scheduled_at": f"{day}T22:00"}
+    poll["payload"] = question(closes_at=f"{day + timedelta(days=1)}T07:00")
+    b = draft(admin_client, [a], **poll)
+    r = admin_client.get(f"{API}/{b}/preview")
+    assert r.status_code == 422 and r.json()["errors"] == {"closes_at": "polls.error.closes_quiet"}
+    # The cabinet alone has no quiet hours.
+    preview(admin_client, draft(admin_client, [a], channels=["in_app"], **poll))
+
+
+def test_text_with_the_question_fits_telegram(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a = person(db, seed, "Довгий")
+    account(db, seed, "long", a)
+    poll = {"message_type": "poll", "payload": question(question="П" * 250), "text": "Т" * 3500}
+    r = admin_client.get(f"{API}/{draft(admin_client, [a], **poll)}/preview")
+    assert r.status_code == 422 and r.json()["errors"] == {"text": "polls.error.text_long"}
 
 
 # ---- sending -------------------------------------------------------------------------------------
@@ -343,6 +414,8 @@ def test_participation_is_named_and_shows_who_has_not_answered(
         ({"kind": "other"}, "kind"),
         ({"kind": "training", "subject": ""}, "subject"),
         ({"kind": "training", "subject": "Зал", "subject_on": "31.31"}, "subject_on"),
+        ({"options": 5}, "options"),
+        ({"closes_at": "0001-01-01T00:00"}, "closes_at"),
     ],
 )
 def test_what_a_poll_may_not_be(
@@ -618,6 +691,8 @@ def test_change_log_of_a_named_answer(
     assert sorted(r.action for r in rows) == ["create", "update"]
     changed = next(r for r in rows if r.action == "update")
     assert changed.changes["choices"] == [[0], [1]]
-    assert db.scalar(select(AuditLog.id).where(AuditLog.entity_type == "poll")) is not None
+    # The question may be about money or health, as the text of a broadcast: not in the log.
+    made = db.scalars(select(AuditLog).where(AuditLog.entity_type == "poll")).all()
+    assert made and "Коли зручно" not in str([(r.changes, r.summary) for r in made])
     page = admin_client.get("/admin/audit")
     assert page.status_code == 200 and "варіант 2" in page.text

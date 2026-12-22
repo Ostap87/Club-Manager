@@ -3,7 +3,9 @@ those who may read and send that broadcast."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import logging
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -15,6 +17,7 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.models import Athlete
 from app.modules.broadcast.models import Broadcast, BroadcastRecipient
 from app.modules.broadcast.service import BroadcastService
 from app.modules.polls.domain import PollSpec
@@ -28,6 +31,8 @@ from app.modules.polls.models import (
 )
 from app.modules.polls.results import NOT_FOR_YOU, Results, results_of
 from app.modules.polls.voting import VOTERS, is_open
+
+log = logging.getLogger("scm.polls")
 
 CLOSED_SHOWN = 20  # closed polls the cabinet still lists
 
@@ -75,12 +80,15 @@ def create(session: Session, club_id: str, spec: PollSpec, broadcast_id: str) ->
 
 
 def address(session: Session, poll: Poll, athlete_ids: Iterable[str]) -> None:
-    """Add the athletes the poll is not addressed to yet."""
-    wanted = set(athlete_ids)
+    """Add the athletes the poll is not addressed to yet. A broadcast remembers also those
+    who were deleted for good since: there is nobody to address then."""
     known = set(
         session.scalars(select(PollRecipient.athlete_id).where(PollRecipient.poll_id == poll.id))
     )
-    for athlete_id in sorted(wanted - known):
+    new = set(athlete_ids) - known
+    if new:
+        new &= set(session.scalars(select(Athlete.id).where(Athlete.club_id == poll.club_id)))
+    for athlete_id in sorted(new):
         session.add(PollRecipient(club_id=poll.club_id, poll_id=poll.id, athlete_id=athlete_id))
     session.flush()
 
@@ -99,44 +107,51 @@ def start(session: Session, b: Broadcast, athlete_ids: Iterable[str]) -> Poll:
     return poll
 
 
+@contextmanager
+def apart(session: Session, poll_id: str) -> Iterator[None]:
+    """A step of the job for one poll, committed: a broken poll must not stop the others."""
+    try:
+        yield
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        log.error("Poll %s: a step of the job failed: %s", poll_id, type(e).__name__)
+
+
 def address_all(session: Session) -> None:
     """Every athlete of the broadcast is addressed, also one whom no message could reach:
     the list of those who have not answered names them. Commits."""
-    for poll in session.scalars(
-        select(Poll).where(Poll.status == PollStatus.OPEN.value, Poll.deleted_at.is_(None))
-    ).all():
-        address(
-            session,
-            poll,
-            {
-                athlete_id
-                for ids in session.scalars(
-                    select(BroadcastRecipient.athlete_ids).where(
-                        BroadcastRecipient.club_id == poll.club_id,
-                        BroadcastRecipient.broadcast_id == poll.broadcast_id,
-                    )
-                )
-                for athlete_id in ids
-            },
+    for poll_id, club_id, broadcast_id in session.execute(
+        select(Poll.id, Poll.club_id, Poll.broadcast_id).where(
+            Poll.status == PollStatus.OPEN.value, Poll.deleted_at.is_(None)
         )
-        session.commit()
+    ).all():
+        with apart(session, poll_id):
+            told = session.scalars(
+                select(BroadcastRecipient.athlete_ids).where(
+                    BroadcastRecipient.club_id == club_id,
+                    BroadcastRecipient.broadcast_id == broadcast_id,
+                )
+            )
+            poll = session.get_one(Poll, poll_id)
+            address(session, poll, {athlete_id for ids in told for athlete_id in ids})
 
 
 def close_due(session: Session, now: datetime) -> int:
     """Close the polls whose deadline has come (their answers are refused since that
     moment anyway) or whose broadcast was deleted. Commits."""
-    polls = session.scalars(
-        select(Poll)
+    ids = session.scalars(
+        select(Poll.id)
         .outerjoin(Broadcast, Broadcast.id == Poll.broadcast_id)
         .where(
             Poll.status == PollStatus.OPEN.value,
             (Poll.closes_at <= now) | Broadcast.id.is_(None) | Broadcast.deleted_at.is_not(None),
         )
     ).all()
-    for poll in polls:
-        _close(poll, now)
-    session.commit()
-    return len(polls)
+    for poll_id in ids:
+        with apart(session, poll_id):
+            _close(session.get_one(Poll, poll_id), now)
+    return len(ids)
 
 
 def _close(poll: Poll, now: datetime) -> None:

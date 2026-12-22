@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.audit.labels import AuditEntity, choice, named, owned, path
+from app.core.audit.labels import AuditEntity, choice, owned, path
 from app.core.i18n import Translator
 
 
@@ -17,10 +17,6 @@ def _positions(t: Translator, value: Any) -> str | None:
     return t.gettext("polls.audit.options", numbers=", ".join(str(int(i) + 1) for i in value))
 
 
-def _lines(_t: Translator, value: Any) -> str | None:
-    return "; ".join(str(v) for v in value) if isinstance(value, list) else None
-
-
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "poll",
@@ -28,10 +24,8 @@ ENTITIES: list[AuditEntity] = [
         values={
             "kind": choice("polls.kind."),
             "status": choice("polls.status."),
-            "options": _lines,
         },
         refs={"broadcast_id": "broadcast"},
-        title=named("poll", "question"),
         url=path("/polls/{id}"),
     ),
     AuditEntity(

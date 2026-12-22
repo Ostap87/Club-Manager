@@ -45,6 +45,8 @@ class Poll(BusinessModel, Base):
         Index("ix_poll_status_closes", "status", "closes_at"),
         Index("ux_poll_broadcast", "broadcast_id", unique=True),
     )
+    # As the text of the broadcast itself: it may be about money or health of people.
+    __audit_private__ = frozenset({"question", "options", "subject"})
 
     # The broadcast that carries the poll: who may read it may read the results.
     broadcast_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
@@ -126,6 +128,9 @@ class PollMessage(IdMixin, TenantMixin, Base):
     message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Telegram's own identifier of a native poll; empty for a message with buttons.
     tg_poll_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The call of Telegram has begun and its answer is not known (yet, or for good): the
+    # poll may be in the chat, so a native one is not sent again.
+    unconfirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     # Telegram closes the native poll itself at the deadline (it was near enough).
     self_closing: Mapped[bool] = mapped_column(Boolean, default=False)
     # Still open for answers in Telegram: the job closes it with the poll.

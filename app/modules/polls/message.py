@@ -14,12 +14,17 @@ from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.i18n import get_translator
 from app.modules.broadcast.message_types import MessageType
-from app.modules.broadcast.models import Broadcast, BroadcastRecipient
+from app.modules.broadcast.models import Broadcast, BroadcastRecipient, BroadcastStatus
+from app.modules.notifications.cabinet import quiet_until
+from app.modules.notifications.models import Channel
+from app.modules.notifications.settings import get_notify_settings
 from app.modules.polls.domain import MIN_OPEN, PollSpec, clean
 from app.modules.polls.service import of_broadcast, start
-from app.modules.polls.voting import aware
+from app.modules.polls.voting import aware, is_open
 
 KEY = "poll"
+# Telegram takes 4096 characters with the title; the rest is for the names put in.
+TEXT_MAX = 3900
 
 
 def _clean(session: Session, ctx: ClubContext, raw: Mapping[str, Any]) -> dict[str, Any]:
@@ -29,12 +34,29 @@ def _clean(session: Session, ctx: ClubContext, raw: Mapping[str, Any]) -> dict[s
 
 
 def _check(session: Session, ctx: ClubContext, b: Broadcast) -> dict[str, str]:
-    """The last step knows when the broadcast goes out: the deadline must be after it."""
-    closes, now = PollSpec.from_payload(b.payload).closes_at, utcnow()
+    """Asked on the last step, when the time of sending is known, when a planned broadcast
+    is due, and before a broadcast is sent again."""
+    poll, now = of_broadcast(session, b.club_id, b.id), utcnow()
+    if poll is not None:
+        return {} if is_open(poll) else {"closes_at": "polls.error.closed"}
+    closes = PollSpec.from_payload(b.payload).closes_at
     if closes <= now:
         return {"closes_at": "polls.error.closes_passed"}
-    opens = max(now, aware(b.scheduled_at)) if b.scheduled_at else now
-    return {"closes_at": "polls.error.closes_soon"} if closes < opens + MIN_OPEN else {}
+    opens = aware(b.scheduled_at) if b.scheduled_at else now
+    if b.status == BroadcastStatus.SCHEDULED.value and opens <= now:
+        return {}  # it is due and there is still time to answer
+    opens = max(opens, now)
+    if closes < opens + MIN_OPEN:
+        return {"closes_at": "polls.error.closes_soon"}
+    outside = set(b.channels) - {Channel.IN_APP.value}
+    s = get_notify_settings()
+    zone = club_timezone(session, b.club_id).key
+    loud = quiet_until(opens, zone, s.quiet_from, s.quiet_until) if outside else None
+    if loud is not None and closes < loud + MIN_OPEN:
+        return {"closes_at": "polls.error.closes_quiet"}
+    if outside and len(b.title) + len(_body(session, b, None, b.text)) > TEXT_MAX:
+        return {"text": "polls.error.text_long"}
+    return {}
 
 
 def _body(session: Session, b: Broadcast, r: BroadcastRecipient | None, text: str) -> str:
