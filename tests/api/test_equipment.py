@@ -98,7 +98,7 @@ def test_the_list_of_things(admin_client: TestClient) -> None:
     assert r.status_code == 200, r.text
     assert (r.json()["size"], r.json()["condition"]) == (None, "worn")
     assert (r.json()["name"], r.json()["inventory_number"]) == ("Кімоно біле", "К-01")
-    for bad in ({"name": ""}, {"name": "x", "kind": "tank"}, {"name": "x", "condition": "lost"}):
+    for bad in ({"name": ""}, {"name": "x", "kind": "tank"}, {"name": "x", "condition": "eaten"}):
         assert admin_client.post(ITEMS, json=bad).status_code == 422
 
 
@@ -184,7 +184,7 @@ def test_a_return_before_the_issue_or_in_the_future_is_refused(admin_client: Tes
     issue = _give(admin_client, item, who, issued_on=_day(-3))
     _return(admin_client, issue, 422, returned_on=_day(-4))
     _return(admin_client, issue, 422, returned_on=_day(1))
-    _return(admin_client, issue, 422, condition="lost")
+    _return(admin_client, issue, 422, condition="eaten")
     assert admin_client.get(f"{ISSUES}/{issue}").json()["status"] == "open"
 
 
@@ -434,9 +434,7 @@ def test_a_lost_thing_is_not_given_out(admin_client: TestClient) -> None:
     who, item = athlete(admin_client, "Ковальчук", None), _thing(admin_client)
     _return(admin_client, _give(admin_client, item, who), condition="lost")
     assert admin_client.get(f"{ITEMS}/{item}").json()["status"] == "lost"
-    assert _give(admin_client, item, who, 422)["detail"]["errors"] == {
-        "item_id": "equipment.error.lost"
-    }
+    assert _give(admin_client, item, who, 422)["errors"] == {"item_id": "equipment.error.lost"}
     assert admin_client.get(ITEMS, params={"status": "free"}).json() == []
     assert [i["id"] for i in admin_client.get(ITEMS, params={"status": "lost"}).json()] == [item]
     page = admin_client.get(f"/equipment/items/{item}").text
@@ -448,7 +446,7 @@ def test_a_lost_thing_is_not_given_out(admin_client: TestClient) -> None:
     # While the thing is out, "lost" is recorded by the return only.
     r = admin_client.patch(f"{ITEMS}/{item}", json={"condition": "lost"})
     assert r.status_code == 422
-    assert r.json()["detail"]["errors"] == {"condition": "equipment.error.lost_issued"}
+    assert r.json()["errors"] == {"condition": "equipment.error.lost_issued"}
     assert admin_client.delete(f"{ISSUES}/{open_issue}").status_code == 204
     assert admin_client.patch(f"{ITEMS}/{item}", json={"condition": "lost"}).status_code == 200
     r = admin_client.post(f"/api/v1/admin/trash/equipment_issue/{open_issue}/restore")
@@ -657,7 +655,7 @@ def test_the_pages_lead_through_an_issue_and_a_return(admin_client: TestClient) 
     assert "Ковальчук" in late and "Прострочено" in late
     issue = admin_client.get(ISSUES).json()[0]["id"]
     form = admin_client.get(f"/equipment/issues/{issue}/return").text
-    assert re.search(r"Застава, яку треба повернути: 500", form)
+    assert re.search(r"Застава за цю річ: 500", form)
     data = {"csrf_token": token, "returned_on": _day(0), "condition": "worn"}
     r = admin_client.post(f"/equipment/issues/{issue}/return", data=data, follow_redirects=False)
     assert r.status_code == 303
