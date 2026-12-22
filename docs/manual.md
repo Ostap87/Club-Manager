@@ -121,6 +121,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Attendance | «Відвідуваність»: the section and the statistics | «присутність», «відвідування» as a name of the section or of the statistics | «Відвідування» is one visit («останнє відвідування»). The mark of one athlete is «Присутній» / «Відсутній» / «Поважна причина»; «присутність на турнірі» is an ordinary phrase. |
 | Membership (paid pass) | «Абонемент» | «членство», «підписка» | «Членство у федерації» and «членство в клубі» are different things and keep their names; «підписка на канал» is a subscription in Telegram. |
 | Membership plan | «Тариф» («Тариф абонемента») | «план», «тарифний план» | «План» is what a group trains («План тижня») or the route of a team's trip. |
+| Discount on a membership | «Знижка», «правило знижки»; the price before it is «Вартість до знижки» | «акція», «бонус» for it | Athletes joined by hand for a discount are an «об'єднання»: «Родина» or «Група». This «група» is not a training group. |
 | Notice | «сповіщення»: what the bell shows and what goes to Telegram or by mail | «нотифікація», «оповіщення» | Written by the application, not by a person: «Тестове сповіщення». |
 | Reminder | «нагадування»: a notice a rule sends on a schedule | | «Правила нагадувань», «Власне нагадування». |
 | Message | «повідомлення»: a text a person wrote | | The cabinet's «Повідомлення», a message in Telegram. The coaches' section with the conversations is «Чати зі спортсменами й батьками». An «оголошення» is a message for many cabinets. |

@@ -22,7 +22,7 @@ from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.training import may_read_visits
-from app.modules.membership import domain, freezes, summary, trainings
+from app.modules.membership import discount_routes, discounts, domain, freezes, summary, trainings
 from app.modules.membership.freezes import FreezeRefused, FreezeResult, FreezeService, Period
 from app.modules.membership.models import (
     Membership,
@@ -277,6 +277,7 @@ def _form_page(
         athlete=athlete,
         athletes=svc.choosable_athletes() if athlete is None else [],
         plans=svc.plans.all(active_only=True),
+        **discount_routes.offer_context(discount_routes.form_offer(svc, values), values),
         **_caps(perms),
     )
 
@@ -312,11 +313,15 @@ async def new_save(
 ) -> Response:
     svc = _svc(db, ctx, perms, settings.currency)
     values = _form(await request.form())
+    raw = dict(values)
+    if raw.get("discount_rule_id") and "price" in raw:
+        raw["base_price"] = raw.pop("price")  # the form asks for the price before it
     try:
-        result = svc.save(values, None)
+        result = svc.save(raw, None)
     except ValidationFailed as exc:
         db.rollback()
-        return _form_page(page, svc, perms, values, exc.errors, status=422)
+        errors = {("price" if k == "base_price" else k): v for k, v in exc.errors.items()}
+        return _form_page(page, svc, perms, values, errors, status=422)
     db.commit()
     if result.change:
         return redirect(
@@ -393,6 +398,7 @@ def _detail(
         paid=domain.paid(m),
         debt=domain.debt(m),
         money=domain.fmt_money,
+        percent=discounts.fmt_percent,
         payments=[p for p in m.payments if p.deleted_at is None],
         plans=svc.plans.all(),
         methods=METHODS,
@@ -498,6 +504,8 @@ async def detail_save(
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
     values = _form(await request.form())
+    if values.pop("discount_remove", "") == "true":
+        values["discount_rule_id"] = ""
     try:
         result = svc.save(values, m)
     except ValidationFailed as exc:
@@ -841,6 +849,11 @@ def _out(
         start_date=m.start_date,
         end_date=m.end_date,
         price=m.price,
+        base_price=m.base_price,
+        discount_amount=m.discount_amount,
+        discount_name=m.discount_name,
+        discount_percent=m.discount_percent,
+        discount_people=m.discount_people,
         currency=m.currency,
         effective_end_date=fz.end,
         frozen_days=fz.days,
@@ -1209,3 +1222,12 @@ def api_freeze_delete(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms)
         return _api_refused(exc)
     db.commit()
     return Response(status_code=204)
+
+
+# The discounts first: /membership/{id} would take their addresses.
+web_router = APIRouter()
+web_router.include_router(discount_routes.web)
+web_router.include_router(web)
+api_router = APIRouter()
+api_router.include_router(discount_routes.api)
+api_router.include_router(api)

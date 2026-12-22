@@ -5,12 +5,12 @@
 {% block breadcrumbs %}<a class="breadcrumb" href="/membership">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
 {% block heading %}{{ _("membership.new") }}{% endblock %}
 {% block content %}
-<form method="post" action="/membership/new" class="card grid max-w-2xl gap-5 p-5">
+<form id="ms-form" method="post" action="/membership/new" class="card grid max-w-2xl gap-5 p-5">
   {{ csrf() }}
   {% if errors %}
   {% set labels = {} %}
   {% for name in errors %}{% if name not in ("_", "form") %}{% set _x = labels.update({name: _("membership.field." ~ name)}) %}{% endif %}{% endfor %}
-  {{ error_summary(errors, labels, {"athlete_id": "ms-athlete", "plan_id": "ms-plan", "start_date": "ms-start", "end_date": "ms-end", "price": "ms-price", "sessions_total": "ms-sessions", "sessions_before": "ms-before", "note": "ms-note"}) }}
+  {{ error_summary(errors, labels, {"athlete_id": "ms-athlete", "plan_id": "ms-plan", "start_date": "ms-start", "end_date": "ms-end", "price": "ms-price", "discount_rule_id": "ms-discount-box", "sessions_total": "ms-sessions", "sessions_before": "ms-before", "note": "ms-note"}) }}
   {% endif %}
   {% if athlete %}
   <input type="hidden" name="athlete_id" value="{{ athlete.id }}">
@@ -34,6 +34,11 @@
   {% endif %}
   {% set m = none %}
   {% include "membership/_fields.html" %}
+  <div id="ms-discount-box" tabindex="-1">
+    {{ field_error(errors, "discount_rule_id") }}
+    <div aria-live="polite" hx-get="/membership/discount-offer" hx-trigger="change from:#ms-athlete, change from:#ms-plan, change from:#ms-start, input changed delay:400ms from:#ms-price"
+         hx-include="#ms-form [name=athlete_id], #ms-plan, #ms-start, #ms-price, #ms-form [name=discount_seen], #ms-form [name=discount_rule_id]" hx-sync="this:replace">{% include "membership/_discount.html" %}</div>
+  </div>
   {% if will_propose %}<p class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("membership.form.will_propose") }}</p>{% endif %}
   <div class="flex gap-2">
     <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>

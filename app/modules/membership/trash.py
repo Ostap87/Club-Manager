@@ -10,7 +10,14 @@ from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
 from app.modules.membership.freezes import restore as restore_freeze
-from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan, Payment
+from app.modules.membership.models import (
+    DiscountGroup,
+    DiscountRule,
+    Membership,
+    MembershipFreeze,
+    MembershipPlan,
+    Payment,
+)
 
 
 def _plan_name(session: Session, plan_id: str | None) -> str:
@@ -91,5 +98,22 @@ KINDS = [
         # Refused while any membership, deleted or not, was sold on the plan.
         purge=purge_kind(),
         order=74,
+    ),
+    TrashKind(
+        "membership_discount_rule",
+        DiscountRule,
+        "membership.trash.discount_rule",
+        lambda _session, rule: str(rule.name),
+        # Memberships keep the discount they were given, not a link to the rule.
+        purge=purge_kind(),
+        order=75,
+    ),
+    TrashKind(
+        "membership_discount_group",
+        DiscountGroup,
+        "membership.trash.discount_group",
+        lambda _session, group: str(group.name),
+        purge=purge_kind("membership_discount_member", children=lambda _s, g: g.member_rows),
+        order=76,
     ),
 ]
