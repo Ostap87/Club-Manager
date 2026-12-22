@@ -67,19 +67,24 @@ def terms(q: AttentionQuery) -> Iterator[AttentionItem]:
         if tone is None or UI_TAB + r.status.value in hidden:
             continue
         m = r.membership
+        last = domain.last_day(m)
         left = r.usage.left if r.usage is not None else None
-        detail = ""
-        if r.status == Status.EXPIRING and domain.running_low(left, m.sessions_total):
-            detail = q.t.ngettext("membership.flag.left", left or 0)
+        detail = why = ""
+        if r.status == Status.EXPIRING:
+            # Few trainings and little time are two matters: the second one is news.
+            low = domain.running_low(left, m.sessions_total)
+            near = (r.ends - q.today).days <= domain.EXPIRING_DAYS
+            why = f":{'low' if low else ''}:{'near' if near else ''}"
+            detail = q.t.ngettext("membership.flag.left", left or 0) if low else ""
         yield AttentionItem(
             key=m.id,
             # Not ``r.ends``: under a freeze without a last day it moves every day.
-            occurrence=f"{r.status.value}:{domain.last_day(m).isoformat()}:{m.sessions_total}",
+            occurrence=f"{r.status.value}:{last.isoformat()}:{m.sessions_total}{why}",
             title=q.t.gettext(f"membership.attention.{r.status.value}"),
             subject=_name(r),
             detail=detail,
-            # Used up is over now, whatever day the membership was to end.
-            due=None if r.status == Status.USED_UP else r.ends,
+            # Nobody knows the last day under such a freeze.
+            due=None if any(s.end is None for s in domain.spans(m)) else r.ends,
             tone=tone,
             href=f"/membership/new?renew={m.id}" if can_renew else f"/membership/{m.id}",
             action_key="membership.attention.renew" if can_renew else DEFAULT_ACTION,

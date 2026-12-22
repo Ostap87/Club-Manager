@@ -24,7 +24,7 @@ class MarkState(StrEnum):
 
 class AttentionMark(BusinessModel, Base):
     __tablename__ = "attention_mark"
-    __table_args__ = (UniqueConstraint("club_id", "user_id", "source", "item_key"),)
+    __table_args__ = (UniqueConstraint("club_id", "user_id", "source", "item"),)
     # A fingerprint: it says nothing to a reader of the change log.
     __audit_exclude__ = frozenset({"occurrence"})
 
@@ -34,7 +34,7 @@ class AttentionMark(BusinessModel, Base):
     )
     # ``AttentionSource.key`` and ``AttentionItem.key``.
     source: Mapped[str] = mapped_column(String(64))
-    item_key: Mapped[str] = mapped_column(String(120))
+    item: Mapped[str] = mapped_column(String(120))
     # The fingerprint of ``AttentionItem.occurrence`` the decision was about.
     occurrence: Mapped[str] = mapped_column(String(32))
     state: Mapped[str] = mapped_column(String(16))

@@ -151,6 +151,7 @@ def test_membership_that_ended_or_is_used_up(admin_client: TestClient) -> None:
     assert items["Минулий"]["title"] == "Абонемент закінчився"
     assert items["Вичерпаний"]["title"] == "Тренування за абонементом використано"
     assert {i["tone"] for i in items.values()} == {"danger"}
+    assert items["Вичерпаний"]["due"] == m["end_date"]
     r = admin_client.patch(f"/api/v1/membership/{m['id']}", json={"sessions_before": 0})
     assert r.status_code == 200, r.text
     assert [i["subject"] for i in _of(admin_client, "membership.term")] == ["Минулий Тест"]
@@ -283,6 +284,19 @@ def test_switched_off_and_hidden_sections_give_no_items(
     assert coach_client.get(API).status_code == 404
     assert 'href="/attention"' not in coach_client.get("/").text
     assert admin_client.get("/attention").status_code == 200
+
+
+def test_insurance_leads_to_a_page_the_coach_has(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    _everything(admin_client, seed)
+    for resource in ("athlete.core", "athlete.insurance"):
+        set_level(admin_client, seed, resource, "read")
+    [item] = _of(coach_client, "insurance.policy")
+    assert item["href"].startswith("/athletes/")
+    ui_set(admin_client, "nav:/athletes", False)
+    [item] = _of(coach_client, "insurance.policy")
+    assert item["href"] == "/insurance?status=expiring"
 
 
 def test_admin_and_superadmin_sources(
@@ -505,6 +519,48 @@ def test_used_up_under_an_open_freeze_stays_solved(
     assert len(_of(admin_client, "membership.term", "resolved")) == 1
 
 
+def test_few_trainings_and_little_time_are_two_matters(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aid = athlete(admin_client, "Подвійний", club(admin_client, "Дім"))
+    days = {
+        "start_date": (TODAY - timedelta(days=5)).isoformat(),
+        "end_date": (TODAY + timedelta(days=20)).isoformat(),
+    }
+    m = _membership(
+        admin_client,
+        aid,
+        _plan(admin_client, price="0"),
+        sessions_total=8,
+        sessions_before=6,
+        **days,
+    )
+    [item] = _of(admin_client, "membership.term")
+    assert item["key"] == m["id"] and "2" in item["detail"]
+    assert _decide(admin_client, "resolve", item).status_code == 200
+    _shift(monkeypatch, 5)
+    assert _of(admin_client, "membership.term") == []
+    _shift(monkeypatch, 10)  # five days left now
+    assert len(_of(admin_client, "membership.term")) == 1
+
+
+def test_the_change_log_names_the_record(
+    admin_client: TestClient, source: Callable[..., Causes]
+) -> None:
+    source().put(key="01RECORD")
+    assert _decide(admin_client, "resolve", _all(admin_client)[0]).status_code == 200
+    r = admin_client.get("/api/v1/admin/audit", params={"entity_type": "attention_mark"})
+    assert r.status_code == 200 and "01RECORD" in r.text
+
+
+def test_empty_kind_does_not_say_that_nothing_waits(
+    admin_client: TestClient, source: Callable[..., Causes]
+) -> None:
+    source().put()
+    page = admin_client.get("/attention?source=medical.certificate").text
+    assert "Пунктів цього виду немає" in page and "Нічого не потребує уваги" not in page
+
+
 def test_marks_are_personal_and_can_be_taken_back(
     app: FastAPI,
     admin_client: TestClient,
@@ -554,7 +610,7 @@ def test_page_decides_and_returns(admin_client: TestClient, source: Callable[...
     source().put(subject="<b>Насос</b>", due=TODAY - timedelta(days=1))
     html = admin_client.get("/attention").text
     assert "&lt;b&gt;Насос&lt;/b&gt;" in html and "<b>Насос" not in html
-    assert "прострочено" in html and "data-attention-snooze" in html
+    assert "строк минув" in html and "data-attention-snooze" in html
     [item] = _all(admin_client)
     r = _form(admin_client, "snooze", item, until=TOMORROW.isoformat(), back="//evil.example")
     assert r.status_code == 303 and r.headers["location"] == "/attention"

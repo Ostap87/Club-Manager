@@ -18,7 +18,7 @@
 {% endif %}
 <nav class="tabs" aria-label="{{ _('attention.states') }}">
   {% for s in states %}
-  <a class="tab{% if s == state %} tab-active{% endif %}" href="{{ address(s) }}"{% if s == state %} aria-current="page"{% endif %} data-attention-tab="{{ s }}">{{ _("attention.state." ~ s) }} <span class="tabular-nums text-fg-muted">{{ counts[s] }}</span></a>
+  <a class="tab{% if s == state %} tab-active{% endif %}" href="{{ address(s) }}"{% if s == state %} aria-current="page"{% endif %} data-attention-tab="{{ s }}">{{ _("attention.state." ~ s) }} <span class="tabular-nums">{{ counts[s] }}</span></a>
   {% endfor %}
 </nav>
 {% if choices|length > 1 or chosen %}
@@ -56,9 +56,15 @@
 {% else %}
 <div class="card empty-state" data-attention-empty>
   {{ icon("check" if state == "open" else "inbox") }}
+  {% if chosen and counts[state] %}
+  <p class="font-medium">{{ _("attention.empty.kind") }}</p>
+  <p class="text-sm">{{ _(chosen.label_key) }}</p>
+  <a class="btn btn-secondary mt-3" href="{{ address(state) }}">{{ _("attention.empty.all_kinds") }}</a>
+  {% else %}
   <p class="font-medium">{{ _("attention.empty." ~ state) }}</p>
   <p class="text-sm">{{ _("attention.empty." ~ state ~ "_hint") }}</p>
-  {% if state != "open" or chosen %}<a class="btn btn-secondary mt-3" href="{{ address('open') }}">{{ _("attention.empty.to_open") }}</a>{% endif %}
+  {% if state != "open" %}<a class="btn btn-secondary mt-3" href="{{ address('open') }}">{{ _("attention.empty.to_open") }}</a>{% endif %}
+  {% endif %}
 </div>
 {% endif %}
 {% endif %}

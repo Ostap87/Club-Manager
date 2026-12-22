@@ -25,7 +25,7 @@ from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.attention import (
@@ -84,7 +84,7 @@ class Entry:
     def order(self) -> tuple[bool, date, str]:
         """Most urgent first: what is broken or overdue, then the earliest day."""
         day = self.item.due or self.item.since or date.max
-        return (self.item.tone != DANGER, day, self.item.subject)
+        return (self.item.tone != DANGER, day, self.item.subject.casefold())
 
 
 @dataclass
@@ -179,7 +179,7 @@ class AttentionService:
             AttentionMark.user_id == self.ctx.actor.user_id,
             AttentionMark.state.in_(ACTIVE_MARKS),
         )
-        return {(m.source, m.item_key): m for m in self.marks.list(stmt)}
+        return {(m.source, m.item): m for m in self.marks.list(stmt)}
 
     def _href(self, href: str) -> str:
         """The item's page, or nothing when its section is hidden from the viewer."""
@@ -203,10 +203,9 @@ class AttentionService:
             except Exception as e:  # one broken source must not take the others with it
                 # The type only: the message may carry personal data or a server's answer.
                 log.error("Attention source %s failed: %s", source.key, type(e).__name__)
-                if isinstance(e, SQLAlchemyError):
-                    # PostgreSQL refuses every query after a failed one until this. Nothing
-                    # is lost: the items are worked out before anything is written.
-                    self.session.rollback()
+                # PostgreSQL refuses every query after a failed one until this. Nothing is
+                # lost: the items are worked out before anything is written.
+                self.session.rollback()
                 out.failed.append(source)
                 continue
             seen: set[str] = set()
@@ -250,7 +249,7 @@ class AttentionService:
         stmt = self.marks.query().where(
             AttentionMark.user_id == user_id,
             AttentionMark.source == entry.source.key,
-            AttentionMark.item_key == entry.item.key,
+            AttentionMark.item == entry.item.key,
         )
         mark = self.session.scalar(stmt)
         if mark is None:
@@ -260,7 +259,7 @@ class AttentionService:
                         AttentionMark(
                             user_id=user_id,
                             source=entry.source.key,
-                            item_key=entry.item.key,
+                            item=entry.item.key,
                             **values,
                         )
                     )

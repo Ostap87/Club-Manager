@@ -23,7 +23,7 @@ def upgrade() -> None:
         TABLE,
         sa.Column("user_id", sa.String(length=26), nullable=False),
         sa.Column("source", sa.String(length=64), nullable=False),
-        sa.Column("item_key", sa.String(length=120), nullable=False),
+        sa.Column("item", sa.String(length=120), nullable=False),
         sa.Column("occurrence", sa.String(length=32), nullable=False),
         sa.Column("state", sa.String(length=16), nullable=False),
         sa.Column("until", sa.Date(), nullable=True),
@@ -49,7 +49,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_attention_mark")),
         sa.UniqueConstraint(
-            "club_id", "user_id", "source", "item_key", name=op.f("uq_attention_mark_club_id")
+            "club_id", "user_id", "source", "item", name=op.f("uq_attention_mark_club_id")
         ),
     )
     op.create_index(op.f("ix_attention_mark_club_id"), TABLE, ["club_id"], unique=False)

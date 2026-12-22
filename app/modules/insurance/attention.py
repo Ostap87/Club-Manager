@@ -6,15 +6,16 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from app.core.attention import DANGER, WARNING, AttentionItem, AttentionQuery, AttentionSource
+from app.core.ui import blocked_path
 from app.modules.athletes.service import CORE
 from app.modules.insurance.router import _overview
 from app.modules.insurance.service import INSURANCE, InsuranceStatus
 
 
 def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
-    # The policies are kept on the athlete's profile; without the right to open it the
-    # list of the module shows them.
-    profile = q.perms.can_read(CORE)
+    # The policies are kept on the athlete's profile; the list of the module shows them to
+    # who has no right to open it or has the section hidden.
+    profile = q.perms.can_read(CORE) and not blocked_path(q.session, q.ctx.actor, "/athletes")
     for r in _overview(q.session, q.ctx, q.today):
         status, policy, a = r["status"], r["policy"], r["a"]
         if policy is None or status not in (InsuranceStatus.EXPIRING, InsuranceStatus.EXPIRED):
