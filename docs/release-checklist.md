@@ -107,7 +107,8 @@ all its features are merged.** To test the script itself, the commit `0106ffe8` 
 upgraded over ten real migrations: tables and files came back exactly, and the script
 named the columns those migrations rewrite on purpose (`audit_log.changes`,
 `invitation.preset`, the parents' confirmation moved to its own table).
-Image `linux/amd64`: pass. Image `linux/arm64` (emulated): ARM_PLACEHOLDER
+Image `linux/amd64`: pass. Image `linux/arm64`: built, but
+**not verified yet**; to be checked at the release.
 
 ---
 
