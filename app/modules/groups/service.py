@@ -1121,9 +1121,9 @@ class GroupService:
             return False
         if training.substitute_id is None:
             return user_id in (group.coach_user_id, group.responsible_user_id)
-        if user_id == group.coach_user_id:
-            return False
-        return user_id in (training.substitute_id, group.responsible_user_id)
+        if user_id == training.substitute_id:
+            return True  # also when they became the coach of the group since
+        return user_id == group.responsible_user_id and user_id != group.coach_user_id
 
     def led_by(self, user_id: str, day: date) -> list[Cell]:
         """The trainings of ``day`` this person leads, among those the viewer may see. The

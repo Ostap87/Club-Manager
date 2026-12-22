@@ -26,7 +26,11 @@ from app.core.models import AuditLog, Club, Role, User
 from app.core.options import ClubOptions
 from app.modules.athletes.models import Athlete
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
-from app.modules.groups.models import TrainingSessionChange, TrainingSlot
+from app.modules.groups.models import (
+    TrainingGroupMember,
+    TrainingSessionChange,
+    TrainingSlot,
+)
 from app.modules.groups.service import coach_trainings
 from app.modules.groups.sessions import SessionChanged, SessionNoticeSent, closed_by, expand
 from app.modules.notifications import delivery
@@ -198,6 +202,7 @@ def test_a_cancelled_training_is_crossed_out_everywhere_and_never_marked(
         f"/attendance?source=group:{group}&date={TODAY.isoformat()}&time=18:00"
     ).text
     assert "data-sheet-closed" in sheet and REASON in sheet and "data-save-bar" not in sheet
+    assert "data-row" not in sheet.split("data-sheet-closed")[1] and "data-sheet-count" not in sheet
     for start in ("18:00", "", "17:00"):
         status, text = _mark(admin_client, group, hall.athlete, TODAY, start)
         assert status == 422 and "attendance.error.cancelled" in text, (start, text)
@@ -827,3 +832,138 @@ def test_a_cancelled_training_does_not_come_back_to_an_hour_that_is_taken(
     _change(admin_client, group, second, kind="moved", new_starts_at="18:00")
     r = admin_client.post(_path(group, first) + "/withdraw")
     assert r.status_code == 422 and "groups.error.change_time_taken" in r.text
+
+
+def test_a_substitute_who_became_the_coach_keeps_the_training(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    member_club = club(admin_client, "Оболонь", [seed.coach.id])
+    group = _group(admin_client, member_club)["id"]
+    slot = _slot(admin_client, group)["id"]
+    body = {"kind": "substitute", "substitute_user_id": seed.coach.id}
+    _change(admin_client, group, slot, **body)
+    r = admin_client.patch(f"/api/v1/groups/{group}", json={"coach_user_id": seed.coach.id})
+    assert r.status_code == 200, r.text
+    assert set_level(admin_client, seed, "training.group", "read") == 204
+    db.expire_all()
+    assert len(coach_trainings(db, _coach_ctx(seed), TODAY)) == 1
+    # ... and the change can still be corrected.
+    assert _change(admin_client, group, slot, reason="Відпустка", **body)["version"] == 2
+
+
+def test_a_silent_second_change_does_not_hide_what_the_group_was_told(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    _parent, first, _second, _user = _family(app, admin_client, db)
+    group, slot = _team(admin_client, db, first)
+    path = _path(group, slot)
+    _cancel(admin_client, group, slot)
+    assert admin_client.post(path + "/notice", json={}).status_code == 200
+    admin_client.post(path + "/withdraw")
+    _change(admin_client, group, slot, kind="moved", new_starts_at="20:00")
+    admin_client.post(path + "/withdraw")
+    draft = admin_client.get(path + "/notice").json()
+    assert draft["can_send"] and "за розкладом" in draft["text"]
+    assert admin_client.post(path + "/notice", json={}).status_code == 200
+    assert admin_client.get(path + "/notice").json()["sent"] is True
+
+
+def test_a_sheet_of_another_hour_also_stops_a_cancellation(admin_client: TestClient) -> None:
+    member_club = club(admin_client, "Оболонь")
+    kid = athlete(admin_client, "Тестовий", member_club)
+    group = _group(admin_client, member_club)["id"]
+    slot = _slot(admin_client, group)["id"]
+    _members(admin_client, group, kid)
+    assert _mark(admin_client, group, kid, TODAY, "17:00")[0] in (200, 201)
+    got = _change(admin_client, group, slot, expect=422, kind="cancelled", reason=REASON)
+    assert "groups.error.change_marked" in _errors(got)
+
+
+def test_a_move_can_be_corrected_after_its_new_date(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    slot = _slot(admin_client, group)["id"]
+    day = TODAY + timedelta(days=7)
+    body = {"kind": "moved", "new_date": TOMORROW.isoformat(), "new_starts_at": "10:00"}
+    _change(admin_client, group, slot, day, **body)
+    _at(monkeypatch, "12:00", day_shift=2)
+    assert _change(admin_client, group, slot, day, reason="Ремонт", **body)["version"] == 2
+    body["new_date"] = TODAY.isoformat()
+    got = _change(admin_client, group, slot, day, expect=422, **body)
+    assert "groups.error.new_date_past" in _errors(got)
+
+
+def test_a_proposal_for_a_training_cancelled_meanwhile_is_not_applied(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    member_club = club(admin_client, "Оболонь", [seed.coach.id])
+    kid = athlete(admin_client, "Тестовий", member_club)
+    group = _group(admin_client, member_club, coach_user_id=seed.coach.id)["id"]
+    day = TODAY - timedelta(days=7)
+    since = (day - timedelta(days=7)).isoformat()
+    slot = _slot(admin_client, group, started_on=since)["id"]
+    _members(admin_client, group, kid)
+    db.execute(update(TrainingGroupMember).values(joined_on=day - timedelta(days=7)))
+    db.commit()
+    set_level(admin_client, seed, "attendance", "propose")
+    set_level(admin_client, seed, "training.group", "read")
+    status, text = _mark(coach_client, group, kid, day)
+    assert status == 202, text
+    _cancel(admin_client, group, slot, day)
+    change_id = json.loads(text)["change_id"]
+    r = admin_client.post(f"/api/v1/changes/{change_id}/approve", json={"note": ""})
+    assert r.status_code >= 400, r.text
+    assert db.scalars(select(AttendanceSession)).all() == []
+
+
+def test_a_hidden_super_administrator_is_not_offered_and_not_named_as_the_sender(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The administrator of the tests is the super-administrator; "deputy" is not."""
+    _parent, first, _second, _user = _family(app, admin_client, db)
+    group, slot = _team(admin_client, db, first)
+    r = admin_client.patch(f"/api/v1/groups/{group}", json={"coach_user_id": seed.coach.id})
+    assert r.status_code == 200, r.text
+    seed.admin.display_name = "Прихований Власник"
+    add_user(db, seed.club, "deputy-a1", ADMIN_PASSWORD, Role.ADMIN)
+    db.commit()
+    page = _page(group, slot)
+    assert seed.admin.id in admin_client.get(page).text
+    with TestClient(app) as deputy:
+        web_login(deputy, "deputy-a1", ADMIN_PASSWORD)
+        assert "Прихований Власник" not in deputy.get(page).text
+        me = {"X-CSRF-Token": page_csrf(deputy, page)}
+        body = {"kind": "substitute", "substitute_user_id": seed.admin.id}
+        r = deputy.put(_path(group, slot), json=body, headers=me)
+        assert r.status_code == 422 and "groups.error.substitute_unknown" in r.text
+        _cancel(admin_client, group, slot)
+        assert admin_client.post(_path(group, slot) + "/notice", json={}).status_code == 200
+        html = deputy.get(page).text
+        assert "data-notice-sent" in html and "Прихований Власник" not in html
+
+
+def test_the_cabinet_shows_a_move_and_a_substitute(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    parent, first, _second, _user = _family(app, admin_client, db)
+    group, slot = _team(admin_client, db, first)
+    _change(
+        admin_client,
+        group,
+        slot,
+        kind="moved",
+        new_date=TOMORROW.isoformat(),
+        new_starts_at="10:00",
+        new_place="Малий зал",
+    )
+    html = parent.get(f"/my?a={first}").text
+    assert 'data-portal-change="moved"' in html and "10:00–11:30" in html
+    assert "Малий зал" in html and "18:00–19:30</s>" in html
+    other = _group(admin_client, club(admin_client, "Північ"), coach_user_id=seed.coach.id)["id"]
+    slot = _slot(admin_client, other)["id"]
+    _members(admin_client, other, first, expect=422)  # an athlete of another member club
+    _change(admin_client, other, slot, kind="substitute", substitute_user_id=seed.admin.id)
+    assert "Тренує" not in parent.get(f"/my?a={first}").text  # not this athlete's group
+    _change(admin_client, group, _slot_id(admin_client, group), kind="moved", new_starts_at="20:00")
+    assert "20:00–21:30" in parent.get(f"/my?a={first}").text

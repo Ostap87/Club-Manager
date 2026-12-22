@@ -120,6 +120,8 @@ def _sheet_context(
     # Cancelled or moved: the sheet says so instead of the list (the marks that are
     # there already stay readable).
     closed = training_closed(svc.session, svc.ctx, source, day, start) if source else None
+    if closed is not None and existing is None:
+        athletes = []  # nobody was there: a list of "present" would mislead
     return {
         "clubs": clubs,
         "disciplines": disciplines,

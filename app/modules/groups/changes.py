@@ -149,10 +149,11 @@ class ChangeService:
             .order_by(TrainingSessionChange.created_at.desc(), TrainingSessionChange.id.desc())
         )
         live = next((c for c in rows if c.withdrawn_at is None), None)
-        last = rows[0] if rows and live is None else None
         # The group heard of a change that is called off now: it has to hear that too.
-        told = last is not None and last.notified_version is not None
-        return Target(group, slot, day, live, last if told else None)
+        # The last one it heard of, whatever was changed and called off silently since.
+        heard = [c for c in rows if c.notified_at is not None] if live is None else []
+        last = max(heard, key=lambda c: (c.notified_at, c.id), default=None)
+        return Target(group, slot, day, live, last)
 
     def upcoming(self, group: TrainingGroup) -> list[Occurrence]:
         """The trainings of the next two weeks, and later ones that are changed."""
@@ -286,11 +287,11 @@ class ChangeService:
             if kind == SUBSTITUTE:
                 errors["substitute_user_id"] = "groups.error.substitute"
             return None
+        if user_id == own:
+            return user_id  # as saved: the group or its coach may have changed since
         if user_id == target.group.coach_user_id:
             errors["substitute_user_id"] = "groups.error.substitute_same"
-        elif user_id != own and user_id not in {
-            u.id for u in self.groups.substitutes(target.group)
-        }:
+        elif user_id not in {u.id for u in self.groups.substitutes(target.group)}:
             errors["substitute_user_id"] = "groups.error.substitute_unknown"
         return user_id
 
@@ -312,7 +313,7 @@ class ChangeService:
                 day = None
         if day is None or not in_range(day):
             errors["new_date"] = "groups.error.date"
-        elif day < today <= target.day:
+        elif day < today <= target.day and (target.change is None or day != target.change.new_date):
             errors["new_date"] = "groups.error.new_date_past"
         start = parse_hhmm(raw.get("new_starts_at") or slot.starts_at)
         if start is None:
@@ -383,7 +384,8 @@ class ChangeService:
         alone = not self._others(target, day)
         for sheet in sheets:
             at = sheet.start_time.strftime("%H:%M") if sheet.start_time else ""
-            if at == start or (not at and alone):
+            # The only training of the day: whatever hour its sheet was saved with.
+            if at == start or alone:
                 raise ValidationFailed({field: "groups.error.change_marked"})
 
     # ---- the notice ---------------------------------------------------------------------
@@ -448,11 +450,6 @@ class ChangeService:
         subject = target.subject
         if subject is None:
             raise NotFound(f"TrainingSessionChange {target.slot.id} {target.day}")
-        body = self.suggested(target) if text is None else _lines(text)
-        if not body:
-            raise ValidationFailed({"notice_text": "groups.error.notice_text"})
-        if len(body) > NOTICE_MAX:
-            raise ValidationFailed({"notice_text": "groups.error.notice_long"})
         with savepoint(self.session):
             # Two presses of «Надіслати» wait for each other here; the second one finds
             # the version told.
@@ -464,6 +461,11 @@ class ChangeService:
             ).one()
             if version is not None and version != change.version:
                 raise ValidationFailed({"notice_text": "groups.error.notice_stale"})
+            body = self.suggested(target) if text is None else _lines(text)
+            if not body:
+                raise ValidationFailed({"notice_text": "groups.error.notice_text"})
+            if len(body) > NOTICE_MAX:
+                raise ValidationFailed({"notice_text": "groups.error.notice_long"})
             notice = self.notice(target)
             assert notice is not None
             if notice.sent:
