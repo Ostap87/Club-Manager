@@ -30,7 +30,7 @@
   {% if mine %}{{ training_list(mine, _("today.mine"), "today-mine") }}{% endif %}
   {% if others %}{{ training_list(others, _("today.others") if mine else _("today.all"), "today-others") }}{% endif %}
   {% if not mine and not others %}
-  <div class="card empty-state" data-today-empty>{{ icon("calendar") }}<p>{{ _("today.empty") }}</p>
+  <div class="card empty-state" data-today-empty>{{ icon("calendar") }}<p>{{ _("today.empty") if has_schedule else _("today.no_schedule") }}</p>
     {% if in_menu("/schedule") %}<a class="btn btn-secondary" href="/schedule">{{ _("today.open_schedule") }}</a>
     {% elif in_menu("/attendance") %}<a class="btn btn-secondary" href="/attendance">{{ _("today.open_attendance") }}</a>{% endif %}
   </div>

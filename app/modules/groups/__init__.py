@@ -75,7 +75,9 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         PORTAL_CARD: [PORTAL],
-        ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings)],
+        ROSTER_SOURCE: [
+            RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings, resource=GROUP)
+        ],
         SEARCH_EXTENSION_POINT: SEARCH,
         PROFILE_SECTION: [
             ProfileSection(

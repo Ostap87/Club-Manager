@@ -369,6 +369,19 @@ class AttendanceService:
                     return roster
         return None
 
+    def has_schedule(self) -> bool:
+        """May the viewer read any schedule of trainings (a module that names them is on,
+        not hidden, and its right is given)? Without one ``trainings`` is always empty."""
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        return any(
+            isinstance(item, RosterSource)
+            and item.trainings is not None
+            and access.is_enabled(module, self.ctx.actor.role)
+            and not module_hidden(self.session, self.ctx.actor, module)
+            and (not item.resource or self.perms.can_read(item.resource))
+            for module, item in registry.extensions(ROSTER_SOURCE)
+        )
+
     def trainings(self, day: date, *, every: bool = False) -> list[Training]:
         """The trainings of ``day`` the roster sources know of (the schedule of the
         training groups), for the viewer: shortcuts into the marking sheet. ``every``:

@@ -3,6 +3,7 @@ the same under ``/api/v1/today``."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -65,12 +66,14 @@ def training_href(source: str, time: str, page: str = "training") -> str:
 
 @web.get(PATH)
 def today_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
-    trainings = TodayService(db, ctx, perms).trainings()
+    svc = TodayService(db, ctx, perms)
+    trainings = svc.trainings()
     return page.render(
         "today/index.html",
         mine=[t for t in trainings if t.own],
         others=[t for t in trainings if not t.own],
         href=training_href,
+        has_schedule=svc.attendance.has_schedule(),
         today=ctx.today(),
     )
 
@@ -79,6 +82,8 @@ def today_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resp
 def training_page(
     page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, source: str = "", time: str = ""
 ) -> Response:
+    if not source:  # signing in again brings here without the query
+        return redirect(PATH)
     svc = TodayService(db, ctx, perms)
     sheet = svc.sheet(source, time, page.t)
     return page.render(
@@ -87,6 +92,14 @@ def training_page(
         actions=svc.actions(sheet),
         scan_href=training_href(source, time, "scan"),
     )
+
+
+def _day(raw: str) -> date | None:
+    """The day the page was opened on. Something unreadable is not "not given"."""
+    day = parse_date(raw)
+    if raw and day is None:
+        raise ValidationFailed({"day": "today.error.day"})
+    return day
 
 
 def _refused(page: Page, db: DbSession, exc: ValidationFailed) -> Response:
@@ -111,7 +124,7 @@ def mark(
 ) -> Response:
     svc = TodayService(db, ctx, perms)
     try:
-        svc.mark(source, time, athlete_id, status, parse_date(day))
+        svc.mark(source, time, athlete_id, status, _day(day))
     except ValidationFailed as exc:
         return _refused(page, db, exc)
     db.commit()
@@ -133,7 +146,7 @@ def mark_rest(
     day: Day = "",
 ) -> Response:
     try:
-        TodayService(db, ctx, perms).mark_rest(source, time, status, parse_date(day))
+        TodayService(db, ctx, perms).mark_rest(source, time, status, _day(day))
     except ValidationFailed as exc:
         return _refused(page, db, exc)
     db.commit()
@@ -144,6 +157,8 @@ def mark_rest(
 def scan_page(
     page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, source: str = "", time: str = ""
 ) -> Response:
+    if not source:
+        return redirect(PATH)
     if perms.decision(f"{ATTENDANCE}.create") == Decision.DENY:
         raise PermissionDenied(f"{ATTENDANCE}.create")
     sheet = TodayService(db, ctx, perms).sheet(source, time, page.t)
@@ -174,7 +189,10 @@ def _sheet_out(svc: TodayService, sheet: Sheet, t: Translator) -> SheetOut:
                 id=r.athlete.id,
                 name=r.athlete.full_name,
                 status=MarkStatus(r.status) if r.status else None,
-                flags=[FlagOut(label=f.label, color=f.color, title=f.title) for f in r.flags],
+                flags=[
+                    FlagOut(label=f.label, color=f.color, title=f.title, icon=f.icon)
+                    for f in r.flags
+                ],
             )
             for r in sheet.rows
         ],
@@ -250,7 +268,6 @@ def api_scan(
             "tone": "error",
             "name": "",
             "message": message,
-            "training": "",
         }
     db.commit()
     return {
@@ -258,5 +275,4 @@ def api_scan(
         "tone": SCAN_TONES[result],
         "name": name,
         "message": t.gettext(f"today.scan.{result}"),
-        "training": "",
     }

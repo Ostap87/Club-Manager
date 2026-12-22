@@ -12,7 +12,28 @@
     return rows.querySelectorAll('[data-today-row][data-status="' + status + '"]').length;
   }
 
+  // The row is replaced by the answer: the keyboard stays on the button that was pressed.
+  // And a page left while marks are on their way would lose them without a word.
+  var waiting = 0;
+  var pressed = "";
+  document.body.addEventListener("htmx:beforeSend", function (e) {
+    waiting += 1;
+    pressed = e.detail.elt.id;
+  });
+  document.body.addEventListener("htmx:afterRequest", function () { waiting -= 1; });
+  window.addEventListener("beforeunload", function (e) {
+    if (waiting > 0) e.preventDefault();
+  });
+
+  // The training left today's schedule, the right was taken away, the server failed: the
+  // answer is a whole page that is not shown, so say that nothing was written.
+  document.body.addEventListener("htmx:responseError", function () {
+    window.dispatchEvent(new CustomEvent("app:toast", { detail: { level: "error", message: rows.dataset.failed } }));
+  });
+
   document.body.addEventListener("htmx:afterSettle", function () {
+    var button = document.getElementById(pressed);
+    if (button && document.activeElement === document.body) button.focus({ preventScroll: true });
     var unmarked = count("");
     document.querySelector("[data-today-present]").textContent = count("present");
     document.querySelector("[data-today-unmarked]").textContent = unmarked;

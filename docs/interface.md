@@ -29,7 +29,7 @@ names its kind («меню», «блок», «частина сторінки»)
       stays);
     - the member-club filter and the plan filter.
   - **Сьогодні:** «"Сьогодні" відкривається першою». On (the default): a coach who may read
-    attendance starts on `/today`, and «Головна» in the menu leads to `/?home=1`. Off: a
+    attendance and the schedule of the groups starts on `/today`, and «Головна» in the menu leads to `/?home=1`. Off: a
     coach starts on the home page and «Сьогодні» stays in the menu. Like every other row it
     has a default for all the coaches and an exception for one.
 

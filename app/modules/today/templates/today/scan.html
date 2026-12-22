@@ -4,15 +4,16 @@
    static/js/attendance-scan.js drives it, as it does the entrance device. #}
 {% block title %}{{ _("today.scan") }}{% endblock %}
 {% block head %}{{ super() }}<script src="{{ static('js/attendance-scan.js') }}" defer></script>{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ sheet.training.label }} · {{ sheet.training.time }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}<span class="[overflow-wrap:anywhere]">{{ sheet.training.label }} · {{ sheet.training.time }}</span></a>{% endblock %}
 {% block heading %}{{ _("today.scan") }}{% endblock %}
 {% block content %}
 <div class="max-w-xl" data-scan data-scan-url="/api/v1/today/scan" data-scan-csrf="{{ csrf_token }}" data-scan-facing="environment" data-scan-body='{{ scan_body|tojson }}'
      data-scan-error="{{ _('attendance.scan.failed') }}" data-scan-gone="{{ _('today.scan.gone') }}" data-scan-retry="{{ _('attendance.scan.retry') }}" data-scan-camera-error="{{ _('attendance.device.camera_error') }}">
   <form class="card grid gap-3 p-5" data-scan-form autocomplete="off" novalidate>
     <label class="label mb-0" for="scan-code">{{ _("today.scan.prompt") }}</label>
-    <input class="input text-center tabular-nums" id="scan-code" name="code" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" data-scan-input aria-describedby="scan-hint">
+    <input class="input text-center tabular-nums" id="scan-code" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" data-scan-input aria-describedby="scan-hint">
     <p class="field-hint mt-0" id="scan-hint">{{ _("today.scan.hint") }}</p>
+    <noscript><p class="alert alert-info">{{ _("today.scan.no_camera") }}</p></noscript>
     <p class="alert alert-info" data-scan-no-camera hidden>{{ _("today.scan.no_camera") }}</p>
     <div class="flex flex-wrap items-center gap-2" data-scan-camera hidden>
       <button type="button" class="btn btn-primary" data-scan-camera-on>{{ icon("camera", "size-4") }}{{ _("attendance.device.camera_on") }}</button>

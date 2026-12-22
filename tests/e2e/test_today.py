@@ -17,6 +17,7 @@ pytestmark = pytest.mark.e2e
 COACH = "e2e.today"
 TEMPORARY = "Temp-Today-pass-12345"
 PASSWORD = "Today-coach-pass-123456"
+GROUP = "Загальнорозвивальна-найпідготовчовигадана група"
 LONG = "Довгопрізвищенко-Найдовшевигаданська"
 
 
@@ -71,7 +72,7 @@ def _prepare(page: Page) -> list[str]:
         page,
         "POST",
         "/api/v1/groups",
-        {"name": "Екранна група", "member_club_id": club, "coach_user_id": coach},
+        {"name": GROUP, "member_club_id": club, "coach_user_id": coach},
     )
     page.request.post(
         f"/api/v1/groups/{group['id']}/members", data={"athlete_ids": ids}, headers=headers
@@ -114,7 +115,7 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     page.goto("/")
     assert page.url.endswith("/today"), page.url
     assert _sideways(page) == 0
-    page.locator("[data-today-training]", has_text="Екранна група").tap()
+    page.locator("[data-today-training]", has_text=GROUP).tap()
     rows = page.locator("[data-today-row]")
     expect(rows).to_have_count(6)
     assert _sideways(page) == 0
@@ -131,6 +132,20 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     expect(page.locator(f"#a-{ids[5]}")).to_have_attribute("data-status", "excused")
     expect(page.locator("[data-today-rest]")).to_be_hidden()  # nobody is left
 
+    # A refusal is told, not swallowed: here the server says the training is gone.
+    page.route("**/today/mark", lambda route: route.fulfill(status=404, body="gone"))
+    page.locator(f"#m-{ids[0]}").tap()
+    expect(page.locator("[data-toasts]")).to_contain_text("Відмітку не записано")
+    expect(page.locator(f"#a-{ids[0]}")).to_have_attribute("data-status", "present")
+    page.unroute("**/today/mark")
+
+    # From the keyboard: the focus stays on the row that was marked.
+    page.locator(f"#m-{ids[4]}").press("Enter")
+    expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "present")
+    expect(page.locator(f"#m-{ids[4]}")).to_be_focused()
+    page.locator(f"#m-{ids[4]}").tap()
+    expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "absent")
+
     page.reload()
     expect(page.locator("[data-today-present]")).to_have_text("4")
     # No right to certificates: no word of them on the coach's list.
@@ -142,6 +157,9 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     name = page.locator(f"#a-{ids[0]} [data-today-name]")
     expect(name).to_contain_text(LONG)
     assert name.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    page.locator("[data-today-action=scan]").click()
+    page.wait_for_url("**/today/scan?*")
+    assert _sideways(page) == 0
     page.goto("/today")
     assert _sideways(page) == 0
     phone.close()

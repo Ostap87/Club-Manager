@@ -122,6 +122,16 @@ def test_a_coach_who_cannot_open_today_starts_on_the_dashboard(
     assert coach_client.get("/", follow_redirects=False).status_code == 200
     set_level(admin_client, seed, "attendance", "read")
     assert coach_client.get("/", follow_redirects=False).status_code == 303
+    # Without the schedule of the groups the page would always be empty.
+    set_level(admin_client, seed, "training.group", "none")
+    assert coach_client.get("/", follow_redirects=False).status_code == 200
+    assert "Розклад груп вам недоступний" in coach_client.get("/today").text
+    set_level(admin_client, seed, "training.group", "read")
+    disable_module(admin_client, "groups", role="coach")
+    assert coach_client.get("/", follow_redirects=False).status_code == 200
+    body = {"module": "groups", "role": "coach", "enabled": True}
+    assert admin_client.put("/api/v1/admin/modules", json=body).status_code == 204
+    assert coach_client.get("/", follow_redirects=False).status_code == 303
     ui_set(admin_client, "nav:/today", False)
     assert coach_client.get("/", follow_redirects=False).status_code == 200
     ui_set(admin_client, "nav:/today", True)
@@ -228,6 +238,35 @@ def test_the_day_lists_own_trainings_first(
     assert html.index("Дорослі вечір") < html.index("Ранкова")
 
 
+def test_the_day_counts_whom_the_training_page_lists(
+    admin_client: TestClient, coach_client: TestClient, gym: Gym
+) -> None:
+    def numbers() -> tuple[int, int]:
+        t = coach_client.get(API).json()["trainings"][0]
+        sheet = _sheet(coach_client, gym)
+        assert (t["present"], t["total"]) == (sheet["present"], len(sheet["athletes"]))
+        return t["present"], t["total"]
+
+    for athlete_id in (gym.a, gym.b):
+        _mark(coach_client, gym, athlete_id, "present")
+    assert numbers() == (2, 2)
+    # Out of the group: the mark of today keeps the athlete on the list of today.
+    r = admin_client.delete(f"/api/v1/groups/{gym.group['id']}/members/{gym.a}")
+    assert r.status_code == 204, r.text
+    assert numbers() == (2, 2)
+    assert admin_client.delete(f"/api/v1/athletes/{gym.b}").status_code == 204
+    assert numbers() == (1, 1)
+
+
+def test_a_training_page_without_its_query_leads_to_the_day(
+    coach_client: TestClient, gym: Gym
+) -> None:
+    """Where the sign-in page brings back to: it keeps the path only."""
+    for path in ("/today/training", "/today/scan"):
+        r = coach_client.get(path, follow_redirects=False)
+        assert (r.status_code, r.headers["location"]) == (303, "/today"), path
+
+
 def test_a_day_without_trainings_says_so(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
@@ -279,9 +318,10 @@ def test_a_page_left_open_overnight_marks_nothing(
 ) -> None:
     yesterday = (TODAY - timedelta(days=1)).isoformat()
     assert _mark(coach_client, gym, gym.a, "present", day=yesterday).status_code == 422
-    form = {**gym.key, "day": yesterday, "athlete_id": gym.a, "status": "present"}
-    r = coach_client.post("/today/mark", data=form, headers={"HX-Request": "true"})
-    assert r.status_code == 204 and "HX-Trigger" in r.headers
+    for day in (yesterday, "nonsense"):
+        form = {**gym.key, "day": day, "athlete_id": gym.a, "status": "present"}
+        r = coach_client.post("/today/mark", data=form, headers={"HX-Request": "true"})
+        assert r.status_code == 204 and "HX-Trigger" in r.headers, day
     assert _statuses(db) == {}
 
 
@@ -316,6 +356,24 @@ def test_two_first_taps_at_once_make_one_training(
     assert codes == [200, 200]
     assert _statuses(db) == {gym.a: "present", gym.b: "present"}
     assert len(db.scalars(select(AttendanceSession)).all()) == 1
+
+
+def test_a_mark_locks_the_member_club_only(
+    coach_client: TestClient, gym: Gym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An entrance device locks the member club and then writes rows that refer to the
+    club: a tap that locked the club first would deadlock with it on PostgreSQL."""
+    locked: list[str] = []
+    real = Session.scalar
+
+    def scalar(self: Session, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if getattr(statement, "_for_update_arg", None) is not None:
+            locked.extend(t.name for t in statement.get_final_froms())
+        return real(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalar", scalar)
+    assert _mark(coach_client, gym, gym.a, "present").status_code == 200
+    assert set(locked) == {"member_club"}
 
 
 def test_marks_are_in_the_change_log(coach_client: TestClient, gym: Gym, db: Session) -> None:

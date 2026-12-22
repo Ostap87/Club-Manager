@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.db import savepoint
 from app.core.errors import ValidationFailed
-from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -41,7 +40,6 @@ from app.modules.attendance.service import (
     ATTENDANCE,
     STATUSES,
     AttendanceService,
-    counts_by_session,
     parse_time,
 )
 
@@ -56,10 +54,13 @@ SCAN_UNKNOWN = "unknown"
 
 
 def starts_here(session: Session, ctx: ClubContext) -> bool:
-    """``HomePage.when``: the setting says so for this coach, and the page would open."""
-    return shown(session, ctx.actor, UI_START) and PermissionService(session, ctx.actor).can_read(
-        ATTENDANCE
-    )
+    """``HomePage.when``: the setting says so for this coach, the page would open, and it
+    could have a training on it. A coach who may not read the schedule starts on the
+    dashboard as before."""
+    if not shown(session, ctx.actor, UI_START):
+        return False
+    perms = PermissionService(session, ctx.actor)
+    return perms.can_read(ATTENDANCE) and AttendanceService(session, ctx, perms).has_schedule()
 
 
 @dataclass
@@ -122,9 +123,11 @@ class TodayService:
         is hidden from the viewer, and this page is not that one."""
         self.perms.require(f"{ATTENDANCE}.read")
         day = self.ctx.today()
-        found = [t for t in self.attendance.trainings(day, every=True) if t.source]
-        sessions = {
-            (s.source, s.start_time.strftime("%H:%M") if s.start_time else ""): s.id
+        found = [
+            replace(t, present=None) for t in self.attendance.trainings(day, every=True) if t.source
+        ]
+        marked = {
+            (s.source, s.start_time.strftime("%H:%M") if s.start_time else "")
             for s in self.session.scalars(
                 self.attendance.repo.query().where(
                     AttendanceSession.held_on == day,
@@ -132,12 +135,20 @@ class TodayService:
                 )
             )
         }
-        counts = counts_by_session(self.session, sessions.values())
-        out = []
-        for t in found:
-            sid = sessions.get((t.source, t.time))
-            out.append(replace(t, present=counts[sid]["present"] if sid else None))
-        return out
+        return [self._counted(t, day) if (t.source, t.time) in marked else t for t in found]
+
+    def _counted(self, t: Training, day: date) -> Training:
+        """A marked training with the numbers its own page shows: whoever has a mark is on
+        that list after leaving the group too, a deleted athlete is not."""
+        roster = self.attendance.source_roster(t.source, day)
+        existing = self._existing(roster, t.source, t.time) if roster is not None else None
+        if roster is None or existing is None:
+            return replace(t, present=None)
+        listed = self.attendance.roster(
+            roster.member_club_id, roster.discipline_id, existing, roster.athlete_ids
+        )
+        came = {m.athlete_id for m in existing.marks if m.status == MarkStatus.PRESENT.value}
+        return replace(t, present=sum(1 for a in listed if a.id in came), total=len(listed))
 
     def _training(self, source: str, time: str) -> tuple[Training, Roster]:
         """The training of today by its group and hour. Anything that is not on today's
@@ -244,14 +255,11 @@ class TodayService:
         """Write the marks ``choose`` picks (told the record of the training and who is on
         its list). A coach taps faster than the server answers, and two coaches may mark
         one training: two requests must not each find "no record yet" and start one. So
-        the write lock is taken before anything is read (``savepoint`` on SQLite, the rows
-        of the club and the member club on PostgreSQL, where an entrance device locks the
-        latter), and what the request read before it is read again."""
+        the write lock is taken before anything is read (``savepoint`` on SQLite, the row
+        of the member club on PostgreSQL: the one an entrance device locks, and no other,
+        or the two would wait for each other), and what the request read before it is read again."""
         self.perms.require(f"{ATTENDANCE}.read")
         with savepoint(self.session):
-            self.session.scalar(
-                select(Club.id).where(Club.id == self.ctx.club_id).with_for_update()
-            )
             today = self.ctx.today()
             if day is not None and day != today:  # the page was left open overnight
                 raise ValidationFailed({"day": "today.error.day"})

@@ -28,7 +28,7 @@
     <input type="hidden" name="time" value="{{ sheet.training.time }}">
     <input type="hidden" name="day" value="{{ sheet.day.isoformat() }}">
     <input type="hidden" name="athlete_id" value="{{ a.id }}">
-    <button type="submit" id="m-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'present' else 'present' }}" class="flex min-h-14 min-w-0 flex-1 items-center gap-2 [&.htmx-request]:opacity-50 py-2.5 pr-1 pl-4 text-left hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" {{ send|safe }} data-today-mark>{{ who() }}</button>
+    <button type="submit" id="m-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'present' else 'present' }}" class="flex min-h-14 min-w-0 flex-1 items-center gap-2 [&.htmx-request]:opacity-50 py-2.5 pr-1 pl-4 text-left hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" {{ send|safe }} aria-describedby="today-hint" data-today-mark>{{ who() }}</button>
     <button type="submit" id="e-{{ a.id }}" name="status" value="{{ 'absent' if row.status == 'excused' else 'excused' }}" class="grid w-12 shrink-0 place-items-center [&.htmx-request]:opacity-50 text-icon hover:bg-tint/55 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus" aria-pressed="{{ 'true' if row.status == 'excused' else 'false' }}" aria-label="{{ _('attendance.status.excused') }}: {{ a.full_name }}" title="{{ _('attendance.status.excused') }}" {{ send|safe }} data-today-excuse>{{ icon("clipboard", "size-5") }}</button>
   </form>
   {% else %}

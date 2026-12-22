@@ -72,6 +72,8 @@ class RosterSource:
     resolve: Callable[[Session, ClubContext, str, date], Roster | None]
     # (session, ctx, day) -> the trainings of that day, in the order of the day
     trainings: Callable[[Session, ClubContext, date], list[Training]] | None = None
+    # What the viewer must be allowed to read for ``trainings`` to answer at all.
+    resource: str = ""
 
 
 @dataclass(frozen=True)

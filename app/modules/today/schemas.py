@@ -52,6 +52,7 @@ class FlagOut(BaseModel):
     label: str
     color: str
     title: str
+    icon: str
 
 
 class AthleteOut(BaseModel):
@@ -85,4 +86,3 @@ class ScanOut(BaseModel):
     tone: str
     name: str
     message: str
-    training: str
