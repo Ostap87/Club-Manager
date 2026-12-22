@@ -279,6 +279,8 @@ def user_send_reset_link(
 ) -> Response:
     """Send the owner of the account a link to set a new password."""
     back = f"/admin/users/{user_id}"
+    # One's own page has no temporary password to offer instead.
+    own = "_own" if user_id == actor.user_id else ""
     try:
         result = UserAdminService(db, actor, settings).send_reset_link(user_id)
     except LookupError as e:
@@ -286,11 +288,13 @@ def user_send_reset_link(
     except ValidationFailed as e:
         return redirect(back, flash=("error", e.errors["_"]))
     except ResetLimitReached:
-        return redirect(back, flash=("error", "admin.users.reset_link.limit"))
+        return redirect(back, flash=("error", f"admin.users.reset_link.limit{own}"))
     if not result.sent:
-        return redirect(back, flash=("error", "admin.users.reset_link.failed"))
+        return redirect(back, flash=("error", f"admin.users.reset_link.failed{own}"))
     if EMAIL_CHANNEL in result.failed:
         return redirect(back, flash=("warning", "admin.users.reset_link.sent_no_mail"))
+    if result.failed:
+        return redirect(back, flash=("warning", "admin.users.reset_link.sent_mail_only"))
     return redirect(back, flash=("success", "admin.users.reset_link.sent"))
 
 

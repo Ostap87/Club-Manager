@@ -750,7 +750,9 @@ stays). The link is sent at once, so a refusal of the mail server is shown. The 
 limit per hour is shared with their own requests; the administrator's 10 per hour are
 counted per administrator, not per network address. An account of an administrator (or of a
 coach with the administrator's powers) is the super-administrator's to reset, one's own
-excepted. The change log gets `password_reset_link` without the link and the address.
+excepted. The change log gets `password_reset_link` without the link and the address, and
+`password_reset_link_failed` when no channel took it: such a link is dropped and does not
+count for the person.
 
 Without mail, an administrator still sets a temporary password on the user's page, and
 `python -m app.cli reset-password --username NAME` gives a locked-out super-admin a

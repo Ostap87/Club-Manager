@@ -307,19 +307,67 @@ def test_reasons_are_named_and_the_temporary_password_stays(
     _refused_for(admin_client, coach, "inactive")
     db.execute(text('UPDATE "user" SET is_active = 1 WHERE id = :i'), {"i": coach})
     db.commit()
+    assert admin_client.delete(f"/api/v1/admin/users/{coach}").status_code == 204
+    _refused_for(admin_client, coach, "deleted")
+    assert admin_client.post(f"/api/v1/admin/users/{coach}/restore").status_code == 204
     app.state.settings.public_url = None
     _refused_for(admin_client, coach, "no_public_url")
     _nothing_made(db)
 
 
 def test_a_refused_letter_is_said(
+    app: FastAPI,
+    ready: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A link nobody got neither works nor uses up the person's hourly limit."""
+    with monkeypatch.context() as m:
+        seen: list[str] = []
+
+        def refuse(*args: Any, **_kw: Any) -> bool:
+            seen.append(args[-1])
+            return False
+
+        m.setattr(ClubMailer, "send", refuse)
+        for _ in range(3):
+            r = _send(ready, seed.coach.id)
+            assert r.status_code == 502 and r.json()["detail"] == "admin.users.reset_link.failed"
+        web = _send_web(ready, seed.coach.id)
+        assert "error:admin.users.reset_link.failed;" in web.headers["set-cookie"]
+        with TestClient(app) as guest:
+            assert _reset(guest, _links(seen[-1])[0]).status_code == 400
+    actions = list(db.scalars(select(AuditLog.action).where(AuditLog.entity_id == seed.coach.id)))
+    assert actions.count("password_reset_link_failed") == 4
+    assert _send(ready, seed.coach.id).status_code == 200
+    # The administrator's own limit counts the failures too.
+    for row in db.scalars(select(PasswordReset)):
+        assert row.ip == f"admin:{seed.admin.id}"
+
+
+def test_ones_own_page_offers_what_it_has(
     ready: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(ClubMailer, "send", lambda *a, **k: False)
-    r = _send(ready, seed.coach.id)
-    assert r.status_code == 502 and r.json()["detail"] == "admin.users.reset_link.failed"
-    web = _send_web(ready, seed.coach.id)
-    assert "error:admin.users.reset_link.failed" in web.headers["set-cookie"]
+    _set_email(db, seed.admin, "admin@example.com")
+    with monkeypatch.context() as m:
+        m.setattr(ClubMailer, "send", lambda *a, **k: False)
+        web = _send_web(ready, seed.admin.id)
+        assert "admin.users.reset_link.failed_own" in web.headers["set-cookie"]
+    for _ in range(3):
+        assert _send(ready, seed.admin.id).status_code == 200
+    web = _send_web(ready, seed.admin.id)
+    assert "admin.users.reset_link.limit_own" in web.headers["set-cookie"]
+
+
+def test_link_dies_with_the_address_it_went_to(
+    app: FastAPI, deputy: TestClient, seed: Seed
+) -> None:
+    _send(deputy, seed.coach.id)
+    body = {"display_name": "Coach", "is_active": True, "email": "new@example.com"}
+    assert deputy.patch(f"/api/v1/admin/users/{seed.coach.id}", json=body).status_code == 200
+    with TestClient(app) as guest:
+        assert _reset(guest, _links(TEST_OUTBOX[0][2])[0]).status_code == 400
 
 
 def test_telegram_gets_the_same_link(
@@ -339,10 +387,14 @@ def test_telegram_gets_the_same_link(
     monkeypatch.setattr(ClubMailer, "send", lambda *a, **k: False)
     web = _send_web(ready, seed.coach.id)
     assert "warning:admin.users.reset_link.sent_no_mail" in web.headers["set-cookie"]
-    monkeypatch.setattr(TelegramResetChannel, "send", lambda *a, **k: False)
     db.execute(update(PasswordReset).values(created_at=utcnow() - timedelta(hours=2)))
     db.commit()
+    monkeypatch.setattr(TelegramResetChannel, "send", lambda *a, **k: False)
     assert _send(ready, seed.coach.id).status_code == 502
+    monkeypatch.setattr(ClubMailer, "send", lambda *a, **k: True)
+    assert _send(ready, seed.coach.id).json() == {"sent": ["email"], "failed": ["telegram"]}
+    web = _send_web(ready, seed.coach.id)
+    assert "warning:admin.users.reset_link.sent_mail_only" in web.headers["set-cookie"]
 
 
 def test_letter_goes_from_the_administrators_club(

@@ -227,7 +227,10 @@ class PasswordResetService:
         return out + notices
 
     def _issue(self, user: User, source: str, now: datetime) -> str:
-        """A new token of the account; the links made before stop working. Not committed."""
+        """A new token of the account; the links made before stop working. Not committed.
+        The account's row is locked (PostgreSQL), so of two requests at the same moment
+        only the later link works."""
+        self.db.execute(select(User.id).where(User.id == user.id).with_for_update())
         AuthService(self.db, self.settings).cancel_resets(user.id)
         token = secrets.token_urlsafe(32)
         self.db.add(
@@ -246,7 +249,9 @@ class PasswordResetService:
     def route_for(self, user: User, club_id: str) -> ResetRoute:
         """How a link an administrator of ``club_id`` starts would reach the account: from
         that club when it can send, otherwise from another club of the account."""
-        if not user.is_active or user.deleted_at is not None:
+        if user.deleted_at is not None:
+            return ResetRoute(problem="admin.users.reset_link.problem.deleted")
+        if not user.is_active:
             return ResetRoute(problem="admin.users.reset_link.problem.inactive")
         if not self.settings.public_url:
             return ResetRoute(problem="admin.users.reset_link.problem.no_public_url")
@@ -265,7 +270,9 @@ class PasswordResetService:
 
         The limits are those of the forgotten password: the account's requests are counted
         together with the person's own; the administrator's are counted per administrator,
-        not per network address, or the club's own network would run out of requests."""
+        not per network address, or the club's own network would run out of requests. A
+        link no channel took is dropped and does not count for the person; the links made
+        before it stay cancelled."""
         route = self.route_for(user, club_id)
         source = f"admin:{admin_id}"
         if (
@@ -305,7 +312,21 @@ class PasswordResetService:
         for key, message in messages.items():
             ok = deliver(self.db, self.settings, [message])
             (result.sent if ok else result.failed).append(key)
+        if not result.sent:
+            self._drop(token, user.id, club_id)
         return result
+
+    def _drop(self, token: str, user_id: str, club_id: str) -> None:
+        """A link that could not be sent: it stops working, and only the administrator's
+        limit still counts it (a row without an account, as for a request nobody matched)."""
+        self.db.execute(
+            update(PasswordReset)
+            .where(PasswordReset.token_hash == hash_token(token), PasswordReset.used_at.is_(None))
+            .values(user_id=None, token_hash=None)
+            .execution_options(synchronize_session=False)
+        )
+        record(self.db, "password_reset_link_failed", "user", user_id, club_id=club_id)
+        self.db.commit()
 
     @staticmethod
     def _shown_ip(ip: str) -> str:
