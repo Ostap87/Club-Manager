@@ -164,12 +164,16 @@ def test_a_parent_who_got_an_account_is_still_found(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     kid = person(db, seed, "Дитина", years=10)
-    b = send(admin_client, [kid])
-    assert [r.status for r in recipients(db, b)] == ["no_channel"]
+    other = person(db, seed, "Інша", email="other@example.com")
+    b = send(admin_client, [kid, other])
+    assert sorted(r.status for r in recipients(db, b)) == ["no_channel", "pending"]
     account(db, seed, "mother", kid, relation="parent")
     admin_client.post(f"{API}/{b}/retry", json={})
     Post(db).run()
-    assert [(r.channel, r.status) for r in recipients(db, b)] == [("in_app", "sent")]
+    assert sorted((r.channel or "", r.status) for r in recipients(db, b)) == [
+        ("email", "sent"),
+        ("in_app", "sent"),
+    ]
 
 
 def _pay(db: Session, athlete_id: str) -> None:

@@ -161,7 +161,9 @@ class TelegramChannel:
         # 400 (chat not found, bad request) and 403 (bot blocked/kicked) will not heal
         # by themselves; 429/5xx/network errors are retried with backoff.
         permanent = isinstance(status, int) and status in (400, 403)
-        return DeliveryResult.failed(error or "Telegram error", retry=not permanent)
+        return DeliveryResult.failed(
+            error or "Telegram error", retry=not permanent, unconfirmed=status == NO_ANSWER
+        )
 
     def send_plain(self, chat_id: str | int, text: str, *, preview: bool = True) -> bool:
         """A short service reply (linking confirmation); best effort. ``preview=False``
