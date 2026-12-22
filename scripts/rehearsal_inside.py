@@ -380,8 +380,8 @@ def fill_empty_tables(session: Any) -> tuple[list[str], dict[str, str]]:
 
 
 # Tables whose first row is the one to complete; elsewhere it is the last. The last rule is
-# the one the test of the letters needs as it is, the first letter is already sent.
-FIRST_ROW = ("notification_delivery", "reminder_rule")
+# the one the test of the letters needs as it is.
+FIRST_ROW = ("reminder_rule",)
 # A row is marked as deleted only where others of its kind stay.
 DELETED = ("deleted_at", "deleted_by")
 ROWS_TO_DELETE_ONE = 3
@@ -401,9 +401,15 @@ def fill_empty_columns(session: Any, known: dict[str, list[str]] | None = None) 
     for table in Base.metadata.sorted_tables:
         keys = list(table.primary_key.columns)
         order = keys if table.name in FIRST_ROW else [key.desc() for key in keys]
-        row = session.execute(select(*keys).order_by(*order).limit(1)).first()
+        chosen = select(*keys).order_by(*order).limit(1)
+        if table.name == "notification_delivery":
+            # Not one of the two letters of the test: those have to stay fit to be sent.
+            chosen = chosen.where(table.c.status == "cancelled")
+        row = session.execute(chosen).first()
         if row is None:
             continue
+        # An UPDATE would also set these by itself (``updated_at``): a changed old value.
+        kept = {c.name: c for c in table.columns if c.onupdate is not None}
         total = session.scalar(select(func.count()).select_from(table))
         for column in table.columns:
             if known is not None and column.name in known.get(table.name, ()):
@@ -423,7 +429,8 @@ def fill_empty_columns(session: Any, known: dict[str, list[str]] | None = None) 
                     raise ValueError
                 where = [key == part for key, part in zip(keys, row, strict=True)]
                 with session.begin_nested():
-                    session.execute(update(table).where(*where).values({column.name: value}))
+                    values = {**kept, column.name: value}
+                    session.execute(update(table).where(*where).values(values))
             except (SQLAlchemyError, NotImplementedError, TypeError, ValueError):
                 left.append(f"{table.name}.{column.name}")
     session.commit()
@@ -491,7 +498,9 @@ def _mail_and_rule(session: Any, club_id: str, secret: str, smtp_port: int) -> N
     session.commit()
 
 
-def _queue_letter(session: Any, club_id: str) -> None:
+def _queue_letter(
+    session: Any, club_id: str, title: str = QUEUED_TITLE, status: str = "queued"
+) -> None:
     from app.modules.notifications.models import Delivery
 
     session.add(
@@ -500,8 +509,9 @@ def _queue_letter(session: Any, club_id: str) -> None:
             kind="custom",
             channel="email",
             recipient=LETTER_TO,
-            title=QUEUED_TITLE,
-            dedup_key=hashlib.sha256(QUEUED_TITLE.encode()).hexdigest(),
+            title=title,
+            status=status,
+            dedup_key=hashlib.sha256(title.encode()).hexdigest(),
         )
     )
     session.commit()
@@ -542,6 +552,7 @@ def build(count: int, smtp_port: int) -> dict[str, Any]:
     with _session(settings) as session:
         filled, failed = fill_empty_tables(session)
         files = _attach_files(session, club_id)
+        _queue_letter(session, club_id, "rehearsal letter nobody gets", "cancelled")
         empty = fill_empty_columns(session)
         _queue_letter(session, club_id)
     _cli("backup", "create")

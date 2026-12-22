@@ -427,8 +427,8 @@ def sign_in(client: Any) -> None:
         raise RehearsalError(f"the administrator cannot sign in ({answer.status_code})")
 
 
-def crawl(client: Any) -> tuple[int, list[str], dict[str, int]]:
-    """Follow the links from the home page, one page of each kind: the number of pages,
+def crawl(client: Any) -> tuple[set[str], list[str], dict[str, int]]:
+    """Follow the links from the home page, one page of each kind: those shown,
     those that failed and those refused (403, 404), by their address without ids."""
     refused: dict[str, int] = {}
     seen: set[str] = set()
@@ -449,7 +449,8 @@ def crawl(client: Any) -> tuple[int, list[str], dict[str, int]]:
             waiting += [link.replace("&amp;", "&") for link in LINK.findall(answer.text)]
     if pages == MAX_PAGES:
         problems.append(f"stopped after {pages} kinds of pages: raise MAX_PAGES")
-    return pages, problems, refused
+    broken = {problem.rpartition(": ")[0] for problem in problems}
+    return seen - refused.keys() - broken, problems, refused
 
 
 def served_files(client: Any, shot: Snapshot, uploads: Path) -> list[str]:
@@ -554,14 +555,17 @@ class Rehearsal:
     def pages(self, part: str, version: Version, data: Path, shot: Snapshot) -> None:
         with server(version, data) as client:
             sign_in(client)
-            found, problems, refused = crawl(client)
-            # Some links lead nowhere in the old version already (made-up ids): only what
-            # it did show has to be shown.
-            problems += [f"{k}: {v}" for k, v in refused.items() if k not in self.refused]
-            if found < 20:
-                problems.append(f"only {found} pages found")
+            shown, problems, refused = crawl(client)
+            # Only what the old version did show has to be shown: some of its links lead
+            # nowhere (made-up ids). A new link that does is worth a look, not a failure.
+            problems += [f"{k}: {v}" for k, v in refused.items() if k in self.shown]
+            dead = sorted(refused.keys() - self.shown - self.refused.keys())
+            if dead:
+                self.report.notes.append(f"New links that lead nowhere: {', '.join(dead)}")
+            if len(shown) < 20:
+                problems.append(f"only {len(shown)} pages found")
             problems += served_files(client, shot, data / "uploads")
-        self.report.check(part, "health, sign-in, pages, files", problems, f"{found} pages")
+        self.report.check(part, "health, sign-in, pages, files", problems, f"{len(shown)} pages")
 
     def build(self) -> None:
         data = self.work / "old"
@@ -589,7 +593,7 @@ class Rehearsal:
         )
         with server(self.old, self.copy("old", "first")) as client:
             sign_in(client)
-            _pages, problems, self.refused = crawl(client)
+            self.shown, problems, self.refused = crawl(client)
         self.report.check("1 old data", "the old version shows its pages", problems)
         refused = ", ".join(sorted(self.refused)) or "none"
         self.report.notes.append(f"Pages the old version itself refuses: {refused}")

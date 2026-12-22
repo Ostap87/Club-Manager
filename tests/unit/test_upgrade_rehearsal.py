@@ -178,9 +178,9 @@ def test_the_crawl_tells_refused_pages_from_broken_ones() -> None:
                 text=links,
             )
 
-    pages, problems, refused = rehearsal.crawl(Site())
+    shown, problems, refused = rehearsal.crawl(Site())
 
-    assert (pages, problems) == (4, ["/broken: 500"])
+    assert (shown, problems) == ({"/"}, ["/broken: 500"])
     assert refused == {"/gone": 404, "/closed": 403}
 
 
