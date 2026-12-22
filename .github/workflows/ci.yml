@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # A pull request runs once (its own event); main and release tags run on push.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
