@@ -84,7 +84,7 @@ GROUPS: tuple[ActionGroup, ...] = (
     ActionGroup("requests", ("propose", "approve", "reject", "withdraw")),
     ActionGroup("transfer", ("export", "import", "print")),
     ActionGroup("copies", ("backup",), ("cloud_",)),
-    ActionGroup("comms", (), ("mail_", "telegram_", "summary_")),
+    ActionGroup("comms", ("session_notice",), ("mail_", "telegram_", "summary_")),
 )
 BY_KEY = {g.key: g for g in GROUPS}
 

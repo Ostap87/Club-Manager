@@ -11,10 +11,15 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
+from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import get_translator
+from app.core.modules.registry import FactItem
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
+from app.modules.groups.change_routes import change_out
+from app.modules.groups.changes import ChangeService, off_note
 from app.modules.groups.models import TrainingGroup, TrainingSlot
 from app.modules.groups.plans import PlanService
 from app.modules.groups.schemas import (
@@ -88,7 +93,7 @@ def schedule_page(
     today = ctx.today()
     monday = week_or_today(_day(week), today)
     club_id = _club(svc, club)
-    leads = svc.leads_any()
+    leads = svc.leads_any() or svc.substitutes_any(monday, monday + timedelta(days=6))
     only_mine = leads and mine == "1"
     days = svc.week(monday, today=today, member_club_id=club_id, mine=only_mine)
     query = "".join(
@@ -113,6 +118,9 @@ def schedule_page(
         total=sum(len(d.cells) for d in days),
         has_groups=bool(svc.groups()),
         coaches=svc.coach_names(c.group for d in days for c in d.cells),
+        people=svc.people(
+            c.change.substitute_user_id for d in days for c in d.cells if c.change is not None
+        ),
         club_labels={c.id: c.label for c in svc.clubs()} if not club_id else {},
         can_write=svc.can_write(),
     )
@@ -222,6 +230,7 @@ def _group_page(
     plans = PlanService(svc.session, svc.ctx, svc.perms)
     today = svc.ctx.today()
     responsible = svc.responsible_person(group)
+    trainings = ChangeService(svc.session, svc.ctx, svc.perms).upcoming(group)
     return page.render(  # type: ignore[no-any-return]
         "groups/group.html",
         show_plan=plans.can_read(),
@@ -247,6 +256,8 @@ def _group_page(
         picked=set(picked or ()),
         is_admin=svc.ctx.actor.is_admin,
         slots=svc.slots([group], today),
+        trainings=trainings,
+        people=svc.people(o.change.substitute_user_id for o in trainings if o.change is not None),
         weekdays=WEEKDAYS,
         default_length=DEFAULT_LENGTH,
         can_write=can_write,
@@ -431,20 +442,23 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     }
 
 
-def home_today(session: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
+def home_today(session: Session, ctx: ClubContext) -> list[FactItem]:
     """Today's trainings by the schedule; each opens its marking sheet (or the schedule
-    for those who do not mark attendance)."""
+    for those who do not mark attendance). One that is cancelled or moved to another
+    date is crossed out, with the reason, and is not counted."""
     svc = group_service(session, ctx)
     cells = svc.today(ctx.today())
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}
     if len({c.group.member_club_id for c in cells}) < 2:
         clubs = {}
+    t = get_translator(get_settings().default_locale)
     return [
-        (
-            f"{c.slot.starts_at} {c.group.name}"
+        FactItem(
+            f"{c.starts_at} {c.group.name}"
             + (f" ({clubs[c.group.member_club_id]})" if c.group.member_club_id in clubs else ""),
             c.href or "/schedule",
+            off=off_note(t, c.training),
         )
         for c in cells
     ]
@@ -678,8 +692,9 @@ def api_schedule(
     mine: bool = False,
 ) -> list[ScheduleCellOut]:
     """The trainings of one week (Monday to Sunday) in time order. ``week``: any date
-    of that week, default: today; ``mine``: only the caller's own groups (those he
-    coaches or is the responsible person of)."""
+    of that week, default: today; ``mine``: only the trainings the caller leads (as the
+    coach or the responsible person of the group, or instead of its coach). A training
+    that is cancelled or moved to another date stays on its day with its ``state``."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = ctx.today()
@@ -691,10 +706,10 @@ def api_schedule(
     return [
         ScheduleCellOut(
             date=c.day,
-            weekday=c.slot.weekday,
-            starts_at=c.slot.starts_at,
-            ends_at=c.slot.ends_at,
-            place=c.slot.place,
+            weekday=c.day.isoweekday(),
+            starts_at=c.starts_at,
+            ends_at=c.ends_at,
+            place=c.place,
             group_id=c.group.id,
             group_name=c.group.name,
             member_club_id=c.group.member_club_id,
@@ -703,6 +718,10 @@ def api_schedule(
             members=c.members,
             session_id=c.session_id,
             present=c.present,
+            slot_id=c.slot.id,
+            state=c.state,
+            substitute_user_id=c.training.substitute_id,
+            change=change_out(c.change) if c.change is not None else None,
         )
         for d in days
         for c in d.cells

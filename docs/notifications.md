@@ -309,7 +309,9 @@ on themselves, in Telegram and by e-mail.
   deleted club count as athletes without a club and are still reported).
 - **Events.** The club answers in the cabinet's messages (one notice per thread in a
   ten-minute window, without the text), a new announcement for the athlete's club, group
-  or everybody, a decision on the account's own change request. Who an announcement is
+  or everybody, a decision on the account's own change request, a changed training of the
+  athlete's group (only after the coach confirmed the text; the notice is cancelled when
+  the change was edited or withdrawn before it was sent). Who an announcement is
   for is decided by the condition the cabinet itself uses to show it; an athlete of a
   deleted member club gets no announcement addressed to that club. An announcement
   addressed to a switched-off member club stays on the pages of its athletes and sends

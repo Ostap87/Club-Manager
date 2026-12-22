@@ -23,6 +23,7 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
 from app.modules.notifications import admin_contact_notice, appointees_notice, trash_notice
 from app.modules.notifications.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.notifications.cabinet import session_notice_reach
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
 from app.modules.notifications.cabinet_router import web as cabinet_web
@@ -133,6 +134,9 @@ module = ModuleSpec(
         RESET_CHANNEL_EXTENSION_POINT: [RESET_CHANNEL],
         # Core removes deleted records unannounced never: it asks whom the notice reaches.
         TRASH_NOTICE_EXTENSION_POINT: [trash_notice.reach],
+        # Whom a notice about a changed training would reach (asked by the groups
+        # module, which this one does not depend on: hence the key as text).
+        "groups.session_notice": [session_notice_reach],
         PROFILE_TAB: [ME_TAB],
         # Bell with the unread in-app count next to the user card.
         TOPBAR_EXTENSION_POINT: [

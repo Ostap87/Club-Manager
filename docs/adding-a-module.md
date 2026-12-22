@@ -678,7 +678,8 @@ are the choices of the panel, so keep them short.
 page ("Сьогодні"): a `HomeAction` is a shortcut shown to users whose level on its
 permission is at least "propose"; a `HomeFact` is a number worth knowing today, given
 either as `count(session, ctx)` or as `items(session, ctx)` returning `(text, link)`
-pairs that are named under the number. A fact that is zero is not shown; both functions
+pairs that are named under the number (`FactItem` with `off` for one that is shown crossed
+out and not counted). A fact that is zero is not shown; both functions
 must scope by `ctx` (tenant and the coach's member clubs).
 
 `athlete.portal_card` shows something of your module to the athlete (or a parent) in

@@ -86,6 +86,8 @@ TONES = {
     qr.INACTIVE: "error",
     qr.UNKNOWN: "error",
     qr.BY_COACH: "warning",
+    qr.CANCELLED: "warning",
+    qr.MOVED: "warning",
     qr.RATE_LIMITED: "warning",
 }
 
@@ -374,6 +376,9 @@ def answer(t: Translator, outcome: qr.ScanOutcome) -> dict[str, Any]:
     anybody leaves the server."""
     if outcome.result == qr.ALREADY and outcome.marked_at:
         message = t.gettext("attendance.scan.already_at", time=outcome.marked_at)
+    elif outcome.moved_to is not None:
+        day, start = outcome.moved_to
+        message = t.gettext("attendance.scan.moved", date=day.strftime("%d.%m.%Y"), time=start)
     else:
         message = t.gettext(f"attendance.scan.{outcome.result}")
     training = " · ".join(p for p in (outcome.training, outcome.start) if p)

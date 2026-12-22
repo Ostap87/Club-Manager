@@ -1,5 +1,7 @@
 {# The personal cabinet: groups, their days and the plan of this week; then the queues the
    athlete waits in, with the own position only. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "groups/_change.html" import change_badge, change_details, short_day with context %}
 {% if card.groups %}
 <ul class="grid gap-4" data-portal-groups>
   {% for row in card.groups %}
@@ -10,14 +12,30 @@
       {% for s in row.slots %}
       <li class="flex flex-wrap gap-x-3{% if s.weekday == card.weekday %} font-semibold{% endif %}">
         <span class="w-24">{{ _("groups.weekday." ~ s.weekday) }}</span>
-        <span class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</span>
+        {% set off = s.weekday == card.weekday and card.today.get(s.id) %}
+        {% if off %}<s class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</s>{% else %}<span class="tabular-nums">{{ s.starts_at }}–{{ s.ends_at }}</span>{% endif %}
         {% if s.place %}<span class="text-ink-500 dark:text-ink-400">{{ s.place }}</span>{% endif %}
         {% if s.weekday == card.weekday %}<span class="badge badge-accent">{{ _("groups.portal.today") }}</span>{% endif %}
+        {% if off %}{{ change_badge(off) }}{% endif %}
       </li>
       {% endfor %}
     </ul>
     {% else %}
     <p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.portal.no_slots") }}</p>
+    {% endif %}
+    {% if row.changes %}
+    <div class="mt-3 rounded-xl border border-tint p-3 text-sm" data-portal-changes>
+      <p class="stat-label">{{ _("groups.portal.changes") }}</p>
+      <ul class="mt-1 divide-y divide-tint">
+        {% for o in row.changes %}
+        <li class="grid scroll-mt-24 gap-0.5 py-2 [overflow-wrap:anywhere]" id="change-{{ o.change.id }}" data-portal-change="{{ o.change.kind }}">
+          <p class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium tabular-nums">{% if o.struck %}<s>{{ short_day(o.day) }}, {{ o.starts_at }}–{{ o.ends_at }}</s>{% else %}<span>{{ short_day(o.day) }}, {{ o.starts_at }}–{{ o.ends_at }}</span>{% endif %}{{ change_badge(o) }}</p>
+          {% if o.place and not o.struck %}<p>{{ o.place }}</p>{% endif %}
+          {{ change_details(o, card.people) }}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
     {% endif %}
     {% if row.plan %}
     <div class="mt-3 rounded-xl bg-tint/60 p-3 text-sm" data-portal-plan>

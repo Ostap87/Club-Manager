@@ -1,5 +1,6 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_label with context %}
+{% from "attendance/_closed.html" import closed_text with context %}
 {# Marking sheet. Swapped in place after an HTMX save. A coach who only reads attendance
    (read_only) gets the same list without the form: the marks as text, nothing to send. #}
 {% set sheet_tag = "div" if read_only else "form" %}
@@ -34,6 +35,9 @@
   {% if existing %}<input type="hidden" name="session_id" value="{{ existing.id }}">{% endif %}
   {% endif %}
 
+  {% if closed %}
+  <div class="alert alert-warning m-4 mb-0" role="status" data-sheet-closed>{{ icon("alert") }}<div class="min-w-0 [overflow-wrap:anywhere]"><p class="font-medium">{{ _("attendance.error.training_moved") if closed.moved else _("attendance.error.cancelled") }}</p>{{ closed_text(closed) }}</div></div>
+  {% endif %}
   <div class="flex flex-wrap items-center gap-3 border-b border-tint p-4">
     {# One count: the save bar at the bottom carries it while there is one (audit D18). #}
     {% if not (can_save and athletes) and (existing or not read_only) %}<span class="badge badge-accent tabular-nums" aria-live="polite" data-sheet-count>{{ icon("check", "size-3.5") }}<span x-text="present">{{ marks.values()|select("equalto", "present")|list|length }}</span> / {{ athletes|length }}</span>{% endif %}

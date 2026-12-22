@@ -145,6 +145,17 @@ def _on_return_queued(evt: object) -> None:
         return_notice.on_return_queued(session, evt)  # type: ignore[arg-type]
 
 
+def _on_session_notice(evt: object) -> None:
+    """The notice about a changed training was confirmed -> tell the group's cabinets."""
+    with get_db().session() as session:
+        delivery.on_session_notice(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.change_id,  # type: ignore[attr-defined]
+            evt.version,  # type: ignore[attr-defined]
+        )
+
+
 def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
     bus.subscribe(ChangeDecided, _on_change_decided)
@@ -155,9 +166,11 @@ def on_startup() -> None:
         bus.subscribe(MessageSent, _on_message_sent)
         bus.subscribe(AnnouncementPublished, _on_announcement)
     if "groups" in registry:
+        from app.modules.groups.sessions import SessionNoticeSent
         from app.modules.groups.waitlist import ReturnQueued
 
         bus.subscribe(ReturnQueued, _on_return_queued)
+        bus.subscribe(SessionNoticeSent, _on_session_notice)
     if "competitions" in registry:
         from app.modules.competitions.service import ResultAdded
 

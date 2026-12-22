@@ -1066,6 +1066,20 @@ def on_announcement(session: Session, club_id: str, announcement_id: str) -> int
     )
 
 
+def on_session_notice(session: Session, club_id: str, change_id: str, version: int) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_session_notice(
+        session,
+        club_id,
+        change_id,
+        version,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
+    )
+
+
 def on_change_decided(session: Session, club_id: str, change_id: str) -> int:
     if not enabled_for(session, club_id, {}):
         return 0
