@@ -182,6 +182,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
+| `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, medical certificates, insurance policies on «Потребує уваги» (see "What needs attention") |
 | `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Система → Загальні налаштування*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
@@ -233,11 +234,46 @@ the `athlete.bulk_action` contributions plus the CSV file. `athletes/bulk.py` ru
 - **Journal.** One `bulk_update` entry of `athlete_batch` and one entry per athlete with
   the values before and after. Inside `audit_batch` (`app/core/audit/service.py`) every
   entry is marked with the package and leads to it; `described_by_hand` replaces the
-  automatic entries of link tables (the membership of a group) with that one.
+  automatic entries of link tables (the membership of a group) of the chosen athletes
+  with that one; a row of anybody else keeps its own entry.
 - **Level "propose".** One change request about all the athletes (`BulkChangeHandler`,
   a row per athlete through `ChangeHandler.rows`). The approval plans again with the state
   of that moment: a deleted athlete, a full group or any other obstacle refuses the whole
   request, which goes on waiting.
+
+### What needs attention
+
+`app/core/attention.py` is the contract, `app/modules/attention` the page `/attention`, the
+block of the home page and `/api/v1/attention`. A module contributes `AttentionSource`
+objects under `attention.source`; neither core nor the attention module knows who does,
+and a contributor does not depend on the attention module.
+
+- **Items are computed, never stored.** `items(query)` reads the module's records as they
+  are; when the cause is gone, so is the item. The block of the home page runs every
+  source, so a source makes no query per item, and the sources of one module share a
+  computation through `query.once(key, make)`.
+- **Visibility.** Before `items` runs, the module must be on for the viewer's role and not
+  hidden from them, and the viewer must be able to read every resource in `permissions`
+  (a debt needs `membership` and `membership.payment`), hold `admin_right`, or be the
+  super-administrator (`superadmin_only`). `items` itself scopes the records by
+  `query.ctx`. The page has no right of its own.
+- **«Відкласти» and «Вирішено»** are one person's decisions (`attention_mark`, one row per
+  person and item, audited, never deleted): they hide the item from nobody else and do not
+  touch the record. A decision is about one `occurrence`, the item's own description of
+  its cause. The item is shown again when the occurrence changes (a certificate that was
+  running out has run out, a debt has another amount), when the day of a postponed item
+  comes, when the person returns it, and when the cause went away and came back, even
+  exactly the same. While the cause persists unchanged, a solved item stays on the tab
+  «Вирішені».
+- **The job `attention.sweep`** (every 15 minutes) clears the decisions whose cause is gone
+  or changed, as each person's own rights show it; that is how a cause that returns
+  unchanged is known to be new. One that goes away and returns between two runs is still
+  taken for the old one. A decision whose source cannot be asked (the module is off, the
+  right was taken, the source failed) is left alone. A tab hidden from a coach
+  (`ui:membership.tab.*`) counts as "no such items": the decision is cleared, and the item
+  is shown again when the tab is.
+- **Failures.** A source that raises is logged (the type of the error only) and named on the page as not checked; the
+  others are shown. Nothing of the error reaches the page.
 
 ### Club options
 
