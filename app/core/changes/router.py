@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession
 from app.core.changes.service import ChangeRequestService
-from app.core.errors import ValidationFailed
+from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus
 from app.core.web.templating import PageDep, redirect
 
@@ -89,6 +89,7 @@ def _detail(svc: ChangeRequestService, cr: ChangeRequest, t: Any) -> dict[str, A
     return {
         "v": svc.view(cr, t),
         "can_decide": svc.can_decide(cr),
+        "needs": svc.confirmation(cr),
         "can_withdraw": cr.requested_by == svc.ctx.actor.user_id,
     }
 
@@ -104,10 +105,16 @@ def change_approve(
     db: DbSession,
     ctx: ClubCtx,
     note: Annotated[str, Form(max_length=2000)] = "",
+    confirm: Annotated[str, Form(max_length=64)] = "",
 ) -> Response:
     svc = ChangeRequestService(db, ctx)
     try:
-        svc.approve(change_id, note)
+        svc.approve(change_id, note, confirm=confirm)
+    except NeedsConfirmation:
+        # It came up after the page was opened: the page again, with the warning.
+        db.rollback()
+        detail = _detail(svc, svc.get(change_id), page.t)
+        return page.render("core/changes/detail.html", status_code=409, **detail, errors={})
     except ValidationFailed as e:
         db.rollback()
         detail = _detail(svc, svc.get(change_id), page.t)
@@ -160,6 +167,12 @@ class DecisionIn(BaseModel):
     note: str = Field("", max_length=2000)
 
 
+class ApproveIn(DecisionIn):
+    confirm: bool = Field(
+        False, description="Approve although the answer was 409 (a possible duplicate)"
+    )
+
+
 def _out(cr: ChangeRequest) -> ChangeOut:
     return ChangeOut.model_validate(cr, from_attributes=True)
 
@@ -185,11 +198,18 @@ def api_get(change_id: str, db: DbSession, ctx: ClubCtx) -> ChangeOut:
     return _out(ChangeRequestService(db, ctx).get(change_id))
 
 
-@api.post("/{change_id}/approve", response_model=ChangeOut)
-def api_approve(change_id: str, body: DecisionIn, db: DbSession, ctx: ClubCtx) -> ChangeOut:
-    """An administrator, or a coach who may decide this request (403 otherwise)."""
+@api.post("/{change_id}/approve", response_model=ChangeOut, responses={409: {}})
+def api_approve(change_id: str, body: ApproveIn, db: DbSession, ctx: ClubCtx) -> ChangeOut:
+    """An administrator, or a coach who may decide this request (403 otherwise). 409: the
+    change needs a confirmation (``detail`` says which, e.g. ``possible_duplicate`` with
+    the matches); send ``confirm: true`` to approve it all the same."""
     try:
-        return _out(ChangeRequestService(db, ctx).approve(change_id, body.note))
+        return _out(
+            ChangeRequestService(db, ctx).approve(change_id, body.note, confirm=body.confirm)
+        )
+    except NeedsConfirmation:
+        db.rollback()
+        raise
     except ValidationFailed as e:
         db.rollback()
         raise HTTPException(422, detail={"errors": e.errors}) from e

@@ -713,6 +713,10 @@ A `change.handler` may let coaches decide requests: return a condition on
 see"), set `section` to the pages the records live under (`"/athletes"`: a coach from
 whom they are hidden decides nothing) and pass `decide_permission="<resource>.update"`
 to `ChangeRequestService.propose`. Without both, only administrators decide.
+A handler may also return a `NeedsConfirmation` (`app/core/errors.py`) from
+`confirmation(session, ctx, cr)`: the request page shows its template to whoever decides,
+and approving needs the confirmation (`confirm: true` in the API, else 409). Put in it
+only what `ctx.actor` may see; the athletes module warns about a possible duplicate so.
 
 `ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
 title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the

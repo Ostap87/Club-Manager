@@ -43,6 +43,7 @@ GROUPS: tuple[ActionGroup, ...] = (
             "redact",
             "notice",
             "retention",
+            "duplicate_confirmed",
             "waitlist_promoted",
             "waitlist_return_queued",
             "group_over_limit",

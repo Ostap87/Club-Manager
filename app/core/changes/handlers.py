@@ -10,6 +10,7 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.errors import NeedsConfirmation
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.modules.registry import registry
@@ -67,6 +68,13 @@ class ChangeHandler(ABC):
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
         """Apply the payload as ``ctx.actor`` (who may decide it). Returns the entity id.
         Raise :class:`app.core.errors.ValidationFailed` when it no longer validates."""
+
+    def confirmation(
+        self, session: Session, ctx: ClubContext, cr: ChangeRequest
+    ) -> NeedsConfirmation | None:
+        """What whoever decides must see and confirm before a pending request is approved
+        (a possible duplicate), within what ``ctx.actor`` may see. None: nothing."""
+        return None
 
     def url(self, cr: ChangeRequest) -> str | None:
         return None
