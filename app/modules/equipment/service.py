@@ -48,9 +48,10 @@ KINDS = (
     "clothing",
     "other",
 )
-CONDITIONS = ("new", "good", "worn", "damaged")
+LOST = "lost"  # lost or written off: kept in the list, never given out
+CONDITIONS = ("new", "good", "worn", "damaged", LOST)
 FREE, ISSUED, OVERDUE = "free", "issued", "overdue"
-ITEM_STATUSES = (FREE, ISSUED, OVERDUE)
+ITEM_STATUSES = (FREE, ISSUED, OVERDUE, LOST)
 ISSUE_STATUSES = ("open", OVERDUE, "returned")
 NAME_MAX, SIZE_MAX, NUMBER_MAX, NOTE_MAX = 160, 40, 40, 500
 DEPOSIT_MAX = Decimal("9999999.99")
@@ -192,7 +193,7 @@ class EquipmentService:
         rows = []
         for item in items:
             issue = given.get(item.id)
-            status = FREE
+            status = LOST if item.condition == LOST else FREE
             if issue is not None:
                 status = OVERDUE if issue.overdue_on(today) else ISSUED
             athlete = people.get(issue.athlete_id) if issue is not None else None
@@ -434,8 +435,10 @@ class EquipmentService:
         assert item_id is not None
         try:
             with savepoint(self.session):
-                self._lock(item_id)
+                item = self._lock(item_id)
                 self._refuse_conflict(item_id, values["issued_on"])
+                if item.condition == LOST:
+                    raise ValidationFailed({"item_id": "equipment.error.lost"})
                 issue = self.issues_repo.add(
                     EquipmentIssue(item_id=item_id, athlete_id=athlete_id, **values)
                 )
@@ -472,7 +475,8 @@ class EquipmentService:
         return issue
 
     def take_back(self, issue: EquipmentIssue, raw: Mapping[str, Any]) -> EquipmentIssue:
-        """The thing is back: the day and the condition, which becomes the thing's own."""
+        """The thing is back: the day and the condition, which becomes the thing's own. A
+        lost thing is closed the same way, with the condition ``LOST``."""
         self._issue_right("update")
         c = Cleaner(raw, "equipment")
         day = self._day_or_today(c, raw, "returned_on")

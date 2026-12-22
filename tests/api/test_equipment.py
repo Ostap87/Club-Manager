@@ -16,12 +16,18 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.models import AuditLog, Club
+from app.core.config import Settings
+from app.core.models import AuditLog, Club, ClubRole
+from app.core.rbac.defaults import built_in_level
+from app.core.rbac.permissions import Level, resources
+from app.core.trash import TrashService
 from app.modules.athletes.models import Athlete
 from app.modules.equipment.models import EquipmentIssue, EquipmentItem
+from app.modules.notifications.models import NotificationPref
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_cabinet_reminders import TODAY, _mine, _rule, _scan, _user
 from tests.api.test_portal import _athlete, _born, _invite, _join
+from tests.api.test_trash_retention import _audit, _backdate, _job
 from tests.conftest import ADMIN_PASSWORD, Seed, page_csrf, web_login
 
 ITEMS, ISSUES = "/api/v1/equipment/items", "/api/v1/equipment/issues"
@@ -330,13 +336,88 @@ def test_purging_a_thing_takes_its_history(admin_client: TestClient, db: Session
     assert db.scalars(select(EquipmentIssue)).all() == []
 
 
-def test_deleting_an_athlete_for_good_names_what_is_not_returned(admin_client: TestClient) -> None:
-    who = athlete(admin_client, "Ковальчук", None)
-    issue = _give(admin_client, _thing(admin_client), who)
-    assert admin_client.delete(f"/api/v1/athletes/{who}").status_code == 204
-    assert "неповернене спорядження: 1" in admin_client.get(f"/athletes/{who}").text
+def _holding(client: TestClient, db: Session, days_ago: int = 0) -> tuple[str, str]:
+    """A deleted athlete who has not returned a thing, and the issue."""
+    who = athlete(client, "Ковальчук", None)
+    issue = _give(client, _thing(client, "Кімоно", inventory_number="К-07"), who)
+    # Into the trash they go all the same.
+    assert client.delete(f"/api/v1/athletes/{who}").status_code == 204
+    _backdate(db, who, days_ago)
+    return who, issue
+
+
+def _purge_page(client: TestClient, who: str) -> Any:
+    data = {"csrf_token": page_csrf(client, f"/athletes/{who}"), "confirm_name": "Ковальчук"}
+    return client.post(f"/athletes/{who}/purge", data=data)
+
+
+def test_an_athlete_with_a_thing_is_not_deleted_for_good(
+    admin_client: TestClient, db: Session
+) -> None:
+    who, issue = _holding(admin_client, db)
+    trash = "/api/v1/admin/trash"
+    page = admin_client.get(f"/athletes/{who}").text
+    assert "data-purge-refusal" in page and "Кімоно (К-07)" in page
+    assert f'action="/athletes/{who}/purge"' not in page
+    listed = admin_client.get("/admin/trash").text
+    assert "Кімоно (К-07)" in listed and f"/{who}/purge" not in listed
+    [item] = admin_client.get(trash).json()["items"]
+    assert item["purgeable"] is False and "Кімоно (К-07)" in item["purge_refusal"]
+    # Past the pages: the profile, the trash and "clear all" refuse as well.
+    assert "Запишіть повернення" in _purge_page(admin_client, who).text
+    r = admin_client.delete(f"{trash}/athlete/{who}")
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"] == {"_": "equipment.error.held"}
+    until = admin_client.get(trash).json()["purge_until"]
+    r = admin_client.post(f"{trash}/purge-all", params={"until": until})
+    assert r.json() == {"purged": {}, "failed": 0, "kept": 1}
+    db.expire_all()
+    assert db.get(Athlete, who) is not None and db.get(EquipmentIssue, issue) is not None
+    # The thing is written off: nothing holds the athlete any more.
+    _return(admin_client, issue, condition="lost")
+    page = admin_client.get(f"/athletes/{who}").text
+    assert "data-purge-refusal" not in page and "видачі спорядження: 1" in page
+    assert admin_client.delete(f"{trash}/athlete/{who}").status_code == 204
+    db.expire_all()
+    assert db.get(Athlete, who) is None and db.get(EquipmentIssue, issue) is None
+
+
+def test_the_daily_clean_up_leaves_the_athlete_and_tries_again(
+    admin_client: TestClient, db: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(TrashService, "_unannounced", lambda self, today: False)
+    monkeypatch.setattr(TrashService, "hold_until", lambda self, *a, **kw: TODAY)
+    who, issue = _holding(admin_client, db, 200)
+    other = athlete(admin_client, "Іваненко", None)
+    assert admin_client.delete(f"/api/v1/athletes/{other}").status_code == 204
+    _backdate(db, other, 200)
+    [report] = _job(db, settings).values()
+    assert (report.counts, report.failed, report.kept) == ({"athlete": 1}, 0, 1)
+    assert db.get(Athlete, who) is not None and db.get(Athlete, other) is None
+    [report] = _job(db, settings).values()  # the next day: the same, and no error
+    assert (report.counts, report.failed, report.kept) == ({}, 0, 1)
+    assert not [e for e in _audit(db, action="purge") if "failed, " in (e.summary or "")]
     _return(admin_client, issue)
-    assert "видачі спорядження: 1" in admin_client.get(f"/athletes/{who}").text
+    [report] = _job(db, settings).values()
+    assert (report.counts, report.kept) == ({"athlete": 1}, 0)
+    assert db.get(Athlete, who) is None
+
+
+def test_a_lost_thing_is_not_given_out(admin_client: TestClient) -> None:
+    who, item = athlete(admin_client, "Ковальчук", None), _thing(admin_client)
+    _return(admin_client, _give(admin_client, item, who), condition="lost")
+    assert admin_client.get(f"{ITEMS}/{item}").json()["status"] == "lost"
+    assert _give(admin_client, item, who, 422)["detail"]["errors"] == {
+        "item_id": "equipment.error.lost"
+    }
+    assert admin_client.get(ITEMS, params={"status": "free"}).json() == []
+    assert [i["id"] for i in admin_client.get(ITEMS, params={"status": "lost"}).json()] == [item]
+    page = admin_client.get(f"/equipment/items/{item}").text
+    assert "втрачено або списано" in page and "/equipment/issues/new" not in page
+    assert "/equipment/issues/new?item=" not in admin_client.get("/equipment").text
+    # It was found.
+    assert admin_client.patch(f"{ITEMS}/{item}", json={"condition": "worn"}).status_code == 200
+    _give(admin_client, item, who)
 
 
 def test_every_change_is_in_the_change_log_without_the_note(
@@ -388,6 +469,14 @@ def test_a_coach_without_the_right_sees_nothing(
     set_level(admin_client, seed, "equipment.issue", "write")
     assert coach_client.get(ISSUES).status_code == 403
     _give(coach_client, item, who, 403)
+
+
+def test_a_coach_sees_no_issues_until_the_right_is_granted() -> None:
+    """The roles' defaults: the list of things yes, who has them no."""
+    item, issue = (resources.get(key) for key in BOTH)
+    assert built_in_level(ClubRole.COACH, item) == Level.READ
+    assert built_in_level(ClubRole.COACH, issue) == Level.NONE
+    assert built_in_level(ClubRole.ASSISTANT, issue) == Level.NONE
 
 
 def test_a_coach_who_only_reads_changes_nothing(
@@ -684,3 +773,21 @@ def test_the_family_is_reminded_in_the_cabinet(
     mine = _mine(db, _user(db, "parent1"))
     assert len(mine) == 1 and "Спорядження клубу не повернено вчасно" in mine[0].title
     assert (mine[0].link or "").startswith("/my")
+
+
+def test_the_cabinet_settings_are_saved_with_a_staff_kind_in_the_row(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """A row that holds a kind the cabinet does not offer, whose module is off."""
+    kid = _athlete(admin_client, "Малий", _born(10))
+    parent = _join(app, _invite(admin_client, kid, "parent")["url"], "parent1")
+    url = "/my/notifications"
+    data = {"csrf_token": page_csrf(parent, url), "kinds": ["custom"], "channels": ["in_app"]}
+    assert parent.post(url, data=data, follow_redirects=False).status_code == 303
+    pref = db.scalars(select(NotificationPref)).one()
+    pref.kinds = ["custom", "team_departure"]
+    db.commit()
+    disable_module(admin_client, "teams")
+    assert parent.post(url, data=data, follow_redirects=False).status_code == 303
+    db.expire_all()
+    assert db.scalars(select(NotificationPref)).one().kinds == ["custom"]

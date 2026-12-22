@@ -8,7 +8,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 KIND = "kimono | gloves | helmet | shin_guards | protection | pads | clothing | other"
-CONDITION = "new | good | worn | damaged"
+CONDITION = "new | good | worn | damaged | lost (lost or written off)"
 
 
 class ItemIn(BaseModel):
@@ -30,7 +30,7 @@ class ItemOut(BaseModel):
     size: str | None
     inventory_number: str | None
     condition: str
-    status: str = Field(description="free | issued | overdue")
+    status: str = Field(description="free | issued | overdue | lost")
     due_on: date | None = Field(default=None, description="When the thing is to be returned")
 
 

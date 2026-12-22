@@ -48,6 +48,7 @@ TONES = {
     "open": "accent",
     "overdue": "danger",
     "returned": "muted",
+    "lost": "muted",
 }
 # Where the form was opened, so that "cancel" leads back there.
 PROFILE, ITEM_PAGE, ITEM_LIST = "athlete", "item", "items"
@@ -408,7 +409,8 @@ def _issue_out(row: IssueRow) -> IssueOut:
 def api_items(
     db: DbSession, ctx: ClubCtx, q: str = "", kind: str = "", status: str = ""
 ) -> list[ItemOut]:
-    """The club's things. ``status``: free, issued (the overdue too) or overdue."""
+    """The club's things. ``status``: free, issued (the overdue too),
+    overdue or lost."""
     rows = EquipmentService(db, ctx).items(q=q, kind=kind, status=status)
     return [_item_out(r) for r in rows]
 

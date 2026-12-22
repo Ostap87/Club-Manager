@@ -5,7 +5,7 @@
 <li class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5 text-sm" data-equipment-issue="{{ r.issue.id }}">
   <div class="min-w-0 flex-1 basis-56">
     <p class="font-medium [overflow-wrap:anywhere]">{% if r.item.deleted_at %}{{ r.item.name }}{% else %}<a class="hover:underline" href="/equipment/items/{{ r.item.id }}">{{ r.item.name }}</a>{% endif %}{% if r.item.size %} · {{ r.item.size }}{% endif %}{% if r.item.inventory_number %} · {{ _("equipment.number", number=r.item.inventory_number) }}{% endif %}</p>
-    <p class="tabular-nums text-muted">{{ _("equipment.issued_due", start=fmt_date(r.issue.issued_on), end=fmt_date(r.issue.due_on)) }}{% if r.issue.returned_on %} · {{ _("equipment.returned_on", date=fmt_date(r.issue.returned_on), condition=_("equipment.condition." ~ r.issue.returned_condition)|lower) }}{% endif %}{% if r.issue.deposit %} · {{ _("equipment.deposit", amount=ctx.money(r.issue.deposit, r.issue.currency)) }}{% endif %}</p>
+    <p class="tabular-nums text-muted">{{ _("equipment.issued_due", start=fmt_date(r.issue.issued_on), end=fmt_date(r.issue.due_on)) }}{% if r.issue.returned_on %} · {% if r.issue.returned_condition == "lost" %}{{ _("equipment.closed_lost", date=fmt_date(r.issue.returned_on)) }}{% else %}{{ _("equipment.returned_on", date=fmt_date(r.issue.returned_on), condition=_("equipment.condition." ~ r.issue.returned_condition)|lower) }}{% endif %}{% endif %}{% if r.issue.deposit %} · {{ _("equipment.deposit", amount=ctx.money(r.issue.deposit, r.issue.currency)) }}{% endif %}</p>
     {% if r.issue.note %}<p class="whitespace-pre-line text-xs [overflow-wrap:anywhere]">{{ r.issue.note }}</p>{% endif %}
   </div>
   {% if r.issue.is_open %}

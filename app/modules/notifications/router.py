@@ -327,6 +327,7 @@ def _prefs_page(
     status: int = 200,
 ) -> Response:
     s = get_notify_settings()
+    off = hidden_kinds(db, ctx.club_id)
     v = values or {
         "kinds": list(pref.kinds or KINDS),
         "channels": list(pref.channels or [Channel.IN_APP.value]),
@@ -338,7 +339,7 @@ def _prefs_page(
         pref=pref,
         v=v,
         errors=errors or {},
-        kinds=[k for k in KINDS if k not in hidden_kinds(db, ctx.club_id)],
+        kinds=[k for k in KINDS if k not in off],
         channels=CHANNELS,
         tabs=me_tabs(db, ctx.actor, page.request.url.path),
         bot_url=_bot_url(s, pref.link_code),

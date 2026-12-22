@@ -1,5 +1,6 @@
 """What the club still has out with an athlete, for the warning of a deletion for good
-(``athlete.files``): the issues go with the athlete."""
+(``athlete.files``): the issues go with
+the athlete, so nobody is deleted for good while a thing of the club is with them."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.athletes.extensions import AthleteDocuments, AthleteFiles
-from app.modules.equipment.models import EquipmentIssue
+from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 
 
 def documents(session: Session, club_id: str, athlete_id: str) -> AthleteDocuments | None:
@@ -16,9 +17,19 @@ def documents(session: Session, club_id: str, athlete_id: str) -> AthleteDocumen
             EquipmentIssue.club_id == club_id, EquipmentIssue.athlete_id == athlete_id
         )
     ).all()
-    out = sum(1 for i in rows if i.is_open and i.deleted_at is None)
-    if out:
-        return AthleteDocuments("equipment.files.not_returned", out)
+    held = [i.item_id for i in rows if i.is_open and i.deleted_at is None]
+    if held:
+        things = session.scalars(
+            select(EquipmentItem)
+            .where(EquipmentItem.club_id == club_id, EquipmentItem.id.in_(held))
+            .order_by(EquipmentItem.name, EquipmentItem.id)
+        )
+        names = tuple(
+            f"{i.name} ({i.inventory_number})" if i.inventory_number else i.name for i in things
+        )
+        return AthleteDocuments(
+            "equipment.files.issues", len(rows), refusal_key="equipment.error.held", names=names
+        )
     return AthleteDocuments("equipment.files.issues", len(rows)) if rows else None
 
 

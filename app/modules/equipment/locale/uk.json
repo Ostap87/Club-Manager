@@ -16,10 +16,11 @@
   "equipment.search": "Назва, розмір або номер",
   "equipment.filter.all_kinds": "Усі типи",
   "equipment.filter.status": "Де річ",
-  "equipment.filter.all_statuses": "Вільні й видані",
+  "equipment.filter.all_statuses": "Усі речі",
   "equipment.filter.free": "Лише вільні",
   "equipment.filter.issued": "Лише видані",
   "equipment.filter.overdue": "Лише прострочені",
+  "equipment.filter.lost": "Лише втрачені або списані",
   "equipment.empty": "Речей ще немає",
   "equipment.empty_hint": "Додайте першу річ, щоб записувати, кому й до якої дати її видано.",
   "equipment.empty_filtered": "За цими умовами нічого не знайдено.",
@@ -63,8 +64,10 @@
   "equipment.condition.good": "Добрий",
   "equipment.condition.worn": "Зношений",
   "equipment.condition.damaged": "Пошкоджений",
+  "equipment.condition.lost": "Втрачено або списано",
 
   "equipment.status.free": "Вільна",
+  "equipment.status.lost": "Втрачено або списано",
   "equipment.status.issued": "Видано",
   "equipment.status.open": "Видано",
   "equipment.status.overdue": "Прострочено",
@@ -73,6 +76,7 @@
   "equipment.number": "№ {number}",
   "equipment.until": "до {date}",
   "equipment.issued_due": "Видано {start}, повернути до {end}",
+  "equipment.closed_lost": "закрито {date}: втрачено або списано",
   "equipment.returned_on": "повернено {date}, стан: {condition}",
   "equipment.deposit": "застава {amount}",
   "equipment.issued_by": "видача: {name}",
@@ -107,6 +111,8 @@
   "equipment.return.deposit": "Застава, яку треба повернути: {amount}",
 
   "equipment.error.already_issued": "Цю річ уже видано. Спершу запишіть її повернення.",
+  "equipment.error.lost": "Цю річ втрачено або списано. Якщо вона знайшлася, змініть її стан.",
+  "equipment.error.held": "Видалити назавжди поки що не можна: спортсмен не повернув спорядження. Запишіть повернення в розділі «Спорядження» або оберіть там стан «Втрачено або списано».",
   "equipment.error.overlap": "У ці дні річ ще була видана. Вкажіть пізнішу дату видачі.",
   "equipment.error.restore_overlap": "У ці дні річ була видана ще раз, тому цю видачу не можна відновити.",
   "equipment.error.number_taken": "Річ із таким інвентарним номером уже є.",
@@ -120,7 +126,6 @@
   "equipment.flash.issued": "Видачу записано.",
   "equipment.flash.returned": "Повернення записано.",
 
-  "equipment.files.not_returned": "неповернене спорядження: {count}",
   "equipment.files.issues": "видачі спорядження: {count}",
 
   "equipment.section": "Видане спорядження",

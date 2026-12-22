@@ -19,6 +19,7 @@ N, R, P, W = Level.NONE, Level.READ, Level.PROPOSE, Level.WRITE
 _DELIBERATE: dict[str, Level] = {
     "athlete.identity": N,
     "membership.payment": N,
+    "equipment.issue": N,  # who has the club's things, the deposits and the notes
     "mail": N,
     "cloud": N,
     "exchange": N,

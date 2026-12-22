@@ -1269,7 +1269,11 @@ time: the service checks it, and a unique index holds it in the database. The pr
 shows what the athlete has, the personal cabinet what to return and until when, and the
 reminder rule "Повернення спорядження" tells about it before the day and once when it is
 missed. Rights: `equipment.item` (the things) and `equipment.issue` (issues and returns,
-for the athletes of the coach's clubs); deleting is for administrators. API:
+for the athletes of the coach's clubs; off for a coach until an administrator grants it);
+deleting is for administrators. A thing that is lost or written off is returned with that
+condition and cannot be given out. While an athlete has a thing, they cannot be deleted
+for good: the page and the trash name the thing, and the daily clean-up leaves the athlete
+and looks again the next day. API:
 `/api/v1/equipment/items`, `/api/v1/equipment/issues`,
 `/api/v1/equipment/issues/{id}/return`.
 

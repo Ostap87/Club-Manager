@@ -46,6 +46,8 @@ class TrashItemOut(BaseModel):
     days_left: int | None = None
     # What goes with the record when it is purged, in words; empty when nothing.
     purge_note: str = ""
+    # Why the record cannot be removed for good yet, in words; empty when it can.
+    purge_refusal: str = ""
 
 
 class RetentionOut(BaseModel):
@@ -70,6 +72,8 @@ class PurgeAllOut(BaseModel):
     # Removed records by kind, and the records that could not be removed.
     purged: dict[str, int]
     failed: int
+    # Records kept on purpose: ``purge_refusal`` of the list says why.
+    kept: int = 0
 
 
 def _until(value: str) -> datetime | None:
@@ -98,6 +102,7 @@ def _item_out(item: TrashItem) -> TrashItemOut:
         purge_on=item.purge_on,
         days_left=item.days_left,
         purge_note=item.purge_note,
+        purge_refusal=item.purge_refusal,
     )
 
 
@@ -174,6 +179,8 @@ def trash_purge_all(
     db.commit()
     if report.failed:
         return redirect(PAGE, flash=("error", "trash.purged_some"))
+    if report.kept:
+        return redirect(PAGE, flash=("info", "trash.purged_kept"))
     return redirect(PAGE, flash=("success", "trash.purged_all"))
 
 
@@ -245,7 +252,7 @@ def api_trash_purge_all(
     log has an entry for each."""
     report = _service(db, actor).purge_all(until)
     db.commit()
-    return PurgeAllOut(purged=report.counts, failed=report.failed)
+    return PurgeAllOut(purged=report.counts, failed=report.failed, kept=report.kept)
 
 
 @api.post("/{kind}/{item_id}/restore", status_code=204)

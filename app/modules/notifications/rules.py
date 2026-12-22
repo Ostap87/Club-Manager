@@ -113,7 +113,13 @@ def source_available(session: Session, club_id: str, kind: str) -> bool:
 
 def hidden_kinds(session: Session, club_id: str) -> tuple[str, ...]:
     """The kinds of the modules that are off: the settings pages do not offer them."""
-    return tuple(k for k in KINDS if not source_available(session, club_id, k))
+    access = ModuleAccess(session, club_id)  # one for all: it reads the switches once
+    return tuple(
+        k
+        for k in KINDS
+        if (module := SOURCE_MODULE.get(RuleKind(k))) is not None
+        and not (module in registry and access.is_enabled(module))
+    )
 
 
 def birthday_on(birth: date, day: date) -> bool:

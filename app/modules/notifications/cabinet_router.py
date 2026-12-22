@@ -136,6 +136,7 @@ def _page(
     inbox = InboxService(db, ctx)
     notices = list(inbox.list(limit=SHOWN))
     unread = {n.id for n in notices if n.read_at is None}
+    off = hidden_kinds(db, ctx.club_id)
     s = get_notify_settings()
     response = page.render(
         "notifications/my.html",
@@ -145,7 +146,7 @@ def _page(
         pref=pref,
         # The boxes as stored: with nothing ticked, nothing is ticked.
         v=values or {"kinds": list(pref.kinds or []), "channels": pref.channels or []},
-        kinds=[k for k in KINDS if k not in hidden_kinds(db, ctx.club_id)],
+        kinds=[k for k in KINDS if k not in off],
         address=prefs.address(),
         telegram_configured=s.telegram_configured,
         bot_username=s.telegram_bot_username,
@@ -175,7 +176,8 @@ async def my_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) 
     channels = [str(c) for c in form.getlist("channels")]
     # What the page did not offer (its module is off) stays as it was.
     stored = CabinetPrefs(db, ctx).get().kinds or []
-    kinds += [k for k in hidden_kinds(db, ctx.club_id) if k in stored and k not in kinds]
+    off = [k for k in hidden_kinds(db, ctx.club_id) if k in KINDS]
+    kinds += [k for k in off if k in stored and k not in kinds]
     try:
         CabinetPrefs(db, ctx).save(kinds, channels)
     except ValidationFailed as exc:

@@ -36,6 +36,12 @@ from app.core.tenancy import TenantRepository
 IN_USE = "trash.error.purge"
 
 
+class PurgeKept(ValidationFailed):
+    """The record is kept on purpose until somebody settles what it holds (an athlete
+    with a thing of the club). By hand it is a refusal with its reason; the daily job
+    leaves the record without an error and looks again the next day."""
+
+
 def _referencing(table: Table) -> Iterable[tuple[Table, Any, str]]:
     """``(table, column, ondelete)`` for every foreign key that points at ``table``."""
     for other in table.metadata.sorted_tables:

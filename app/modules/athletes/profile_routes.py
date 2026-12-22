@@ -20,6 +20,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import AuditLog, ChangeRequest, ChangeStatus
 from app.core.numbers import fmt_number
+from app.core.purge import PurgeKept
 from app.core.rbac.admin_rights import DENIED_MESSAGE, has_admin_right
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -47,8 +48,8 @@ from app.modules.athletes.service import (
     DOCUMENTS,
     WEIGHT,
     AgeGroupService,
-    AthleteService,
 )
+from app.modules.athletes.trash import documents_note, purge_refusal
 from app.modules.athletes.views import AthleteView, _service, _visible, verifier_names
 
 web = APIRouter(include_in_schema=False)
@@ -360,6 +361,7 @@ def athlete_profile(
     }
     tabs = [t for t in PROFILE_TABS if shown[t[0]]]
     tab_keys = [t[0] for t in tabs]
+    kept = svc.documents(a) if a.deleted_at else []
     return page.render(
         "athletes/profile.html",
         v=view,
@@ -386,17 +388,11 @@ def athlete_profile(
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,
         today=today.isoformat(),
-        purge_documents=_purge_documents(svc, a, page.t) if a.deleted_at else "",
+        purge_documents=documents_note(kept, page.t),
+        purge_refusal=purge_refusal(kept, page.t),
         can_purge=has_admin_right(db, ctx.actor, "admin.purge", Level.WRITE),
         **basket_state(db, ctx, perms, a.id),
     )
-
-
-def _purge_documents(svc: AthleteService, a: Athlete, t: Translator) -> str:
-    """The sentence of the deletion for good that names the documents other modules keep
-    for the athlete ("medical certificates: 2, insurance policies: 1"); empty when none."""
-    items = [t.gettext(d.label_key, count=d.count) for d in svc.documents(a)]
-    return t.gettext("athletes.purge_documents", items=", ".join(items)) if items else ""
 
 
 @web.get("/athletes/{athlete_id}/photo")
@@ -582,6 +578,9 @@ async def athlete_purge(
     form = await request.form()
     if a.deleted_at is None or form.get("confirm_name", "") != a.last_name:
         return redirect(f"/athletes/{a.id}", flash=("error", "athletes.flash.purge_confirm"))
-    svc.purge(a)
+    try:
+        svc.purge(a)
+    except PurgeKept as e:
+        return redirect(f"/athletes/{a.id}#danger", flash=("error", e.errors["_"]))
     db.commit()
     return redirect("/athletes?deleted=1", flash=("success", "athletes.flash.purged"))
