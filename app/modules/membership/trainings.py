@@ -24,12 +24,18 @@ The rules:
   is only shown.
 * A membership by time only takes no part in the count: it uses nothing and does not
   shield a counted membership of the same days from being used.
+* A private training (``TrainingVisit.private``) is charged by the same rules, but only to
+  a membership whose plan counts private trainings (``MembershipPlan.counts_private``);
+  without one it is charged to nobody. The plan is asked every time, so switching the
+  setting counts for memberships already issued.
 * An open freeze period (no last day yet) freezes every day from its first one, so the
   count does not depend on what day it is today.
 
-The marks come through ``athlete.training_visits`` (the attendance module answers), so
-this module never imports attendance. With no module recording trainings switched on in
-the club nothing is counted: a membership then shows its number only.
+The marks come through ``athlete.training_visits`` (the attendance and the private
+training modules answer), so this module imports neither. With no module recording
+trainings switched on in the club nothing is counted: a membership then shows its number
+only. With only the private trainings on, that holds for the memberships whose plan does
+not count them.
 
 What is read: memberships whose terms do not overlap share no training, so a count
 reads the attendance of the days covered by the memberships asked for and by those that
@@ -48,7 +54,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.modules.athletes.extensions import AthleteFlag, TrainingVisit
-from app.modules.athletes.training import training_visits
+from app.modules.athletes.training import records_visits, training_visits
 from app.modules.membership import domain
 from app.modules.membership.domain import FRESH_DAYS, LOW_SESSIONS, Span, Status, running_low
 from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan
@@ -75,10 +81,15 @@ class Counted:
     before: int = 0
     created: datetime | None = None
     frozen: tuple[Span, ...] = ()
+    private: bool = False  # private trainings are charged too
 
     def covers(self, day: date) -> bool:
         """A training of this day can be charged: the day is in the term and not frozen."""
         return self.start <= day <= self.end and not any(s.covers(day) for s in self.frozen)
+
+    def takes(self, visit: TrainingVisit) -> bool:
+        """This training can be charged: its day (``covers``) and its kind."""
+        return self.covers(visit.on) and (self.private or not visit.private)
 
     @property
     def order(self) -> tuple[date, date, str, str]:
@@ -132,13 +143,13 @@ def allocate(
 ) -> dict[str, list[Taken]]:
     """Share the trainings one athlete attended between the athlete's memberships with a
     number of trainings (pure; the rules are in the module docstring). Returns, for every
-    membership, the trainings it was charged with, oldest first. A training on a day no
-    membership covers is charged to nobody."""
+    membership, the trainings it was charged with, oldest first. A training no membership
+    takes (its day, a private one) is charged to nobody."""
     order = sorted(memberships, key=lambda m: m.order)
     room = {m.id: max(m.total - m.before, 0) for m in order}
     out: dict[str, list[Taken]] = {m.id: [] for m in order}
     for visit in sorted(visits, key=lambda v: v.on):  # stable: keeps the order of a day
-        valid = [m for m in order if m.covers(visit.on)]
+        valid = [m for m in order if m.takes(visit)]
         if not valid:
             continue
         taker = next((m for m in valid if room[m.id] > 0), None)
@@ -160,6 +171,7 @@ def _counted(m: Membership) -> Counted:
         m.sessions_before,
         m.created_at,
         periods,
+        m.plan.counts_private,
     )
 
 
@@ -178,7 +190,10 @@ def _pool(session: Session, club_id: str, athlete_ids: Sequence[str]) -> dict[st
                 Membership.sessions_total,
                 Membership.sessions_before,
                 Membership.created_at,
-            ).where(
+                MembershipPlan.counts_private,
+            )
+            .join(MembershipPlan, MembershipPlan.id == Membership.plan_id)
+            .where(
                 Membership.club_id == club_id,
                 Membership.deleted_at.is_(None),
                 Membership.sessions_total.is_not(None),
@@ -205,11 +220,18 @@ def _pool(session: Session, club_id: str, athlete_ids: Sequence[str]) -> dict[st
         )
         for membership_id, first, last in periods:
             frozen.setdefault(membership_id, []).append(Span(first, last))
-        for athlete_id, mid, start, end, total, before, created in rows:
+        for athlete_id, mid, start, end, total, before, created, private in rows:
             spans = tuple(frozen.get(mid, ()))
             pool.setdefault(athlete_id, []).append(
                 Counted(
-                    mid, start, domain.known_end(end, spans), total or 0, before, created, spans
+                    mid,
+                    start,
+                    domain.known_end(end, spans),
+                    total or 0,
+                    before,
+                    created,
+                    spans,
+                    private,
                 )
             )
     return pool
@@ -281,6 +303,9 @@ def usage_of(session: Session, club_id: str, memberships: Iterable[Membership]) 
     visits = _visits(session, club_id, {a: overlapping(ms, ids) for a, ms in wider.items()})
     if visits is None:
         return {m.id: Usage(m.sessions_total or 0, m.sessions_before, counted=False) for m in asked}
+    # With attendance off only private trainings are known: nothing can be said about a
+    # membership they are not charged to.
+    marks = records_visits(session, club_id)
     out: dict[str, Usage] = {}
     shared: dict[str, dict[str, list[Taken]]] = {}
     for m in asked:
@@ -293,7 +318,8 @@ def usage_of(session: Session, club_id: str, memberships: Iterable[Membership]) 
             if m.athlete_id not in shared:
                 shared[m.athlete_id] = allocate(pool.get(m.athlete_id, []), mine)
             taken = shared[m.athlete_id].get(m.id, [])
-        out[m.id] = Usage(m.sessions_total or 0, m.sessions_before, tuple(taken))
+        counted = marks or m.plan.counts_private
+        out[m.id] = Usage(m.sessions_total or 0, m.sessions_before, tuple(taken), counted)
     return out
 
 
@@ -324,6 +350,83 @@ def has_sessions(session: Session, club_id: str) -> bool:
         Membership.sessions_total.is_not(None),
     )
     return session.scalar(issued.limit(1)) is not None
+
+
+# ---- private trainings ------------------------------------------------------------------
+
+CHARGED = "charged"  # one training of the membership's number is used
+OVER = "over"  # its trainings were used up before
+BY_TIME = "by_time"  # a membership by time only: there is no number to take it from
+NOT_COUNTED = "not_counted"  # the plans of the athlete's memberships do not count private ones
+NO_MEMBERSHIP = "none"  # no membership is valid on the day (or it is frozen)
+
+
+@dataclass(frozen=True)
+class Charge:
+    """What one private training does (or would do, when it is not held yet) to the
+    memberships of one athlete."""
+
+    state: str
+    membership_id: str = ""
+    plan: str = ""
+    left: int = 0  # of ``total``, with this training taken
+    total: int = 0
+
+
+def private_charges(
+    session: Session, club_id: str, visits: Sequence[TrainingVisit]
+) -> dict[tuple[str, str], Charge]:
+    """The charge of every private training in ``visits``, by (training id, athlete id).
+    A held one is read from the count itself; one that is not in the count yet is tried
+    on its own next to what is counted now. No viewer: the caller decides who may see
+    it."""
+    ids = list({v.athlete_id for v in visits})
+    owned: dict[str, list[Membership]] = {}
+    for i in range(0, len(ids), 500):
+        for m in session.scalars(
+            select(Membership).where(
+                Membership.club_id == club_id,
+                Membership.deleted_at.is_(None),
+                Membership.athlete_id.in_(ids[i : i + 500]),
+            )
+        ):
+            owned.setdefault(m.athlete_id, []).append(m)
+    pool = {a: [_counted(m) for m in ms if m.sessions_total is not None] for a, ms in owned.items()}
+    asked: dict[str, list[TrainingVisit]] = {}
+    for v in visits:
+        asked.setdefault(v.athlete_id, []).append(v)
+    terms = {
+        a: overlapping(pool.get(a, []), {m.id for m in pool.get(a, []) for v in vs if m.takes(v)})
+        for a, vs in asked.items()
+    }
+    known = _visits(session, club_id, terms) or {}
+    out: dict[tuple[str, str], Charge] = {}
+    for athlete_id, vs in asked.items():
+        real = known.get(athlete_id, [])
+        held = {x.training_id for x in real if x.private}
+        base = allocate(terms[athlete_id], real)
+        for v in vs:
+            taken = base if v.training_id in held else allocate(terms[athlete_id], [*real, v])
+            out[(v.training_id, athlete_id)] = _charge(owned.get(athlete_id, []), taken, v)
+    return out
+
+
+def _charge(
+    owned: Sequence[Membership], taken: dict[str, list[Taken]], visit: TrainingVisit
+) -> Charge:
+    for m in owned:
+        for x in taken.get(m.id, ()):
+            if x.visit.private and x.visit.training_id == visit.training_id:
+                usage = Usage(m.sessions_total or 0, m.sessions_before, tuple(taken[m.id]))
+                state = OVER if x.over else CHARGED
+                return Charge(state, m.id, m.plan.name, usage.left, usage.total)
+    valid = [m for m in owned if valid_on(m, visit.on)]
+    timed = next((m for m in valid if m.plan.counts_private and m.sessions_total is None), None)
+    if timed is not None:
+        return Charge(BY_TIME, timed.id, timed.plan.name)
+    if valid:
+        return Charge(NOT_COUNTED, valid[0].id, valid[0].plan.name)
+    return Charge(NO_MEMBERSHIP)
 
 
 # ---- the attendance sheet ---------------------------------------------------------------
