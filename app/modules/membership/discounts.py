@@ -404,6 +404,9 @@ class DiscountService:
             base = Decimal(plan.price) if plan is not None else None
             if base is None:
                 errors["price"] = ERR_PRICE
+        if not accepted and raw.get("discount_seen") is None and _sent(raw, "discount_amount"):
+            # A sum without the rule it belongs to: not a discount quietly left out.
+            errors["discount_rule_id"] = "membership.error.required"
         if accepted and name == "price" and _sent(raw, "price"):
             errors["price"] = ERR_TOTAL
         seen = raw.get("discount_seen")
@@ -496,25 +499,30 @@ class RuleService:
         elif value is None or not ZERO < value <= MAX_PRICE:
             errors["value"] = "membership.error.amount"
         plan_ids = list(dict.fromkeys(str(p) for p in raw.get("plan_ids") or ()))
-        known = set(
-            self.session.scalars(
-                select(MembershipPlan.id).where(
+        plans = {
+            p.id: p.currency
+            for p in self.session.scalars(
+                select(MembershipPlan).where(
                     MembershipPlan.club_id == self.ctx.club_id,
                     MembershipPlan.deleted_at.is_(None),
                 )
             )
-        )
+        }
+        kept = existing.currency if existing is not None else currency
+        money_in = str(raw.get("currency") or kept).upper()
         # A plan of the rule that was deleted meanwhile may stay in it.
-        known |= set(existing.plan_ids) if existing is not None else set()
+        known = {*plans, *(existing.plan_ids if existing is not None else ())}
         if not set(plan_ids) <= known:
             errors["plan_ids"] = "membership.error.plan"
+        elif money_in not in {*CURRENCIES, *plans.values(), kept}:
+            errors["currency"] = "membership.error.currency"
+        elif kind == DiscountKind.AMOUNT.value and any(
+            plans.get(p, money_in) != money_in for p in plan_ids
+        ):
+            errors["plan_ids"] = "membership.error.plan_currency"
         starts, ends = _day(raw, "starts_on", errors), _day(raw, "ends_on", errors)
         if starts and ends and ends < starts:
             errors["ends_on"] = "membership.error.period"
-        kept = existing.currency if existing is not None else currency
-        money_in = str(raw.get("currency") or kept).upper()
-        if money_in not in {*CURRENCIES, kept}:
-            errors["currency"] = "membership.error.currency"
         if errors:
             raise ValidationFailed(errors)
         return {
@@ -613,7 +621,8 @@ class GroupService:
         have = set(group.athlete_ids)
         for athlete_id in ids:
             if athlete_id not in have:
-                member = self.members.add(DiscountMember(athlete_id=athlete_id))
+                # The link is named here for the change log, which reads it before the flush.
+                member = self.members.add(DiscountMember(group_id=group.id, athlete_id=athlete_id))
                 group.member_rows.append(member)
         self.session.flush()
         return group

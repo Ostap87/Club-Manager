@@ -38,7 +38,7 @@
     {% set price = "base_price" if given else "price" %}
     <label class="label" for="ms-price">{{ _("membership.field." ~ price) }}</label>
     <input class="input tabular-nums{% if errors.get(price) %} input-invalid{% endif %}" id="ms-price" name="{{ price }}" inputmode="decimal" value="{{ v.get(price) or (m[price] if m else '') }}"{{ invalid_attrs(errors, price, "ms-price-hint") }}>
-    <p class="field-hint" id="ms-price-hint">{{ _("membership.form.base_hint") if given else _("membership.form.price_hint") }}</p>
+    <p class="field-hint" id="ms-price-hint">{{ _("membership.form.base_hint_sum" if m.discount_percent is none else "membership.form.base_hint") if given else _("membership.form.price_hint") }}</p>
     {{ field_error(errors, price) }}
     {% if given %}
     <label class="mt-2 flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="discount_remove" value="true"{% if v and v.get("discount_rule_id") == "" %} checked{% endif %}>{{ _("membership.discount.remove") }}</label>

@@ -120,17 +120,18 @@ def _settings(
     it is shown again with what was typed and its errors."""
     groups = GroupService(db, ctx)
     joined = groups.all()
+    plans = PlanService(db, ctx).all()
     return page.render(
         "membership/discounts.html",
         status_code=422 if errors else 200,
         rules=RuleService(db, ctx).all(),
-        plans=PlanService(db, ctx).all(),
+        plans=plans,
+        plan_currencies=sorted({p.currency for p in plans}),
         groups=joined,
         people=groups.people(joined),
         families=DiscountService(db, ctx, perms).found_families(),
         athletes=_choosable(db, ctx),
         bases=[b.value for b in DiscountBasis],
-        kinds=[k.value for k in DiscountKind],
         money=domain.fmt_money,
         percent=discounts.fmt_percent,
         at=at,
@@ -145,6 +146,10 @@ async def _rule_form(request: Request) -> dict[str, Any]:
     values: dict[str, Any] = {
         k: v for k, v in form.items() if isinstance(v, str) and k != "csrf_token"
     }
+    # The form offers a sum in each currency of the plans: ``amount:EUR``.
+    values["kind"], _, currency = values.get("kind", "").partition(":")
+    if currency:
+        values["currency"] = currency
     values["plan_ids"] = [v for v in form.getlist("plan_ids") if isinstance(v, str)]
     values["is_active"] = values.get("is_active") == "true"
     return values

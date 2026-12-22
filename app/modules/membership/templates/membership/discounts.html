@@ -27,8 +27,10 @@
   </div>
   <div>
     {{ field_label(p ~ "-kind", _("membership.discount.field.kind")) }}
+    {% set own = val.get("currency") or (r.currency if r else settings.currency) %}
     <select class="input" id="{{ p }}-kind" name="kind">
-      {% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ _("membership.discount.kind." ~ k, currency=(r.currency if r else settings.currency)) }}</option>{% endfor %}
+      <option value="percent"{% if kind == "percent" %} selected{% endif %}>{{ _("membership.discount.kind.percent") }}</option>
+      {% for c in ([own, settings.currency] + plan_currencies)|unique(case_sensitive=true) %}<option value="amount:{{ c }}"{% if kind == "amount" and c == own %} selected{% endif %}>{{ _("membership.discount.kind.amount", currency=c) }}</option>{% endfor %}
     </select>
   </div>
   <div>
@@ -73,7 +75,7 @@
 {% if e %}
 {% set labels = {} %}
 {% for name in e %}{% if name != "_" %}{% set _x = labels.update({name: _("membership.discount.field." ~ name)}) %}{% endif %}{% endfor %}
-{{ error_summary(e, labels, {"name": p ~ "-name", "basis": p ~ "-basis", "min_people": p ~ "-min", "kind": p ~ "-kind", "value": p ~ "-value", "starts_on": p ~ "-from", "ends_on": p ~ "-to", "plan_ids": p ~ "-plans", "athlete_ids": p ~ "-a1"}) }}
+{{ error_summary(e, labels, {"name": p ~ "-name", "basis": p ~ "-basis", "min_people": p ~ "-min", "kind": p ~ "-kind", "currency": p ~ "-kind", "value": p ~ "-value", "starts_on": p ~ "-from", "ends_on": p ~ "-to", "plan_ids": p ~ "-plans", "athlete_ids": p ~ "-a1"}) }}
 {% endif %}
 {%- endmacro %}
 {% block settings_content %}

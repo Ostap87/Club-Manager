@@ -211,10 +211,13 @@ def test_rule_limits_plan_period_switch_and_currency(admin_client: TestClient) -
         ({"plan_ids": ["nope"]}, "plan_ids"),
         ({"starts_on": "2026-02-01", "ends_on": "2026-01-01"}, "ends_on"),
         ({"currency": "x"}, "currency"),
+        ({"kind": "amount", "currency": "EUR", "plan_ids": ["own"]}, "plan_ids"),
         ({"name": " "}, "name"),
     ],
 )
 def test_a_wrong_rule_is_refused(admin_client: TestClient, bad: dict[str, Any], field: str) -> None:
+    if bad.get("plan_ids") == ["own"]:
+        bad = {**bad, "plan_ids": [plan_(admin_client)]}
     r = admin_client.post(f"{API}/discounts/rules", json={"name": "X", "value": "10", **bad})
     assert r.status_code == 422 and list(r.json()["errors"]) == [field]
 
@@ -298,6 +301,28 @@ def test_people_joined_by_hand(admin_client: TestClient, db: Session) -> None:
         "membership_discount_member",
     }
     assert db.scalars(select(DiscountMember).where(DiscountMember.deleted_at.is_not(None))).all()
+
+
+def test_the_change_log_says_where_a_person_was_joined(
+    admin_client: TestClient, db: Session
+) -> None:
+    a, b, c = (person(admin_client, n) for n in ("Перша", "Друга", "Третя"))
+    body = {"name": "Двоюрідні", "athlete_ids": [a, b]}
+    r = admin_client.post(f"{API}/discounts/groups", json=body)
+    assert r.status_code == 201, r.text
+    group = r.json()["id"]
+    body["athlete_ids"] = [b, c]
+    assert admin_client.put(f"{API}/discounts/groups/{group}", json=body).status_code == 200
+    kind = "membership_discount_member"
+    created = [
+        row.changes["group_id"]
+        for row in db.scalars(select(AuditLog).where(AuditLog.entity_type == kind))
+        if "group_id" in row.changes
+    ]
+    assert created == [[None, group]] * 3
+    log = admin_client.get("/admin/audit", params={"entity_type": kind}).text
+    for name in ("Перша", "Друга", "Третя"):
+        assert re.search(rf"{name} Тест · Двоюрідні", log), name
 
 
 # ---- the form -------------------------------------------------------------------------------
@@ -438,6 +463,9 @@ def test_a_typo_in_the_base_does_not_eat_the_discount(
     second = person(admin_client, "Друга", None, MOTHER)
     given = rule_(admin_client, **rule)
     m = issue(admin_client, second, plan_(admin_client), discount_rule_id=given["id"])
+    page = admin_client.get(f"/membership/{m['id']}").text
+    assert ("сума знижки з цього" in page) == (rule.get("kind") == "amount")
+    assert ("відсоток знижки з цього" in page) == (rule.get("kind") != "amount")
     r = admin_client.patch(f"{API}/{m['id']}", json={"base_price": typo})
     assert r.status_code == 422
     assert r.json()["errors"] == {"base_price": "membership.error.base_too_low"}
@@ -459,6 +487,13 @@ def test_create_refuses_a_total_with_a_discount(admin_client: TestClient) -> Non
 
 
 # ---- money elsewhere ------------------------------------------------------------------------
+
+
+def test_a_discount_sum_without_its_rule_is_refused(admin_client: TestClient) -> None:
+    body = {"athlete_id": person(admin_client, "Одна"), "plan_id": plan_(admin_client)}
+    r = admin_client.post(API, json={**body, "discount_amount": "120"})
+    assert r.status_code == 422
+    assert r.json()["errors"] == {"discount_rule_id": "membership.error.required"}
 
 
 def test_debts_and_the_summary_go_by_the_total(admin_client: TestClient) -> None:
@@ -662,6 +697,22 @@ def test_the_settings_page(admin_client: TestClient, db: Session) -> None:
     assert r.status_code == 200 and "7,5\u00a0%" in r.text
     rule = admin_client.get(f"{API}/discounts/rules").json()[0]
     assert (rule["value"], rule["plan_ids"]) == ("7.50", [plan])
+    # A sum in the currency of a plan; other plans do not fit it, and the page says so.
+    euro = plan_(admin_client, name="Табір", currency="EUR")
+    assert 'value="amount:EUR"' in admin_client.get(page_url).text
+    in_euro = {**form, "name": "Євро", "kind": "amount:EUR", "value": "5"}
+    r = admin_client.post(f"{page_url}/rules", data=in_euro)
+    assert r.status_code == 422 and "в тій самій валюті" in r.text
+    assert re.search(r'value="amount:EUR" selected', r.text)
+    r = admin_client.post(
+        f"{page_url}/rules", data={**in_euro, "plan_ids": [euro]}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    sums = {r["name"]: r for r in admin_client.get(f"{API}/discounts/rules").json()}
+    assert (sums["Євро"]["kind"], sums["Євро"]["currency"]) == ("amount", "EUR")
+    admin_client.delete(f"{API}/discounts/rules/{sums['Євро']['id']}")
+    r = admin_client.post(f"{page_url}/rules", data={**form, "kind": "amount:ЖЖЖ"})
+    assert r.status_code == 422 and "membership.discount.field" not in r.text
     # Without the switch the rule is off.
     form.pop("is_active")
     r = admin_client.post(f"{page_url}/rules/{rule['id']}", data={**form, "value": "8"})

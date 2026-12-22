@@ -2,7 +2,19 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
+from sqlalchemy.orm import Session
+
 from app.core.audit.labels import AuditEntity, choice, money, named, number, owned, path
+
+_joined_person = owned("membership_discount_member", "athlete_id", "athlete")
+_joined_to = owned("membership_discount_member", "group_id", "membership_discount_group")
+
+
+def _member(session: Session, entity_id: str) -> str | None:
+    """«<athlete> · <family or group>»: adding and removing both say where."""
+    parts = (_joined_person(session, entity_id), _joined_to(session, entity_id))
+    return " · ".join(p for p in parts if p) or None
+
 
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
@@ -56,6 +68,7 @@ ENTITIES: list[AuditEntity] = [
                 "min_people",
                 "kind",
                 "value",
+                "currency",
                 "plan_ids",
                 "starts_on",
                 "ends_on",
@@ -86,6 +99,6 @@ ENTITIES: list[AuditEntity] = [
         "membership_discount_member",
         "entity.membership_discount_member",
         fields={"group_id": "entity.membership_discount_group"},
-        title=owned("membership_discount_member", "athlete_id", "athlete"),
+        title=_member,
     ),
 ]
