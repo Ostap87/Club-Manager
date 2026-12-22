@@ -373,6 +373,13 @@ def test_the_offer_follows_the_form(admin_client: TestClient) -> None:
     declined = admin_client.get(url, params=seen).text
     assert "data-discount-offer" in declined and "checked" not in declined
     assert "checked" in admin_client.get(url, params={**seen, "athlete_id": first}).text
+    # No offer for a moment (the price is being retyped): the refusal is remembered.
+    refused = {"discount_seen": "", "discount_refused": seen["discount_seen"]}
+    gone = admin_client.get(url, params={**seen, "price": "0"}).text
+    assert "data-discount-offer" not in gone and seen["discount_seen"] in gone
+    back = admin_client.get(url, params={**query, **refused}).text
+    assert "data-discount-offer" in back and "checked" not in back
+    assert "checked" in admin_client.get(url, params={**query, **refused, "athlete_id": first}).text
     for broken in ({"athlete_id": ""}, {"athlete_id": "x"}, {"price": "abc"}, {"price": "-1"}):
         r = admin_client.get(url, params={**query, **broken})
         assert r.status_code == 200 and "data-discount-offer" not in r.text

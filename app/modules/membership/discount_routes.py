@@ -62,15 +62,18 @@ def form_offer(svc: MembershipService, values: dict[str, Any]) -> Offer | None:
 
 
 def offer_context(offer: Offer | None, values: dict[str, Any]) -> dict[str, Any]:
-    """``declined``: the person has seen this offer for this athlete and unticked it."""
-    declined = bool(
-        offer is not None
-        and values.get("discount_seen") == offer.token
-        and not values.get("discount_rule_id")
-    )
+    """``declined``: the person has seen this offer for this athlete and unticked it.
+    ``refused`` remembers that while there is no offer for a moment (a price retyped)."""
+    seen = str(values.get("discount_seen") or "")
+    if seen:
+        refused = "" if values.get("discount_rule_id") else seen
+    else:
+        refused = str(values.get("discount_refused") or "")
+    declined = offer is not None and refused == offer.token
     return {
         "offer": offer,
         "declined": declined,
+        "refused": refused if offer is None or declined else "",
         "money": domain.fmt_money,
         "percent": discounts.fmt_percent,
     }

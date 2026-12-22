@@ -1,8 +1,10 @@
 {# The discount offered in the form of a new membership, with its calculation. Loaded with
    the form and again (htmx) when the athlete, the plan, the start or the price changes.
    `discount_seen` tells the server which offer this person was shown; the box unticked is
-   a refusal. Needs: offer (or none), declined, money, percent. #}
+   a refusal, which `discount_refused` keeps while there is no offer for a moment.
+   Needs: offer (or none), declined, refused, money, percent. #}
 <input type="hidden" name="discount_seen" value="{{ offer.token if offer else '' }}">
+<input type="hidden" name="discount_refused" value="{{ refused }}">
 {% if offer %}
 {% set d = offer.money %}
 <input type="hidden" name="discount_amount" value="{{ d.amount }}">

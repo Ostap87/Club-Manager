@@ -86,6 +86,23 @@ def test_the_offer_follows_the_form(page: Page) -> None:
     page.fill("#ms-price", "1200")
     expect(calc).to_contain_text(re.compile(r"1\s080"))
     expect(page.locator("#ms-discount")).not_to_be_checked()
+    # ... a moment without an offer ...
+    page.fill("#ms-price", "0")
+    expect(offer).to_have_count(0)
+    page.fill("#ms-price", "1100")
+    expect(calc).to_contain_text("990")
+    expect(page.locator("#ms-discount")).not_to_be_checked()
+    page.check("#ms-discount")
+    page.wait_for_load_state("networkidle")
+    # ... and an answer that was on its way when the box was unticked.
+    page.evaluate(
+        """document.addEventListener('htmx:xhr:loadstart',
+            () => setTimeout(() => document.querySelector('#ms-discount').click(), 0),
+            {once: true})"""
+    )
+    page.fill("#ms-price", "1200")
+    expect(calc).to_contain_text(re.compile(r"1\s080"))
+    expect(page.locator("#ms-discount")).not_to_be_checked()
     page.check("#ms-discount")
     page.fill("#ms-start", server_day().isoformat())
     page.wait_for_load_state("networkidle")

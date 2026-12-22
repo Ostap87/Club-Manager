@@ -36,8 +36,9 @@
   {% include "membership/_fields.html" %}
   <div id="ms-discount-box" tabindex="-1">
     {{ field_error(errors, "discount_rule_id") }}
-    <div aria-live="polite" hx-get="/membership/discount-offer" hx-trigger="change from:#ms-athlete, change from:#ms-plan, change from:#ms-start, input changed delay:400ms from:#ms-price"
-         hx-include="#ms-form [name=athlete_id], #ms-plan, #ms-start, #ms-price, #ms-form [name=discount_seen], #ms-form [name=discount_rule_id]" hx-sync="this:replace">{% include "membership/_discount.html" %}</div>
+    {# The box itself asks again too: a tick changed while an answer is on its way is not lost. #}
+    <div aria-live="polite" hx-get="/membership/discount-offer" hx-trigger="change, change from:#ms-athlete, change from:#ms-plan, change from:#ms-start, input changed delay:400ms from:#ms-price"
+         hx-include="#ms-form [name=athlete_id], #ms-plan, #ms-start, #ms-price, #ms-form [name=discount_seen], #ms-form [name=discount_refused], #ms-form [name=discount_rule_id]" hx-sync="this:replace">{% include "membership/_discount.html" %}</div>
   </div>
   {% if will_propose %}<p class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("membership.form.will_propose") }}</p>{% endif %}
   <div class="flex gap-2">
