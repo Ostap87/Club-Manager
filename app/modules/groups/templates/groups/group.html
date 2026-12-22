@@ -5,7 +5,7 @@
 {% from "groups/_change.html" import change_badge, change_details, short_day, training_url with context %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
-{% block heading %}{{ group.name }}{% endblock %}
+{% block heading %}<span class="[overflow-wrap:anywhere]">{{ group.name }}</span>{% endblock %}
 {% block subheading %}
 <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
   {% if not group.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
