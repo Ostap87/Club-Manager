@@ -25,7 +25,7 @@
       {% if terms(r)|trim %}<p class="text-xs text-muted">{{ terms(r) }}</p>{% endif %}
       {% if r.issue.note %}<p class="whitespace-pre-line text-xs [overflow-wrap:anywhere]">{{ r.issue.note }}</p>{% endif %}
     </div>
-    <div class="flex flex-wrap items-center gap-2">{{ badge(r.status) }}{{ actions(r) }}</div>
+    <div class="flex flex-wrap items-center gap-2">{{ badge("lost" if r.issue.returned_condition == "lost" else r.status) }}{{ actions(r) }}</div>
   </li>
   {% endfor %}
 </ul>

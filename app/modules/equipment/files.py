@@ -1,6 +1,6 @@
 """What the club still has out with an athlete, for the warning of a deletion for good
-(``athlete.files``): the issues go with
-the athlete, so nobody is deleted for good while a thing of the club is with them."""
+(``athlete.files``): the issues go with the athlete, so nobody is deleted for good while a
+thing of the club is with them."""
 
 from __future__ import annotations
 

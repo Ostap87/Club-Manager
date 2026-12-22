@@ -746,13 +746,13 @@ class TrashService:
     def _item(self, kind: TrashKind, row: Any, deleted_by: str | None, t: Any = None) -> TrashItem:
         keep = self.retention
         purge_on = days_left = None
-        if kind.purge is not None and self.automatic:
-            purge_on = max(purge_day(row.deleted_at, keep.days, self._zone()), self.hold_until())
-            days_left = max(0, (purge_on - self.ctx.today()).days)
         note = refusal = ""
         if t is not None and kind.purge is not None:
             refusal = self._words(kind, kind.purge_refusal, row, t)
             note = "" if refusal else self._words(kind, kind.purge_note, row, t)
+        if kind.purge is not None and self.automatic and not refusal:
+            purge_on = max(purge_day(row.deleted_at, keep.days, self._zone()), self.hold_until())
+            days_left = max(0, (purge_on - self.ctx.today()).days)
         return TrashItem(
             kind=kind,
             id=row.id,

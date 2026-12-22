@@ -362,6 +362,7 @@ def test_an_athlete_with_a_thing_is_not_deleted_for_good(
     listed = admin_client.get("/admin/trash").text
     assert "Кімоно (К-07)" in listed and f"/{who}/purge" not in listed
     [item] = admin_client.get(trash).json()["items"]
+    assert item["purge_on"] is None and item["days_left"] is None
     assert item["purgeable"] is False and "Кімоно (К-07)" in item["purge_refusal"]
     # Past the pages: the profile, the trash and "clear all" refuse as well.
     assert "Запишіть повернення" in _purge_page(admin_client, who).text
@@ -415,6 +416,17 @@ def test_a_lost_thing_is_not_given_out(admin_client: TestClient) -> None:
     page = admin_client.get(f"/equipment/items/{item}").text
     assert "втрачено або списано" in page and "/equipment/issues/new" not in page
     assert "/equipment/issues/new?item=" not in admin_client.get("/equipment").text
+    # An issue deleted by mistake does not put the lost thing back with the athlete.
+    assert admin_client.patch(f"{ITEMS}/{item}", json={"condition": "good"}).status_code == 200
+    open_issue = _give(admin_client, item, who)
+    # While the thing is out, "lost" is recorded by the return only.
+    r = admin_client.patch(f"{ITEMS}/{item}", json={"condition": "lost"})
+    assert r.status_code == 422
+    assert r.json()["detail"]["errors"] == {"condition": "equipment.error.lost_issued"}
+    assert admin_client.delete(f"{ISSUES}/{open_issue}").status_code == 204
+    assert admin_client.patch(f"{ITEMS}/{item}", json={"condition": "lost"}).status_code == 200
+    r = admin_client.post(f"/api/v1/admin/trash/equipment_issue/{open_issue}/restore")
+    assert r.status_code == 422 and "equipment.error.lost" in r.text
     # It was found.
     assert admin_client.patch(f"{ITEMS}/{item}", json={"condition": "worn"}).status_code == 200
     _give(admin_client, item, who)

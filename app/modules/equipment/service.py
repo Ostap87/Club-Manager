@@ -249,6 +249,10 @@ class EquipmentService:
                 if existing is None:
                     item = self.items_repo.add(EquipmentItem(**values))
                 else:
+                    if values["condition"] == LOST:  # an issue is closed by a return
+                        self._lock(existing.id)
+                        if self._open_issue(existing.id) is not None:
+                            raise ValidationFailed({"condition": "equipment.error.lost_issued"})
                     item = self.items_repo.update(existing, values)
                 self.session.flush()
         except IntegrityError:  # another request took the number a moment ago

@@ -132,6 +132,7 @@ def _purge_all_confirm(kinds: list[TrashKind], counts: dict[str, int], t: Transl
     return " ".join(
         [
             t.ngettext("trash.purge_all.confirm", total, items=items),
+            *([t.gettext("trash.purge_all.kept")] if any(k.purge_refusal for k in kinds) else []),
             t.gettext("trash.purge.no_way_back"),
         ]
     )
