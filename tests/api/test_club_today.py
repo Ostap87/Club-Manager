@@ -245,7 +245,7 @@ def test_the_schedule_marks_the_clubs_today(
     assert {c["date"] for c in week} <= {eve.day(d).isoformat() for d in range(-6, 7)}
     assert {c["date"] for c in week if c["group_name"] == "Вечірня"} == {eve.iso()}
 
-    titles = [title for title, _href in home_today(db, _ctx(db, seed))]
+    titles = [fact.text for fact in home_today(db, _ctx(db, seed))]
     assert len(titles) == 1 and "Вечірня" in titles[0] and "18:00" in titles[0]
     # The page of a group says which slots are still to come by the same day.
     groups = admin_client.get("/api/v1/groups").json()

@@ -913,7 +913,7 @@ def test_a_proposal_for_a_training_cancelled_meanwhile_is_not_applied(
     _cancel(admin_client, group, slot, day)
     change_id = json.loads(text)["change_id"]
     r = admin_client.post(f"/api/v1/changes/{change_id}/approve", json={"note": ""})
-    assert r.status_code >= 400, r.text
+    assert r.status_code == 422 and "attendance.error.cancelled" in r.text, r.text
     assert db.scalars(select(AttendanceSession)).all() == []
 
 
@@ -967,3 +967,10 @@ def test_the_cabinet_shows_a_move_and_a_substitute(
     assert "Тренує" not in parent.get(f"/my?a={first}").text  # not this athlete's group
     _change(admin_client, group, _slot_id(admin_client, group), kind="moved", new_starts_at="20:00")
     assert "20:00–21:30" in parent.get(f"/my?a={first}").text
+    own_slot = _slot_id(admin_client, group)
+    r = admin_client.patch(f"/api/v1/groups/{group}", json={"coach_user_id": seed.coach.id})
+    assert r.status_code == 200, r.text
+    _change(admin_client, group, own_slot, kind="substitute", substitute_user_id=seed.admin.id)
+    html = parent.get(f"/my?a={first}").text
+    assert 'data-portal-change="substitute"' in html
+    assert f"Тренує {seed.admin.display_name}" in html
