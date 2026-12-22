@@ -4,6 +4,7 @@ what a coach learns from a draft somebody else finished."""
 
 from __future__ import annotations
 
+import smtplib
 from datetime import timedelta
 from typing import Any
 
@@ -14,7 +15,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, User, UserClub
-from app.modules.athletes.models import AthleteParent
+from app.modules.athletes.models import Athlete, AthleteParent
 from app.modules.broadcast import engine
 from app.modules.membership.models import Membership
 from app.modules.notifications.channels import TelegramChannel
@@ -154,7 +155,7 @@ def test_a_repeat_does_not_reach_the_other_parent_twice(
         update(AthleteParent).where(AthleteParent.email == "bad@example.com").values(email=None)
     )
     db.commit()
-    admin_client.post(f"{API}/{b}/retry", json={})
+    _retry(admin_client, b)
     for _ in range(3):
         post.run()
     assert post.letters() == ["good@example.com"] and len(deliveries(db)) == 2
@@ -168,12 +169,19 @@ def test_a_parent_who_got_an_account_is_still_found(
     b = send(admin_client, [kid, other])
     assert sorted(r.status for r in recipients(db, b)) == ["no_channel", "pending"]
     account(db, seed, "mother", kid, relation="parent")
-    admin_client.post(f"{API}/{b}/retry", json={})
-    Post(db).run()
+    post = Post(db)
+    post.run()
+    _retry(admin_client, b)
+    post.run()
     assert sorted((r.channel or "", r.status) for r in recipients(db, b)) == [
         ("email", "sent"),
         ("in_app", "sent"),
     ]
+
+
+def _retry(client: TestClient, broadcast_id: str) -> None:
+    r = client.post(f"{API}/{broadcast_id}/retry", json={})
+    assert r.status_code == 200, r.text
 
 
 def _pay(db: Session, athlete_id: str) -> None:
@@ -194,7 +202,7 @@ def test_who_paid_since_is_not_reminded(admin_client: TestClient, db: Session, s
     post.run()
     assert post.letters() == []
     _pay(db, repeated)
-    admin_client.post(f"{API}/{b}/retry", json={})
+    _retry(admin_client, b)
     for _ in range(2):
         post.run()
     assert post.chats() == ["920"]  # only the first, refused attempt
@@ -302,3 +310,88 @@ def test_an_attempt_spent_in_the_application_ends(
     post = Post(db)
     post.run()
     assert stored(db, b).status == "done"
+
+
+@pytest.mark.parametrize("years", [16, 30])
+def test_one_letter_goes_to_an_address(
+    admin_client: TestClient, db: Session, seed: Seed, years: int
+) -> None:
+    """An account with letters on and a parent's contact with the same e-mail: the
+    teenager on the family's address, or an adult who trains and is a parent."""
+    address = "family@example.com"
+    kid = person(db, seed, "Дитина", years=9, parents=(("Мама", address),))
+    parents = (("Мама", address),) if years == 16 else ()
+    own = person(db, seed, "Спортсмен", years=years, parents=parents)
+    account(db, seed, "own", own, email=address, letters=True)
+    b = send(admin_client, [own, kid])
+    post = Post(db)
+    post.run()
+    assert post.letters() == [address]
+    found = sorted((r.relation, r.channel, r.status) for r in recipients(db, b))
+    if years == 16:
+        assert found == [("parent", "email", "sent"), ("self", "in_app", "sent")]
+    else:
+        assert found == [("parent", "email", "sent")]
+
+
+def test_a_parent_of_two_debtors_is_told_about_the_one_who_still_owes(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    kids = [
+        person(db, seed, last, years=9, parents=(("Мама", "two@example.com"),))
+        for last in ("Перша", "Друга")
+    ]
+    for kid, first in zip(kids, ("Оля", "Іра"), strict=True):
+        db.execute(update(Athlete).where(Athlete.id == kid).values(first_name=first))
+        _debt(db, seed, kid)
+    # The parent is known by the card of the first child by name.
+    by_name = sorted(kids, key=lambda i: db.get_one(Athlete, i).sort_name)
+    b = draft(admin_client, [], selection={"segments": ["debtors"]}, text="Борг: {ім'я}")
+    confirm(admin_client, b)
+    paid, owes = by_name
+    names = {i: db.get_one(Athlete, i).first_name for i in kids}
+    _pay(db, paid)
+    post = Post(db)
+    post.run()
+    assert post.letters() == ["two@example.com"]
+    text = deliveries(db)[0].body
+    assert names[owes] in text and names[paid] not in text
+    assert [(r.athlete_ids, r.status) for r in recipients(db, b)] == [([owes], "sent")]
+
+
+def test_a_refused_parent_with_a_new_account_is_found_by_the_address(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    kid = person(
+        db,
+        seed,
+        "Дитина",
+        years=9,
+        parents=(("Одна", "one@example.com"), ("Два", "two@example.com")),
+    )
+    b = send(admin_client, [kid])
+    db.execute(
+        update(Delivery)
+        .where(Delivery.recipient == "one@example.com")
+        .values(status="failed", attempts=5, last_error="refused")
+    )
+    db.commit()
+    post = Post(db)
+    post.run()
+    account(db, seed, "one", kid, relation="parent", email="one@example.com")
+    _retry(admin_client, b)
+    post.run()
+    assert sorted((r.channel, r.status) for r in recipients(db, b)) == [
+        ("email", "sent"),
+        ("in_app", "sent"),
+    ]
+    assert post.letters() == ["two@example.com"]
+
+
+def test_an_address_the_mail_server_does_not_take_is_a_definite_refusal(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a = person(db, seed, "Адреса", email="strange@example.com")
+    b = send(admin_client, [a])
+    Post(db, mail_error=smtplib.SMTPNotSupportedError("no SMTPUTF8")).run()
+    assert [r.status for r in recipients(db, b)] == ["failed"]

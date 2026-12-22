@@ -388,9 +388,12 @@ class BroadcastService:
         return b
 
     def copy(self, b: Broadcast) -> Broadcast:
-        """A new draft with the same text, people and channels."""
+        """A new draft with the same text, people and channels. Refused when the person may
+        not know whom it went to: a text about a debt must not be sent on without its mark."""
         self.perms.require(CREATE)
         chosen = sources.clean(b.selection or {})
+        if not self.may_see_people(b):
+            raise PermissionDenied(CREATE)
         if not self.sources.allowed(chosen):
             chosen = sources.clean({})
         new = self.repo.add(

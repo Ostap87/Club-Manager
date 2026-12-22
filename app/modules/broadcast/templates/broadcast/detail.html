@@ -84,7 +84,7 @@
           {% if b.status in ("scheduled", "sending") %}
           <form method="post" action="/broadcasts/{{ b.id }}/cancel" data-confirm="{{ _('broadcast.cancel_confirm' if b.status == 'scheduled' else 'broadcast.stop_confirm') }}" data-confirm-label="{{ _('broadcast.cancel' if b.status == 'scheduled' else 'broadcast.stop') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-cancel>{{ icon("x", "size-4") }}{{ _("broadcast.cancel" if b.status == "scheduled" else "broadcast.stop") }}</button></form>
           {% endif %}
-          <form method="post" action="/broadcasts/{{ b.id }}/copy">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-copy-broadcast>{{ icon("copy", "size-4") }}{{ _("broadcast.copy") }}</button></form>
+          {% if visible %}<form method="post" action="/broadcasts/{{ b.id }}/copy">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-copy-broadcast>{{ icon("copy", "size-4") }}{{ _("broadcast.copy") }}</button></form>{% endif %}
           {% if actor.is_admin and b.status not in ("scheduled", "sending") %}
           <form method="post" action="/broadcasts/{{ b.id }}/delete" data-confirm="{{ _('broadcast.delete_confirm') }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-delete>{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button></form>
           {% endif %}

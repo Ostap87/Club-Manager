@@ -166,8 +166,9 @@ def test_a_coach_without_finance_cannot_pick_debtors_or_learn_who_they_are(
     got = coach_client.get(f"{API}/{b}/recipients").json()
     assert got == {"visible": False, "hidden": 0, "items": []}
     assert coach_client.post(f"{API}/{b}/retry", json={}).status_code in (403, 409)
-    copy = coach_client.post(f"{API}/{b}/copy").json()
-    assert copy["selection"]["segments"] == []
+    # The text may be about the debt: without the right there is no copy to send on.
+    assert coach_client.post(f"{API}/{b}/copy").status_code == 403
+    assert "data-copy-broadcast" not in coach_client.get(f"/broadcasts/{b}").text
 
 
 def test_a_coach_without_medical_rights_cannot_pick_certificates(

@@ -55,6 +55,8 @@ class Person:
     marks: set[str] = field(default_factory=set)
     # The person saved the choice of channels in the cabinet, and Telegram is not in it.
     no_telegram: bool = False
+    # The own account of an athlete under 18.
+    teen: bool = False
 
     @property
     def athlete_ids(self) -> list[str]:
@@ -163,7 +165,10 @@ class _Finder:
         p = Person(f"u:{user_id}", relation, [athlete], user_id, addresses, {f"u:{user_id}"})
         p.no_telegram = pref is not None and Channel.TELEGRAM.value not in (pref.channels or [])
         user = self.users.get(user_id)
-        if user is not None and user.email:
+        # A teenager's account often has the family's e-mail: it does not make the teenager
+        # and the parent one person (see ``_merged``).
+        p.teen = relation == SELF and age_on(athlete.birth_date, self.today) < ADULT_AGE
+        if user is not None and user.email and not p.teen:
             p.marks.add(_mail_mark(user.email))
         if pref is not None and pref.telegram_chat_id:
             p.marks.add(f"t:{pref.telegram_chat_id}")
@@ -240,15 +245,6 @@ def mark(channel: str, address: str) -> str:
     return f"t:{address}" if channel == Channel.TELEGRAM.value else _mail_mark(address)
 
 
-def _same(a: Person, b: Person) -> bool:
-    """One person found twice. An account of a teenager with the parent's e-mail is not
-    the parent: an e-mail joins the two sides only when both would get the letter there."""
-    common = a.marks & b.marks
-    if a.relation != b.relation and (a.user_id or b.user_id):
-        common = {m for m in common if not m.startswith("m:")}
-    return bool(common)
-
-
 def _absorb(into: Person, p: Person) -> None:
     known = set(into.athlete_ids)
     into.athletes += [a for a in p.athletes if a.id not in known]
@@ -263,10 +259,11 @@ def _absorb(into: Person, p: Person) -> None:
 
 def _merged(people: Iterable[Person]) -> list[Person]:
     """The same person found twice becomes one, accounts first: they carry the person's
-    own choice of channels."""
+    own choice of channels. One letter goes to an address: when a teenager's account and a
+    parent share it, the letter is the parent's and the teenager is told another way."""
     out: list[Person] = []
     for p in sorted(people, key=lambda p: p.user_id is None):
-        same = [known for known in out if _same(known, p)]
+        same = [known for known in out if known.marks & p.marks]
         if not same:
             out.append(p)
             continue
@@ -274,6 +271,17 @@ def _merged(people: Iterable[Person]) -> list[Person]:
         for other in same[1:]:  # ``p`` ties together two findings that had nothing in common
             _absorb(same[0], other)
             out.remove(other)
+    for p in out:
+        email = p.addresses.get(Channel.EMAIL.value) if p.teen else None
+        if email is not None:
+            shared = _mail_mark(email)
+            if any(
+                o is not p and _mail_mark(o.addresses.get(Channel.EMAIL.value, "")) == shared
+                for o in out
+            ):
+                del p.addresses[Channel.EMAIL.value]
+            else:
+                p.marks.add(shared)
     for p in out:
         p.athletes.sort(key=lambda a: (a.sort_name, a.id))
     return sorted(out, key=lambda p: (p.athletes[0].sort_name, p.relation != SELF, p.key))

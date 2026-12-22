@@ -187,14 +187,19 @@ def writer_for(session: Session, b: Broadcast, sources: Sources, kind: MessageTy
 # ---- putting into the queue -------------------------------------------------------------------
 
 
-def _queue(
-    session: Session, w: Writer, r: BroadcastRecipient, person: Person, channel: str
-) -> Delivery | None:
-    """One delivery of ``r`` on ``channel``; None when there is one already."""
+def _text(w: Writer, r: BroadcastRecipient, person: Person, channel: str) -> Rendered:
     rendered = w.write(person.athletes, r)
     if channel == Channel.EMAIL.value and person.user_id is None:
         note = w.t.gettext("broadcast.mail.contact_note")
         rendered = Rendered(rendered.title, f"{rendered.body}\n\n{note}")
+    return rendered
+
+
+def _queue(
+    session: Session, w: Writer, r: BroadcastRecipient, person: Person, channel: str
+) -> Delivery | None:
+    """One delivery of ``r`` on ``channel``; None when there is one already."""
+    rendered = _text(w, r, person, channel)
     link = w.kind.link(session, w.b, r) if w.kind.link is not None else None
     return queue(
         session,
@@ -226,7 +231,7 @@ def _send_by(
             )
             if d is None:
                 continue
-            _again(session, d, person)
+            _again(session, d, person, _text(w, r, person, channel))
         session.flush()
         r.channel, r.delivery_id = channel, d.id
         r.status = RecipientStatus.PENDING.value
@@ -234,8 +239,9 @@ def _send_by(
     return False
 
 
-def _again(session: Session, d: Delivery, person: Person) -> None:
-    """Back into the queue, if it is over and unsent; the address is the one of today."""
+def _again(session: Session, d: Delivery, person: Person, rendered: Rendered) -> None:
+    """Back into the queue, if it is over and unsent; the address and the text are those
+    of today (one of a parent's two children may not be meant any more)."""
     session.execute(
         update(Delivery)
         .where(
@@ -247,6 +253,8 @@ def _again(session: Session, d: Delivery, person: Person) -> None:
             kind=KIND_ACCOUNT if person.user_id else KIND_CONTACT,
             recipient=person.addresses[d.channel],
             recipient_user_id=person.user_id,
+            title=rendered.title,
+            body=rendered.body,
             attempts=0,
             last_error=None,
             next_attempt_at=None,
@@ -360,9 +368,32 @@ def _finish(session: Session, b: Broadcast, now: datetime) -> None:
 # ---- what became of it -------------------------------------------------------------------------
 
 
-def _find(r: BroadcastRecipient, people: list[Person]) -> Person | None:
-    """The person of a recipient among ``people`` worked out now."""
-    return next((p for p in people if p.key == r.person_key), None)
+def _find(
+    session: Session, r: BroadcastRecipient, people: list[Person], d: Delivery | None
+) -> Person | None:
+    """The person of a recipient among ``people`` worked out now: by the key, else by the
+    address of the recipient's delivery ``d``. A contact's key names one athlete's card, so
+    a parent of two debtors has another key once the first child's debt is paid."""
+    same = next((p for p in people if p.key == r.person_key), None)
+    if same is not None or d is None or d.channel == Channel.IN_APP.value:
+        return same
+    address = mark(d.channel, d.recipient)
+    found = [p for p in people if p.relation == r.relation and address in p.marks]
+    if not found:
+        return None
+    taken = _keys(session, r.broadcast_id)
+    return next((p for p in found if p.key not in taken), None)
+
+
+def _keys(session: Session, broadcast_id: str) -> set[str]:
+    """The keys of all recipients of a broadcast."""
+    return set(
+        session.scalars(
+            select(BroadcastRecipient.person_key).where(
+                BroadcastRecipient.broadcast_id == broadcast_id
+            )
+        )
+    )
 
 
 class _Reached:
@@ -401,12 +432,18 @@ class _Reached:
 
 
 def _again_to(
-    r: BroadcastRecipient, people: list[Person], taken: set[str], reached: _Reached
+    session: Session,
+    r: BroadcastRecipient,
+    people: list[Person],
+    taken: set[str],
+    reached: _Reached,
+    d: Delivery | None,
 ) -> Person | None:
-    """Whom a repeat for ``r`` goes to. ``taken``: the keys of all recipients. A person
-    known under another key since (a parent whose e-mail was added, or who got an account)
-    is found by the athlete, when it cannot be somebody who has the message."""
-    same = _find(r, people)
+    """Whom a repeat for ``r`` goes to. ``taken``: the keys of all recipients; ``d``: the
+    delivery that failed. A person known under another key since (a parent whose e-mail was
+    added, or who got an account) is found by the address or by the athlete, when it cannot
+    be somebody who has the message."""
+    same = _find(session, r, people, d)
     if same is not None:
         return None if reached.has(r, same) else same
     if reached.side(r):
@@ -543,13 +580,15 @@ def _next_channel(
     w = writer_for(session, b, sender.sources, kind)
     for r in rows:
         d = deliveries[str(r.delivery_id)]
-        person = _find(r, people)
+        person = _find(session, r, people, d)
         waiting = d.status == DeliveryStatus.FAILED.value and d.next_attempt_at is not None
         fallback = [c for c in _after(b, r.channel) if person and c in person.addresses]
         if waiting and person is not None and not fallback:
             continue  # nothing else to try: the queue goes on trying this channel
         if waiting and not _take_back(session, [d.id], NOT_CURRENT):
             continue  # a worker is sending it at this moment
+        if person is not None:
+            r.athlete_ids = person.athlete_ids
         if person is None:
             r.status = RecipientStatus.CANCELLED.value
         elif not _send_by(session, w, r, person, fallback):
@@ -582,16 +621,15 @@ def retry(
     wanted = (*UNDELIVERED, RecipientStatus.UNCONFIRMED) if unconfirmed else UNDELIVERED
     rows = _rows(session, b, *wanted)
     people = _people(session, b, rows, sender)
-    everybody = session.scalars(
-        select(BroadcastRecipient.person_key).where(BroadcastRecipient.broadcast_id == b.id)
-    )
-    taken = set(everybody)
+    deliveries = _deliveries(session, rows)
+    taken = _keys(session, b.id)
     reached = _Reached(session, b)
     w = writer_for(session, b, sender.sources, kind)
     queued: list[tuple[BroadcastRecipient, Person]] = []
     without = 0
     for r in rows:
-        person = _again_to(r, people, taken, reached)
+        d = deliveries.get(r.delivery_id or "")
+        person = _again_to(session, r, people, taken, reached, d)
         if person is None:
             continue  # nobody to tell any more: what became of the first try stays
         taken.add(person.key)
@@ -625,9 +663,18 @@ def check(session: Session, d: Delivery) -> str | None:
     # Working out a list of debtors for every message costs a query or two; the other
     # selections do not say anything that must be true at this very moment.
     sensitive = any(s in SENSITIVE for s in (b.selection or {}).get(SEGMENTS) or [])
-    person = _find(r, _people(session, b, [r], sender, chosen=sensitive))
+    person = _find(session, r, _people(session, b, [r], sender, chosen=sensitive), d)
     if person is None or person.addresses.get(d.channel) != d.recipient:
         return NO_PERSON
+    if set(person.athlete_ids) != set(r.athlete_ids):
+        # One of the children is not meant any more: the text must not name that child.
+        kind = message_types(session, sender.ctx).get(b.message_type)
+        if kind is None:
+            return NO_RIGHTS
+        r.athlete_ids = person.athlete_ids
+        rendered = _text(writer_for(session, b, sender.sources, kind), r, person, d.channel)
+        d.title, d.body, d.athlete_id = rendered.title, rendered.body, person.athletes[0].id
+        session.flush()
     return None
 
 

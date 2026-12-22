@@ -207,6 +207,9 @@ def send_mail(
                 smtp.quit()
     except smtplib.SMTPRecipientsRefused:
         return "recipient"
+    except smtplib.SMTPNotSupportedError as e:
+        # Raised before anything is sent: the server does not take such an address.
+        return "recipient" if handed_over else f"unreachable ({type(e).__name__})"
     except smtplib.SMTPAuthenticationError as e:
         return f"auth ({e.smtp_code})"
     except smtplib.SMTPResponseException as e:
