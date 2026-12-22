@@ -4,6 +4,7 @@ and core runs the daily removal and serves the pages that open without signing i
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -19,7 +20,13 @@ from app.core.web.public import PUBLIC_ROUTER_EXTENSION_POINT
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.medical.models import MedicalCertificate
-from app.modules.membership.models import Membership, Payment
+from app.modules.membership.models import (
+    DiscountGroup,
+    DiscountMember,
+    DiscountRule,
+    Membership,
+    Payment,
+)
 from app.modules.regalia.models import Title
 from tests.api.conftest_b import athlete
 from tests.api.test_athletes import ADULT
@@ -67,6 +74,9 @@ def test_one_record_of_every_kind_goes_with_purge_all(
     someone = db.scalar(select(Athlete).where(Athlete.club_id == seed.club.id).limit(1))
     assert someone is not None
     db.add(Title(club_id=seed.club.id, athlete_id=someone.id, name="Майстер спорту"))
+    db.add(DiscountRule(club_id=seed.club.id, name="Друга дитина", value=Decimal("10")))
+    joined = DiscountMember(club_id=seed.club.id, athlete_id=someone.id)
+    db.add(DiscountGroup(club_id=seed.club.id, name="Друзі", member_rows=[joined]))
     db.commit()
     deleted: dict[str, str] = {}
     for _module, kind in registry.extensions(TRASH_EXTENSION_POINT):
