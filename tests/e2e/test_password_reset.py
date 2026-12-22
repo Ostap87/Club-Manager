@@ -130,3 +130,13 @@ def test_administrator_sends_a_link_from_a_phone(page: Page) -> None:
     card.locator("button[type=submit]").click()
     expect(page).to_have_url(re.compile(re.escape(user) + "$"))
     expect(page.get_by_text("Посилання для скидання пароля надіслано.")).to_be_visible()
+
+    # A long action name wraps in the change log: no sideways scroll, no text over text.
+    page.goto("/admin/audit")
+    row = page.locator("[data-action=password_reset_link]").first
+    expect(row).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    badge = row.locator("[data-audit-badge]").bounding_box()
+    what = row.locator("[data-audit-what]").bounding_box()
+    assert badge and what and badge["x"] + badge["width"] <= what["x"]
