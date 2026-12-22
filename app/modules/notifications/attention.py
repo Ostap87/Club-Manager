@@ -69,8 +69,9 @@ def _items(
     for channel, count, first, last in rows:
         yield AttentionItem(
             key=f"{what}:{channel}",
+            occurrence=what,
             # One more failure is news; one more letter in a stuck queue is not.
-            occurrence=f"{what}:{last.isoformat()}" if what == "failed" else what,
+            moment=last if what == "failed" else None,
             title=q.t.gettext(f"notifications.attention.{what}"),
             subject=q.t.gettext(f"notifications.channel.{channel}"),
             detail=q.t.ngettext("notifications.attention.count", int(count)),

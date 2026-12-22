@@ -4,6 +4,7 @@ an item, a removed condition takes it away; and who does not see it."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -25,6 +26,7 @@ from app.modules.mail.models import Mailbox, MailboxShare, MailOutbox
 from app.modules.messages.models import CabinetMessage
 from app.modules.notifications.models import Delivery
 from app.modules.telegram_hub import worker
+from app.modules.telegram_hub.bot import BotError
 from app.modules.telegram_hub.models import TgConversation, TgMessage, TgPost, TgRequest
 from app.modules.trials.models import Trial
 from tests.api.conftest_b import athlete, club, disable_module, set_level
@@ -139,6 +141,13 @@ def test_mailbox_until_it_connects(
     assert (item["subject"], item["tone"]) == ("box@example.com", "danger")
     assert "пароль" in item["detail"] and coach_client.get(item["href"]).status_code == 200
     assert _of(admin_client, "mail.mailbox") == []  # private, also for the administrator
+    box.status, box.last_error, box.attempts = "error", "timeout", 1
+    db.commit()
+    assert _of(coach_client, "mail.mailbox") == []  # it will try again by itself
+    box.attempts = 4
+    db.commit()
+    [item] = _of(coach_client, "mail.mailbox")
+    assert item["tone"] == "warning"
     box.status = "ok"
     db.commit()
     assert _of(coach_client, "mail.mailbox") == []
@@ -232,6 +241,107 @@ def test_telegram_message_until_it_is_answered(
     assert len(_of(coach_client, "telegram_hub.unanswered")) == 1
     [failed] = _of(coach_client, "telegram_hub.failure")
     assert failed["title"] == "Відповідь у Telegram не надіслано" and SECRET not in str(failed)
+    assert failed["href"] == f"/telegram?c={convs[0].id}"
+    # Written anew and delivered: neither waits any more.
+    _message(db, convs[0], timedelta(0), "out")
+    assert _of(coach_client, "telegram_hub.failure") == []
+    assert _of(coach_client, "telegram_hub.unanswered") == []
+
+
+def test_a_shared_contact_is_not_a_question(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    aid = athlete(admin_client, "Свій", club(admin_client, "Дім"))
+    row = _message(db, _linked(db, seed, aid, "100"), LONG_AGO)
+    assert len(_of(admin_client, "telegram_hub.unanswered")) == 1
+    row.text = ""
+    db.commit()
+    assert _of(admin_client, "telegram_hub.unanswered") == []
+    row.media_kind = "photo"
+    db.commit()
+    assert len(_of(admin_client, "telegram_hub.unanswered")) == 1
+
+
+class _Bot:
+    """Telegram as the worker sees it: up, unreachable or refusing the token."""
+
+    dry_run, configured = False, True
+
+    def __init__(self) -> None:
+        self.error: BotError | None = None
+        self.asked = 0
+
+    def _ask(self) -> None:
+        self.asked += 1
+        if self.error:
+            raise self.error
+
+    def get_me(self) -> dict[str, Any]:
+        self._ask()
+        return {"id": 1, "username": "club_bot"}
+
+    def webhook_url(self) -> str:
+        return ""
+
+    def get_chat(self, chat_id: str) -> dict[str, Any]:
+        self._ask()
+        return {"id": chat_id, "type": "channel", "title": "Канал"}
+
+    def get_member(self, chat_id: str, user_id: int) -> dict[str, Any]:
+        return {"status": "administrator", "can_post_messages": True}
+
+
+def test_the_state_of_the_bot_is_todays(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    chat = make_chat(db, seed, last_error=SECRET, can_post=False)
+    bot: Any = _Bot()
+    start = utcnow() - timedelta(hours=5)
+
+    def run(hours: float) -> list[str]:
+        worker.process(db, bot, start + timedelta(hours=hours))
+        db.commit()
+        return [i["key"] for i in _of(admin_client, "telegram_hub.failure")]
+
+    # Nobody pressed "check": the worker asks, and the old error of the chat goes away.
+    assert run(0) == []
+    db.refresh(chat)
+    assert chat.last_error is None and chat.can_post
+    asked = bot.asked
+    assert run(0.1) == [] and bot.asked == asked  # not on every run
+    bot.error = BotError("401 Unauthorized")
+    assert run(1) == ["bot"]
+    bot.error = None
+    assert run(2) == []
+    bot.error = BotError("timeout")
+    assert run(4.9) == []  # a short break in the connection
+    status = worker.bot_status(db) | {"failing_since": start.isoformat()}
+    worker._set(db, worker.STATUS_KEY, json.dumps(status))
+    db.commit()
+    assert [i["key"] for i in _of(admin_client, "telegram_hub.failure")] == ["bot"]
+    status["error"] = worker.NOT_SET  # not set up is not broken
+    worker._set(db, worker.STATUS_KEY, json.dumps(status))
+    db.commit()
+    assert _of(admin_client, "telegram_hub.failure") == []
+
+
+def test_a_group_is_news_only_when_something_new_fails(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    rows = [_delivery(db, seed, n) for n in range(3)]
+    [item] = _of(admin_client, "notifications.delivery")
+    assert _decide(admin_client, "resolve", item).status_code == 200
+    rows[2].status = "sent"  # one was sent again: less, not news
+    db.commit()
+    assert _of(admin_client, "notifications.delivery") == []
+    later = _delivery(db, seed, 9, updated_at=utcnow() + timedelta(seconds=1))
+    [again] = _of(admin_client, "notifications.delivery")
+    assert again["detail"] == "3 повідомлення" and again["occurrence"] != item["occurrence"]
+    # A page opened before the new failure does not decide about it.
+    old = {"occurrence": item["occurrence"]}
+    assert _decide(admin_client, "resolve", again, **old).status_code == 422
+    later.updated_at = utcnow()
+    db.commit()
+    assert _decide(admin_client, "resolve", again).status_code == 200
+    assert _of(admin_client, "notifications.delivery") == []
 
 
 def test_telegram_request_until_it_is_closed(
@@ -259,12 +369,13 @@ def test_telegram_request_until_it_is_closed(
 def test_telegram_failures_until_they_are_fixed(
     admin_client: TestClient, manager: TestClient, db: Session, seed: Seed
 ) -> None:
-    chat = make_chat(db, seed, last_error=SECRET)
+    chat = make_chat(db, seed, last_error=SECRET, can_post=False)
     post = TgPost(
         club_id=seed.club.id, chat_ref_id=chat.id, text="х", status="error", last_error=SECRET
     )
     _put(db, post)
-    worker._set(db, worker.STATUS_KEY, '{"ok": false, "error": "token=abc123"}')
+    down = '{"ok": false, "error": "token=abc123", "permanent": true}'
+    worker._set(db, worker.STATUS_KEY, down)
     db.commit()
     items = _of(admin_client, "telegram_hub.failure")
     assert {i["key"] for i in items} == {post.id, chat.id, "bot"}
@@ -311,6 +422,12 @@ def test_cloud_until_it_works_again(
     account.status, account.last_error, copy.status = "connected", None, "uploaded"
     db.commit()
     assert _of(admin_client, "cloud.failure") == []
+    account.last_error, copy.status = "network", "queued"
+    db.commit()
+    assert _of(admin_client, "cloud.failure") == []  # the next run may put it right
+    copy.updated_at = utcnow() - timedelta(hours=4)
+    db.commit()
+    assert [i["key"] for i in _of(admin_client, "cloud.failure")] == [account.id]
 
 
 # ---- unanswered people ---------------------------------------------------------------------
@@ -343,9 +460,9 @@ def test_cabinet_message_until_it_is_answered(
     # "Solved" (it was a thank-you) lasts until the next message.
     assert _decide(coach_client, "resolve", item).status_code == 200
     assert _of(coach_client, "messages.unanswered") == []
-    _cabinet(db, seed, mine, timedelta(minutes=1))
+    _cabinet(db, seed, mine, timedelta(minutes=-1))  # after the decision
     assert len(_of(coach_client, "messages.unanswered")) == 1
-    _cabinet(db, seed, mine, timedelta(0), staff=True)
+    _cabinet(db, seed, mine, timedelta(minutes=-2), staff=True)
     assert _of(coach_client, "messages.unanswered") == []
 
 
@@ -467,6 +584,7 @@ def test_another_club_of_the_installation_sees_none_of_it(
         "trials.request",
     }
     elsewhere = Club(name="Elsewhere", slug="elsewhere")
+    seed.admin.is_superadmin = False  # there is only one, and here it is the stranger
     _put(db, elsewhere)
     add_user(db, elsewhere, "stranger", ADMIN_PASSWORD, Role.ADMIN, superadmin=True)
     with TestClient(app) as stranger:

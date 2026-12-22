@@ -75,6 +75,10 @@ class AttentionItem:
     # Since when it lasts, for what has no due day (a failure, an unanswered request).
     since: date | None = None
     tone: Literal["danger", "warning"] = WARNING
+    # When the cause was last new, for items that stand for several events (three failed
+    # notices, a conversation): a decision holds until something newer happens. One event
+    # less (a notice sent again) is no news, which an ``occurrence`` could not tell.
+    moment: datetime | None = None
     # The page where the person acts, and the words of the button (a locale key).
     href: str = ""
     action_key: str = DEFAULT_ACTION

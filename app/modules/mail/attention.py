@@ -22,6 +22,9 @@ from app.core.storage import storage_settings
 from app.modules.mail.models import MailboxStatus, MailOutbox, OutboxStatus, ShareLevel
 from app.modules.mail.service import OWNER, RESOURCE, MailService, mailbox_problem, outbox_view
 
+# Tries in a row (2, 5 and 15 minutes apart) before a mailbox that merely has no
+# connection is worth a person's time; a refused password is at once.
+LASTING_TRIES = 4
 # A letter leaves within minutes; one that is still here after an hour is held up.
 DELAYED_AFTER = timedelta(hours=1)
 BROKEN = (
@@ -62,6 +65,8 @@ def letters(q: AttentionQuery) -> Iterator[AttentionItem]:
                 and_(
                     MailOutbox.status.in_((OutboxStatus.QUEUED.value, OutboxStatus.SENDING.value)),
                     MailOutbox.created_at < now - DELAYED_AFTER,
+                    # "Send again" has just put it back into the queue.
+                    or_(MailOutbox.attempts > 0, MailOutbox.updated_at < now - DELAYED_AFTER),
                 ),
             ),
         )
@@ -89,6 +94,8 @@ def mailboxes(q: AttentionQuery) -> Iterator[AttentionItem]:
     levels = svc.levels()
     for b in svc.mailboxes():
         if levels.get(b.id) != OWNER or b.status not in BROKEN:
+            continue
+        if b.status == MailboxStatus.ERROR.value and (b.attempts or 0) < LASTING_TRIES:
             continue
         problem = mailbox_problem(b)
         yield AttentionItem(

@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 
-from app.core.attention import AttentionItem, AttentionQuery, AttentionSource
+from app.core.attention import DEFAULT_ACTION, AttentionItem, AttentionQuery, AttentionSource
 from app.core.db import utcnow
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
@@ -18,9 +18,15 @@ from app.modules.messages.service import MESSAGE, UNREAD_DAYS
 
 def unanswered(q: AttentionQuery) -> Iterator[AttentionItem]:
     live = (CabinetMessage.club_id == q.ctx.club_id, CabinetMessage.deleted_at.is_(None))
+    window = utcnow() - timedelta(days=UNREAD_DAYS)
     answers = (
         select(CabinetMessage.athlete_id, func.max(CabinetMessage.created_at).label("at"))
-        .where(*live, CabinetMessage.from_staff.is_(True))
+        .where(
+            *live,
+            CabinetMessage.from_staff.is_(True),
+            # An older answer cannot be later than a message of the window.
+            CabinetMessage.created_at >= window,
+        )
         .group_by(CabinetMessage.athlete_id)
         .subquery()
     )
@@ -35,22 +41,25 @@ def unanswered(q: AttentionQuery) -> Iterator[AttentionItem]:
             *live,
             Athlete.deleted_at.is_(None),
             CabinetMessage.from_staff.is_(False),
-            CabinetMessage.created_at >= utcnow() - timedelta(days=UNREAD_DAYS),
+            CabinetMessage.created_at >= window,
             or_(answers.c.at.is_(None), CabinetMessage.created_at > answers.c.at),
         )
         .group_by(Athlete.id, Athlete.last_name, Athlete.first_name)
         .having(first < q.unanswered_before)
         .order_by(first)
     )
+    may_write = q.perms.can(f"{MESSAGE}.update")
+    action = "messages.attention.answer" if may_write else DEFAULT_ACTION
     for athlete_id, last_name, first_name, since, latest in q.session.execute(scoped(stmt, q.ctx)):
         yield AttentionItem(
             key=athlete_id,
-            occurrence=latest.isoformat(),  # one more message is another matter
+            occurrence="unanswered",
+            moment=latest,  # one more message is another matter
             title=q.t.gettext("messages.attention.unanswered"),
             subject=f"{last_name} {first_name}",
             since=q.day(since),
             href=f"/messages/{athlete_id}",
-            action_key="messages.attention.answer",
+            action_key=action,
         )
 
 

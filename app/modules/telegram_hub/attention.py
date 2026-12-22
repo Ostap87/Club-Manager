@@ -8,10 +8,11 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Subquery, func, or_, select
 
 from app.core.attention import (
     DANGER,
+    DEFAULT_ACTION,
     FAILURES_SHOWN,
     AttentionItem,
     AttentionQuery,
@@ -35,7 +36,7 @@ from app.modules.telegram_hub.models import (
     TgRequest,
 )
 from app.modules.telegram_hub.service import RESOURCE, HubService
-from app.modules.telegram_hub.worker import bot_status
+from app.modules.telegram_hub.worker import bot_down
 
 # Older messages without an answer are history, not somebody waiting.
 UNANSWERED_DAYS = 90
@@ -72,19 +73,31 @@ def unanswered(q: AttentionQuery) -> Iterator[AttentionItem]:
     yield from _requests(q, svc)
 
 
-def _conversations(q: AttentionQuery, svc: HubService) -> Iterator[AttentionItem]:
-    answers = (
+def _answer(q: AttentionQuery) -> str:
+    """The button promises an answer only to whoever may write one."""
+    return "telegram_hub.attention.answer" if q.perms.can(f"{RESOURCE}.update") else DEFAULT_ACTION
+
+
+def _answers(svc: HubService) -> Subquery:
+    """The last message that did go out, for each conversation. An older one than the
+    window cannot be later than a message inside it, so the history is not read."""
+    return (
         select(TgMessage.conversation_id, func.max(TgMessage.created_at).label("at"))
         .where(
             TgMessage.club_id == svc.club_id,
             TgMessage.conversation_id.is_not(None),
             TgMessage.direction == Direction.OUT.value,
+            TgMessage.created_at >= utcnow() - timedelta(days=UNANSWERED_DAYS),
             # A reply that did not go out is no answer.
             TgMessage.status.not_in((PostStatus.ERROR.value, PostStatus.CANCELLED.value)),
         )
         .group_by(TgMessage.conversation_id)
         .subquery()
     )
+
+
+def _conversations(q: AttentionQuery, svc: HubService) -> Iterator[AttentionItem]:
+    answers = _answers(svc)
     first, last = func.min(TgMessage.created_at), func.max(TgMessage.created_at)
     waits = (
         select(TgMessage.conversation_id, first.label("first"), last.label("last"))
@@ -95,6 +108,8 @@ def _conversations(q: AttentionQuery, svc: HubService) -> Iterator[AttentionItem
             TgMessage.direction == Direction.IN.value,
             TgMessage.created_at >= utcnow() - timedelta(days=UNANSWERED_DAYS),
             or_(answers.c.at.is_(None), TgMessage.created_at > answers.c.at),
+            # A shared contact or a sticker is kept without words: nothing to answer.
+            or_(TgMessage.text != "", TgMessage.media_kind.is_not(None)),
         )
         .group_by(TgMessage.conversation_id)
         .having(first < q.unanswered_before)
@@ -115,12 +130,13 @@ def _conversations(q: AttentionQuery, svc: HubService) -> Iterator[AttentionItem
     for conv, since, latest in rows:
         yield AttentionItem(
             key=conv.id,
-            occurrence=latest.isoformat(),  # one more message is another matter
+            occurrence="unanswered",
+            moment=latest,  # one more message is another matter
             title=q.t.gettext("telegram_hub.attention.message"),
             subject=names[conv.id],
             since=q.day(since),
             href=f"/telegram?c={conv.id}",
-            action_key="telegram_hub.attention.answer",
+            action_key=_answer(q),
         )
 
 
@@ -147,7 +163,7 @@ def _requests(q: AttentionQuery, svc: HubService) -> Iterator[AttentionItem]:
             detail=chats[r.chat_ref_id].title,
             since=q.day(r.created_at),
             href=f"/telegram/chats/{r.chat_ref_id}",
-            action_key="telegram_hub.attention.answer",
+            action_key=_answer(q),
         )
 
 
@@ -177,9 +193,11 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             tone=DANGER,
             href=f"/telegram/posts/{post.id}",
         )
+    answers = _answers(svc)
     rows = q.session.execute(
         select(TgConversation, func.min(TgMessage.created_at), func.max(TgMessage.created_at))
         .join(TgMessage, TgMessage.conversation_id == TgConversation.id)
+        .outerjoin(answers, answers.c.conversation_id == TgConversation.id)
         .where(
             TgConversation.club_id == svc.club_id,
             TgConversation.blocked.is_(False),
@@ -187,6 +205,8 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             TgMessage.direction == Direction.OUT.value,
             TgMessage.status == PostStatus.ERROR.value,
             TgMessage.created_at >= recent,
+            # Written anew and delivered since: the person has the answer.
+            or_(answers.c.at.is_(None), TgMessage.created_at > answers.c.at),
         )
         .group_by(TgConversation.id)
         .order_by(func.min(TgMessage.created_at))
@@ -195,7 +215,8 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
     for conv, since, latest in rows:
         yield AttentionItem(
             key=conv.id,
-            occurrence=f"error:{latest.isoformat()}",
+            occurrence="error",
+            moment=latest,
             title=q.t.gettext("telegram_hub.attention.reply"),
             subject=names[conv.id],
             since=q.day(since),
@@ -208,7 +229,7 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
 
 
 def _setup(q: AttentionQuery, chats: Sequence[TgChat]) -> Iterator[AttentionItem]:
-    if bot_status(q.session).get("ok") is False:
+    if bot_down(q.session):
         yield AttentionItem(
             key="bot",
             occurrence="error",
@@ -219,7 +240,8 @@ def _setup(q: AttentionQuery, chats: Sequence[TgChat]) -> Iterator[AttentionItem
             action_key="telegram_hub.attention.settings",
         )
     for chat in chats:
-        if chat.status == ChatStatus.ACTIVE.value and chat.last_error:
+        # A short network failure leaves ``can_post`` as it was; the worker asks again.
+        if chat.status == ChatStatus.ACTIVE.value and chat.last_error and not chat.can_post:
             yield AttentionItem(
                 key=chat.id,
                 occurrence="error",

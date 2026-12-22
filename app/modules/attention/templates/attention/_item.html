@@ -5,11 +5,11 @@
   <div class="min-w-0 flex-1 basis-64">
     <p class="flex items-start gap-2 font-medium">
       <span class="dot {{ 'dot-red' if i.tone == 'danger' else 'dot-amber' }} mt-2" aria-hidden="true"></span>
-      <span class="min-w-0 break-words">{{ i.subject or i.title }}</span>
+      <span class="min-w-0 [overflow-wrap:anywhere]">{{ i.subject or i.title }}</span>
     </p>
     <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-sm text-fg-muted">
       {% if i.subject %}<span>{{ i.title }}</span>{% endif %}
-      {% if i.detail %}<span class="break-words">{{ i.detail }}</span>{% endif %}
+      {% if i.detail %}<span class="min-w-0 [overflow-wrap:anywhere]">{{ i.detail }}</span>{% endif %}
       {{ term(i, today) }}
       {% if e.until %}<span class="badge badge-accent tabular-nums" data-attention-until>{{ _("attention.until", date=fmt_date(e.until)) }}</span>{% endif %}
     </p>

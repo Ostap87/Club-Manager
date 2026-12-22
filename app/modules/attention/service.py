@@ -20,8 +20,8 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
@@ -38,7 +38,7 @@ from app.core.attention import (
 from app.core.clock import club_context
 from app.core.config import get_settings
 from app.core.context import Actor, ClubContext
-from app.core.db import savepoint
+from app.core.db import savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.models import STAFF_ROLES, User
@@ -76,7 +76,9 @@ class Entry:
 
     source: AttentionSource
     item: AttentionItem
-    occurrence: str  # the fingerprint
+    occurrence: str  # the fingerprint a decision is stored with
+    # What the page sends back: it also changes with the item's ``moment``.
+    version: str
     state: str
     until: date | None
     # The page of the item; empty when the viewer cannot open it.
@@ -219,12 +221,19 @@ class AttentionService:
                 seen.add(item.key)
                 occurrence = fingerprint(item.occurrence)
                 mark = marks.get((source.key, item.key))
-                in_force = mark is not None and _in_force(mark, occurrence, today)
+                in_force = mark is not None and _in_force(mark, item, occurrence, today)
+                moment = item.moment
+                version = (
+                    fingerprint(f"{item.occurrence}@{_aware(moment).isoformat()}")
+                    if moment
+                    else occurrence
+                )
                 out.entries.append(
                     Entry(
                         source,
                         item,
                         occurrence,
+                        version,
                         mark.state if mark is not None and in_force else OPEN,
                         mark.until if mark is not None and in_force else None,
                         self._href(item.href),
@@ -240,7 +249,7 @@ class AttentionService:
         found = next((e for e in self.overview([source]).entries if e.item.key == key), None)
         if found is None:
             raise NotFound(f"attention item {source}")
-        if occurrence and occurrence != found.occurrence:
+        if occurrence and occurrence != found.version:
             raise ValidationFailed({"occurrence": ERROR_CHANGED})
         return found
 
@@ -273,9 +282,11 @@ class AttentionService:
                     raise
         if mark is not None:
             self.marks.update(mark, values)
+            # Also when nothing else changed: "solved" again, about something newer.
+            mark.updated_at = utcnow()
             self.session.flush()
         shown = OPEN if state is MarkState.CLEARED else state.value
-        return Entry(entry.source, entry.item, entry.occurrence, shown, until, entry.href)
+        return replace(entry, state=shown, until=until)
 
     def snooze(
         self, source: str, key: str, until: date | None, occurrence: str | None = None
@@ -297,9 +308,15 @@ class AttentionService:
         return self._set(entry, MarkState.CLEARED, None)
 
 
-def _in_force(mark: AttentionMark, occurrence: str, today: date) -> bool:
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _in_force(mark: AttentionMark, item: AttentionItem, occurrence: str, today: date) -> bool:
     if mark.occurrence != occurrence:
         return False
+    if item.moment is not None and _aware(item.moment) > _aware(mark.updated_at):
+        return False  # something newer than the decision
     if mark.state == MarkState.SNOOZED.value:
         return mark.until is not None and mark.until > today
     return mark.state == MarkState.RESOLVED.value
@@ -362,5 +379,5 @@ def _sweep_person(session: Session, club_id: str, user_id: str, t: Translator) -
     return cleared
 
 
-def _decision(mark: AttentionMark) -> tuple[str, date | None, str]:
-    return mark.state, mark.until, mark.occurrence
+def _decision(mark: AttentionMark) -> tuple[str, date | None, str, datetime]:
+    return mark.state, mark.until, mark.occurrence, _aware(mark.updated_at)

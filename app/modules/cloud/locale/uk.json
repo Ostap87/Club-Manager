@@ -58,6 +58,7 @@
   "cloud.attention.title": "Хмарне сховище",
   "cloud.attention.subject": "Google Диск",
   "cloud.attention.lost": "Хмару відключено",
+  "cloud.attention.connect": "Хмару не вдалося підключити",
   "cloud.attention.trouble": "Файли не копіюються в хмару",
   "cloud.attention.files": "Частину файлів не скопійовано",
   "cloud.attention.files_count.one": "{n} файл",
