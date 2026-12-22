@@ -94,6 +94,10 @@ def test_the_pages_fit_a_phone(page: Page, scheme: str) -> None:
         ):
             page.goto(path)
             assert page.evaluate(OVERFLOW) <= 0, f"{path} at {width}"
+        # The style with the widest letters.
+        page.goto(issue)
+        page.evaluate("document.documentElement.dataset.style = 'contrast'")
+        assert page.evaluate(OVERFLOW) <= 0, f"return form in contrast at {width}"
         page.goto(f"/athletes/{who}#equipment")
         assert page.evaluate(OVERFLOW) <= max(profile_overflow, 0)
         name = page.locator("[data-equipment-given] li a", has_text=LONG).bounding_box()

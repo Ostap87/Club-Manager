@@ -181,6 +181,34 @@ def test_a_return_before_the_issue_or_in_the_future_is_refused(admin_client: Tes
     assert admin_client.get(f"{ISSUES}/{issue}").json()["status"] == "open"
 
 
+def test_an_emptied_date_is_asked_for_not_guessed(admin_client: TestClient) -> None:
+    who, item = athlete(admin_client, "Ковальчук", None), _thing(admin_client)
+    token = page_csrf(admin_client, "/equipment")
+    data = {"csrf_token": token, "item_id": item, "athlete_id": who, "due_on": _day(3)}
+    r = admin_client.post("/equipment/issues/new", data={**data, "issued_on": ""})
+    assert r.status_code == 422 and admin_client.get(ISSUES).json() == []
+    issue = _give(admin_client, item, who)
+    data = {"csrf_token": token, "returned_on": "", "condition": "good"}
+    assert admin_client.post(f"/equipment/issues/{issue}/return", data=data).status_code == 422
+    assert admin_client.get(f"{ISSUES}/{issue}").json()["status"] == "open"
+
+
+def test_cancel_leads_back_where_the_form_was_opened(admin_client: TestClient) -> None:
+    who, item = athlete(admin_client, "Ковальчук", None), _thing(admin_client)
+    free = _thing(admin_client, "Шолом")
+    issue = _give(admin_client, item, who)
+    for path, back in (
+        (f"/equipment/issues/{issue}/return?back=item", f"/equipment/items/{item}"),
+        (f"/equipment/issues/{issue}/edit?back=athlete", f"/athletes/{who}#equipment"),
+        (f"/equipment/issues/new?item={free}&back=items", "/equipment"),
+        (f"/equipment/issues/{issue}/edit?back=https://example.com", "/equipment/issues"),
+        (f"/equipment/issues/new?item={free}&back=item", f"/equipment/items/{free}"),
+        ("/equipment/issues/new?athlete=//example.com&back=athlete", "/equipment/issues"),
+    ):
+        page = admin_client.get(path).text
+        assert re.search(rf'btn-ghost" href="{re.escape(back)}"', page), path
+
+
 # ---- one thing, one athlete ----------------------------------------------------------------
 
 
@@ -488,7 +516,10 @@ def test_the_module_switched_off_leaves_no_trace(
     issue = _overdue(admin_client, item, kid)
     _rule(db, seed, kind="equipment_return", days_before=3, user_ids=[seed.admin.id])
     assert 'href="/equipment"' in admin_client.get("/").text
+    rules = "/notifications/rules/new"
+    assert "Повернення спорядження" in admin_client.get(rules).text
     disable_module(admin_client, "equipment")
+    assert "Повернення спорядження" not in admin_client.get(rules).text
     for url in ("/", f"/athletes/{kid}", "/athletes"):
         page = admin_client.get(url).text
         assert "/equipment" not in page and "порядження" not in page, url

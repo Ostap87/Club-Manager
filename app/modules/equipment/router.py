@@ -49,7 +49,8 @@ TONES = {
     "overdue": "danger",
     "returned": "muted",
 }
-PROFILE = "athlete"  # the form was opened from the profile and goes back there
+# Where the form was opened, so that "cancel" leads back there.
+PROFILE, ITEM_PAGE, ITEM_LIST = "athlete", "item", "items"
 
 
 def _common(svc: EquipmentService) -> dict[str, Any]:
@@ -76,10 +77,19 @@ def _amount(value: Any) -> str:
     return "" if value is None else f"{value:.2f}".replace(".", ",")
 
 
-def _back(issue: EquipmentIssue, back: str, item_page: bool = True) -> str:
+def _back(issue: EquipmentIssue, back: str) -> str:
     if back == PROFILE:
         return f"/athletes/{issue.athlete_id}#equipment"
-    return f"/equipment/items/{issue.item_id}" if item_page else "/equipment/issues"
+    return f"/equipment/items/{issue.item_id}"
+
+
+def _cancel(back: str, item_id: str, athlete_id: str) -> str:
+    """The ids of a new issue come from the address or the form: only real-looking ones."""
+    if back == PROFILE and athlete_id.isalnum():
+        return f"/athletes/{athlete_id}#equipment"
+    if back == ITEM_PAGE and item_id.isalnum():
+        return f"/equipment/items/{item_id}"
+    return "/equipment" if back == ITEM_LIST else "/equipment/issues"
 
 
 # ---- the things -----------------------------------------------------------------------
@@ -219,6 +229,7 @@ def _issue_form(
         row=None,
         items=svc.free_items(),
         athletes=svc.athletes(),
+        cancel=_cancel(back, values["item_id"], values["athlete_id"]),
         v=values,
         errors=errors,
         back=back,
@@ -262,6 +273,7 @@ def _edit_form(
         "equipment/issue_form.html",
         status_code=422 if errors else 200,
         row=svc.issue_rows([issue])[0],
+        cancel=_cancel(back, issue.item_id, issue.athlete_id),
         v=values,
         errors=errors,
         back=back,
@@ -307,6 +319,7 @@ def _return_form(
         "equipment/return_form.html",
         status_code=422 if errors else 200,
         row=svc.issue_rows([issue])[0],
+        cancel=_cancel(back, issue.item_id, issue.athlete_id),
         v=values,
         errors=errors,
         back=back,

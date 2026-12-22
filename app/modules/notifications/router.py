@@ -36,7 +36,7 @@ from app.modules.notifications.models import (
     RuleKind,
 )
 from app.modules.notifications.outgoing import config_for
-from app.modules.notifications.rules import KINDS
+from app.modules.notifications.rules import KINDS, source_available
 from app.modules.notifications.schemas import (
     CountOut,
     DeliveryOut,
@@ -223,7 +223,13 @@ def _rule_form(
         rule=rule,
         v=values,
         errors=errors or {},
-        kinds=svc.allowed_kinds(),
+        # A kind whose module is off reports nothing: offered only to the rule that has it.
+        kinds=[
+            k
+            for k in svc.allowed_kinds()
+            if source_available(svc.session, svc.ctx.club_id, k)
+            or (rule is not None and rule.kind == k)
+        ],
         clubs=choices,
         club_notes=club_problems(svc.session, [stored, *(d.member_club_id for d in destinations)]),
         disciplines=svc.disciplines(),

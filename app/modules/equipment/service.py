@@ -382,8 +382,14 @@ class EquipmentService:
             raise NotFound(issue_id)
         return issue
 
+    def _day_or_today(self, c: Cleaner, raw: Mapping[str, Any], field: str) -> date:
+        """The day sent, today when the field is left out; an emptied field is an error."""
+        today = self.ctx.today()
+        left_out = raw.get(field) is None
+        return c.day(field, required=not left_out, not_future=today) or today
+
     def _clean_issue(self, raw: Mapping[str, Any], c: Cleaner) -> dict[str, Any]:
-        issued = c.day("issued_on", not_future=self.ctx.today()) or self.ctx.today()
+        issued = self._day_or_today(c, raw, "issued_on")
         due = c.day("due_on", required=True)
         if due is not None and due < issued:
             c.error("due_on", "equipment.error.due_before_issue")
@@ -450,8 +456,6 @@ class EquipmentService:
         raw = {**{k: getattr(issue, k) for k in kept}, **_given(raw)}
         c = Cleaner(raw, "equipment")
         values = self._clean_issue(raw, c)
-        if not raw["issued_on"]:
-            c.error("issued_on", "athletes.error.required")
         c.done()
         with savepoint(self.session):
             self._still_open(issue, "_")
@@ -464,7 +468,7 @@ class EquipmentService:
         """The thing is back: the day and the condition, which becomes the thing's own."""
         self._issue_right("update")
         c = Cleaner(raw, "equipment")
-        day = c.day("returned_on", not_future=self.ctx.today()) or self.ctx.today()
+        day = self._day_or_today(c, raw, "returned_on")
         condition = c.choice("condition", CONDITIONS, required=True)
         if day < issue.issued_on:
             c.error("returned_on", "equipment.error.return_before_issue")

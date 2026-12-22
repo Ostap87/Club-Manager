@@ -4,10 +4,9 @@
 {% from "equipment/_parts.html" import about, period with context %}
 {% set condition_options = [] %}{% for c in conditions %}{% set _x = condition_options.append((c, _("equipment.condition." ~ c))) %}{% endfor %}
 {% block title %}{{ _("equipment.return.title") }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="/equipment/issues">{{ icon("chevron-left", "size-4") }}{{ _("equipment.issues.title") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ cancel }}">{{ icon("chevron-left", "size-4") }}{{ _("equipment.back_to_athlete") if "/athletes/" in cancel else (_("equipment.field.item_id") if "/items/" in cancel else (_("nav.equipment") if cancel == "/equipment" else _("equipment.issues.title"))) }}</a>{% endblock %}
 {% block heading %}{{ _("equipment.return.title") }}{% endblock %}
 {% block content %}
-{% set who = row.athlete.id %}
 <form method="post" action="/equipment/issues/{{ row.issue.id }}/return" novalidate class="card max-w-3xl p-0" data-equipment-return-form>
   {{ csrf() }}
   <input type="hidden" name="back" value="{{ back }}">
@@ -26,7 +25,7 @@
   </div>
   <div class="save-bar" data-save-bar>
     <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("check", "size-4") }}{{ _("equipment.return.submit") }}</button>
-    <a class="btn btn-ghost" href="{{ '/athletes/' ~ who ~ '#equipment' if back == 'athlete' and who else '/equipment/issues' }}">{{ _("common.cancel") }}</a>
+    <a class="btn btn-ghost" href="{{ cancel }}">{{ _("common.cancel") }}</a>
   </div>
 </form>
 {% endblock %}

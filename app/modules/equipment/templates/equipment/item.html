@@ -21,7 +21,7 @@
 </form>
 {% endif %}
 {% if can_manage %}<a class="btn btn-secondary" href="/equipment/items/{{ row.item.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
-{% if can_issue and not row.issue %}<a class="btn btn-primary" href="/equipment/issues/new?item={{ row.item.id }}">{{ icon("share", "size-4") }}{{ _("equipment.issue.give") }}</a>{% endif %}
+{% if can_issue and not row.issue %}<a class="btn btn-primary" href="/equipment/issues/new?item={{ row.item.id }}&amp;back=item">{{ icon("share", "size-4") }}{{ _("equipment.issue.give") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 <div class="grid max-w-3xl gap-6">
@@ -43,7 +43,7 @@
     <p class="mt-2 text-sm tabular-nums">{{ period(current.issue) }}</p>
     {% if terms(current)|trim %}<p class="text-sm text-muted">{{ terms(current) }}</p>{% endif %}
     {% if current.issue.note %}<p class="mt-1 whitespace-pre-line text-sm [overflow-wrap:anywhere]">{{ current.issue.note }}</p>{% endif %}
-    <div class="mt-3 flex flex-wrap gap-2">{{ actions(current) }}{{ delete_issue(current) }}</div>
+    <div class="mt-3 flex flex-wrap gap-2">{{ actions(current, "item") }}{{ delete_issue(current) }}</div>
     {% elif row.issue %}
     <p class="mt-2 text-sm tabular-nums">{{ _("equipment.until", date=fmt_date(row.issue.due_on)) }}</p>
     {% if can_see_issues %}<p class="text-sm text-muted">{{ _("equipment.item.not_yours") }}</p>{% endif %}

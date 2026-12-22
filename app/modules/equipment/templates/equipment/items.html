@@ -5,7 +5,7 @@
 {% block heading %}{{ _("nav.equipment") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("equipment.lead") }}</p>{% endblock %}
 {% block actions %}
-{% if can_issue and any_items %}<a href="/equipment/issues/new" class="btn btn-secondary">{{ icon("share", "size-4") }}{{ _("equipment.issue.new") }}</a>{% endif %}
+{% if can_issue and any_items %}<a href="/equipment/issues/new?back=items" class="btn btn-secondary">{{ icon("share", "size-4") }}{{ _("equipment.issue.new") }}</a>{% endif %}
 {% if can_manage %}<a href="/equipment/items/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("equipment.item.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
@@ -48,7 +48,7 @@
     <div class="flex flex-wrap items-center gap-2">
       {% if r.issue %}<span class="text-xs tabular-nums text-muted">{{ _("equipment.until", date=fmt_date(r.issue.due_on)) }}</span>{% endif %}
       {{ badge(r.status) }}
-      {% if can_issue and not r.issue %}<a class="btn btn-secondary btn-sm" href="/equipment/issues/new?item={{ r.item.id }}">{{ _("equipment.issue.give") }}</a>{% endif %}
+      {% if can_issue and not r.issue %}<a class="btn btn-secondary btn-sm" href="/equipment/issues/new?item={{ r.item.id }}&amp;back=items">{{ _("equipment.issue.give") }}</a>{% endif %}
     </div>
   </li>
   {% endfor %}

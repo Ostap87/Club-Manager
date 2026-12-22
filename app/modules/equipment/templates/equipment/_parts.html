@@ -12,8 +12,8 @@
 {% macro badge(status) -%}
 {{ status_badge(tones[status], _("equipment.status." ~ status)) }}
 {%- endmacro %}
-{% macro about(item) -%}
-{{ [_("equipment.kind." ~ item.kind), _("equipment.size", size=item.size) if item.size else none, _("equipment.number", number=item.inventory_number) if item.inventory_number else none]|select|join(" · ") }}
+{% macro about(item, number_first=false) -%}
+{{ [_("equipment.number", number=item.inventory_number) if number_first and item.inventory_number else none, _("equipment.kind." ~ item.kind), _("equipment.size", size=item.size) if item.size else none, _("equipment.number", number=item.inventory_number) if item.inventory_number and not number_first else none]|select|join(" · ") }}
 {%- endmacro %}
 {% macro period(issue) -%}
 {{ _("equipment.issued_due", start=fmt_date(issue.issued_on), end=fmt_date(issue.due_on)) }}{% if issue.returned_on %} · {{ _("equipment.returned_on", date=fmt_date(issue.returned_on), condition=_("equipment.condition." ~ issue.returned_condition)|lower) }}{% endif %}

@@ -833,7 +833,7 @@ choice of kinds and channels. Three sources feed it:
 
 | Source | What the cabinets are told |
 | --- | --- |
-| a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, tournaments the athlete is entered for, custom dates |
+| a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, equipment to return, tournaments the athlete is entered for, custom dates |
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 

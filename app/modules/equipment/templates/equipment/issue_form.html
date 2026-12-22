@@ -4,7 +4,7 @@
 {% from "core/partials/_form.html" import csrf, input, field_label, field_error, error_summary, invalid_attrs with context %}
 {% from "equipment/_parts.html" import about with context %}
 {% block title %}{{ _("equipment.issue.edit") if row else _("equipment.issue.new") }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="/equipment/issues">{{ icon("chevron-left", "size-4") }}{{ _("equipment.issues.title") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ cancel }}">{{ icon("chevron-left", "size-4") }}{{ _("equipment.back_to_athlete") if "/athletes/" in cancel else (_("equipment.field.item_id") if "/items/" in cancel else (_("nav.equipment") if cancel == "/equipment" else _("equipment.issues.title"))) }}</a>{% endblock %}
 {% block heading %}{{ _("equipment.issue.edit") if row else _("equipment.issue.new") }}{% endblock %}
 {% block content %}
 {% if not row and not items %}
@@ -13,7 +13,6 @@
   <a class="btn btn-secondary mt-2" href="/equipment">{{ _("equipment.tab.items") }}</a>
 </div>
 {% else %}
-{% set who = row.athlete.id if row else v.get("athlete_id") %}
 <form method="post" action="{{ '/equipment/issues/' ~ row.issue.id ~ '/edit' if row else '/equipment/issues/new' }}" novalidate class="card max-w-3xl p-0" data-equipment-issue-form>
   {{ csrf() }}
   <input type="hidden" name="back" value="{{ back }}">
@@ -34,7 +33,7 @@
       {{ field_label("f-item_id", _("equipment.field.item_id"), True) }}
       <select class="input{% if errors.item_id %} input-invalid{% endif %}" id="f-item_id" name="item_id" required{{ invalid_attrs(errors, "item_id") }}>
         <option value="">{{ _("equipment.choose_item") }}</option>
-        {% for i in items %}<option value="{{ i.id }}"{% if v.get("item_id") == i.id %} selected{% endif %}>{{ i.name }} · {{ about(i) }}</option>{% endfor %}
+        {% for i in items %}<option value="{{ i.id }}"{% if v.get("item_id") == i.id %} selected{% endif %}>{{ i.name }} · {{ about(i, true) }}</option>{% endfor %}
       </select>
       {{ field_error(errors, "item_id") }}
     </div>
@@ -72,7 +71,7 @@
   </div>
   <div class="save-bar" data-save-bar>
     <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("check", "size-4") }}{{ _("common.save") if row else _("equipment.issue.give") }}</button>
-    <a class="btn btn-ghost" href="{{ '/athletes/' ~ who ~ '#equipment' if back == 'athlete' and who else '/equipment/issues' }}">{{ _("common.cancel") }}</a>
+    <a class="btn btn-ghost" href="{{ cancel }}">{{ _("common.cancel") }}</a>
   </div>
 </form>
 {% endif %}
