@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.money import CENT, parse_money
+from app.core.money import CENT, CURRENCIES, parse_money
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
 from app.modules.athletes.family import families, family_links, present_athletes
@@ -63,6 +63,7 @@ ERR_PRICE = "membership.error.price"
 ERR_TOTAL = "membership.error.price_is_total"
 ERR_CHANGED = "membership.error.discount_changed"
 ERR_ONLY_NEW = "membership.error.discount_only_new"
+ERR_TOO_LOW = "membership.error.base_too_low"
 
 
 # ---- the arithmetic ------------------------------------------------------------------------
@@ -171,7 +172,8 @@ def _price(raw: Mapping[str, Any], name: str, errors: dict[str, str]) -> Decimal
 def edited(raw: Mapping[str, Any], m: Membership, errors: dict[str, str]) -> Money | None:
     """The price of an existing membership after a correction. The discount stays as it
     was given; ``discount_rule_id`` sent empty takes it away. A corrected base moves a
-    percentage by the percent stored in the membership, never by the rule."""
+    percentage by the percent stored in the membership, never by the rule. A base too
+    low for the discount is refused: cutting the discount down would lose it for good."""
     now = money_of(m)
     if _sent(raw, "discount_rule_id") or _sent(raw, "discount_amount"):
         errors["discount_rule_id"] = ERR_ONLY_NEW
@@ -188,11 +190,13 @@ def edited(raw: Mapping[str, Any], m: Membership, errors: dict[str, str]) -> Mon
         money = Money(base)
     elif base == now.base:
         money = now
-    elif now.percent is not None:
-        amount = percent_of(base, Decimal(now.percent))
-        money = Money(base, amount, now.name, now.percent, now.people)
     else:
-        money = Money(base, min(now.amount, base), now.name, None, now.people)
+        percent = now.percent
+        amount = now.amount if percent is None else percent_of(base, Decimal(percent))
+        if not ZERO < amount <= base:
+            errors["base_price"] = ERR_TOO_LOW
+            return None
+        money = Money(base, amount, now.name, percent, now.people)
     return _total_checked(raw, money, errors)
 
 
@@ -212,33 +216,33 @@ def _total_checked(raw: Mapping[str, Any], money: Money, errors: dict[str, str])
 def for_request(
     payload: dict[str, Any], data: Mapping[str, Any], existing: Membership | None
 ) -> dict[str, Any]:
-    """The payload of a change request: without a discount in play only ``price`` is
-    named, as the reader of the request expects; empty details are left out of a new one."""
-    in_play = Decimal(data["discount_amount"]) > 0 or (
-        existing is not None and existing.discount_amount > 0
-    )
-    if not in_play:
-        return {k: v for k, v in payload.items() if k == "price" or k not in FIELDS}
-    if existing is None:
-        return {k: v for k, v in payload.items() if k not in FIELDS or v is not None}
-    return payload
+    """The payload of a change request. The base, the discount and the total make sense
+    only together, so a request that changes one of them names them all: whatever happens
+    to the membership meanwhile, the sums shown are the sums approved. Without a discount
+    in play ``price`` says it all. Details empty before and after are left out."""
+    rest = {k: v for k, v in payload.items() if k not in FIELDS}
+    if len(rest) == len(payload):
+        return payload
+    now = stored(existing) if existing is not None else {}
+    if Decimal(data["discount_amount"]) <= 0 and not now.get("discount_name"):
+        return {**rest, "price": data["price"]}
+    named = {k: data[k] for k in FIELDS if data[k] is not None or now.get(k) is not None}
+    return {**rest, **named}
 
 
 def from_request(proposed: Mapping[str, Any], existing: Membership | None) -> Money:
-    """The price of an approved request: what was proposed and shown to the
-    administrator, over what the membership has now. A request without a discount (and
-    one made before discounts existed) names only ``price``."""
-    if set(proposed) == {"price"} and (existing is None or not existing.discount_amount):
-        return Money(Decimal(proposed["price"]))
-    merged = {**(stored(existing) if existing is not None else {}), **proposed}
-    base = Decimal(merged["base_price"])
-    percent = merged.get("discount_percent")
+    """The price of an approved request, exactly as proposed and shown
+    (:func:`for_request`); a request that names no price keeps the present one."""
+    if not proposed and existing is not None:
+        return money_of(existing)
+    base = Decimal(proposed.get("base_price") or proposed["price"])
+    percent = proposed.get("discount_percent")
     return Money(
         base,
-        min(Decimal(merged.get("discount_amount") or 0), base),
-        merged.get("discount_name"),
+        min(Decimal(proposed.get("discount_amount") or 0), base),
+        proposed.get("discount_name"),
         Decimal(percent) if percent is not None else None,
-        merged.get("discount_people"),
+        proposed.get("discount_people"),
     )
 
 
@@ -247,6 +251,7 @@ def from_request(proposed: Mapping[str, Any], existing: Membership | None) -> Mo
 
 @dataclass(frozen=True)
 class Offer:
+    athlete_id: str
     rule: DiscountRule
     money: Money
     currency: str
@@ -257,6 +262,11 @@ class Offer:
     @property
     def hidden(self) -> int:
         return self.people - 1 - len(self.others)
+
+    @property
+    def token(self) -> str:
+        """What the form sends back as ``discount_seen``: this rule, for this person."""
+        return f"{self.athlete_id}:{self.rule.id}"
 
 
 class RuleRepository(TenantRepository[DiscountRule]):
@@ -308,6 +318,7 @@ class DiscountService:
         amount, rule, count = min(fitting, key=lambda x: (-x[0], x[1].id))
         percent = Decimal(rule.value) if rule.kind == DiscountKind.PERCENT.value else None
         return Offer(
+            athlete_id,
             rule,
             Money(base, amount, rule.name, percent, count),
             plan.currency,
@@ -382,7 +393,7 @@ class DiscountService:
     ) -> Money | None:
         """The price of a new membership. ``discount_rule_id`` accepts the offer; it
         must still be the offer, for the sum that was shown (``discount_amount``).
-        ``discount_seen`` comes from the form only: the rule it showed (empty: none). A
+        ``discount_seen`` comes from the form only: :attr:`Offer.token` (empty: none). A
         form that has not shown today's offer yet is answered with it, so a discount is
         declined by a person, never by a slow connection."""
         accepted = str(raw.get("discount_rule_id") or "")
@@ -402,7 +413,8 @@ class DiscountService:
             return _total_checked(raw, Money(base), errors)
         offer = self.offer(athlete_id, plan, start, base)
         offered = offer.rule.id if offer is not None else ""
-        stale = seen is not None and str(seen) != offered
+        token = offer.token if offer is not None else ""
+        stale = seen is not None and str(seen) != token
         if accepted and offer is not None and not stale:
             shown = parse_money(raw.get("discount_amount"))
             stale = accepted != offered or (
@@ -447,7 +459,7 @@ def _day(raw: Mapping[str, Any], name: str, errors: dict[str, str]) -> date | No
     try:
         return date.fromisoformat(str(raw[name]).strip())
     except ValueError:
-        errors[name] = "membership.error.date"
+        errors[name] = "membership.error.day"
         return None
 
 
@@ -499,16 +511,19 @@ class RuleService:
         starts, ends = _day(raw, "starts_on", errors), _day(raw, "ends_on", errors)
         if starts and ends and ends < starts:
             errors["ends_on"] = "membership.error.period"
+        kept = existing.currency if existing is not None else currency
+        money_in = str(raw.get("currency") or kept).upper()
+        if money_in not in {*CURRENCIES, kept}:
+            errors["currency"] = "membership.error.currency"
         if errors:
             raise ValidationFailed(errors)
-        kept = existing.currency if existing is not None else currency
         return {
             "name": name,
             "basis": basis,
             "min_people": people,
             "kind": kind,
             "value": value,
-            "currency": str(raw.get("currency") or kept).upper()[:3],
+            "currency": money_in,
             "plan_ids": plan_ids,
             "starts_on": starts,
             "ends_on": ends,

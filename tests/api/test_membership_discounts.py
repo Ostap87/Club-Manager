@@ -210,6 +210,7 @@ def test_rule_limits_plan_period_switch_and_currency(admin_client: TestClient) -
         ({"min_people": 1}, "min_people"),
         ({"plan_ids": ["nope"]}, "plan_ids"),
         ({"starts_on": "2026-02-01", "ends_on": "2026-01-01"}, "ends_on"),
+        ({"currency": "x"}, "currency"),
         ({"name": " "}, "name"),
     ],
 )
@@ -305,7 +306,7 @@ def test_people_joined_by_hand(admin_client: TestClient, db: Session) -> None:
 def test_the_form_applies_declines_and_never_surprises(
     admin_client: TestClient, db: Session
 ) -> None:
-    person(admin_client, "Перша", None, MOTHER)
+    first = person(admin_client, "Перша", None, MOTHER)
     second = person(admin_client, "Друга", None, MOTHER)
     plan = plan_(admin_client)
     rule = rule_(admin_client)
@@ -332,7 +333,8 @@ def test_the_form_applies_declines_and_never_surprises(
     assert "Знижка змінилася" in r.text
     assert db.scalars(select(Membership)).all() == []
     # Another sum than the one that was shown.
-    seen = {"discount_seen": rule["id"], "discount_rule_id": rule["id"]}
+    token = f"{second}:{rule['id']}"
+    seen = {"discount_seen": token, "discount_rule_id": rule["id"]}
     r = send(**seen, discount_amount="120.00")
     assert r.status_code == 422 and db.scalars(select(Membership)).all() == []
     r = send(**seen, discount_amount="100.00")
@@ -341,28 +343,36 @@ def test_the_form_applies_declines_and_never_surprises(
     page = admin_client.get(r.headers["location"]).text
     assert "data-discount-stored" in page
     # Unticked: refused by the person.
-    r = send(discount_seen=rule["id"], discount_amount="100.00")
+    r = send(discount_seen=token, discount_amount="100.00")
     assert r.status_code == 303
     assert (last().price, last().discount_amount, last().discount_name) == (Decimal(1000), 0, None)
     # Another error on the form keeps the refusal.
-    r = send(discount_seen=rule["id"], end_date="2000-01-01")
+    r = send(discount_seen=token, end_date="2000-01-01")
     assert r.status_code == 422
     box = re.search(r'<input[^>]*name="discount_rule_id"[^>]*>', r.text)
     assert box and "checked" not in box.group(0)
+    # A refusal for one child is no refusal for another.
+    issued = len(db.scalars(select(Membership)).all())
+    r = send(athlete_id=first, discount_seen=token, discount_amount="100.00")
+    assert r.status_code == 422 and len(db.scalars(select(Membership)).all()) == issued
+    box = re.search(r'<input[^>]*name="discount_rule_id"[^>]*>', r.text)
+    assert box and "checked" in box.group(0)
     r = send(**seen, price="-5")
     assert r.status_code == 422 and 'id="price-error"' in r.text
 
 
 def test_the_offer_follows_the_form(admin_client: TestClient) -> None:
-    person(admin_client, "Перша", None, MOTHER)
+    first = person(admin_client, "Перша", None, MOTHER)
     second = person(admin_client, "Друга", None, MOTHER)
     plan = plan_(admin_client)
     rule = rule_(admin_client)
     url = "/membership/discount-offer"
     query = {"athlete_id": second, "plan_id": plan, "price": "500"}
     assert 'value="50.00"' in admin_client.get(url, params=query).text
-    declined = admin_client.get(url, params={**query, "discount_seen": rule["id"]}).text
+    seen = {**query, "discount_seen": f"{second}:{rule['id']}"}
+    declined = admin_client.get(url, params=seen).text
     assert "data-discount-offer" in declined and "checked" not in declined
+    assert "checked" in admin_client.get(url, params={**seen, "athlete_id": first}).text
     for broken in ({"athlete_id": ""}, {"athlete_id": "x"}, {"price": "abc"}, {"price": "-1"}):
         r = admin_client.get(url, params={**query, **broken})
         assert r.status_code == 200 and "data-discount-offer" not in r.text
@@ -407,6 +417,26 @@ def test_correcting_a_discounted_membership(admin_client: TestClient) -> None:
         None,
     )
     assert admin_client.patch(url, json={"price": "700"}).json()["base_price"] == "700.00"
+
+
+@pytest.mark.parametrize(
+    ("rule", "typo"),
+    [({"kind": "amount", "value": "100"}, "12"), ({"value": "10"}, "0")],
+    ids=["sum", "percent"],
+)
+def test_a_typo_in_the_base_does_not_eat_the_discount(
+    admin_client: TestClient, rule: dict[str, Any], typo: str
+) -> None:
+    person(admin_client, "Перша", None, MOTHER)
+    second = person(admin_client, "Друга", None, MOTHER)
+    given = rule_(admin_client, **rule)
+    m = issue(admin_client, second, plan_(admin_client), discount_rule_id=given["id"])
+    r = admin_client.patch(f"{API}/{m['id']}", json={"base_price": typo})
+    assert r.status_code == 422
+    assert r.json()["errors"] == {"base_price": "membership.error.base_too_low"}
+    assert admin_client.get(f"{API}/{m['id']}").json()["price"] == m["price"]
+    r = admin_client.patch(f"{API}/{m['id']}", json={"base_price": typo, "discount_rule_id": None})
+    assert r.status_code == 200 and Decimal(r.json()["price"]) == Decimal(typo)
 
 
 def test_create_refuses_a_total_with_a_discount(admin_client: TestClient) -> None:
@@ -551,6 +581,50 @@ def test_a_proposed_discount_is_approved_as_it_was_shown(
     r = admin_client.post(f"/api/v1/changes/{r.json()['change_id']}/approve", json={"note": ""})
     assert r.status_code == 200, r.text
     assert "700.00" in {x["base_price"] for x in admin_client.get(f"{API}/athletes/{a}").json()}
+
+
+@pytest.mark.parametrize(
+    ("rule", "asked", "meanwhile", "shown"),
+    [
+        # The discount is removed by another request first; the base comes after it.
+        ({}, {"base_price": "1000"}, {"discount_rule_id": None}, ("900.00", "1000.00", "100.00")),
+        (
+            {"kind": "amount", "value": "100"},
+            {"base_price": "1000"},
+            {"discount_rule_id": None},
+            ("900.00", "1000.00", "100.00"),
+        ),
+        ({}, {"discount_rule_id": None}, {"base_price": "1500"}, ("1200.00", "1200.00", "0.00")),
+        ({}, {"note": "Інше"}, {"base_price": "1500"}, ("1350.00", "1500.00", "150.00")),
+    ],
+    ids=["percent", "sum", "removal", "note"],
+)
+def test_the_sums_shown_are_the_sums_approved(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    rule: dict[str, Any],
+    asked: dict[str, Any],
+    meanwhile: dict[str, Any],
+    shown: tuple[str, str, str],
+) -> None:
+    """The membership changed between the proposal and its approval."""
+    home = club(admin_client, "Дім", [seed.coach.id])
+    a = person(admin_client, "Перша", home, MOTHER)
+    person(admin_client, "Друга", home, MOTHER)
+    given = rule_(admin_client, **rule)
+    m = issue(admin_client, a, plan_(admin_client), discount_rule_id=given["id"])
+    set_level(admin_client, seed, "membership", "propose")
+    r = coach_client.patch(f"{API}/{m['id']}", json=asked)
+    assert r.status_code == 202, r.text
+    assert admin_client.patch(f"{API}/{m['id']}", json=meanwhile).status_code == 200
+    change = r.json()["change_id"]
+    r = admin_client.post(f"/api/v1/changes/{change}/approve", json={"note": ""})
+    assert r.status_code == 200, r.text
+    got = admin_client.get(f"{API}/{m['id']}").json()
+    assert (got["price"], got["base_price"], got["discount_amount"]) == shown
+    assert got["discount_name"] == (None if shown[2] == "0.00" else "Друга дитина")
+    assert "None" not in admin_client.get(f"/membership/{m['id']}").text
 
 
 # ---- the settings page ----------------------------------------------------------------------

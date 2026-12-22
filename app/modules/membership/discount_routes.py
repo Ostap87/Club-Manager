@@ -62,10 +62,10 @@ def form_offer(svc: MembershipService, values: dict[str, Any]) -> Offer | None:
 
 
 def offer_context(offer: Offer | None, values: dict[str, Any]) -> dict[str, Any]:
-    """``declined``: the person has seen this very offer and unticked it."""
+    """``declined``: the person has seen this offer for this athlete and unticked it."""
     declined = bool(
         offer is not None
-        and values.get("discount_seen") == offer.rule.id
+        and values.get("discount_seen") == offer.token
         and not values.get("discount_rule_id")
     )
     return {
