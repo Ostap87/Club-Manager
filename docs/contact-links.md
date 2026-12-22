@@ -2,8 +2,10 @@
 
 ## The number on a page
 
-Every place that shows a phone uses `phone_value` of `core/partials/_phone.html`: the
-number (a tap calls), its copy button and the icons of the messengers.
+Every page of the staff that shows a phone (the athlete, the lists, a team's roster, the
+coaches, «Контакти», the trials, the club) uses `phone_value` of `core/partials/_phone.html`:
+the number (a tap calls), its copy button and the icons of the messengers. The preview of a
+report and a person's own cabinet show the plain number.
 
 ```html+jinja
 {% from "core/partials/_phone.html" import phone_value with context %}
@@ -22,8 +24,8 @@ rendered. Printed pages have no icons.
 - Viber documents links by number (`viber.me`) for registered business accounts only. The
   `viber://chat` scheme is what the applications answer to in practice; it needs Viber
   installed on the device and may change without notice.
-- The number is made international first (`app/core/phones.py`); a number that is not a full
-  international one and a landline get no icons. Whether the person uses the messenger
+- The number is made international first (`app/core/phones.py`); a number that is not valid
+  (a digit missing or too many) and a landline get no icons. Whether the person uses the messenger
   cannot be known from the number: the messenger says so itself.
 - The links carry `rel="noopener noreferrer"`, and every page answers with
   `Referrer-Policy: same-origin`: the messenger's site does not learn which page, and so

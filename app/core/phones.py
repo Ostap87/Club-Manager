@@ -43,19 +43,26 @@ def compact_phone(value: str | None) -> str:
     return number
 
 
-def _is_landline(number: str) -> bool:
+def _number_type(number: str) -> int | None:
+    """``PhoneNumberType`` of a full international number that can exist, else None."""
+    if not _E164.fullmatch(number):
+        return None
     try:
         parsed = phonenumbers.parse(number, None)
     except phonenumbers.NumberParseException:
-        return False
-    return phonenumbers.number_type(parsed) == phonenumbers.PhoneNumberType.FIXED_LINE
+        return None
+    return phonenumbers.number_type(parsed) if phonenumbers.is_valid_number(parsed) else None
+
+
+def is_landline(value: str | None) -> bool:
+    return _number_type(compact_phone(value)) == phonenumbers.PhoneNumberType.FIXED_LINE
 
 
 def messenger_links(value: str | None) -> list[MessengerLink]:
-    """The messengers for this number; none when it is not a full international number
-    (a short or incomplete one opens somebody else's chat or nothing) or is a landline."""
+    """The messengers for this number; none when it is not a valid international number
+    (one with a digit missing opens somebody else's chat or nothing) or is a landline."""
     number = compact_phone(value)
-    if not _E164.fullmatch(number) or _is_landline(number):
+    if _number_type(number) in (None, phonenumbers.PhoneNumberType.FIXED_LINE):
         return []
     return [
         MessengerLink("telegram", f"https://t.me/{number}", True),

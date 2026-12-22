@@ -988,11 +988,11 @@
     .checkbox { @apply size-5; }
     /* A row with a checkbox or a radio is tapped as a whole. */
     :where(label:has(input[type="checkbox"], input[type="radio"])) { min-height: var(--control-h-touch); }
+    /* The messengers stand side by side: a real width, so the targets do not overlap. */
+    .messenger-link { width: 2.75rem; height: 2.25rem; }
     /* Small things that keep their look but get a 44 px target: an invisible layer
        around them (".hit-area" adds it to anything else). A summary gets it only when it
        holds no control of its own, or the layer would swallow taps on that control. */
-    /* The messengers stand side by side: a real width, so the targets do not overlap. */
-    .messenger-link { width: 2.75rem; height: 2.25rem; }
     .copy-btn, .messenger-link, .contact-link, .breadcrumb a, a.chip, a.badge,
     :where(summary:not(:has(a, button, input, select, textarea))),
     .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge), .hit-area { position: relative; }

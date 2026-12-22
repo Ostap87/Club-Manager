@@ -16,6 +16,8 @@ from app.modules.athletes.models import Athlete, AthleteParent
 from app.modules.profiles.models import UserProfile
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_helpers import _helper, _share, _user_id, clients  # noqa: F401
+from tests.api.test_portal import _athlete as _adult
+from tests.api.test_portal import _born, _invite, _join
 from tests.api.test_profiles import _assign
 from tests.conftest import Seed, add_user, web_login
 from tests.unit.test_contact_links import unfold
@@ -185,6 +187,38 @@ def test_another_club_and_a_stranger_get_nothing(
     for path in paths(person, pid):
         assert client.get(path, follow_redirects=False).status_code in (303, 401), path
     assert exports(db) == []
+
+
+def test_a_cabinet_account_gets_no_contact_not_even_its_own(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, person: str
+) -> None:
+    own = _adult(admin_client, "Власний", _born(20))
+    inv = _invite(admin_client, own, "self")
+    helper = _helper(admin_client)
+    every = [*paths(person, parent_id(db, person)), *paths(own, "none")]
+    for base in (f"/coaches/{seed.admin.id}", f"/helpers/{helper['id']}"):
+        every += [f"{base}/contact", f"{base}/contact.vcf"]
+        every += [f"/api/v1{base}/contact.vcf", f"/api/v1{base}/contact.svg"]
+    with _join(app, inv["url"], "cabinet") as cabinet:
+        for path in every:
+            r = cabinet.get(path, follow_redirects=False)
+            assert r.status_code in (303, 403, 404), (path, r.status_code)
+            assert "VCARD" not in r.text and "data-contact-qr" not in r.text, path
+    assert exports(db) == []
+
+
+def test_the_change_log_says_what_was_saved(
+    admin_client: TestClient, db: Session, person: str
+) -> None:
+    assert admin_client.get(f"/athletes/{person}/contact").status_code == 200
+    assert admin_client.get(f"/athletes/{person}/contact.vcf").status_code == 200
+    helper = _helper(admin_client)
+    admin_client.get(f"/helpers/{helper['id']}/contact.vcf")
+    admin_client.get(f"/athletes/{person}/parents/{parent_id(db, person)}/contact.vcf")
+    page = admin_client.get("/admin/audit?action=export").text
+    assert "Відкрито контакт із QR-кодом для телефона" in page
+    assert page.count("Завантажено контакт для телефона (.vcf)") >= 3
+    assert "contact vcf" not in page and "contact qr" not in page
 
 
 def test_no_phone_no_contact(admin_client: TestClient) -> None:

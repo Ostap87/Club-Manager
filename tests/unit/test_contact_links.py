@@ -35,7 +35,18 @@ def test_the_links_have_the_format_of_each_messenger() -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["", None, "12345", "+38067", "+380 44 123 45 67", "+380671112233 x5", '+380"><b>1112233'],
+    [
+        "",
+        None,
+        "12345",
+        "+38067",
+        "+380 44 123 45 67",
+        "+380671112233 x5",
+        "+38067111",
+        "+380671112",
+        "+38067111223344",
+        '+380"><b>1112233',
+    ],
 )
 def test_no_messengers_without_a_full_number_or_for_a_landline(value: str | None) -> None:
     assert messenger_links(value) == []
@@ -69,6 +80,11 @@ def test_every_phone_link_of_the_application_comes_from_the_shared_macro() -> No
         if 'href="tel:' in p.read_text(encoding="utf-8") and p.name not in allowed
     ]
     assert offenders == []
+
+
+def test_a_landline_is_not_saved_as_a_mobile() -> None:
+    assert "TEL;TYPE=VOICE:+380441234567\r\n" in vcard(Contact(name="Зал", phone="+380441234567"))
+    assert "TEL;TYPE=CELL:+380671112233\r\n" in vcard(Contact(name="Зал", phone="+380671112233"))
 
 
 def test_the_vcard_is_escaped_folded_and_complete() -> None:

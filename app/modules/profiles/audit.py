@@ -2,6 +2,7 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
+from app.core.audit.describe import contact_summary
 from app.core.audit.labels import AuditEntity, choice, owned, path
 
 ENTITIES: list[AuditEntity] = [
@@ -10,6 +11,7 @@ ENTITIES: list[AuditEntity] = [
         "entity.user_profile",
         values={"preferred_channel": choice("profiles.channel.")},
         title=owned("user_profile", "user_id", "user"),
+        summary=contact_summary,
     ),
     AuditEntity(
         "coach_assignment",

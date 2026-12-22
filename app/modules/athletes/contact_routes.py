@@ -65,7 +65,10 @@ def _parent_contact(
 
 
 def _log(db: Session, entity: str, entity_id: str, what: str) -> None:
-    """The contact leaves the program: logged like any other export, without the data."""
+    """The contact leaves the program: logged like any other export, without the data.
+
+    Two calls with literal names: tests/unit/test_audit_labels.py reads the source to check
+    that every recorded table has its words in the change log."""
     if entity == "athlete":
         record(db, "export", "athlete", entity_id, summary=f"contact {what}")
     else:
