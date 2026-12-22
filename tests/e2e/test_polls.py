@@ -70,7 +70,7 @@ def test_a_poll_from_the_window_to_the_results(page: Page, browser: Browser, bas
     page.locator("[data-check]").click()
     page.locator("[data-confirm-broadcast]").click()
     expect(page).to_have_url(re.compile(r"/broadcasts/[0-9A-Z]{26}$"))
-    page.locator("[data-poll-results]").click()
+    page.locator("[data-results]").click()
     expect(page.locator("[data-poll-waiting]")).to_contain_text("Опитувальний")
     results = page.url
 

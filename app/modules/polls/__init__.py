@@ -54,6 +54,6 @@ module = ModuleSpec(
             )
         ],
     },
-    audiences=("coach", "athlete"),
+    audiences=("athlete",),
     area="comms",
 )

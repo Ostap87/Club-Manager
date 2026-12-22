@@ -97,6 +97,18 @@ def test_the_message_says_nothing_about_the_choice(
     assert results(admin_client, poll)["voted"] == 1
 
 
+def test_buttons_go_at_the_closing_also_after_a_vote_in_the_cabinet(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    ids, clients, chats = _people(app, db, seed, 1)
+    bot = PollBot()
+    poll = ask_in_chat(admin_client, db, bot, ids, anonymous=True)
+    vote(clients[0], ids[0], poll, 0)
+    _expire(db, poll)
+    tick(db, bot)
+    assert [e["chat_id"] for e in bot.sent("editMessageText")] == chats
+
+
 def test_nobody_can_learn_who_chose_what(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

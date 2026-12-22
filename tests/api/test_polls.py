@@ -380,13 +380,17 @@ def test_draft_whose_deadline_has_passed_is_not_sent(
     a = person(db, seed, "Запізнілий")
     account(db, seed, "late", a)
     b = draft(admin_client, [a], message_type="poll", payload=question())
+    seen = preview(admin_client, b)
     row = db.get(Broadcast, b)
     assert row is not None
     row.payload = {**row.payload, "closes_at": (utcnow() - timedelta(hours=1)).isoformat()}
     db.commit()
-    seen = preview(admin_client, b)
-    r = admin_client.post(f"{API}/{b}/confirm", json={"fingerprint": seen["fingerprint"]})
-    assert r.status_code == 422 and r.json()["errors"] == {"closes_at": "polls.error.closes_passed"}
+    for r in (
+        admin_client.get(f"{API}/{b}/preview"),
+        admin_client.post(f"{API}/{b}/confirm", json={"fingerprint": seen["fingerprint"]}),
+    ):
+        assert r.status_code == 422
+        assert r.json()["errors"] == {"closes_at": "polls.error.closes_passed"}
     db.expire_all()
     assert db.scalars(select(Poll)).all() == []
     assert admin_client.get(f"{API}/{b}").json()["status"] == "draft"
@@ -434,6 +438,7 @@ def test_coach_reads_the_own_poll_and_needs_write_to_close(
     hall = club(admin_client, "Зал тренера", [seed.coach.id])
     a = person(db, seed, "Учень", member_club=hall)
     account(db, seed, "pupil", a)
+    set_level(admin_client, seed, "athlete.core", "read")
     set_level(admin_client, seed, "broadcast", "write")
     poll = ask(coach_client, [a])
     vote(_signed_in(app, "pupil"), a, poll, 0)
@@ -547,10 +552,32 @@ def test_window_of_the_broadcast_offers_the_poll(
     edit = r.headers["location"].replace("/review", "/edit")
     page = admin_client.get(edit).text
     assert "Зранку\nУвечері" in page and form["closes_at"] in page
-    # Planned for a time after the deadline: refused.
-    form |= {"when": "later", "scheduled_at": at(utcnow() + timedelta(days=3))}
+    # A time typed and then given up ("now") does not count.
+    form["scheduled_at"] = at(utcnow() + timedelta(days=3))
     r = admin_client.post("/broadcasts", data=form)
-    assert r.status_code == 422 and "щонайменше 10 хвилин" in r.text
+    assert r.status_code == 200 and "data-confirm-broadcast" in r.text
+    # Planned for a time after the deadline: the last step refuses.
+    r = admin_client.post("/broadcasts", data=form | {"when": "later"})
+    assert "data-confirm-broadcast" not in r.text and "щонайменше 10 хвилин" in r.text
+
+
+def test_schedule_after_the_deadline_is_refused_in_the_api_too(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a = person(db, seed, "Плановий")
+    account(db, seed, "planned", a)
+    planned = at(utcnow() + timedelta(days=30))
+    b = draft(admin_client, [a], message_type="poll", payload=question(), scheduled_at=planned)
+    r = admin_client.get(f"{API}/{b}/preview")
+    assert r.status_code == 422 and r.json()["errors"] == {"closes_at": "polls.error.closes_soon"}
+
+
+def test_the_page_of_the_broadcast_links_the_results(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a, _ = _one(app, db, seed)
+    poll = ask(admin_client, [a])
+    assert f'href="/polls/{poll.id}"' in admin_client.get(f"/broadcasts/{poll.broadcast_id}").text
 
 
 def test_change_log_of_a_named_answer(

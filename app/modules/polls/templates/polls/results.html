@@ -64,7 +64,7 @@
   <section class="card p-5" aria-labelledby="answers-h" data-poll-answers>
     <h2 id="answers-h" class="card-title mb-4">{{ icon("check", "size-5") }}{{ _("polls.results.answers") }}</h2>
     {% if r.answers %}
-    <ul class="divide-y divide-black/5 text-sm dark:divide-white/10">
+    <ul class="divide-y divide-line-soft/75 text-sm">
       {% for a in r.answers %}
       <li class="py-2.5">
         <p class="font-medium">{{ a.athlete }}</p>

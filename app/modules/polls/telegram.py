@@ -266,7 +266,10 @@ def _pressed(upd: TelegramUpdate, query: dict[str, Any]) -> None:
     text = upd.t.gettext(said)
     upd.telegram.answer_callback(str(query.get("id") or ""), text)
     if row.message_id:
-        upd.telegram.edit_plain(row.chat_id, row.message_id, f"{poll.question}\n\n{text}")
+        shown = f"{poll.question}\n\n{text}"
+        if upd.telegram.edit_plain(row.chat_id, row.message_id, shown).ok:
+            row.live = False  # its buttons are gone: nothing to close later
+            session.commit()
 
 
 def handle(upd: TelegramUpdate) -> None:
@@ -295,15 +298,9 @@ def close_messages(session: Session, channel: TelegramChannel | None, closed_tex
         .limit(CLOSE_BATCH)
     ).all()
     session.commit()
-    voted = _voted(session, [p.id for _, p in rows if p.anonymous])
     for row, poll in rows:
         by_deadline = poll.closed_at is not None and aware(poll.closed_at) >= aware(poll.closes_at)
-        done = (
-            channel is None
-            or not row.message_id
-            or (row.self_closing and by_deadline)
-            or (poll.id, row.athlete_id) in voted  # its buttons are gone already
-        )
+        done = channel is None or not row.message_id or (row.self_closing and by_deadline)
         if not done:
             assert channel is not None and row.message_id
             if row.tg_poll_id:
@@ -316,16 +313,3 @@ def close_messages(session: Session, channel: TelegramChannel | None, closed_tex
         row.live = not done
         session.commit()
     return len(rows)
-
-
-def _voted(session: Session, poll_ids: list[str]) -> set[tuple[str, str]]:
-    if not poll_ids:
-        return set()
-    return {
-        (poll_id, athlete_id)
-        for poll_id, athlete_id in session.execute(
-            select(PollRecipient.poll_id, PollRecipient.athlete_id).where(
-                PollRecipient.poll_id.in_(set(poll_ids)), PollRecipient.answered.is_(True)
-            )
-        )
-    }
