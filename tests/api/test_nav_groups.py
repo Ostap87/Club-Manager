@@ -8,6 +8,7 @@ import re
 from fastapi.testclient import TestClient
 
 from tests.api.test_admin import set_level
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, page_csrf
 
 GROUP = re.compile(r'data-nav-group="([a-z]+)"( open)?')
@@ -57,6 +58,7 @@ def test_single_entry_is_shown_without_its_group(
 ) -> None:
     _preset(admin_client, seed, "none")
     assert set_level(admin_client, seed, "attendance", "read") == 204
+    ui_set(admin_client, "nav:/today", False)  # attendance opens two entries: keep one
     nav = _nav(coach_client)
     assert "athletes" not in _groups(coach_client)
     assert 'href="/attendance" class="nav-link"' in nav
