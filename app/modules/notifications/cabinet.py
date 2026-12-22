@@ -663,8 +663,8 @@ def _heard_ids(session: Session, athlete_ids: Iterable[str]) -> list[str]:
 def session_notice_reach(
     session: Session, club_id: str, athlete_ids: Iterable[str], today: date
 ) -> dict[str, Any] | None:
-    """``groups.session_notice``: whom a notice about a changed training would reach now
-    (the fields of ``NoticeReach``); None while the cabinets do not hear this module."""
+    """Whom a notice about a changed training would reach now; None while the cabinets do
+    not hear this module."""
     if not cabinets_ready(session, club_id):
         return None
     told: list[str] = []

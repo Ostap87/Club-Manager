@@ -23,11 +23,10 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
 from app.modules.notifications import admin_contact_notice, appointees_notice, trash_notice
 from app.modules.notifications.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.notifications.cabinet import session_notice_reach
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
 from app.modules.notifications.cabinet_router import web as cabinet_web
-from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER
+from app.modules.notifications.delivery import NOTIFICATIONS_HANDLER, session_notice_reach
 from app.modules.notifications.jobs import JOBS
 from app.modules.notifications.jobs import on_startup as _jobs_startup
 from app.modules.notifications.outgoing import MAILER

@@ -225,6 +225,10 @@ class NoticeOut(BaseModel):
     accounts: int = Field(description="Cabinets it reaches; each gets it in the application")
     telegram: int = Field(description="... of them also in Telegram")
     email: int = Field(description="... of them also by e-mail")
+    quiet_until: str | None = Field(
+        default=None,
+        description="HH:MM: it is quiet hours, any Telegram and e-mail wait until then",
+    )
 
 
 class TrainingPlanIn(BaseModel):

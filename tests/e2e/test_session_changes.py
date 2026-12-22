@@ -111,7 +111,7 @@ def test_a_training_is_cancelled_and_brought_back(page: Page) -> None:
 def test_the_pages_fit_a_phone(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 844})
     login(page)
-    group, url = _training(page, f"Група з дуже довгою назвою для вузького екрана {width}")
+    group, url = _training(page, "Довганазваоднимсловомбезпробілівдлявузькогоекрана" + str(width))
     page.goto(url)
     page.locator("[data-change-form]").get_by_text("Перенести", exact=True).click()
     _no_sideways_scroll(page)

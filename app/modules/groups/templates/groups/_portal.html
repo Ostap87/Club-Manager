@@ -6,7 +6,7 @@
 <ul class="grid gap-4" data-portal-groups>
   {% for row in card.groups %}
   <li>
-    <p class="flex flex-wrap items-center gap-2"><span class="chip chip-{{ row.group.color }}">{{ row.group.name }}</span>{% if row.coach %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("groups.portal.coach", name=row.coach) }}</span>{% endif %}</p>
+    <p class="flex flex-wrap items-center gap-2"><span class="chip chip-{{ row.group.color }} whitespace-normal [overflow-wrap:anywhere]">{{ row.group.name }}</span>{% if row.coach %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("groups.portal.coach", name=row.coach) }}</span>{% endif %}</p>
     {% if row.slots %}
     <ul class="mt-2 grid gap-1 text-sm">
       {% for s in row.slots %}
@@ -54,7 +54,7 @@
   <ul class="mt-2 grid gap-2 text-sm">
     {% for row in card.waiting %}
     <li class="flex flex-wrap items-center gap-2" data-portal-waiting="{{ row.group.id }}">
-      <span class="chip chip-{{ row.group.color }}">{{ row.group.name }}</span>
+      <span class="chip chip-{{ row.group.color }} whitespace-normal [overflow-wrap:anywhere]">{{ row.group.name }}</span>
       <span class="badge badge-muted tabular-nums">{{ _("groups.portal.position", n=row.position) }}</span>
     </li>
     {% endfor %}

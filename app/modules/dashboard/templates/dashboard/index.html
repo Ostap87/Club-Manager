@@ -48,7 +48,7 @@
       <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">{{ icon(f.icon, "size-4") }}{{ _(f.label_key) }}</p>
       <p class="mt-1 text-2xl font-semibold tabular-nums {{ tones.get(f.tone, tones.accent) }}">{% if f.href %}<a class="hover:underline" href="{{ f.href }}" aria-label="{{ _(f.label_key) }}: {{ f.count }}">{{ f.count }}</a>{% else %}{{ f.count }}{% endif %}</p>
       {% if f.items %}
-      <p class="mt-1 text-sm text-ink-600 dark:text-ink-300">
+      <p class="mt-1 text-sm text-ink-600 [overflow-wrap:anywhere] dark:text-ink-300">
         {% for item in f.items %}{% if item.off %}<span data-fact-off><s>{{ item.text }}</s> ({{ item.off }})</span>{% elif item.href %}<a class="hover:text-accent-700 hover:underline dark:hover:text-accent-300" href="{{ item.href }}">{{ item.text }}</a>{% else %}<span>{{ item.text }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if f.more %} {{ _("dashboard.facts.more", count=f.more) }}{% endif %}
       </p>
       {% endif %}

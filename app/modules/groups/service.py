@@ -1046,11 +1046,18 @@ class GroupService:
 
     def end_slot(self, group: TrainingGroup, slot_id: str, today: date) -> None:
         """Take a slot off the schedule from today on. Past weeks keep it for the days
-        it was there; one that had not started yet is gone everywhere."""
+        it was there; one that had not started yet is gone everywhere. Refused while a
+        coming training of the slot is changed."""
         self.perms.require(f"{GROUP}.update")
         slot = self.slot_repo.get(slot_id)
         if slot.group_id != group.id or not slot.current(today):
             raise NotFound(f"TrainingSlot {slot_id}")
+        # A change of a day the slot no longer has would vanish without a word, though the
+        # group may have been told about it. (A group that is off has no trainings, and its
+        # changes cannot be opened to withdraw them.)
+        ahead = sessions.changes_of(self.session, self.ctx.club_id, [group.id], today, None)
+        if group.is_active and any(c.slot_id == slot.id and c.held_on >= today for c in ahead):
+            raise ValidationFailed({"_": "groups.error.slot_changed"})
         self.slot_repo.update(slot, {"ended_on": today - timedelta(days=1)})
 
     # ---- the week -----------------------------------------------------------------------

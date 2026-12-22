@@ -247,6 +247,7 @@ def _notice_out(svc: ChangeService, target: Target) -> NoticeOut:
         accounts=notice.reach.accounts if notice.reach else 0,
         telegram=notice.reach.telegram if notice.reach else 0,
         email=notice.reach.email if notice.reach else 0,
+        quiet_until=notice.reach.quiet_until if notice.reach else None,
     )
 
 
@@ -351,5 +352,10 @@ def api_notice_send(
     db.commit()
     out = _notice_out(svc, target)
     return out.model_copy(
-        update={"accounts": reach.accounts, "telegram": reach.telegram, "email": reach.email}
+        update={
+            "accounts": reach.accounts,
+            "telegram": reach.telegram,
+            "email": reach.email,
+            "quiet_until": reach.quiet_until,
+        }
     )

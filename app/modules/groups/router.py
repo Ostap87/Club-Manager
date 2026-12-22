@@ -424,7 +424,14 @@ def slot_remove(group_id: str, slot_id: str, db: DbSession, ctx: ClubCtx, perms:
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     group = svc.get(group_id)
-    svc.end_slot(group, slot_id, ctx.today())
+    try:
+        svc.end_slot(group, slot_id, ctx.today())
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(
+            f"/schedule/groups/{group_id}#trainings",
+            flash=("error", next(iter(exc.errors.values()))),
+        )
     db.commit()
     return redirect(
         f"/schedule/groups/{group.id}#slots", flash=("success", "groups.flash.slot_removed")
@@ -674,7 +681,8 @@ def api_slot_remove(
     group_id: str, slot_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     """Take the slot off the schedule from today on; past weeks keep it (needs the
-    write level)."""
+    write level). Refused (422) while one of its coming trainings is cancelled, moved or
+    has a substitute: withdraw these changes first."""
     perms.require(f"{GROUP}.update")
     svc = GroupService(db, ctx, perms)
     svc.end_slot(svc.get(group_id), slot_id, ctx.today())

@@ -31,6 +31,8 @@ class NoticeReach:
     accounts: int = 0  # cabinets: every one gets it in the application
     telegram: int = 0  # ... of them also in Telegram
     email: int = 0  # ... and by e-mail
+    # "08:00": Telegram and e-mail wait until then (the quiet hours are on now).
+    quiet_until: str | None = None
 
 
 def notice_reach(

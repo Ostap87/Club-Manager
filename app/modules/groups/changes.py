@@ -270,7 +270,11 @@ class ChangeService:
         )
         if after != before:
             self._refuse_marked(target, "kind")
-        if after is not None and after != before and self._taken(target, *after):
+        if (
+            after is not None
+            and after != before
+            and (self._taken(target, *after) or self._sheet_at(target, *after))
+        ):
             field = "new_starts_at" if kind == MOVED else "kind"
             raise ValidationFailed({field: "groups.error.change_time_taken"})
         return data
@@ -306,7 +310,7 @@ class ChangeService:
         as planned; without an end the training keeps its length."""
         slot, today = target.slot, self.ctx.today()
         day: date | None = target.day
-        if raw.get("new_date"):
+        if raw.get("new_date") is not None:
             try:
                 day = date.fromisoformat(str(raw["new_date"]))
             except ValueError:
@@ -315,7 +319,8 @@ class ChangeService:
             errors["new_date"] = "groups.error.date"
         elif day < today <= target.day and (target.change is None or day != target.change.new_date):
             errors["new_date"] = "groups.error.new_date_past"
-        start = parse_hhmm(raw.get("new_starts_at") or slot.starts_at)
+        sent_start = raw.get("new_starts_at")
+        start = parse_hhmm(slot.starts_at if sent_start is None else sent_start)
         if start is None:
             errors["new_starts_at"] = "groups.error.time"
         end: str | None
@@ -366,6 +371,26 @@ class ChangeService:
     def _taken(self, target: Target, day: date, start: str) -> bool:
         return any(o.starts_at == start for o in self._others(target, day))
 
+    def _sheets(self, target: Target, day: date) -> list[AttendanceSession]:
+        return list(
+            self.session.scalars(
+                select(AttendanceSession).where(
+                    AttendanceSession.club_id == self.ctx.club_id,
+                    AttendanceSession.deleted_at.is_(None),
+                    AttendanceSession.source == source_of(target.group.id),
+                    AttendanceSession.held_on == day,
+                )
+            )
+        )
+
+    def _sheet_at(self, target: Target, day: date, start: str) -> bool:
+        """An extra training of the group is marked at this hour already: a training
+        moved here would take over its marks."""
+        return any(
+            s.start_time is not None and s.start_time.strftime("%H:%M") == start
+            for s in self._sheets(target, day)
+        )
+
     def _refuse_marked(self, target: Target, field: str) -> None:
         """The training has an attendance sheet already: it did take place, and its marks
         are counted against the memberships. The sheet is deleted first."""
@@ -373,16 +398,8 @@ class ChangeService:
         if key is None:
             return
         day, start = key
-        sheets = self.session.scalars(
-            select(AttendanceSession).where(
-                AttendanceSession.club_id == self.ctx.club_id,
-                AttendanceSession.deleted_at.is_(None),
-                AttendanceSession.source == source_of(target.group.id),
-                AttendanceSession.held_on == day,
-            )
-        )
         alone = not self._others(target, day)
-        for sheet in sheets:
+        for sheet in self._sheets(target, day):
             at = sheet.start_time.strftime("%H:%M") if sheet.start_time else ""
             # The only training of the day: whatever hour its sheet was saved with.
             if at == start or alone:

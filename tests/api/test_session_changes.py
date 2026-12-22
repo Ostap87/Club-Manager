@@ -974,3 +974,69 @@ def test_the_cabinet_shows_a_move_and_a_substitute(
     html = parent.get(f"/my?a={first}").text
     assert 'data-portal-change="substitute"' in html
     assert f"Тренує {seed.admin.display_name}" in html
+
+
+def test_a_slot_with_changes_ahead_is_not_taken_off_silently(admin_client: TestClient) -> None:
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    slot = _slot(admin_client, group)["id"]
+    day = TODAY + timedelta(days=7)
+    _cancel(admin_client, group, slot, day)
+    url = f"/api/v1/groups/{group}/slots/{slot}"
+    r = admin_client.delete(url)
+    assert r.status_code == 422 and "groups.error.slot_changed" in r.text
+    page = f"/schedule/groups/{group}"
+    r = _post(admin_client, f"{page}/slots/{slot}/remove", page)
+    assert r.status_code == 303 and "slot_changed" in r.headers["set-cookie"]
+    assert admin_client.post(_path(group, slot, day) + "/withdraw").status_code == 200
+    assert admin_client.delete(url).status_code == 204
+
+
+def test_cleared_fields_of_a_move_are_refused(admin_client: TestClient) -> None:
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    slot = _slot(admin_client, group)["id"]
+    page = _page(group, slot)
+    form = {"kind": "moved", "new_date": "", "new_starts_at": "", "new_place": "Інший зал"}
+    r = _post(admin_client, page, page, **form)
+    assert r.status_code == 422
+    assert "Неправильна дата." in r.text and "Вкажіть час у форматі" in r.text
+
+
+def test_a_move_does_not_take_over_the_marks_of_an_extra_training(
+    admin_client: TestClient,
+) -> None:
+    member_club = club(admin_client, "Оболонь")
+    kid = athlete(admin_client, "Тестовий", member_club)
+    group = _group(admin_client, member_club)["id"]
+    slot = _slot(admin_client, group)["id"]
+    _slot(admin_client, group, start="09:00", end="10:00")
+    _members(admin_client, group, kid)
+    assert _mark(admin_client, group, kid, TODAY, "15:00")[0] in (200, 201)
+    got = _change(admin_client, group, slot, expect=422, kind="moved", new_starts_at="15:00")
+    assert "groups.error.change_time_taken" in _errors(got)
+
+
+def test_the_sender_is_told_about_the_quiet_hours(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent, first, _second, user = _family(app, admin_client, db)
+    group, slot = _team(admin_client, db, first)
+    _address(db, user)
+    _choose(parent, "in_app", "email")
+    _cancel(admin_client, group, slot)
+    notice, page = _path(group, slot) + "/notice", _page(group, slot)
+    _at(monkeypatch, "12:00")
+    assert admin_client.get(notice).json()["quiet_until"] is None
+    assert "data-notice-quiet" not in admin_client.get(page).text
+    _at(monkeypatch, "22:30")
+    assert admin_client.get(notice).json()["quiet_until"] == "08:00"
+    assert "надійде о 08:00" in admin_client.get(page).text
+
+
+def test_a_slot_of_a_switched_off_group_can_be_taken_off(admin_client: TestClient) -> None:
+    """Its changes cannot be opened, so they must not hold the slot."""
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    slot = _slot(admin_client, group)["id"]
+    _cancel(admin_client, group, slot, TODAY + timedelta(days=7))
+    r = admin_client.patch(f"/api/v1/groups/{group}", json={"is_active": False})
+    assert r.status_code == 200, r.text
+    assert admin_client.delete(f"/api/v1/groups/{group}/slots/{slot}").status_code == 204
