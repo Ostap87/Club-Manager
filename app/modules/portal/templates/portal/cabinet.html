@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_copy.html" import copy_btn with context %}
+{% from "core/partials/_copy.html" import copy_btn, copy_value with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("nav.portal") }}{% endblock %}
 {% block heading %}{{ athlete.full_name }}{% endblock %}
@@ -34,14 +34,30 @@
     <dl class="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
       <div><dt class="stat-label">{{ _("portal.field.birth_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.birth_date) }} · {{ ngettext("portal.age", age) }}</dd></div>
       {% if athlete.joined_date %}<div><dt class="stat-label">{{ _("portal.field.joined_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.joined_date) }}</dd></div>{% endif %}
-      <div><dt class="stat-label">{{ _("portal.field.phone") }}</dt><dd class="mt-1 flex items-center tabular-nums">{% if phone %}<span class="copy-value">{{ phone }}</span>{{ copy_btn(athlete.phone or phone, _("portal.field.phone")) }}{% else %}—{% endif %}</dd></div>
+      <div><dt class="stat-label">{{ _("portal.field.phone") }}</dt><dd class="mt-1 flex items-center tabular-nums">{% if phone %}<span class="copy-value">{{ phone }}</span>{{ copy_btn((athlete.phone or phone)|clipboard_phone, _("portal.field.phone")) }}{% else %}—{% endif %}</dd></div>
       <div><dt class="stat-label">{{ _("portal.field.email") }}</dt><dd class="mt-1 flex min-w-0 items-center">{% if athlete.email %}<span class="copy-value break-all">{{ athlete.email }}</span>{{ copy_btn(athlete.email, _("portal.field.email")) }}{% else %}—{% endif %}</dd></div>
       {% if athlete.address %}<div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.address") }}</dt><dd class="mt-1 flex min-w-0 items-center"><span class="copy-value min-w-0 break-words">{{ athlete.address }}</span>{{ copy_btn(athlete.address, _("portal.field.address")) }}</dd></div>{% endif %}
       {% if athlete.emergency_name or emergency_phone %}
-      <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt><dd class="mt-1">{{ [athlete.emergency_name, athlete.emergency_relationship, emergency_phone]|select|join(" · ") }}</dd></div>
+      <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt>
+        <dd class="mt-1 [overflow-wrap:anywhere]">
+          {{ copy_value(athlete.emergency_name, _("athletes.field.emergency_name")) }}
+          {% if athlete.emergency_relationship %}{% if athlete.emergency_name %} · {% endif %}{{ athlete.emergency_relationship }}{% endif %}
+          {% if emergency_phone %}{% if athlete.emergency_name or athlete.emergency_relationship %} · {% endif %}{{ copy_value(emergency_phone|clipboard_phone, _("athletes.field.emergency_phone"), text=emergency_phone) }}{% endif %}
+        </dd>
+      </div>
       {% endif %}
       {% for p, shown in parents %}
-      <div class="sm:col-span-2" data-cabinet-parent><dt class="stat-label">{{ _("athletes.parents.entry", n=loop.index) }}</dt><dd class="mt-1">{{ [p.name, _("athletes.parents.relation." ~ p.relation) if p.relation else "", shown, p.email, ("@" ~ p.telegram) if p.telegram else ""]|select|join(" · ") }}{% if p.verified_at %} <span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}</dd></div>
+      <div class="sm:col-span-2" data-cabinet-parent><dt class="stat-label">{{ _("athletes.parents.entry", n=loop.index) }}</dt>
+        <dd class="mt-1 [overflow-wrap:anywhere]">
+          {% set sep = joiner(" · ") %}
+          {% if p.name %}{{ sep() }}{{ copy_value(p.name, _("athletes.parents.name")) }}{% endif %}
+          {% if p.relation %}{{ sep() }}{{ _("athletes.parents.relation." ~ p.relation) }}{% endif %}
+          {% if shown %}{{ sep() }}{{ copy_value(shown|clipboard_phone, _("athletes.parents.phone"), text=shown) }}{% endif %}
+          {% if p.email %}{{ sep() }}{{ copy_value(p.email, _("athletes.parents.email")) }}{% endif %}
+          {% if p.telegram %}{{ sep() }}{{ copy_value("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% endif %}
+          {% if p.verified_at %} <span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}
+        </dd>
+      </div>
       {% endfor %}
       {% if athlete.current_weight_kg %}<div><dt class="stat-label">{{ _("portal.field.weight") }}</dt><dd class="mt-1 tabular-nums">{{ athlete.current_weight_kg|num }} {{ _("portal.kg") }}</dd></div>{% endif %}
     </dl>

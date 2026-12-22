@@ -7,10 +7,11 @@ long it is. With ``SCM_NOTIFY_SMTP_*`` set on the server the page is read-only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from typing import Any
-from urllib.parse import urlencode
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -34,6 +35,7 @@ from app.modules.notifications.outgoing import (
     PRESETS,
     SECURITY,
     TEST_OUTBOX,
+    _fernet,
     club_row,
     config_for,
     env_config,
@@ -244,33 +246,31 @@ def _values(row: ClubMail | None) -> dict[str, Any]:
     }
 
 
-TEST_RESULTS = ("accepted", "dry_run", "error", "not_configured", "no_address")
+TEST_COOKIE = "club_mail_attempt"
+TEST_TTL = 90
 
 
-def _test_card(svc: ClubMailService, my_email: str | None, request: Request) -> dict[str, Any]:
-    """The result card of the last test letter, rebuilt from ``?test=&code=``: the address
-    is the current user's own, the subject the same text as sent, the code checked against
-    the grammar of stored codes."""
-    result = request.query_params.get("test")
-    if result not in TEST_RESULTS:
+def _test_cipher(ctx: ClubContext, settings: Settings) -> Fernet:
+    scope = json.dumps(["club-mail-test-v1", ctx.club_id, ctx.actor.user_id])
+    return _fernet(settings.resolved_secret_key(), info=scope.encode())
+
+
+def _test_card(svc: ClubMailService, request: Request) -> dict[str, Any]:
+    """Only the actual POST outcome, including the address and subject at send time."""
+    token = request.cookies.get(TEST_COOKIE)
+    if not token:
         return {}
-    # The address only says which card to show: a result the server cannot stand behind
-    # now (no club mail, no own address) is not shown as one.
-    if result != "not_configured" and not svc.state()["configured"]:
-        result = "not_configured"
-    elif result in ("accepted", "dry_run", "error") and not my_email:
-        result = "no_address"
-    problem = (
-        mail_errors.classify(mail_errors.safe_code(request.query_params.get("code")) or "server")
-        if result == "error"
-        else None
-    )
+    try:
+        data = _test_cipher(svc.ctx, svc.settings).decrypt(token.encode(), ttl=TEST_TTL)
+    except InvalidToken:
+        return {}
+    outcome = TestOutcome(**json.loads(data))
     return {
-        "result": result,
-        "recipient": my_email,
-        "subject": svc.test_subject(),
-        "problem": problem,
-        "broken": svc.broken_mailboxes() if result in ("accepted", "dry_run") else [],
+        "result": outcome.result,
+        "recipient": outcome.recipient,
+        "subject": outcome.subject,
+        "problem": mail_errors.classify(outcome.code),
+        "broken": svc.broken_mailboxes() if outcome.result in ("accepted", "dry_run") else [],
         "mail_link": ModuleAccess(svc.db, svc.ctx.club_id).is_enabled("mail")
         and PermissionService(svc.db, svc.ctx.actor).can("mail.read"),
     }
@@ -286,7 +286,7 @@ def _page(
 ) -> Response:
     me = svc.db.get(User, svc.ctx.actor.user_id)
     my_email = me.email if me else None
-    return page.render(
+    response = page.render(
         "notifications/club_mail.html",
         status_code=status,
         tab="club_mail",
@@ -296,8 +296,12 @@ def _page(
         securities=SECURITY,
         state=svc.state(),
         my_email=my_email,
-        test=_test_card(svc, my_email, page.request),
+        test=_test_card(svc, page.request) if page.request.method == "GET" else {},
     )
+    if TEST_COOKIE in page.request.cookies:
+        response.delete_cookie(TEST_COOKIE, path=PAGE)
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @web.get(PAGE)
@@ -336,9 +340,18 @@ def club_mail_test(
 ) -> Response:
     outcome = ClubMailService(db, ctx, settings).test()
     db.commit()
-    # No flash: the page shows the result card (address, subject, result) from these.
-    query = {"test": outcome.result} | ({"code": outcome.code} if outcome.code else {})
-    return redirect(f"{PAGE}?{urlencode(query)}#club-mail-test-h")
+    response = redirect(f"{PAGE}#club-mail-test-h")
+    token = _test_cipher(ctx, settings).encrypt(json.dumps(asdict(outcome)).encode())
+    response.set_cookie(
+        TEST_COOKIE,
+        token.decode(),
+        max_age=TEST_TTL,
+        path=PAGE,
+        secure=settings.secure_cookies,
+        httponly=True,
+        samesite="lax",
+    )
+    return response
 
 
 # ---- API ----------------------------------------------------------------------------------

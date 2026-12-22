@@ -18,6 +18,7 @@ from app.core.backup.service import (
     create_backup,
     get_backup,
     get_health,
+    is_valid_backup_name,
     list_backups,
     read_status,
     restore_backup,
@@ -36,6 +37,7 @@ __all__ = [
     "configure_backups",
     "create_backup",
     "current_health",
+    "current_success",
     "get_backup",
     "get_health",
     "list_backups",
@@ -58,3 +60,22 @@ def configure_backups(settings: Settings) -> None:
 def current_health() -> BackupHealth | None:
     """Backup health of the configured instance; ``None`` before ``configure_backups``."""
     return get_health(_settings) if _settings is not None else None
+
+
+def current_success(health: BackupHealth | None) -> BackupInfo | None:
+    """Locate the recorded success, never a different ZIP left in the same folder."""
+    if not _settings or not health or not health.last_success_at or not health.status:
+        return None
+    status = health.status
+    prefix = "" if status.get("ok") else "last_success_"
+    name = status.get(prefix + "file")
+    size = status.get(prefix + "size")
+    if not isinstance(name, str) or not is_valid_backup_name(name):
+        return None
+    path = _settings.backups_dir / name
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+            return None
+    except OSError:
+        return None
+    return BackupInfo(name, path, size, health.last_success_at)

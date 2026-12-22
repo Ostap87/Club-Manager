@@ -131,6 +131,10 @@ def mailbox_problem(mb: Mailbox) -> mail_errors.MailProblem | None:
         return mail_errors.classify(mb.last_error or "auth", stage)
     if mb.status == MailboxStatus.ERROR.value:
         return mail_errors.classify(mb.last_error or "network")
+    if mb.test_status == "error":
+        smtp = mail_errors.parse_test(mb.test_result)["smtp"]
+        if smtp and smtp != "ok":
+            return mail_errors.classify(smtp, "smtp")
     return None
 
 
@@ -393,10 +397,6 @@ class MailService:
         changed = sorted(
             k for k, v in values.items() if k != "password_blob" and v != getattr(mb, k)
         ) + (["password"] if "password_blob" in values else [])
-        smtp_changed = any(
-            k in values and values[k] != getattr(mb, k)
-            for k in ("smtp_host", "smtp_port", "smtp_security")
-        )
         for k, v in values.items():
             setattr(mb, k, v)
         if "password_blob" in values or server_changed:
@@ -404,19 +404,13 @@ class MailService:
             mb.last_error = None
             mb.attempts = 0
             mb.next_sync_at = None
-            mb.test_status = "requested"
-            mb.test_requested_at = utcnow()
-        elif smtp_changed and mb.status in (*HELD, MailboxStatus.ERROR.value):
-            # A refused or failing sender may be fixed by another SMTP server: the check
-            # decides, and a passed one lets the held letters go.
-            mb.test_status = "requested"
-            mb.test_requested_at = utcnow()
         if "password_blob" in values:
             self._requeue_after_login_fix(mb)
         if server_changed:
             # Another account or server: the cached copy no longer matches.
+            mb.last_sync_at = None
             self._drop_cache(mb)
-        self.session.flush()
+        self.request_test(mb)
         if changed:
             record(
                 self.session,

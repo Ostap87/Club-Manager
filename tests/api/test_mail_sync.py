@@ -577,13 +577,84 @@ def test_interrupted_send_is_not_resent_automatically(
     full_sync(db, settings, mb["id"])
     db.refresh(out)
     assert (out.status, out.last_error) == ("error", "unconfirmed") and server.sent == []
+    page = f"/mail?mb={mb['id']}"
+    html = admin_client.get(page).text
+    assert 'type="checkbox" name="confirm" value="1" required' in html
+    assert 'type="hidden" name="confirm"' not in html
+    retry = f"/mail/outbox/{out.id}/retry"
+    form = {"csrf_token": page_csrf(admin_client, page)}
+    for value in ({}, {"confirm": "0"}):
+        r = admin_client.post(retry, data=form | value, follow_redirects=False)
+        assert r.status_code == 303 and "mail.error.retry_unconfirmed" in r.headers["set-cookie"]
+    full_sync(db, settings, mb["id"])
+    assert server.sent == [] and out.status == "error"
+    for _ in range(2):
+        r = admin_client.post(retry, data=form | {"confirm": "1"}, follow_redirects=False)
+        assert r.status_code == 303
+    jobs.clear()  # restart before the background job runs
+    full_sync(db, settings, mb["id"])
+    full_sync(db, settings, mb["id"])
+    assert len(server.sent) == 1 and out.status == "sent"
+    assert db.scalars(select(MailOutbox)).all() == [out]
     # The connection dropped while the message was on its way: also no automatic resend.
-    server.smtp_fail = MailError("unconfirmed", transient=False)
+    server.smtp_fail = MailError("unconfirmed")
     assert admin_client.post(url, json={"to": ["b@example.org"], "body": "y"}).status_code == 202
     run_jobs(jobs)
     db.expire_all()
     second = db.scalars(select(MailOutbox).order_by(MailOutbox.created_at)).all()[1]
     assert (second.status, second.last_error) == ("error", "unconfirmed")
+
+
+def test_every_save_checks_both_servers_even_offline(
+    admin_client: TestClient, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)
+    run_jobs(jobs)
+    url = f"/mail/mailboxes/{mb['id']}"
+    api = "/api/v1" + url
+    server.fail = MailError("timeout")
+    data = {
+        "csrf_token": page_csrf(admin_client, url),
+        "address": mb["address"],
+        "display_name": "Renamed",
+        "imap_host": mb["imap_host"],
+        "smtp_host": mb["smtp_host"],
+    }
+    r = admin_client.post(url, data=data, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == url + "?saved=1"
+    pending = admin_client.get(api).json()
+    assert pending["test_status"] == "requested"
+    assert pending["test_imap"] is None and pending["test_smtp"] is None
+    run_jobs(jobs)
+    page = admin_client.get(r.headers["location"]).text
+    assert 'data-test-imap="timeout"' in page and 'data-test-smtp="timeout"' in page
+    assert PASSWORD not in page and "Збережено, але" in page
+    server.fail = None
+    assert admin_client.patch(api, json={"signature": "Club"}).json()["test_status"] == "requested"
+    run_jobs(jobs)
+    assert admin_client.get(api).json()["test_status"] == "ok" and server.sent == []
+    assert admin_client.get(api).json()["last_sync_at"]
+    changed = admin_client.patch(api, json={"imap_host": "new.example.org"})
+    assert changed.json()["last_sync_at"] is None
+
+
+def test_save_during_check_does_not_publish_the_previous_result(
+    admin_client: TestClient, server: FakeServer, jobs: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mb = connect(admin_client)
+    api = f"/api/v1/mail/mailboxes/{mb['id']}"
+
+    def save_while_checking(_: object) -> None:
+        assert admin_client.patch(api, json={"smtp_port": 587}).status_code == 200
+        raise MailError("timeout")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sync, "smtp_checker", save_while_checking)
+        jobs.pop(0)()
+    pending = admin_client.get(api).json()
+    assert pending["test_status"] == "requested" and pending["test_smtp"] is None
+    run_jobs(jobs)
+    assert admin_client.get(api).json()["test_status"] == "ok"
 
 
 def test_outbox_row_is_claimed_once(

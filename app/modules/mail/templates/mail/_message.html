@@ -1,6 +1,12 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
+{% macro recipients(pairs) -%}
+  {% for pair in pairs or [] if pair|length == 2 %}
+    {% set name, address = pair %}
+    {% if name %}{{ name }}{% if address %} &lt;{% endif %}{% endif %}{% if address %}<span class="copy-value">{{ address }}</span>{% if name %}&gt;{% endif %}{{ copy_btn(address, _("common.copy_what.email")) }}{% endif %}{% if not loop.last %}, {% endif %}
+  {% else %}—{% endfor %}
+{%- endmacro %}
 <article data-reading="{{ message.id }}"{% if waiting %} hx-get="/mail/messages/{{ message.id }}/state" hx-trigger="every 2s" hx-swap="none"{% endif %}>
   <header class="space-y-2 border-b border-line p-4">
     <a class="btn btn-ghost btn-sm -ml-2 lg:hidden" href="/mail{{ qs(mb=message.mailbox_id, folder=message.folder_id) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.back") }}</a>
@@ -9,8 +15,8 @@
       <dt class="text-ink-500 dark:text-ink-400">{{ _("mail.field.from") }}</dt>
       <dd class="break-words">{% if message.from_name %}{{ message.from_name }} &lt;<span class="copy-value">{{ message.from_addr }}</span>&gt;{% else %}<span class="copy-value">{{ message.from_addr or "—" }}</span>{% endif %}{% if message.from_addr %}{{ copy_btn(message.from_addr, _("common.copy_what.email")) }}{% endif %}</dd>
       <dt class="text-ink-500 dark:text-ink-400">{{ _("mail.field.to") }}</dt>
-      <dd class="break-words">{{ addresses_label(message.to_addrs) or "—" }}</dd>
-      {% if message.cc_addrs %}<dt class="text-ink-500 dark:text-ink-400">{{ _("mail.field.cc") }}</dt><dd class="break-words">{{ addresses_label(message.cc_addrs) }}</dd>{% endif %}
+      <dd class="[overflow-wrap:anywhere]">{{ recipients(message.to_addrs) }}</dd>
+      {% if message.cc_addrs %}<dt class="text-ink-500 dark:text-ink-400">{{ _("mail.field.cc") }}</dt><dd class="[overflow-wrap:anywhere]">{{ recipients(message.cc_addrs) }}</dd>{% endif %}
       <dt class="text-ink-500 dark:text-ink-400">{{ _("mail.field.date") }}</dt>
       <dd>{{ fmt_dt(message.sent_at) }}</dd>
     </dl>

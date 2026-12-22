@@ -128,6 +128,11 @@ so itself. E-mail is written from the "Пошта" section of the profile.
 
 ## Who sees what
 
+The Telegram dashboard widget shows administrators with `admin.options` the time
+of the shared bot's last successful `getUpdates` poll, even if it returned no messages.
+This is installation-wide connectivity, not activity in any particular club. A failed
+request preserves the previous success; before the first success the time is unknown.
+
 - Resource `telegram` in the permission matrix: `none`, `read` (view) or `write` (post,
   reply, broadcast). There is no "propose" level. Deleting posts and the chat settings
   are for administrators.

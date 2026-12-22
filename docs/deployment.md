@@ -16,6 +16,14 @@ or back up an installation you only ever deal with that directory.
 All settings are environment variables with the `SCM_` prefix; `.env.example` lists
 and explains every one of them. Copy it to `.env` and edit it.
 
+Before upgrading, stop the old process and keep a separate copy of the entire data
+directory, including the secret key. Keep externally configured keys separately.
+Never run two versions against the same database. After startup, check `/healthz`
+and the version at the bottom of the signed-in sidebar. Reload open tabs: CSS and
+JavaScript URLs include the release number, so clearing browser storage is unnecessary.
+The API metadata and new backup and export manifests use the same release number.
+To roll back, stop the new process and restore the untouched directory and old image.
+
 > **HTTPS and cookies.** With `SCM_ENV=prod` session cookies are marked `Secure`, so
 > browsers only send them over HTTPS. If you serve plain HTTP on a trusted local network
 > without a reverse proxy, set `SCM_COOKIE_SECURE=false`, otherwise sign-in will not

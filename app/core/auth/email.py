@@ -22,7 +22,23 @@ def normalize_email(raw: str | None) -> str | None:
     value = unicodedata.normalize("NFKC", raw or "").strip()
     if not value:
         return None
-    if len(value) > MAX_LENGTH or not _EMAIL.match(value) or ".." in value:
+    if len(value) > MAX_LENGTH or not _EMAIL.fullmatch(value) or ".." in value:
+        raise InvalidEmail(value)
+    local, domain = value.split("@")
+    if (
+        local.startswith(".")
+        or local.endswith(".")
+        or len(local.encode("utf-8")) > 64
+        or any(unicodedata.category(c).startswith("C") or c == ":" for c in local)
+        or any(
+            not label
+            or len(label) > 63
+            or label.startswith("-")
+            or label.endswith("-")
+            or not label.replace("-", "").isalnum()
+            for label in domain.split(".")
+        )
+    ):
         raise InvalidEmail(value)
     return value.lower()
 

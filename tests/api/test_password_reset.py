@@ -666,7 +666,9 @@ def test_test_letter_shows_recipient_subject_and_that_the_server_accepted_it(
     smtp = FakeSMTP()
     _live_smtp(monkeypatch, smtp)
     r = admin_client.post("/admin/club-mail/test", follow_redirects=False)
-    assert r.status_code == 303 and "test=accepted" in r.headers["location"]
+    assert r.status_code == 303 and r.headers["location"] == "/admin/club-mail#club-mail-test-h"
+    assert "admin@example.com" not in r.headers["set-cookie"]
+    _set_email(db, seed.admin, "changed@example.com")
     page = admin_client.get(r.headers["location"]).text
     subject = str(smtp.messages[0]["Subject"])
     assert 'data-club-mail-test-result="accepted"' in page
@@ -676,22 +678,26 @@ def test_test_letter_shows_recipient_subject_and_that_the_server_accepted_it(
     assert 'href="/mail" data-test-open-mail' in page
     [audit] = db.scalars(select(AuditLog).where(AuditLog.action == "mail_club_test")).all()
     assert audit.changes is not None and "accepted" in json.dumps(audit.changes)
+    assert "data-club-mail-test-result" not in admin_client.get(r.headers["location"]).text
+    assert len(smtp.messages) == 1
     # With «Електронна пошта» switched off the page asks no mailboxes about anything.
     ModuleAccess(db, seed.club.id).set("mail", "*", False)
     db.commit()
-    page = admin_client.get(r.headers["location"]).text
+    page = admin_client.post("/admin/club-mail/test").text
     assert 'data-club-mail-test-result="accepted"' in page
     assert "data-test-mailbox-broken" not in page and "mine@example.org" not in page
 
 
-def test_a_result_in_the_address_is_not_shown_while_club_mail_is_not_configured(
-    admin_client: TestClient, db: Session, seed: Seed
+@pytest.mark.parametrize("configured", [False, True])
+def test_a_result_in_the_address_is_never_shown(
+    configured: bool, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
+    if configured:
+        _mail_on(admin_client)
     _set_email(db, seed.admin, "admin@example.com")
     for result in ("accepted", "dry_run", "error"):
         page = admin_client.get(f"/admin/club-mail?test={result}&code=auth_535").text
-        assert 'data-club-mail-test-result="not_configured"' in page
-        assert f'data-club-mail-test-result="{result}"' not in page
+        assert "data-club-mail-test-result" not in page
         assert "SMTP 535" not in page and "data-test-subject" not in page
 
 
@@ -703,14 +709,35 @@ def test_test_letter_refused_login_gives_the_hint_and_the_code_without_server_te
     refused = smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
     _live_smtp(monkeypatch, FakeSMTP(fail=refused))
     r = admin_client.post("/admin/club-mail/test", follow_redirects=False)
-    assert "test=error" in r.headers["location"]
-    page = admin_client.get(r.headers["location"]).text
+    assert "?" not in r.headers["location"]
+    page = admin_client.get("/admin/club-mail?test=accepted").text
+    assert 'data-club-mail-test-result="error"' in page
     assert 'data-test-hint="auth"' in page and "SMTP 535" in page
     assert "admin@example.com" in page
     body = admin_client.post("/api/v1/notifications/club-mail/test").json()
     assert (body["result"], body["category"], body["code"]) == ("auth", "auth", "auth_535")
     crafted = admin_client.get("/admin/club-mail?test=error&code=<b>Username</b>").text
-    assert "<b>Username" not in crafted and 'data-test-hint="server"' in crafted
+    assert "<b>Username" not in crafted and "data-test-hint" not in crafted
     logged = " ".join(f"{a.summary} {a.changes}" for a in db.scalars(select(AuditLog)).all())
     for blob in (page, logged):
         assert "Username and Password" not in blob and APP_PASSWORD not in blob
+
+
+def test_test_letter_receipt_is_private_to_user_and_club(
+    admin_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    from starlette.requests import Request
+
+    from app.core.context import Actor, ClubContext
+    from app.modules.notifications.mail_settings import TEST_COOKIE, ClubMailService, _test_card
+
+    _mail_on(admin_client)
+    _set_email(db, seed.admin, "admin@example.com")
+    admin_client.post("/admin/club-mail/test", follow_redirects=False)
+    request = admin_client.build_request("GET", "/admin/club-mail")
+    assert TEST_COOKIE in request.headers["cookie"]
+    req = Request({"type": "http", "headers": request.headers.raw})
+    for user, club in ((seed.coach.id, seed.club.id), (seed.admin.id, "another-club")):
+        ctx = ClubContext(club, Actor(user, "Admin", club, Role.ADMIN))
+        assert not _test_card(ClubMailService(db, ctx, settings), req)
+    assert 'data-club-mail-test-result="dry_run"' in admin_client.get("/admin/club-mail").text

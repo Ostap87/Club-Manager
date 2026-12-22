@@ -992,6 +992,7 @@ def test_what_the_person_typed_needs_the_right_to_read_contacts(
     assert len(listed) == 2
     assert all(t["request_data"] is None for t in listed)
     assert "+380501234567" not in coach_client.get("/trials").text
+    assert 'data-copy="+380501234567"' in admin_client.get("/trials").text
     shown = [t for t in admin_client.get("/api/v1/trials").json() if t["request_data"]]
     assert len(shown) == 1 and shown[0]["request_data"]["first_name"] == "Інший"
 

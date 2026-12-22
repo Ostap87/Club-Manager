@@ -57,6 +57,7 @@ from app.core.reports import ReportColumn, RunContext, format_value
 from app.core.storage import Storage
 from app.core.storage.images import sniff
 from app.core.tenancy import NotFound
+from app.core.version import APP_VERSION
 from app.modules.athletes.domain import fold
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
@@ -82,7 +83,6 @@ from app.modules.exchange.settings import ExchangeSettings
 log = logging.getLogger(__name__)
 
 RESOURCE = "exchange"
-APP_VERSION = "1.0"
 PENDING_MINUTES = 60
 ACTIONS = ("create", "update", "skip")
 # The outcomes of a row that is stored. A parked package remembers such rows

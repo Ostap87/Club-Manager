@@ -287,12 +287,19 @@ def test_retries_with_backoff_then_error(
     admin_client: TestClient, db: Session, fake: FakeGoogle, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SCM_CLOUD_MAX_ATTEMPTS", "2")
-    _connect(admin_client, db, fake)
+    account = _connect(admin_client, db, fake)
+    sync.run_sync(db)
+    db.refresh(account)
+    assert account.last_sync_at is None
+    page = admin_client.get("/").text
+    assert "data-cloud-sync" in page and "club@example.org" not in page
     _settings(admin_client, medical={"mode": "auto", "encrypt": True})
     _cert(admin_client, athlete(admin_client, "Ретрай", club(admin_client, "Дім")))
     sync.run_sync(db)  # the first file uploads (and creates the folders)
     o = _objects(db)[0]
     assert o.status == "uploaded"
+    last_sync = account.last_sync_at
+    assert last_sync is not None
     # a second file fails with 500 twice
     _cert(admin_client, athlete(admin_client, "Ретрай2", club(admin_client, "Дім2")))
     fake.fail_next.append((503, {}, {}))
@@ -300,8 +307,10 @@ def test_retries_with_backoff_then_error(
     o2 = _objects(db)[1]
     assert o2.status == "queued" and o2.attempts == 1 and o2.last_error == "http_503"
     assert o2.next_attempt_at is not None
+    assert account.last_sync_at == last_sync
     sync.run_sync(db)  # not due yet: nothing happens
     assert _objects(db)[1].attempts == 1
+    assert account.last_sync_at == last_sync
     o2.next_attempt_at = o2.next_attempt_at - timedelta(hours=1)
     db.commit()
     fake.fail_next.append((429, {}, {"Retry-After": "5"}))
@@ -312,6 +321,22 @@ def test_retries_with_backoff_then_error(
     assert admin_client.post("/api/v1/cloud/retry").json() == {"queued": 1}
     sync.run_sync(db)
     assert _objects(db)[1].status == "uploaded"
+
+
+def test_quota_warning_clears_after_recovery(
+    admin_client: TestClient, db: Session, fake: FakeGoogle
+) -> None:
+    _connect(admin_client, db, fake)
+    _settings(admin_client, medical={"mode": "auto", "encrypt": True})
+    _cert(admin_client, athlete(admin_client, "Quota", club(admin_client, "Club")))
+    fake.fail_next.append((403, {"error": {"errors": [{"reason": "storageQuotaExceeded"}]}}, {}))
+    sync.run_sync(db)
+    account = db.scalar(select(CloudAccount))
+    assert account and account.last_error == "quota"
+    admin_client.post("/api/v1/cloud/retry")
+    sync.run_sync(db)
+    db.refresh(account)
+    assert account.last_error is None and account.last_sync_at
 
 
 def test_quota_full_and_revoked_token(

@@ -98,6 +98,11 @@ def test_coach_sees_only_conversations_of_visible_athletes(
     assert names(admin_client) == {f"Чат {i}" for i in range(11, 17)}
     assert names(coach_client) == {"Чат 11", "Чат 12"}
     assert coach_client.get("/api/v1/telegram/unread").json() == {"count": 2}
+    world["mine"].username = "my_contact"
+    world["other"].username = "other_contact"
+    db.commit()
+    conversation = coach_client.get(f"/telegram?c={world['mine'].id}").text
+    assert 'data-copy="@my_contact"' in conversation and "other_contact" not in conversation
     for key in ("other", "unlinked", "user", "helper"):
         cid = world[key].id
         assert coach_client.get(f"/api/v1/telegram/conversations/{cid}").status_code == 404

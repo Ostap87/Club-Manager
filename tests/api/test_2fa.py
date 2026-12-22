@@ -269,7 +269,9 @@ def test_reset_rules(app: FastAPI, seed: Seed, db: Session) -> None:
         listing = {u["username"]: u for u in c.get("/api/v1/auth/2fa/users").json()}
         assert listing["coach"]["enabled"] is False
         assert "admin" not in listing  # the super-administrator is not listed
-        assert c.get("/admin/2fa").status_code == 200
+        page = c.get("/admin/2fa")
+        assert page.status_code == 200
+        assert 'data-copy="coach"' in page.text
     db.expire_all()
     assert db.scalars(select(AuditLog).where(AuditLog.action == "2fa_reset")).all()
 

@@ -209,6 +209,22 @@ def test_a_copy_value_is_selected_whole_and_keeps_its_link() -> None:
     assert re.search(r"\.copy-value\s*\{\s*@apply select-all;", css)
 
 
+def test_copy_phone_compacts_local_and_international_values_only_when_requested() -> None:
+    page = _render(
+        COPY
+        + "{% for value in numbers %}{{ copy_btn(value|clipboard_phone) }}{% endfor %}"
+        + "{{ copy_btn('067 111 22 33') }}",
+        numbers=["(067) 111-22-33", "380671112233", "+48 123 456 789", "0044 20 1234 5678", None],
+    )
+    assert [button["data-copy"] for button in _with(page, "data-copy")] == [
+        "+380671112233",
+        "+380671112233",
+        "+48123456789",
+        "+442012345678",
+        "067 111 22 33",
+    ]
+
+
 def test_the_copy_script_works_without_the_clipboard_api() -> None:
     """Over plain HTTP on the club's network navigator.clipboard is missing."""
     js = (ROOT / "static" / "js" / "app.js").read_text(encoding="utf-8")

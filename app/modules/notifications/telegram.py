@@ -29,13 +29,25 @@ from sqlalchemy.orm import Session
 
 from app.core.i18n import Translator
 from app.modules.notifications.channels import TelegramChannel
-from app.modules.notifications.models import NotificationPref
+from app.modules.notifications.models import NotificationPref, NotificationState
 from app.modules.notifications.settings import get_notify_settings
 
 log = logging.getLogger("scm.notifications")
 
 TELEGRAM_UPDATE_HANDLER = "telegram.update_handler"
+LAST_POLL_KEY = "telegram_last_successful_poll"
 BASE_UPDATE_TYPES = ("message", "channel_post")
+
+
+def last_successful_poll(session: Session) -> datetime | None:
+    """Last successful getUpdates request for the installation's shared bot."""
+    state = session.get(NotificationState, LAST_POLL_KEY)
+    if state is None:
+        return None
+    try:
+        return datetime.fromisoformat(state.value)
+    except ValueError:
+        return None
 
 
 @dataclass

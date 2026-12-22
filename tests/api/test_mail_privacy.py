@@ -152,6 +152,22 @@ def _call(c: TestClient, method: str, url: str) -> int:
     return c.request(method, url, json=payload).status_code
 
 
+def test_message_copies_each_recipient_address_not_the_display_name(
+    clients: dict[str, TestClient], owned: dict[str, str], db: Session
+) -> None:
+    message = db.get(MailMessage, owned["msg"])
+    assert message
+    message.to_addrs = [["A & B", "pair@example.org"], ["", "next@example.org"]]
+    message.cc_addrs = [["CC", "cc@example.org"]]
+    db.commit()
+    path = f"/mail?m={owned['msg']}"
+    page = clients["coach"].get(path).text
+    assert "A &amp; B" in page
+    for address in ("pair@example.org", "next@example.org", "cc@example.org"):
+        assert f'data-copy="{address}"' in page
+    assert clients["admin"].get(path).status_code == 404
+
+
 def test_other_users_and_admins_get_404(
     clients: dict[str, TestClient], owned: dict[str, str]
 ) -> None:

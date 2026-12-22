@@ -786,6 +786,7 @@ def telegram_poll(
     ``/start <code>`` no handler recognised gets the "unknown code" answer. Returns the
     number of user links made."""
     from app.modules.notifications.telegram import (
+        LAST_POLL_KEY,
         TelegramUpdate,
         allowed_updates,
         dispatch,
@@ -821,7 +822,9 @@ def telegram_poll(
             session.add(NotificationState(key=TELEGRAM_OFFSET_KEY, value=str(last + 1)))
         else:
             state.value = str(last + 1)
-        session.commit()
+    # An empty response is a successful poll too; it does not advance the offset.
+    session.merge(NotificationState(key=LAST_POLL_KEY, value=now.isoformat()))
+    session.commit()
     return linked
 
 

@@ -380,7 +380,7 @@ def stdlib_sender(config: ServerConfig, from_addr: str, rcpts: list[str], raw: b
             smtp = smtplib.SMTP(config.host, config.port, timeout=config.timeout)
             if config.security == "starttls":
                 smtp.starttls(context=ctx)
-        with smtp:
+        try:
             smtp.login(config.username, config.password)
             try:
                 smtp.sendmail(from_addr, rcpts, raw)
@@ -391,6 +391,12 @@ def stdlib_sender(config: ServerConfig, from_addr: str, rcpts: list[str], raw: b
                 raise
             except OSError:  # timeout or reset while the message was on its way
                 raise MailError("unconfirmed", transient=False) from None
+        finally:
+            # A failed QUIT cannot undo acceptance or mask an uncertain delivery.
+            with contextlib.suppress(OSError):
+                smtp.quit()
+            with contextlib.suppress(OSError):
+                smtp.close()
     except MailError:
         raise
     except smtplib.SMTPAuthenticationError as e:

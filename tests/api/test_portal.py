@@ -143,6 +143,7 @@ def test_athlete_joins_and_sees_only_the_own_cabinet(
     assert page.status_code == 200
     assert "Власний" in page.text and "Сторонній" not in page.text
     assert f"{_born(20).year}@example.com" in page.text  # the own contacts
+    assert 'data-copy="+380671112233"' in page.text  # emergency contact
     # The menu has the cabinet and the club's page, nothing of the staff.
     hrefs = set(re.findall(r'href="(/[a-z][^"?#]*)"', page.text))
     assert "/my" in hrefs and "/club" in hrefs and "/account/settings" in hrefs

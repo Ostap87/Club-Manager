@@ -1,5 +1,6 @@
 {
   "app.name": "Sport Club Manager",
+  "app.version": "Версія {version}",
   "app.tagline": "База спортсменів клубу",
   "mail_error.code": "Технічний код: {code}",
   "mail_error.hint.auth": "Сервер відхилив вхід. Перевірте адресу та пароль додатка.",

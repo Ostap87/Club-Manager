@@ -5,12 +5,15 @@
 </div>
 {% if ctx.mail_boxes %}
 <ul class="space-y-1" data-mail-widget>
-  {% for b, unread in ctx.mail_boxes %}
-  <li><a class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition hover:bg-tint/70" href="/mail?mb={{ b.id }}">
-    <span class="dot {{ 'dot-amber' if unread else 'dot-emerald' }}"></span>
-    <span class="min-w-0 flex-1 truncate">{{ b.display_name }}</span>
-    {% if b.status not in ("ok", "new") %}<span class="badge badge-danger">{{ _("mail.status." ~ b.status) }}</span>{% endif %}
-    <span class="badge {{ 'badge-accent' if unread else 'badge-muted' }} tabular-nums">{{ unread }}</span>
+  {% for b in ctx.mail_boxes %}
+  <li><a class="block rounded-xl px-3 py-2 text-sm transition hover:bg-tint/70" href="/mail?mb={{ b.id }}">
+    <span class="flex items-center gap-3">
+      <span class="min-w-0 flex-1 truncate">{{ b.display_name }}</span>
+      <span class="badge {{ 'badge-accent' if b.unread else 'badge-muted' }} tabular-nums">{{ b.unread }}</span>
+    </span>
+    {% if b.problem %}<span class="block text-danger-fg">{{ _("mail_error.hint." ~ b.problem) }}</span>{% endif %}
+    {% if b.queued or b.problem %}<span class="badge badge-warning">{{ _("mail.status.queued_count", n=b.queued) }}</span>{% endif %}
+    <span class="block text-xs text-muted">{{ _("mail.widget.sync") }}: {{ fmt_dt(b.last_sync_at) if b.last_sync_at else _("mail.widget.no_sync") }}</span>
   </a></li>
   {% endfor %}
 </ul>

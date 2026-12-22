@@ -1,4 +1,5 @@
 {% extends "core/layout.html" %}
+{% from "core/partials/_copy.html" import copy_value with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, input, error_summary with context %}
 {% set title = _("mail.mailbox.edit_title") if mb else _("mail.mailbox.new_title") %}
@@ -29,10 +30,10 @@
   <h2 id="acc-h" class="card-title mb-4">{{ icon("mail", "size-5") }}{{ _("mail.mailbox.account") }}</h2>
   <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
     <div><dt class="text-muted">{{ _("mail.mailbox.provider") }}</dt><dd class="font-medium">{% for p in presets if p.key == provider %}{{ _(p.label_key) }}{% endfor %}</dd></div>
-    <div><dt class="text-muted">{{ _("mail.field.address") }}</dt><dd class="font-medium break-all">{{ v.get("address") or "—" }}</dd></div>
+    <div><dt class="text-muted">{{ _("mail.field.address") }}</dt><dd class="font-medium break-all">{{ copy_value(v.get("address"), _("mail.field.address")) or "—" }}</dd></div>
     <div><dt class="text-muted">{{ _("mail.field.display_name") }}</dt><dd class="font-medium">{{ v.get("display_name") or "—" }}</dd></div>
     {% if provider == "other" %}
-    <div><dt class="text-muted">{{ _("mail.field.username") }}</dt><dd class="font-medium break-all">{{ v.get("username") or "—" }}</dd></div>
+    <div><dt class="text-muted">{{ _("mail.field.username") }}</dt><dd class="font-medium break-all">{{ copy_value(v.get("username"), _("mail.field.username")) or "—" }}</dd></div>
     {% endif %}
     {% if provider != "gmail" %}
     {% for kind in ("imap", "smtp") %}

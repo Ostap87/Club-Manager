@@ -8,6 +8,9 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Added
 
+- Dashboard: mailbox problems and queue counts, last successful mail sync, Telegram poll and Drive sync. The super-admin can see the last successful local backup, size, location and warnings.
+- The sidebar, API and new archives share the project version. Asset URLs change across upgrades even if the file timestamps and sizes match.
+
 - A copy icon next to codes, e-mail addresses, phones, links and similar values (athlete card and documents, 2FA codes with «Копіювати все» and the key, Telegram codes and links, invite links, group, club, coach and helper contacts, insurance policy, cabinet). It shows «Скопійовано.» and works on plain HTTP in the local network too. One click on such a value selects all of it. Nothing hidden before is shown now.
 
 ### Changed
@@ -20,6 +23,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ### Fixed
 
+- The cabinet QR hint wraps on small screens. Copy controls cover narrow athlete rows, emergency contacts, usernames, Telegram handles and mail recipients. Copied phone numbers use compact international form for Ukrainian numbers.
+- Contact addresses use the account e-mail validator. Saving mailbox settings runs both connection checks. A test-letter receipt comes from the actual attempt, not the URL. Uncertain sends require explicit confirmation even without JavaScript.
 - A refused SMTP login no longer marks a letter as failed for good: it is held and sent exactly once after the password or the server settings are fixed. A manual retry works on the same queued letter and never creates a second one; a letter that may already have gone out asks for confirmation first.
 
 ## [1.2.0] - 2026-12-21

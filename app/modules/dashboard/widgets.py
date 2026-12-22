@@ -9,7 +9,7 @@ from app.core import clock
 from app.core.audit.describe import AuditDescriber
 from app.core.audit.privacy import default_gettext, visible_entry
 from app.core.audit.visibility import visible_to
-from app.core.backup import current_health, mirror
+from app.core.backup import current_health, current_success, mirror
 from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.db import Base
@@ -17,6 +17,7 @@ from app.core.i18n import get_translator
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.admin_rights import visible_users
+from app.core.storage.space import format_size
 
 
 def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
@@ -66,11 +67,21 @@ def team(db: Session, ctx: ClubContext) -> dict[str, Any]:
     return {"admins": counts.get(Role.ADMIN.value, 0), "coaches": counts.get(Role.COACH.value, 0)}
 
 
-def last_backup(_db: Session, ctx: ClubContext) -> dict[str, Any]:
+def last_backup(db: Session, ctx: ClubContext) -> dict[str, Any]:
     # Backups cover every club, so only the super-admin sees them; {} hides the widget.
     if not ctx.actor.is_superadmin:
         return {}
-    return {"health": current_health()}
+    health = current_health()
+    info = current_success(health)
+    mirror_error = bool(mirror.choice(mirror.primary_club(db)).last_error)
+    return {
+        "health": health,
+        "archive": info.name if info else None,
+        "archive_size": info.size if info else None,
+        "size": format_size,
+        "mirror_error": mirror_error,
+        "warning": not info or not health or health.level != "ok" or mirror_error,
+    }
 
 
 ONBOARDING_DISMISSED = "onboarding_dismissed"

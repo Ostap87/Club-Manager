@@ -493,6 +493,10 @@ async def outbox_retry(
     form = await request.form()
     if not svc.retry(item, confirm=form.get("confirm") == "1"):
         db.rollback()
+        if item.status == "error" and item.last_error == "unconfirmed":
+            return redirect(
+                f"/mail{_qs(mb=item.mailbox_id)}", flash=("error", "mail.error.retry_unconfirmed")
+            )
         return redirect(f"/mail{_qs(mb=item.mailbox_id)}", flash=("info", "mail.flash.retry_noop"))
     db.commit()
     _kick(item.mailbox_id, settings)
@@ -673,11 +677,7 @@ async def mailbox_update(
         return _mailbox_form(page, mb, values, exc.errors, 422)
     db.commit()
     _kick(mb.id, settings)
-    if mb.test_status == "requested":
-        # A new password or server: the page shows "saved, checking" and then the result,
-        # instead of a "saved" toast next to a failed check.
-        return redirect(f"/mail/mailboxes/{mb.id}?saved=1")
-    return redirect(f"/mail/mailboxes/{mb.id}", flash=("success", "mail.flash.saved"))
+    return redirect(f"/mail/mailboxes/{mb.id}?saved=1")
 
 
 @web.post("/mail/mailboxes/{mailbox_id}/delete")
@@ -791,8 +791,21 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
             MailFolder.role == FolderRole.INBOX.value,
         )
     }
+    queued = svc.queued_counts(boxes)
+    rows = [
+        {
+            "id": b.id,
+            "display_name": b.display_name,
+            "unread": inboxes.get(b.id, 0),
+            "queued": queued.get(b.id, 0),
+            "last_sync_at": b.last_sync_at,
+            "problem": problem.category if (problem := mailbox_problem(b)) else None,
+        }
+        for b in boxes
+    ]
     return {
-        "mail_boxes": [(b, inboxes.get(b.id, 0)) for b in boxes],
+        "mail_boxes": rows,
+        "warning": any(row["problem"] for row in rows),
         "mail_unread": sum(inboxes.values()),
     }
 

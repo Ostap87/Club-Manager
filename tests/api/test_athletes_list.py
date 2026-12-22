@@ -104,6 +104,23 @@ def test_membership_filter_needs_its_right(
     assert _chips(page) == [] and "Безабонементний" in _results(page)
 
 
+def test_both_table_phone_buttons_follow_contact_rights(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    c = club(admin_client, "Клуб", [seed.coach.id])
+    aid = athlete(admin_client, "Мобільний", c)
+    phone = "+380671112233"
+    assert admin_client.patch(f"/api/v1/athletes/{aid}", json={"phone": phone}).status_code == 200
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "athlete.contacts", "none")
+    page = coach_client.get("/athletes?view=table").text
+    assert "Мобільний" in page and phone not in page and "cell-phone" not in page
+    set_level(admin_client, seed, "athlete.contacts", "read")
+    page = coach_client.get("/athletes?view=table").text
+    assert page.count(f'data-copy="{phone}"') == 2  # narrow name cell and wide column
+    assert page.count(f'href="tel:{phone}"') == 2
+
+
 def test_weight_and_consent_filters_ignored_without_rights(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
