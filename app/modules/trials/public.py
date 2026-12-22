@@ -26,7 +26,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import bind_actor
@@ -42,6 +42,7 @@ from app.core.options import ClubOptions
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes import duplicates
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.service import AthleteService, MemberClubService
 from app.modules.groups.models import TrainingGroup
@@ -327,30 +328,19 @@ class PublicForm:
         """``(same, similar)``: the athlete of the club (not deleted) with the same phone
         or e-mail and the same birth date, else ``None`` and the first athlete with that
         contact but another birth date (a brother or a sister on a parent's phone)."""
-        conds = []
-        if person.get("phone"):
-            conds.append(Athlete.phone == person["phone"])
-        if person.get("email"):
-            conds.append(func.lower(Athlete.email) == str(person["email"]).lower())
-        if not conds:
-            return None, None
-        found = list(
-            self.session.scalars(
-                select(Athlete)
-                .where(
-                    Athlete.club_id == self.link.club_id,
-                    Athlete.deleted_at.is_(None),
-                    or_(*conds),
-                )
-                .order_by(Athlete.created_at, Athlete.id)
-            )
+        contacts = {k: person.get(k) for k in ("phone", "email")}
+        found = duplicates.hits(
+            self.session,
+            self.link.club_id,
+            duplicates.MatchKeys.of(contacts),
+            include_deleted=False,
         )
         birth = person.get("birth_date")
         born = date.fromisoformat(birth) if isinstance(birth, str) else birth
-        same = next((a for a in found if a.birth_date == born), None)
+        same = next((h for h in found if h.birth_date == born), None)
         if same is not None:
-            return same, None
-        return None, (found[0] if found else None)
+            return self.session.get(Athlete, same.athlete_id), None
+        return None, (self.session.get(Athlete, found[0].athlete_id) if found else None)
 
     def submit(self, values: Mapping[str, Any]) -> Trial:
         """Create (or find) the athlete and the trial ``requested``, first contact today.

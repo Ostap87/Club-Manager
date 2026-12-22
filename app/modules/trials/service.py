@@ -516,10 +516,11 @@ class TrialService:
 
     # ---- writing ------------------------------------------------------------------------
 
-    def create(self, raw: Mapping[str, Any]) -> Trial:
+    def create(self, raw: Mapping[str, Any], *, confirm_duplicate: bool | str = False) -> Trial:
         """A trial for an athlete of the club (``athlete_id``) or for a new person (the
         names, the birth date and the contacts; the athlete is created by the athletes
-        module with the viewer's own rights there)."""
+        module with the viewer's own rights there, and its warning about a possible
+        duplicate, which ``confirm_duplicate`` answers)."""
         self.perms.require(f"{TRIAL}.create")
         today = self.ctx.today()
         errors: dict[str, str] = {}
@@ -544,7 +545,7 @@ class TrialService:
             raise ValidationFailed(errors)
         group = values.pop("group")
         if athlete is None:
-            athlete = self._new_athlete(person, group)
+            athlete = self._new_athlete(person, group, confirm_duplicate)
         member_club_id = group.member_club_id if group is not None else athlete.member_club_id
         trial = Trial(
             athlete_id=athlete.id,
@@ -671,14 +672,16 @@ class TrialService:
             person["member_club"] = member_club
         return person
 
-    def _new_athlete(self, person: dict[str, Any], group: TrainingGroup | None) -> Athlete:
+    def _new_athlete(
+        self, person: dict[str, Any], group: TrainingGroup | None, confirm_duplicate: bool | str
+    ) -> Athlete:
         raw = dict(person)
         if group is not None:
             raw["member_club"] = group.member_club_id
             if group.discipline_id:
                 raw["disciplines"] = [group.discipline_id]
         svc = AthleteService(self.session, self.ctx, self.perms, current_storage())
-        result = svc.save(None, raw)
+        result = svc.save(None, raw, confirm_duplicate=confirm_duplicate)
         if result.athlete is None:
             # The viewer may only propose athletes: a trial needs one that exists.
             raise PermissionDenied("athlete.core.create")
