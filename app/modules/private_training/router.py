@@ -14,7 +14,7 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.web.templating import Page, PageDep, redirect
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.membership.trainings import CHARGED, OVER
 from app.modules.private_training.models import PrivateTraining, TrainingStatus
 from app.modules.private_training.schemas import (
@@ -63,6 +63,8 @@ def _shared(svc: PrivateTrainingService) -> dict[str, Any]:
         "today": svc.ctx.today(),
         "can_update": svc.perms.can(f"{PRIVATE}.update"),
         "is_admin": svc.ctx.actor.is_admin,
+        "memberships_on": svc.memberships_on(),
+        "can_open_athlete": svc.perms.can("athlete.core.read"),
     }
 
 
@@ -175,6 +177,9 @@ async def save(
 ) -> Response:
     perms.require(f"{PRIVATE}.update")
     values = await _submitted(request, ctx.actor.is_admin)
+    # The status has its own buttons: a form opened before somebody marked the training
+    # held must not take that back.
+    del values["status"]
     svc = PrivateTrainingService(db, ctx, perms)
     training = svc.get(training_id)
     try:
@@ -218,9 +223,12 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     svc = PrivateTrainingService(session, ctx)
     return {
         "rows": svc.of_athlete(athlete),
+        "counts": svc.counts_of(athlete),
         "athlete": athlete,
         "tones": STATUS_TONE,
-        "can_create": svc.perms.can(f"{PRIVATE}.create") and athlete.deleted_at is None,
+        "can_create": svc.perms.can(f"{PRIVATE}.create")
+        and athlete.deleted_at is None
+        and athlete.status != AthleteStatus.LEFT.value,
     }
 
 
@@ -267,6 +275,7 @@ def _out(r: TrainingRow) -> PrivateTrainingOut:
         status=TrainingStatus(t.status),
         participants=[_participant_out(p, r) for p in r.participants],
         hidden_participants=r.hidden,
+        deleted_participants=r.deleted,
         created_at=t.created_at,
     )
 
@@ -310,10 +319,12 @@ def api_update(
     perms.require(f"{PRIVATE}.update")
     svc = PrivateTrainingService(db, ctx, perms)
     training = svc.get(training_id)
-    # A null status means "leave it", not "planned again": that would give trainings back.
+    # A null status or length means "leave it", not the default of a new training: a status
+    # "planned" would give trainings back.
     raw = body.model_dump(mode="json", exclude_unset=True)
-    if raw.get("status", "") is None:
-        del raw["status"]
+    for name in ("status", "duration_min"):
+        if raw.get(name, "") is None:
+            del raw[name]
     svc.update(training, raw)
     db.commit()
     return _out(svc.view([training])[0])

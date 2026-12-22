@@ -27,7 +27,9 @@ The rules:
 * A private training (``TrainingVisit.private``) is charged by the same rules, but only to
   a membership whose plan counts private trainings (``MembershipPlan.counts_private``);
   without one it is charged to nobody. The plan is asked every time, so switching the
-  setting counts for memberships already issued.
+  setting counts for memberships already issued. The one that ends earlier still comes
+  first for a group training, whether or not it counts private ones; of two that end on
+  one day the one that does not count them comes first.
 * An open freeze period (no last day yet) freezes every day from its first one, so the
   count does not depend on what day it is today.
 
@@ -92,9 +94,11 @@ class Counted:
         return self.covers(visit.on) and (self.private or not visit.private)
 
     @property
-    def order(self) -> tuple[date, date, str, str]:
-        """Which membership a training is taken from first."""
-        return (self.end, self.start, self.created.isoformat() if self.created else "", self.id)
+    def order(self) -> tuple[date, bool, date, str, str]:
+        """Which membership a training is taken from first. Of two that end on one day the
+        one that private trainings cannot use: the other's are kept for those."""
+        issued = self.created.isoformat() if self.created else ""
+        return (self.end, self.private, self.start, issued, self.id)
 
 
 @dataclass(frozen=True)
@@ -358,7 +362,8 @@ CHARGED = "charged"  # one training of the membership's number is used
 OVER = "over"  # its trainings were used up before
 BY_TIME = "by_time"  # a membership by time only: there is no number to take it from
 NOT_COUNTED = "not_counted"  # the plans of the athlete's memberships do not count private ones
-NO_MEMBERSHIP = "none"  # no membership is valid on the day (or it is frozen)
+FROZEN = "frozen"  # the day is frozen in the membership
+NO_MEMBERSHIP = "none"  # no membership is valid on the day
 
 
 @dataclass(frozen=True)
@@ -374,31 +379,41 @@ class Charge:
 
 
 def private_charges(
-    session: Session, club_id: str, visits: Sequence[TrainingVisit]
+    session: Session,
+    club_id: str,
+    visits: Sequence[TrainingVisit],
+    planned: Sequence[TrainingVisit] = (),
 ) -> dict[tuple[str, str], Charge]:
     """The charge of every private training in ``visits``, by (training id, athlete id).
     A held one is read from the count itself; one that is not in the count yet is tried
-    on its own next to what is counted now. No viewer: the caller decides who may see
-    it."""
+    next to what is counted now and to the trainings before it in ``planned`` (all that
+    are planned for these athletes, in the order they will take place), as if those had
+    been held. No viewer: the caller decides who may see it."""
     ids = list({v.athlete_id for v in visits})
     owned: dict[str, list[Membership]] = {}
     for i in range(0, len(ids), 500):
         for m in session.scalars(
-            select(Membership).where(
+            select(Membership)
+            .where(
                 Membership.club_id == club_id,
                 Membership.deleted_at.is_(None),
                 Membership.athlete_id.in_(ids[i : i + 500]),
             )
+            .order_by(Membership.end_date, Membership.id)
         ):
             owned.setdefault(m.athlete_id, []).append(m)
     pool = {a: [_counted(m) for m in ms if m.sessions_total is not None] for a, ms in owned.items()}
     asked: dict[str, list[TrainingVisit]] = {}
     for v in visits:
         asked.setdefault(v.athlete_id, []).append(v)
-    terms = {
-        a: overlapping(pool.get(a, []), {m.id for m in pool.get(a, []) for v in vs if m.takes(v)})
-        for a, vs in asked.items()
-    }
+    queue: dict[str, list[TrainingVisit]] = {}
+    for v in planned:
+        queue.setdefault(v.athlete_id, []).append(v)
+    terms = {}
+    for a, vs in asked.items():
+        mine = pool.get(a, [])
+        taking = {m.id for m in mine for v in [*vs, *queue.get(a, ())] if m.takes(v)}
+        terms[a] = overlapping(mine, taking)
     known = _visits(session, club_id, terms) or {}
     out: dict[tuple[str, str], Charge] = {}
     for athlete_id, vs in asked.items():
@@ -406,7 +421,11 @@ def private_charges(
         held = {x.training_id for x in real if x.private}
         base = allocate(terms[athlete_id], real)
         for v in vs:
-            taken = base if v.training_id in held else allocate(terms[athlete_id], [*real, v])
+            taken = base
+            if v.training_id not in held:
+                line = queue.get(athlete_id, [])
+                place = next((i for i, x in enumerate(line) if x.training_id == v.training_id), 0)
+                taken = allocate(terms[athlete_id], [*real, *line[:place], v])
             out[(v.training_id, athlete_id)] = _charge(owned.get(athlete_id, []), taken, v)
     return out
 
@@ -426,6 +445,9 @@ def _charge(
         return Charge(BY_TIME, timed.id, timed.plan.name)
     if valid:
         return Charge(NOT_COUNTED, valid[0].id, valid[0].plan.name)
+    stopped = next((m for m in owned if domain.frozen_on(domain.spans(m), visit.on)), None)
+    if stopped is not None:
+        return Charge(FROZEN, stopped.id, stopped.plan.name)
     return Charge(NO_MEMBERSHIP)
 
 

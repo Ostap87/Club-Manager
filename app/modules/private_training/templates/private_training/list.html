@@ -4,7 +4,7 @@
 {% from "private_training/_macros.html" import when, charge, marks with context %}
 {% block title %}{{ _("nav.private_training") }}{% endblock %}
 {% block heading %}{{ _("nav.private_training") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("private_training.lead") }}{% if not is_admin %} {{ _("private_training.lead_own") }}{% endif %}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("private_training.lead") }}{% if memberships_on %} {{ _("private_training.lead_charge") }}{% endif %}{% if not is_admin %} {{ _("private_training.lead_own") }}{% endif %}</p>{% endblock %}
 {% block actions %}
 {% if can_create %}<a href="/private-trainings/new" class="btn btn-primary" data-private-add>{{ icon("plus", "size-4") }}{{ _("private_training.new") }}</a>{% endif %}
 {% endblock %}
@@ -49,15 +49,16 @@
           <a class="text-accent-700 hover:underline dark:text-accent-400" href="/private-trainings/{{ t.id }}" aria-label="{{ _('private_training.open', date=fmt_date(t.held_on), time=t.starts_at) }}">{{ when(r) }}</a>
           {{ status_badge(tones.get(t.status, "muted"), _("private_training.status." ~ t.status)) }}
         </p>
-        <p class="mt-0.5 text-sm text-ink-500 dark:text-ink-400">
+        <p class="mt-0.5 text-sm [overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">
           {%- if is_admin %}{{ r.coach.display_name if r.coach else _("private_training.no_coach") }} · {% endif %}
           {%- if r.discipline %}{{ r.discipline }} · {% endif %}
           {%- if t.place %}{{ t.place }} · {% endif %}{{ _("private_training.minutes", n=t.duration_min) }}</p>
         {% if r.late %}<p class="mt-1 text-sm text-amber-700 dark:text-amber-300" data-private-late>{{ _("private_training.late") }}</p>{% endif %}
         <ul class="mt-1 grid gap-1">
           {% for p in r.participants %}
-          <li class="grid"><span class="text-sm">{{ p.athlete.full_name }}</span>{{ charge(p, r) }}</li>
+          <li class="grid"><span class="text-sm [overflow-wrap:anywhere]">{{ p.athlete.full_name }}</span>{{ charge(p, r) }}</li>
           {% endfor %}
+          {% if r.deleted %}<li class="text-sm text-ink-500 dark:text-ink-400">{{ ngettext("private_training.deleted", r.deleted) }}</li>{% endif %}
           {% if r.hidden %}<li class="text-sm text-ink-500 dark:text-ink-400">{{ ngettext("private_training.hidden", r.hidden) }}</li>{% endif %}
         </ul>
       </div>

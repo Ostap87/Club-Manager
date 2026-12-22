@@ -1270,7 +1270,8 @@ discipline, date, start, length, place, note and a status («Запланова�
   whose plan has «Рахується для приватних» (`membership_plan.counts_private`, off by
   default) and a number of trainings. Nothing is stored: the membership module counts held
   trainings every time, so marking twice takes one, and another status, a deletion or taking
-  an athlete off gives it back. An athlete with nothing to charge is shown with the reason.
+  an athlete off gives it back. The same coach, moment and athlete is refused
+  a second time. An athlete with nothing to charge is shown with the reason.
   A training of a day ahead cannot be marked held.
 - **Rights:** resource `private_training` (none / read / write; no propose). Everybody but
   an administrator sees and changes only the trainings they coach. The plan and the number

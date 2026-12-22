@@ -11,9 +11,9 @@ from app.modules.private_training.models import TrainingStatus
 
 
 def summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
-    rows = ctx.get("rows") or []
-    if not rows:
+    counts = ctx.get("counts") or {}
+    if not counts:
         return BlockSummary(t.gettext("private_training.profile.empty"))
-    held = sum(r.training.status == TrainingStatus.HELD.value for r in rows)
-    planned = sum(r.training.status == TrainingStatus.PLANNED.value for r in rows)
+    held = counts.get(TrainingStatus.HELD.value, 0)
+    planned = counts.get(TrainingStatus.PLANNED.value, 0)
     return BlockSummary(t.gettext("private_training.profile.summary", held=held, planned=planned))

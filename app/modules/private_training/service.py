@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date, time, timedelta
 from typing import Any
 
-from sqlalchemy import Select, false, select
+from sqlalchemy import Select, false, func, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -48,6 +48,7 @@ PATH = "/private-trainings"
 STATUSES = tuple(s.value for s in TrainingStatus)
 STATUS_TONE = {"planned": "accent", "held": "success", "cancelled": "muted"}
 PLACE_MAX, NOTE_MAX, ATHLETES_MAX = 120, 2000, 30
+PROFILE_ROWS = 50  # the latest ones on the athlete profile
 MIN_LENGTH, MAX_LENGTH, DEFAULT_LENGTH = 5, 600, 60  # minutes
 FIRST_YEAR, LAST_YEAR = 2000, 2100
 PERIOD_BACK, PERIOD_AHEAD, MAX_PERIOD_DAYS = 30, 30, 366
@@ -119,6 +120,7 @@ class TrainingRow:
     discipline: str
     participants: list[Participant] = field(default_factory=list)
     hidden: int = 0  # athletes the viewer may not see
+    deleted: int = 0  # athletes whose record is deleted; they come back when it is restored
     late: bool = False  # still planned, and its day has passed
     # The plan and the trainings left are membership data: for those who may read it.
     charge_details: bool = False
@@ -318,18 +320,27 @@ class PrivateTrainingService:
         stmt = stmt.order_by(PrivateTraining.starts_at, PrivateTraining.id)
         return self.view(self.repo.list(stmt))
 
-    def of_athlete(self, athlete: Athlete, limit: int = 50) -> list[TrainingRow]:
-        """The athlete's private trainings the viewer sees, the newest first."""
-        self.perms.require(f"{PRIVATE}.read")
+    def _with(self, athlete: Athlete) -> Select[tuple[PrivateTraining]]:
         taking_part = select(PrivateTrainingAthlete.training_id).where(
             PrivateTrainingAthlete.club_id == self.ctx.club_id,
             PrivateTrainingAthlete.athlete_id == athlete.id,
             PrivateTrainingAthlete.deleted_at.is_(None),
             PrivateTrainingAthlete.takes_part.is_(True),
         )
+        return self.repo.query().where(PrivateTraining.id.in_(taking_part))
+
+    def counts_of(self, athlete: Athlete) -> dict[str, int]:
+        """How many of the athlete's private trainings the viewer sees, by status."""
+        self.perms.require(f"{PRIVATE}.read")
+        stmt = self._with(athlete).with_only_columns(PrivateTraining.status, func.count())
+        rows = self.session.execute(stmt.group_by(PrivateTraining.status))
+        return {status: n for status, n in rows}
+
+    def of_athlete(self, athlete: Athlete, limit: int = PROFILE_ROWS) -> list[TrainingRow]:
+        """The athlete's private trainings the viewer sees, the newest first."""
+        self.perms.require(f"{PRIVATE}.read")
         stmt = (
-            self.repo.query()
-            .where(PrivateTraining.id.in_(taking_part))
+            self._with(athlete)
             .order_by(PrivateTraining.held_on.desc(), PrivateTraining.starts_at.desc())
             .limit(limit)
         )
@@ -338,15 +349,7 @@ class PrivateTrainingService:
     def view(self, items: Iterable[PrivateTraining]) -> list[TrainingRow]:
         items = list(items)
         athlete_ids = {a for t in items for a in self.live_ids(t)}
-        athletes = {
-            a.id: a
-            for a in self._batched(
-                select(Athlete).where(
-                    Athlete.club_id == self.ctx.club_id, Athlete.deleted_at.is_(None)
-                ),
-                athlete_ids,
-            )
-        }
+        athletes, deleted = self._people(athlete_ids)
         coach_ids = {t.coach_user_id for t in items if t.coach_user_id}
         coaches = {
             u.id: u for u in self.session.scalars(select(User).where(User.id.in_(coach_ids)))
@@ -366,6 +369,7 @@ class PrivateTrainingService:
         out = []
         for t in items:
             ids = self.live_ids(t)
+            gone = sum(a in deleted for a in ids)
             seen = sorted((athletes[a] for a in ids if a in athletes), key=lambda a: a.sort_name)
             out.append(
                 TrainingRow(
@@ -373,27 +377,38 @@ class PrivateTrainingService:
                     coach=coaches.get(t.coach_user_id or ""),
                     discipline=names.get(t.discipline_id or "", ""),
                     participants=[Participant(a, charges.get((t.id, a.id))) for a in seen],
-                    hidden=len(ids) - len(seen),
+                    hidden=len(ids) - len(seen) - gone,
+                    deleted=gone,
                     late=t.status == TrainingStatus.PLANNED.value and t.held_on < today,
                     charge_details=details,
                 )
             )
         return out
 
-    def _batched(self, stmt: Select[tuple[Athlete]], ids: Iterable[str]) -> list[Athlete]:
-        ids = list(ids)
-        out: list[Athlete] = []
+    def _people(self, athlete_ids: Iterable[str]) -> tuple[dict[str, Athlete], set[str]]:
+        """The athletes the viewer sees, by id, and the ids of the deleted ones."""
+        ids = list(athlete_ids)
+        seen: dict[str, Athlete] = {}
+        deleted: set[str] = set()
         for i in range(0, len(ids), 500):
-            part = scoped(stmt.where(Athlete.id.in_(ids[i : i + 500])), self.ctx)
-            out += self.session.scalars(part)
-        return out
+            mine = select(Athlete).where(
+                Athlete.club_id == self.ctx.club_id, Athlete.id.in_(ids[i : i + 500])
+            )
+            live = scoped(mine.where(Athlete.deleted_at.is_(None)), self.ctx)
+            seen.update({a.id: a for a in self.session.scalars(live)})
+            deleted.update(
+                self.session.scalars(
+                    mine.where(Athlete.deleted_at.is_not(None)).with_only_columns(Athlete.id)
+                )
+            )
+        return seen, deleted
 
     def _charges(
         self, items: Iterable[PrivateTraining], athletes: Mapping[str, Athlete]
     ) -> dict[tuple[str, str], Charge]:
         """What the trainings write off, for the athletes the viewer sees. Nothing while
         the memberships are off for the club."""
-        if not ModuleAccess(self.session, self.ctx.club_id).is_enabled(MEMBERSHIP_MODULE):
+        if not self.memberships_on():
             return {}
         visits = [
             _visit(t.id, a, t.held_on)
@@ -402,7 +417,40 @@ class PrivateTrainingService:
             for a in self.live_ids(t)
             if a in athletes
         ]
-        return trainings.private_charges(self.session, self.ctx.club_id, visits) if visits else {}
+        if not visits:
+            return {}
+        planned = self._planned({v.athlete_id for v in visits})
+        return trainings.private_charges(self.session, self.ctx.club_id, visits, planned)
+
+    def _planned(self, athlete_ids: Iterable[str]) -> list[TrainingVisit]:
+        """Every planned private training of the athletes in the order of the days, whoever
+        coaches it: each takes a training before the ones after it do."""
+        ids = list(athlete_ids)
+        out: list[tuple[tuple[date, str, str], TrainingVisit]] = []
+        for i in range(0, len(ids), 500):
+            rows = self.session.execute(
+                select(
+                    PrivateTraining.held_on,
+                    PrivateTraining.starts_at,
+                    PrivateTraining.id,
+                    PrivateTrainingAthlete.athlete_id,
+                )
+                .join(PrivateTraining, PrivateTraining.id == PrivateTrainingAthlete.training_id)
+                .where(
+                    PrivateTraining.club_id == self.ctx.club_id,
+                    PrivateTraining.deleted_at.is_(None),
+                    PrivateTraining.status == TrainingStatus.PLANNED.value,
+                    PrivateTrainingAthlete.deleted_at.is_(None),
+                    PrivateTrainingAthlete.takes_part.is_(True),
+                    PrivateTrainingAthlete.athlete_id.in_(ids[i : i + 500]),
+                )
+            )
+            out += [((on, at, tid), _visit(tid, a, on)) for on, at, tid, a in rows]
+        out.sort(key=lambda pair: pair[0])
+        return [visit for _key, visit in out]
+
+    def memberships_on(self) -> bool:
+        return ModuleAccess(self.session, self.ctx.club_id).is_enabled(MEMBERSHIP_MODULE)
 
     def _reads_memberships(self) -> bool:
         access = ModuleAccess(self.session, self.ctx.club_id)
@@ -436,6 +484,14 @@ class PrivateTrainingService:
 
     def delete(self, training: PrivateTraining) -> None:
         self.repo.soft_delete(training)
+
+    def restore(self, training: PrivateTraining) -> None:
+        """Bring a deleted training back, unless it was entered anew in the meantime."""
+        errors: dict[str, str] = {}
+        self._check_twice({}, None, training, errors)
+        if errors:
+            raise ValidationFailed(errors)
+        self.repo.restore(training)
 
     def _set_athletes(self, training: PrivateTraining, athlete_ids: Sequence[str]) -> None:
         rows = {p.athlete_id: p for p in training.participants}
@@ -481,7 +537,8 @@ class PrivateTrainingService:
             if len(values["place"] or "") > PLACE_MAX:
                 errors["place"] = "private_training.error.too_long"
         if asked("note"):
-            values["note"] = str(raw.get("note") or "").strip() or None
+            # A browser sends CRLF and counts one character for a new line.
+            values["note"] = str(raw.get("note") or "").replace("\r\n", "\n").strip() or None
             if len(values["note"] or "") > NOTE_MAX:
                 errors["note"] = "private_training.error.too_long"
         if asked("status"):
@@ -493,9 +550,45 @@ class PrivateTrainingService:
         athlete_ids = None
         if asked("athlete_ids"):
             athlete_ids = self._clean_athletes(raw.get("athlete_ids"), existing, errors)
+        if not errors:
+            self._check_twice(values, athlete_ids, existing, errors)
         if errors:
             raise ValidationFailed(errors)
         return values, athlete_ids
+
+    def _check_twice(
+        self,
+        values: Mapping[str, Any],
+        athlete_ids: Sequence[str] | None,
+        existing: PrivateTraining | None,
+        errors: dict[str, str],
+    ) -> None:
+        """The coach already has a training at this moment with one of the athletes: a form
+        sent twice must not write two trainings off."""
+
+        def value(name: str) -> Any:
+            return values[name] if name in values else getattr(existing, name)
+
+        if value("status") == TrainingStatus.CANCELLED.value:
+            return
+        ids = athlete_ids if athlete_ids is not None else self.live_ids(existing)  # type: ignore[arg-type]
+        same = (
+            select(PrivateTraining.id)
+            .join(PrivateTrainingAthlete, PrivateTrainingAthlete.training_id == PrivateTraining.id)
+            .where(
+                PrivateTraining.club_id == self.ctx.club_id,
+                PrivateTraining.deleted_at.is_(None),
+                PrivateTraining.status != TrainingStatus.CANCELLED.value,
+                PrivateTraining.coach_user_id == value("coach_user_id"),
+                PrivateTraining.held_on == value("held_on"),
+                PrivateTraining.starts_at == value("starts_at"),
+                PrivateTraining.id != (existing.id if existing is not None else ""),
+                PrivateTrainingAthlete.takes_part.is_(True),
+                PrivateTrainingAthlete.athlete_id.in_(ids),
+            )
+        )
+        if self.session.scalar(same.limit(1)) is not None:
+            errors["starts_at"] = "private_training.error.twice"
 
     def _check_held(
         self,
@@ -520,9 +613,9 @@ class PrivateTrainingService:
     ) -> None:
         wanted = str(raw.get("coach_user_id") or "")
         if not wanted:
-            if existing is None:
+            if existing is None and raw.get("coach_user_id") is None:
                 wanted = self.ctx.actor.user_id or ""
-            elif self.coach_hidden(existing):
+            elif existing is not None and self.coach_hidden(existing):
                 return  # the form could not name the coach: the training keeps the coach
         if existing is not None and wanted == existing.coach_user_id:
             return
@@ -594,5 +687,5 @@ def home_today(session: Session, ctx: ClubContext) -> list[tuple[str, str | None
 def names(row: TrainingRow, limit: int = 2) -> str:
     """The athletes in a line: at most ``limit`` names, then "+N"."""
     shown = [p.athlete.full_name for p in row.participants[:limit]]
-    rest = len(row.participants) + row.hidden - len(shown)
+    rest = len(row.participants) + row.hidden + row.deleted - len(shown)
     return ", ".join(shown) + (f" +{rest}" if rest else "")

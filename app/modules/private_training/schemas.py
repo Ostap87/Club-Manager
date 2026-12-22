@@ -12,7 +12,7 @@ from app.modules.private_training.models import TrainingStatus
 from app.modules.private_training.service import ATHLETES_MAX, NOTE_MAX, PLACE_MAX
 
 ChargeState = Literal[
-    "charged", "over", "by_time", "not_counted", "none", "not_charged", "cancelled"
+    "charged", "over", "by_time", "not_counted", "frozen", "none", "not_charged", "cancelled"
 ]
 
 
@@ -78,4 +78,5 @@ class PrivateTrainingOut(BaseModel):
     status: TrainingStatus
     participants: list[ParticipantOut]
     hidden_participants: int = Field(description="Athletes of the training you may not see")
+    deleted_participants: int = Field(description="Athletes whose record is deleted")
     created_at: datetime

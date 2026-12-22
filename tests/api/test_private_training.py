@@ -213,6 +213,30 @@ def test_deleting_returns_the_training_and_restoring_takes_it_again(
     assert _used(admin_client, m) == 1
 
 
+def test_a_planned_training_is_told_after_the_planned_ones_before_it(
+    admin_client: TestClient, coached: str
+) -> None:
+    a = athlete(admin_client, "Черговий", coached)
+    _membership(admin_client, a, _plan(admin_client, 1))
+    second = _train(admin_client, [a], starts_at="09:00")
+    first = _train(admin_client, [a], starts_at="08:00")
+    states = {t["id"]: _state(t, a) for t in admin_client.get(API).json()}
+    assert states == {first["id"]: "charged", second["id"]: "over"}
+
+
+def test_a_frozen_membership_is_named(admin_client: TestClient, coached: str) -> None:
+    a = athlete(admin_client, "Заморожений", coached)
+    m = _membership(admin_client, a, _plan(admin_client))
+    r = admin_client.post(
+        f"{MEMBERSHIPS}/{m}/freezes",
+        json={"start_date": (TODAY - timedelta(days=2)).isoformat()},
+    )
+    assert r.status_code == 201, r.text
+    t = _train(admin_client, [a], status="held")
+    assert _state(t, a) == "frozen" and _used(admin_client, m) == 0
+    assert "заморожено" in admin_client.get(f"{WEB}/{t['id']}").text
+
+
 # ---- what is refused -------------------------------------------------------------------
 
 
@@ -244,8 +268,62 @@ def test_a_held_training_cannot_move_to_a_day_ahead(admin_client: TestClient, co
     t = _train(admin_client, [a], status="held")
     tomorrow = (TODAY + timedelta(days=1)).isoformat()
     assert "held_on" in _patch(admin_client, t["id"], 422, held_on=tomorrow)["errors"]
-    # A null status is "leave it", not "planned".
-    assert _patch(admin_client, t["id"], status=None)["status"] == "held"
+    # Null is "leave it", not the default of a new training.
+    _patch(admin_client, t["id"], duration_min=90)
+    kept = _patch(admin_client, t["id"], status=None, duration_min=None)
+    assert (kept["status"], kept["duration_min"]) == ("held", 90)
+
+
+def test_the_same_training_is_not_entered_twice(admin_client: TestClient, coached: str) -> None:
+    a, b = athlete(admin_client, "Двічі", coached), athlete(admin_client, "Інший", coached)
+    first = _train(admin_client, [a])
+    assert "starts_at" in _train(admin_client, [a, b], expect=422)["errors"]
+    _train(admin_client, [b])  # another athlete at the same hour is another training
+    _patch(admin_client, first["id"], place="Зал 1", starts_at="18:00")  # itself is no copy
+    _patch(admin_client, first["id"], status="cancelled")
+    copy = _train(admin_client, [a])
+    assert "starts_at" in _patch(admin_client, first["id"], 422, status="planned")["errors"]
+    # A deleted one does not come back next to its copy either.
+    admin_client.delete(f"{API}/{copy['id']}")
+    _patch(admin_client, first["id"], status="planned")
+    admin_client.post(
+        f"/admin/trash/private_training/{copy['id']}/restore",
+        data={"csrf_token": admin_client.headers["X-CSRF-Token"]},
+    )
+    assert admin_client.get(f"{API}/{copy['id']}").status_code == 404
+
+
+def test_an_old_form_does_not_take_held_back(
+    admin_client: TestClient, seed: Seed, coached: str
+) -> None:
+    a = athlete(admin_client, "Застарілий", coached)
+    t = _train(admin_client, [a])
+    assert 'name="status"' not in admin_client.get(f"{WEB}/{t['id']}/edit").text
+    _patch(admin_client, t["id"], status="held")
+    data = {
+        "csrf_token": admin_client.headers["X-CSRF-Token"],
+        "athlete_id": a,
+        "held_on": TODAY.isoformat(),
+        "starts_at": "18:00",
+        "status": "planned",
+        "coach_user_id": seed.admin.id,
+        "note": "а\r\n" * 999,
+    }
+    r = admin_client.post(f"{WEB}/{t['id']}/edit", data=data, follow_redirects=False)
+    assert r.status_code == 303
+    assert admin_client.get(f"{API}/{t['id']}").json()["status"] == "held"
+    r = admin_client.post(f"{WEB}/new", data={**data, "coach_user_id": "", "starts_at": "10:00"})
+    assert r.status_code == 422 and 'id="coach_user_id-error"' in r.text
+
+
+def test_a_deleted_athlete_is_told_as_deleted(admin_client: TestClient, coached: str) -> None:
+    a, b = athlete(admin_client, "Лишився", coached), athlete(admin_client, "Зник", coached)
+    t = _train(admin_client, [a, b])
+    assert admin_client.delete(f"/api/v1/athletes/{b}").status_code == 204
+    got = admin_client.get(f"{API}/{t['id']}").json()
+    assert (got["hidden_participants"], got["deleted_participants"]) == (0, 1)
+    page = admin_client.get(f"{WEB}/{t['id']}").text
+    assert "запис якого видалено" in page and "якого ви не бачите" not in page
 
 
 # ---- rights ----------------------------------------------------------------------------
@@ -450,6 +528,7 @@ def test_the_profile_shows_them_under_history(
     t = _train(coach_client, [a], place="Зал профілю")
     page = coach_client.get(f"/athletes/{a}").text
     panel = page[page.index('data-tab-panel="history"') :]
+    assert "Проведено: 0, заплановано: 1" in panel and "data-profile-private-cut" not in panel
     assert "data-profile-private" in panel and f"{WEB}/{t['id']}" in panel
 
 

@@ -32,7 +32,7 @@
     }, {"athlete_ids": "f-athletes-q"}) }}
     <fieldset class="grid gap-2" x-data="{ q: '' }">
       <legend class="label">{{ _("private_training.field.athletes") }} <span class="text-rose-500" aria-hidden="true" data-required-mark>*</span></legend>
-      <div class="input-icon">{{ icon("search") }}<input class="input{% if errors.athlete_ids %} input-invalid{% endif %}" id="f-athletes-q" type="search" x-model="q" autocomplete="off" aria-label="{{ _('private_training.search') }}" placeholder="{{ _('private_training.search') }}"{{ invalid_attrs(errors, "athlete_ids") }}></div>
+      <div class="input-icon">{{ icon("search") }}<input class="input{% if errors.athlete_ids %} input-invalid{% endif %}" id="f-athletes-q" type="search" x-model="q" autocomplete="off" @keydown.enter.prevent aria-label="{{ _('private_training.search') }}" placeholder="{{ _('private_training.search') }}"{{ invalid_attrs(errors, "athlete_ids") }}></div>
       <ul class="grid max-h-64 gap-1 overflow-y-auto rounded-xl border border-line-soft p-1 sm:grid-cols-2" role="list" data-private-picker>
         {% for picked in (true, false) %}
         {% for a in athletes if (a.id in v.athlete_ids) == picked %}
@@ -66,6 +66,7 @@
         {{ field_error(errors, "coach_user_id") }}
       </div>
       {% endif %}
+      {% if not r %}
       <div>
         {{ field_label("f-status", _("private_training.field.status")) }}
         <select class="input{% if errors.status %} input-invalid{% endif %}" id="f-status" name="status"{{ invalid_attrs(errors, "status") }}>
@@ -73,6 +74,7 @@
         </select>
         {{ field_error(errors, "status") }}
       </div>
+      {% endif %}
       <div>
         {{ field_label("f-discipline_id", _("private_training.field.discipline_id")) }}
         <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-discipline_id" name="discipline_id"{{ invalid_attrs(errors, "discipline_id") }}>
