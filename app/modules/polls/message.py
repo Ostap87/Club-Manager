@@ -37,8 +37,8 @@ def _check(session: Session, ctx: ClubContext, b: Broadcast) -> dict[str, str]:
     """Asked on the last step, when the time of sending is known, when a planned broadcast
     is due, and before a broadcast is sent again."""
     poll, now = of_broadcast(session, b.club_id, b.id), utcnow()
-    if poll is not None:
-        return {} if is_open(poll) else {"closes_at": "polls.error.closed"}
+    if poll is not None and not is_open(poll):
+        return {"closes_at": "polls.error.closed"}
     closes = PollSpec.from_payload(b.payload).closes_at
     if closes <= now:
         return {"closes_at": "polls.error.closes_passed"}

@@ -45,7 +45,7 @@ from app.modules.notifications.settings import get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 from app.modules.polls.models import Poll, PollChannel, PollMessage, PollRecipient, PollStatus
 from app.modules.polls.service import apart
-from app.modules.polls.voting import aware, cast_vote, is_open, retract
+from app.modules.polls.voting import LATE, aware, cast_vote, is_open, retract
 
 log = logging.getLogger("scm.polls")
 
@@ -59,6 +59,7 @@ CLOSE_BATCH = 100  # messages closed in one run
 CLOSE_ATTEMPTS = 1440  # one a minute: a day
 SEND_BATCH = 300  # messages sent in one run
 VOTE_ATTEMPTS = 3  # each waits for a busy database
+COPIES = 3  # of a message with buttons that Telegram may have got
 SEND_ATTEMPTS = 120  # one a minute; the poll waits in the cabinet all the same
 FAILURES_IN_A_ROW = 3  # Telegram is unreachable: the next run goes on
 
@@ -237,7 +238,8 @@ def _send(
     if not result.ok:
         row.attempts += 1
         row.unconfirmed = result.unconfirmed
-        row.live = result.retry and row.attempts < SEND_ATTEMPTS
+        most = COPIES if result.unconfirmed else SEND_ATTEMPTS
+        row.live = result.retry and row.attempts < most
         return False
     row.unconfirmed = False
     row.attempts = 0
@@ -274,10 +276,10 @@ def _patiently(session: Session, write: Callable[[], object]) -> None:
                 raise
 
 
-def _row_of(session: Session, tg_poll_id: str, voter: str) -> PollMessage | None:
+def _row_of(session: Session, tg_poll_id: str, voter: str, now: datetime) -> PollMessage | None:
     """The message of a native poll. A poll that was sent while the connection broke is
     not known by its identifier: the first answer from that chat tells it, when only one
-    such poll is there."""
+    such poll still takes answers there. Does not commit."""
     row = session.scalar(select(PollMessage).where(PollMessage.tg_poll_id == tg_poll_id))
     if row is not None or not tg_poll_id:
         return row
@@ -289,25 +291,26 @@ def _row_of(session: Session, tg_poll_id: str, voter: str) -> PollMessage | None
             PollMessage.unconfirmed.is_(True),
             PollMessage.tg_poll_id.is_(None),
             Poll.anonymous.is_(False),
+            Poll.closes_at > now - LATE,
+            Poll.closed_at.is_(None) | (Poll.closed_at >= Poll.closes_at),
         )
     ).all()
     if len(lost) != 1:
         return None
     lost[0].tg_poll_id, lost[0].unconfirmed = tg_poll_id, False
-    session.commit()
     return lost[0]
 
 
 def _native(upd: TelegramUpdate, answer: dict[str, Any]) -> None:
     session = upd.session
     voter = str((answer.get("user") or {}).get("id"))
-    row = _row_of(session, str(answer.get("poll_id") or ""), voter)
-    poll = _live(session, row)
-    if row is None or poll is None or voter != row.chat_id or not _person(session, poll, row):
-        return
     chosen = answer.get("option_ids") or []
 
     def write() -> None:
+        row = _row_of(session, str(answer.get("poll_id") or ""), voter, upd.now)
+        poll = _live(session, row)
+        if row is None or poll is None or voter != row.chat_id or not _person(session, poll, row):
+            return
         if chosen:
             cast_vote(
                 session,
@@ -340,6 +343,11 @@ def _pressed(upd: TelegramUpdate, query: dict[str, Any]) -> None:
     voter = query.get("from") or {}
     if row is None or poll is None or not poll.anonymous or str(voter.get("id")) != row.chat_id:
         return
+    if row.message_id is None and isinstance(query.get("message"), dict):
+        # The message has arrived after all, though Telegram never said so.
+        row.message_id = int(query["message"].get("message_id") or 0) or None
+        row.unconfirmed = row.message_id is None
+        session.commit()
     said = "polls.telegram.voted"
     if _person(session, poll, row) is None:
         said = "polls.error.not_addressed"

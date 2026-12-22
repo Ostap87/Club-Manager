@@ -74,8 +74,9 @@ class PollBot:
         answer = {"poll_id": tg_poll, "user": {"id": int(user)}, "option_ids": [*options]}
         self._say({"poll_answer": answer})
 
-    def presses(self, data: str, user: int | str) -> None:
-        self._say({"callback_query": {"id": "q1", "from": {"id": int(user)}, "data": data}})
+    def presses(self, data: str, user: int | str, message_id: int = 500) -> None:
+        query = {"id": "q1", "from": {"id": int(user)}, "data": data}
+        self._say({"callback_query": query | {"message": {"message_id": message_id}}})
 
 
 def tick(db: Session, bot: PollBot | None, now: datetime | None = None) -> None:

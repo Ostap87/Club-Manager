@@ -99,6 +99,39 @@ def test_native_poll_without_an_answer_from_telegram_is_not_sent_again(
     assert totals(admin_client, poll) == [(0, 0, 0), (0, 0, 0), (0, 1, 1)]
 
 
+def test_old_lost_poll_does_not_hide_a_new_one(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a, _c = _one(app, db, seed)
+    bot = PollBot()
+    bot.refuse["sendPoll"] = httpx.ReadTimeout
+    old = ask_in_chat(admin_client, db, bot, [a])
+    assert admin_client.post(f"/api/v1/polls/{old}/close").status_code == 200
+    new = ask_in_chat(admin_client, db, bot, [a])
+    bot.answers("tg-new", 7001, 1)
+    read_updates(db, bot)
+    assert (results(admin_client, old)["voted"], results(admin_client, new)["voted"]) == (0, 1)
+
+
+def test_message_with_buttons_is_not_repeated_without_end(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    ids = [_one(app, db, seed, f"Кнопковий{i}", f"745{i}")[0] for i in (1, 2)]
+    bot = PollBot()
+    bot.refuse["sendMessage"] = httpx.ReadTimeout
+    poll = ask_in_chat(admin_client, db, bot, ids, anonymous=True)
+    # The first has got it and presses: no more copies, and the buttons go.
+    row = db.scalars(select(PollMessage).where(PollMessage.athlete_id == ids[0])).one()
+    bot.presses(f"poll:{row.id}:0", row.chat_id, 77)
+    read_updates(db, bot)
+    assert bot.sent("editMessageText")[0]["message_id"] == 77
+    for _ in range(5):
+        tick(db, bot)
+    copies = [m["chat_id"] for m in bot.sent("sendMessage") if "reply_markup" in m]
+    assert (copies.count("7451"), copies.count("7452")) == (1, 3)
+    assert results(admin_client, poll)["voted"] == 1
+
+
 def test_poll_that_never_left_is_sent_again(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

@@ -250,7 +250,9 @@ poll to each private chat that has got the text, one message per athlete, and cl
   given in the last minute may come too late.
 - **Not sent twice:** when the connection breaks after `sendPoll` has left, the poll may be
   in the chat, so it is not sent again; its first answer tells the application which poll it
-  is. A message with buttons is sent again: a press names its message.
+  is, when only one such poll is in the chat (otherwise the answers do not count, and the
+  results say how many chats have not got the poll). A message with buttons is tried up to three times: a
+  press names its message.
 - **What anonymity means:** `poll_recipient.answered` says that the athlete's vote is used
   (that is how the second one is refused) and `poll_tally` counts the votes; neither has a
   time or an author, the change log has no entry, and the pages, the API and the CSV show
