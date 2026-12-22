@@ -72,12 +72,26 @@ def training_visits(
     return out
 
 
-def may_read_visits(session: Session, ctx: ClubContext, perms: PermissionService) -> bool:
-    """The viewer may be shown single trainings of an athlete they may see: a module that
-    records them is on for the viewer and the viewer may read its resource."""
+def records_visits(session: Session, club_id: str, *, private: bool = False) -> bool:
+    """A module that records trainings of this kind (private ones or all the others) is
+    on for the club."""
+    access = ModuleAccess(session, club_id)
+    return any(
+        isinstance(item, VisitSource) and item.private == private and access.is_enabled(module)
+        for module, item in registry.extensions(TRAINING_VISITS)
+    )
+
+
+def may_read_visits(
+    session: Session, ctx: ClubContext, perms: PermissionService, *, private: bool = False
+) -> bool:
+    """The viewer may be shown single trainings (``private``: the private ones) of an
+    athlete they may see: a module that records them is on for the viewer and the viewer
+    may read its resource."""
     access = ModuleAccess(session, ctx.club_id)
     return any(
         isinstance(item, VisitSource)
+        and item.private == private
         and access.is_enabled(module, ctx.actor.role)
         and not module_hidden(session, ctx.actor, module)
         and perms.can_read(item.resource)

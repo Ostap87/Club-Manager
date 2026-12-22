@@ -11,11 +11,20 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
+from app.core.audit.service import record
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
+from app.core.tenancy import NotFound
+from app.core.vcard import Contact
+from app.core.web.contacts import (
+    CONTACT_RESPONSES,
+    ContactFormat,
+    contact_page,
+    contact_response,
+)
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.extensions import HeaderBadge
@@ -278,6 +287,46 @@ def helper_detail(
     )
 
 
+def _contact(svc: HelperService, helper_id: str, what: str) -> Contact:
+    """The entry for a phone's address book, for those who see the list it is in (404 for
+    anybody else). Logged as an export without the data: the entry is private to the list."""
+    h = svc.get(helper_id)
+    if h.deleted_at is not None or not h.phone:
+        raise NotFound(f"phone of helper {helper_id}")
+    record(svc.session, "export", "helper", h.id, summary=f"contact {what}")
+    svc.session.commit()
+    return Contact(
+        name=h.full_name,
+        family=h.last_name or "",
+        given=h.first_name,
+        phone=h.phone,
+        email=h.email or "",
+        organization=h.organization or "",
+        title=h.position or "",
+    )
+
+
+@web.get("/helpers/{helper_id}/contact")
+def helper_contact(
+    helper_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> Response:
+    contact = _contact(_svc(db, ctx, settings), helper_id, "qr")
+    return contact_page(
+        page,
+        contact,
+        vcf=f"/helpers/{helper_id}/contact.vcf",
+        back=f"/helpers/{helper_id}",
+        shown_phone=format_phone(contact.phone),
+    )
+
+
+@web.get("/helpers/{helper_id}/contact.vcf")
+def helper_contact_file(
+    helper_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> Response:
+    return contact_response(_contact(_svc(db, ctx, settings), helper_id, "vcf"), "vcf")
+
+
 @web.get("/helpers/{helper_id}/edit")
 def helper_edit(
     helper_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
@@ -443,6 +492,15 @@ def api_shared_with_me(
 def api_helper(helper_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep) -> HelperOut:
     svc = _svc(db, ctx, settings)
     return _out(svc, svc.get(helper_id))
+
+
+@api.get("/helpers/{helper_id}/contact.{fmt}", response_class=Response, responses=CONTACT_RESPONSES)
+def api_helper_contact(
+    helper_id: str, fmt: ContactFormat, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+) -> Response:
+    """The entry for a phone: ``vcf`` (vCard 3.0) or ``svg`` (its QR code)."""
+    what = "vcf" if fmt == "vcf" else "qr"
+    return contact_response(_contact(_svc(db, ctx, settings), helper_id, what), fmt)
 
 
 @api.patch("/helpers/{helper_id}", response_model=HelperOut)

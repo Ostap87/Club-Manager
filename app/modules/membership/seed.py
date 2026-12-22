@@ -56,6 +56,7 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                 currency="UAH",
                 duration_months=months,
                 sessions_count=sessions,
+                counts_private=sessions is not None,
                 sort_order=i,
             )
             db.add(p)
@@ -155,7 +156,7 @@ def _showcase(
     done: set[str] = set()
     for a, (used, days) in zip(regulars, SHOWCASE, strict=False):
         start = today - timedelta(days=days)
-        marks = sum(1 for v in visits if v.athlete_id == a.id and v.on >= start)
+        marks = sum(1 for v in visits if v.athlete_id == a.id and v.on >= start and not v.private)
         m = Membership(
             club_id=ctx.club_id,
             athlete_id=a.id,
