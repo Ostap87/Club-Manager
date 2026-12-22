@@ -558,7 +558,7 @@ by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
 Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),
 `notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min),
-`notifications.telegram_poll` (every minute) and `shop.import_cleanup` (every 30 min: photo
+`notifications.telegram_poll` (every minute), `polls.tick` (every minute) and `shop.import_cleanup` (every 30 min: photo
 archives of an import nobody applied). Backups keep their own scheduler (see
 [backup-restore.md](backup-restore.md)).
 
@@ -963,7 +963,7 @@ Designed for, not built yet:
 
 | Feature | What already exists |
 | --- | --- |
-| Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
+| Telegram surveys | reminders, conversations with the bot, posts, broadcasts the group commands `/events` and `/ask` and polls (the module `polls`: a kind of broadcast answered in Telegram or in the cabinet) already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A survey that fills in the card of an athlete can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles, club options and the time zone are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
 | S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |
