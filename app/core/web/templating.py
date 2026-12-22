@@ -143,6 +143,8 @@ class NavEntry:
     full: str = ""
     # The label in the phone's bottom bar, when the menu's one is too long for it.
     short: str = ""
+    # False: never in the phone's bottom bar.
+    bar: bool = True
 
 
 # Menu groups: key -> (label key, icon). Modules put their entries into a group with
@@ -310,7 +312,14 @@ def build_nav(
         if href == "/" and actor.club_id is not None:  # "/" may open another page
             href = home_href(db, clock.club_context(db, actor.club_id, actor))
         return NavEntry(
-            t.gettext(label_key), href, i.icon, active, count(i), full=full, short=short
+            t.gettext(label_key),
+            href,
+            i.icon,
+            active,
+            count(i),
+            full=full,
+            short=short,
+            bar=i.bar,
         )
 
     top, grouped = _grouped(items)
@@ -372,7 +381,7 @@ def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
     seen: set[str] = set()
     for item in nav:
         for e in item.children or [item]:
-            if e.href in seen:
+            if e.href in seen or not e.bar:
                 continue
             seen.add(e.href)
             out.append(e)

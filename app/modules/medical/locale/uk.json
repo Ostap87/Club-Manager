@@ -55,6 +55,10 @@
   "medical.widget.expiring": "Закінчуються за 30 днів",
   "medical.widget.expired": "Прострочені",
   "medical.widget.missing": "Без довідки",
+  "medical.attention.title": "Медичні довідки",
+  "medical.attention.expiring": "Медична довідка закінчується",
+  "medical.attention.expired": "Медична довідка прострочена",
+  "medical.attention.add": "Додати нову довідку",
 
   "medical.report.group": "Медицина",
   "medical.report.status": "Медична довідка",
