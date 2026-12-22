@@ -1,0 +1,116 @@
+"""What needs attention: the contract between the modules and the page «Потребує уваги».
+
+A module answers "what in my records waits for somebody to act" with an
+``AttentionSource`` under the extension point ``ATTENTION_EXTENSION_POINT``::
+
+    extensions={ATTENTION_EXTENSION_POINT: [AttentionSource("medical.certificate", ...)]}
+
+The page, the block of the home page and the API (``app/modules/attention``) collect the
+sources by name; core and that module know none of the contributors, and a contributor
+does not depend on the module (without it, or while it is off, nobody asks).
+
+The rules of a source:
+
+* **Computed, never copied.** ``items(query)`` reads the records as they are now; an item
+  is gone as soon as its cause is.
+* **Rights first.** ``permissions``, ``admin_right`` and ``superadmin_only`` are checked
+  before ``items`` runs, and so are the module's switches and the sections hidden from the
+  viewer. ``items`` itself returns only the *records* the viewer may see: it scopes by
+  ``query.ctx`` exactly as the module's own pages do.
+* **Few queries.** The block of the home page runs every source: no query per item. Two
+  sources of one module share a computation through ``query.once``.
+* **Plain words.** Texts are translated (``query.t``) and never carry a raw server error,
+  an address with a token or a password.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Literal
+
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.i18n import Translator
+from app.core.rbac.service import PermissionService
+
+ATTENTION_EXTENSION_POINT = "attention.source"
+
+DANGER: Literal["danger"] = "danger"
+WARNING: Literal["warning"] = "warning"
+
+DEFAULT_ACTION = "attention.action.open"
+
+
+@dataclass(frozen=True)
+class AttentionItem:
+    """One thing to do.
+
+    ``key`` names what the item is about and is unique within its source (the id of the
+    membership). ``occurrence`` names the cause *as it is now*: whatever makes it another
+    matter for the person belongs into it (the state "expiring" or "expired", the end
+    date, the amount). An item somebody postponed or marked as solved stays aside while
+    its occurrence is the same and is shown again when it changes, so leave out what
+    changes by itself every day ("3 days left").
+    """
+
+    key: str
+    occurrence: str
+    # What happened: «Довідка закінчується».
+    title: str
+    # Whom or what it concerns: the athlete's name, the mailbox.
+    subject: str = ""
+    # One more short sentence, when the title says too little: «Борг 500 ₴».
+    detail: str = ""
+    # The day it is due by (or was: the past is shown as overdue).
+    due: date | None = None
+    # Since when it lasts, for what has no due day (a failure, an unanswered request).
+    since: date | None = None
+    tone: Literal["danger", "warning"] = WARNING
+    # The page where the person acts, and the words of the button (a locale key).
+    href: str = ""
+    action_key: str = DEFAULT_ACTION
+
+
+@dataclass
+class AttentionQuery:
+    """What a source answers with: the viewer, the club and the translator."""
+
+    session: Session
+    ctx: ClubContext
+    perms: PermissionService
+    t: Translator
+    _memo: dict[str, Any] = field(default_factory=dict, repr=False)
+
+    @property
+    def today(self) -> date:
+        return self.ctx.today()
+
+    def once[T](self, key: str, make: Callable[[], T]) -> T:
+        """``make()``, computed once per page for every source that asks with the same
+        ``key`` (``"membership.rows"``): start the key with the module's name."""
+        if key not in self._memo:
+            self._memo[key] = make()
+        value: T = self._memo[key]
+        return value
+
+
+@dataclass(frozen=True)
+class AttentionSource:
+    """One kind of items a module contributes."""
+
+    # "<module>.<what>": stored with what people postponed, so it never changes.
+    key: str
+    # The heading of the group on the page.
+    label_key: str
+    items: Callable[[AttentionQuery], Iterable[AttentionItem]]
+    icon: str = "alert"
+    order: int = 100
+    # Resources the viewer must all be able to read ("membership", "membership.payment").
+    permissions: tuple[str, ...] = ()
+    # The administrator's right (``app.core.rbac.admin_rights``) it needs, at "read".
+    admin_right: str | None = None
+    # The installation's own matters: the super-administrator's alone.
+    superadmin_only: bool = False
