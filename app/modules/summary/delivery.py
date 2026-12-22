@@ -188,8 +188,7 @@ def still_allowed(session: Session, club_id: str, user_id: str, link: str, text:
     sections are found by their titles, each a line of its own (:func:`compose`)."""
     found = next((r for r in recipients(session, club_id) if r.user_id == user_id), None)
     user = session.get(User, user_id)
-    year, _, month = link.rpartition("month=")[2].partition("-")
-    if found is None or user is None or not (year.isdigit() and month.isdigit()):
+    if found is None or user is None:
         return False
     t = get_translator(storage_settings().default_locale)
     said = set(text.splitlines())
@@ -198,6 +197,11 @@ def still_allowed(session: Session, club_id: str, user_id: str, link: str, text:
         for _module, s in registry.extensions(SUMMARY_SECTION)
         if t.gettext(s.title_key) in said
     }
+    if not named:
+        return True
+    year, _, month = link.rpartition("month=")[2].partition("-")
+    if not (year.isdigit() and month.isdigit()):
+        return False  # sections of an unknown month: nothing to compare them with
     ctx = clock.club_context(session, club_id, _actor(club_id, user, found.role))
     seen = SummaryService(session, ctx).build(date(int(year), int(month), 1)).sections
     return named <= {s.title_key for s in seen}
