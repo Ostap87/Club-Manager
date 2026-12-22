@@ -31,7 +31,7 @@
         <input class="input tabular-nums{% if err.sort_order %} input-invalid{% endif %}" id="o-{{ c.id }}" name="sort_order" type="number" inputmode="numeric" min="0" max="9999" value="{{ v.sort_order if mine else c.sort_order }}"{{ invalid_attrs(err, "sort_order") }}>
         {{ field_error(err, "sort_order") }}
       </div>
-      <label class="flex items-center gap-2 text-sm sm:mt-8"><input class="switch" type="checkbox" name="is_active" value="1"{% if (v.is_active if mine else c.is_active) %} checked{% endif %}>{{ _("expenses.category.is_active") }}</label>
+      <label class="flex items-center gap-2 text-sm sm:mt-8"><input class="checkbox" type="checkbox" name="is_active" value="1"{% if (v.is_active if mine else c.is_active) %} checked{% endif %}>{{ _("expenses.category.is_active") }}</label>
       <button class="btn btn-secondary sm:mt-6" type="submit" aria-label="{{ _('common.save') }}: {{ c.name }}">{{ _("common.save") }}</button>
     </form>
   </li>
