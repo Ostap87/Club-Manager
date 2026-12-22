@@ -1,0 +1,43 @@
+"""Insurance policies on «Потребує уваги» (``app/core/attention.py``): running out or
+over, by the same overall status as the page «Страхування»."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+from app.core.attention import DANGER, WARNING, AttentionItem, AttentionQuery, AttentionSource
+from app.core.ui import blocked_path
+from app.modules.athletes.service import CORE
+from app.modules.insurance.router import _overview
+from app.modules.insurance.service import INSURANCE, InsuranceStatus
+
+
+def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
+    # The policies are kept on the athlete's profile; the list of the module shows them to
+    # who has no right to open it or has the section hidden.
+    profile = q.perms.can_read(CORE) and not blocked_path(q.session, q.ctx.actor, "/athletes")
+    for r in _overview(q.session, q.ctx, q.today):
+        status, policy, a = r["status"], r["policy"], r["a"]
+        if policy is None or status not in (InsuranceStatus.EXPIRING, InsuranceStatus.EXPIRED):
+            continue
+        yield AttentionItem(
+            key=policy.id,
+            occurrence=f"{status}:{policy.valid_until.isoformat()}",
+            title=q.t.gettext(f"insurance.attention.{status}"),
+            subject=f"{a.last_name} {a.first_name}",
+            due=policy.valid_until,
+            tone=DANGER if status == InsuranceStatus.EXPIRED else WARNING,
+            href=f"/athletes/{a.id}#insurance" if profile else f"/insurance?status={status}",
+        )
+
+
+SOURCES = [
+    AttentionSource(
+        "insurance.policy",
+        "insurance.attention.title",
+        policies,
+        icon="shield",
+        order=40,
+        permissions=(INSURANCE,),
+    )
+]
