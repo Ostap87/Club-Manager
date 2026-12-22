@@ -742,12 +742,26 @@ login. `SCM_NOTIFY_SMTP_*` on the server, when
 set, wins and the page is read-only. Reminders by e-mail use the same settings
 ([docs/notifications.md](docs/notifications.md#e-mail-smtp)).
 
+**A link sent by an administrator.** On the user's page an administrator with
+`admin.users` "write" sends the owner of the account the same link ("Посилання для
+скидання пароля"; `POST /api/v1/admin/users/{id}/reset-link`): to the account's address and
+the linked Telegram chat, never to the administrator, who only sees where it went. The
+rules above apply (one use, 30 minutes, a newer link cancels the older one, two-step sign-in
+stays). The link is sent at once, so a refusal of the mail server is shown. The person's
+limit per hour is shared with their own requests; the administrator's 10 per hour are
+counted per administrator, not per network address. An account of an administrator (or of a
+coach with the administrator's powers) is the super-administrator's to reset, one's own
+excepted. The change log gets `password_reset_link` without the link and the address, and
+`password_reset_link_failed` when no channel took it: such a link is dropped and does not
+count for the person.
+
 Without mail, an administrator still sets a temporary password on the user's page, and
 `python -m app.cli reset-password --username NAME` gives a locked-out super-admin a
 temporary password (printed once, to be changed at the next sign-in; audited) and ends
 the lockout after wrong passwords.
 API: `POST /api/v1/auth/password/forgot`, `POST /api/v1/auth/password/reset`,
-`PUT /api/v1/auth/email`, `GET|PUT /api/v1/notifications/club-mail`.
+`PUT /api/v1/auth/email`, `POST /api/v1/admin/users/{id}/reset-link`,
+`GET|PUT /api/v1/notifications/club-mail`.
 
 ## Data exchange
 
