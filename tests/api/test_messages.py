@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
@@ -193,7 +194,7 @@ def test_messages_around_the_edge_of_a_window_make_one_notice(
 
     # An edge between two windows of the dedup key, away from the notice's own window.
     window = MESSAGE_WINDOW_MINUTES * 60
-    edge = datetime.fromtimestamp((datetime.now(UTC).timestamp() // window + 2) * window, UTC)
+    edge = datetime.fromtimestamp((utcnow().timestamp() // window + 2) * window, UTC)
     notice.created_at = edge - timedelta(seconds=5)
 
     def written(when: datetime) -> str:
