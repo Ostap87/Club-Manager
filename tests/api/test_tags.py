@@ -142,6 +142,12 @@ def test_a_deleted_tag_comes_back_with_its_athletes(admin_client: TestClient) ->
     r = admin_client.post(f"/admin/trash/athlete_tag/{tag}/restore", data={"csrf_token": token})
     assert r.status_code == 200, r.text
     assert _of(admin_client, a) == ["Тимчасова"]
+    # Not beside a new tag with the same name.
+    admin_client.delete(f"{TAGS}/{tag}")
+    _tag(admin_client, "тимчасова")
+    r = admin_client.post(f"/admin/trash/athlete_tag/{tag}/restore", data={"csrf_token": token})
+    assert "Мітка з такою назвою вже є" in r.text
+    assert len(admin_client.get(TAGS).json()) == 1
 
 
 def test_switched_off(admin_client: TestClient) -> None:

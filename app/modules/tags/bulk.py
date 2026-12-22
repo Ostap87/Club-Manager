@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
-from app.core.tenancy import NotFound
 from app.modules.athletes.extensions import BulkAction, BulkChange, BulkPlan, BulkSkip
 from app.modules.athletes.models import Athlete
 from app.modules.tags.models import Tag
@@ -32,13 +31,7 @@ class TagAction(BulkAction):
 
     @staticmethod
     def _tag(session: Session, ctx: ClubContext, tag_id: str) -> Tag:
-        try:
-            tag = tag_service(session, ctx).repo.get(tag_id)
-        except NotFound:
-            tag = None
-        if tag is None or not tag.is_active:
-            raise ValidationFailed({"tag_id": "tags.bulk.error.tag"})
-        return tag
+        return tag_service(session, ctx).active(tag_id)
 
     def clean(self, session: Session, ctx: ClubContext, raw: Mapping[str, Any]) -> dict[str, Any]:
         tag_id = str(raw.get("tag_id") or "")

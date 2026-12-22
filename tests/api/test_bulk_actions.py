@@ -151,6 +151,8 @@ def test_a_coach_proposes_one_package_and_the_approval_does_all_of_it(
     assert len(each) == 5
     assert {e.summary for e in each} == {f"batch:athlete_batch:{sent['change_id']}"}
     assert _entries(db, "bulk_update", "athlete_batch") == []  # the approval is that entry
+    page = html.unescape(admin_client.get("/admin/audit?entity_type=athlete_batch").text)
+    assert page.count("Змінити групу: Ціль (5 спортсменів)") >= 2  # proposed, approved
 
 
 def test_a_rejected_package_changes_nobody(
@@ -407,6 +409,21 @@ def _pick(client: TestClient, ids: list[str]) -> str:
     r = client.post("/athletes/csv/select", data={"csrf_token": token, "a": ids, "on": "1"})
     assert r.status_code == 200, r.text
     return token
+
+
+def test_back_from_the_confirmation_keeps_the_choices(admin_client: TestClient) -> None:
+    home = club(admin_client, "Назад")
+    gid = _group(admin_client, home, "Обрана")
+    token = _pick(admin_client, _team(admin_client, home, 1))
+    r = admin_client.post(
+        "/athletes/bulk/group/preview",
+        data={"csrf_token": token, "group_id": gid, "mode": "add", "overflow": "queue"},
+    )
+    back = re.search(r'href="(/athletes/bulk/group\?[^"]+)"', r.text)
+    assert back
+    form = admin_client.get(html.unescape(back[1])).text
+    assert f'<option value="{gid}" selected>' in form
+    assert re.search(r'value="add" checked', form) and re.search(r'value="queue" checked', form)
 
 
 def _hidden(page: str, name: str) -> str:

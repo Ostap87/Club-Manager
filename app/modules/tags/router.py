@@ -57,12 +57,15 @@ def block_summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
 def _add(
     db: Session, ctx: ClubContext, perms: PermissionService, athlete_id: str, tag_id: str
 ) -> BulkOutcome | None:
-    """The tag on one athlete: at once, or as a proposal (the bulk action with one
-    athlete). None: the athlete has it already."""
+    """The tag on one athlete: at once (None), or as a proposal (the bulk action with one
+    athlete)."""
     perms.require(f"{TAG}.update", allow_propose=True)
     svc = TagService(db, ctx, perms)
     athlete = svc.athlete(athlete_id)
     if tag_id in {t.id for t in svc.of_athlete(athlete.id)}:
+        return None
+    if perms.can(f"{TAG}.update"):
+        svc.change(athlete.id, add=[svc.active(tag_id)])
         return None
     return BulkService(db, ctx, perms).execute(KEY, [athlete.id], {"tag_id": tag_id}, None)
 

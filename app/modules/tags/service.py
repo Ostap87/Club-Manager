@@ -12,7 +12,7 @@ from app.core.audit.service import record
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.tenancy import TenantRepository
+from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import CORE, DISCIPLINE_COLORS, AthleteRepository
 from app.modules.tags.models import Tag, TagLink
@@ -56,6 +56,10 @@ class TagService:
         if not self.ctx.actor.is_admin:
             raise PermissionDenied("athlete.tag.manage")
 
+    def name_taken(self, name: str, own_id: str | None = None) -> bool:
+        # Compared in Python: SQLite lowers ASCII letters only.
+        return any(t.name.casefold() == name.casefold() and t.id != own_id for t in self.tags())
+
     def clean(self, raw: Mapping[str, Any], existing: Tag | None = None) -> dict[str, Any]:
         errors: dict[str, str] = {}
         name = " ".join(str(raw.get("name") or "").split())
@@ -63,11 +67,7 @@ class TagService:
             errors["name"] = "tags.error.name"
         elif len(name) > NAME_MAX:
             errors["name"] = "tags.error.name_long"
-        # Compared in Python: SQLite lowers ASCII letters only.
-        elif any(
-            t.name.casefold() == name.casefold() and (existing is None or t.id != existing.id)
-            for t in self.tags()
-        ):
+        elif self.name_taken(name, existing.id if existing is not None else None):
             errors["name"] = "tags.error.name_taken"
         color = str(raw.get("color") or "slate")
         if color not in COLORS:
@@ -102,6 +102,18 @@ class TagService:
         """An athlete the actor may see; NotFound otherwise."""
         self.perms.require(f"{CORE}.read")
         return AthleteRepository(self.session, self.ctx).get(athlete_id)
+
+    def active(self, tag_id: str) -> Tag:
+        """A tag that may be put on athletes."""
+        if not tag_id:
+            raise ValidationFailed({"tag_id": "tags.bulk.error.pick"})
+        try:
+            tag = self.repo.get(tag_id)
+        except NotFound:
+            tag = None
+        if tag is None or not tag.is_active:
+            raise ValidationFailed({"tag_id": "tags.bulk.error.tag"})
+        return tag
 
     def of_athletes(self, athlete_ids: Iterable[str]) -> dict[str, list[Tag]]:
         """athlete id -> the tags, in the order of the list of tags."""

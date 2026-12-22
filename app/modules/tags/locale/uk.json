@@ -46,6 +46,7 @@
   "tags.error.name": "Вкажіть назву мітки.",
   "tags.error.name_long": "Назва задовга (до 40 символів).",
   "tags.error.name_taken": "Мітка з такою назвою вже є.",
+  "tags.error.restore_taken": "Мітка з такою назвою вже є. Перейменуйте її, а потім відновіть цю.",
   "tags.error.color": "Невідомий колір.",
   "tags.error.order": "Порядок — число від 0 до 9999.",
   "tags.trash.tag": "Мітки"

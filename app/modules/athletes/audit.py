@@ -41,7 +41,7 @@ def _bulk_action(t: Translator, value: Any) -> str | None:
 
 
 def _bulk_summary(t: Translator, entry: Any) -> Any:
-    """«Змінити групу: Діти 7-10 (20)»."""
+    """«Змінити групу: Діти 7-10 (20 спортсменів)»; the entry of a request leads to it."""
     from app.core.audit.describe import Summary
 
     changes = entry.changes or {}
@@ -50,15 +50,18 @@ def _bulk_summary(t: Translator, entry: Any) -> Any:
         change = changes.get(column)
         return change[1] if isinstance(change, list | tuple) and len(change) == 2 else None
 
-    if entry.action != "bulk_update" or value("batch_action") is None:
+    if value("batch_action") is None:
         return None
+    kind, _, request_id = (entry.summary or "").partition(":")
+    is_request = kind == "change_request" and bool(request_id)
+    count = len(value("athletes") or []) if is_request else int(value("batch_count") or 0)
     text = t.gettext(
         "athletes.bulk.audit.summary",
         action=_bulk_action(t, value("batch_action")) or value("batch_action"),
         target=value("batch_target") or "",
-        count=t.ngettext("athletes.list.count", int(value("batch_count") or 0)),
+        count=t.ngettext("athletes.list.count", count),
     )
-    return Summary(text)
+    return Summary(text, url=f"/changes/{request_id}" if is_request else None)
 
 
 ENTITIES: list[AuditEntity] = [

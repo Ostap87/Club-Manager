@@ -58,7 +58,7 @@
     {{ csrf() }}
     {% for name, value in seen.params.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     <input type="hidden" name="fingerprint" value="{{ seen.fingerprint }}">
-    <a class="btn btn-ghost" href="{{ '/athletes/bulk/' ~ action.key if rows or skipped else '/athletes' }}">{{ _("athletes.bulk.confirm.back") }}</a>
+    <a class="btn btn-ghost" href="/athletes/bulk/{{ action.key }}?{{ seen.params|urlencode }}">{{ _("athletes.bulk.confirm.back") }}</a>
     {% if rows %}<button class="btn btn-primary" type="submit">{{ icon("send" if seen.proposes else "check", "size-4") }}{{ _("athletes.bulk.confirm.propose" if seen.proposes else "athletes.bulk.confirm.do", count=rows|length) }}</button>{% endif %}
   </form>
 </div>

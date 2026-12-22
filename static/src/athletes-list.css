@@ -26,6 +26,8 @@
   .filter-group .label { @apply mb-0; }
   .filter-label { @apply flex items-center gap-1; }
   .filter-controls { @apply flex min-w-0 flex-wrap gap-1.5; }
+  /* Names the club gives (tags) may be long: they wrap instead of being cut. */
+  .filter-controls .pill { @apply whitespace-normal; overflow-wrap: anywhere; }
   .pill-check { @apply hidden; }
   .pill:has(:checked) .pill-check { @apply inline-flex; }
   /* A field that holds a value is marked, like a checked pill. */

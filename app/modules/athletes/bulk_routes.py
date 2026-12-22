@@ -85,9 +85,13 @@ async def _raw(request: Request) -> dict[str, str]:
 
 
 @web.get("/athletes/bulk/{key}")
-def bulk_form(key: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def bulk_form(
+    key: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """«Назад» of the confirmation brings the choices back in the address (what to do, no
+    person)."""
     action = BulkService(db, ctx, perms).action(key)
-    return _form_page(page, db, ctx, perms, action)
+    return _form_page(page, db, ctx, perms, action, values=request.query_params)
 
 
 @web.post("/athletes/bulk/{key}/preview")

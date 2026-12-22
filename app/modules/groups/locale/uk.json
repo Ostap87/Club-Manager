@@ -97,7 +97,7 @@
   "groups.bulk.overflow.skip": "Пропустити",
   "groups.bulk.overflow.skip_hint": "Вони залишаться у своїх групах.",
   "groups.bulk.overflow.queue": "Записати в чергу",
-  "groups.bulk.overflow.queue_hint": "Вони залишаться у своїх групах і перейдуть до нової, коли звільниться місце.",
+  "groups.bulk.overflow.queue_hint": "Вони залишаться у своїх групах. Коли звільниться місце, програма додасть їх і до нової групи, а з попередньої не прибере.",
   "groups.bulk.no_groups": "Груп, які тренуються, ще немає.",
   "groups.bulk.open_groups": "Відкрити групи",
   "groups.bulk.none": "без групи",
