@@ -43,6 +43,7 @@ DEFAULT_MODULES = [
     "app.modules.summary",
     "app.modules.myteam",
     "app.modules.admin_contact",
+    "app.modules.attention",
 ]
 
 
