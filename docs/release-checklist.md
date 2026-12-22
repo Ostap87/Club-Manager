@@ -34,6 +34,12 @@ release. Before tagging, an upgrade without Docker was checked on a copy: data m
 `v1.0.0` (`db upgrade`, `create-admin`, `seed-demo`) was upgraded by `db upgrade` of the
 release tree, and sign-in and the athletes were intact.
 
+**State at v1.2.1 (2026-12-22):** Copilot verified the 1.2.0 upgrade and clean restore
+with synthetic records, a photo, thumbnail and PDF. Local Docker images (amd64 and
+emulated arm64) passed offline startup and restart checks. A fake SMTP endpoint
+accepted one message and no repeats across two restarts. Live GEEKOM mail, Telegram
+and Drive checks and the Synology installation were not run for this release.
+
 **State at v1.2.0 (2026-12-21):** the hardware checks 1–5 were not re-run for this
 release; the live checks on the owner's GEEKOM (club mail, Telegram, Google Drive, QR
 attendance on a real phone) follow the release. Before tagging, all migrations,
