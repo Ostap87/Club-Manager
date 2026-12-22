@@ -111,6 +111,11 @@ def source_available(session: Session, club_id: str, kind: str) -> bool:
     return module in registry and ModuleAccess(session, club_id).is_enabled(module)
 
 
+def hidden_kinds(session: Session, club_id: str) -> tuple[str, ...]:
+    """The kinds of the modules that are off: the settings pages do not offer them."""
+    return tuple(k for k in KINDS if not source_available(session, club_id, k))
+
+
 def birthday_on(birth: date, day: date) -> bool:
     """True when ``day`` is the birthday; Feb 29 birthdays are on Feb 28 in common years."""
     if birth.month == 2 and birth.day == 29 and not calendar.isleap(day.year):

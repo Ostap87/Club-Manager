@@ -171,18 +171,20 @@ class EquipmentService:
                     w in fold(f"{i.name} {i.size or ''} {i.inventory_number or ''}") for w in words
                 )
             ]
-        rows = self._item_rows(found)
+        rows = self._item_rows(found, self.issues_repo.query())
         if status == ISSUED:  # everything that is with somebody, the overdue too
             return [r for r in rows if r.issue is not None]
         return [r for r in rows if not status or r.status == status]
 
-    def _item_rows(self, items: Iterable[EquipmentItem]) -> list[ItemRow]:
+    def has_items(self) -> bool:
+        self.perms.require(f"{ITEM}.read")
+        return self.session.scalar(self.items_repo.query().limit(1)) is not None
+
+    def _item_rows(self, items: Iterable[EquipmentItem], issues: Select[Any]) -> list[ItemRow]:
         today = self.ctx.today()
         given = {
             i.item_id: i
-            for i in self.issues_repo.list(
-                self.issues_repo.query().where(EquipmentIssue.returned_on.is_(None))
-            )
+            for i in self.issues_repo.list(issues.where(EquipmentIssue.returned_on.is_(None)))
         }
         people = (
             self._people({i.athlete_id for i in given.values()}) if self.can_see_issues() else {}
@@ -202,7 +204,8 @@ class EquipmentService:
         return self.items_repo.get(item_id)
 
     def item_row(self, item: EquipmentItem) -> ItemRow:
-        return self._item_rows([item])[0]
+        issues = self.issues_repo.query().where(EquipmentIssue.item_id == item.id)
+        return self._item_rows([item], issues)[0]
 
     def free_items(self) -> list[EquipmentItem]:
         return [r.item for r in self.items(status=FREE)]
@@ -299,12 +302,14 @@ class EquipmentService:
         stmt = self._visible_athletes().where(Athlete.id.in_(wanted))
         return {a.id: a for a in self.session.scalars(stmt)}
 
-    def athletes(self) -> list[Athlete]:
+    def _receivers(self) -> Select[Any]:
         """Whom the viewer may give a thing to: the athletes who have not left."""
-        stmt = self._visible_athletes().where(
+        return self._visible_athletes().where(
             Athlete.deleted_at.is_(None), Athlete.status != AthleteStatus.LEFT.value
         )
-        return list(self.session.scalars(stmt.order_by(Athlete.sort_name)))
+
+    def athletes(self) -> list[Athlete]:
+        return list(self.session.scalars(self._receivers().order_by(Athlete.sort_name)))
 
     # ---- issues -------------------------------------------------------------------------
 
@@ -412,8 +417,10 @@ class EquipmentService:
         c = Cleaner(raw, "equipment")
         item_id = c.text("item_id", 26, required=True)
         athlete_id = c.text("athlete_id", 26, required=True)
-        if athlete_id and athlete_id not in {a.id for a in self.athletes()}:
-            c.error("athlete_id", "athletes.error.choice")
+        if athlete_id:
+            receiver = self._receivers().where(Athlete.id == athlete_id)
+            if self.session.scalar(receiver) is None:
+                c.error("athlete_id", "athletes.error.choice")
         values = self._clean_issue(raw, c)
         if (
             item_id

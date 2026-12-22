@@ -36,7 +36,7 @@ from app.modules.notifications.models import (
     RuleKind,
 )
 from app.modules.notifications.outgoing import config_for
-from app.modules.notifications.rules import KINDS, source_available
+from app.modules.notifications.rules import KINDS, hidden_kinds
 from app.modules.notifications.schemas import (
     CountOut,
     DeliveryOut,
@@ -217,6 +217,7 @@ def _rule_form(
     if stored and stored not in {c.id for c in choices}:
         choices += clubs_named(svc.session, svc.ctx.club_id, [stored])
     destinations = svc.destinations()
+    off = hidden_kinds(svc.session, svc.ctx.club_id)
     return page.render(
         "notifications/rule_form.html",
         status_code=status,
@@ -224,12 +225,7 @@ def _rule_form(
         v=values,
         errors=errors or {},
         # A kind whose module is off reports nothing: offered only to the rule that has it.
-        kinds=[
-            k
-            for k in svc.allowed_kinds()
-            if source_available(svc.session, svc.ctx.club_id, k)
-            or (rule is not None and rule.kind == k)
-        ],
+        kinds=[k for k in svc.allowed_kinds() if k not in off or (rule and rule.kind == k)],
         clubs=choices,
         club_notes=club_problems(svc.session, [stored, *(d.member_club_id for d in destinations)]),
         disciplines=svc.disciplines(),
@@ -342,7 +338,7 @@ def _prefs_page(
         pref=pref,
         v=v,
         errors=errors or {},
-        kinds=KINDS,
+        kinds=[k for k in KINDS if k not in hidden_kinds(db, ctx.club_id)],
         channels=CHANNELS,
         tabs=me_tabs(db, ctx.actor, page.request.url.path),
         bot_url=_bot_url(s, pref.link_code),
@@ -360,6 +356,10 @@ def prefs_page(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
 async def prefs_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     svc = PrefService(db, ctx)
     values = _form_values(await request.form(), ("kinds", "channels"))
+    if values["kinds"]:  # none ticked means all
+        # What the page did not offer (its module is off) stays as it was.
+        stored = svc.get().kinds or KINDS
+        values["kinds"] += [k for k in hidden_kinds(db, ctx.club_id) if k in stored]
     try:
         svc.save(values)
     except ValidationFailed as exc:

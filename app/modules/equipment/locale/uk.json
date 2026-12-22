@@ -88,7 +88,7 @@
   "equipment.issues.empty.overdue": "Прострочених повернень немає.",
   "equipment.issues.empty.returned": "Повернених речей ще немає.",
   "equipment.issues.empty.all": "Видач ще немає.",
-  "equipment.issues.show_open": "Показати не повернені",
+  "equipment.issues.show_open": "Показати неповернені",
   "equipment.issues.more": "Показано перші {n}. Решту видно на сторінці речі або в профілі спортсмена.",
 
   "equipment.issue.new": "Видати спорядження",
@@ -108,6 +108,7 @@
 
   "equipment.error.already_issued": "Цю річ уже видано. Спершу запишіть її повернення.",
   "equipment.error.overlap": "У ці дні річ ще була видана. Вкажіть пізнішу дату видачі.",
+  "equipment.error.restore_overlap": "У ці дні річ була видана ще раз, тому цю видачу не можна відновити.",
   "equipment.error.number_taken": "Річ із таким інвентарним номером уже є.",
   "equipment.error.due_before_issue": "Дата повернення не може бути раніше за дату видачі.",
   "equipment.error.return_before_issue": "Річ не могли повернути раніше, ніж видали.",
@@ -118,6 +119,9 @@
   "equipment.flash.item_added": "Річ додано.",
   "equipment.flash.issued": "Видачу записано.",
   "equipment.flash.returned": "Повернення записано.",
+
+  "equipment.files.not_returned": "неповернене спорядження: {count}",
+  "equipment.files.issues": "видачі спорядження: {count}",
 
   "equipment.section": "Видане спорядження",
   "equipment.profile.none": "Виданих речей немає",

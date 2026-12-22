@@ -7,8 +7,14 @@ from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
-from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    ATHLETE_FILES,
+    PORTAL_CARD,
+    PROFILE_SECTION,
+    ProfileSection,
+)
 from app.modules.equipment.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.equipment.files import FILES
 from app.modules.equipment.portal import CARD as PORTAL
 from app.modules.equipment.profile import context as profile_context
 from app.modules.equipment.profile import summary as profile_summary
@@ -35,6 +41,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
+        ATHLETE_FILES: [FILES],
         PROFILE_SECTION: [
             ProfileSection(
                 key="equipment",

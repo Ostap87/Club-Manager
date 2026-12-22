@@ -107,7 +107,7 @@ def items_page(
     return page.render(
         "equipment/items.html",
         rows=rows,
-        any_items=bool(rows) or bool(svc.items()),
+        any_items=bool(rows) or svc.has_items(),
         q=q,
         kind=kind,
         status=status,

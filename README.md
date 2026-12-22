@@ -1259,6 +1259,20 @@ ends by itself. Permission resource `athlete.restriction`; a coach with *propose
 changes for approval. Module `restrictions`; API:
 `/api/v1/athletes/{id}/restrictions`, `/api/v1/restrictions/active`.
 
+## Equipment
+
+Module `equipment` ("Спорядження", `/equipment`): the club's own things (name, kind, size,
+inventory number, condition) and who has them. An issue names the athlete, the day, the
+day of return, the deposit and a note for the staff; the return records the day and the
+condition, which becomes the condition of the thing. One thing is with one athlete at a
+time: the service checks it, and a unique index holds it in the database. The profile
+shows what the athlete has, the personal cabinet what to return and until when, and the
+reminder rule "Повернення спорядження" tells about it before the day and once when it is
+missed. Rights: `equipment.item` (the things) and `equipment.issue` (issues and returns,
+for the athletes of the coach's clubs); deleting is for administrators. API:
+`/api/v1/equipment/items`, `/api/v1/equipment/issues`,
+`/api/v1/equipment/issues/{id}/return`.
+
 ## Trial sessions
 
 > **Not active yet.** The module is not in `DEFAULT_MODULES`, and core does not mount the

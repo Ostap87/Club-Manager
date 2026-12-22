@@ -299,6 +299,11 @@ is not back. The overdue notice does not wait for the rule's day; it is told onc
 and day of return, by whichever rule of the kind is checked first, and again if the return
 is put off and missed again. An athlete who left the club is reported too.
 
+People who saved their settings before the module existed get the kind with the upgrade
+(`equipment_0002`) if they had every kind ticked; a partial choice stays as it is. The
+settings pages and the form of a rule do not offer the kinds of a module that is off; what
+the person had chosen about them is kept.
+
 ## Personal cabinets
 
 Athletes and parents with a personal cabinet (`/my`) get reminders about their own

@@ -22,6 +22,7 @@ from app.core.models import Role, User
 from app.core.web.templating import PageDep, redirect
 from app.modules.notifications.cabinet import KINDS, cabinets_ready
 from app.modules.notifications.models import Channel, NotificationPref
+from app.modules.notifications.rules import hidden_kinds
 from app.modules.notifications.schemas import LinkIn
 from app.modules.notifications.service import InboxService, PrefService
 from app.modules.notifications.settings import get_notify_settings
@@ -144,7 +145,7 @@ def _page(
         pref=pref,
         # The boxes as stored: with nothing ticked, nothing is ticked.
         v=values or {"kinds": list(pref.kinds or []), "channels": pref.channels or []},
-        kinds=KINDS,
+        kinds=[k for k in KINDS if k not in hidden_kinds(db, ctx.club_id)],
         address=prefs.address(),
         telegram_configured=s.telegram_configured,
         bot_username=s.telegram_bot_username,
@@ -172,6 +173,9 @@ async def my_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) 
     form = await request.form()
     kinds = [str(k) for k in form.getlist("kinds")]
     channels = [str(c) for c in form.getlist("channels")]
+    # What the page did not offer (its module is off) stays as it was.
+    stored = CabinetPrefs(db, ctx).get().kinds or []
+    kinds += [k for k in hidden_kinds(db, ctx.club_id) if k in stored and k not in kinds]
     try:
         CabinetPrefs(db, ctx).save(kinds, channels)
     except ValidationFailed as exc:

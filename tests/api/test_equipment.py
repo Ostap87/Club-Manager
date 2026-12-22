@@ -305,6 +305,40 @@ def test_deleting_and_restoring(admin_client: TestClient) -> None:
     assert admin_client.get(f"{ITEMS}/{item}").status_code == 200
 
 
+def test_a_returned_issue_is_not_restored_over_another(admin_client: TestClient) -> None:
+    trash = "/api/v1/admin/trash/equipment_issue"
+    first, second = athlete(admin_client, "Перший", None), athlete(admin_client, "Другий", None)
+    item = _thing(admin_client)
+    old = _give(admin_client, item, first, issued_on=_day(-10))
+    _return(admin_client, old, returned_on=_day(-5))
+    assert admin_client.delete(f"{ISSUES}/{old}").status_code == 204
+    other = _give(admin_client, item, second, issued_on=_day(-7))
+    _return(admin_client, other, returned_on=_day(-6))
+    r = admin_client.post(f"{trash}/{old}/restore")
+    assert r.status_code in (409, 422) and "restore_overlap" in r.text
+    assert admin_client.delete(f"{ISSUES}/{other}").status_code == 204
+    assert admin_client.post(f"{trash}/{old}/restore").status_code == 204
+
+
+def test_purging_a_thing_takes_its_history(admin_client: TestClient, db: Session) -> None:
+    who, item = athlete(admin_client, "Ковальчук", None), _thing(admin_client)
+    _return(admin_client, _give(admin_client, item, who))
+    assert admin_client.delete(f"{ITEMS}/{item}").status_code == 204
+    r = admin_client.delete(f"/api/v1/admin/trash/equipment_item/{item}")
+    assert r.status_code in (200, 204), r.text
+    assert db.scalars(select(EquipmentItem)).all() == []
+    assert db.scalars(select(EquipmentIssue)).all() == []
+
+
+def test_deleting_an_athlete_for_good_names_what_is_not_returned(admin_client: TestClient) -> None:
+    who = athlete(admin_client, "Ковальчук", None)
+    issue = _give(admin_client, _thing(admin_client), who)
+    assert admin_client.delete(f"/api/v1/athletes/{who}").status_code == 204
+    assert "неповернене спорядження: 1" in admin_client.get(f"/athletes/{who}").text
+    _return(admin_client, issue)
+    assert "видачі спорядження: 1" in admin_client.get(f"/athletes/{who}").text
+
+
 def test_every_change_is_in_the_change_log_without_the_note(
     admin_client: TestClient, db: Session
 ) -> None:
@@ -427,6 +461,27 @@ def test_things_of_another_club_are_not_found(
     assert admin_client.get(ITEMS).json() == []
     assert admin_client.get(f"{ITEMS}/{foreign.id}").status_code == 404
     _give(admin_client, foreign.id, athlete(admin_client, "Ковальчук", None), 422)
+    person = Athlete(
+        club_id=other.id, last_name="Чужий", first_name="Клуб", birth_date=TODAY.replace(year=2000)
+    )
+    db.add(person)
+    db.flush()
+    issue = EquipmentIssue(
+        club_id=other.id,
+        item_id=foreign.id,
+        athlete_id=person.id,
+        issued_on=TODAY,
+        due_on=TODAY,
+        currency="UAH",
+    )
+    db.add(issue)
+    db.commit()
+    assert admin_client.get(ISSUES).json() == []
+    url = f"{ISSUES}/{issue.id}"
+    assert admin_client.get(url).status_code == 404
+    assert admin_client.patch(url, json={"note": "x"}).status_code == 404
+    _return(admin_client, issue.id, 404)
+    assert admin_client.delete(url).status_code == 404
 
 
 def test_the_super_administrator_is_not_named_to_a_coach(
@@ -528,6 +583,19 @@ def test_the_module_switched_off_leaves_no_trace(
     _return(admin_client, issue, 404)
     assert "порядження" not in parent.get("/my").text
     assert _scan(db) == 0
+    # The settings of the notices do not offer the kind, and saving them does not lose it.
+    for person, url in ((admin_client, "/me/notifications"), (parent, "/my/notifications")):
+        kind = 'value="equipment_return"'
+        assert kind not in person.get(url).text, url
+        data = {"csrf_token": page_csrf(person, url), "kinds": ["custom"], "channels": ["in_app"]}
+        assert person.post(url, data=data, follow_redirects=False).status_code == 303
+    r = admin_client.put(
+        "/api/v1/admin/modules", json={"module": "equipment", "role": "*", "enabled": True}
+    )
+    assert r.status_code == 204, r.text
+    for person, url in ((admin_client, "/me/notifications"), (parent, "/my/notifications")):
+        assert re.search(r'value="equipment_return" checked', person.get(url).text), url
+        assert not re.search(r'value="membership_debt" checked', person.get(url).text), url
 
 
 # ---- reminders -----------------------------------------------------------------------------
