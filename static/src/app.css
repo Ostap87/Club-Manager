@@ -410,6 +410,16 @@
       hover:bg-tint hover:text-fg-soft focus-visible:outline-2 focus-visible:outline-focus;
   }
   .copy-btn-done { @apply text-success-fg; }
+  .copy-btn .copy-btn-ok, .copy-btn.copy-btn-done .copy-btn-icon { display: none; }
+  .copy-btn.copy-btn-done .copy-btn-ok { display: block; }
+  /* A value to copy: one click selects all of it (core/partials/_copy.html). */
+  .copy-value { @apply select-all; }
+  .copyable { @apply inline-flex max-w-full min-w-0 items-center align-middle; }
+  /* In lists the button shows on hover or keyboard focus; on touch screens it is always there. */
+  @media (hover: hover) {
+    .copy-on-hover .copy-btn { opacity: 0; }
+    .copy-on-hover:hover .copy-btn, .copy-on-hover:focus-within .copy-btn, .copy-on-hover .copy-btn-done { opacity: 1; }
+  }
   .contact-link {
     @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-black/10 transition hover:bg-black/5 dark:text-ink-300 dark:ring-white/10 dark:hover:bg-white/8;
   }

@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
@@ -33,10 +34,10 @@
       <dt class="text-muted">{{ _("notifications.mail.security") }}</dt>
       <dd>{{ _("notifications.mail.security." ~ v.security) if v.security in securities else "—" }}</dd>
       <dt class="text-muted">{{ _("notifications.mail.username") }}</dt>
-      <dd class="break-all">{{ v.username or "—" }}</dd>
+      <dd class="flex min-w-0 items-center">{% if v.username %}<span class="copy-value break-all">{{ v.username }}</span>{{ copy_btn(v.username, _("notifications.mail.username")) }}{% else %}—{% endif %}</dd>
       {% endif %}
       <dt class="text-muted">{{ _("notifications.mail.address") }}</dt>
-      <dd class="break-all">{{ v.address or "—" }}</dd>
+      <dd class="flex min-w-0 items-center">{% if v.address %}<span class="copy-value break-all">{{ v.address }}</span>{{ copy_btn(v.address, _("notifications.mail.address")) }}{% else %}—{% endif %}</dd>
       <dt class="text-muted">{{ _("notifications.mail.password") }}</dt>
       <dd>{{ _("notifications.mail.password_kept", n=state.password_length or 0) if state.has_password else "—" }}</dd>
       <dt class="text-muted">{{ _("notifications.mail.sender_name") }}</dt>

@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("nav.portal") }}{% endblock %}
 {% block heading %}{{ athlete.full_name }}{% endblock %}
@@ -33,9 +34,9 @@
     <dl class="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
       <div><dt class="stat-label">{{ _("portal.field.birth_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.birth_date) }} · {{ ngettext("portal.age", age) }}</dd></div>
       {% if athlete.joined_date %}<div><dt class="stat-label">{{ _("portal.field.joined_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.joined_date) }}</dd></div>{% endif %}
-      <div><dt class="stat-label">{{ _("portal.field.phone") }}</dt><dd class="mt-1 tabular-nums">{{ phone or "—" }}</dd></div>
-      <div><dt class="stat-label">{{ _("portal.field.email") }}</dt><dd class="mt-1 break-all">{{ athlete.email or "—" }}</dd></div>
-      {% if athlete.address %}<div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.address") }}</dt><dd class="mt-1">{{ athlete.address }}</dd></div>{% endif %}
+      <div><dt class="stat-label">{{ _("portal.field.phone") }}</dt><dd class="mt-1 flex items-center tabular-nums">{% if phone %}<span class="copy-value">{{ phone }}</span>{{ copy_btn(athlete.phone or phone, _("portal.field.phone")) }}{% else %}—{% endif %}</dd></div>
+      <div><dt class="stat-label">{{ _("portal.field.email") }}</dt><dd class="mt-1 flex min-w-0 items-center">{% if athlete.email %}<span class="copy-value break-all">{{ athlete.email }}</span>{{ copy_btn(athlete.email, _("portal.field.email")) }}{% else %}—{% endif %}</dd></div>
+      {% if athlete.address %}<div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.address") }}</dt><dd class="mt-1 flex min-w-0 items-center"><span class="copy-value min-w-0 break-words">{{ athlete.address }}</span>{{ copy_btn(athlete.address, _("portal.field.address")) }}</dd></div>{% endif %}
       {% if athlete.emergency_name or emergency_phone %}
       <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt><dd class="mt-1">{{ [athlete.emergency_name, athlete.emergency_relationship, emergency_phone]|select|join(" · ") }}</dd></div>
       {% endif %}

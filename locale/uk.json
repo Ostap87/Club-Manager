@@ -914,6 +914,12 @@
   "admin.interface.hints.hidden": "Прихований пункт зникає з інтерфейсу, а його сторінки, API та параметри фільтрів перестають працювати для цих користувачів. Адміністратор завжди бачить усе.",
 
   "common.copy": "Копіювати",
+  "common.copy_all": "Копіювати все",
+  "common.copy_what.email": "ел. пошта",
+  "common.copy_what.phone": "телефон",
+  "common.copy_what.link": "посилання",
+  "common.copy_what.code": "код",
+  "common.copy_what.username": "логін",
   "common.copied": "Скопійовано.",
   "common.copy_failed": "Не вдалося скопіювати. Виділіть текст і скопіюйте вручну.",
   "common.apply": "Застосувати",

@@ -1,6 +1,7 @@
 {% extends base_template %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_user_menu.html" import account_tabs with context %}
 {# «Мої налаштування» go without the band of «Діловий» (ui-styles-spec.md §5). #}
 {% set band = false %}
@@ -32,13 +33,14 @@
     </div>
     <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.codes_hint") }}</p>
     <ul class="grid grid-cols-2 gap-2 rounded-xl bg-tint/70 p-4 font-mono text-sm tracking-wider sm:grid-cols-2" data-recovery-codes>
-      {% for c in codes %}<li>{{ c }}</li>{% endfor %}
+      {% for c in codes %}<li class="copy-value">{{ c }}</li>{% endfor %}
     </ul>
     <div class="flex flex-wrap gap-2">
       <button type="button" class="btn btn-secondary" data-filename="{{ _('auth.2fa.codes_filename') }}"
               @click="const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([codes.join('\r\n') + '\r\n'], {type: 'text/plain'})); a.download = $el.dataset.filename; a.click(); URL.revokeObjectURL(a.href)">
         {{ icon("download") }}<span>{{ _("auth.2fa.codes_download") }}</span>
       </button>
+      <button type="button" class="btn btn-secondary" data-copy="{{ codes|join('\n') }}" data-copy-codes>{{ icon("copy") }}<span>{{ _("common.copy_all") }}</span></button>
       {% if continue_url %}<a href="{{ continue_url }}" class="btn btn-primary">{{ _("auth.2fa.continue") }}</a>
       {% else %}<a href="/account/2fa" class="btn btn-primary">{{ _("auth.2fa.codes_saved") }}</a>{% endif %}
     </div>
@@ -56,7 +58,7 @@
       <div class="rounded-xl bg-white p-2 text-black" aria-label="{{ _('auth.2fa.qr_label') }}" role="img" data-qr>{{ setup.qr_svg|safe }}</div>
       <div class="min-w-0 space-y-1">
         <p class="label">{{ _("auth.2fa.manual_key") }}</p>
-        <code class="block break-all rounded-lg bg-tint/70 px-3 py-2 font-mono text-sm tracking-wider" data-manual-key>{{ setup.manual_key }}</code>
+        <p class="flex items-center gap-1"><code class="copy-value block min-w-0 break-all rounded-lg bg-tint/70 px-3 py-2 font-mono text-sm tracking-wider" data-manual-key>{{ setup.manual_key }}</code>{{ copy_btn(setup.manual_key|replace(" ", ""), _("auth.2fa.manual_key")) }}</p>
       </div>
     </div>
     <form method="post" action="/account/2fa/confirm" class="flex flex-wrap items-end gap-3">

@@ -7,8 +7,8 @@
   <h2 id="new-link-h" class="card-title">{{ icon("id-badge", "size-5") }}{{ _("attendance.devices.link_title", name=new_link.device.name) }}</h2>
   <div class="flex flex-wrap items-center gap-2">
     <label class="sr-only" for="device-url">{{ _("attendance.devices.link") }}</label>
-    <input class="input min-w-0 flex-1 font-mono text-xs" id="device-url" type="text" readonly value="{{ new_link.url }}">
-    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+    <input class="input min-w-0 flex-1 font-mono text-xs" data-select-all id="device-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("copy", "size-4") }}{{ _("common.copy") }}</button>
   </div>
   <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("attendance.devices.link_hint") }}</p>
 </section>

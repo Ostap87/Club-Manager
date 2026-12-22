@@ -11,8 +11,8 @@
   <h2 id="new-link-h" class="card-title">{{ icon("send", "size-5") }}{{ _("portal.account.link_title") }}</h2>
   <div class="flex flex-wrap items-center gap-2">
     <label class="sr-only" for="invite-url">{{ _("invite.admin.link") }}</label>
-    <input class="input min-w-0 flex-1 font-mono text-xs" id="invite-url" type="text" readonly value="{{ new_link.url }}">
-    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("clipboard", "size-4") }}{{ _("common.copy") }}</button>
+    <input class="input min-w-0 flex-1 font-mono text-xs" data-select-all id="invite-url" type="text" readonly value="{{ new_link.url }}">
+    <button type="button" class="btn btn-primary" data-copy="{{ new_link.url }}">{{ icon("copy", "size-4") }}{{ _("common.copy") }}</button>
   </div>
   <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.link_hint", until=fmt_dt(new_link.invitation.expires_at)) }}</p>
   {% if new_link.local %}<div class="alert alert-warning" role="alert">{{ _("invite.admin.link_local") }}</div>{% endif %}

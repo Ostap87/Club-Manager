@@ -65,23 +65,33 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   // ---- Copy to clipboard: <button data-copy="text"> -----------------------------------
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-    // Plain HTTP on a local network: the clipboard API is not available there.
+  // Plain HTTP on a local network (http://server:8000): the clipboard API is not there,
+  // so a hidden text area and the old "copy" command do the work.
+  function copyByCommand(text) {
     return new Promise(function (resolve, reject) {
+      var active = document.activeElement;
       var area = document.createElement("textarea");
       area.value = text;
       area.setAttribute("readonly", "");
       area.style.position = "fixed";
+      area.style.top = "0";
       area.style.opacity = "0";
       document.body.appendChild(area);
       area.select();
       var ok = false;
       try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
       document.body.removeChild(area);
+      if (active && active.focus) active.focus({ preventScroll: true });
       if (ok) resolve(); else reject(new Error("copy"));
     });
   }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(function () { return copyByCommand(text); });
+    }
+    return copyByCommand(text);
+  }
+  window.appCopy = copyText;
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
     if (!btn) return;
@@ -95,6 +105,13 @@ document.addEventListener("DOMContentLoaded", function () {
       window.dispatchEvent(new CustomEvent("app:toast", { detail: { level: "error", message: root.copyFailedMessage || "Copy failed" } }));
     });
   });
+  // A read-only field with a link or a code: a click or Tab selects the whole value.
+  function selectField(e) {
+    var field = e.target.closest && e.target.closest("[data-select-all]");
+    if (field && typeof field.select === "function") field.select();
+  }
+  document.addEventListener("focusin", selectField);
+  document.addEventListener("click", selectField);
 
   // ---- Password rules: live checklist (core/partials/_password.html) ------------------
   // The same classes as password_policy_errors() in app/core/auth/passwords.py.

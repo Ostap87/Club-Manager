@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ team.name }} · Telegram{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/teams/{{ team.id }}">{{ icon("chevron-left", "size-4") }}{{ team.name }}</a>{% endblock %}
@@ -19,7 +20,7 @@
         <form method="post" action="/telegram/chats/{{ c.id }}/invite">{{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit">{{ icon("user-plus", "size-4") }}{{ _("telegram_hub.chat.invite") }}</button></form>
         {% endif %}
       </div>
-      {% if c.invite_link %}<p class="mt-2 break-all text-sm" data-invite-link>{{ c.invite_link }}</p>{% endif %}
+      {% if c.invite_link %}<p class="mt-2 flex min-w-0 items-center text-sm"><span class="copy-value min-w-0 break-all" data-invite-link>{{ c.invite_link }}</span>{{ copy_btn(c.invite_link, _("common.copy_what.link")) }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>

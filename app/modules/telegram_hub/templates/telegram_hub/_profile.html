@@ -1,4 +1,5 @@
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 <div data-tg-profile>
   {% if ctx.tg_note %}
@@ -11,7 +12,7 @@
         <div class="min-w-0">
           <p class="text-sm font-medium">{{ _("telegram_hub.profile." ~ row.kind) }}{% if row.name %} <span class="font-normal text-muted">· {{ row.name }}</span>{% endif %}</p>
           {% if row.conv %}
-          <p class="text-xs text-muted">{{ _("telegram_hub.profile.linked") }}{% if row.conv.username %} · @{{ row.conv.username }}{% endif %}{% if row.conv.last_message_at %} · {{ fmt_dt(row.conv.last_message_at) }}{% endif %}</p>
+          <p class="text-xs text-muted">{{ _("telegram_hub.profile.linked") }}{% if row.conv.username %} · <span class="copy-value">@{{ row.conv.username }}</span>{{ copy_btn("@" ~ row.conv.username, _("telegram_hub.profile." ~ row.kind)) }}{% endif %}{% if row.conv.last_message_at %} · {{ fmt_dt(row.conv.last_message_at) }}{% endif %}</p>
           {% if row.conv.blocked %}<p class="text-xs text-rose-600 dark:text-rose-400">{{ _("telegram_hub.profile.blocked") }}</p>{% endif %}
           {% else %}
           <p class="text-xs text-muted" data-tg-not-linked>{{ _("telegram_hub.profile.not_linked") }}</p>

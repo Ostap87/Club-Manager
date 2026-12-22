@@ -1,13 +1,14 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% block title %}{{ _("telegram_hub.code.title") }}{% endblock %}
 {% block heading %}{{ _("telegram_hub.code.title") }}{% endblock %}
 {% block content %}
 <section class="card max-w-2xl p-5" aria-labelledby="code-h">
   <h2 id="code-h" class="card-title mb-3">{{ icon("key", "size-5") }}{{ _("telegram_hub.entity." ~ code.entity_type) }}</h2>
   <p class="mb-3 text-sm">{{ _("telegram_hub.code.intro") }}</p>
-  <p class="mb-3 font-mono text-2xl tracking-widest" data-link-code>/start {{ code.code }}</p>
-  {% if deep_link %}<p class="mb-3"><a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="{{ deep_link }}" rel="noopener noreferrer" target="_blank">{{ deep_link }}</a></p>{% endif %}
+  <p class="mb-3 flex flex-wrap items-center gap-1 font-mono text-2xl tracking-widest"><span class="copy-value" data-link-code>/start {{ code.code }}</span>{{ copy_btn("/start " ~ code.code, _("common.copy_what.code")) }}</p>
+  {% if deep_link %}<p class="mb-3 flex min-w-0 items-center"><a class="copy-value min-w-0 break-all font-medium text-accent-600 hover:underline dark:text-accent-400" href="{{ deep_link }}" rel="noopener noreferrer" target="_blank">{{ deep_link }}</a>{{ copy_btn(deep_link, _("common.copy_what.link")) }}</p>{% endif %}
   <p class="field-hint">{{ _("telegram_hub.code.expires", when=fmt_dt(code.expires_at)) }}</p>
   <a class="btn btn-secondary mt-4" href="{{ back if back.startswith('/') and not back.startswith('//') else '/telegram' }}">{{ icon("chevron-left", "size-4") }}{{ _("telegram_hub.back") }}</a>
 </section>

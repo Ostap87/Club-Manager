@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "teams/_macros.html" import status_badge, period, hidden_note with context %}
 
@@ -143,7 +144,7 @@
     <li class="flex flex-wrap items-center gap-3 py-2">
       <span class="badge badge-accent">{{ _("teams.staff_role." ~ s.role) }}</span>
       <span class="font-medium">{{ staff_names[s.id] }}</span>
-      {% if s.phone %}<a class="inline-flex items-center gap-1 text-sm text-accent-700 hover:underline dark:text-accent-400" href="tel:{{ s.phone }}">{{ icon("phone", "size-3.5") }} {{ s.phone }}</a>{% endif %}
+      {% if s.phone %}<span class="inline-flex items-center"><a class="inline-flex items-center gap-1 text-sm text-accent-700 hover:underline dark:text-accent-400" href="tel:{{ s.phone }}">{{ icon("phone", "size-3.5") }} <span class="copy-value">{{ s.phone }}</span></a>{{ copy_btn(s.phone, _("common.copy_what.phone")) }}</span>{% endif %}
       {% if not s.travels %}<span class="badge badge-muted">{{ _("teams.field.travels") }}: {{ _("common.no") }}</span>{% endif %}
       {% if s.notes %}<span class="text-sm text-muted">{{ s.notes }}</span>{% endif %}
       {% if is_admin %}<form method="post" action="/teams/{{ team.id }}/staff/{{ s.id }}/delete" class="ml-auto" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-icon-sm" type="submit" aria-label="{{ _('teams.remove') }}: {{ staff_names[s.id] }}">{{ icon("trash", "size-4") }}</button></form>{% endif %}
@@ -236,7 +237,7 @@
     <a class="btn btn-secondary" href="/teams/{{ team.id }}/print">{{ icon("printer", "size-4") }}{{ _("teams.docs.print") }}</a>
     <div x-data="{ done: false }">
       <textarea class="sr-only" x-ref="txt" readonly aria-hidden="true" tabindex="-1">{{ roster_text }}</textarea>
-      <button class="btn btn-ghost" type="button" @click="navigator.clipboard.writeText($refs.txt.value).then(() => { done = true; setTimeout(() => done = false, 2000) })">{{ icon("clipboard", "size-4") }}<span x-show="!done">{{ _("teams.docs.copy") }}</span><span x-show="done" x-cloak>{{ _("teams.docs.copied") }}</span></button>
+      <button class="btn btn-ghost" type="button" @click="appCopy($refs.txt.value).then(() => { done = true; setTimeout(() => done = false, 2000) })">{{ icon("copy", "size-4") }}<span x-show="!done">{{ _("teams.docs.copy") }}</span><span x-show="done" x-cloak>{{ _("teams.docs.copied") }}</span></button>
     </div>
   </div>
   {% if can_export %}<p class="field-hint">{{ _("teams.docs.hint") }}</p>{% endif %}

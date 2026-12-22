@@ -1,5 +1,12 @@
 {% from "core/partials/_icons.html" import icon %}
-{# A small "copy to clipboard" button next to a value (static/js/app.js handles the click). #}
+{# Copying a value: a small button next to it (static/js/app.js handles the click, also on
+   plain HTTP where the clipboard API is missing), and the value itself is selected whole
+   by one click (.copy-value), so it can also be copied by hand. #}
 {% macro copy_btn(value, what="") -%}
-{% if value %}<button type="button" class="copy-btn print:hidden" data-copy="{{ value }}" title="{{ _('common.copy') }}{% if what %}: {{ what }}{% endif %}" aria-label="{{ _('common.copy') }}{% if what %}: {{ what }}{% endif %}">{{ icon("clipboard", "size-3.5") }}</button>{% endif %}
+{% if value %}<button type="button" class="copy-btn print:hidden" data-copy="{{ value }}" title="{{ _('common.copy') }}{% if what %}: {{ what }}{% endif %}" aria-label="{{ _('common.copy') }}{% if what %}: {{ what }}{% endif %}">{{ icon("copy", "size-3.5 copy-btn-icon") }}{{ icon("check", "size-3.5 copy-btn-ok") }}</button>{% endif %}
+{%- endmacro %}
+{# The value and its button together. "text" is what is shown when it differs from what is
+   copied (a formatted phone number); "href" makes the value a link (mailto:, tel:...). #}
+{% macro copy_value(value, what="", text=none, href="", cls="", external=False) -%}
+{% if value %}<span class="copyable">{% if href %}<a class="copy-value {{ cls }}" href="{{ href }}"{% if external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ value if text is none else text }}</a>{% else %}<span class="copy-value {{ cls }}">{{ value if text is none else text }}</span>{% endif %}{{ copy_btn(value, what) }}</span>{% endif %}
 {%- endmacro %}

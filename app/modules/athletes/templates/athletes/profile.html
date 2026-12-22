@@ -18,13 +18,13 @@
 {% macro kv(label, value, mono=False, field=None) -%}
 <div class="min-w-0">
   <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
-  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}{{ field_pending(field) }}</dd>
+  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="copy-value truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}{{ field_pending(field) }}</dd>
 </div>
 {%- endmacro %}
 {% macro phone_kv(label, raw, shown, field) -%}
 <div class="min-w-0">
   <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
-  <dd class="mt-0.5 tabular-nums">{% if raw %}<span class="flex items-center"><a class="text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ raw }}">{{ shown }}</a>{{ copy_btn(raw, label) }}{{ field_pending(field) }}</span>{{ messengers(raw) }}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ field_pending(field) }}</span>{% endif %}</dd>
+  <dd class="mt-0.5 tabular-nums">{% if raw %}<span class="flex flex-wrap items-center gap-y-1"><a class="copy-value whitespace-nowrap text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ raw }}">{{ shown }}</a>{{ copy_btn(raw, label) }}{{ field_pending(field) }}</span>{{ messengers(raw) }}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ field_pending(field) }}</span>{% endif %}</dd>
 </div>
 {%- endmacro %}
 {# Module blocks of one tab, in their order (ProfileBlock: section, ctx, open, summary). #}
@@ -182,7 +182,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         {{ phone_kv(_("athletes.field.phone"), a.phone, v.phone, "phone") }}
         <div class="min-w-0">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.field.email") }}</dt>
-          <dd class="mt-0.5 flex min-w-0 items-center">{% if a.email %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{{ copy_btn(a.email, _("athletes.field.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{{ field_pending("email") }}</dd>
+          <dd class="mt-0.5 flex min-w-0 items-center">{% if a.email %}<a class="copy-value truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{{ copy_btn(a.email, _("athletes.field.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{{ field_pending("email") }}</dd>
         </div>
         <div class="col-span-2">{{ kv(_("athletes.field.address"), a.address, False, "address") }}</div>
       </dl>
@@ -209,11 +209,11 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
             {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None) }}
             <div class="min-w-0">
               <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.email") }}</dt>
-              <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ p.email }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+              <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="copy-value truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ p.email }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
             </div>
             <div class="min-w-0">
               <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.telegram") }}</dt>
-              <dd class="mt-0.5 flex min-w-0 items-center">{% if p.telegram %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="https://t.me/{{ p.telegram }}" target="_blank" rel="noopener noreferrer">@{{ p.telegram }}</a>{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
+              <dd class="mt-0.5 flex min-w-0 items-center">{% if p.telegram %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="https://t.me/{{ p.telegram }}" target="_blank" rel="noopener noreferrer">@{{ p.telegram }}</a>{{ copy_btn("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
             </div>
           </dl>
           {% include "athletes/_parent_verify.html" %}
