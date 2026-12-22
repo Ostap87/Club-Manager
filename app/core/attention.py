@@ -27,12 +27,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_timezone
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
 
@@ -40,6 +42,10 @@ ATTENTION_EXTENSION_POINT = "attention.source"
 
 DANGER: Literal["danger"] = "danger"
 WARNING: Literal["warning"] = "warning"
+
+# How far back a source looks for what failed and stays failed (a letter, a post): older
+# ones are history nobody will send any more.
+FAILURES_SHOWN = timedelta(days=30)
 
 DEFAULT_ACTION = "attention.action.open"
 
@@ -82,11 +88,26 @@ class AttentionQuery:
     ctx: ClubContext
     perms: PermissionService
     t: Translator
+    # A request nobody answered for this long waits for attention (the club's option
+    # ``attention.request_hours``).
+    unanswered_hours: int = 72
     _memo: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def today(self) -> date:
         return self.ctx.today()
+
+    @property
+    def unanswered_before(self) -> datetime:
+        """What came before this moment and has no answer is an item."""
+        return utcnow() - timedelta(hours=self.unanswered_hours)
+
+    def day(self, moment: datetime) -> date:
+        """The club's date of a stored moment, for ``since``."""
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        zone = self.ctx.zone or club_timezone(self.session, self.ctx.club_id)
+        return moment.astimezone(zone).date()
 
     def once[T](self, key: str, make: Callable[[], T]) -> T:
         """``make()``, computed once per page for every source that asks with the same

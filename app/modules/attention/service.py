@@ -43,11 +43,13 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.models import STAFF_ROLES, User
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.options import ClubOptions
 from app.core.rbac.admin_rights import has_admin_right
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_path, module_hidden
 from app.modules.attention.models import AttentionMark, MarkState
+from app.modules.attention.options import REQUEST_HOURS
 
 log = logging.getLogger(__name__)
 
@@ -192,7 +194,8 @@ class AttentionService:
         sources to ask."""
         wanted = None if only is None else set(only)
         out = Overview(sources=self.sources())
-        query = AttentionQuery(self.session, self.ctx, self.perms, self.t)
+        hours = int(ClubOptions(self.session, self.ctx.club_id).get(REQUEST_HOURS))
+        query = AttentionQuery(self.session, self.ctx, self.perms, self.t, hours)
         marks = self._my_marks() if out.sources else {}
         today = self.ctx.today()
         for source in out.sources:

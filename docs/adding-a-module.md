@@ -671,6 +671,9 @@ add `attention` to `depends_on`: the contract is in core.
   another page when the viewer lacks it.
 * Two sources over the same records share them:
   `q.once("loans.rows", lambda: service.rows(q.today))`.
+* A request nobody answered is an item when it is older than `q.unanswered_before` (the
+  club sets the hours); `q.day(moment)` turns a stored moment into the club's date for
+  `since`; something that failed for good is shown for `FAILURES_SHOWN`.
 * No raw server error in `title` or `detail`: say in words what to do.
 * Test the source both ways: the condition gives an item, the removed condition takes it
   away; and that a coach without the right does not see it (`tests/api/test_attention.py`).

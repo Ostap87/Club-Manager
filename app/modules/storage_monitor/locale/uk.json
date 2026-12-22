@@ -24,6 +24,8 @@
   "storage_monitor.files.other": "{n} файлу",
   "storage_monitor.backups_link": "Налаштування резервних копій",
   "storage_monitor.free_hint": "Щоб звільнити місце, зменште кількість збережених резервних копій або перенесіть старі копії на інший диск. Як це зробити, знає той, хто встановлював програму.",
+  "storage_monitor.attention.title": "Місце для файлів",
+  "storage_monitor.attention.free": "Вільно {free} ({percent}%)",
   "storage_monitor.areas.title": "Файли клубу за розділами",
   "storage_monitor.areas.area": "Розділ",
   "storage_monitor.areas.files": "Файлів",
