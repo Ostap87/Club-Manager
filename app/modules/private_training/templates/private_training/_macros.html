@@ -1,0 +1,32 @@
+{# Shared pieces of the private trainings. `r` is a TrainingRow. #}
+{% from "core/partials/_icons.html" import icon %}
+
+{# The day, the hours and the length: "22.12.2026 18:00–19:00 · 60 хв". #}
+{% macro when(r) -%}
+<span class="tabular-nums">{{ fmt_date(r.training.held_on) }} {{ r.training.starts_at }}–{{ r.ends_at }}</span>
+{%- endmacro %}
+
+{# What the training does to one athlete's membership, in words. `p` is a Participant. The
+   plan and the number are for those who may read memberships; the others see yes or no. #}
+{% macro charge(p, r) -%}
+{% if p.charge and r.training.status != "cancelled" %}
+{% set ok = p.charge.state == "charged" %}
+{% set word = p.charge.state if r.charge_details else ("yes" if ok else "no") %}
+<span class="inline-flex items-start gap-1 text-sm {{ 'text-ink-500 dark:text-ink-400' if ok else 'text-amber-700 dark:text-amber-300' }}" data-charge="{{ word }}">{{ icon("check" if ok else "alert", "size-4 mt-0.5") }}<span>{{ _("private_training.charge." ~ r.training.status ~ "." ~ word, plan=p.charge.plan, left=p.charge.left, total=p.charge.total) }}</span></span>
+{% endif %}
+{%- endmacro %}
+
+{# The buttons that change the status. `back`: where to return. #}
+{% macro marks(r, today, back, csrf_token) -%}
+{% set t = r.training %}
+<form method="post" action="/private-trainings/{{ t.id }}/status" class="flex flex-wrap gap-2" data-private-marks>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ back }}">
+  {% if t.status == "planned" %}
+  {% if t.held_on <= today %}<button class="btn btn-primary btn-sm" type="submit" name="status" value="held">{{ icon("check", "size-4") }}{{ _("private_training.mark.held") }}</button>{% endif %}
+  <button class="btn btn-secondary btn-sm" type="submit" name="status" value="cancelled">{{ _("private_training.mark.cancelled") }}</button>
+  {% else %}
+  <button class="btn btn-secondary btn-sm" type="submit" name="status" value="planned">{{ icon("restore", "size-4") }}{{ _("private_training.mark.planned") }}</button>
+  {% endif %}
+</form>
+{%- endmacro %}

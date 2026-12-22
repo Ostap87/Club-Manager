@@ -302,6 +302,12 @@ def test_csv_format_headers_escaping_and_audit(
     assert r.status_code == 201, r.text
     admin_client.post(f"/api/v1/teams/{t['id']}/legs", json={"title": "Виїзд", "kind": "departure"})
 
+    # The page: the phone with its messengers for whoever reads the contacts, else nothing.
+    page = admin_client.get(f"/teams/{t['id']}").text
+    assert 'href="https://wa.me/380671234567"' in page
+    hidden = coach_client.get(f"/teams/{t['id']}").text
+    assert "Перший" in hidden and "380671234567" not in hidden
+
     r = admin_client.get(f"/api/v1/teams/{t['id']}/export.csv")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert r.content.startswith(b"\xef\xbb\xbf")

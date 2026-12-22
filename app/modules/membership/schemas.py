@@ -24,6 +24,10 @@ class PlanIn(BaseModel):
     currency: str | None = Field(default=None, max_length=3)
     duration_months: int | None = Field(default=None, ge=1, le=36)
     sessions_count: int | None = Field(default=None, ge=1, le=500)
+    # Held private trainings are charged to memberships of this plan, also to those
+    # already issued. Left out: a new plan does not count them, an existing one keeps
+    # what it has.
+    counts_private: bool | None = None
     is_active: bool = True
     sort_order: int = 100
 
@@ -35,6 +39,7 @@ class PlanOut(BaseModel):
     currency: str
     duration_months: int | None
     sessions_count: int | None
+    counts_private: bool
     is_active: bool
 
 

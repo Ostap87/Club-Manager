@@ -312,7 +312,9 @@ class PasswordReset(IdMixin, Base):
 
     Every request leaves a row, also when no account matched (``user_id`` empty, no
     token): the rows are what the hourly limits per account and per address count. Only
-    the SHA-256 of a token is stored; a token works once, for a limited time."""
+    the SHA-256 of a token is stored; a token works once, for a limited time. ``ip`` is
+    who the limit counts: a network address, or ``admin:<user id>`` for a link an
+    administrator sent."""
 
     __tablename__ = "password_reset"
     __table_args__ = (

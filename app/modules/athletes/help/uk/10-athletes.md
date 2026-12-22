@@ -82,5 +82,6 @@ paths: /athletes
 ## Дивіться також
 
 - [Профіль спортсмена](/help/athlete-profile)
+- [Месенджери та контакт у телефон](/help/save-to-phone)
 - [Імпорт, експорт і друк](/help/athletes-import)
 - [Запити на зміни](/help/change-requests)

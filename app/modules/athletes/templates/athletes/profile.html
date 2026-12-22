@@ -2,16 +2,11 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
+{% from "core/partials/_phone.html" import phone_value, save_contact with context %}
 {% from "athletes/_belt.html" import belt %}
 {% from "athletes/_block.html" import block with context %}
 {% from "athletes/_minor_badge.html" import minor_badge with context %}
 {% from "athletes/_weight_chart.html" import weight_chart with context %}
-{% macro messengers(phone) -%}
-{% if phone %}<span class="mt-1 flex flex-wrap gap-1 print:hidden" data-messengers>
-  <a class="contact-link" href="https://t.me/{{ phone }}" target="_blank" rel="noopener noreferrer" title="{{ _('athletes.contact.telegram_hint') }}">{{ icon("send", "size-3.5") }}{{ _("athletes.contact.telegram") }}</a>
-  <a class="contact-link" href="viber://chat?number={{ phone|urlencode }}" title="{{ _('athletes.contact.viber_hint') }}">{{ icon("phone", "size-3.5") }}{{ _("athletes.contact.viber") }}</a>
-</span>{% endif %}
-{%- endmacro %}
 {% macro field_pending(field) -%}
 {% if field and field in pending_fields %}<span class="badge change-pending ml-2 shrink-0" data-field-pending="{{ field }}">{{ icon("clock", "size-3.5") }}{{ _("athletes.field.pending") }}</span>{% endif %}
 {%- endmacro %}
@@ -21,10 +16,11 @@
   <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="copy-value truncate">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}{{ field_pending(field) }}</dd>
 </div>
 {%- endmacro %}
-{% macro phone_kv(label, raw, shown, field) -%}
-<div class="min-w-0">
+{# card: the address of "save to the phone" for this contact (none: the contact has no page). #}
+{% macro phone_kv(label, raw, shown, field, card="", name="") -%}
+<div class="min-w-0 max-sm:col-span-2">
   <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
-  <dd class="mt-0.5 tabular-nums">{% if raw %}<span class="flex flex-wrap items-center gap-y-1"><a class="copy-value whitespace-nowrap text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ raw }}">{{ shown }}</a>{{ copy_btn(raw, label) }}{{ field_pending(field) }}</span>{{ messengers(raw) }}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ field_pending(field) }}</span>{% endif %}</dd>
+  <dd class="mt-0.5 text-[0.95rem]">{% if raw %}{{ phone_value(raw, label, text=shown, cls="text-accent-700 hover:underline dark:text-accent-300") }}{{ field_pending(field) }}{% if card and not a.deleted_at %}<span class="mt-1 block">{{ save_contact(card, name) }}</span>{% endif %}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ field_pending(field) }}</span>{% endif %}</dd>
 </div>
 {%- endmacro %}
 {# Module blocks of one tab, in their order (ProfileBlock: section, ctx, open, summary). #}
@@ -179,8 +175,8 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
     {% if v.can_contacts %}
     {% call block("contacts", _("athletes.section.contacts"), "phone", False) %}
       <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-        {{ phone_kv(_("athletes.field.phone"), a.phone, v.phone, "phone") }}
-        <div class="min-w-0">
+        {{ phone_kv(_("athletes.field.phone"), a.phone, v.phone, "phone", "/athletes/" ~ a.id ~ "/contact", a.short_name) }}
+        <div class="min-w-0 max-sm:col-span-2">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.field.email") }}</dt>
           <dd class="mt-0.5 flex min-w-0 items-center">{% if a.email %}<a class="copy-value truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{{ copy_btn(a.email, _("athletes.field.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{{ field_pending("email") }}</dd>
         </div>
@@ -206,7 +202,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
           <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
             {{ kv(_("athletes.parents.name"), p.name, False, "parents" if loop.first else None) }}
             {{ kv(_("athletes.parents.relation"), _("athletes.parents.relation." ~ p.relation) if p.relation else "") }}
-            {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None) }}
+            {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None, "/athletes/" ~ a.id ~ "/parents/" ~ p.id ~ "/contact", p.name or "") }}
             <div class="min-w-0">
               <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.email") }}</dt>
               <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="copy-value truncate text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ p.email }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>

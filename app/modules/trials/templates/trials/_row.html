@@ -1,6 +1,7 @@
 {# One trial of the list. Needs: r (TrialRow), manual, tones, can_update, can_contacts, is_admin, back. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_value with context %}
+{% from "core/partials/_phone.html" import phone_value with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "athletes/_status.html" import status_badge %}
 {% set t = r.trial %}
@@ -29,10 +30,10 @@
     <p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-trial-request-data>{{ _("trials.request_data") }}
       {% set req = t.request_data %}
       {{ req.get("last_name", "") }} {{ req.get("first_name", "") }}{% if req.get("birth_date") %}, {{ req.birth_date }}{% endif %}
-      {%- if req.get("phone") %}, {{ copy_value(req.phone|clipboard_phone, _("trials.field.phone"), text=req.phone) }}{% endif %}
+      {%- if req.get("phone") %}, {{ phone_value(req.phone, _("trials.field.phone")) }}{% endif %}
       {%- if req.get("email") %}, {{ copy_value(req.email, _("trials.field.email"), cls="break-all") }}{% endif %}
       {%- if req.get("emergency_name") %}; {{ _("trials.field.parent_name") }}: {{ copy_value(req.emergency_name, _("trials.field.parent_name"), cls="break-all") }}
-        {% if req.get("emergency_phone") %}{{ copy_value(req.emergency_phone|clipboard_phone, _("trials.field.parent_phone"), text=req.emergency_phone) }}{% endif %}
+        {% if req.get("emergency_phone") %}{{ phone_value(req.emergency_phone, _("trials.field.parent_phone")) }}{% endif %}
       {% endif %}
     </p>
     {% endif %}
