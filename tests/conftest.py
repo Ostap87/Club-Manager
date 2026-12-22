@@ -23,6 +23,7 @@ from app.core.config import DEFAULT_MODULES, Settings
 from app.core.context import Actor
 from app.core.db import get_db
 from app.core.models import Club, Role, User, UserClub
+from tests.support import shard
 
 TEST_MODULES = [*DEFAULT_MODULES, "tests.support.sample_module"]
 ADMIN_PASSWORD = "Admin-Pass-2026!"
@@ -63,6 +64,25 @@ def _session_moment() -> datetime:
 
 
 SESSION_MOMENT = _session_moment()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """CI runs the suite in parts (``tests/support/shard.py``); without the variable
+    nothing changes."""
+    raw = os.environ.get(shard.SHARD_ENV, "").strip()
+    if not raw:
+        return
+    try:
+        part, parts = shard.parse(raw)
+    except ValueError:
+        raise pytest.UsageError(f"{shard.SHARD_ENV}={raw!r} is not a part such as 2/8") from None
+    files = [item.nodeid.partition("::")[0] for item in items]
+    where = shard.assign(files, parts)
+    mine = [item for item, name in zip(items, files, strict=True) if where[name] == part]
+    others = [item for item, name in zip(items, files, strict=True) if where[name] != part]
+    config.hook.pytest_deselected(items=others)
+    items[:] = mine
 
 
 def club_now() -> datetime:
