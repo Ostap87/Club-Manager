@@ -324,6 +324,7 @@ def test_a_deleted_athlete_is_told_as_deleted(admin_client: TestClient, coached:
     assert (got["hidden_participants"], got["deleted_participants"]) == (0, 1)
     page = admin_client.get(f"{WEB}/{t['id']}").text
     assert "запис якого видалено" in page and "якого ви не бачите" not in page
+    assert "data-private-deleted" in admin_client.get(f"{WEB}/{t['id']}/edit").text
 
 
 # ---- rights ----------------------------------------------------------------------------
@@ -530,6 +531,28 @@ def test_the_profile_shows_them_under_history(
     panel = page[page.index('data-tab-panel="history"') :]
     assert "Проведено: 0, заплановано: 1" in panel and "data-profile-private-cut" not in panel
     assert "data-profile-private" in panel and f"{WEB}/{t['id']}" in panel
+
+
+def test_the_profile_counts_all_and_lists_the_latest(
+    admin_client: TestClient, db: Session, seed: Seed, coached: str
+) -> None:
+    a = athlete(admin_client, "Давній", coached)
+    for n in range(51):
+        db.add(
+            PrivateTraining(
+                club_id=seed.club.id,
+                coach_user_id=seed.coach.id,
+                held_on=TODAY - timedelta(days=n),
+                starts_at="10:00",
+                duration_min=60,
+                status="held",
+                participants=[PrivateTrainingAthlete(club_id=seed.club.id, athlete_id=a)],
+            )
+        )
+    db.commit()
+    page = admin_client.get(f"/athletes/{a}").text
+    assert "Проведено: 51, заплановано: 0" in page and "data-profile-private-cut" in page
+    assert page.count("10:00–11:00") == 50
 
 
 def test_the_cabinet_shows_the_own_ones_without_the_note_and_the_others(

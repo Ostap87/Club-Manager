@@ -13,7 +13,7 @@
           {% if key == "ahead" %}{{ status_badge(card.tones.get(row.t.status, "muted"), _("private_training.status." ~ row.t.status)) }}{% endif %}
           {% if row.t.held_on == card.today %}<span class="badge badge-accent">{{ _("private_training.portal.today") }}</span>{% endif %}
         </p>
-        <p class="text-ink-500 dark:text-ink-400">{% if row.coach %}{{ _("private_training.portal.coach", name=row.coach) }}{% endif %}{% if row.discipline %}{% if row.coach %} · {% endif %}{{ row.discipline }}{% endif %}{% if row.t.place %}{% if row.coach or row.discipline %} · {% endif %}{{ row.t.place }}{% endif %}</p>
+        <p class="[overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">{% if row.coach %}{{ _("private_training.portal.coach", name=row.coach) }}{% endif %}{% if row.discipline %}{% if row.coach %} · {% endif %}{{ row.discipline }}{% endif %}{% if row.t.place %}{% if row.coach or row.discipline %} · {% endif %}{{ row.t.place }}{% endif %}</p>
       </li>
       {% endfor %}
     </ul>

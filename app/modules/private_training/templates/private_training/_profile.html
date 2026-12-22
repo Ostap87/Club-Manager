@@ -10,7 +10,7 @@
       <a class="text-accent-700 hover:underline dark:text-accent-400" href="/private-trainings/{{ t.id }}">{{ when(r) }}</a>
       {{ status_badge(ctx.tones.get(t.status, "muted"), _("private_training.status." ~ t.status)) }}
     </p>
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ r.coach.display_name if r.coach else _("private_training.no_coach") }}{% if r.discipline %} · {{ r.discipline }}{% endif %}{% if t.place %} · {{ t.place }}{% endif %}</p>
+    <p class="text-sm [overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">{{ r.coach.display_name if r.coach else _("private_training.no_coach") }}{% if r.discipline %} · {{ r.discipline }}{% endif %}{% if t.place %} · {{ t.place }}{% endif %}</p>
     {% for p in r.participants if p.athlete.id == ctx.athlete.id %}{{ charge(p, r) }}{% endfor %}
   </li>
   {% endfor %}

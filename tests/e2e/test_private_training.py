@@ -68,7 +68,7 @@ def test_a_private_training_from_the_form_to_the_write_off(
         rows = page.locator("[data-private-picker] li:visible")
         expect(rows).to_have_count(1)
         rows.locator("input").check()
-        page.fill("#f-place", "Малий зал")
+        page.fill("#f-place", "Малийзал" * 14)  # one word longer than the screen
         page.locator("[data-private-form] button[type=submit]").click()
         # The start is missing: said next to the field, and the choice is kept.
         expect(page.locator("#starts_at-error")).to_be_visible()

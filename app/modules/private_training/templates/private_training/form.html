@@ -46,6 +46,7 @@
         {% endfor %}
         {% endfor %}
       </ul>
+      {% if r and r.deleted %}<p class="field-hint" data-private-deleted>{{ ngettext("private_training.deleted", r.deleted)|capitalize }}.</p>{% endif %}
       {% if r %}<p class="field-hint">{{ _("private_training.chosen_first") }}{% if r.hidden %} {{ ngettext("private_training.hidden", r.hidden) }}.{% endif %}</p>{% endif %}
       {{ field_error(errors, "athlete_ids") }}
     </fieldset>

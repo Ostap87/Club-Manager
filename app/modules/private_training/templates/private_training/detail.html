@@ -20,7 +20,8 @@
     <h2 id="private-status-h" class="card-title">{{ _("private_training.field.status") }}</h2>
     {% if r.late %}<p class="text-sm text-amber-700 dark:text-amber-300">{{ _("private_training.late") }}</p>{% endif %}
     {{ marks(r, today, "", csrf_token) }}
-    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("private_training.mark.ahead") if t.status == "planned" and t.held_on > today else (_("private_training.mark.hint") if memberships_on else "") }}</p>
+    {% if t.status == "planned" and t.held_on > today %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("private_training.mark.ahead") }}</p>
+    {% elif memberships_on %}<p class="text-sm text-ink-500 dark:text-ink-400">{{ _("private_training.mark.hint") }}</p>{% endif %}
   </section>
   {% endif %}
 
