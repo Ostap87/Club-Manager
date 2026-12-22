@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import segno
 
-from app.core.phones import messenger_links
+from app.core.phones import compact_phone, messenger_links
 from app.core.vcard import Contact, qr_svg, vcard
 from tests.unit.test_page_behaviour import _render, _with
 
@@ -77,6 +77,29 @@ def test_the_phone_macro_names_every_link_and_sends_no_referer() -> None:
     # A number without messengers keeps the call and the copy button.
     landline = _render(PHONE + "{{ phone_value('+380441234567') }}")
     assert _with(landline, "data-copy") and not _with(landline, "data-messengers")
+
+
+@pytest.mark.parametrize(
+    ("written", "dialled"),
+    [
+        ("+380 (0) 67 111 22 33", "+380671112233"),
+        ("+380 067 111 22 33", "+380671112233"),
+        ("00380 (0) 67 111 22 33", "+380671112233"),
+        ("067 111 22 33", "+380671112233"),
+        ("+39 06 698 12345", "+390669812345"),  # in Italy the zero belongs to the number
+        ("+380 67 111", "+38067111"),
+        ("067 111 22 33 (Вайбер)", "0671112233Вайбер"),
+        ("112", "112"),
+        (None, ""),
+    ],
+)
+def test_the_number_to_dial_and_to_copy(written: str | None, dialled: str) -> None:
+    assert compact_phone(written) == dialled
+    page = _render(PHONE + "{{ phone_value(value) }}", value=written)
+    for tag in _with(page, "data-copy"):
+        assert tag["data-copy"] == dialled
+    links = [str(a["href"]) for _, a in page.tags if str(a.get("href", "")).startswith("tel:")]
+    assert links == ([f"tel:{dialled}"] if written else [])
 
 
 def test_free_text_wraps_and_a_number_does_not() -> None:

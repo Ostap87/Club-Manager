@@ -35,44 +35,47 @@ class MessengerLink:
     external: bool  # a web address (a new tab), not an application's own scheme
 
 
-def compact_phone(value: str | None) -> str:
-    """Compact a displayed number; only infer Ukraine for local 0XX numbers."""
-    number = re.sub(r"[\s().-]", "", value or "")
-    if number.startswith("00"):
-        return "+" + number[2:]
-    if re.fullmatch(r"0[1-9]\d{8}", number):
-        return "+38" + number
-    if re.fullmatch(r"380\d{9}", number):
-        return "+" + number
-    return number
-
-
-def _mobile(value: str | None) -> str | None:
-    """The number in E.164 when it is valid and may be a mobile one, else None. Taken from
-    the parsed number: it has no trunk zero (``+380 (0) 67…``)."""
-    number = compact_phone(value)
+def _parsed(number: str) -> phonenumbers.PhoneNumber | None:
+    """The number when it is a full international one that can exist, else None."""
     if not _E164.fullmatch(number):
         return None
     try:
         parsed = phonenumbers.parse(number, None)
     except phonenumbers.NumberParseException:
         return None
-    if not phonenumbers.is_valid_number(parsed) or phonenumbers.number_type(parsed) not in _MOBILE:
-        return None
+    return parsed if phonenumbers.is_valid_number(parsed) else None
+
+
+def compact_phone(value: str | None) -> str:
+    """The number to dial and to copy: compact, international; only infer Ukraine for local
+    0XX numbers. A valid number loses its trunk zero (``+380 (0) 67…``); anything that is
+    not a valid number stays as it is written, without the spaces and brackets."""
+    number = re.sub(r"[\s().-]", "", value or "")
+    if number.startswith("00"):
+        number = "+" + number[2:]
+    elif re.fullmatch(r"0[1-9]\d{8}", number):
+        number = "+38" + number
+    elif re.fullmatch(r"380\d{9}", number):
+        number = "+" + number
+    parsed = _parsed(number)
+    if parsed is None:
+        return number
     return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
 
 
 def is_mobile(value: str | None) -> bool:
-    return _mobile(value) is not None
+    """Whether the number is valid and may be a mobile one."""
+    parsed = _parsed(compact_phone(value))
+    return parsed is not None and phonenumbers.number_type(parsed) in _MOBILE
 
 
 def messenger_links(value: str | None) -> list[MessengerLink]:
     """The messengers for this number; none when it is not a valid international number
     (one with a digit missing opens somebody else's chat or nothing) or cannot be a mobile
     one (a landline, a toll-free line)."""
-    number = _mobile(value)
-    if number is None:
+    if not is_mobile(value):
         return []
+    number = compact_phone(value)
     return [
         MessengerLink("telegram", f"https://t.me/{number}", True),
         MessengerLink("whatsapp", f"https://wa.me/{number[1:]}", True),
