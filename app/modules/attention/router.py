@@ -74,7 +74,8 @@ def attention_page(
         shown = [g for g in groups if g.source.key == chosen.key]
         total = sum(len(g.entries) for g in shown)
         pages = max(1, -(-total // PAGE_SIZE))
-        current = min(max(int(number) if number.isdecimal() else 1, 1), pages)
+        asked = int(number) if number.isdecimal() and len(number) < 7 else 1
+        current = min(max(asked, 1), pages)
         for g in shown:
             g.entries = g.entries[(current - 1) * PAGE_SIZE : current * PAGE_SIZE]
     today = ctx.today()

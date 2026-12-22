@@ -25,7 +25,7 @@ from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.attention import (
@@ -200,8 +200,13 @@ class AttentionService:
                 continue
             try:
                 items = list(source.items(query))
-            except Exception:  # one broken source must not take the others with it
-                log.exception("Attention source %s failed", source.key)
+            except Exception as e:  # one broken source must not take the others with it
+                # The type only: the message may carry personal data or a server's answer.
+                log.error("Attention source %s failed: %s", source.key, type(e).__name__)
+                if isinstance(e, SQLAlchemyError):
+                    # PostgreSQL refuses every query after a failed one until this. Nothing
+                    # is lost: the items are worked out before anything is written.
+                    self.session.rollback()
                 out.failed.append(source)
                 continue
             seen: set[str] = set()
@@ -316,23 +321,44 @@ def sweep(session: Session) -> int:
     cleared = 0
     t = get_translator(get_settings().default_locale)
     for club_id, user_id in pairs:
-        user = session.get(User, user_id)
-        if user is None or not user.is_active or user.deleted_at is not None:
-            continue
-        if not ModuleAccess(session, club_id).is_enabled(MODULE):
-            continue
-        actor = Actor(
-            user_id, user.display_name, club_id, user.role_in(club_id), user.is_superadmin
-        )
-        ctx = club_context(session, club_id, actor)
-        svc = AttentionService(session, ctx, PermissionService(session, actor), t)
-        marks = svc._my_marks()
-        overview = svc.overview({source for source, _key in marks})
-        asked = {s.key for s in overview.sources} - {s.key for s in overview.failed}
-        in_force = {(e.source.key, e.item.key) for e in overview.entries if e.state != OPEN}
-        for place, mark in marks.items():
-            if mark.source in asked and place not in in_force:
-                svc.marks.update(mark, {"state": MarkState.CLEARED.value, "until": None})
-                cleared += 1
-        session.commit()
+        try:
+            cleared += _sweep_person(session, club_id, user_id, t)
+            session.commit()
+        except Exception as e:  # one person's trouble must not leave the others unswept
+            session.rollback()
+            log.error("Attention sweep failed for one person: %s", type(e).__name__)
     return cleared
+
+
+def _sweep_person(session: Session, club_id: str, user_id: str, t: Translator) -> int:
+    user = session.get(User, user_id)
+    if user is None or not user.is_active or user.deleted_at is not None:
+        return 0
+    if not ModuleAccess(session, club_id).is_enabled(MODULE):
+        return 0
+    actor = Actor(user_id, user.display_name, club_id, user.role_in(club_id), user.is_superadmin)
+    ctx = club_context(session, club_id, actor)
+    svc = AttentionService(session, ctx, PermissionService(session, actor), t)
+    before = {place: (m.id, _decision(m)) for place, m in svc._my_marks().items()}
+    overview = svc.overview({source for source, _key in before})
+    asked = {s.key for s in overview.sources} - {s.key for s in overview.failed}
+    in_force = {(e.source.key, e.item.key) for e in overview.entries if e.state != OPEN}
+    cleared = 0
+    for place, (mark_id, decision) in before.items():
+        if place[0] not in asked or place in in_force:
+            continue
+        # Read again: the person may have decided anew while the items were worked out.
+        mark = session.scalar(
+            svc.marks.query()
+            .where(AttentionMark.id == mark_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if mark is not None and _decision(mark) == decision:
+            svc.marks.update(mark, {"state": MarkState.CLEARED.value, "until": None})
+            cleared += 1
+    return cleared
+
+
+def _decision(mark: AttentionMark) -> tuple[str, date | None, str]:
+    return mark.state, mark.until, mark.occurrence

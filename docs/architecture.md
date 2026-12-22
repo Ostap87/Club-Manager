@@ -247,8 +247,10 @@ and a contributor does not depend on the attention module.
   or changed, as each person's own rights show it; that is how a cause that returns
   unchanged is known to be new. One that goes away and returns between two runs is still
   taken for the old one. A decision whose source cannot be asked (the module is off, the
-  right was taken, the source failed) is left alone.
-- **Failures.** A source that raises is logged and named on the page as not checked; the
+  right was taken, the source failed) is left alone. A tab hidden from a coach
+  (`ui:membership.tab.*`) counts as "no such items": the decision is cleared, and the item
+  is shown again when the tab is.
+- **Failures.** A source that raises is logged (the type of the error only) and named on the page as not checked; the
   others are shown. Nothing of the error reaches the page.
 
 ### Club options

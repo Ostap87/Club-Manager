@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.core import clock
@@ -22,7 +22,7 @@ from app.core.attention import (
     AttentionSource,
 )
 from app.core.db import get_db
-from app.core.models import AuditLog, Role
+from app.core.models import AuditLog, ClubRole, Role, UserClub
 from app.modules.attention.models import AttentionMark
 from app.modules.attention.service import sweep
 from tests.api.conftest_b import athlete, club, disable_module, set_level
@@ -307,9 +307,35 @@ def test_admin_and_superadmin_sources(
         assert len(_all(admin_client)) == 1
 
 
-def test_cabinets_and_strangers_are_refused(client: TestClient, seed: Seed) -> None:
+def test_strangers_are_refused(client: TestClient, seed: Seed) -> None:
     assert client.get(API).status_code == 401
     assert client.get("/attention", follow_redirects=False).status_code == 303
+
+
+@pytest.mark.parametrize("club_role", [ClubRole.ATHLETE, ClubRole.PARENT])
+def test_cabinets_are_refused(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    source: Callable[..., Causes],
+    club_role: ClubRole,
+) -> None:
+    causes = source()
+    causes.put()
+    user = add_user(db, seed.club, "pupil", ADMIN_PASSWORD, Role.ATHLETE)
+    db.scalars(select(UserClub).where(UserClub.user_id == user.id)).one().club_role = club_role
+    db.commit()
+    with TestClient(app) as cabinet:
+        web_login(cabinet, "pupil", ADMIN_PASSWORD)
+        assert cabinet.get(API).status_code == 403
+        assert cabinet.get("/attention", follow_redirects=False).status_code in (303, 403)
+        item = {"source": "sample.thing", "key": "1"}
+        assert _decide(cabinet, "resolve", item).status_code == 403
+        assert _decide(cabinet, "snooze", item, until=TOMORROW.isoformat()).status_code == 403
+        assert _decide(cabinet, "reopen", item).status_code == 403
+        assert 'href="/attention"' not in cabinet.get("/my").text
+    assert causes.asked == 0 and db.scalar(select(AttentionMark)) is None
 
 
 # ---- postponed and solved -----------------------------------------------------------------
@@ -411,6 +437,74 @@ def test_sweep_leaves_what_it_cannot_judge(
     assert sweep(db) == 0
 
 
+def test_sweep_keeps_a_decision_made_meanwhile(
+    admin_client: TestClient,
+    db: Session,
+    source: Callable[..., Causes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    causes = source()
+    causes.put()
+    [item] = _all(admin_client)
+    assert _decide(admin_client, "resolve", item).status_code == 200
+
+    def meanwhile(_self: Causes, _q: AttentionQuery) -> Iterator[AttentionItem]:
+        with get_db().session() as other:
+            mark = other.scalars(select(AttentionMark)).one()
+            mark.state, mark.until = "snoozed", TOMORROW
+            other.commit()
+        return iter(())  # the old cause looks gone to the job
+
+    monkeypatch.setattr(Causes, "__call__", meanwhile)
+    assert sweep(db) == 0
+    db.expire_all()
+    assert db.scalars(select(AttentionMark)).one().state == "snoozed"
+
+
+def test_sweep_goes_on_after_a_person_it_failed_for(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    source: Callable[..., Causes],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.attention import service
+
+    causes = source()
+    causes.put()
+    for who in (admin_client, coach_client):
+        assert _decide(who, "resolve", _all(who)[0]).status_code == 200
+    causes.items = []
+    real, calls = service._sweep_person, []
+
+    def flaky(*args: Any) -> int:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("x")
+        return real(*args)
+
+    monkeypatch.setattr(service, "_sweep_person", flaky)
+    assert sweep(db) == 1 and len(calls) == 2
+
+
+def test_used_up_under_an_open_freeze_stays_solved(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aid = athlete(admin_client, "Травмований", club(admin_client, "Дім"))
+    plan = _plan(admin_client, price="0")
+    m = _membership(admin_client, aid, plan, sessions_total=4, sessions_before=4)
+    r = admin_client.post(
+        f"/api/v1/membership/{m['id']}/freezes", json={"start_date": TODAY.isoformat()}
+    )
+    assert r.status_code == 201, r.text
+    [item] = _of(admin_client, "membership.term")
+    assert item["due"] is None
+    assert _decide(admin_client, "resolve", item).status_code == 200
+    _shift(monkeypatch, 3)  # the end moves with the freeze, the matter does not change
+    assert _of(admin_client, "membership.term") == []
+    assert len(_of(admin_client, "membership.term", "resolved")) == 1
+
+
 def test_marks_are_personal_and_can_be_taken_back(
     app: FastAPI,
     admin_client: TestClient,
@@ -508,7 +602,9 @@ def test_long_groups_are_cut_and_paged(
 
 
 def test_a_broken_source_takes_no_one_with_it(
-    admin_client: TestClient, source: Callable[..., Causes]
+    admin_client: TestClient,
+    source: Callable[..., Causes],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     aid = athlete(admin_client, "Пацієнт", club(admin_client, "Дім"))
     _cert(admin_client, aid, TODAY + timedelta(days=5))
@@ -520,6 +616,37 @@ def test_a_broken_source_takes_no_one_with_it(
         html = admin_client.get(path).text
         assert "Пацієнт" in html and "data-attention-failed" in html
         assert "hunter2" not in html and "10.0.0.1" not in html
+    assert "sample.thing failed: RuntimeError" in caplog.text and "hunter2" not in caplog.text
+
+
+def test_a_failed_query_leaves_the_session_usable(
+    admin_client: TestClient, source: Callable[..., Causes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aid = athlete(admin_client, "Пацієнт", club(admin_client, "Дім"))
+    _cert(admin_client, aid, TODAY + timedelta(days=5))
+    [item] = _all(admin_client)
+    assert _decide(admin_client, "resolve", item).status_code == 200
+    rolled_back: list[object] = []
+
+    def broken(self: Causes, q: AttentionQuery) -> Iterator[AttentionItem]:
+        event.listen(q.session, "after_soft_rollback", lambda *_a: rolled_back.append(1))
+        q.session.execute(text("SELECT secret FROM no_such_table"))
+        return iter(())
+
+    monkeypatch.setattr(Causes, "__call__", broken)
+    source(order=1)  # before the others
+    body = admin_client.get(API, params={"state": "resolved"}).json()
+    assert body["failed"] == ["sample.thing"] and len(body["items"]) == 1
+    assert rolled_back  # PostgreSQL answers nothing after a failed query without this
+    assert "Пацієнт" in admin_client.get("/attention?state=resolved").text
+
+
+def test_a_long_page_number_is_the_first_page(
+    admin_client: TestClient, source: Callable[..., Causes]
+) -> None:
+    source().put()
+    r = admin_client.get("/attention", params={"source": "sample.thing", "page": "9" * 5000})
+    assert r.status_code == 200
 
 
 # ---- the home page --------------------------------------------------------------------------

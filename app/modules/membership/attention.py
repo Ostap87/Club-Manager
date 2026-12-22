@@ -73,11 +73,13 @@ def terms(q: AttentionQuery) -> Iterator[AttentionItem]:
             detail = q.t.ngettext("membership.flag.left", left or 0)
         yield AttentionItem(
             key=m.id,
-            occurrence=f"{r.status.value}:{r.ends.isoformat()}:{m.sessions_total}",
+            # Not ``r.ends``: under a freeze without a last day it moves every day.
+            occurrence=f"{r.status.value}:{domain.last_day(m).isoformat()}:{m.sessions_total}",
             title=q.t.gettext(f"membership.attention.{r.status.value}"),
             subject=_name(r),
             detail=detail,
-            due=r.ends,
+            # Used up is over now, whatever day the membership was to end.
+            due=None if r.status == Status.USED_UP else r.ends,
             tone=tone,
             href=f"/membership/new?renew={m.id}" if can_renew else f"/membership/{m.id}",
             action_key="membership.attention.renew" if can_renew else DEFAULT_ACTION,
