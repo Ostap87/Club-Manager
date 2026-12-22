@@ -686,11 +686,20 @@ def dispatch(
         except Exception as e:  # another module's bug must neither send nor stop the batch
             session.rollback()
             log.error("Delivery %s: the access check failed (%s)", delivery_id, type(e).__name__)
-            d.attempts += 1
-            d.status = DeliveryStatus.FAILED.value
-            d.last_error = f"Internal error ({type(e).__name__})"
-            d.next_attempt_at = (
-                now + backoff(d.attempts) if d.attempts < settings.max_attempts else None
+            tried = d.attempts + 1
+            session.execute(
+                update(Delivery)
+                .where(
+                    Delivery.id == delivery_id,  # unless another worker has it meanwhile
+                    Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+                )
+                .values(
+                    status=DeliveryStatus.FAILED.value,
+                    attempts=tried,
+                    last_error=f"Internal error ({type(e).__name__})",
+                    next_attempt_at=now + backoff(tried) if tried < settings.max_attempts else None,
+                )
+                .execution_options(synchronize_session=False)
             )
             session.commit()
             stats["failed"] += 1
