@@ -67,7 +67,7 @@ def test_the_migration_keeps_every_price_and_round_trips(tmp_path: Path) -> None
     db = Path(str(cfg.get_main_option("sqlalchemy.url")).removeprefix("sqlite:///"))
     engine = create_engine(settings.db_url)
     command.upgrade(cfg, "heads")
-    command.downgrade(cfg, "membership@membership_0003")
+    command.downgrade(cfg, "membership@membership_0004")
     assert "base_price" not in {c["name"] for c in inspect(engine).get_columns("membership")}
     with sqlite3.connect(db) as c:
         c.execute(
@@ -122,7 +122,7 @@ def test_the_migration_keeps_every_price_and_round_trips(tmp_path: Path) -> None
         ]
         assert diff == []
     # Back again: the total stays what the athlete owes, the payment stays.
-    command.downgrade(cfg, "membership@membership_0003")
+    command.downgrade(cfg, "membership@membership_0004")
     with sqlite3.connect(db) as c:
         assert c.execute("SELECT price FROM membership WHERE id = 'M1'").fetchone() == (1080,)
         assert c.execute("SELECT count(*) FROM membership_payment").fetchone() == (1,)

@@ -118,6 +118,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Club | «клуб»: a club of the installation that athletes and coaches belong to (in the code: member club) | «філія», «клуб членства» | The organisation that runs the installation is called by its own name, the one on the club page («У „Гарди“ два клуби»). |
 | Athlete | «спортсмен» | «атлет», «учень», «вихованець» | «Дитина» only where the text speaks to a parent. «Атлетика» is an ordinary word. |
 | Training session | «тренування» | «заняття» | «Пробне заняття» is the owner's name for a trial visit and is allowed. «Урок» is a video lesson («Відеоуроки»). |
+| Training of a coach with one or several athletes outside the groups | «приватне тренування», plural «Приватні тренування» | «індивідуальне заняття», «персональне тренування» | Its statuses: «Заплановано», «Проведено», «Скасовано». |
 | Attendance | «Відвідуваність»: the section and the statistics | «присутність», «відвідування» as a name of the section or of the statistics | «Відвідування» is one visit («останнє відвідування»). The mark of one athlete is «Присутній» / «Відсутній» / «Поважна причина»; «присутність на турнірі» is an ordinary phrase. |
 | Membership (paid pass) | «Абонемент» | «членство», «підписка» | «Членство у федерації» and «членство в клубі» are different things and keep their names; «підписка на канал» is a subscription in Telegram. |
 | Membership plan | «Тариф» («Тариф абонемента») | «план», «тарифний план» | «План» is what a group trains («План тижня») or the route of a team's trip. |

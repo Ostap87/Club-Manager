@@ -108,6 +108,7 @@ exports are audited as `export` (`helpers.csv rows=N`).
 | GET | `/api/v1/helpers` | own list; `owner_user_id` for a shared list; `q`, `area`, `archived` |
 | POST | `/api/v1/helpers` | 201; `owner_user_id` to add to a list shared with you at `write` |
 | GET | `/api/v1/helpers/{id}` | 404 when not visible |
+| GET | `/api/v1/helpers/{id}/contact.vcf` / `contact.svg` | the entry for a phone: vCard / QR code ([contact-links.md](contact-links.md)) |
 | PATCH | `/api/v1/helpers/{id}` | partial; 403 for read-grantees |
 | POST | `/api/v1/helpers/{id}/archive` / `restore` | soft delete / restore |
 | GET | `/api/v1/helpers/shared-with-me` | lists shared with you, grouped by owner |
