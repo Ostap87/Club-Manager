@@ -288,7 +288,9 @@ def test_an_age_changes_on_the_birthday_in_the_club(
 
     # Reports: the age column and the "minor" filter.
     assert _run(admin_client, "athletes", ["last_name", "age"], minor="yes") == [["Завтра", "17"]]
-    assert _run(admin_client, "athletes", ["last_name", "age"], minor="no") == [["Сьогоденний", "18"]]
+    assert _run(admin_client, "athletes", ["last_name", "age"], minor="no") == [
+        ["Сьогоденний", "18"]
+    ]
     # The home page counts minors the same way.
     ctx = _ctx(db, seed)
     assert athlete_widgets.roster(db, ctx)["minors"] == 1
