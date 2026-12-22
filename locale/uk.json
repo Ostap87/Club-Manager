@@ -747,6 +747,7 @@
   "changes.note": "Коментар до рішення",
   "changes.approve": "Схвалити",
   "changes.reject": "Відхилити",
+  "changes.already_decided": "Рішення щодо цього запиту вже ухвалено або його скасовано. Нижче показано, що з ним зараз.",
   "changes.approved": "Зміну схвалено та застосовано",
   "changes.rejected": "Зміну відхилено",
   "changes.waiting": "Очікує рішення.",

@@ -233,6 +233,27 @@ def test_a_package_with_a_deleted_athlete_is_refused_whole_and_waits(
     assert admin_client.get(f"/api/v1/changes/{sent['change_id']}").json()["status"] == "pending"
 
 
+def test_a_request_decided_in_another_tab_says_so(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    home = club(admin_client, "Дві вкладки", [seed.coach.id])
+    ids = _team(admin_client, home, 2)
+    set_level(admin_client, seed, "athlete.core", "propose")
+    sent = _do(coach_client, "status", ids, 202, status="paused")
+    address = f"/changes/{sent['change_id']}"
+    assert admin_client.post(f"/api/v1{address}/reject", json={}).status_code == 200
+    data = {"csrf_token": page_csrf(admin_client, "/athletes")}
+    for decision in ("approve", "reject"):
+        r = admin_client.post(f"{address}/{decision}", data=data, follow_redirects=True)
+        assert r.status_code == 200 and r.url.path == address
+        assert "вже ухвалено або його скасовано" in html.unescape(r.text)
+        assert admin_client.post(f"/api/v1{address}/{decision}", json={}).status_code == 404
+    data = {"csrf_token": page_csrf(coach_client, "/athletes")}
+    r = coach_client.post(f"{address}/withdraw", data=data, follow_redirects=True)
+    assert "вже ухвалено або його скасовано" in html.unescape(r.text)
+    assert _statuses(db, ids) == {"active"}
+
+
 def test_a_package_that_somebody_did_in_part_is_still_applied(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:

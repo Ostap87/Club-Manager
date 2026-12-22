@@ -56,6 +56,11 @@ class ChangeView:
         return any(r.conflict for r in self.rows)
 
 
+class AlreadyDecided(NotFound):
+    """The request is not pending any more: decided or withdrawn, say, in another tab.
+    A 404 in the API, as before; the pages say what happened."""
+
+
 class ChangeRequestService:
     PAGE_SIZE = 30
 
@@ -270,7 +275,7 @@ class ChangeRequestService:
     def _pending(self, change_id: str) -> ChangeRequest:
         cr = self.get(change_id)
         if cr.status != ChangeStatus.PENDING.value:
-            raise NotFound(f"ChangeRequest {change_id} is not pending")
+            raise AlreadyDecided(f"ChangeRequest {change_id} is not pending")
         return cr
 
     def _decide(self, cr: ChangeRequest, status: ChangeStatus, note: str | None) -> None:
