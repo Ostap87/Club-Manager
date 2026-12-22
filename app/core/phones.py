@@ -22,6 +22,10 @@ from urllib.parse import quote
 import phonenumbers
 
 _E164 = re.compile(r"\+[1-9]\d{7,14}")
+# Some countries (the USA) do not tell the two apart by the number.
+_MOBILE = frozenset(
+    {phonenumbers.PhoneNumberType.MOBILE, phonenumbers.PhoneNumberType.FIXED_LINE_OR_MOBILE}
+)
 
 
 @dataclass(frozen=True)
@@ -43,26 +47,31 @@ def compact_phone(value: str | None) -> str:
     return number
 
 
-def _number_type(number: str) -> int | None:
-    """``PhoneNumberType`` of a full international number that can exist, else None."""
+def _mobile(value: str | None) -> str | None:
+    """The number in E.164 when it is valid and may be a mobile one, else None. Taken from
+    the parsed number: it has no trunk zero (``+380 (0) 67…``)."""
+    number = compact_phone(value)
     if not _E164.fullmatch(number):
         return None
     try:
         parsed = phonenumbers.parse(number, None)
     except phonenumbers.NumberParseException:
         return None
-    return phonenumbers.number_type(parsed) if phonenumbers.is_valid_number(parsed) else None
+    if not phonenumbers.is_valid_number(parsed) or phonenumbers.number_type(parsed) not in _MOBILE:
+        return None
+    return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
 
 
-def is_landline(value: str | None) -> bool:
-    return _number_type(compact_phone(value)) == phonenumbers.PhoneNumberType.FIXED_LINE
+def is_mobile(value: str | None) -> bool:
+    return _mobile(value) is not None
 
 
 def messenger_links(value: str | None) -> list[MessengerLink]:
     """The messengers for this number; none when it is not a valid international number
-    (one with a digit missing opens somebody else's chat or nothing) or is a landline."""
-    number = compact_phone(value)
-    if _number_type(number) in (None, phonenumbers.PhoneNumberType.FIXED_LINE):
+    (one with a digit missing opens somebody else's chat or nothing) or cannot be a mobile
+    one (a landline, a toll-free line)."""
+    number = _mobile(value)
+    if number is None:
         return []
     return [
         MessengerLink("telegram", f"https://t.me/{number}", True),
