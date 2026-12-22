@@ -21,7 +21,7 @@
   {% if next %}<a class="btn btn-secondary" href="{{ href(next) }}" title="{{ _('expenses.next') }}" aria-label="{{ _('expenses.next') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
   <div class="min-w-0 max-sm:w-full">
     <label class="label" for="f-category">{{ _("expenses.field.category_id") }}</label>
-    <select class="input" id="f-category" name="category">
+    <select class="input sm:max-w-xs" id="f-category" name="category">
       <option value="">{{ _("expenses.all_categories") }}</option>
       {% for c in categories %}<option value="{{ c.id }}"{% if c.id == category %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
     </select>
@@ -83,9 +83,9 @@
           </td>
           <td class="hidden max-w-md whitespace-pre-line text-ink-500 [overflow-wrap:anywhere] md:table-cell dark:text-ink-400">{{ e.note or "" }}</td>
           <td class="hidden sm:table-cell">{{ receipt_link(e) }}</td>
-          <td class="whitespace-nowrap text-right font-medium tabular-nums">{{ money(e.amount, e.currency) }}</td>
+          <td class="whitespace-nowrap text-right font-medium tabular-nums max-sm:px-1">{{ money(e.amount, e.currency) }}</td>
           {% if can_update or can_delete %}
-          <td class="text-right">
+          <td class="text-right max-sm:px-1">
             {% if can_update %}<a class="btn-icon" href="/expenses/{{ e.id }}/edit" title="{{ _('common.edit') }}" aria-label="{{ _('common.edit') }}: {{ e.category.name }}, {{ fmt_date(e.spent_on) }}">{{ icon("pencil", "size-4") }}</a>{% endif %}
           </td>
           {% endif %}
