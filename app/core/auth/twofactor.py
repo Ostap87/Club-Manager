@@ -15,7 +15,7 @@ from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
 from app.core.models import RecoveryCode, User, UserSession
-from app.core.rbac.account_scope import may_change_account
+from app.core.rbac.account_scope import MESSAGE, may_change_account
 
 ISSUER = "Sport Club Manager"
 
@@ -216,7 +216,8 @@ class TwoFactorService:
 
     def reset(self, actor: Actor, target: User) -> None:
         if not self.can_reset(actor, target):
-            raise TwoFactorError("error.forbidden")
+            member = actor.club_id is not None and target.role_in(actor.club_id) is not None
+            raise TwoFactorError(MESSAGE if member else "error.forbidden")
         self._clear(target)
         record(self.db, "2fa_reset", "user", target.id)
         self.db.commit()

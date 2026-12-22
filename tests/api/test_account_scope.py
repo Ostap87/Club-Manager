@@ -99,14 +99,13 @@ def test_protected_account_is_refused_on_every_path(
             r = call()
             assert r.status_code == 403, (name, r.text)
             assert seed.club.name not in r.text and seed.club.id not in r.text
-            if name != "two-step":
-                assert r.json()["message"] == MESSAGE, name
+            assert r.json()["message"] == MESSAGE, name
         for name, call in _web(manager, person.id).items():
             r = call()
             assert r.status_code == 403, (name, r.text)
             assert seed.club.name not in r.text
         r = manager.post(f"/admin/2fa/{person.id}/reset", follow_redirects=False)
-        assert "error:error.forbidden" in r.headers["set-cookie"]
+        assert f"error:{MESSAGE}" in r.headers["set-cookie"]
         assert _state(db, person.id) == before
         assert phone.get("/login/2fa").status_code == 200  # the sign-in begun is still there
 
@@ -125,7 +124,8 @@ def test_page_offers_only_what_the_club_decides(
     page = manager.get(f"/admin/users/{person.id}").text
     for part in ("/password", "/reset-link", "/sessions/revoke", "/delete"):
         assert f'action="/admin/users/{person.id}{part}"' not in page
-    assert seed.club.name not in page and "ви змінити не можете" in page
+    assert seed.club.name not in page and "Ви не можете змінити пароль" in page
+    assert "bg-tint/55" in page.split('id="f-email"')[0].rsplit("<input", 1)[1]
     listed = {u["username"]: u for u in manager.get("/api/v1/auth/2fa/users").json()}
     assert listed["person"]["can_reset"] is False
     assert f"/admin/2fa/{person.id}/reset" not in manager.get("/admin/2fa").text
