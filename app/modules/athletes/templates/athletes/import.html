@@ -91,7 +91,7 @@
     </tr></thead>
     <tbody>
     {% for r in report.rows %}
-    <tr data-outcome="{{ r.outcome }}">
+    <tr data-outcome="{{ r.outcome }}"{% if r.outcome == "duplicate" %} class="[&>td]:border-b-0"{% endif %}>
       <td class="tabular-nums text-ink-500">{{ r.line }}</td>
       <td class="font-medium">{{ r.name or "—" }}</td>
       <td class="tabular-nums">{{ r.birth_display or "—" }}</td>
@@ -102,15 +102,18 @@
           {% for f, key in r.errors.items() %}<li>{% if f != "file" and f != "__all__" %}{{ _("athletes.field.current_weight" if f == "weight_kg" else "athletes.field." ~ f) }}: {% endif %}{{ _(key) }}</li>{% endfor %}
         </ul>
         {% endif %}
-        {% if r.outcome == "duplicate" %}
-        <div class="mt-1 grid gap-1 text-sm">
-          {% if r.duplicates %}{{ duplicate_list(r.duplicates) }}{% endif %}
-          {% if r.same_lines %}<p>{{ _("athletes.import.same_lines", lines=r.same_lines|join(", ")) }}</p>{% endif %}
-          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" form="import-commit-form" name="confirm_line" value="{{ r.line }}">{{ _("athletes.import.confirm_line") }}</label>
-        </div>
-        {% endif %}
       </td>
     </tr>
+    {% if r.outcome == "duplicate" %}
+    {# A row of its own, held in view while the table scrolls sideways on a phone. #}
+    <tr data-row-duplicates><td colspan="4" class="pt-0">
+      <div class="sticky left-4 grid max-w-[calc(100vw-5rem)] gap-1 text-sm sm:max-w-none">
+        {% if r.duplicates %}{{ duplicate_list(r.duplicates) }}{% endif %}
+        {% if r.same_lines %}<p>{{ _("athletes.import.same_lines", lines=r.same_lines|join(", ")) }}</p>{% endif %}
+        <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" form="import-commit-form" name="confirm_line" value="{{ r.line }}">{{ _("athletes.import.confirm_line") }}</label>
+      </div>
+    </td></tr>
+    {% endif %}
     {% else %}
     <tr><td colspan="4" class="py-8 text-center text-ink-500">{{ _("athletes.import.no_rows") }}</td></tr>
     {% endfor %}
