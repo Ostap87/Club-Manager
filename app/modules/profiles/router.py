@@ -11,14 +11,22 @@ from fastapi.responses import Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
 
+from app.core.audit.service import record
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import User
-from app.core.rbac.service import PermissionService
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep, file_response
 from app.core.storage.images import CropBox
 from app.core.tenancy import NotFound
+from app.core.vcard import Contact
+from app.core.web.contacts import (
+    CONTACT_RESPONSES,
+    ContactFormat,
+    contact_page,
+    contact_response,
+)
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.service import CORE as ATHLETE_CORE
@@ -210,6 +218,46 @@ def coach_page(user_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: 
         clubs=list(clubs.values()),
         upcoming=card.upcoming,
     )
+
+
+def _coach_contact(
+    db: Any, ctx: ClubContext, perms: PermissionService, user_id: str, what: str
+) -> Contact:
+    """The coach's contact for a phone's address book: what the card shows to this viewer
+    (the phone and the public e-mail of the profile, never the e-mail of the account)."""
+    perms.require(f"{COACH}.read")
+    if not _can_see_contacts(perms, user_id):
+        raise PermissionDenied(f"{PROFILE}.read")
+    card = CoachService(db, ctx).card(user_id, ctx.today())
+    if card.profile is None or not card.profile.phone:
+        raise NotFound(f"phone of coach {user_id}")
+    contact = Contact(
+        name=card.user.display_name,
+        phone=card.profile.phone,
+        email=card.profile.public_email or "",
+    )
+    record(db, "export", "user_profile", card.profile.id, summary=f"contact {what}")
+    db.commit()
+    return contact
+
+
+@web.get("/coaches/{user_id}/contact")
+def coach_contact(
+    user_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    contact = _coach_contact(db, ctx, perms, user_id, "qr")
+    return contact_page(
+        page,
+        contact,
+        vcf=f"/coaches/{user_id}/contact.vcf",
+        back=f"/coaches/{user_id}",
+        shown_phone=format_phone(contact.phone),
+    )
+
+
+@web.get("/coaches/{user_id}/contact.vcf")
+def coach_contact_file(user_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    return contact_response(_coach_contact(db, ctx, perms, user_id, "vcf"), "vcf")
 
 
 # ---- web: admin tab "Тренери" --------------------------------------------------------------
@@ -474,6 +522,15 @@ def api_coach(user_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> CoachD
         out.public_email = c.profile.public_email
         out.telegram_username = c.profile.telegram_username
     return out
+
+
+@api.get("/coaches/{user_id}/contact.{fmt}", response_class=Response, responses=CONTACT_RESPONSES)
+def api_coach_contact(
+    user_id: str, fmt: ContactFormat, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    """The coach's contact for a phone: ``vcf`` (vCard 3.0) or ``svg`` (its QR code)."""
+    what = "vcf" if fmt == "vcf" else "qr"
+    return contact_response(_coach_contact(db, ctx, perms, user_id, what), fmt)
 
 
 def _names(svc: CoachService) -> dict[str, str]:

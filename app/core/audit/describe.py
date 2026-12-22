@@ -147,6 +147,15 @@ def _server(t: Translator, e: AuditEntry) -> Summary | None:
     return Summary(t.gettext("admin.audit.sum.server")) if e.summary == "cli" else None
 
 
+def contact_summary(t: Translator, e: AuditEntry) -> Summary | None:
+    """A contact saved to a phone (app/core/vcard.py), for the entities that have one:
+    ``AuditEntity(..., summary=contact_summary)``."""
+    kind, _, what = (e.summary or "").partition(" ")
+    if e.action != "export" or kind != "contact" or what not in ("qr", "vcf"):
+        return None
+    return Summary(t.gettext(f"admin.audit.sum.contact_{what}"))
+
+
 SUMMARIES: dict[str, SummaryFormatter] = {
     "permission_preset": _preset,
     "session_revoked": _sessions,
