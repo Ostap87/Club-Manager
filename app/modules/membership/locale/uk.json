@@ -261,5 +261,6 @@
   "membership.filter.reset": "Скинути фільтри",
   "membership.filter.show_active": "Показати активні",
   "membership.sessions.low": "залишилось мало",
-  "membership.sessions.none_left": "не залишилось"
+  "membership.sessions.none_left": "не залишилось",
+  "membership.flag.debt": "Борг {sum}"
 }

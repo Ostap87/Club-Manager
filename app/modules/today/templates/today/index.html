@@ -1,0 +1,39 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{# The coach's start page on a phone: today's trainings, one tap opens the marks. #}
+{% macro training_list(items, title, id) %}
+<section aria-labelledby="{{ id }}">
+  <h2 id="{{ id }}" class="section-title mb-2">{{ title }}</h2>
+  <ul class="card divide-y divide-tint overflow-hidden p-0" role="list">
+    {% for t in items %}
+    <li>
+      <a class="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-tint/55" href="{{ href(t.source, t.time) }}" data-today-training="{{ t.source }}">
+        <span class="w-12 shrink-0 tabular-nums"><span class="block font-semibold">{{ t.time }}</span>{% if t.end %}<span class="block text-xs text-muted">{{ t.end }}</span>{% endif %}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block font-medium [overflow-wrap:anywhere]">{{ t.label }}</span>
+          {% if t.note %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ t.note }}</span>{% endif %}
+        </span>
+        {% if t.present is not none %}<span class="badge badge-success shrink-0 tabular-nums"><span class="sr-only">{{ _("today.present") }}: </span>{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>
+        {% else %}<span class="badge badge-muted shrink-0 tabular-nums"><span class="sr-only">{{ _("today.on_list") }}: </span>{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
+        {{ icon("chevron-right", "size-4") }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endmacro %}
+{% block title %}{{ _("nav.today") }}{% endblock %}
+{% block heading %}{{ _("nav.today") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-muted"><time datetime="{{ today.isoformat() }}">{{ fmt_date(today) }}</time></p>{% endblock %}
+{% block content %}
+<div class="max-w-2xl space-y-6">
+  {% if mine %}{{ training_list(mine, _("today.mine"), "today-mine") }}{% endif %}
+  {% if others %}{{ training_list(others, _("today.others") if mine else _("today.all"), "today-others") }}{% endif %}
+  {% if not mine and not others %}
+  <div class="card empty-state" data-today-empty>{{ icon("calendar") }}<p>{{ _("today.empty") }}</p>
+    {% if in_menu("/schedule") %}<a class="btn btn-secondary" href="/schedule">{{ _("today.open_schedule") }}</a>
+    {% elif in_menu("/attendance") %}<a class="btn btn-secondary" href="/attendance">{{ _("today.open_attendance") }}</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

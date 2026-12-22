@@ -15,10 +15,13 @@ from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
+from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.core.ui import shown
+from app.modules.athletes.extensions import AthleteFlag
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import MemberClubService
@@ -32,6 +35,7 @@ MEMBERSHIP = "membership"
 PAYMENT = "membership.payment"
 ENTITY = "membership"
 TABS = ("active", "expiring", "expired", "used_up", "debtors", "all")
+UI_DEBTORS = "ui:membership.tab.debtors"  # the list of debtors, hideable from a coach
 SESSIONS_TAB = "used_up"  # offered only in a club that counts trainings
 METHODS = tuple(m.value for m in PaymentMethod)
 
@@ -562,3 +566,32 @@ def _in_tab(r: Row, tab: str) -> bool:
     if tab == "debtors":
         return r.debt > 0
     return True
+
+
+# ---- the coach's page "Today" ----------------------------------------------------------
+
+
+def debt_flags(
+    session: Session, ctx: ClubContext, athlete_ids: list[str], t: Translator, day: date
+) -> dict[str, list[AthleteFlag]]:
+    """``athlete.flags`` of the page "Today": who owes for the current membership, for
+    those who may read payments (``FlagProvider.resource``). The administrator who hid the
+    list of debtors from a coach hid this as well."""
+    if not shown(session, ctx.actor, UI_DEBTORS):
+        return {}
+    found: list[Membership] = []
+    for i in range(0, len(athlete_ids), 500):
+        found += session.scalars(
+            select(Membership).where(
+                Membership.club_id == ctx.club_id,
+                Membership.deleted_at.is_(None),
+                Membership.athlete_id.in_(athlete_ids[i : i + 500]),
+            )
+        )
+    out: dict[str, list[AthleteFlag]] = {}
+    for athlete_id, m in current_by_athlete(found).items():
+        owed = domain.debt(m)
+        if owed > 0:
+            text = t.gettext("membership.flag.debt", sum=domain.fmt_money(owed, m.currency))
+            out[athlete_id] = [AthleteFlag(text, "amber", icon="wallet")]
+    return out

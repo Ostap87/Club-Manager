@@ -1,0 +1,318 @@
+"""The day of a coach: the trainings of today, one training with its athletes, and the
+marks. Everything is read and written through ``AttendanceService``, so the rights, the
+member clubs of the coach and the change log are those of the attendance sheet."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.db import savepoint
+from app.core.errors import ValidationFailed
+from app.core.models import Club
+from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.tenancy import NotFound
+from app.core.ui import module_hidden, shown
+from app.modules.athletes.extensions import (
+    TRAINING_ACTION,
+    AthleteFlag,
+    TrainingAction,
+    TrainingRef,
+)
+from app.modules.athletes.flags import athlete_flags
+from app.modules.athletes.models import Athlete, MemberClub
+from app.modules.attendance import qr
+from app.modules.attendance.extensions import Roster, Training
+from app.modules.attendance.models import (
+    MARK_SOURCE_QR,
+    AttendanceMark,
+    AttendanceSession,
+    MarkStatus,
+)
+from app.modules.attendance.service import (
+    ATTENDANCE,
+    STATUSES,
+    AttendanceService,
+    counts_by_session,
+    parse_time,
+)
+
+PATH = "/today"
+UI_START = "ui:today.start"  # "Today" is the coach's start page
+
+# What a scan with the coach's phone can come to.
+SCAN_MARKED = "marked"
+SCAN_ALREADY = "already"
+SCAN_NOT_LISTED = "not_listed"
+SCAN_UNKNOWN = "unknown"
+
+
+def starts_here(session: Session, ctx: ClubContext) -> bool:
+    """``HomePage.when``: the setting says so for this coach, and the page would open."""
+    return shown(session, ctx.actor, UI_START) and PermissionService(session, ctx.actor).can_read(
+        ATTENDANCE
+    )
+
+
+@dataclass
+class Row:
+    athlete: Athlete
+    status: str | None  # None: not marked yet
+    scanned: bool = False
+    flags: list[AthleteFlag] = field(default_factory=list)
+
+
+@dataclass
+class Sheet:
+    """One training of today with everybody on its list."""
+
+    training: Training
+    roster: Roster
+    day: date
+    session: AttendanceSession | None
+    rows: list[Row]
+    can_mark: bool
+
+    def count(self, status: str | None) -> int:
+        return sum(1 for r in self.rows if r.status == status)
+
+    @property
+    def present(self) -> int:
+        return self.count(MarkStatus.PRESENT.value)
+
+    @property
+    def unmarked(self) -> int:
+        return self.count(None)
+
+    def row(self, athlete_id: str) -> Row:
+        for r in self.rows:
+            if r.athlete.id == athlete_id:
+                return r
+        raise NotFound(f"Athlete {athlete_id}")
+
+
+@dataclass(frozen=True)
+class Action:
+    key: str
+    label_key: str
+    icon: str
+    href: str
+
+
+class TodayService:
+    def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms
+        self.attendance = AttendanceService(session, ctx, perms)
+
+    # ---- reading ------------------------------------------------------------------------
+
+    def trainings(self) -> list[Training]:
+        """Today's trainings the viewer may see, the viewer's own first. The number of
+        those present is read here: the schedule leaves it out when the attendance page
+        is hidden from the viewer, and this page is not that one."""
+        self.perms.require(f"{ATTENDANCE}.read")
+        day = self.ctx.today()
+        found = [t for t in self.attendance.trainings(day, every=True) if t.source]
+        sessions = {
+            (s.source, s.start_time.strftime("%H:%M") if s.start_time else ""): s.id
+            for s in self.session.scalars(
+                self.attendance.repo.query().where(
+                    AttendanceSession.held_on == day,
+                    AttendanceSession.source.in_({t.source for t in found}),
+                )
+            )
+        }
+        counts = counts_by_session(self.session, sessions.values())
+        out = []
+        for t in found:
+            sid = sessions.get((t.source, t.time))
+            out.append(replace(t, present=counts[sid]["present"] if sid else None))
+        return out
+
+    def _training(self, source: str, time: str) -> tuple[Training, Roster]:
+        """The training of today by its group and hour. Anything that is not on today's
+        schedule of the viewer is not found, whatever the request says."""
+        self.perms.require(f"{ATTENDANCE}.read")
+        day = self.ctx.today()
+        for t in self.attendance.trainings(day, every=True):
+            if t.source and t.source == source and t.time == time:
+                roster = self.attendance.source_roster(source, day)
+                if roster is not None:
+                    return t, roster
+        raise NotFound(f"Training {source} {time}")
+
+    def sheet(self, source: str, time: str, t: Any) -> Sheet:
+        training, roster = self._training(source, time)
+        day = self.ctx.today()
+        existing = self._existing(roster, source, time)
+        athletes = self.attendance.roster(
+            roster.member_club_id, roster.discipline_id, existing, roster.athlete_ids
+        )
+        marks = {m.athlete_id: m for m in existing.marks} if existing else {}
+        flags = athlete_flags(
+            self.session,
+            self.ctx,
+            self.perms,
+            [a.id for a in athletes],
+            t,
+            day,
+            training=True,
+            today=True,
+        )
+        rows = []
+        for a in athletes:
+            mark = marks.get(a.id)
+            rows.append(
+                Row(
+                    a,
+                    mark.status if mark else None,
+                    mark is not None and mark.source == MARK_SOURCE_QR,
+                    flags.get(a.id, []),
+                )
+            )
+        return Sheet(
+            training,
+            roster,
+            day,
+            existing,
+            rows,
+            can_mark=self.attendance.decision(existing) != Decision.DENY,
+        )
+
+    def _existing(self, roster: Roster, source: str, time: str) -> AttendanceSession | None:
+        return self.attendance.find(
+            roster.member_club_id, self.ctx.today(), roster.discipline_id, parse_time(time), source
+        )
+
+    def actions(self, sheet: Sheet) -> list[Action]:
+        """Quick actions other modules offer for this training, those the viewer may use."""
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        actor = self.ctx.actor
+        ref = TrainingRef(
+            source=sheet.training.source,
+            member_club_id=sheet.roster.member_club_id,
+            day=sheet.day,
+            time=sheet.training.time,
+        )
+        found: list[tuple[int, Action]] = []
+        for module, item in registry.extensions(TRAINING_ACTION):
+            if (
+                isinstance(item, TrainingAction)
+                and access.is_enabled(module, actor.role)
+                and not module_hidden(self.session, actor, module)
+                and self.perms.can(item.permission)
+            ):
+                href = item.href(ref)
+                if href:
+                    found.append((item.order, Action(item.key, item.label_key, item.icon, href)))
+        return [a for _order, a in sorted(found, key=lambda x: (x[0], x[1].key))]
+
+    # ---- marking ------------------------------------------------------------------------
+
+    def mark(self, source: str, time: str, athlete_id: str, status: str, day: date | None) -> None:
+        """One tap: this athlete's mark. The first one starts the record of the training."""
+        self._write(source, time, day, lambda _existing, _ids: {athlete_id: status})
+
+    def mark_rest(self, source: str, time: str, status: str, day: date | None) -> None:
+        """Everybody who has no mark yet gets this one."""
+
+        def rest(existing: AttendanceSession | None, ids: list[str]) -> dict[str, str]:
+            marked = {m.athlete_id for m in existing.marks} if existing else set()
+            return {i: status for i in ids if i not in marked}
+
+        self._write(source, time, day, rest)
+
+    def _write(
+        self,
+        source: str,
+        time: str,
+        day: date | None,
+        choose: Callable[[AttendanceSession | None, list[str]], dict[str, str]],
+        *,
+        mark_source: str | None = None,
+    ) -> dict[str, str]:
+        """Write the marks ``choose`` picks (told the record of the training and who is on
+        its list). A coach taps faster than the server answers, and two coaches may mark
+        one training: two requests must not each find "no record yet" and start one. So
+        the write lock is taken before anything is read (``savepoint`` on SQLite, the rows
+        of the club and the member club on PostgreSQL, where an entrance device locks the
+        latter), and what the request read before it is read again."""
+        self.perms.require(f"{ATTENDANCE}.read")
+        with savepoint(self.session):
+            self.session.scalar(
+                select(Club.id).where(Club.id == self.ctx.club_id).with_for_update()
+            )
+            today = self.ctx.today()
+            if day is not None and day != today:  # the page was left open overnight
+                raise ValidationFailed({"day": "today.error.day"})
+            _training, roster = self._training(source, time)
+            self.session.scalar(
+                select(MemberClub.id)
+                .where(MemberClub.id == roster.member_club_id)
+                .with_for_update()
+            )
+            # Only what is written here: the signed-in user's session stays loaded for the
+            # page that a refusal shows after this database session is closed.
+            for row in list(self.session.identity_map.values()):
+                if isinstance(row, AttendanceSession | AttendanceMark):
+                    self.session.expire(row)
+            existing = self._existing(roster, source, time)
+            if self.attendance.decision(existing) == Decision.DENY:
+                raise PermissionDenied(f"{ATTENDANCE}.{'update' if existing else 'create'}")
+            listed = self.attendance.roster(
+                roster.member_club_id, roster.discipline_id, existing, roster.athlete_ids
+            )
+            marks = choose(existing, [a.id for a in listed])
+            if marks:
+                raw = {
+                    "held_on": today.isoformat(),
+                    "source": source,
+                    "start_time": time,
+                    "marks": marks,
+                }
+                self.attendance.save(raw, existing, today=today, mark_source=mark_source)
+        return marks
+
+    # ---- the QR code of an athlete, read by the coach's phone ------------------------------
+
+    def scan(self, source: str, time: str, code: object, day: date | None) -> tuple[str, str]:
+        """An athlete's card before the coach's camera: "present" at this training. Returns
+        the result and the athlete's name; a name only of somebody on this list. The coach
+        is standing there, so a scan also corrects an earlier "absent"."""
+        result, name = SCAN_UNKNOWN, ""
+
+        def scanned(existing: AttendanceSession | None, ids: list[str]) -> dict[str, str]:
+            nonlocal result, name
+            athlete_id = qr.athlete_of_code(self.session, self.ctx, code)
+            if athlete_id is None:
+                return {}
+            if athlete_id not in ids:
+                result = SCAN_NOT_LISTED
+                return {}
+            athlete = self.session.get(Athlete, athlete_id)
+            name = athlete.full_name if athlete is not None else ""
+            mark: AttendanceMark | None = next(
+                (m for m in (existing.marks if existing else []) if m.athlete_id == athlete_id),
+                None,
+            )
+            if mark is not None and mark.status == MarkStatus.PRESENT.value:
+                result = SCAN_ALREADY
+                return {}
+            result = SCAN_MARKED
+            return {athlete_id: MarkStatus.PRESENT.value}
+
+        self._write(source, time, day, scanned, mark_source=MARK_SOURCE_QR)
+        return result, name
+
+
+__all__ = ["PATH", "STATUSES", "UI_START", "Action", "Row", "Sheet", "TodayService", "starts_here"]

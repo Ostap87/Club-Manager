@@ -47,7 +47,9 @@ class Training:
     """A training of the day the viewer may mark or look at."""
 
     label: str  # the name of the group
-    href: str  # the marking sheet, or the recorded session for those who only read
+    # The marking sheet, or the recorded session for those who only read; empty: a
+    # training nobody has marked yet, for those who only read.
+    href: str
     time: str = ""  # "17:00"
     note: str = ""  # the member club, the place
     color: str = "slate"
@@ -58,6 +60,8 @@ class Training:
     # hour before its start until its end; a source that does not say is taken as
     # ``app.modules.attendance.qr.DEFAULT_LENGTH`` long.
     end: str = ""
+    # "group:<id>": whose training it is, for the page "Today".
+    source: str = ""
 
 
 @dataclass(frozen=True)

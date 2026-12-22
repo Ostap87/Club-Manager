@@ -1,0 +1,88 @@
+"""The JSON of ``/api/v1/today``."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from pydantic import BaseModel, Field
+
+from app.modules.attendance.models import MarkStatus
+
+
+class TrainingKey(BaseModel):
+    """Which training of today."""
+
+    source: str = Field(max_length=64, description='Whose training it is: "group:<id>"')
+    time: str = Field(max_length=5, description='When it starts: "18:00"')
+    day: date | None = Field(
+        default=None, description="Today, as the client sees it; another day is refused"
+    )
+
+
+class MarkIn(TrainingKey):
+    athlete_id: str = Field(max_length=26)
+    status: MarkStatus
+
+
+class RestIn(TrainingKey):
+    status: MarkStatus
+
+
+class ScanIn(TrainingKey):
+    code: str = Field(max_length=200)
+
+
+class TrainingOut(BaseModel):
+    source: str
+    time: str
+    end: str
+    label: str
+    note: str
+    own: bool
+    total: int
+    present: int | None = Field(description="null: not marked yet")
+
+
+class DayOut(BaseModel):
+    day: date
+    trainings: list[TrainingOut]
+
+
+class FlagOut(BaseModel):
+    label: str
+    color: str
+    title: str
+
+
+class AthleteOut(BaseModel):
+    id: str
+    name: str
+    status: MarkStatus | None = Field(description="null: not marked yet")
+    flags: list[FlagOut]
+
+
+class ActionOut(BaseModel):
+    key: str
+    label: str
+    href: str
+
+
+class SheetOut(BaseModel):
+    source: str
+    time: str
+    label: str
+    day: date
+    session_id: str | None
+    can_mark: bool
+    present: int
+    unmarked: int
+    athletes: list[AthleteOut]
+    actions: list[ActionOut]
+
+
+class ScanOut(BaseModel):
+    result: str
+    tone: str
+    name: str
+    message: str
+    training: str

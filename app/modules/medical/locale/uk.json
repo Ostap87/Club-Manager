@@ -83,5 +83,6 @@
   "medical.open_cert": "Відкрити довідку, дійсну до {date}",
   "medical.show_all": "Показати всіх ({count})",
   "medical.file.add": "Завантажити скан",
-  "medical.empty_none": "Ще немає активних спортсменів."
+  "medical.empty_none": "Ще немає активних спортсменів.",
+  "medical.flag.invalid": "Немає дійсної довідки"
 }

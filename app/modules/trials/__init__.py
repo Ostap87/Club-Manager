@@ -19,8 +19,10 @@ from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
     HEADER_BADGES,
+    TRAINING_ACTION,
     FlagProvider,
     HeaderBadgeProvider,
+    TrainingAction,
 )
 from app.modules.trials.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.trials.options import OPTIONS
@@ -36,6 +38,7 @@ from app.modules.trials.service import (
     hourly_sync,
     list_flags,
     nav_count,
+    training_href,
 )
 from app.modules.trials.trash import KINDS as TRASH_KINDS
 
@@ -70,6 +73,11 @@ module = ModuleSpec(
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         HEADER_BADGES: [HeaderBadgeProvider(TRIAL, header_badges)],
         FLAGS: [FlagProvider(TRIAL, list_flags)],
+        TRAINING_ACTION: [
+            TrainingAction(
+                "trial", "trials.action", "user-plus", f"{TRIAL}.create", training_href, order=20
+            )
+        ],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "trials.conversions",

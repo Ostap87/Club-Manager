@@ -1,0 +1,2 @@
+{# How many came. Sent again with every mark (oob). #}
+<p id="today-count" class="text-sm text-muted tabular-nums" aria-live="polite"{% if oob %} hx-swap-oob="true"{% endif %}><strong class="text-lg text-fg" data-today-present>{{ sheet.present }} / {{ sheet.rows|length }}</strong> {{ _("today.came") }}{% if sheet.unmarked %} · {{ _("today.left", n=sheet.unmarked) }}{% endif %}</p>

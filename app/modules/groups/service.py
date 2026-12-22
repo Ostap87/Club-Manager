@@ -1058,14 +1058,14 @@ def group_service(session: Session, ctx: ClubContext) -> GroupService:
 def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Training]:
     """``attendance.roster_source`` shortcuts: the trainings of the day by the schedule,
     each with the way to its marking sheet (or to the recorded session for those who
-    only read attendance)."""
+    only read attendance; none while the training is not marked)."""
     svc = group_service(session, ctx)
     if not svc.perms.can(f"{GROUP}.read") or not in_range(day):
         return []
     # Every group the viewer may see, not only the viewer's own: a coach covers for a
     # colleague. The own ones come first.
     week = svc.week(monday_of(day), today=ctx.today())
-    cells = [c for c in week[day.isoweekday() - 1].cells if c.href]
+    cells = week[day.isoweekday() - 1].cells
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}
     if len({c.group.member_club_id for c in cells}) < 2:
@@ -1084,6 +1084,7 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
             total=c.members,
             present=c.present,
             own=svc.owns(c.group),
+            source=source_of(c.group.id),
         )
         for c in cells
     ]

@@ -1,0 +1,147 @@
+"""The coach's page "Today" on a phone: open a training, tap the athletes, done."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from tests.e2e.conftest import server_day
+from tests.e2e.test_attendance import _api
+from tests.e2e.test_smoke import login
+
+pytestmark = pytest.mark.e2e
+
+COACH = "e2e.today"
+TEMPORARY = "Temp-Today-pass-12345"
+PASSWORD = "Today-coach-pass-123456"
+LONG = "Довгопрізвищенко-Найдовшевигаданська"
+
+
+def _sideways(page: Page) -> int:
+    """How many pixels the page can be scrolled to the right."""
+    return int(
+        page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+    )
+
+
+def _prepare(page: Page) -> list[str]:
+    """A coach with a group of six that trains today; the ids of its athletes."""
+    login(page)
+    token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    headers = {"X-CSRF-Token": token}
+    made = _api(
+        page,
+        "POST",
+        "/api/v1/admin/users",
+        {
+            "username": COACH,
+            "display_name": "Тренер Екрана",
+            "role": "coach",
+            "password": TEMPORARY,
+        },
+    )
+    coach = str(made["id"])
+    form = {"name": "Сьогоднішній", "color": "teal", "sort_order": "5", "csrf_token": token}
+    page.request.post("/admin/member-clubs", form={**form, "coaches": coach}, max_redirects=0)
+    clubs = page.request.get("/api/v1/member-clubs").json()
+    club = next(c["id"] for c in clubs if c["name"] == "Сьогоднішній")
+    levels = {"athlete.core": "read", "training.group": "read", "attendance": "write"}
+    for resource, level in {**levels, "medical": "none", "membership.payment": "none"}.items():
+        r = page.request.put(
+            "/api/v1/admin/permissions",
+            data={"user_id": coach, "resource": resource, "level": level},
+            headers=headers,
+        )
+        assert r.ok, r.text()
+    ids = []
+    for n in range(6):
+        body: dict[str, Any] = {
+            "last_name": LONG if n == 0 else f"Екранний{n}",
+            "first_name": "Олександра" if n == 0 else "Тест",
+            "birth_date": "1999-09-09",
+            "member_club": club,
+        }
+        ids.append(str(_api(page, "POST", "/api/v1/athletes", body)["id"]))
+    group = _api(
+        page,
+        "POST",
+        "/api/v1/groups",
+        {"name": "Екранна група", "member_club_id": club, "coach_user_id": coach},
+    )
+    page.request.post(
+        f"/api/v1/groups/{group['id']}/members", data={"athlete_ids": ids}, headers=headers
+    )
+    today = server_day()
+    slot: dict[str, object] = {
+        "weekday": today.isoweekday(),
+        "starts_at": "18:00",
+        "ends_at": "19:30",
+        "started_on": (today - timedelta(days=7)).isoformat(),
+    }
+    _api(page, "POST", f"/api/v1/groups/{group['id']}/slots", slot)
+    return ids
+
+
+def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str) -> None:
+    admin = browser.new_context(base_url=base_url, locale="uk-UA")
+    ids = _prepare(admin.new_page())
+    admin.close()
+
+    phone = browser.new_context(
+        base_url=base_url,
+        viewport={"width": 390, "height": 844},
+        is_mobile=True,
+        has_touch=True,
+        locale="uk-UA",
+    )
+    page = phone.new_page()
+    page.goto("/login")
+    page.fill("#f-username", COACH)
+    page.fill("#f-password", TEMPORARY)
+    page.click("button[type=submit]")
+    page.fill("input[name=current_password]", TEMPORARY)  # the first sign-in
+    page.fill("input[name=new_password]", PASSWORD)
+    page.fill("input[name=confirm_password]", PASSWORD)
+    page.locator("form:has(input[name=new_password]) button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+
+    # "/" is the coach's day.
+    page.goto("/")
+    assert page.url.endswith("/today"), page.url
+    assert _sideways(page) == 0
+    page.locator("[data-today-training]", has_text="Екранна група").tap()
+    rows = page.locator("[data-today-row]")
+    expect(rows).to_have_count(6)
+    assert _sideways(page) == 0
+
+    # One tap each, faster than the server answers.
+    for i in ids[:5]:
+        page.locator(f"#m-{i}").tap()
+    expect(page.locator("[data-today-row][data-status=present]")).to_have_count(5)
+    expect(page.locator("[data-today-present]")).to_have_text("5 / 6")
+    # The second tap is "absent"; the button at the right "excused".
+    page.locator(f"#m-{ids[4]}").tap()
+    expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "absent")
+    page.locator(f"#e-{ids[5]}").tap()
+    expect(page.locator(f"#a-{ids[5]}")).to_have_attribute("data-status", "excused")
+    expect(page.locator("[data-today-rest]")).to_have_count(0)  # nobody is left
+
+    page.reload()
+    expect(page.locator("[data-today-present]")).to_have_text("4 / 6")
+    # No right to certificates: no word of them on the coach's list.
+    expect(page.locator("[data-athlete-flag]")).to_have_count(0)
+
+    # The narrowest phone: nothing to scroll sideways, the long name whole.
+    page.set_viewport_size({"width": 360, "height": 740})
+    assert _sideways(page) == 0
+    name = page.locator(f"#a-{ids[0]} [data-today-name]")
+    expect(name).to_contain_text(LONG)
+    assert name.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    page.goto("/today")
+    assert _sideways(page) == 0
+    phone.close()

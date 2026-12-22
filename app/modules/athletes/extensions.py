@@ -61,6 +61,7 @@ HEADER_BADGES = "athlete.header_badges"
 SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
 FLAGS = "athlete.flags"
+TRAINING_ACTION = "training.action"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
@@ -148,6 +149,7 @@ class AthleteFlag:
     label: str
     color: str = "amber"
     title: str = ""
+    icon: str = "alert"
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,33 @@ class FlagProvider:
     # Only on the list of one training (the attendance sheet), not in other lists: a
     # warning about the trainings left on a membership means nothing in a team picker.
     training_only: bool = False
+    # Only on the coach's page "Today" (/today), which is about what the coach should know
+    # before the training: no certificate, a debt, a birthday.
+    today_only: bool = False
+
+
+@dataclass(frozen=True)
+class TrainingRef:
+    """One training of a day, as ``training.action`` is told about it."""
+
+    source: str  # the roster source: "group:<id>"
+    member_club_id: str
+    day: date
+    time: str  # "18:00"
+
+
+@dataclass(frozen=True)
+class TrainingAction:
+    """``training.action``: a quick action of another module on the page of a training
+    ("add a trial"). ``href`` gives its address, or None when it does not apply to this
+    training. Shown while the module is on for the viewer and not hidden from them."""
+
+    key: str
+    label_key: str
+    icon: str
+    permission: str  # what the viewer must be allowed to do ("trial.create")
+    href: Callable[[TrainingRef], str | None]
+    order: int = 100
 
 
 @dataclass(frozen=True)

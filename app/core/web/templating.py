@@ -51,6 +51,7 @@ from app.core.numbers import fmt_number
 from app.core.rbac.admin_rights import admin_levels
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
+from app.core.start_page import home_href
 from app.core.tours import page_tours, tour_state
 from app.core.ui import hidden_ui, module_hidden
 from app.core.version import APP_VERSION
@@ -305,8 +306,11 @@ def build_nav(
         )
         full = t.gettext(i.label_key) if label_key != i.label_key else ""
         short = t.gettext(i.bar_label_key) if i.bar_label_key else ""
+        href = i.href
+        if href == "/" and actor.club_id is not None:  # "/" may open another page
+            href = home_href(db, clock.club_context(db, actor.club_id, actor))
         return NavEntry(
-            t.gettext(label_key), i.href, i.icon, active, count(i), full=full, short=short
+            t.gettext(label_key), href, i.icon, active, count(i), full=full, short=short
         )
 
     top, grouped = _grouped(items)

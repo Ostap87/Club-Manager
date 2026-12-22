@@ -13,12 +13,14 @@ from sqlalchemy.orm import Session
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import document
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.extensions import AthleteFlag
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import MemberClubService
@@ -288,3 +290,30 @@ class MedicalService:
 
     def restore(self, c: MedicalCertificate) -> None:
         self.repo.restore(c)
+
+
+# ---- the coach's page "Today" ----------------------------------------------------------
+
+
+def today_flags(
+    session: Session, ctx: ClubContext, athlete_ids: list[str], t: Translator, day: date
+) -> dict[str, list[AthleteFlag]]:
+    """``athlete.flags`` of the page "Today": who has no certificate valid on ``day``. It
+    does not say more than that (no dates, no issuer); shown only to those who may read
+    certificates (``FlagProvider.resource``)."""
+    certs: list[MedicalCertificate] = []
+    for i in range(0, len(athlete_ids), 500):
+        certs += session.scalars(
+            select(MedicalCertificate).where(
+                MedicalCertificate.club_id == ctx.club_id,
+                MedicalCertificate.deleted_at.is_(None),
+                MedicalCertificate.athlete_id.in_(athlete_ids[i : i + 500]),
+            )
+        )
+    current = domain.current_by_athlete(certs)
+    flag = AthleteFlag(t.gettext("medical.flag.invalid"), "red", icon="heart")
+    return {
+        a: [flag]
+        for a in athlete_ids
+        if domain.status(current.get(a), day) in (Status.EXPIRED, Status.MISSING)
+    }

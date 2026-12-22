@@ -606,5 +606,6 @@
   "athletes.trash.athlete": "Спортсмен",
   "athletes.trash.member_club": "Клуб",
   "athletes.purge_documents": "Разом зі спортсменом буде знищено його документи та їхні скани: {items}.",
-  "athletes.purge_title": "Видалити спортсмена назавжди?"
+  "athletes.purge_title": "Видалити спортсмена назавжди?",
+  "athletes.flag.birthday": "День народження"
 }

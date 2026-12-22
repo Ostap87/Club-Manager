@@ -202,10 +202,14 @@ HOME_PAGE_EXTENSION_POINT = "home.page"
 class HomePage:
     """Where "/" takes the users of some roles instead of the dashboard (an athlete goes
     to the personal cabinet). Contributed through
-    ``extensions={HOME_PAGE_EXTENSION_POINT: [...]}``; the first enabled one is used."""
+    ``extensions={HOME_PAGE_EXTENSION_POINT: [...]}``; the first enabled one is used
+    (``app.core.start_page``)."""
 
     roles: tuple[str, ...]
     href: str
+    # Asked for each person: False leaves them on the dashboard (a setting, a missing
+    # right). None: always.
+    when: Callable[[Session, ClubContext], bool] | None = None
 
 
 TOPBAR_EXTENSION_POINT = "topbar.item"
