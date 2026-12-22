@@ -447,6 +447,7 @@ class Rehearsal:
     count: int
     allow_changes: Collection[str]
     allow_new_rows: Collection[str]
+    parallel: int = 3
     report: Report = field(default_factory=Report)
 
     def copy(self, source: str, name: str) -> Path:
@@ -606,8 +607,7 @@ class Rehearsal:
             except Exception as e:  # the other parts still have something to say
                 self.report.check(part.__name__, "ran to its end", [f"{type(e).__name__}: {e}"])
 
-        # Three at a time: each is mostly the start of Python processes.
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=self.parallel) as pool:
             list(pool.map(guarded, parts))
         self.sink.shutdown()
         blocked = self.new.logs / "blocked-hosts.txt"
@@ -663,6 +663,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--old-tree", type=Path, help="its worktree (made when missing)")
     parser.add_argument("--work", type=Path, help="new folder to work in, kept afterwards")
     parser.add_argument("--count", type=int, default=12, help="athletes in the demo data")
+    parser.add_argument("--parallel", type=int, default=3, help="parts at once (1: least memory)")
     parser.add_argument("--report", type=Path, help="write the result as Markdown")
     parser.add_argument("--allow-change", action="append", default=[], metavar="TABLE.COLUMN")
     parser.add_argument("--allow-new-rows", action="append", default=[], metavar="TABLE")
@@ -681,6 +682,7 @@ def main(argv: list[str] | None = None) -> int:
             args.count,
             args.allow_change,
             args.allow_new_rows,
+            args.parallel,
         )
         dirty = " with local changes" if git("status", "--porcelain") else ""
         head = git("rev-parse", "--short=8", "HEAD")

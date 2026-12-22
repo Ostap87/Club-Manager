@@ -74,7 +74,8 @@ class Container:
     def once(self, *args: str, user: str = "") -> str:
         """A command in a container of its own (arguments replace the server)."""
         who = ["--user", user] if user else []
-        return docker("run", "--rm", *self.settings, *who, self.image, *args)
+        name = ("--name", f"{self.name}-once")
+        return docker("run", "--rm", *name, *self.settings, *who, self.image, *args)
 
     def load(self, data: Path) -> None:
         docker("volume", "create", self.name)
@@ -127,7 +128,8 @@ class Container:
         return [str(json.loads(line)["subject"]) for line in lines]
 
     def remove(self) -> None:
-        docker("rm", "--force", self.name, check=False)
+        names = (self.name, f"{self.name}-once", f"{self.name}-copy")
+        docker("rm", "--force", *names, check=False)
         docker("volume", "rm", "--force", self.name, check=False)
 
 
