@@ -97,7 +97,6 @@ audience: staff
 ## Дивіться також
 
 - [Спортсмени](/help/athletes)
-- [Месенджери та контакт у телефон](/help/save-to-phone)
 - [Імпорт, експорт і друк](/help/athletes-import)
 - [Пояси, розряди й атестація](/help/grading)
 - [Медичні довідки](/help/medical)
