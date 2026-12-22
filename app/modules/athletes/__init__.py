@@ -26,6 +26,8 @@ from app.modules.athletes.bulk import BulkChangeHandler
 from app.modules.athletes.bulk_routes import api as api_bulk
 from app.modules.athletes.bulk_routes import web as web_bulk
 from app.modules.athletes.bulk_status import StatusAction
+from app.modules.athletes.contact_routes import api as api_contact
+from app.modules.athletes.contact_routes import web as web_contact
 from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
 from app.modules.athletes.extensions import BULK_ACTIONS
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
@@ -55,6 +57,7 @@ api_router.include_router(api)
 api_router.include_router(api_disciplines)
 api_router.include_router(api_member_clubs)
 api_router.include_router(api_sharing)
+api_router.include_router(api_contact)
 web_router = APIRouter()
 web_router.include_router(web_sharing)
 web_router.include_router(web_import)  # before /athletes/{id}: owns /athletes/import
@@ -64,6 +67,7 @@ web_router.include_router(web_bulk)  # before /athletes/{id}: owns /athletes/bul
 web_router.include_router(web_list)  # before /athletes/{id}: owns /athletes/export.csv
 web_router.include_router(web)  # before /athletes/{id}: owns /athletes/new
 web_router.include_router(web_profile)
+web_router.include_router(web_contact)
 
 module = ModuleSpec(
     tours=list(TOURS),

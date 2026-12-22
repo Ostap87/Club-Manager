@@ -121,6 +121,11 @@
     .athletes-table .col-club, .athletes-table .col-weight { display: table-cell; }
     .athletes-table .cell-club { @apply hidden; }
   }
+  /* A phone: the messengers go under the number, so the name column fits the screen. */
+  @media (max-width: 639px) {
+    .athletes-table .cell-phone .phone-value { flex-direction: column; align-items: flex-start; }
+    .athletes-table .cell-phone .messengers { margin-left: -0.75rem; }
+  }
   @media (min-width: 1536px) {
     .athletes-table .col-phone { display: table-cell; }
     .athletes-table .cell-phone { @apply hidden; }
