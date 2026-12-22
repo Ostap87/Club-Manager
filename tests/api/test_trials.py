@@ -652,6 +652,28 @@ def test_staff_are_warned_about_an_athlete_of_the_club(
     assert admin_client.post("/api/v1/trials", json={"athlete_id": known}).status_code == 201
 
 
+def test_a_coach_is_not_told_who_the_hidden_match_of_a_trial_is(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    mine = club(admin_client, "Північ", [seed.coach.id])
+    other = club(admin_client, "Південь")
+    hidden = {"first_name": "Таємна", "last_name": "Людина", "birth_date": _born(30)}
+    contact = {"phone": "+380631234567"}
+    r = admin_client.post("/api/v1/athletes", json={**hidden, **contact, "member_club": other})
+    secrets = (r.json()["id"], "Таємна", "Південь")
+    for resource in ("trial", "athlete.core", "athlete.contacts"):
+        set_level(admin_client, seed, resource, "write")
+    person = {"first_name": "Інша", "last_name": "Особа", "birth_date": _born(25), **contact}
+    answers = [
+        coach_client.post("/api/v1/trials", json={"person": {**person, "member_club_id": mine}}),
+        coach_client.post("/trials/new", data={**person, "mode": "new", "member_club_id": mine}),
+    ]
+    assert answers[0].json()["hidden_match"] is True and "data-duplicate-hidden" in answers[1].text
+    for answer in answers:
+        assert answer.status_code == 409
+        assert not [secret for secret in secrets if secret in answer.text]
+
+
 def test_quick_status_change_on_the_page(admin_client: TestClient, db: Session) -> None:
     created = admin_client.post(
         "/api/v1/trials",

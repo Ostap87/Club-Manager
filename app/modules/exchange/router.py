@@ -327,7 +327,10 @@ def _committed(
     except PackageError as e:
         return _import_page(page, svc, error=e.key, status_code=422)
     except ValidationFailed as e:
-        preview: Preview = svc.preview(token)
+        try:
+            preview: Preview = svc.preview(token)
+        except PackageError as gone:  # finished by another request meanwhile, or expired
+            return _import_page(page, svc, error=gone.key, status_code=422)
         status = 409 if CONFIRM in e.errors else 422
         return _import_page(page, svc, preview=preview, errors=e.errors, status_code=status)
     except ImportStopped:

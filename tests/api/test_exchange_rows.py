@@ -29,6 +29,7 @@ from app.core.db import get_db
 from app.core.models import AuditLog, ChangeRequest, ChangeStatus
 from app.core.storage import key_area
 from app.modules.athletes.models import Athlete
+from app.modules.exchange import package as pkg
 from app.modules.exchange.extensions import Applied, FieldHandler
 from app.modules.exchange.models import ExchangeLink, ImportRecord, PendingUpload
 from app.modules.exchange.service import ExchangeService
@@ -1014,3 +1015,91 @@ def test_a_package_that_is_gone_in_the_middle_ends_the_import(
         assert r.status_code == 422 and r.json()["code"] == "exchange.error.upload_expired"
         assert len(tried) == 2 and _count(Athlete) == 1 and _count(ImportRecord) == 0
         session.rollback()
+
+
+# ---- possible duplicates (tests/api/test_athlete_duplicates.py has the warning itself) --------
+
+
+def _siblings(client: TestClient) -> bytes:
+    """A package of three people with one phone."""
+    ids = []
+    for last in LASTS:
+        r = client.post(
+            "/api/v1/athletes",
+            json={**ADULT, "last_name": last, "phone": "+380501112233"},
+            params={"confirm_duplicate": "true"},
+        )
+        ids.append(r.json()["id"])
+    return _export(client, ids, columns=["full_name", "phone"], files=[])
+
+
+def _add_relative(client: TestClient) -> None:
+    person = {**ADULT, "last_name": "Родич", "phone": "+380501112233"}
+    assert client.post("/api/v1/athletes", json=person).status_code == 201
+
+
+def test_a_stopped_import_goes_on_with_the_confirmations_it_began_with(
+    admin_client: TestClient, tmp_path: Path, template_db: Path, trouble: Trouble
+) -> None:
+    data = _siblings(admin_client)
+    with other_installation(tmp_path, template_db) as (b, _session, _club_id):
+        target = _club(b, "Філія")
+        _add_relative(b)
+        body = _body(_preview(b, data), target)
+        assert len(body["confirm_duplicates"]) == 3
+        trouble.at[2] = _locked()
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 503 and r.json()["counts"]["created"] == 1
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 200 and r.json()["created"] == 3, r.text
+
+
+@pytest.mark.parametrize("rows", [1, 3])
+def test_the_same_import_running_elsewhere_is_no_new_duplicate(
+    admin_client: TestClient,
+    tmp_path: Path,
+    template_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    trouble: Trouble,
+    rows: int,
+) -> None:
+    """The request sent twice: the other one stores ``rows`` of the three rows after this
+    one has read how far the package is, and before it looks for duplicates."""
+    data = _siblings(admin_client)
+    linked = ExchangeService.linked
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Філія")
+        _add_relative(b)
+        body = _body(_preview(b, data), target)
+        if rows == 1:
+            trouble.at[2] = _locked()
+        answers: list[Any] = []
+
+        def meanwhile(self: ExchangeService, source: str) -> dict[str, str]:
+            monkeypatch.setattr(ExchangeService, "linked", linked)
+            answers.append(b.post(COMMIT, json=body))
+            return linked(self, source)
+
+        monkeypatch.setattr(ExchangeService, "linked", meanwhile)
+        r = b.post(COMMIT, json=body)
+        assert answers[0].status_code == (503 if rows == 1 else 200)
+        assert r.status_code == 200 and r.json()["created"] == 3, r.text
+        assert len(session.scalars(select(Athlete.id)).all()) == 4
+
+
+def test_a_row_without_a_name_does_not_hold_up_another(admin_client: TestClient) -> None:
+    phone = {"athletes.contacts": {"phone": "+380501112233"}}
+    named = {"last_name": "Коваль", "first_name": "Іван", "birth_date": "1990-01-01"}
+    entries = [
+        {"source_id": "A" * 26, "data": {"athletes.core": {"first_name": "Хтось"}, **phone}},
+        {"source_id": "B" * 26, "data": {"athletes.core": named, **phone}},
+    ]
+    manifest = {"source_installation": {"id": "S" * 26, "name": "X"}, "columns": []}
+    prev = _preview(admin_client, pkg.build(manifest, entries, {}, None), "")
+    assert [row["status"] for row in prev["rows"]] == ["error", "new"]
+    assert [row["confirm_token"] for row in prev["rows"]] == ["", ""]
+    target = _club(admin_client, "Філія")
+    body = _body(prev, target)
+    body["actions"]["A" * 26] = "skip"
+    r = admin_client.post(COMMIT, json=body)
+    assert r.status_code == 200 and r.json()["created"] == 1, r.text
