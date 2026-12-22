@@ -1,0 +1,56 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("nav.my_polls") }}{% endblock %}
+{% block heading %}{{ _("nav.my_polls") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("polls.my.lead") }}</p>{% endblock %}
+{% block content %}
+{% if mine|length > 1 %}
+<nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}" data-poll-switch>
+  {% for m in mine %}
+  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="/my/polls?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}{% if waiting.get(m.athlete.id) %}<span class="badge badge-accent">{{ waiting[m.athlete.id] }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% if polls %}
+<div class="grid max-w-3xl gap-4">
+  {% for p in polls %}
+  {% set poll = p.poll %}
+  {% set error = errors.get(poll.id) %}
+  <section class="card p-5" aria-labelledby="poll-{{ poll.id }}-h" id="poll-{{ poll.id }}" data-my-poll="{{ poll.id }}">
+    <h2 id="poll-{{ poll.id }}-h" class="break-words font-semibold">{{ poll.question }}</h2>
+    <p class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+      {% if not p.open %}<span class="badge badge-muted">{{ _("polls.status.closed") }}</span>
+      {% elif p.answered %}<span class="badge badge-success">{{ _("polls.my.answered") }}</span>
+      {% else %}<span class="badge badge-accent">{{ _("polls.my.waiting") }}</span>{% endif %}
+      {% if poll.anonymous %}<span class="badge badge-muted">{{ _("polls.anonymous") }}</span>{% endif %}
+      <span class="tabular-nums">{{ _("polls.until", when=fmt_dt(poll.closes_at)) }}</span>
+    </p>
+    {% if error %}<p class="field-error mt-3" role="alert" id="poll-{{ poll.id }}-error">{{ _(error) }}</p>{% endif %}
+    {% if p.can_answer %}
+    <form method="post" action="/my/polls/{{ poll.id }}?a={{ athlete.id }}" class="mt-4 grid gap-4">
+      {{ csrf() }}
+      <fieldset class="grid gap-1"{% if error %} aria-describedby="poll-{{ poll.id }}-error"{% endif %}>
+        <legend class="mb-1 text-sm text-muted">{{ _("polls.my.pick_many" if poll.multiple else "polls.my.pick_one") }}</legend>
+        {% for text in poll.options %}
+        <label class="flex min-h-11 items-center gap-3 text-sm"><input class="{{ 'checkbox' if poll.multiple else 'size-4 shrink-0' }}" type="{{ 'checkbox' if poll.multiple else 'radio' }}" name="choices" value="{{ loop.index0 }}"{% if loop.index0 in p.choices %} checked{% endif %}{% if not poll.multiple %} required{% endif %}><span class="min-w-0 break-words">{{ text }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <div class="flex flex-wrap items-center gap-3">
+        <button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("polls.my.change" if p.answered else "polls.my.send") }}</button>
+        <p class="text-xs text-muted">{{ _("polls.my.note_anonymous" if poll.anonymous else "polls.my.note") }}</p>
+      </div>
+    </form>
+    {% elif poll.anonymous %}
+    <p class="mt-3 text-sm">{{ _("polls.my.counted" if p.answered else "polls.my.not_answered") }}</p>
+    {% else %}
+    <p class="mt-3 break-words text-sm">{% if p.choices %}{{ _("polls.my.your_answer") }} <span class="font-medium">{% for i in p.choices %}{{ poll.options[i] }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% else %}{{ _("polls.my.not_answered") }}{% endif %}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("clipboard") }}<p class="font-medium">{{ _("polls.my.empty") }}</p><p class="text-sm">{{ _("polls.my.empty_hint") }}</p>
+  <a href="/my?a={{ athlete.id }}" class="btn btn-secondary mt-3">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a></div>
+{% endif %}
+{% endblock %}

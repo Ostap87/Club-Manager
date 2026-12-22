@@ -1192,6 +1192,14 @@ that coach: the pages, the block on the athlete's profile and the notices. The
 `/api/v1/messages/announcements`, `/api/v1/messages/audiences`,
 `/api/v1/my/athletes/{id}/messages`, `/api/v1/my/athletes/{id}/announcements`.
 
+**Polls** (module `polls`) are a kind of broadcast: a question with 2-10 options, or a ready
+confirmation of participation in a training, a tournament or a gathering. People answer in
+Telegram or in the cabinet ("Опитування", `/my/polls`), one answer per athlete, until the
+deadline. The results (`/polls/{id}`: by option and channel, who has not answered, CSV)
+have the rights of the broadcast. An anonymous poll never shows who chose what, to anybody.
+API: `/api/v1/polls`, `/api/v1/my/athletes/{id}/polls`. How it works in Telegram:
+[docs/telegram.md](docs/telegram.md#polls).
+
 ## Video lessons
 
 "Відеоуроки" is a library of links to training videos, so an athlete can open what the

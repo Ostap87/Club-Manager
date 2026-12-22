@@ -9,7 +9,7 @@ contain the bot token, the SMTP password or the message content.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -167,6 +167,65 @@ class TelegramChannel:
             payload["offset"] = offset
         ok, result, error = self._call("getUpdates", payload)
         return (list(result or []) if ok else []), error
+
+    # ---- polls (the polls module) ----------------------------------------------------------
+
+    def _sent(self, method: str, payload: dict[str, Any]) -> tuple[DeliveryResult, dict[str, Any]]:
+        ok, result, error = self._call(method, payload)
+        if ok:
+            return DeliveryResult.success(), result if isinstance(result, dict) else {}
+        permanent = result in (400, 403)
+        return DeliveryResult.failed(error or "Telegram error", retry=not permanent), {}
+
+    def send_poll(
+        self,
+        chat_id: str | int,
+        question: str,
+        options: Sequence[str],
+        *,
+        multiple: bool = False,
+        close_date: int | None = None,
+    ) -> tuple[DeliveryResult, dict[str, Any]]:
+        """``sendPoll``: a native poll that is not anonymous, so the bot is told who
+        answered (update ``poll_answer``). Returns the sent message too: its
+        ``message_id`` and ``poll.id``. ``close_date``: a Unix time 5 to 2 628 000
+        seconds ahead."""
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "question": question,
+            "options": [{"text": text} for text in options],
+            "is_anonymous": False,
+            "allows_multiple_answers": multiple,
+        }
+        if close_date is not None:
+            payload["close_date"] = close_date
+        return self._sent("sendPoll", payload)
+
+    def stop_poll(self, chat_id: str | int, message_id: int) -> DeliveryResult:
+        """``stopPoll``: nobody can answer the native poll any more."""
+        return self._sent("stopPoll", {"chat_id": chat_id, "message_id": message_id})[0]
+
+    def send_buttons(
+        self, chat_id: str | int, text: str, buttons: Sequence[tuple[str, str]]
+    ) -> tuple[DeliveryResult, dict[str, Any]]:
+        """A plain text with a column of buttons, ``(label, callback data)``: a press
+        comes back as the update ``callback_query``. The data is at most 64 bytes."""
+        keyboard = [[{"text": label, "callback_data": data}] for label, data in buttons]
+        return self._sent(
+            "sendMessage",
+            {"chat_id": chat_id, "text": text, "reply_markup": {"inline_keyboard": keyboard}},
+        )
+
+    def edit_plain(self, chat_id: str | int, message_id: int, text: str) -> DeliveryResult:
+        """Replace the bot's own message; without ``reply_markup`` its buttons go too."""
+        return self._sent(
+            "editMessageText", {"chat_id": chat_id, "message_id": message_id, "text": text}
+        )[0]
+
+    def answer_callback(self, query_id: str, text: str) -> None:
+        """The short notice over the chat after a press; best effort (Telegram takes it
+        only soon after the press)."""
+        self._call("answerCallbackQuery", {"callback_query_id": query_id, "text": text[:200]})
 
 
 # ---- e-mail ---------------------------------------------------------------------------------
