@@ -15,16 +15,16 @@
     {{ field_error(errors, "kind") }}
   </div>
   <div class="grid gap-4 sm:grid-cols-2" x-show="!own" data-poll-participation>
-    {{ input("subject", _("polls.field.subject"), p.get("subject"), errors=errors, maxlength=120, id="poll-subject", hint=_("polls.form.subject_hint")) }}
+    {{ input("subject", _("polls.field.subject"), p.get("subject"), errors=errors, required=True, maxlength=120, id="poll-subject", hint=_("polls.form.subject_hint")) }}
     {{ input("subject_on", _("polls.field.subject_on"), p.get("subject_on"), type="date", errors=errors, id="poll-subject_on") }}
     <p class="field-hint sm:col-span-2">{{ _("polls.form.participation_hint") }}</p>
     {{ field_error(errors, "anonymous") }}
   </div>
   <div class="grid gap-4" x-show="own" data-poll-own>
-    {{ input("question", _("polls.field.question"), p.get("question"), errors=errors, maxlength=250, id="poll-question") }}
+    {{ input("question", _("polls.field.question"), p.get("question"), errors=errors, required=True, maxlength=250, id="poll-question") }}
     <div>
-      {{ field_label("poll-options", _("polls.field.options")) }}
-      <textarea class="input{% if errors.options %} input-invalid{% endif %}" id="poll-options" name="options" rows="4"{{ invalid_attrs(errors, "options", "poll-options-hint") }}>{{ options if options is string else options|join("\n") }}</textarea>
+      {{ field_label("poll-options", _("polls.field.options"), required=True) }}
+      <textarea class="input{% if errors.options %} input-invalid{% endif %}" id="poll-options" name="options" rows="4" required{{ invalid_attrs(errors, "options", "poll-options-hint") }}>{{ options if options is string else options|join("\n") }}</textarea>
       <p class="field-hint" id="poll-options-hint">{{ _("polls.form.options_hint") }}</p>
       {{ field_error(errors, "options") }}
     </div>

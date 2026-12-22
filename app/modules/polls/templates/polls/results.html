@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("polls.results.title") }}{% endblock %}
 {% block heading %}{{ _("polls.results.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-fg-faint"><a class="hover:underline" href="/broadcasts/{{ broadcast.id }}">{{ _("polls.results.to_broadcast") }}</a></p>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/broadcasts/{{ broadcast.id }}">{{ icon("chevron-left", "size-4") }}{{ _("polls.results.to_broadcast") }}</a>{% endblock %}
 {% macro shown(n) %}{% if n is none %}<span class="text-muted" title="{{ _('polls.results.not_shown') }}">—</span>{% else %}{{ n }}{% endif %}{% endmacro %}
 {% block content %}
 <section class="card mb-6 p-5" aria-labelledby="poll-h" data-poll="{{ poll.id }}">
@@ -34,24 +34,24 @@
     <table class="table" data-poll-table>
       <thead><tr>
         <th scope="col">{{ _("polls.results.option") }}</th>
+        <th scope="col" class="text-right">{{ _("polls.results.total") }}</th>
         <th scope="col" class="text-right">{{ _("polls.channel.cabinet") }}</th>
         <th scope="col" class="text-right">{{ _("polls.channel.telegram") }}</th>
-        <th scope="col" class="text-right">{{ _("polls.results.total") }}</th>
       </tr></thead>
       <tbody>
         {% for o in r.options %}
         <tr>
-          <th scope="row" class="break-words text-left font-normal">{{ o.text }}</th>
+          <td role="rowheader" class="break-words">{{ o.text }}</td>
+          <td class="whitespace-nowrap text-right font-semibold tabular-nums">{{ o.total }} <span class="font-normal text-muted">({{ o.percent }}%)</span></td>
           <td class="text-right tabular-nums">{{ shown(o.cabinet) }}</td>
           <td class="text-right tabular-nums">{{ shown(o.telegram) }}</td>
-          <td class="whitespace-nowrap text-right font-semibold tabular-nums">{{ o.total }} <span class="font-normal text-muted">({{ o.percent }}%)</span></td>
         </tr>
         {% endfor %}
         <tr>
-          <th scope="row" class="text-left font-medium">{{ _("polls.results.voted") }}</th>
+          <td role="rowheader" class="font-medium">{{ _("polls.results.voted") }}</td>
+          <td class="text-right font-semibold tabular-nums">{{ r.voted }}</td>
           <td class="text-right tabular-nums">{{ shown(r.voted_cabinet) }}</td>
           <td class="text-right tabular-nums">{{ shown(r.voted_telegram) }}</td>
-          <td class="text-right font-semibold tabular-nums">{{ r.voted }}</td>
         </tr>
       </tbody>
     </table>
