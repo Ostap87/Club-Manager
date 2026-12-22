@@ -4,6 +4,7 @@ the stored values and which record an entry is about."""
 
 from typing import Any
 
+from app.core.audit.describe import contact_summary
 from app.core.audit.labels import AuditEntity, choice, named, number, owned, path
 from app.core.i18n import Translator
 
@@ -95,6 +96,7 @@ ENTITIES: list[AuditEntity] = [
         },
         title=_ATHLETE,
         url=path("/athletes/{id}"),
+        summary=contact_summary,
     ),
     AuditEntity(
         "athlete_parent",
@@ -108,6 +110,7 @@ ENTITIES: list[AuditEntity] = [
         values={"relation": choice("athletes.parents.relation.")},
         title=owned("athlete_parent", "athlete_id", "athlete", "name"),
         refs={"verified_by": "user"},
+        summary=contact_summary,
     ),
     AuditEntity(
         "athlete_weight",
