@@ -15,11 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
-    # The suite alone takes 16 to 18 minutes on a hosted runner (measured 16.12.2026).
-    # The full suite takes 32-45 minutes on a hosted runner.
-    timeout-minutes: 75
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -45,8 +43,45 @@ jobs:
       - name: mypy
         run: uv run mypy
 
-      - name: pytest
+  # One runner needs 49 minutes for the whole suite (measured 22.12.2026), so eight share
+  # it by files: tests/support/shard.py.
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.14"
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: |
+          uv python install
+          uv sync --frozen
+
+      - name: Build CSS (standalone Tailwind CLI)
+        run: uv run python scripts/tailwind.py build
+
+      - name: pytest, part ${{ matrix.part }} of 8
+        env:
+          SCM_TEST_SHARD: ${{ matrix.part }}/8
         run: uv run pytest -q --ignore=tests/e2e
+
+  # The check that branch protection asks for: green only when lint and every part are.
+  check:
+    needs: [lint, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lint and all test parts passed
+        run: test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
 
   e2e:
     runs-on: ubuntu-latest
