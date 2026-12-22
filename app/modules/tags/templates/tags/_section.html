@@ -8,7 +8,7 @@
     <span class="min-w-0 break-words">{{ t.name }}</span>
     {% if ctx.decision == "allow" and not a.deleted_at %}
     <form method="post" action="/athletes/{{ a.id }}/tags/{{ t.id }}/remove" class="contents print:hidden">
-      {{ csrf() }}<button class="tag-remove" type="submit" aria-label="{{ _('tags.remove', name=t.name) }}" title="{{ _('tags.remove', name=t.name) }}">{{ icon("x", "size-3.5") }}</button>
+      {{ csrf() }}<button class="filter-chip-remove -my-1 -mr-1.5" type="submit" aria-label="{{ _('tags.remove', name=t.name) }}" title="{{ _('tags.remove', name=t.name) }}">{{ icon("x", "size-3.5") }}</button>
     </form>
     {% endif %}
   </li>
