@@ -8,6 +8,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from app.modules.broadcast import engine
+from app.modules.broadcast.models import Broadcast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
@@ -18,7 +20,7 @@ from app.core.i18n import get_translator
 from app.core.models import AuditLog
 from app.modules.polls.domain import clean
 from app.modules.polls.models import Poll, PollAnswer, PollMessage
-from tests.api.broadcast_helpers import API, Post, account, at, draft, person, preview
+from tests.api.broadcast_helpers import API, Post, account, at, confirm, draft, person, preview
 from tests.api.conftest_b import disable_module, set_level
 from tests.api.polls_helpers import (
     OPTIONS,
@@ -448,8 +450,6 @@ def test_ten_options_are_enough_and_two_the_least(
 def test_draft_whose_deadline_has_passed_is_not_sent(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    from app.modules.broadcast.models import Broadcast
-
     a = person(db, seed, "Запізнілий")
     account(db, seed, "late", a)
     b = draft(admin_client, [a], message_type="poll", payload=question())
@@ -506,8 +506,6 @@ def test_csv_and_results_follow_the_rights_of_the_broadcast(
 def test_results_of_a_poll_among_debtors_need_the_right_to_payments(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    from app.modules.broadcast.models import Broadcast
-
     a, c = _one(app, db, seed)
     set_level(admin_client, seed, "broadcast", "write")
     set_level(admin_client, seed, "athlete.core", "read")
@@ -669,6 +667,46 @@ def test_schedule_after_the_deadline_is_refused_in_the_api_too(
     b = draft(admin_client, [a], message_type="poll", payload=question(), scheduled_at=planned)
     r = admin_client.get(f"{API}/{b}/preview")
     assert r.status_code == 422 and r.json()["errors"] == {"closes_at": "polls.error.closes_soon"}
+
+
+def test_planned_poll_whose_deadline_has_passed_is_cancelled(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The server was off at the planned time and is back after the deadline."""
+    a = person(db, seed, "Прострочений")
+    account(db, seed, "overdue", a)
+    planned = utcnow() + timedelta(days=1)
+    b = draft(
+        admin_client,
+        [a],
+        message_type="poll",
+        payload=question(closes_at=at(planned + timedelta(hours=14))),
+        scheduled_at=at(planned),
+    )
+    confirm(admin_client, b)
+    db.expire_all()
+    row = db.get_one(Broadcast, b)
+    row.scheduled_at = utcnow() - timedelta(hours=2)
+    row.payload = {**row.payload, "closes_at": (utcnow() - timedelta(hours=1)).isoformat()}
+    db.commit()
+    engine.run(db)
+    db.expire_all()
+    row = db.get_one(Broadcast, b)
+    assert (row.status, row.reason) == ("cancelled", "too_late")
+    assert db.scalars(select(Poll)).all() == []
+
+
+def test_broadcast_is_not_repeated_after_its_poll_has_closed(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    reached, unreached = person(db, seed, "Досяжний"), person(db, seed, "Без каналу")
+    account(db, seed, "reached", reached)
+    poll = ask(admin_client, [reached, unreached])
+    account(db, seed, "later", unreached)
+    b = results(admin_client, poll)["poll"]["broadcast_id"]
+    assert admin_client.post(f"/api/v1/polls/{poll}/close").status_code == 200
+    r = admin_client.post(f"{API}/{b}/retry", json={})
+    assert r.status_code == 422 and r.json()["errors"] == {"closes_at": "polls.error.closed"}
 
 
 def test_the_page_of_the_broadcast_links_the_results(
