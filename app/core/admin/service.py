@@ -27,6 +27,7 @@ from app.core.models import (
     User,
     UserClub,
 )
+from app.core.rbac.account_scope import require_account_power
 from app.core.rbac.admin_rights import (
     ADMIN_RIGHTS,
     BY_KEY,
@@ -74,8 +75,9 @@ class UserRow:
 
     @property
     def is_admin_level(self) -> bool:
-        """An administrator, or a coach with the administrator's powers: only the
-        super-administrator changes the account (owner's decision Q8)."""
+        """An administrator of this club, or a coach with the administrator's powers here:
+        only the super-administrator changes their role (owner's decision Q8). Who may
+        change the account itself: ``rbac.account_scope``."""
         return self.role == Role.ADMIN or self.admin_powers
 
 
@@ -256,9 +258,11 @@ class UserAdminService:
             errors = self._validate(None, display_name, ClubRole.COACH.value)
         else:
             errors = self._validate(None, display_name, role)
+        if row.user.is_active != is_active:
+            require_account_power(self.actor, row.user)
         if row.is_admin_level:
-            if role != row.club_role.value or row.user.is_active != is_active:
-                self._superadmin_only()  # demoting, deactivating or reactivating
+            if role != row.club_role.value:
+                self._superadmin_only()  # demoting
         elif role == ClubRole.ADMIN.value:
             self._superadmin_only()  # promoting
         stays_admin = role == Role.ADMIN.value or row.user.is_superadmin
@@ -327,8 +331,7 @@ class UserAdminService:
         row = self.get(user_id)
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
-        if row.is_admin_level:
-            self._superadmin_only()  # a password of an administrator opens their powers
+        require_account_power(self.actor, row.user)
         errs = password_policy_errors(
             password, min_length=self.settings.password_min_length, username=row.user.username
         )
@@ -352,8 +355,7 @@ class UserAdminService:
         uses it. The same people as for a temporary password, and the administrator's own
         account too: the link goes to the account's address, never to this page."""
         row = self.get(user_id)
-        if row.is_admin_level and row.user.id != self.actor.user_id:
-            self._superadmin_only()
+        require_account_power(self.actor, row.user, own=True)
         assert self.actor.user_id is not None
         svc = PasswordResetService(self.db, self.settings)
         route = svc.route_for(row.user, self.club_id)
@@ -379,8 +381,7 @@ class UserAdminService:
             return None
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
-        if row.is_admin_level and row.user.id != self.actor.user_id:
-            self._superadmin_only()  # the reset link of an administrator goes there
+        require_account_power(self.actor, row.user, own=True)  # reset links go there
         if email is None and commit and (row.role == Role.ADMIN or row.user.is_superadmin):
             # The address is the minimum way an administrator gets a reset link back.
             # With commit=False, update() checks it against the role after the change.
@@ -405,8 +406,7 @@ class UserAdminService:
             raise ValidationFailed({"_": "admin.users.error.self"})
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
-        if row.is_admin_level:
-            self._superadmin_only()
+        require_account_power(self.actor, row.user)
         auth = AuthService(self.db, self.settings)
         count = len(auth.sessions(row.user.id))
         auth.revoke_all(row.user.id)
@@ -416,8 +416,7 @@ class UserAdminService:
 
     def soft_delete(self, user_id: str) -> None:
         row = self.get(user_id)
-        if row.is_admin_level:
-            self._superadmin_only()
+        require_account_power(self.actor, row.user)
         self._guard_admin_removal(row)
         was_active = row.user.is_active
         row.user.deleted_at = utcnow()
@@ -432,8 +431,7 @@ class UserAdminService:
 
     def restore(self, user_id: str) -> None:
         row = self.get(user_id)
-        if row.is_admin_level:
-            self._superadmin_only()
+        require_account_power(self.actor, row.user)
         row.user.deleted_at = None
         row.user.is_active = True
         self.db.commit()

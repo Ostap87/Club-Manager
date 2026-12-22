@@ -27,6 +27,7 @@ from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
 from app.core.models import ClubRole, Role
 from app.core.modules.registry import actor_role_label
+from app.core.rbac.account_scope import may_change_account
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.permissions import Level
 from app.core.web.templating import PageDep, redirect
@@ -76,6 +77,7 @@ def render_users(
     ]
     context: dict[str, Any] = {
         "rows": rows,
+        "locked_accounts": {r.user.id for r in rows if not may_change_account(actor, r.user)},
         # How each person's role is named, as in their own user menu (``actor_role_label``).
         "role_keys": {
             row.user.id: actor_role_label(
@@ -189,6 +191,7 @@ def _user_page(
         tab="users",
         session_count=svc.session_count(user_id),
         powers_editable=_powers_editable(svc.actor, row),
+        account_locked=not may_change_account(svc.actor, row.user, own=True),
         reset_route=svc.reset_link_route(user_id),
     )
 

@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
 from app.core.models import RecoveryCode, User, UserSession
+from app.core.rbac.account_scope import may_change_account
 
 ISSUER = "Sport Club Manager"
 
@@ -204,16 +205,14 @@ class TwoFactorService:
 
     # ---- administration ---------------------------------------------------------------
     def can_reset(self, actor: Actor, target: User) -> bool:
-        """Super-admin: anyone. Club admin: non-admin members of their own club."""
+        """Super-admin: anyone. Club admin: members of their own club whose account is not
+        protected (``rbac.account_scope``); their own is turned off with the password and a
+        code, never here."""
         if actor.is_superadmin:
             return True
-        if not actor.is_admin or actor.club_id is None or target.is_superadmin:
+        if not actor.is_admin or actor.club_id is None:
             return False
-        target_role = target.role_in(actor.club_id)
-        if target_role is None:
-            return False
-        probe = Actor(target.id, None, actor.club_id, target_role)
-        return not probe.is_admin
+        return target.role_in(actor.club_id) is not None and may_change_account(actor, target)
 
     def reset(self, actor: Actor, target: User) -> None:
         if not self.can_reset(actor, target):

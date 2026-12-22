@@ -681,7 +681,8 @@ a half-finished login expires after 5 minutes (15 minutes when the user is setti
 up for the first time during sign-in). Disabling needs the password and a code;
 new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
 admins set it up right after signing in. Resets: the super-admin for anyone, a club
-admin for non-admin users of the club (`/admin/2fa`), and
+admin for users of the club without administrator rights (`/admin/2fa`; who may change
+an account's sign-in data is decided in `app/core/rbac/account_scope.py`), and
 `python -m app.cli reset-2fa --username NAME` for a locked-out super-admin (and
 `reset-password --username NAME` for a lost password, see [Password reset](#password-reset)). Secrets are
 stored encrypted with a key derived from the app secret key: keep `data/.secret_key`
