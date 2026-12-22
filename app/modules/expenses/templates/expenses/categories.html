@@ -1,0 +1,40 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error, invalid_attrs, input with context %}
+{% block title %}{{ _("expenses.categories.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/expenses">{{ icon("chevron-left", "size-4") }}{{ _("expenses.title") }}</a>{% endblock %}
+{% block heading %}{{ _("expenses.categories.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("expenses.categories.lead") }}</p>{% endblock %}
+{% block content %}
+{% set new_errors = errors if not row else {} %}
+<form method="post" action="/expenses/categories" novalidate class="card mb-6 max-w-3xl p-5" data-category-new>
+  {{ csrf() }}
+  <div class="flex flex-wrap items-end gap-3">
+    <div class="min-w-0 flex-1 basis-56">{{ input("name", _("expenses.category.new"), v.get("name") if not row else "", errors=new_errors, required=True, maxlength=name_max, id="new-name", autocomplete="off") }}</div>
+    <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("expenses.category.add") }}</button>
+  </div>
+</form>
+<ul class="card max-w-3xl divide-y divide-line-soft p-0" data-categories>
+  {% for c in categories %}
+  {% set mine = row == c.id %}
+  {% set err = errors if mine else {} %}
+  <li class="p-4" data-category="{{ c.id }}">
+    <form method="post" action="/expenses/categories/{{ c.id }}" novalidate class="flex flex-wrap items-start gap-x-3 gap-y-2">
+      {{ csrf() }}
+      <div class="min-w-0 flex-1 basis-56">
+        <label class="label" for="n-{{ c.id }}">{{ _("expenses.category.name") }}</label>
+        <input class="input{% if err.name %} input-invalid{% endif %}" id="n-{{ c.id }}" name="name" value="{{ v.name if mine else c.name }}" maxlength="{{ name_max }}" required autocomplete="off"{{ invalid_attrs(err, "name") }}>
+        {{ field_error(err, "name") }}
+      </div>
+      <div class="w-24">
+        <label class="label" for="o-{{ c.id }}">{{ _("expenses.category.sort_order") }}</label>
+        <input class="input tabular-nums{% if err.sort_order %} input-invalid{% endif %}" id="o-{{ c.id }}" name="sort_order" type="number" inputmode="numeric" min="0" max="9999" value="{{ v.sort_order if mine else c.sort_order }}"{{ invalid_attrs(err, "sort_order") }}>
+        {{ field_error(err, "sort_order") }}
+      </div>
+      <label class="flex items-center gap-2 text-sm sm:mt-8"><input class="switch" type="checkbox" name="is_active" value="1"{% if (v.is_active if mine else c.is_active) %} checked{% endif %}>{{ _("expenses.category.is_active") }}</label>
+      <button class="btn btn-secondary sm:mt-6" type="submit" aria-label="{{ _('common.save') }}: {{ c.name }}">{{ _("common.save") }}</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

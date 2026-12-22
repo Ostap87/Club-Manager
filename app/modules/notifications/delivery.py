@@ -605,13 +605,14 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
         return user_id in MessageService(session, whole_club).staff_readers(athlete)
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
-        # (administrators only, or also coaches), the module on for coaches and not
-        # hidden from this one, the ``summary`` read. Without the module, nobody.
+        # (administrators only, or also coaches; the module on for coaches and not
+        # hidden from this one, the ``summary`` read) and the right to every section the
+        # letter speaks of. Without the module, nobody.
         if "summary" not in registry:
             return False
-        from app.modules.summary.delivery import recipients
+        from app.modules.summary.delivery import still_allowed as letter_allowed
 
-        return any(r.user_id == user_id for r in recipients(session, d.club_id))
+        return letter_allowed(session, d.club_id, user_id, d.link or "", d.body)
     return True
 
 

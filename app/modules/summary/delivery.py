@@ -36,7 +36,9 @@ from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import ClubOptions
 from app.core.rbac.service import PermissionService
+from app.core.storage import storage_settings
 from app.core.ui import module_hidden
+from app.modules.summary.extensions import SUMMARY_SECTION
 from app.modules.summary.options import ADMINS_AND_COACHES, RECIPIENTS, SEND
 from app.modules.summary.service import (
     MODULE,
@@ -177,6 +179,28 @@ def letters(session: Session, settings: Settings, club_id: str, first: date) -> 
         if composed is not None:
             out.append(Letter(r, *composed))
     return out
+
+
+def still_allowed(session: Session, club_id: str, user_id: str, link: str, text: str) -> bool:
+    """A queued Telegram letter, right before it goes: is the user still a recipient, and
+    may the user still see every section the letter speaks of? A right taken away after
+    queueing (payments, or a section of another module) keeps the letter from going. The
+    sections are found by their titles, each a line of its own (:func:`compose`)."""
+    found = next((r for r in recipients(session, club_id) if r.user_id == user_id), None)
+    user = session.get(User, user_id)
+    year, _, month = link.rpartition("month=")[2].partition("-")
+    if found is None or user is None or not (year.isdigit() and month.isdigit()):
+        return False
+    t = get_translator(storage_settings().default_locale)
+    said = set(text.splitlines())
+    named = {
+        s.title_key
+        for _module, s in registry.extensions(SUMMARY_SECTION)
+        if t.gettext(s.title_key) in said
+    }
+    ctx = clock.club_context(session, club_id, _actor(club_id, user, found.role))
+    seen = SummaryService(session, ctx).build(date(int(year), int(month), 1)).sections
+    return named <= {s.title_key for s in seen}
 
 
 def _telegram_targets(session: Session, club_id: str, user_id: str) -> list[str]:
