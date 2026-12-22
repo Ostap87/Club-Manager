@@ -240,9 +240,9 @@ and a contributor does not depend on the attention module.
   touch the record. A decision is about one `occurrence`, the item's own description of
   its cause. The item is shown again when the occurrence changes (a certificate that was
   running out has run out, a debt has another amount), when something newer than the
-  decision happened (`moment`: one more failed notice, one more message), when the day of a postponed item
-  comes, when the person returns it, and when the cause went away and came back, even
-  exactly the same. While the cause persists unchanged, a solved item stays on the tab
+  decision happened (`moment`: one more failed notice, one more message), when the day of
+  a postponed item comes, when the person returns it, and when the cause went away and
+  came back, even exactly the same. While the cause persists unchanged, a solved item stays on the tab
   «Вирішені».
 - **The job `attention.sweep`** (every 15 minutes) clears the decisions whose cause is gone
   or changed, as each person's own rights show it; that is how a cause that returns

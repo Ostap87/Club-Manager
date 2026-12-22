@@ -244,6 +244,10 @@ def _bot_status(session: Session, bot: BotApi, now: datetime) -> None:
     if req is None or req.value != "1":
         # By itself from time to time, so that the state is today's and not that of the
         # last time somebody pressed the button.
+        if not bot.configured and before.get("ok") is False:
+            _set(session, STATUS_KEY, "")  # the refused token was taken away
+            session.commit()
+            return
         checked = _moment(before.get("checked_at"))
         if bot.dry_run or not bot.configured or (checked and now - checked < RECHECK_AFTER):
             return
@@ -275,6 +279,7 @@ def _chat_checks(session: Session, bot: BotApi, now: datetime, on: Callable[[str
     again = and_(
         TgChat.status == ChatStatus.ACTIVE.value,
         TgChat.last_error.is_not(None),
+        TgChat.can_post.is_(False),  # not a failed invite link: that one is to be read
         or_(TgChat.checked_at.is_(None), TgChat.checked_at < now - RECHECK_AFTER),
     )
     if bot.configured and not bot.dry_run:

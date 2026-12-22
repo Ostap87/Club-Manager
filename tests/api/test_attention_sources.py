@@ -82,6 +82,7 @@ def _letter(db: Session, box: Mailbox, age: timedelta = timedelta(0), **kw: Any)
         to_addrs=["one@example.com", "two@example.com"],
         subject="Лист",
         created_at=utcnow() - age,
+        updated_at=utcnow() - age,
         **kw,
     )
     _put(db, letter)
@@ -97,6 +98,11 @@ def test_letters_until_they_are_sent(
     _letter(db, box, timedelta(minutes=5), status="queued")  # on its way
     items = {i["key"]: i for i in _of(admin_client, "mail.letter")}
     assert set(items) == {failed.id, late.id}
+    late.updated_at = utcnow()  # "send again" a moment ago: give it time
+    db.commit()
+    assert {i["key"] for i in _of(admin_client, "mail.letter")} == {failed.id}
+    late.updated_at = late.created_at
+    db.commit()
     assert items[failed.id]["title"] == "Лист не надіслано"
     assert items[failed.id]["subject"] == "one@example.com +1"
     assert "адресу одержувача" in items[failed.id]["detail"]
@@ -292,9 +298,10 @@ class _Bot:
 
 
 def test_the_state_of_the_bot_is_todays(admin_client: TestClient, db: Session, seed: Seed) -> None:
-    chat = make_chat(db, seed, last_error=SECRET, can_post=False)
-    bot: Any = _Bot()
     start = utcnow() - timedelta(hours=5)
+    before = start - timedelta(hours=1)
+    chat = make_chat(db, seed, last_error=SECRET, can_post=False, checked_at=before)
+    bot: Any = _Bot()
 
     def run(hours: float) -> list[str]:
         worker.process(db, bot, start + timedelta(hours=hours))
@@ -309,6 +316,10 @@ def test_the_state_of_the_bot_is_todays(admin_client: TestClient, db: Session, s
     assert run(0.1) == [] and bot.asked == asked  # not on every run
     bot.error = BotError("401 Unauthorized")
     assert run(1) == ["bot"]
+    bot.configured = False  # the token was taken away: nothing to repair
+    assert run(1.1) == []
+    bot.configured = True
+    assert run(1.2) == ["bot"]
     bot.error = None
     assert run(2) == []
     bot.error = BotError("timeout")

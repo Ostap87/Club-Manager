@@ -195,7 +195,7 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
     answers = _answers(svc)
     rows = q.session.execute(
-        select(TgConversation, func.min(TgMessage.created_at), func.max(TgMessage.created_at))
+        select(TgConversation, func.min(TgMessage.created_at), func.max(TgMessage.id))
         .join(TgMessage, TgMessage.conversation_id == TgConversation.id)
         .outerjoin(answers, answers.c.conversation_id == TgConversation.id)
         .where(
@@ -215,8 +215,8 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
     for conv, since, latest in rows:
         yield AttentionItem(
             key=conv.id,
-            occurrence="error",
-            moment=latest,
+            # The message and not its time: it may fail long after it was written.
+            occurrence=f"error:{latest}",
             title=q.t.gettext("telegram_hub.attention.reply"),
             subject=names[conv.id],
             since=q.day(since),
