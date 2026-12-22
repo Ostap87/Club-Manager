@@ -10,7 +10,7 @@ changed without any value (see ``app/core/audit/privacy.py``).
 from __future__ import annotations
 
 import enum
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -36,16 +36,23 @@ _BATCH = "audit.batch"  # session.info: the ``AuditBatch`` being written
 
 @dataclass
 class AuditBatch:
-    """A bulk action being written: the entry about the whole of it, and the tables
-    whose rows the code describes in its own entries right now."""
+    """A bulk action being written: the entry about the whole of it, and the rows the
+    code describes in its own entries right now (tables, the column that names whose row
+    it is, and whose rows are meant)."""
 
     entity_type: str
     entity_id: str
-    described: frozenset[str] = frozenset()
+    described: tuple[frozenset[str], str, frozenset[str]] | None = None
 
     @property
     def mark(self) -> str:
         return f"{BATCH_PREFIX}{self.entity_type}:{self.entity_id}"
+
+    def describes(self, obj: Any) -> bool:
+        if self.described is None:
+            return False
+        tables, column, values = self.described
+        return _entity_type(obj) in tables and str(getattr(obj, column, "")) in values
 
 
 @contextmanager
@@ -54,26 +61,33 @@ def audit_batch(session: Session, entity_type: str, entity_id: str) -> Iterator[
     of its own gets a link to the entry about the whole action (``entity_type`` and
     ``entity_id`` of it), which the caller writes himself, outside the block."""
     session.flush()  # what was changed before is not part of it
+    outer = session.info.get(_BATCH)
     batch = AuditBatch(entity_type, entity_id)
     session.info[_BATCH] = batch
     try:
         yield batch
         session.flush()
     finally:
-        session.info.pop(_BATCH, None)
+        if outer is None:
+            session.info.pop(_BATCH, None)
+        else:
+            session.info[_BATCH] = outer
 
 
 @contextmanager
-def described_by_hand(session: Session, *tables: str) -> Iterator[None]:
-    """Inside an ``audit_batch``: the rows of ``tables`` written here get no entry of
-    their own, because the caller records the change of each record himself, before and
-    after (one entry about the athlete instead of one per membership row). Keep the
-    block to the writes those entries describe."""
+def described_by_hand(
+    session: Session, *tables: str, column: str, values: Iterable[str]
+) -> Iterator[None]:
+    """Inside an ``audit_batch``: the rows of ``tables`` that belong to one of ``values``
+    (``column``: "athlete_id") and are written here get no entry of their own, because the
+    caller records the change of each record himself, before and after (one entry about
+    the athlete instead of one per membership row). A row of anybody else is written to
+    the journal as always."""
     batch = session.info.get(_BATCH)
     if not isinstance(batch, AuditBatch):
         raise RuntimeError("described_by_hand is for the inside of an audit_batch")
     session.flush()
-    before, batch.described = batch.described, frozenset(tables)
+    before, batch.described = batch.described, (frozenset(tables), column, frozenset(values))
     try:
         yield
         session.flush()
@@ -165,6 +179,14 @@ def _make_row(action: str, obj: Any, changes: dict[str, Any] | None, actor: Acto
 def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
     actor = actor_for(session)
     rows: list[AuditLog] = []
+    batch = _batch_of(session)
+
+    def note(row: AuditLog, obj: Any) -> None:
+        if batch is not None:
+            if batch.describes(obj):
+                return
+            row.summary = batch.mark
+        rows.append(row)
 
     for obj in list(session.new):
         if not getattr(obj, "__audited__", False):
@@ -175,7 +197,7 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
             obj.created_by = actor.user_id
         if hasattr(obj, "updated_by"):
             obj.updated_by = actor.user_id
-        rows.append(_make_row("create", obj, _snapshot(obj), actor))
+        note(_make_row("create", obj, _snapshot(obj), actor), obj)
 
     for obj in list(session.dirty):
         if not getattr(obj, "__audited__", False) or not session.is_modified(obj):
@@ -196,21 +218,15 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
                     obj.deleted_by = None
         if hasattr(obj, "updated_by"):
             obj.updated_by = actor.user_id
-        rows.append(_make_row(action, obj, changes, actor))
+        note(_make_row(action, obj, changes, actor), obj)
 
     for obj in list(session.deleted):
         if not getattr(obj, "__audited__", False):
             continue
-        rows.append(
-            _make_row("purge", obj, {k: [v[1], None] for k, v in _snapshot(obj).items()}, actor)
-        )
+        removed = {k: [v[1], None] for k, v in _snapshot(obj).items()}
+        note(_make_row("purge", obj, removed, actor), obj)
 
-    batch = _batch_of(session)
     for row in rows:
-        if batch is not None:
-            if row.entity_type in batch.described:
-                continue
-            row.summary = batch.mark
         session.add(row)
 
 

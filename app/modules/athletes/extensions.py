@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -352,3 +353,18 @@ class BulkAction(ABC):
     def show(self, session: Session, ctx: ClubContext, value: Any, t: Translator) -> str:
         """``BulkChange.before`` or ``after`` in words."""
         return str(value) if value else "\u2014"
+
+
+def named_once(session: Session, model: Any, club_id: str, ids: Sequence[str]) -> dict[str, str]:
+    """id -> name of the club's groups or tags for ``BulkAction.show``, deleted ones too.
+    ``show`` is asked for every athlete: each name is read once per request."""
+    cache: dict[tuple[str, str, str], str | None] = session.info.setdefault("bulk.names", {})
+    keys = {i: (model.__tablename__, club_id, i) for i in ids}
+    unknown = [i for i, key in keys.items() if key not in cache]
+    if unknown:
+        rows = session.execute(
+            select(model.id, model.name).where(model.club_id == club_id, model.id.in_(unknown))
+        )
+        cache.update(dict.fromkeys((keys[i] for i in unknown), None))
+        cache.update({keys[i]: name for i, name in rows})
+    return {i: name for i, key in keys.items() if (name := cache[key]) is not None}

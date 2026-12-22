@@ -173,6 +173,19 @@ class TagService:
         )
         return True
 
+    def add_to_many(self, tag: Tag, athlete_ids: Sequence[str]) -> None:
+        """``change`` for many athletes who do not have the tag, with few statements."""
+        before = self.of_athletes(athlete_ids)
+        for athlete_id in athlete_ids:
+            self.session.add(
+                TagLink(club_id=self.ctx.club_id, athlete_id=athlete_id, tag_id=tag.id)
+            )
+        self.session.flush()
+        after = self.of_athletes(athlete_ids)
+        for athlete_id in athlete_ids:
+            names = [[t.name for t in v.get(athlete_id, [])] for v in (before, after)]
+            record(self.session, "update", "athlete", athlete_id, changes={"tags": names})
+
 
 def tag_service(session: Session, ctx: ClubContext) -> TagService:
     return TagService(session, ctx, PermissionService(session, ctx.actor))

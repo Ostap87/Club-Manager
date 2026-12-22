@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
@@ -65,7 +66,8 @@ def _add(
     if tag_id in {t.id for t in svc.of_athlete(athlete.id)}:
         return None
     if perms.can(f"{TAG}.update"):
-        svc.change(athlete.id, add=[svc.active(tag_id)])
+        with savepoint(db):  # the write lock first: two people may add it at once
+            svc.change(athlete.id, add=[svc.active(tag_id)])
         return None
     return BulkService(db, ctx, perms).execute(KEY, [athlete.id], {"tag_id": tag_id}, None)
 

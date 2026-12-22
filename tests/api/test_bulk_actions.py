@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, ChangeRequest
@@ -292,6 +292,57 @@ def test_a_freed_place_goes_to_the_queue_of_the_old_group(admin_client: TestClie
     assert _queue(admin_client, old) == []
 
 
+def test_whoever_moves_leaves_the_other_queues_too(admin_client: TestClient, db: Session) -> None:
+    """The place freed by one of the chosen does not bring another of them back."""
+    home = club(admin_client, "Дві черги")
+    kids = _group(admin_client, home, "Діти", capacity=1)
+    beginners = _group(admin_client, home, "Початківці")
+    teens = _group(admin_client, home, "Підлітки")
+    member, waiting, next_one = _team(admin_client, home, 3)
+    _add(admin_client, kids, member)
+    _add(admin_client, beginners, waiting)
+    _wait(admin_client, kids, waiting, next_one)
+    seen = _preview(admin_client, "group", [member, waiting], group_id=teens)
+    shown = {c["athlete_id"]: (c["before"], c["after"]) for c in seen["changes"]}
+    assert shown[waiting] == ("Початківці; у черзі: Діти", "Підлітки")
+    _do(admin_client, "group", [member, waiting], group_id=teens)
+    assert set(_members(admin_client, teens)) == {member, waiting}
+    assert set(_members(admin_client, kids)) == {next_one}
+    assert _queue(admin_client, kids) == []
+    entry = next(
+        e for e in _with(_entries(db, "update", "athlete"), "groups") if e.entity_id == waiting
+    )
+    assert entry.changes["group_queue"] == [["Діти"], []]
+
+
+def test_the_journal_keeps_what_happens_to_people_outside_the_package(
+    admin_client: TestClient, db: Session
+) -> None:
+    """Somebody who left the club holds a place unnoticed; the action ends it."""
+    home = club(admin_client, "Журнал інших")
+    target = _group(admin_client, home, "Обмежена", capacity=2)
+    gone, chosen = _team(admin_client, home, 2)
+    _add(admin_client, target, gone)
+    # Past the service, as when the reaction to the change failed.
+    db.execute(update(Athlete).where(Athlete.id == gone).values(status="left"))
+    db.commit()
+    _do(admin_client, "group", [chosen], group_id=target)
+    ended = [
+        e for e in _entries(db, "update", "training_group_member") if "left_on" in (e.changes or {})
+    ]
+    assert len(ended) == 1
+
+
+def test_a_place_taken_since_the_confirmation_stops_the_action(admin_client: TestClient) -> None:
+    home = club(admin_client, "Зайняте місце")
+    target = _group(admin_client, home, "Тісна", capacity=1)
+    a, other = _team(admin_client, home, 2)
+    mark = _preview(admin_client, "group", [a], group_id=target)["fingerprint"]
+    _add(admin_client, target, other)
+    assert _execute(admin_client, "group", [a], mark, group_id=target).status_code == 409
+    assert set(_members(admin_client, target)) == {other}
+
+
 def test_add_keeps_the_other_groups_and_skips_who_cannot_join(admin_client: TestClient) -> None:
     home = club(admin_client, "Додавання")
     other = club(admin_client, "Інший")
@@ -478,8 +529,10 @@ def test_a_coach_without_export_selects_for_the_actions_only(
     set_level(admin_client, seed, "athlete.core", "propose")
     _pick(coach_client, ids)
     page = coach_client.get("/athletes").text
-    can_export = "/athletes/csv" in page and 'data-bulk-action="export"' in page
-    assert can_export == (coach_client.get("/athletes/csv").status_code == 200)
+    assert "Вибрано: 2" in page and 'data-bulk-action="status"' in page
+    assert 'data-bulk-action="export"' not in page and 'id="csv-selection-link"' not in page
+    assert coach_client.get("/athletes/csv").status_code == 403
+    assert coach_client.get("/api/v1/athletes/selection/columns").status_code == 403
     token = page_csrf(coach_client, "/athletes")
     r = coach_client.post(
         "/athletes/bulk/status/preview", data={"csrf_token": token, "status": "paused"}

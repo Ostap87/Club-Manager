@@ -152,7 +152,9 @@ def _load(session: Session, ctx: ClubContext, ids: Sequence[str], *, lock: bool 
         return _Loaded()
     stmt = AthleteRepository(session, ctx).query().where(Athlete.id.in_(wanted))
     if lock:
-        stmt = stmt.with_for_update(of=Athlete)
+        # In one order for everybody: two actions over the same people do not lock each
+        # other out.
+        stmt = stmt.order_by(Athlete.id).with_for_update(of=Athlete)
     found = {a.id: a for a in session.scalars(stmt).unique()}
     return _Loaded([found[i] for i in wanted if i in found], [i for i in wanted if i not in found])
 
@@ -387,6 +389,8 @@ class BulkChangeHandler(ChangeHandler):
             raise ValidationFailed({"form": "athletes.bulk.error.action_off"})
         with savepoint(session):
             session.expire_all()
+            if cr.status != ChangeStatus.PENDING.value:  # decided while we waited
+                raise ValidationFailed({"form": "athletes.bulk.error.decided"})
             loaded = _load(session, ctx, self._ids(cr), lock=True)
             if loaded.missing:
                 raise ValidationFailed({"form": "athletes.bulk.error.gone"})

@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
-from app.modules.athletes.extensions import BulkAction, BulkChange, BulkPlan, BulkSkip
+from app.modules.athletes.extensions import (
+    BulkAction,
+    BulkChange,
+    BulkPlan,
+    BulkSkip,
+    named_once,
+)
 from app.modules.athletes.models import Athlete
 from app.modules.tags.models import Tag
 from app.modules.tags.service import TAG, tag_service
@@ -67,13 +73,10 @@ class TagAction(BulkAction):
     ) -> None:
         svc = tag_service(session, ctx)
         tag = self._tag(session, ctx, params["tag_id"])
-        for change in plan.changes:
-            svc.change(change.athlete.id, add=[tag])
+        svc.add_to_many(tag, [c.athlete.id for c in plan.changes])
 
     def show(self, session: Session, ctx: ClubContext, value: Any, t: Translator) -> str:
-        names = []
-        for tag_id in value or []:
-            tag = session.get(Tag, tag_id)
-            known = tag is not None and tag.club_id == ctx.club_id
-            names.append(tag.name if known and tag is not None else t.gettext("tags.bulk.gone"))
+        ids = [str(i) for i in value or []]
+        known = named_once(session, Tag, ctx.club_id, ids)
+        names = [known.get(i) or t.gettext("tags.bulk.gone") for i in ids]
         return ", ".join(names) or t.gettext("tags.bulk.none")
