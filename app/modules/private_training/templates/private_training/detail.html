@@ -1,0 +1,59 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "athletes/_status.html" import status_badge %}
+{% from "private_training/_macros.html" import when, charge, marks with context %}
+{% set t = r.training %}
+{% block title %}{{ _("entity.private_training") }} {{ fmt_date(t.held_on) }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/private-trainings">{{ icon("chevron-left", "size-4") }}{{ _("nav.private_training") }}</a>{% endblock %}
+{% block heading %}{{ _("entity.private_training") }}{% endblock %}
+{% block subheading %}
+<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">{{ when(r) }}{{ status_badge(tones.get(t.status, "muted"), _("private_training.status." ~ t.status)) }}</p>
+{% endblock %}
+{% block actions %}
+{% if can_update %}<a href="/private-trainings/{{ t.id }}/edit" class="btn btn-secondary" data-private-edit>{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid max-w-3xl gap-4" data-private-training="{{ t.id }}">
+  {% if can_update %}
+  <section class="card grid gap-3 p-5" aria-labelledby="private-status-h">
+    <h2 id="private-status-h" class="card-title">{{ _("private_training.field.status") }}</h2>
+    {% if r.late %}<p class="text-sm text-amber-700 dark:text-amber-300">{{ _("private_training.late") }}</p>{% endif %}
+    {{ marks(r, today, "", csrf_token) }}
+    <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("private_training.mark.ahead") if t.status == "planned" and t.held_on > today else _("private_training.mark.hint") }}</p>
+  </section>
+  {% endif %}
+
+  <section class="card p-5" aria-labelledby="private-athletes-h">
+    <h2 id="private-athletes-h" class="card-title mb-3">{{ icon("users", "size-5") }}{{ _("private_training.field.athletes") }}</h2>
+    <ul class="divide-y divide-line-soft" data-private-athletes>
+      {% for p in r.participants %}
+      <li class="grid gap-1 py-2">
+        <a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ p.athlete.id }}">{{ p.athlete.full_name }}</a>
+        {{ charge(p, r) }}
+      </li>
+      {% endfor %}
+      {% if r.hidden %}<li class="py-2 text-sm text-ink-500 dark:text-ink-400">{{ ngettext("private_training.hidden", r.hidden) }}</li>{% endif %}
+    </ul>
+    {% if t.status == "cancelled" %}<p class="mt-2 text-sm text-ink-500 dark:text-ink-400">{{ _("private_training.charge.cancelled") }}</p>
+    {% elif r.participants and not r.participants[0].charge %}<p class="mt-2 text-sm text-ink-500 dark:text-ink-400" data-charge-off>{{ _("private_training.charge.off") }}</p>{% endif %}
+  </section>
+
+  <section class="card p-5">
+    <dl class="grid gap-4 sm:grid-cols-2">
+      <div><dt class="stat-label">{{ _("private_training.field.coach") }}</dt><dd>{{ r.coach.display_name if r.coach else _("private_training.no_coach") }}</dd></div>
+      <div><dt class="stat-label">{{ _("private_training.field.duration_min") }}</dt><dd class="tabular-nums">{{ t.duration_min }}</dd></div>
+      <div><dt class="stat-label">{{ _("private_training.field.discipline_id") }}</dt><dd>{{ r.discipline or "—" }}</dd></div>
+      <div><dt class="stat-label">{{ _("private_training.field.place") }}</dt><dd class="break-words">{{ t.place or "—" }}</dd></div>
+      <div class="sm:col-span-2"><dt class="stat-label">{{ _("private_training.field.note") }}</dt><dd class="break-words whitespace-pre-line">{{ t.note or "—" }}</dd></div>
+    </dl>
+  </section>
+
+  {% if is_admin %}
+  <form method="post" action="/private-trainings/{{ t.id }}/delete" data-confirm="{{ _('private_training.delete_confirm') }}" data-confirm-title="{{ _('private_training.delete_title') }}" data-confirm-label="{{ _('common.delete') }}">
+    {{ csrf() }}
+    <button class="btn btn-danger" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,598 @@
+"""Private trainings: who sees which, validation, the statuses and what they write off.
+
+Visibility: an administrator sees every private training of the club; everybody else
+only those they coach, whatever their level of ``private_training`` is. Athletes are named
+to those who may see them (the coach's member clubs), the others are only counted.
+
+The write-off is not an action. A held training is a visit of each of its athletes
+(``held_visits``, the extension point ``athlete.training_visits``) and the membership module
+counts the visits every time: marking "held" twice cannot charge twice, and any other
+status, a correction of the athletes or the day, a deletion and a restore show up at once.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, time, timedelta
+from typing import Any
+
+from sqlalchemy import Select, false, select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.errors import ValidationFailed
+from app.core.models import User, UserClub
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.admin_rights import kept_hidden, visible_users
+from app.core.rbac.permissions import Role
+from app.core.rbac.service import PermissionService
+from app.core.tenancy import TenantRepository
+from app.core.ui import module_hidden
+from app.modules.athletes.extensions import TrainingVisit
+from app.modules.athletes.models import Athlete, AthleteStatus, Discipline
+from app.modules.athletes.queries import scoped
+from app.modules.athletes.service import DisciplineService
+from app.modules.membership import trainings
+from app.modules.membership.service import MEMBERSHIP
+from app.modules.membership.trainings import Charge
+from app.modules.private_training.models import (
+    PrivateTraining,
+    PrivateTrainingAthlete,
+    TrainingStatus,
+)
+
+PRIVATE = "private_training"
+MEMBERSHIP_MODULE = "membership"
+PATH = "/private-trainings"
+STATUSES = tuple(s.value for s in TrainingStatus)
+STATUS_TONE = {"planned": "accent", "held": "success", "cancelled": "muted"}
+PLACE_MAX, NOTE_MAX, ATHLETES_MAX = 120, 2000, 30
+MIN_LENGTH, MAX_LENGTH, DEFAULT_LENGTH = 5, 600, 60  # minutes
+FIRST_YEAR, LAST_YEAR = 2000, 2100
+PERIOD_BACK, PERIOD_AHEAD, MAX_PERIOD_DAYS = 30, 30, 366
+
+
+class PrivateTrainingRepository(TenantRepository[PrivateTraining]):
+    model = PrivateTraining
+
+    def query(self, *, include_deleted: bool | None = None) -> Select[tuple[PrivateTraining]]:
+        stmt = super().query(include_deleted=include_deleted)
+        actor = self.ctx.actor
+        if actor.is_admin:
+            return stmt
+        own = PrivateTraining.coach_user_id == actor.user_id if actor.user_id else false()
+        return stmt.where(own)
+
+
+class _ParticipantRepo(TenantRepository[PrivateTrainingAthlete]):
+    model = PrivateTrainingAthlete
+
+
+@dataclass(frozen=True)
+class TrainingFilter:
+    date_from: date
+    date_to: date
+    status: str = ""
+    coach_user_id: str = ""
+
+    @classmethod
+    def parse(cls, params: Mapping[str, str], today: date) -> TrainingFilter:
+        """The asked period (default: a month back and a month ahead); a date that is
+        missing or no date takes the default, a period is a year at most."""
+
+        def day(key: str) -> date | None:
+            found = parse_day(params.get(key))
+            return found if found is not None and in_range(found) else None
+
+        start, to = day("from"), day("to")
+        if start is None:
+            start = min(today, to or today) - timedelta(days=PERIOD_BACK)
+        if to is None:
+            to = max(today, start) + timedelta(days=PERIOD_AHEAD)
+        if start > to:
+            start, to = to, start
+        start = max(start, to - timedelta(days=MAX_PERIOD_DAYS))
+        status = params.get("status", "")
+        return cls(
+            start,
+            to,
+            status if status in STATUSES else "",
+            params.get("coach", "").strip()[:26],
+        )
+
+
+@dataclass(frozen=True)
+class Participant:
+    athlete: Athlete
+    # What the training does to the athlete's membership; None: memberships are off, the
+    # training is cancelled, or there is nothing to say.
+    charge: Charge | None = None
+
+
+@dataclass
+class TrainingRow:
+    """A private training as a page, the API and «Сьогодні» show it."""
+
+    training: PrivateTraining
+    coach: User | None
+    discipline: str
+    participants: list[Participant] = field(default_factory=list)
+    hidden: int = 0  # athletes the viewer may not see
+    late: bool = False  # still planned, and its day has passed
+    # The plan and the trainings left are membership data: for those who may read it.
+    charge_details: bool = False
+
+    @property
+    def ends_at(self) -> str:
+        hour, minute = (int(x) for x in self.training.starts_at.split(":"))
+        end = (hour * 60 + minute + self.training.duration_min) % (24 * 60)
+        return f"{end // 60:02d}:{end % 60:02d}"
+
+
+def parse_day(raw: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(raw or "").strip()[:10])
+    except ValueError:
+        return None
+
+
+def in_range(day: date) -> bool:
+    return FIRST_YEAR <= day.year <= LAST_YEAR
+
+
+def parse_time(raw: Any) -> str | None:
+    """ "18:00", "18:00:00" or "9:30" as "HH:MM"; None when it is not a time."""
+    text = str(raw or "").strip()
+    if text[1:2] == ":":
+        text = "0" + text
+    if len(text) < 5:
+        return None
+    try:
+        return time.fromisoformat(text).strftime("%H:%M")
+    except ValueError:
+        return None
+
+
+def held_visits(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, last: date
+) -> list[TrainingVisit]:
+    """``athlete.training_visits``: the held private trainings, oldest first. For another
+    module's arithmetic; it takes no viewer."""
+    found: list[tuple[tuple[date, str, str], TrainingVisit]] = []
+    ids = list(athlete_ids)
+    for i in range(0, len(ids), 500):
+        rows = session.execute(
+            select(
+                PrivateTrainingAthlete.athlete_id,
+                PrivateTraining.id,
+                PrivateTraining.held_on,
+                PrivateTraining.starts_at,
+                PrivateTraining.coach_user_id,
+                PrivateTraining.place,
+                Discipline.name,
+            )
+            .join(PrivateTraining, PrivateTraining.id == PrivateTrainingAthlete.training_id)
+            .outerjoin(Discipline, Discipline.id == PrivateTraining.discipline_id)
+            .where(
+                PrivateTraining.club_id == club_id,
+                PrivateTraining.deleted_at.is_(None),
+                PrivateTraining.status == TrainingStatus.HELD.value,
+                PrivateTraining.held_on >= first,
+                PrivateTraining.held_on <= last,
+                PrivateTrainingAthlete.deleted_at.is_(None),
+                PrivateTrainingAthlete.takes_part.is_(True),
+                PrivateTrainingAthlete.athlete_id.in_(ids[i : i + 500]),
+            )
+        )
+        for athlete_id, tid, held_on, starts_at, coach_id, place, discipline in rows:
+            visit = _visit(tid, athlete_id, held_on, starts_at, coach_id, place, discipline)
+            found.append(((held_on, starts_at, tid), visit))
+    found.sort(key=lambda pair: pair[0])
+    return [visit for _key, visit in found]
+
+
+def _visit(
+    training_id: str,
+    athlete_id: str,
+    on: date,
+    starts_at: str = "",
+    coach_id: str | None = None,
+    place: str | None = None,
+    discipline: str | None = None,
+) -> TrainingVisit:
+    return TrainingVisit(
+        athlete_id=athlete_id,
+        on=on,
+        training_id=training_id,
+        member_club_id="",  # a private training belongs to its coach, not to a member club
+        label=" · ".join(p for p in (discipline, place, starts_at) if p),
+        href=f"{PATH}/{training_id}",
+        private=True,
+        coach_user_id=coach_id or "",
+    )
+
+
+class PrivateTrainingService:
+    def __init__(
+        self, session: Session, ctx: ClubContext, perms: PermissionService | None = None
+    ) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = perms or PermissionService(session, ctx.actor)
+        self.repo = PrivateTrainingRepository(session, ctx)
+        self.participants = _ParticipantRepo(session, ctx)
+
+    # ---- choices of the form ------------------------------------------------------------
+
+    def coaches(self, training: PrivateTraining | None = None) -> list[User]:
+        """Whom the viewer may put as the coach: an administrator any coach or
+        administrator of the club they may see (plus the training's own coach when that
+        account is off), everybody else only themselves."""
+        actor = self.ctx.actor
+        staff = (
+            select(User)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(
+                UserClub.club_id == self.ctx.club_id,
+                UserClub.role.in_((Role.COACH.value, Role.ADMIN.value)),
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+            .order_by(User.display_name)
+        )
+        if not actor.is_admin:
+            return list(self.session.scalars(staff.where(User.id == actor.user_id)))
+        found = list(self.session.scalars(staff.where(visible_users(actor))))
+        own = training.coach_user_id if training is not None else None
+        if own and own not in {u.id for u in found} and not self.coach_hidden(training):
+            user = self.session.get(User, own)
+            if user is not None:
+                found.append(user)
+        return found
+
+    def coach_hidden(self, training: PrivateTraining | None) -> bool:
+        """The training's coach is an account the viewer may not see: the form does not
+        offer it, and saving the form keeps it."""
+        own = training.coach_user_id if training is not None else None
+        return bool(own and kept_hidden(self.session, self.ctx.actor, [own]))
+
+    def disciplines(self, training: PrivateTraining | None = None) -> list[Discipline]:
+        """The active disciplines plus the training's own one when it was switched off."""
+        items = list(DisciplineService(self.session, self.ctx).list(active_only=True))
+        own = training.discipline_id if training is not None else None
+        if own and own not in {d.id for d in items}:
+            found = self.session.get(Discipline, own)
+            if found is not None and found.club_id == self.ctx.club_id:
+                items.append(found)
+        return items
+
+    def athletes(self, training: PrivateTraining | None = None) -> list[Athlete]:
+        """Athletes the viewer may choose: visible and not left, plus the training's own."""
+        current = set(self.live_ids(training)) if training is not None else set()
+        stmt = scoped(
+            select(Athlete).where(
+                Athlete.club_id == self.ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                (Athlete.status != AthleteStatus.LEFT.value) | Athlete.id.in_(current),
+            ),
+            self.ctx,
+        )
+        return list(self.session.scalars(stmt.order_by(Athlete.sort_name)))
+
+    # ---- reading ------------------------------------------------------------------------
+
+    def get(self, training_id: str) -> PrivateTraining:
+        return self.repo.get(training_id)
+
+    @staticmethod
+    def live_ids(training: PrivateTraining) -> list[str]:
+        return [p.athlete_id for p in training.participants if p.takes_part and not p.deleted_at]
+
+    def rows(self, f: TrainingFilter) -> list[TrainingRow]:
+        """The trainings of the period: the planned ones first, the nearest on top (the
+        ones nobody has closed yet before them), then the others from the newest."""
+        self.perms.require(f"{PRIVATE}.read")
+        stmt = self.repo.query().where(PrivateTraining.held_on.between(f.date_from, f.date_to))
+        if f.status:
+            stmt = stmt.where(PrivateTraining.status == f.status)
+        if f.coach_user_id:
+            stmt = stmt.where(PrivateTraining.coach_user_id == f.coach_user_id)
+        order = (PrivateTraining.held_on, PrivateTraining.starts_at, PrivateTraining.id)
+        rows = self.view(self.repo.list(stmt.order_by(*order)))
+        planned = [r for r in rows if r.training.status == TrainingStatus.PLANNED.value]
+        closed = [r for r in rows if r.training.status != TrainingStatus.PLANNED.value]
+        return [*planned, *reversed(closed)]
+
+    def row(self, training_id: str) -> TrainingRow:
+        self.perms.require(f"{PRIVATE}.read")
+        return self.view([self.get(training_id)])[0]
+
+    def of_day(self, day: date, coach_user_id: str = "") -> list[TrainingRow]:
+        """The private trainings of one day in the order of the day, the cancelled ones
+        too, within what the viewer sees; ``coach_user_id``: of that coach only."""
+        self.perms.require(f"{PRIVATE}.read")
+        stmt = self.repo.query().where(PrivateTraining.held_on == day)
+        if coach_user_id:
+            stmt = stmt.where(PrivateTraining.coach_user_id == coach_user_id)
+        stmt = stmt.order_by(PrivateTraining.starts_at, PrivateTraining.id)
+        return self.view(self.repo.list(stmt))
+
+    def of_athlete(self, athlete: Athlete, limit: int = 50) -> list[TrainingRow]:
+        """The athlete's private trainings the viewer sees, the newest first."""
+        self.perms.require(f"{PRIVATE}.read")
+        taking_part = select(PrivateTrainingAthlete.training_id).where(
+            PrivateTrainingAthlete.club_id == self.ctx.club_id,
+            PrivateTrainingAthlete.athlete_id == athlete.id,
+            PrivateTrainingAthlete.deleted_at.is_(None),
+            PrivateTrainingAthlete.takes_part.is_(True),
+        )
+        stmt = (
+            self.repo.query()
+            .where(PrivateTraining.id.in_(taking_part))
+            .order_by(PrivateTraining.held_on.desc(), PrivateTraining.starts_at.desc())
+            .limit(limit)
+        )
+        return self.view(self.repo.list(stmt))
+
+    def view(self, items: Iterable[PrivateTraining]) -> list[TrainingRow]:
+        items = list(items)
+        athlete_ids = {a for t in items for a in self.live_ids(t)}
+        athletes = {
+            a.id: a
+            for a in self._batched(
+                select(Athlete).where(
+                    Athlete.club_id == self.ctx.club_id, Athlete.deleted_at.is_(None)
+                ),
+                athlete_ids,
+            )
+        }
+        coach_ids = {t.coach_user_id for t in items if t.coach_user_id}
+        coaches = {
+            u.id: u for u in self.session.scalars(select(User).where(User.id.in_(coach_ids)))
+        }
+        names = {
+            d.id: d.name
+            for d in self.session.scalars(
+                select(Discipline).where(
+                    Discipline.club_id == self.ctx.club_id,
+                    Discipline.id.in_({t.discipline_id for t in items if t.discipline_id}),
+                )
+            )
+        }
+        charges = self._charges(items, athletes)
+        details = self._reads_memberships()
+        today = self.ctx.today()
+        out = []
+        for t in items:
+            ids = self.live_ids(t)
+            seen = sorted((athletes[a] for a in ids if a in athletes), key=lambda a: a.sort_name)
+            out.append(
+                TrainingRow(
+                    training=t,
+                    coach=coaches.get(t.coach_user_id or ""),
+                    discipline=names.get(t.discipline_id or "", ""),
+                    participants=[Participant(a, charges.get((t.id, a.id))) for a in seen],
+                    hidden=len(ids) - len(seen),
+                    late=t.status == TrainingStatus.PLANNED.value and t.held_on < today,
+                    charge_details=details,
+                )
+            )
+        return out
+
+    def _batched(self, stmt: Select[tuple[Athlete]], ids: Iterable[str]) -> list[Athlete]:
+        ids = list(ids)
+        out: list[Athlete] = []
+        for i in range(0, len(ids), 500):
+            part = scoped(stmt.where(Athlete.id.in_(ids[i : i + 500])), self.ctx)
+            out += self.session.scalars(part)
+        return out
+
+    def _charges(
+        self, items: Iterable[PrivateTraining], athletes: Mapping[str, Athlete]
+    ) -> dict[tuple[str, str], Charge]:
+        """What the trainings write off, for the athletes the viewer sees. Nothing while
+        the memberships are off for the club."""
+        if not ModuleAccess(self.session, self.ctx.club_id).is_enabled(MEMBERSHIP_MODULE):
+            return {}
+        visits = [
+            _visit(t.id, a, t.held_on)
+            for t in items
+            if t.status != TrainingStatus.CANCELLED.value
+            for a in self.live_ids(t)
+            if a in athletes
+        ]
+        return trainings.private_charges(self.session, self.ctx.club_id, visits) if visits else {}
+
+    def _reads_memberships(self) -> bool:
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        return (
+            access.is_enabled(MEMBERSHIP_MODULE, self.ctx.actor.role)
+            and not module_hidden(self.session, self.ctx.actor, MEMBERSHIP_MODULE)
+            and self.perms.can_read(MEMBERSHIP)
+        )
+
+    # ---- writing ------------------------------------------------------------------------
+
+    def create(self, raw: Mapping[str, Any]) -> PrivateTraining:
+        self.perms.require(f"{PRIVATE}.create")
+        values, athlete_ids = self._clean(raw, None)
+        training = self.repo.add(PrivateTraining(**values))
+        self.session.flush()
+        self._set_athletes(training, athlete_ids or [])
+        self.session.flush()
+        return training
+
+    def update(self, training: PrivateTraining, raw: Mapping[str, Any]) -> PrivateTraining:
+        """Change the fields that were sent. Setting the status it already has changes
+        nothing, so a second "held" is the first one."""
+        self.perms.require(f"{PRIVATE}.update")
+        values, athlete_ids = self._clean(raw, training)
+        self.repo.update(training, values)
+        if athlete_ids is not None:
+            self._set_athletes(training, athlete_ids)
+        self.session.flush()
+        return training
+
+    def delete(self, training: PrivateTraining) -> None:
+        self.repo.soft_delete(training)
+
+    def _set_athletes(self, training: PrivateTraining, athlete_ids: Sequence[str]) -> None:
+        rows = {p.athlete_id: p for p in training.participants}
+        for athlete_id in athlete_ids:
+            if athlete_id not in rows:
+                training.participants.append(
+                    PrivateTrainingAthlete(club_id=self.ctx.club_id, athlete_id=athlete_id)
+                )
+        wanted = set(athlete_ids)
+        for athlete_id, row in rows.items():
+            if row.takes_part != (athlete_id in wanted):
+                self.participants.update(row, {"takes_part": athlete_id in wanted})
+
+    def _clean(
+        self, raw: Mapping[str, Any], existing: PrivateTraining | None
+    ) -> tuple[dict[str, Any], list[str] | None]:
+        errors: dict[str, str] = {}
+        values: dict[str, Any] = {}
+
+        def asked(name: str) -> bool:
+            return existing is None or name in raw
+
+        if asked("coach_user_id"):
+            self._clean_coach(raw, existing, values, errors)
+        if asked("discipline_id"):
+            wanted = str(raw.get("discipline_id") or "")
+            if wanted and wanted not in {d.id for d in self.disciplines(existing)}:
+                errors["discipline_id"] = "private_training.error.discipline"
+            values["discipline_id"] = wanted or None
+        if asked("held_on"):
+            day = parse_day(raw.get("held_on"))
+            if day is None or not in_range(day):
+                errors["held_on"] = "private_training.error.date"
+            values["held_on"] = day
+        if asked("starts_at"):
+            values["starts_at"] = parse_time(raw.get("starts_at"))
+            if values["starts_at"] is None:
+                errors["starts_at"] = "private_training.error.time"
+        if asked("duration_min"):
+            values["duration_min"] = self._clean_length(raw.get("duration_min"), errors)
+        if asked("place"):
+            values["place"] = " ".join(str(raw.get("place") or "").split()) or None
+            if len(values["place"] or "") > PLACE_MAX:
+                errors["place"] = "private_training.error.too_long"
+        if asked("note"):
+            values["note"] = str(raw.get("note") or "").strip() or None
+            if len(values["note"] or "") > NOTE_MAX:
+                errors["note"] = "private_training.error.too_long"
+        if asked("status"):
+            status = str(raw.get("status") or TrainingStatus.PLANNED.value)
+            if status not in STATUSES:
+                errors["status"] = "private_training.error.status"
+            values["status"] = status
+        self._check_held(values, existing, errors)
+        athlete_ids = None
+        if asked("athlete_ids"):
+            athlete_ids = self._clean_athletes(raw.get("athlete_ids"), existing, errors)
+        if errors:
+            raise ValidationFailed(errors)
+        return values, athlete_ids
+
+    def _check_held(
+        self,
+        values: Mapping[str, Any],
+        existing: PrivateTraining | None,
+        errors: dict[str, str],
+    ) -> None:
+        """A training of a day to come has not been held: it would write off a training
+        that did not happen."""
+        status = values.get("status", existing.status if existing is not None else None)
+        day = values.get("held_on", existing.held_on if existing is not None else None)
+        if status == TrainingStatus.HELD.value and day is not None and day > self.ctx.today():
+            field_name = "status" if "status" in values else "held_on"
+            errors.setdefault(field_name, "private_training.error.held_ahead")
+
+    def _clean_coach(
+        self,
+        raw: Mapping[str, Any],
+        existing: PrivateTraining | None,
+        values: dict[str, Any],
+        errors: dict[str, str],
+    ) -> None:
+        wanted = str(raw.get("coach_user_id") or "")
+        if not wanted:
+            if existing is None:
+                wanted = self.ctx.actor.user_id or ""
+            elif self.coach_hidden(existing):
+                return  # the form could not name the coach: the training keeps the coach
+        if existing is not None and wanted == existing.coach_user_id:
+            return
+        if wanted not in {u.id for u in self.coaches(existing)}:
+            errors["coach_user_id"] = "private_training.error.coach"
+        values["coach_user_id"] = wanted
+
+    @staticmethod
+    def _clean_length(raw: Any, errors: dict[str, str]) -> int:
+        if raw in (None, ""):
+            return DEFAULT_LENGTH
+        try:
+            length = int(str(raw).strip())
+        except ValueError:
+            length = 0
+        if not MIN_LENGTH <= length <= MAX_LENGTH:
+            errors["duration_min"] = "private_training.error.duration"
+        return length
+
+    def _clean_athletes(
+        self, raw: Any, existing: PrivateTraining | None, errors: dict[str, str]
+    ) -> list[str]:
+        """The athletes to take part. Those the viewer may not see were not offered, so
+        they stay on the training."""
+        wanted = list(dict.fromkeys(str(x) for x in (raw or []) if x))
+        choosable = {a.id for a in self.athletes(existing)}
+        if any(a not in choosable for a in wanted):
+            errors["athlete_ids"] = "private_training.error.athlete"
+        kept = [
+            a
+            for a in (self.live_ids(existing) if existing is not None else [])
+            if a not in choosable
+        ]
+        if not wanted and not kept:
+            errors["athlete_ids"] = "private_training.error.no_athletes"
+        elif len(wanted) + len(kept) > ATHLETES_MAX:
+            errors["athlete_ids"] = "private_training.error.too_many"
+        return [*kept, *wanted]
+
+
+def coach_trainings(
+    session: Session, ctx: ClubContext, coach_user_id: str, day: date
+) -> list[TrainingRow]:
+    """For the coach's page «Сьогодні»: the private trainings of ``coach_user_id`` on
+    ``day``, in the order of the day (the cancelled ones too). Empty when the viewer may
+    not read private trainings, asks for another coach without being an administrator, or
+    the module is off for the club or the viewer."""
+    perms = PermissionService(session, ctx.actor)
+    access = ModuleAccess(session, ctx.club_id)
+    if (
+        not perms.can_read(PRIVATE)
+        or not access.is_enabled(PRIVATE, ctx.actor.role)
+        or module_hidden(session, ctx.actor, PRIVATE)
+    ):
+        return []
+    return PrivateTrainingService(session, ctx, perms).of_day(day, coach_user_id)
+
+
+def home_today(session: Session, ctx: ClubContext) -> list[tuple[str, str | None]]:
+    """The signed-in person's own private trainings of today on the home page."""
+    rows = coach_trainings(session, ctx, ctx.actor.user_id or "", ctx.today())
+    return [
+        (f"{r.training.starts_at} {names(r)}".rstrip(), f"{PATH}/{r.training.id}")
+        for r in rows
+        if r.training.status != TrainingStatus.CANCELLED.value
+    ]
+
+
+def names(row: TrainingRow, limit: int = 2) -> str:
+    """The athletes in a line: at most ``limit`` names, then "+N"."""
+    shown = [p.athlete.full_name for p in row.participants[:limit]]
+    rest = len(row.participants) + row.hidden - len(shown)
+    return ", ".join(shown) + (f" +{rest}" if rest else "")
