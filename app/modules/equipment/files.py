@@ -7,6 +7,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.modules.registry import ModuleAccess
 from app.modules.athletes.extensions import AthleteDocuments, AthleteFiles
 from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 
@@ -27,8 +28,10 @@ def documents(session: Session, club_id: str, athlete_id: str) -> AthleteDocumen
         names = tuple(
             f"{i.name} ({i.inventory_number})" if i.inventory_number else i.name for i in things
         )
+        on = ModuleAccess(session, club_id).is_enabled("equipment")
+        reason = "equipment.error.held" if on else "equipment.error.held_off"
         return AthleteDocuments(
-            "equipment.files.issues", len(rows), refusal_key="equipment.error.held", names=names
+            "equipment.files.issues", len(rows), refusal_key=reason, names=names
         )
     return AthleteDocuments("equipment.files.issues", len(rows)) if rows else None
 

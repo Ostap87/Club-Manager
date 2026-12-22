@@ -78,8 +78,9 @@ def test_the_pages_fit_a_phone(page: Page, scheme: str) -> None:
     page.fill("#f-note", "Ш" * 120)
     page.locator("[data-equipment-issue-form] button[type=submit]").click()
     expect(page).to_have_url(item)
-    issue = page.locator("a[href$='/return']").get_attribute("href")
-    assert issue is not None
+    link = page.locator("a[href*='/return']").get_attribute("href")
+    assert link is not None
+    issue = link.split("?")[0]
     page.emulate_media(color_scheme="dark" if scheme == "dark" else "light")
     for width in (360, 390):
         page.set_viewport_size({"width": width, "height": 844})

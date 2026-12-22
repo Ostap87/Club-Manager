@@ -20,14 +20,15 @@ from app.core.config import Settings
 from app.core.models import AuditLog, Club, ClubRole
 from app.core.rbac.defaults import built_in_level
 from app.core.rbac.permissions import Level, resources
-from app.core.trash import TrashService
+from app.core.trash import AUDIT_HOLD, AUDIT_NOTICE, NOTICE_DAYS, TrashService
 from app.modules.athletes.models import Athlete
+from app.modules.equipment.files import documents
 from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 from app.modules.notifications.models import NotificationPref
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_cabinet_reminders import TODAY, _mine, _rule, _scan, _user
 from tests.api.test_portal import _athlete, _born, _invite, _join
-from tests.api.test_trash_retention import _audit, _backdate, _job
+from tests.api.test_trash_retention import _audit, _backdate, _job, _on_day
 from tests.conftest import ADMIN_PASSWORD, Seed, page_csrf, web_login
 
 ITEMS, ISSUES = "/api/v1/equipment/items", "/api/v1/equipment/issues"
@@ -404,6 +405,31 @@ def test_the_daily_clean_up_leaves_the_athlete_and_tries_again(
     assert db.get(Athlete, who) is None
 
 
+def test_the_kept_athlete_starts_no_new_wait_and_no_new_notices(
+    admin_client: TestClient, db: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real daily job, day after day: the week of the first run, then the other
+    athlete goes and the one with the thing stays, without a new hold or notice."""
+    who, issue = _holding(admin_client, db, 200)
+    other = athlete(admin_client, "Іваненко", None)
+    assert admin_client.delete(f"/api/v1/athletes/{other}").status_code == 204
+    _backdate(db, other, 200)
+    said = []
+    for day in range(11):
+        _on_day(monkeypatch, day)
+        [report] = _job(db, settings).values()
+        expected = (0, 0) if day < NOTICE_DAYS else (1 if day == NOTICE_DAYS else 0, 1)
+        assert (report.total, report.kept, report.failed) == (*expected, 0), day
+        said.append(len(_audit(db, action=AUDIT_HOLD)) + len(_audit(db, action=AUDIT_NOTICE)))
+    assert said[0] >= 2 and set(said) == {said[0]}
+    assert db.get(Athlete, who) is not None and db.get(Athlete, other) is None
+    db.get_one(EquipmentIssue, issue).returned_on = TODAY
+    db.commit()
+    _on_day(monkeypatch, 11)
+    [report] = _job(db, settings).values()
+    assert (report.counts, report.kept) == ({"athlete": 1}, 0)
+
+
 def test_a_lost_thing_is_not_given_out(admin_client: TestClient) -> None:
     who, item = athlete(admin_client, "Ковальчук", None), _thing(admin_client)
     _return(admin_client, _give(admin_client, item, who), condition="lost")
@@ -683,6 +709,8 @@ def test_the_module_switched_off_leaves_no_trace(
         assert admin_client.get(url).status_code == 404, url
     _return(admin_client, issue, 404)
     assert "порядження" not in parent.get("/my").text
+    held = documents(db, seed.club.id, kid)
+    assert held is not None and held.refusal_key == "equipment.error.held_off"
     assert _scan(db) == 0
     # The settings of the notices do not offer the kind, and saving them does not lose it.
     for person, url in ((admin_client, "/me/notifications"), (parent, "/my/notifications")):
