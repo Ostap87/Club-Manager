@@ -1,0 +1,52 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "broadcast/_macros.html" import status_badge with context %}
+{% block title %}{{ _("nav.broadcasts") }}{% endblock %}
+{% block heading %}{{ _("nav.broadcasts") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("broadcast.lead") }}</p>{% endblock %}
+{% block actions %}{% if can_send and rows %}<a class="btn btn-primary" href="/broadcasts/new" data-new-broadcast>{{ icon("plus", "size-4") }}{{ _("broadcast.new") }}</a>{% endif %}{% endblock %}
+{% block content %}
+{% if rows %}
+<section class="card p-0" aria-label="{{ _('nav.broadcasts') }}">
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr>
+        <th scope="col">{{ _("broadcast.field.title") }}</th>
+        <th scope="col" class="hidden md:table-cell">{{ _("broadcast.field.recipients") }}</th>
+        <th scope="col" class="hidden md:table-cell">{{ _("broadcast.field.sender") }}</th>
+        <th scope="col" class="hidden md:table-cell">{{ _("broadcast.field.moment") }}</th>
+        <th scope="col" class="hidden md:table-cell">{{ _("broadcast.field.delivered") }}</th>
+        <th scope="col">{{ _("broadcast.field.status") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for b in rows %}
+        {% set c = counts[b.id] %}
+        {% set author = authors.get(b.sender_id or b.created_by) or _("broadcast.admin_name") %}
+        {% set moment = b.started_at or b.scheduled_at or b.created_at %}
+        <tr data-broadcast="{{ b.id }}">
+          <td class="min-w-0"><a class="font-medium break-words text-link hover:underline" href="/broadcasts/{{ b.id }}">{{ b.title or _("broadcast.untitled") }}</a>
+            <span class="mt-1 block text-xs text-muted md:hidden" data-phone-fold><span class="block break-words">{{ labels[b.id] or "—" }}</span><span class="block">{{ author }} · <span class="tabular-nums">{{ fmt_dt(moment) }}</span></span>{% if c.total %}<span class="block tabular-nums">{{ _("broadcast.field.delivered") }}: {{ c.of("sent") }} / {{ c.total }}</span>{% endif %}</span></td>
+          <td class="hidden max-w-xs break-words md:table-cell">{{ labels[b.id] or "—" }}</td>
+          <td class="hidden md:table-cell">{{ author }}</td>
+          <td class="hidden whitespace-nowrap tabular-nums md:table-cell">{{ fmt_dt(moment) }}</td>
+          <td class="hidden whitespace-nowrap tabular-nums md:table-cell">{% if c.total %}{{ c.of("sent") }} / {{ c.total }}{% else %}—{% endif %}</td>
+          <td>{{ status_badge(b.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% if pages > 1 %}
+<nav class="mt-5 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
+  {% if p > 1 %}<a class="btn btn-ghost btn-sm" href="/broadcasts?p={{ p - 1 }}">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="text-sm text-muted">{{ _("common.page_of", page=p, pages=pages) }}</span>
+  {% if p < pages %}<a class="btn btn-ghost btn-sm" href="/broadcasts?p={{ p + 1 }}">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="card empty-state">{{ icon("megaphone") }}<p class="font-medium">{{ _("broadcast.empty") }}</p><p class="text-sm">{{ _("broadcast.empty_hint") if can_send else _("broadcast.empty_no_right") }}</p>
+  {% if can_send %}<a class="btn btn-primary mt-2" href="/broadcasts/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("broadcast.new") }}</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
