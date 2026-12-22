@@ -1,9 +1,10 @@
-"""CSV of hand-picked athletes: one athlete from the profile, or a personal selection.
+"""The personal selection of athletes, and the CSV of it (or of one athlete).
 
-A user adds athletes to their selection one by one (from the profiles), chooses the
-columns once and downloads one CSV. The columns are those of the report dataset
-``athletes``, so every module's columns are available and each needs its own read
-permission. Everything here needs ``athlete.export``.
+A user picks athletes in the list or on the profiles. What the selection is for: the
+actions over many athletes (:mod:`.bulk`) and one CSV file with the columns chosen once.
+The columns are those of the report dataset ``athletes``, so every module's columns are
+available and each needs its own read permission. The file needs ``athlete.core.export``;
+the selection itself is open to whoever may export or do any of the actions.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from app.core.reports import (
 )
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.bulk import bulk_actions
 from app.modules.athletes.models import Athlete, AthleteBasketItem
 from app.modules.athletes.reports import EXPORT_COLUMNS
 from app.modules.athletes.service import CORE, AthleteRepository
@@ -44,12 +46,18 @@ COLUMNS_COOKIE = "scm_csv_columns"
 EXPORT = f"{CORE}.export"
 
 
+def may_select(session: Session, ctx: ClubContext, perms: PermissionService) -> bool:
+    """Whether a selection is of any use to the actor."""
+    if not ctx.actor.user_id:
+        return False
+    return perms.can(EXPORT) or bool(bulk_actions(session, ctx, perms))
+
+
 class Basket:
     """The current user's selection in the current club."""
 
     def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
-        perms.require(EXPORT)
-        if not ctx.actor.user_id:
+        if not ctx.actor.user_id or not may_select(session, ctx, perms):
             raise PermissionDenied(EXPORT)
         self.session = session
         self.ctx = ctx
@@ -71,6 +79,16 @@ class Basket:
             .order_by(AthleteBasketItem.created_at, AthleteBasketItem.id)
         )
         return list(self.session.scalars(stmt).unique())
+
+    def picked(self) -> list[str]:
+        """Every athlete of the selection, also one deleted or moved out of reach since."""
+        return list(
+            self.session.scalars(
+                select(AthleteBasketItem.athlete_id)
+                .where(self._mine())
+                .order_by(AthleteBasketItem.created_at, AthleteBasketItem.id)
+            )
+        )
 
     def ids(self) -> list[str]:
         return [a.id for a in self.athletes()]
@@ -193,6 +211,12 @@ def _csv_response(
 # ---- web ------------------------------------------------------------------------------
 
 
+def _export_basket(session: Session, ctx: ClubContext, perms: PermissionService) -> Basket:
+    """The selection as the source of a file."""
+    perms.require(EXPORT)
+    return Basket(session, ctx, perms)
+
+
 def _page(
     request: Request,
     page: Any,
@@ -205,7 +229,7 @@ def _page(
     errors: dict[str, str] | None = None,
     chosen: list[str] | None = None,
 ) -> Response:
-    basket = Basket(db, ctx, perms)
+    basket = _export_basket(db, ctx, perms)
     ds = _dataset(ReportEngine(db, ctx, perms, page.t))
     single = basket.repo.get(athlete_id) if athlete_id else None
     response: Response = page.render(
@@ -243,7 +267,7 @@ async def csv_download(
     form = await request.form()
     athlete_id = str(form.get("a") or "")
     columns = [str(c) for c in form.getlist("columns")]
-    basket = Basket(db, ctx, perms)
+    basket = _export_basket(db, ctx, perms)
     ids = [basket.repo.get(athlete_id).id] if athlete_id else basket.ids()
     engine = ReportEngine(db, ctx, perms, page.t)
     try:
@@ -260,10 +284,24 @@ def _back(request_next: str, athlete_id: str) -> str:
 
 
 @web.post("/athletes/csv/clear")
-def csv_clear(db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+async def csv_clear(request: Request, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    """From the page of the file, or from the action bar of the list (``next=list``)."""
+    form = await request.form()
     Basket(db, ctx, perms).clear()
     db.commit()
-    return redirect("/athletes/csv", flash=("success", "athletes.csv.flash.cleared"))
+    back = "/athletes" if form.get("next") == "list" else "/athletes/csv"
+    return redirect(back, flash=("success", "athletes.csv.flash.cleared"))
+
+
+def selection_context(
+    db: Session, ctx: ClubContext, perms: PermissionService, count: int
+) -> dict[str, Any]:
+    """What the action bar and the header link of the list show."""
+    return {
+        "basket_count": count,
+        "bulk_actions": bulk_actions(db, ctx, perms),
+        "can_export": perms.can(EXPORT) and bool(ctx.actor.user_id),
+    }
 
 
 SELECT_MAX = 100  # ids per request: a page of the list holds 24
@@ -274,7 +312,8 @@ async def csv_select(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     """The checkboxes of the athlete list: ``a`` repeated, ``on=1`` adds, without it
-    removes. Answers with the header link of the selection and its count (out of band)."""
+    removes. Answers with the action bar and the header link of the selection, which
+    carry its count."""
     form = await request.form()
     ids = list(dict.fromkeys(str(a) for a in form.getlist("a") if a))[:SELECT_MAX]
     on = form.get("on") == "1"
@@ -294,11 +333,15 @@ async def csv_select(
     except ValidationFailed as e:
         db.rollback()
         response = page.render(
-            "athletes/_basket_button.html", status_code=422, basket_count=basket.count(), oob=True
+            "athletes/_selection.html",
+            status_code=422,
+            **selection_context(db, ctx, perms, basket.count()),
         )
         return page.toast(response, e.errors["form"], level="error")
     db.commit()
-    response = page.render("athletes/_basket_button.html", basket_count=basket.count(), oob=True)
+    response = page.render(
+        "athletes/_selection.html", **selection_context(db, ctx, perms, basket.count())
+    )
     if skipped:
         return page.toast(response, "athletes.csv.skipped", level="warning", count=skipped)
     return response
@@ -361,7 +404,7 @@ def _selection(basket: Basket) -> SelectionOut:
 
 @api.get("/selection", response_model=SelectionOut)
 def api_selection(db: DbSession, ctx: ClubCtx, perms: Perms) -> SelectionOut:
-    """The current user's selection of athletes for a CSV file."""
+    """The current user's selection of athletes, for a CSV file and the bulk actions."""
     return _selection(Basket(db, ctx, perms))
 
 
@@ -369,7 +412,7 @@ def api_selection(db: DbSession, ctx: ClubCtx, perms: Perms) -> SelectionOut:
 def api_selection_columns(
     page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> list[ColumnOut]:
-    Basket(db, ctx, perms)
+    _export_basket(db, ctx, perms)
     ds = _dataset(ReportEngine(db, ctx, perms, page.t))
     return [ColumnOut(key=c.key, label=page.t.gettext(c.label_key)) for c in ds.columns]
 
@@ -385,7 +428,7 @@ def api_selection_csv(
 ) -> Response:
     """CSV of the selection, or of one athlete with ``athlete_id``. ``columns`` are keys
     from ``/selection/columns``."""
-    basket = Basket(db, ctx, perms)
+    basket = _export_basket(db, ctx, perms)
     ids = [basket.repo.get(athlete_id).id] if athlete_id else basket.ids()
     engine = ReportEngine(db, ctx, perms, page.t)
     cols = columns or []

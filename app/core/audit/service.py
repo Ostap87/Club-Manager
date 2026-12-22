@@ -10,6 +10,9 @@ changed without any value (see ``app/core/audit/privacy.py``).
 from __future__ import annotations
 
 import enum
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -24,6 +27,63 @@ from app.core.ids import new_id
 from app.core.models import AuditLog
 
 IGNORED_FIELDS = frozenset({"updated_at", "updated_by", "created_at", "created_by", "deleted_by"})
+
+# ---- one action over many records --------------------------------------------------------
+
+BATCH_PREFIX = "batch:"  # the summary of an entry that is part of a bulk action
+_BATCH = "audit.batch"  # session.info: the ``AuditBatch`` being written
+
+
+@dataclass
+class AuditBatch:
+    """A bulk action being written: the entry about the whole of it, and the tables
+    whose rows the code describes in its own entries right now."""
+
+    entity_type: str
+    entity_id: str
+    described: frozenset[str] = frozenset()
+
+    @property
+    def mark(self) -> str:
+        return f"{BATCH_PREFIX}{self.entity_type}:{self.entity_id}"
+
+
+@contextmanager
+def audit_batch(session: Session, entity_type: str, entity_id: str) -> Iterator[AuditBatch]:
+    """The entries written inside belong to one bulk action: an entry without a summary
+    of its own gets a link to the entry about the whole action (``entity_type`` and
+    ``entity_id`` of it), which the caller writes himself, outside the block."""
+    session.flush()  # what was changed before is not part of it
+    batch = AuditBatch(entity_type, entity_id)
+    session.info[_BATCH] = batch
+    try:
+        yield batch
+        session.flush()
+    finally:
+        session.info.pop(_BATCH, None)
+
+
+@contextmanager
+def described_by_hand(session: Session, *tables: str) -> Iterator[None]:
+    """Inside an ``audit_batch``: the rows of ``tables`` written here get no entry of
+    their own, because the caller records the change of each record himself, before and
+    after (one entry about the athlete instead of one per membership row). Keep the
+    block to the writes those entries describe."""
+    batch = session.info.get(_BATCH)
+    if not isinstance(batch, AuditBatch):
+        raise RuntimeError("described_by_hand is for the inside of an audit_batch")
+    session.flush()
+    before, batch.described = batch.described, frozenset(tables)
+    try:
+        yield
+        session.flush()
+    finally:
+        batch.described = before
+
+
+def _batch_of(session: Session) -> AuditBatch | None:
+    found = session.info.get(_BATCH)
+    return found if isinstance(found, AuditBatch) else None
 
 
 def _jsonable(value: Any) -> Any:
@@ -145,7 +205,12 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
             _make_row("purge", obj, {k: [v[1], None] for k, v in _snapshot(obj).items()}, actor)
         )
 
+    batch = _batch_of(session)
     for row in rows:
+        if batch is not None:
+            if row.entity_type in batch.described:
+                continue
+            row.summary = batch.mark
         session.add(row)
 
 
@@ -166,6 +231,9 @@ def record(
     private = private_fields(entity_type)
     if private:
         changes = redact(changes, private)
+    batch = _batch_of(session)
+    if batch is not None and summary is None:
+        summary = batch.mark
     session.add(
         AuditLog(
             id=new_id(),

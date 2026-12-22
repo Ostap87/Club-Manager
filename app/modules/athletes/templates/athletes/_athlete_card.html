@@ -38,7 +38,7 @@
   <div class="athlete-card-body">
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
-        <p class="truncate font-semibold leading-tight" title="{{ v.a.full_name }}">{{ v.a.last_name }}<span class="sm:hidden"> {{ v.a.first_name }}</span></p>
+        <p class="break-words font-semibold leading-tight sm:truncate" title="{{ v.a.full_name }}">{{ v.a.last_name }}<span class="sm:hidden"> {{ v.a.first_name }}</span></p>
         <p class="truncate text-sm text-ink-500 max-sm:hidden dark:text-ink-400">{{ v.a.first_name }}{% if v.a.nickname %} · «{{ v.a.nickname }}»{% endif %}</p>
         <p class="truncate text-sm text-ink-500 sm:hidden dark:text-ink-400">{% if v.a.nickname %}«{{ v.a.nickname }}» · {% endif %}{{ ngettext("athletes.years", v.age) }}{% if v.minor %} · <span class="badge badge-accent" title="{{ _('athletes.minor') }}">{{ _("athletes.minor_short") }}</span>{% endif %}</p>
         {% if v.club %}<p class="mt-1 flex items-center gap-1.5 truncate text-xs text-ink-500 max-sm:hidden dark:text-ink-400"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</p>{% endif %}

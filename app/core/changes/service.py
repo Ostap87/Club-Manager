@@ -48,6 +48,8 @@ class ChangeView:
     title: str
     url: str | None
     rows: list[DiffRow] = field(default_factory=list)
+    row_head_key: str = "admin.audit.field"
+    caption: str | None = None  # instead of the number of fields
 
     @property
     def has_conflict(self) -> bool:
@@ -225,6 +227,20 @@ class ChangeRequestService:
 
     def view(self, cr: ChangeRequest, t: Translator) -> ChangeView:
         h = self._handler(cr)
+        own: Sequence[DiffRow] | None = h.rows(self.session, self.ctx, cr, t)
+        if own is None:
+            own = self._field_rows(h, cr, t)
+        return ChangeView(
+            cr=cr,
+            kind=t.gettext(h.label_key),
+            title=h.title(self.session, self.ctx, cr),
+            url=h.url(cr),
+            rows=list(own),
+            row_head_key=h.row_head_key,
+            caption=h.caption(cr, t),
+        )
+
+    def _field_rows(self, h: ChangeHandler, cr: ChangeRequest, t: Translator) -> Sequence[DiffRow]:
         current = (
             h.current(self.session, self.ctx, cr)
             if cr.action == "update" and cr.status == ChangeStatus.PENDING.value
@@ -234,7 +250,7 @@ class ChangeRequestService:
         def fmt(f: str, v: Any) -> str:
             return h.format_value(self.session, self.ctx, f, v, t)
 
-        rows = [
+        return [
             DiffRow(
                 field=f,
                 label=t.gettext(h.field_label_key(f)),
@@ -244,13 +260,6 @@ class ChangeRequestService:
             )
             for f, v in cr.payload.items()
         ]
-        return ChangeView(
-            cr=cr,
-            kind=t.gettext(h.label_key),
-            title=h.title(self.session, self.ctx, cr),
-            url=h.url(cr),
-            rows=rows,
-        )
 
     # ---- decisions --------------------------------------------------------------------
 

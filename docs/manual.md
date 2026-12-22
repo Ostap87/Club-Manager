@@ -137,6 +137,8 @@ Telegram post), the writer and the reviewer keep to the table.
 | Belts and sport ranks of an athlete | «Пояси та розряди» (the block of the profile and the module) | «Спортивний рівень» for it | Belts with stripes and sport ranks; titles and other achievements are «Досягнення». |
 | Achievement | «Досягнення» (the block and one record of it), kinds «Титул» and «Інше» | «Звання та нагороди» for the block | «Спортивні звання та розряди» stays the name of a scale of ranks. |
 | Athletes chosen for a CSV file | «Вибрані для експорту»; «Додати до вибраних», «Прибрати з вибраних» | «Добірка CSV», «кошик» | Personal to the user and kept until cleared. Not «Видалені»: those are deleted records. |
+| Athletes chosen in the list | «вибрані спортсмени», «Вибрано: 5», the button «Дії» | «виділені», «масові дії», «пакет» | The same choice serves the actions over many athletes and the CSV file. |
+| Tag of an athlete | «мітка» | «тег», «ярлик» | A short word of the club on an athlete. «Відмітка» is a mark of attendance. |
 | Hint | «підказка»: one or two sentences about one element, opened with the «i» button next to it | | Never a guided tour and never the manual. The personal switch is «Показувати підказки біля елементів». |
 | Guided tour of a page | «огляд сторінки» («Огляд цієї сторінки:»); the one of the home page keeps its name «Знайомство з програмою» | «підказки» for it | Several steps that show where things are; it starts by itself on the first visit and again from the «?» button. |
 | The «?» dialog | «Допомога на цій сторінці» | «Підказки» | The button in the top bar and the title of its dialog: the tours of the page and the chapter of the manual about it. |

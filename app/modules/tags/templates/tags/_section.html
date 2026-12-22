@@ -1,0 +1,37 @@
+{# The tags of an athlete on the profile. ctx: tags, options, decision. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% if ctx.tags %}
+<ul class="flex flex-wrap gap-2" data-athlete-tags>
+  {% for t in ctx.tags %}
+  <li class="chip chip-{{ t.color }} max-w-full gap-1">
+    <span class="min-w-0 break-words">{{ t.name }}</span>
+    {% if ctx.decision == "allow" and not a.deleted_at %}
+    <form method="post" action="/athletes/{{ a.id }}/tags/{{ t.id }}/remove" class="contents print:hidden">
+      {{ csrf() }}<button class="tag-remove" type="submit" aria-label="{{ _('tags.remove', name=t.name) }}" title="{{ _('tags.remove', name=t.name) }}">{{ icon("x", "size-3.5") }}</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-sm text-muted">{{ _("tags.athlete_none") }}</p>
+{% endif %}
+{% if ctx.decision != "deny" and not a.deleted_at %}
+{% if ctx.options %}
+<form method="post" action="/athletes/{{ a.id }}/tags" class="mt-3 flex flex-wrap items-end gap-2 print:hidden">
+  {{ csrf() }}
+  <div class="min-w-0 flex-1">
+    <label class="label" for="tag-add">{{ _("tags.add") }}</label>
+    <select class="input" id="tag-add" name="tag_id" required>
+      <option value="">{{ _("tags.choose") }}</option>
+      {% for t in ctx.options %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("tags.add_button") }}</button>
+</form>
+{% if ctx.decision == "propose" %}<p class="field-hint print:hidden">{{ _("athletes.form.propose_hint") }}</p>{% endif %}
+{% elif not ctx.tags and actor.is_admin %}
+<p class="mt-2 text-sm print:hidden"><a class="link" href="/admin/tags">{{ _("tags.open_settings") }}</a></p>
+{% endif %}
+{% endif %}

@@ -31,7 +31,52 @@ def _shared_fields(t: Translator, value: Any) -> str | None:
     return ", ".join(words) or None
 
 
+def _bulk_action(t: Translator, value: Any) -> str | None:
+    """The name of the action, also of one whose module is switched off now."""
+    from app.core.modules.registry import registry
+    from app.modules.athletes.extensions import BULK_ACTIONS
+
+    found = next((a for _m, a in registry.extensions(BULK_ACTIONS) if a.key == value), None)
+    return t.gettext(found.label_key) if found is not None else None
+
+
+def _bulk_summary(t: Translator, entry: Any) -> Any:
+    """«Змінити групу: Діти 7-10 (20)»."""
+    from app.core.audit.describe import Summary
+
+    changes = entry.changes or {}
+
+    def value(column: str) -> Any:
+        change = changes.get(column)
+        return change[1] if isinstance(change, list | tuple) and len(change) == 2 else None
+
+    if entry.action != "bulk_update" or value("batch_action") is None:
+        return None
+    text = t.gettext(
+        "athletes.bulk.audit.summary",
+        action=_bulk_action(t, value("batch_action")) or value("batch_action"),
+        target=value("batch_target") or "",
+        count=t.ngettext("athletes.list.count", int(value("batch_count") or 0)),
+    )
+    return Summary(text)
+
+
 ENTITIES: list[AuditEntity] = [
+    AuditEntity(
+        "athlete_batch",
+        "entity.athlete_batch",
+        fields={
+            "batch_action": "athletes.bulk.field.batch_action",
+            "batch_target": "athletes.bulk.field.batch_target",
+            "batch_count": "athletes.bulk.field.batch_count",
+            "batch_skipped": "athletes.bulk.field.batch_skipped",
+            "athletes": "athletes.bulk.field.athletes",
+        },
+        values={"batch_action": _bulk_action},
+        refs={"athletes": "athlete"},
+        lists=frozenset({"athletes"}),
+        summary=_bulk_summary,
+    ),
     AuditEntity(
         "athlete",
         "entity.athlete",

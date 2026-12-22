@@ -18,7 +18,7 @@
     <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">{{ icon("inbox", "size-5") }}</span>
     <div class="min-w-0 flex-1">
       <p class="truncate font-medium">{{ v.title }}</p>
-      <p class="truncate text-xs text-muted">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ ngettext("changes.fields", v.rows|length) }}</p>
+      <p class="truncate text-xs text-muted">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ v.caption or ngettext("changes.fields", v.rows|length) }}</p>
     </div>
     {% if v.cr.status == "pending" and v.has_conflict %}<span class="badge badge-warning">{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
     <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>

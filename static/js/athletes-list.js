@@ -1,5 +1,5 @@
 // The athlete list (/athletes): the filter panel and its phone sheet, the chips, the
-// sort headers, the view switch, the selection for the CSV export and the error state of
+// sort headers, the view switch, the selection (actions, CSV) and the error state of
 // the results. Everything here enhances links and a GET form that work without it.
 (function () {
   "use strict";
@@ -223,7 +223,7 @@
     }
   });
 
-  // ---- the selection for the CSV export (needs JavaScript) ------------------------------
+  // ---- the selection and the bar of its actions (needs JavaScript) ----------------------
   function swapBasket(html) {
     var box = document.createElement("div");
     box.innerHTML = html;
@@ -233,7 +233,24 @@
       fresh.removeAttribute("hx-swap-oob");
       old.replaceWith(fresh);
     }
+    var bar = box.querySelector("#bulk-bar");
+    var oldBar = document.getElementById("bulk-bar");
+    if (bar && oldBar) oldBar.replaceWith(bar);
   }
+
+  // The menu of actions (phone) closes by a click elsewhere and by Escape.
+  function closeBulkMenu(focus) {
+    var menu = document.querySelector("[data-bulk-menu][open]");
+    if (!menu) return;
+    menu.removeAttribute("open");
+    if (focus) menu.querySelector("summary").focus();
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-bulk-menu]")) closeBulkMenu(false);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeBulkMenu(true);
+  });
 
   function syncPageBox() {
     var all = document.querySelector("[data-select-page]");
