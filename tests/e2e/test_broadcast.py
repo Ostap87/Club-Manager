@@ -63,7 +63,7 @@ def test_the_pages_fit_a_phone(page: Page, width: int) -> None:
     _with_email(page, f"Телефонний{width}", f"phone{width}@example.com")
     page.goto("/broadcasts/new")
     _no_sideways_scroll(page)
-    page.fill("#f-title", "Дуже довга тема розсилки для маленького екрана телефона " * 2)
+    page.fill("#f-title", "Зустріч https://meet.example.com/abc-defg-hij-klmnop-qrst-uvw-xyz")
     page.fill("#f-text", "Текст")
     page.locator("[name=segments][value=all]").check()
     page.locator("[name=when][value=later]").check()

@@ -12,7 +12,7 @@ own e-mail, a parent's e-mail) and a private chat with the club's bot that is li
 the athlete. The same person found twice (an account and a contact with one e-mail, the
 parent of two children) is one person and gets one message. A person with an account is
 told the way they chose in the cabinet: a letter goes to them only when they switched
-letters on.
+letters on, and Telegram is not used when their saved choice leaves it out.
 
 Nobody is told about an athlete who left, or on behalf of a member club that is deleted
 or switched off (:mod:`app.modules.notifications.clubs`).
@@ -53,6 +53,8 @@ class Person:
     addresses: dict[str, str] = field(default_factory=dict)
     # What tells that two findings are one person: accounts, chats and e-mails.
     marks: set[str] = field(default_factory=set)
+    # The person saved the choice of channels in the cabinet, and Telegram is not in it.
+    no_telegram: bool = False
 
     @property
     def athlete_ids(self) -> list[str]:
@@ -159,6 +161,7 @@ class _Finder:
         pref = self.prefs.get(user_id)
         addresses = dict(cabinet.channels_of(self.session, user_id, pref))
         p = Person(f"u:{user_id}", relation, [athlete], user_id, addresses, {f"u:{user_id}"})
+        p.no_telegram = pref is not None and Channel.TELEGRAM.value not in (pref.channels or [])
         user = self.users.get(user_id)
         if user is not None and user.email:
             p.marks.add(_mail_mark(user.email))
@@ -177,7 +180,8 @@ class _Finder:
     @staticmethod
     def _add_chat(p: Person, chat: _Chat) -> None:
         # The chat a person linked to the account comes before the club's own link.
-        p.addresses.setdefault(Channel.TELEGRAM.value, chat.chat_id)
+        if not p.no_telegram:
+            p.addresses.setdefault(Channel.TELEGRAM.value, chat.chat_id)
         p.marks.add(f"t:{chat.chat_id}")
 
     def side(self, athlete: Athlete, relation: str) -> list[Person]:
@@ -231,12 +235,26 @@ def _mail_mark(email: str) -> str:
     return f"m:{email.strip().lower()}"
 
 
+def mark(channel: str, address: str) -> str:
+    """How an address on a channel is written among a person's ``marks``."""
+    return f"t:{address}" if channel == Channel.TELEGRAM.value else _mail_mark(address)
+
+
+def _same(a: Person, b: Person) -> bool:
+    """One person found twice. An account of a teenager with the parent's e-mail is not
+    the parent: an e-mail joins the two sides only when both would get the letter there."""
+    common = a.marks & b.marks
+    if a.relation != b.relation and (a.user_id or b.user_id):
+        common = {m for m in common if not m.startswith("m:")}
+    return bool(common)
+
+
 def _absorb(into: Person, p: Person) -> None:
     known = set(into.athlete_ids)
     into.athletes += [a for a in p.athletes if a.id not in known]
     for channel, address in p.addresses.items():
         # An account is told the way the person chose; only a chat with the bot is added.
-        if into.user_id is None or channel == Channel.TELEGRAM.value:
+        if into.user_id is None or (channel == Channel.TELEGRAM.value and not into.no_telegram):
             into.addresses.setdefault(channel, address)
     if p.relation == PARENT:
         into.relation = PARENT
@@ -248,7 +266,7 @@ def _merged(people: Iterable[Person]) -> list[Person]:
     own choice of channels."""
     out: list[Person] = []
     for p in sorted(people, key=lambda p: p.user_id is None):
-        same = [known for known in out if known.marks & p.marks]
+        same = [known for known in out if _same(known, p)]
         if not same:
             out.append(p)
             continue

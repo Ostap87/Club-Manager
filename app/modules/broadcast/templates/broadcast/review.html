@@ -9,7 +9,7 @@
 <div class="grid max-w-5xl items-start gap-6 lg:grid-cols-2">
   <section class="card grid gap-4 p-5" aria-labelledby="rp-h" data-review-people>
     <h2 id="rp-h" class="card-title">{{ icon("users", "size-5") }}{{ _("broadcast.step.people") }}</h2>
-    <p class="text-sm break-words">{{ label }}</p>
+    <p class="text-sm wrap-anywhere">{{ label }}</p>
     {% if seen.reachable %}
     <p class="text-lg font-semibold" data-reachable="{{ seen.reachable }}">{{ ngettext("broadcast.review.people", seen.reachable) }}</p>
     <ul class="flex flex-wrap gap-2" role="list" data-by-channel>
@@ -24,7 +24,7 @@
     <details class="rounded-xl border border-line p-3 text-sm" open data-missing="{{ seen.missing|length }}">
       <summary class="cursor-pointer font-medium">{{ ngettext("broadcast.review.missing", seen.missing|length) }}</summary>
       <ul class="mt-2 grid max-h-60 gap-1 overflow-y-auto" role="list">
-        {% for p in seen.missing %}<li class="break-words">{% for a in p.athletes %}<a class="text-link hover:underline" href="/athletes/{{ a.id }}">{{ a.short_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %} <span class="text-muted">· {{ _("broadcast.relation." ~ p.relation) }}</span></li>{% endfor %}
+        {% for p in seen.missing %}<li class="wrap-anywhere">{% for a in p.athletes %}<a class="text-link hover:underline" href="/athletes/{{ a.id }}">{{ a.short_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %} <span class="text-muted">· {{ _("broadcast.relation." ~ p.relation) }}</span></li>{% endfor %}
       </ul>
       <p class="field-hint">{{ _("broadcast.review.missing_hint") }}</p>
     </details>
@@ -35,14 +35,14 @@
       <h2 id="rs-h" class="card-title">{{ icon("document", "size-5") }}{{ _("broadcast.review.sample") }}</h2>
       {% if seen.sample %}
       <p class="text-xs text-muted">{{ _("broadcast.review.sample_for", name=seen.sample_for.name(), who=_("broadcast.relation." ~ seen.sample_for.relation)) }}</p>
-      <div class="rounded-xl bg-tint p-4 text-fg-on-tint"><p class="font-semibold break-words">{{ seen.sample.title }}</p><p class="mt-2 text-sm break-words whitespace-pre-wrap">{{ seen.sample.body }}</p></div>
+      <div class="rounded-xl bg-tint p-4 text-fg-on-tint"><p class="font-semibold wrap-anywhere">{{ seen.sample.title }}</p><p class="mt-2 text-sm wrap-anywhere whitespace-pre-wrap">{{ seen.sample.body }}</p></div>
       {% else %}<p class="text-sm text-muted">{{ _("broadcast.review.no_sample") }}</p>{% endif %}
       {% if seen.without_group %}<p class="alert alert-warning text-sm" data-without-group>{{ icon("alert") }}<span>{{ ngettext("broadcast.review.without_group", seen.without_group) }}</span></p>{% endif %}
     </section>
     <section class="card grid gap-3 p-5" aria-labelledby="rt-h">
       <h2 id="rt-h" class="card-title">{{ icon("clock", "size-5") }}{{ _("broadcast.step.time") }}</h2>
       <p class="text-sm" data-when>{% if b.scheduled_at %}{{ _("broadcast.review.at", at=fmt_dt(b.scheduled_at)) }}{% else %}{{ _("broadcast.review.now") }}{% endif %}</p>
-      {% if seen.quiet_until %}<p class="alert alert-info text-sm" data-quiet>{{ icon("info") }}<span>{{ _("broadcast.review.quiet", at=fmt_dt(seen.quiet_until)) }}</span></p>{% endif %}
+      {% if seen.quiet_until %}<p class="alert alert-info text-sm" data-quiet>{{ icon("info") }}<span>{{ _("broadcast.review.quiet_later" if b.scheduled_at else "broadcast.review.quiet", at=fmt_dt(seen.quiet_until)) }}</span></p>{% endif %}
       {% if b.scheduled_at %}<p class="text-xs text-muted">{{ _("broadcast.review.later_note") }}</p>{% endif %}
     </section>
   </div>

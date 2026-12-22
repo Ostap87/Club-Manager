@@ -93,6 +93,7 @@ class Sources:
         self.ctx = ctx
         self.perms = perms
         self._usable: dict[str, bool] = {}
+        self._group_names: dict[str, str] | None = None
 
     # ---- rights -------------------------------------------------------------------------
 
@@ -257,7 +258,11 @@ class Sources:
         person may see; the athletes chosen by hand are counted, not named."""
         parts: list[str] = []
         if selection.get(GROUPS):
-            names = [name for name, _ids in self.group_members(selection[GROUPS]).values()]
+            if self._group_names is None:
+                found = self._groups().groups(include_inactive=True) if self.usable(GROUPS) else []
+                self._group_names = {g.id: g.name for g in found}
+            known = self._group_names
+            names = [known[i] for i in selection[GROUPS] if i in known]
             gone = len(selection[GROUPS]) - len(names)
             parts += [t.gettext("broadcast.to.group", name=n) for n in names]
             if gone > 0:
@@ -270,10 +275,10 @@ class Sources:
         if selection.get(TOURNAMENTS):
             svc = self._tournaments() if self.usable(TOURNAMENTS) else None
             for i in selection[TOURNAMENTS]:
-                found = self._tournament(svc, i) if svc is not None else None
+                one = self._tournament(svc, i) if svc is not None else None
                 parts.append(
-                    t.gettext("broadcast.to.tournament", name=found.name)
-                    if found is not None
+                    t.gettext("broadcast.to.tournament", name=one.name)
+                    if one is not None
                     else t.gettext("broadcast.to.tournament_gone")
                 )
         if selection.get(ATHLETES):

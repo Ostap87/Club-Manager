@@ -72,17 +72,17 @@ def _read(form: FormData) -> dict[str, Any]:
     return raw
 
 
-def _values(db: Session, b: Broadcast) -> dict[str, Any]:
+def _values(svc: BroadcastService, b: Broadcast) -> dict[str, Any]:
     at = engine.aware(b.scheduled_at)
-    local = at.astimezone(club_timezone(db, b.club_id)) if at else None
+    local = at.astimezone(club_timezone(svc.session, b.club_id)) if at else None
     return {
         "title": b.title,
         "text": b.text,
         "message_type": b.message_type,
         "payload": b.payload or {},
-        "selection": sources.clean(b.selection or {}),
+        "selection": svc.shown_selection(b),
         "audience": b.audience,
-        "about_money": b.about_money,
+        "about_money": b.about_money and svc.may_see_people(b),
         "channels": list(b.channels or []),
         "text_date": b.text_date.isoformat() if b.text_date else "",
         "when": "later" if local else "now",
@@ -97,6 +97,8 @@ def _window(
     *,
     b: Broadcast | None = None,
     errors: dict[str, str] | None = None,
+    options: sources.Options | None = None,
+    dropped: bool = False,
 ) -> Response:
     v = {**values}
     v["scheduled_at"] = "" if v.get("scheduled_at") == "-" else v.get("scheduled_at", "")
@@ -108,7 +110,8 @@ def _window(
         v=v,
         payload=v.get("payload") or {},
         errors=errors or {},
-        options=svc.sources.options(),
+        options=options or svc.sources.options(),
+        dropped=dropped,
         kinds=kinds,
         kind=kinds.get(str(v.get("message_type") or TEXT)),
         templates=texts.TEMPLATES,
@@ -137,7 +140,7 @@ def history(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, p: int = 1
     return page.render(
         "broadcast/list.html",
         rows=rows,
-        counts=svc.counts(b.id for b in rows),
+        counts=svc.counts(rows),
         labels={b.id: svc.sources.label(page.t, b.selection or {}) for b in rows},
         authors=svc.names(b.sender_id or b.created_by for b in rows),
         can_send=svc.can_send(),
@@ -160,8 +163,16 @@ def new(
     (never athletes: see ``/broadcasts/start``)."""
     perms.require(CREATE)
     svc = BroadcastService(db, ctx, perms)
-    chosen = {"groups": group, "tournaments": tournament, "segments": segment}
-    return _window(page, svc, _blank(chosen))
+    asked = sources.clean({"groups": group, "tournaments": tournament, "segments": segment})
+    options = svc.sources.options()
+    offered = {
+        "groups": {i for i, _name, _n in options.groups},
+        "tournaments": {i for i, _name, _on in options.tournaments},
+        "segments": {k for k, _n in options.segments},
+    }
+    chosen = {k: [i for i in asked[k] if i in known] for k, known in offered.items()}
+    dropped = any(len(chosen[k]) != len(asked[k]) for k in chosen)
+    return _window(page, svc, _blank(chosen), options=options, dropped=dropped)
 
 
 @web.post(f"{BASE}/start")
@@ -228,7 +239,7 @@ def edit(broadcast_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: P
     b = _draft(svc, broadcast_id)
     if b is None:
         return redirect(f"{BASE}/{broadcast_id}", flash=CHANGED)
-    return _window(page, svc, _values(db, b), b=b)
+    return _window(page, svc, _values(svc, b), b=b)
 
 
 @web.post(f"{BASE}/{{broadcast_id}}/edit")
@@ -253,7 +264,7 @@ def review(broadcast_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms:
     try:
         seen = svc.preview(b)
     except ValidationFailed as exc:
-        return _window(page, svc, _values(db, b), b=b, errors=exc.errors)
+        return _window(page, svc, _values(svc, b), b=b, errors=exc.errors)
     return page.render(
         "broadcast/review.html", b=b, seen=seen, label=svc.sources.label(page.t, b.selection)
     )
@@ -280,7 +291,7 @@ async def confirm(
     except ValidationFailed as exc:
         db.rollback()
         db.refresh(b)
-        return _window(page, svc, _values(db, b), b=b, errors=exc.errors)
+        return _window(page, svc, _values(svc, b), b=b, errors=exc.errors)
     db.commit()
     done = "scheduled" if b.status == BroadcastStatus.SCHEDULED.value else "sending"
     return redirect(f"{BASE}/{b.id}", flash=("success", f"broadcast.flash.{done}"))
@@ -310,7 +321,7 @@ def detail(
     return page.render(
         "broadcast/detail.html",
         b=b,
-        counts=svc.counts([b.id])[b.id],
+        counts=svc.counts([b])[b.id],
         rows=rows,
         hidden=hidden,
         visible=svc.may_see_people(b),
@@ -352,7 +363,8 @@ async def act(
         elif action == "retry":
             form = await request.form()
             if not svc.retry(b, unconfirmed=form.get("unconfirmed") == "1"):
-                flash = ("info", "broadcast.flash.retry_none")
+                db.rollback()
+                return redirect(target, flash=("info", "broadcast.flash.retry_none"))
         elif action == "copy":
             target = f"{BASE}/{svc.copy(b).id}/edit"
         else:
@@ -376,7 +388,7 @@ def _out(svc: BroadcastService, b: Broadcast) -> BroadcastOut:
 
 
 def _many(svc: BroadcastService, rows: list[Broadcast]) -> list[BroadcastOut]:
-    counts = svc.counts(b.id for b in rows)
+    counts = svc.counts(rows)
     names = svc.names(b.sender_id or b.created_by for b in rows)
     return [
         BroadcastOut(
@@ -386,9 +398,9 @@ def _many(svc: BroadcastService, rows: list[Broadcast]) -> list[BroadcastOut]:
             status=b.status,
             reason=b.reason,
             message_type=b.message_type,
-            selection=SelectionIn(**sources.clean(b.selection or {})),
+            selection=SelectionIn(**svc.shown_selection(b)),
             audience=b.audience,
-            about_money=b.about_money,
+            about_money=b.about_money and svc.may_see_people(b),
             channels=list(b.channels or []),
             text_date=b.text_date,
             scheduled_at=engine.aware(b.scheduled_at),
@@ -451,6 +463,7 @@ def api_create(body: BroadcastIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> 
 
 @api.get(f"{BASE}/{{broadcast_id}}", response_model=BroadcastOut)
 def api_get(broadcast_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> BroadcastOut:
+    """One broadcast and how many people are in each state."""
     svc = BroadcastService(db, ctx, perms)
     return _out(svc, svc.get(broadcast_id))
 
@@ -577,7 +590,8 @@ def api_retry(
     svc = BroadcastService(db, ctx, perms)
     b = svc.get(broadcast_id)
     try:
-        svc.retry(b, unconfirmed=body.unconfirmed)
+        if not svc.retry(b, unconfirmed=body.unconfirmed):
+            db.rollback()
     except WrongState:
         raise _conflict(db, MOVED_ON) from None
     db.commit()

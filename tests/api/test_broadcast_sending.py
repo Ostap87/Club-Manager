@@ -3,6 +3,7 @@ repeat, and what keeps a message from being sent twice."""
 
 from __future__ import annotations
 
+import smtplib
 from collections import Counter
 from datetime import timedelta
 from zoneinfo import ZoneInfo
@@ -283,7 +284,7 @@ def test_retry_sends_only_to_those_who_did_not_get_it(
 def test_a_retry_may_fall_back_again(admin_client: TestClient, db: Session, seed: Seed) -> None:
     a = person(db, seed, "Уперта", chat="902", email="stubborn@example.com")
     b = send(admin_client, [a])
-    post = Post(db, mail_error=OSError("down"))
+    post = Post(db, mail_error=smtplib.SMTPResponseException(451, b"later"))
     post.bot.replies = [REFUSED, REFUSED]
     post.run()
     for hours in (0, 1, 3, 9, 24, 48):

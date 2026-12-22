@@ -8,7 +8,7 @@ from pathlib import Path
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
-from app.core.modules.registry import HomeAction, ModuleSpec, NavItem
+from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.modules.broadcast import engine
 from app.modules.broadcast.audit import ENTITIES as AUDIT_ENTITIES
@@ -36,9 +36,6 @@ module = ModuleSpec(
             bar_label_key="nav.broadcasts.short",
             roles=STAFF_ROLES,
         )
-    ],
-    home_actions=[
-        HomeAction("broadcast.home.new", "/broadcasts/new", "megaphone", engine.CREATE, order=45)
     ],
     api_router=api,
     web_router=web,

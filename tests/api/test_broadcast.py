@@ -500,8 +500,10 @@ def test_the_address_accepts_a_group(
     assert f'name="groups" value="{g["id"]}" checked' in page
     page = admin_client.get("/broadcasts/new?segment=debtors").text
     assert 'name="segments" value="debtors" checked' in page
-    # Something strange in the address breaks nothing.
-    assert admin_client.get("/broadcasts/new?group=%27%3Cx&segment=zzz").status_code == 200
+    assert "data-dropped" not in page
+    # What is not there (or not the person's) is left out, and the page says so.
+    r = admin_client.get("/broadcasts/new?group=%27%3Cx&segment=zzz")
+    assert r.status_code == 200 and "data-dropped" in r.text and "%27" not in r.text
 
 
 def test_chosen_athletes_come_without_ids_in_the_address(
@@ -594,12 +596,10 @@ def test_another_module_adds_a_kind_of_message(
 # ---- the API and the pages ----------------------------------------------------------
 
 
-def test_the_api_is_documented(admin_client: TestClient) -> None:
-    paths = admin_client.get("/api/v1/openapi.json")
-    if paths.status_code == 404:
-        paths = admin_client.get("/openapi.json")
-    if paths.status_code == 200:
-        assert f"{API}/{{broadcast_id}}/confirm" in paths.json()["paths"]
+def test_the_api_is_documented(app: Any) -> None:
+    paths = app.openapi()["paths"]
+    for path in ("", "/options", "/{broadcast_id}/confirm", "/{broadcast_id}/recipients"):
+        assert f"{API}{path}" in paths
 
 
 def test_a_repeat_from_the_page_and_a_copy(

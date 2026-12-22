@@ -6,10 +6,10 @@ guard is asked instead of the rules of reminders and cabinet notices: whether th
 still may send it, whether the person still may be told and still has this address.
 
 A guarded message is written by a person and goes to many people, so it is sent at most
-once: when the server stopped while the message was on its way to Telegram or the mail
-server, nobody knows whether it arrived, and the queue does not try again by itself (the
-error is ``INTERRUPTED`` and no next attempt is planned). The module that owns the
-message decides what to do with it.
+once: when the server stopped, or no answer came, while the message was on its way to
+Telegram or the mail server, nobody knows whether it arrived, and the queue does not try
+again by itself (the error is ``INTERRUPTED`` and no next attempt is planned). The module
+that owns the message decides what to do with it.
 """
 
 from __future__ import annotations

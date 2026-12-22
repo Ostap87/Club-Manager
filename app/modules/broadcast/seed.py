@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.db import utcnow
+from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.broadcast.models import (
     Broadcast,
@@ -17,7 +18,8 @@ from app.modules.broadcast.models import (
     BroadcastStatus,
     RecipientStatus,
 )
-from app.modules.broadcast.people import CHANNELS
+from app.modules.broadcast.people import CHANNELS, PARENT, SELF
+from app.modules.portal.service import SELF_AGE
 
 TEXT = "Добрий день!\n\nУ суботу об 11:00 запрошуємо спортсменів і батьків на збори в залі 1."
 
@@ -68,12 +70,13 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
     )
     for n, a in enumerate(athletes):
         status, channel = fates[n % len(fates)]
+        young = age_on(a.birth_date, ctx.today()) < SELF_AGE  # the parents are told
         db.add(
             BroadcastRecipient(
                 club_id=ctx.club_id,
                 broadcast_id=done.id,
-                person_key=f"a:{a.id}",
-                relation="self",
+                person_key=f"{'g' if young else 'a'}:{a.id}",
+                relation=PARENT if young else SELF,
                 athlete_ids=[a.id],
                 channel=channel,
                 status=status.value,

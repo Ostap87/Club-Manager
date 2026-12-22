@@ -32,7 +32,7 @@ from app.core.config import get_settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.i18n import Translator, get_translator
-from app.core.models import STAFF_ROLES, User
+from app.core.models import STAFF_ROLES, Role, User
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.core.ui import module_hidden
@@ -45,8 +45,8 @@ from app.modules.broadcast.models import (
     BroadcastStatus,
     RecipientStatus,
 )
-from app.modules.broadcast.people import Person, people_of
-from app.modules.broadcast.sources import GROUPS, Sources
+from app.modules.broadcast.people import Person, mark, people_of
+from app.modules.broadcast.sources import GROUPS, SEGMENTS, SENSITIVE, Sources
 from app.modules.notifications.cabinet import PREFIX
 from app.modules.notifications.delivery import Recipient, dedup_key, member_role, queue
 from app.modules.notifications.guard import INTERRUPTED
@@ -117,11 +117,15 @@ def sender_of(session: Session, b: Broadcast) -> Sender | None:
     the right is gone, or the module is off or hidden for the person."""
     if b.sender_id is None:
         return None
-    role = member_role(session, b.club_id, b.sender_id)
+    user = session.get(User, b.sender_id)
+    if user is None or not user.is_active or user.deleted_at is not None:
+        return None
+    # The super-administrator's flag gives the rights in every club, with or without a row
+    # there (as in ``AuthService.resolve``).
+    role = Role.ADMIN if user.is_superadmin else member_role(session, b.club_id, user.id)
     if role is None or role.value not in STAFF_ROLES:
         return None
-    user = session.get(User, b.sender_id)
-    actor = Actor(b.sender_id, user.display_name if user else None, b.club_id, role)
+    actor = Actor(user.id, user.display_name, b.club_id, role, is_superadmin=user.is_superadmin)
     perms = PermissionService(session, actor)
     if (
         not ModuleAccess(session, b.club_id).is_enabled(MODULE, role)
@@ -356,34 +360,89 @@ def _finish(session: Session, b: Broadcast, now: datetime) -> None:
 # ---- what became of it -------------------------------------------------------------------------
 
 
-def _find(
-    r: BroadcastRecipient, people: list[Person], taken: set[str] | None = None
+def _find(r: BroadcastRecipient, people: list[Person]) -> Person | None:
+    """The person of a recipient among ``people`` worked out now."""
+    return next((p for p in people if p.key == r.person_key), None)
+
+
+class _Reached:
+    """Who has the message, or may have it: a repeat never goes to them again, also when
+    they are known under another key by now (a parent who got an account since)."""
+
+    def __init__(self, session: Session, b: Broadcast) -> None:
+        self.rows = _rows(
+            session,
+            b,
+            RecipientStatus.SENT,
+            RecipientStatus.PENDING,
+            RecipientStatus.UNCONFIRMED,
+        )
+        self.marks: dict[str, set[str]] = {}
+        deliveries = _deliveries(session, self.rows)
+        for r in self.rows:
+            found = {f"u:{r.user_id}"} if r.user_id else set()
+            d = deliveries.get(r.delivery_id or "")
+            if d is not None and d.channel != Channel.IN_APP.value:
+                found.add(mark(d.channel, d.recipient))
+            self.marks[r.id] = found
+
+    def has(self, r: BroadcastRecipient, person: Person) -> bool:
+        """The person is one of the others who were reached."""
+        return any(found & person.marks for i, found in self.marks.items() if i != r.id)
+
+    def side(self, r: BroadcastRecipient) -> bool:
+        """Somebody else of the same side (the other parent) was reached for one of the
+        same athletes: then an unknown person there may well be that one."""
+        mine = set(r.athlete_ids)
+        return any(
+            o.id != r.id and o.relation == r.relation and mine & set(o.athlete_ids)
+            for o in self.rows
+        )
+
+
+def _again_to(
+    r: BroadcastRecipient, people: list[Person], taken: set[str], reached: _Reached
 ) -> Person | None:
-    """The person of a recipient among ``people`` worked out now. ``taken``: keys of the
-    broadcast's other recipients; with it a person known under another key since (a
-    parent whose e-mail was added, or who got an account) is found by the athlete."""
-    same = next((p for p in people if p.key == r.person_key), None)
-    if same is not None or taken is None:
-        return same
+    """Whom a repeat for ``r`` goes to. ``taken``: the keys of all recipients. A person
+    known under another key since (a parent whose e-mail was added, or who got an account)
+    is found by the athlete, when it cannot be somebody who has the message."""
+    same = _find(r, people)
+    if same is not None:
+        return None if reached.has(r, same) else same
+    if reached.side(r):
+        return None
     mine = set(r.athlete_ids)
     return next(
         (
             p
             for p in people
-            if p.relation == r.relation and mine & set(p.athlete_ids) and p.key not in taken
+            if p.relation == r.relation
+            and mine & set(p.athlete_ids)
+            and p.key not in taken
+            and not reached.has(r, p)
         ),
         None,
     )
 
 
 def _people(
-    session: Session, b: Broadcast, rows: Iterable[BroadcastRecipient], sender: Sender
+    session: Session,
+    b: Broadcast,
+    rows: Iterable[BroadcastRecipient],
+    sender: Sender,
+    *,
+    chosen: bool = True,
 ) -> list[Person]:
-    """The people of ``rows`` as they are today, about the athletes the sender sees."""
+    """The people of ``rows`` as they are today, about the athletes the sender sees and
+    (``chosen``) who still belong to the selection: whoever paid the debt is not told."""
+    ids = sender.sources.seen(i for r in rows for i in r.athlete_ids)
+    if chosen:
+        now = set(sender.sources.athlete_ids(b.selection or {}))
+        ids = [i for i in ids if i in now]
     return people_of(
         session,
         b.club_id,
-        sender.sources.seen(i for r in rows for i in r.athlete_ids),
+        ids,
         audience=b.audience,
         about_money=b.about_money,
         today=club_today(session, b.club_id),
@@ -527,14 +586,14 @@ def retry(
         select(BroadcastRecipient.person_key).where(BroadcastRecipient.broadcast_id == b.id)
     )
     taken = set(everybody)
+    reached = _Reached(session, b)
     w = writer_for(session, b, sender.sources, kind)
     queued: list[tuple[BroadcastRecipient, Person]] = []
     without = 0
     for r in rows:
-        person = _find(r, people, taken)
+        person = _again_to(r, people, taken, reached)
         if person is None:
-            r.status = RecipientStatus.CANCELLED.value
-            continue
+            continue  # nobody to tell any more: what became of the first try stays
         taken.add(person.key)
         r.person_key, r.user_id, r.athlete_ids = person.key, person.user_id, person.athlete_ids
         channels = [c for c in b.channels if c in person.addresses]
@@ -563,7 +622,10 @@ def check(session: Session, d: Delivery) -> str | None:
     sender = sender_of(session, b)
     if sender is None or not sender.sources.allowed(b.selection or {}):
         return NO_RIGHTS
-    person = _find(r, _people(session, b, [r], sender))
+    # Working out a list of debtors for every message costs a query or two; the other
+    # selections do not say anything that must be true at this very moment.
+    sensitive = any(s in SENSITIVE for s in (b.selection or {}).get(SEGMENTS) or [])
+    person = _find(r, _people(session, b, [r], sender, chosen=sensitive))
     if person is None or person.addresses.get(d.channel) != d.recipient:
         return NO_PERSON
     return None

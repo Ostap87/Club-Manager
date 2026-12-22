@@ -362,7 +362,7 @@ kind `my.broadcast` (an account of a cabinet) or `broadcast` (a contact of the c
   failed for good or twice in a row.
 - **Never twice.** A broadcast is started by a conditional UPDATE and its deliveries are
   written in the same transaction. A delivery cut off while it was being sent (the server
-  stopped) is not repeated by the queue: the recipient is "Не підтверджено" until the
+  stopped, or Telegram or the mail server took the message and did not answer) is not repeated by the queue: the recipient is "Не підтверджено" until the
   sender decides.
 - **The schedule** is the club's own clock. The job `broadcast.run` looks every minute; a
   broadcast more than 24 hours late is cancelled, not sent.

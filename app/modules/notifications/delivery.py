@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, case, null, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
@@ -674,7 +674,12 @@ def dispatch(
     session.execute(
         update(Delivery)
         .where(*stuck)
-        .values(status=DeliveryStatus.FAILED.value, last_error=INTERRUPTED, next_attempt_at=now)
+        .values(
+            status=DeliveryStatus.FAILED.value,
+            last_error=INTERRUPTED,
+            # The last attempt is spent: failed for good.
+            next_attempt_at=case((Delivery.attempts < settings.max_attempts, now), else_=null()),
+        )
     )
     session.commit()
     due = session.scalars(
@@ -693,7 +698,8 @@ def dispatch(
                 ),
             ),
         )
-        .order_by(Delivery.created_at)
+        # A broadcast to hundreds of people lets the reminders and notices go first.
+        .order_by(*([Delivery.kind.in_(list(guarded))] if guarded else []), Delivery.created_at)
         .limit(settings.batch_size)
     ).all()
     enabled: dict[str, bool] = {}
@@ -707,7 +713,24 @@ def dispatch(
         # rule for a deleted club fails both checks).
         guard = guarded.get(d.kind)
         if guard is not None:
-            reason = guard.check(session, d)
+            try:
+                reason = guard.check(session, d)
+            except Exception as e:  # another module's fault must not stop the queue
+                session.rollback()
+                log.error("Delivery %s: its guard failed: %s", delivery_id, type(e).__name__)
+                session.execute(
+                    update(Delivery)
+                    .where(
+                        Delivery.id == delivery_id,
+                        Delivery.status.in_(
+                            [DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]
+                        ),
+                    )
+                    .values(next_attempt_at=now + backoff(1))
+                )
+                session.commit()
+                stats["deferred"] = stats.get("deferred", 0) + 1
+                continue
         else:
             reason = club_block(session, d, dead_clubs)
             if reason is None and not still_allowed(session, d, rules_ok):
@@ -792,6 +815,13 @@ def dispatch(
             d.next_attempt_at = (
                 now + backoff(d.attempts) if retry and d.attempts < settings.max_attempts else None
             )
+            if (
+                guard is not None
+                and d.channel != Channel.IN_APP
+                and (result.unconfirmed if result is not None else channel is not None)
+            ):
+                # It may have arrived: its module decides, the queue does not repeat it.
+                d.last_error, d.next_attempt_at = INTERRUPTED, None
             log.warning("Delivery %s via %s failed (attempt %d)", d.id, d.channel, d.attempts)
             stats["failed"] += 1
         session.commit()

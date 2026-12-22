@@ -180,6 +180,10 @@ def default_smtp(c: SmtpConfig) -> Any:
     return smtp
 
 
+# The end of the reason when the connection broke after the letter was handed over.
+MAYBE_SENT = "may have been sent"
+
+
 def send_mail(
     c: SmtpConfig, to: str, subject: str, text: str, factory: SmtpFactory | None = None
 ) -> str | None:
@@ -190,11 +194,13 @@ def send_mail(
     mail["From"] = c.sender
     mail["To"] = to
     mail.set_content(text)
+    handed_over = False
     try:
         smtp = (factory or default_smtp)(c)
         try:
             if c.username and c.password:  # a local relay without a password: no AUTH
                 smtp.login(c.username, c.password)
+            handed_over = True
             smtp.send_message(mail)
         finally:
             with contextlib.suppress(smtplib.SMTPException, OSError):
@@ -208,7 +214,8 @@ def send_mail(
     except ssl.SSLError:
         return "tls"
     except (smtplib.SMTPException, OSError) as e:
-        return f"unreachable ({type(e).__name__})"
+        reason = f"unreachable ({type(e).__name__})"
+        return f"{reason}, {MAYBE_SENT}" if handed_over else reason
     return None
 
 

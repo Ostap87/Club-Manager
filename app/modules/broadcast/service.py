@@ -150,9 +150,11 @@ class BroadcastService:
     def can_send(self) -> bool:
         return self.perms.can(CREATE)
 
-    def counts(self, ids: Iterable[str]) -> dict[str, Counts]:
-        wanted = list(ids)
-        out = {i: Counts() for i in wanted}
+    def counts(self, broadcasts: Iterable[Broadcast]) -> dict[str, Counts]:
+        """Recipients by status; none when even their number is not the person's to know."""
+        rows_of = list(broadcasts)
+        out = {b.id: Counts() for b in rows_of}
+        wanted = [b.id for b in rows_of if self.may_see_people(b)]
         rows = self.session.execute(
             select(
                 BroadcastRecipient.broadcast_id,
@@ -174,6 +176,13 @@ class BroadcastService:
         may use every such source of the broadcast today."""
         chosen = (b.selection or {}).get(sources.SEGMENTS) or []
         return all(self.sources.usable(s) for s in chosen if s in SENSITIVE)
+
+    def shown_selection(self, b: Broadcast) -> Selection:
+        """The selection without the segments the person may not know about."""
+        chosen = sources.clean(b.selection or {})
+        if not self.may_see_people(b):
+            chosen[sources.SEGMENTS] = [s for s in chosen[sources.SEGMENTS] if s not in SENSITIVE]
+        return chosen
 
     def recipients(self, b: Broadcast, status: str = "") -> tuple[list[RecipientRow], int]:
         """The recipients about the athletes the person sees, and how many are left out."""
@@ -494,7 +503,7 @@ class BroadcastService:
                 b.id,
                 changes={
                     "scheduled_at": [None, scheduled.isoformat()],
-                    "recipients_count": [None, seen.reachable],
+                    "planned_count": [None, seen.reachable],
                 },
             )
             self.session.flush()
@@ -541,7 +550,8 @@ class BroadcastService:
 
     def retry(self, b: Broadcast, *, unconfirmed: bool = False) -> int:
         """Send again to those who did not get it; how many were queued. ``unconfirmed``:
-        also to those of whom it is not known."""
+        also to those of whom it is not known. With nobody to send to (0) the caller rolls
+        back: nothing happened, so the history and the change log say nothing."""
         self.perms.require(CREATE)
         kind = self.types().get(b.message_type)
         if kind is None:
