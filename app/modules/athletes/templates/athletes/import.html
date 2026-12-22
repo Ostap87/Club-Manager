@@ -3,6 +3,7 @@
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "propose": "text-sky-600 dark:text-sky-400", "duplicate": "text-amber-600 dark:text-amber-400", "error": "text-rose-600 dark:text-rose-400"} %}
 {% set outcome_badges = {"create": "success", "propose": "accent", "duplicate": "warning", "error": "danger"} %}
+{% from "athletes/_duplicate_list.html" import duplicate_list with context %}
 {% block title %}{{ _("athletes.import.title") }}{% endblock %}
 {% block heading %}{{ _("athletes.import.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-muted">{{ _("athletes.import.subtitle") }}</p>{% endblock %}
@@ -101,6 +102,13 @@
           {% for f, key in r.errors.items() %}<li>{% if f != "file" and f != "__all__" %}{{ _("athletes.field.current_weight" if f == "weight_kg" else "athletes.field." ~ f) }}: {% endif %}{{ _(key) }}</li>{% endfor %}
         </ul>
         {% endif %}
+        {% if r.outcome == "duplicate" %}
+        <div class="mt-1 grid gap-1 text-sm">
+          {% if r.duplicates %}{{ duplicate_list(r.duplicates) }}{% endif %}
+          {% if r.same_lines %}<p>{{ _("athletes.import.same_lines", lines=r.same_lines|join(", ")) }}</p>{% endif %}
+          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" form="import-commit-form" name="confirm_line" value="{{ r.line }}">{{ _("athletes.import.confirm_line") }}</label>
+        </div>
+        {% endif %}
       </td>
     </tr>
     {% else %}
@@ -110,12 +118,12 @@
   </table>
 </div>
 
-<form method="post" action="/athletes/import" class="flex flex-wrap items-center gap-3">
+<form method="post" action="/athletes/import" id="import-commit-form" class="flex flex-wrap items-center gap-3">
   {{ csrf() }}
   <input type="hidden" name="commit" value="1">
   <input type="hidden" name="payload" value="{{ payload }}">
   <input type="hidden" name="default_club" value="{{ default_club }}">
-  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s.propose) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("athletes.import.commit", n=s.create + s.propose) }}</button>
+  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s.propose or s.duplicate) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("athletes.import.commit", n=s.create + s.propose) }}</button>
   <a class="btn btn-ghost" href="/athletes/import">{{ _("common.cancel") }}</a>
   {% if s.duplicate or s.error %}<p class="text-sm text-muted">{{ _("athletes.import.skip_note") }}</p>{% endif %}
 </form>

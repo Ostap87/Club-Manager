@@ -629,10 +629,22 @@ athlete profile. Details: [docs/teams.md](docs/teams.md).
 (UTF-8 or Windows-1251, `;` `,` or tab). Columns are matched by the Ukrainian labels used
 by the export, by field keys or by common aliases; a template is available at
 `/athletes/import/template.csv`. The preview shows for every row whether it will be
-created, sent for approval (coach with *propose*), skipped as a duplicate (same name and
-birth date) or rejected with the reason (for example a minor without an emergency
+created, sent for approval (coach with *propose*), left out as a possible duplicate
+(see below; a tick in the row imports it anyway) or rejected with the reason (for example a minor without an emergency
 contact). Nothing is written until "Import" is confirmed; the import is audited. API:
-`POST /api/v1/athletes/import?dry_run=true` (multipart `file`).
+`POST /api/v1/athletes/import?dry_run=true` (multipart `file`; `confirm_line` or
+`confirm_duplicate=true` for the rows that are other people).
+
+## Possible duplicates
+
+Creating, editing, importing or proposing an athlete looks for others in the club with
+the same phone (normalised), e-mail, or last name + first name + birth date (case,
+apostrophes, spaces and hyphens ignored); an edit checks only what it changed. The person
+opens the existing athlete or confirms "це інша людина". The API answers 409 with
+`duplicates` and saves with `confirm_duplicate=true`. Deleted athletes are matched too;
+only an administrator sees them, with a button to restore. A match the viewer may not see
+is only `hidden_match: true`, without any data. A confirmation is in the change log
+(`duplicate_confirmed`, ids and reasons only).
 
 ## Profiles and coaches
 

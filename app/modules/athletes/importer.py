@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -20,6 +20,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionDenied
 from app.modules.athletes.disciplines import name_lookup
+from app.modules.athletes.duplicates import Duplicates, MatchKeys, norm
 from app.modules.athletes.models import AthleteStatus, IdDocType, Sex
 from app.modules.athletes.service import (
     CORE,
@@ -61,9 +62,7 @@ DATE_FORMATS = ("%d.%m.%Y", "%d.%m.%y", "%d/%m/%Y", "%Y-%m-%d", "%Y.%m.%d")
 SPLIT = re.compile(r"\s*[,;|]\s*")
 
 
-def _norm(text: str) -> str:
-    """Header/value comparison key: case-, space- and punctuation-insensitive."""
-    return re.sub(r"[\s_\-.()'`\u2019\u02bc]+", "", text.casefold())
+_norm = norm  # header/value comparison key
 
 
 @dataclass
@@ -81,6 +80,9 @@ class ImportRow:
     outcome: str = "create"  # create | propose | duplicate | error
     errors: dict[str, str] = field(default_factory=dict)
     athlete_id: str | None = None
+    # Why the row is a possible duplicate: athletes of the club, earlier rows of the file.
+    duplicates: Duplicates | None = None
+    same_lines: list[int] = field(default_factory=list)
 
     @property
     def birth_display(self) -> str:
@@ -306,8 +308,17 @@ class AthleteImporter:
 
     # ---- run --------------------------------------------------------------------------
 
-    def run(self, data: bytes, *, default_club: str | None = None) -> ImportReport:
+    def run(
+        self,
+        data: bytes,
+        *,
+        default_club: str | None = None,
+        confirm: bool | Collection[int] = False,
+    ) -> ImportReport:
         """Validate and save every row in the current transaction.
+
+        A row that may be a duplicate (of an athlete of the club, a deleted one too, or of
+        an earlier row) is left out unless ``confirm`` names its line (True: every line).
 
         For a dry run the caller rolls the session back; nothing is dispatched or stored
         before commit (events are queued until commit, no files are involved).
@@ -315,10 +326,8 @@ class AthleteImporter:
         self.svc.perms.require(f"{CORE}.create", allow_propose=True)
         cols, rows = self.read(data)
         lookups = self._lookups()
-        existing = {
-            self._dup_key(a.last_name, a.first_name, a.birth_date)
-            for a in self.svc.repo.list(self.svc.repo.query())
-        }
+        seen: dict[tuple[str, Any], list[int]] = {}  # key -> lines that brought it
+        created: set[str] = set()
         report = ImportReport(cols, [])
         for line, values in rows:
             raw, errors = self.convert(values, lookups)
@@ -332,29 +341,32 @@ class AthleteImporter:
             if errors:
                 row.outcome, row.errors = "error", errors
                 continue
-            key = self._dup_key(raw.get("last_name"), raw.get("first_name"), raw.get("birth_date"))
-            if key in existing:
-                row.outcome = "duplicate"
-                continue
+            keys = MatchKeys.of(raw).items()
+            confirmed = confirm is True or (confirm is not False and line in confirm)
+            if not confirmed:
+                row.same_lines = sorted({n for key in keys for n in seen.get(key, ())})
+                found = self.svc.possible_duplicates(None, raw)
+                # Those this run has created are the earlier rows.
+                row.duplicates = found.without(created) if found is not None else None
+                if row.same_lines or row.duplicates is not None:
+                    row.outcome = "duplicate"
+                    continue
             try:
-                result = self.svc.save(None, raw)
+                result = self.svc.save(None, raw, confirm_duplicate=confirmed)
             except ValidationFailed as exc:
                 row.outcome, row.errors = "error", dict(exc.errors)
                 continue
             except PermissionDenied:
                 row.outcome, row.errors = "error", {"file": "athletes.import.error.permission"}
                 continue
-            existing.add(key)
+            for key in keys:
+                seen.setdefault(key, []).append(line)
             if result.athlete is not None and not result.proposed:
                 row.athlete_id = result.athlete.id
+                created.add(result.athlete.id)
             else:
                 row.outcome = "propose"
         return report
-
-    @staticmethod
-    def _dup_key(last: Any, first: Any, birth: Any) -> tuple[str, str, str]:
-        b = birth.isoformat() if isinstance(birth, date) else str(birth or "")
-        return (_norm(str(last or "")), _norm(str(first or "")), b)
 
     def template_csv(self) -> bytes:
         """An empty CSV with the translated headers of every field the user can set."""

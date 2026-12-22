@@ -17,6 +17,7 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage, delete_after_commit
 from app.core.tenancy import NotFound
 from app.modules.athletes.domain import format_phone
+from app.modules.athletes.duplicates import PossibleDuplicates
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import (
@@ -110,15 +111,31 @@ class AthleteChangeHandler(ChangeHandler):
             return t.gettext("athletes.kg", value=fmt_number(value))
         return super().format_value(session, ctx, field, value, t)
 
+    def confirmation(
+        self, session: Session, ctx: ClubContext, cr: ChangeRequest
+    ) -> PossibleDuplicates | None:
+        """The warning of the form, looked up anew for whoever decides: with their own
+        rights, and with the athletes added since the request was filed."""
+        a = self._athlete(session, ctx, cr)
+        if cr.action != "create" and a is None:
+            return None
+        found = _service(session, ctx).possible_duplicates(a, cr.payload)
+        return PossibleDuplicates(found) if found is not None else None
+
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
         svc = _service(session, ctx)
         if cr.action == "create":
-            return svc.create_from(cr.payload).id
-        a = self._athlete(session, ctx, cr)
-        if a is None or a.deleted_at is not None:
-            raise NotFound(f"Athlete {cr.entity_id}")
-        svc.update_from(a, cr.payload)
-        return a.id
+            a = None
+        else:
+            a = self._athlete(session, ctx, cr)
+            if a is None or a.deleted_at is not None:
+                raise NotFound(f"Athlete {cr.entity_id}")
+        # Whoever approves has confirmed it (``ChangeRequestService.approve``).
+        found = svc.possible_duplicates(a, cr.payload)
+        saved = svc.create_from(cr.payload) if a is None else svc.update_from(a, cr.payload)
+        if found is not None:
+            svc.log_confirmed(found, saved)
+        return saved.id
 
     def url(self, cr: ChangeRequest) -> str | None:
         return f"/athletes/{cr.entity_id}" if cr.entity_id else None

@@ -153,7 +153,8 @@ def _born(admin: TestClient, last: str, born: date, member_club: str | None = No
         "emergency_phone": "+380671112233",
         "consent_given": True,
     }
-    r = admin.post("/api/v1/athletes", json=body)
+    # One family phone for everybody here, so the duplicate warning is answered.
+    r = admin.post("/api/v1/athletes", json=body, params={"confirm_duplicate": "true"})
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 

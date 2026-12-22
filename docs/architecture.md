@@ -752,6 +752,12 @@ flowchart TD
   rejects it in *Change requests* (a coach may decide the edits athletes send from the
   cabinet, see below); approval is applied through the module's `change.handler` and
   audited.
+* **Possible duplicates** of an athlete (same phone, e-mail, or name + birth date in the
+  club) have one rule, `app/modules/athletes/duplicates.py`: form, API, CSV import,
+  exchange, trials and approvals all use it. `AthleteService.save` raises
+  `PossibleDuplicates` (a core `NeedsConfirmation`, 409 in the API) until the caller
+  confirms. What the viewer may not see is only counted as a hidden match. The page
+  confirms with a token of the values it showed, so other values are asked about again.
 * Deletes are soft (`deleted_at`) and admin-only; restore and purge (hard delete, with
   confirmation) too. `TenantRepository` enforces this a second time.
 * Backups and backup downloads are super-admin only, because a backup holds every club.

@@ -31,6 +31,23 @@ def _shared_fields(t: Translator, value: Any) -> str | None:
     return ", ".join(words) or None
 
 
+def _matched_by(t: Translator, value: Any) -> str | None:
+    if not isinstance(value, list | tuple):
+        return None
+    return ", ".join(t.gettext(f"athletes.duplicate.by.{v}") for v in value)
+
+
+def _confirmed(t: Translator, entry: Any) -> Any:
+    """«Це інша людина» said to the warning about a possible duplicate."""
+    from app.core.audit.describe import Summary
+
+    if entry.action != "duplicate_confirmed":
+        return None
+    kind, _, change = (entry.summary or "").partition(":")
+    url = f"/changes/{change}" if kind == "change_request" and change else None
+    return Summary(t.gettext("athletes.duplicate.audit.summary"), url=url)
+
+
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "athlete",
@@ -38,15 +55,21 @@ ENTITIES: list[AuditEntity] = [
         fields={
             "consent_doc_key": "athletes.field.consent_doc_key",
             "current_weight_kg": "athletes.field.current_weight",
+            "duplicate_of": "athletes.duplicate.audit.of",
+            "duplicate_by": "athletes.duplicate.audit.by",
         },
         values={
             "sex": choice("athletes.sex."),
             "status": choice("athletes.status."),
             "id_doc_type": choice("athletes.id_doc_type."),
             "current_weight_kg": _KG,
+            "duplicate_by": _matched_by,
         },
         title=_ATHLETE,
         url=path("/athletes/{id}"),
+        refs={"duplicate_of": "athlete"},
+        lists=frozenset({"duplicate_of", "duplicate_by"}),
+        summary=_confirmed,
     ),
     AuditEntity(
         "athlete_parent",

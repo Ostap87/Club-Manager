@@ -54,6 +54,40 @@ def test_login(page: Page) -> None:
     expect(page.locator("nav > .nav-row a[href='/athletes']")).to_have_count(0)
 
 
+def test_possible_duplicate_is_shown_and_confirmed(page: Page) -> None:
+    """The warning keeps what was typed; Enter asks again, the second button saves."""
+    login(page)
+
+    def fill(first: str, phone: str) -> None:
+        page.goto("/athletes/new")
+        page.fill("#f-last_name", "Подвійний")
+        page.fill("#f-first_name", first)
+        page.fill("#f-birth_date", "1991-02-03")
+        page.locator("#f-phone").evaluate(
+            "e => e.closest('details') && (e.closest('details').open = true)"
+        )
+        page.fill("#f-phone", phone)
+        page.locator("form button[type=submit]").last.click()
+        page.wait_for_load_state("networkidle")
+
+    fill("Перший", "+380661234509")
+    first_url = page.url
+    fill("Другий", "066 123 45 09")
+    warning = page.locator("[data-duplicate-warning]")
+    expect(warning).to_be_visible()
+    expect(warning.locator("[data-duplicate] a")).to_have_text("Подвійний Перший")
+    expect(page.locator("#f-first_name")).to_have_value("Другий")
+    page.locator("#f-first_name").press("Enter")  # not a confirmation
+    page.wait_for_load_state("networkidle")
+    expect(warning).to_be_visible()
+    page.set_viewport_size({"width": 360, "height": 740})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.locator("button[name=confirm_duplicate]").click()
+    page.wait_for_load_state("networkidle")
+    expect(warning).to_have_count(0)
+    assert re.search(r"/athletes/[0-9A-Z]{26}", page.url) and page.url != first_url
+
+
 def test_password_rules_checklist(page: Page) -> None:
     login(page)
     page.goto("/account/password")
