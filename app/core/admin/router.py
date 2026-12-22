@@ -170,16 +170,16 @@ def users_create(
 def user_edit_page(
     user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
-    try:
-        return _user_page(page, UserAdminService(db, actor, settings), user_id)
-    except LookupError as e:
-        raise HTTPException(404) from e
+    return _user_page(page, UserAdminService(db, actor, settings), user_id)
 
 
 def _user_page(
     page: Any, svc: UserAdminService, user_id: str, errors: dict[str, str] | None = None
 ) -> Response:
-    row = svc.get(user_id)
+    try:
+        row = svc.get(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
     return page.render(  # type: ignore[no-any-return]
         "core/admin/user_edit.html",
         status_code=400 if errors else 200,

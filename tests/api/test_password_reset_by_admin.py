@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
+from app.core.auth.reset import PasswordResetService
 from app.core.auth.service import hash_token
 from app.core.config import Settings
 from app.core.db import utcnow
@@ -342,8 +343,25 @@ def test_a_refused_letter_is_said(
     assert actions.count("password_reset_link_failed") == 4
     assert _send(ready, seed.coach.id).status_code == 200
     # The administrator's own limit counts the failures too.
-    for row in db.scalars(select(PasswordReset)):
-        assert row.ip == f"admin:{seed.admin.id}"
+    sources = [row.ip for row in db.scalars(select(PasswordReset))]
+    assert sources == [f"admin:{seed.admin.id}"] * 5
+
+
+def test_link_goes_to_an_address_changed_at_the_last_moment(
+    ready: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The address changes after the request read the account and before it makes the
+    link: the new link must not go to the old address."""
+    lock = PasswordResetService._lock
+
+    def changed_meanwhile(self: PasswordResetService, user: User) -> None:
+        assert user.email == ADDRESS
+        _set_email(db, seed.coach, "new@example.com")
+        lock(self, user)
+
+    monkeypatch.setattr(PasswordResetService, "_lock", changed_meanwhile)
+    assert _send(ready, seed.coach.id).status_code == 200
+    assert [m[0] for m in TEST_OUTBOX] == ["new@example.com"]
 
 
 def test_ones_own_page_offers_what_it_has(

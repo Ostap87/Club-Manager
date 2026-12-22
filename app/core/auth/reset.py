@@ -226,12 +226,18 @@ class PasswordResetService:
         ]
         return out + notices
 
+    def _lock(self, user: User) -> None:
+        """Always the account before its reset rows, or two requests block each other."""
+        self.db.execute(select(User.id).where(User.id == user.id).with_for_update())
+
     def _issue(self, user: User, source: str, now: datetime) -> str:
         """A new token of the account; the links made before stop working. Not committed.
         The account's row is locked (PostgreSQL), so of two requests at the same moment
-        only the later link works."""
-        self.db.execute(select(User.id).where(User.id == user.id).with_for_update())
+        only the later link works. ``user`` is read again once the database is held for
+        writing: an address changed a moment ago is the one the caller writes to."""
+        self._lock(user)
         AuthService(self.db, self.settings).cancel_resets(user.id)
+        self.db.refresh(user)
         token = secrets.token_urlsafe(32)
         self.db.add(
             PasswordReset(
@@ -428,6 +434,7 @@ class PasswordResetService:
         if errors:
             return errors, []
         now = utcnow()
+        self._lock(user)
         claimed = self.db.execute(
             update(PasswordReset)
             .where(
